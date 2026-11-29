@@ -651,30 +651,42 @@ impl AppState {
         if self.queue.current().is_some_and(|t| t.id == s.id) {
             return iced::Task::none();
         }
-        let Some(p) = self.find_playlist(&pid) else {
+        self.close_menu();
+        self.play_playlist_from(&pid, &s.id, s.from)
+    }
+
+    /// Play one playlist from a clicked row (row buttons and the manual
+    /// sort's click-to-play share it): the whole displayed (sorted) list
+    /// replaces the queue and playback starts at the clicked song, so
+    /// the earlier songs sit behind it. Anchored by id, with the index
+    /// as fallback when the id left the list. Callers own the
+    /// same-song no-op.
+    pub(crate) fn play_playlist_from(
+        &mut self,
+        playlist_id: &str,
+        track_id: &str,
+        index: usize,
+    ) -> iced::Task<Message> {
+        let Some(p) = self.find_playlist(playlist_id) else {
             self.status = self.language.playlist_not_found_plain();
             return iced::Task::none();
         };
-        // Same suffix rule as the row button it replaces: the displayed
-        // (sorted) list plays from the clicked song on, anchored by id
-        // with the index as fallback.
         let display = self.playlist_ordered_tracks(&p);
         let start = display
             .iter()
-            .position(|t| t.id == s.id)
-            .unwrap_or(s.from.min(display.len()));
+            .position(|t| t.id == track_id)
+            .unwrap_or(index.min(display.len()));
         let label = self.language.playlist_queue_label(&p.title);
-        let tracks: Vec<Track> = display.into_iter().skip(start).collect();
-        if tracks.is_empty() {
+        if start >= display.len() {
             self.status = self.language.nothing_to_play(&label);
             return iced::Task::none();
         }
-        self.close_menu();
+        // Fresh context like PlayNow: the old queue and tail go away.
         self.clear_queue();
         self.autoplay.clear();
         self.autoplay_for = None;
         self.drag = None;
-        self.queue_many(tracks, &label)
+        self.queue_many_at(display, &label, start)
     }
 
     /// Fold the current search results into the page entity sets

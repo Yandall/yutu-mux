@@ -12,6 +12,11 @@
 - Signed-in artist pages show your own "Fans might also like" picks,
   like YouTube Music does (#149).
 
+### Changed
+
+- Playing a song from a playlist now queues the whole playlist and
+  starts at that song, so the earlier songs stay a Prev away (#147).
+
 ### Fixed
 
 - Covers no longer go missing on pages with many cards in view, and

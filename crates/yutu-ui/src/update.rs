@@ -923,32 +923,7 @@ impl AppState {
                 }
                 self.cancel_drag();
                 self.cancel_pl_drag();
-                let Some(p) = self.find_playlist(&playlist_id) else {
-                    self.status = self.language.playlist_not_found_plain();
-                    return iced::Task::none();
-                };
-                // Same suffix rule as artist/album pages: the displayed
-                // (sorted) list plays from the clicked song on. The
-                // clicked id anchors the head: adds/reorders between
-                // render and click fall back to the index.
-                let display = self.playlist_ordered_tracks(&p);
-                let start = display
-                    .iter()
-                    .position(|t| t.id == track_id)
-                    .unwrap_or(index.min(display.len()));
-                let label = self.language.playlist_queue_label(&p.title);
-                let tracks: Vec<Track> = display.into_iter().skip(start).collect();
-                if tracks.is_empty() {
-                    self.status = self.language.nothing_to_play(&label);
-                    return iced::Task::none();
-                }
-                // Fresh context like PlayNow: the old queue and tail go
-                // away, then the playlist plays from the clicked song on.
-                self.clear_queue();
-                self.autoplay.clear();
-                self.autoplay_for = None;
-                self.drag = None;
-                return self.queue_many(tracks, &label);
+                return self.play_playlist_from(&playlist_id, &track_id, index);
             }
             Message::PlayArtistAt {
                 artist_id,
@@ -1089,18 +1064,18 @@ impl AppState {
                     .iter()
                     .position(|t| t.id == track_id)
                     .unwrap_or(index.min(display.len()));
-                let tracks: Vec<Track> = display.into_iter().skip(start).collect();
                 let label = self
                     .language
                     .playlist_queue_label(&self.search_playlist_label(&playlist_id));
-                if tracks.is_empty() {
+                if start >= display.len() {
                     self.status = self.language.nothing_to_play(&label);
                     return iced::Task::none();
                 }
+                // Whole playlist queued, playback starts at the click.
                 self.clear_queue();
                 self.autoplay.clear();
                 self.autoplay_for = None;
-                return self.queue_many(tracks, &label);
+                return self.queue_many_at(display, &label, start);
             }
             Message::PlaySearchPlaylist(id) => {
                 return self.play_search_playlist(id, false);
