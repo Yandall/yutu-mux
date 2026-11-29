@@ -4,6 +4,9 @@
 
 ### Added
 
+- Cast to speakers: play on Chromecast, Google Nest, Google TV, Sonos,
+  smart TVs and other DLNA speakers from the new player bar button.
+
 - Artist pages show every YouTube Music shelf: albums, singles & EPs,
   videos, live performances, featured on, playlists and similar artists
   (#149).

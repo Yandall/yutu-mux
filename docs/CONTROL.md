@@ -39,6 +39,8 @@ yutu-mux ctl mini open                   # mini player: open|close|restore
 yutu-mux ctl mini lyrics on              # its lyrics ticker
 yutu-mux ctl mini screenshot mini.png    # captures the mini window
 yutu-mux ctl lyrics romaji on            # romaji under Japanese lyrics
+yutu-mux ctl cast scan --wait            # look for speakers (then `ctl cast` lists them)
+yutu-mux ctl cast "Living Room" --wait   # play on a speaker; `cast off` returns here
 yutu-mux ctl help                        # full command list
 ```
 

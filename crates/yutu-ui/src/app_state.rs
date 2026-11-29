@@ -483,6 +483,9 @@ pub struct AppState {
     /// Sign-out confirm dialog open (Settings row arms it).
     #[cfg(feature = "innertube")]
     pub(crate) pending_signout: bool,
+    /// Cast picker + session (`cast.rs`).
+    #[cfg(feature = "cast")]
+    pub(crate) cast: crate::cast::CastUi,
     /// Scrobbling credentials dialog open (Settings button).
     pub(crate) scrobble_modal_open: bool,
     /// Artwork by thumbnail URL (iced image handles) + in-flight set.

@@ -27,6 +27,26 @@ pub(crate) enum AudioOut {
     Rodio(RodioBackend),
     #[cfg(feature = "mpv")]
     Mpv(MpvBackend),
+    /// A network speaker (Google Cast or DLNA): the device plays the
+    /// song itself, fetched through the sink's local relay.
+    #[cfg(feature = "cast")]
+    Cast(std::sync::Arc<yutu_cast::CastSink>),
+}
+
+/// What a cast device shows for a song.
+#[cfg(feature = "cast")]
+fn cast_meta(t: &Track) -> yutu_cast::MediaMeta {
+    yutu_cast::MediaMeta {
+        title: t.title.clone(),
+        artist: t.artist.clone(),
+        album: t.album.clone().filter(|a| !a.is_empty()),
+        art_url: t
+            .thumbnail_large_url
+            .clone()
+            .or_else(|| t.thumbnail_url.clone())
+            .filter(|u| u.starts_with("https://")),
+        duration_secs: Some(f64::from(t.duration_secs)).filter(|d| *d > 0.0),
+    }
 }
 
 impl AudioOut {
@@ -45,12 +65,15 @@ impl AudioOut {
             Self::Rodio(_) => false,
             #[cfg(feature = "mpv")]
             Self::Mpv(_) => true,
+            // The relay streams the URL to the device progressively.
+            #[cfg(feature = "cast")]
+            Self::Cast(_) => true,
         }
     }
 
     /// Hand mpv a stream URL (no fetch). Rodio cannot do this.
-    pub(crate) fn play_stream_url(&self, url: &str) -> Result<(), String> {
-        let _ = url;
+    pub(crate) fn play_stream_url(&self, url: &str, track: &Track) -> Result<(), String> {
+        let _ = (url, track);
         match self {
             Self::Rodio(_) => Err("progressive streaming needs the mpv backend".into()),
             #[cfg(feature = "mpv")]
@@ -58,6 +81,8 @@ impl AudioOut {
                 .load_url(url)
                 .and_then(|()| a.play())
                 .map_err(|e| e.to_string()),
+            #[cfg(feature = "cast")]
+            Self::Cast(c) => c.load_url(url, cast_meta(track)),
         }
     }
 
@@ -66,11 +91,14 @@ impl AudioOut {
             Self::Rodio(_) => "rodio",
             #[cfg(feature = "mpv")]
             Self::Mpv(_) => "mpv",
+            #[cfg(feature = "cast")]
+            Self::Cast(_) => "cast",
         }
     }
 
     /// Play fetched bytes (resolve + fetch run in Iced tasks).
-    pub(crate) fn play_track_bytes(&self, bytes: Vec<u8>) -> Result<(), String> {
+    pub(crate) fn play_track_bytes(&self, bytes: Vec<u8>, track: &Track) -> Result<(), String> {
+        let _ = track;
         match self {
             Self::Rodio(a) => a.play_bytes(bytes).map_err(|e| e.to_string()),
             #[cfg(feature = "mpv")]
@@ -78,6 +106,8 @@ impl AudioOut {
                 .load_bytes(&bytes)
                 .and_then(|()| a.play())
                 .map_err(|e| e.to_string()),
+            #[cfg(feature = "cast")]
+            Self::Cast(c) => c.load_bytes(bytes, cast_meta(track)),
         }
     }
 
@@ -88,6 +118,8 @@ impl AudioOut {
             Self::Mpv(a) => {
                 let _ = a.pause();
             }
+            #[cfg(feature = "cast")]
+            Self::Cast(c) => c.pause(),
         }
     }
 
@@ -98,6 +130,8 @@ impl AudioOut {
             Self::Mpv(a) => {
                 let _ = a.play();
             }
+            #[cfg(feature = "cast")]
+            Self::Cast(c) => c.play(),
         }
     }
 
@@ -108,6 +142,8 @@ impl AudioOut {
             Self::Mpv(a) => {
                 let _ = a.stop();
             }
+            #[cfg(feature = "cast")]
+            Self::Cast(c) => c.stop(),
         }
     }
 
@@ -118,6 +154,8 @@ impl AudioOut {
             Self::Mpv(a) => {
                 let _ = a.set_volume(volume);
             }
+            #[cfg(feature = "cast")]
+            Self::Cast(c) => c.set_volume(volume),
         }
     }
 
@@ -126,6 +164,8 @@ impl AudioOut {
             Self::Rodio(a) => a.position_secs(),
             #[cfg(feature = "mpv")]
             Self::Mpv(a) => a.position_secs(),
+            #[cfg(feature = "cast")]
+            Self::Cast(c) => c.position_secs(),
         }
     }
 
@@ -134,6 +174,13 @@ impl AudioOut {
         #[cfg(feature = "mpv")]
         if let Self::Mpv(a) = self {
             let d = a.duration_secs();
+            if d > 1.0 {
+                return d;
+            }
+        }
+        #[cfg(feature = "cast")]
+        if let Self::Cast(c) = self {
+            let d = c.duration_secs();
             if d > 1.0 {
                 return d;
             }
@@ -149,6 +196,8 @@ impl AudioOut {
             Self::Rodio(_) => false,
             #[cfg(feature = "mpv")]
             Self::Mpv(a) => a.is_idle(),
+            #[cfg(feature = "cast")]
+            Self::Cast(c) => c.is_idle(),
         }
     }
 
@@ -158,6 +207,8 @@ impl AudioOut {
             Self::Rodio(a) => a.seek_secs(secs).map_err(|e| e.to_string()),
             #[cfg(feature = "mpv")]
             Self::Mpv(a) => a.seek_secs(secs).map_err(|e| e.to_string()),
+            #[cfg(feature = "cast")]
+            Self::Cast(c) => c.seek(secs),
         }
     }
 
@@ -168,6 +219,9 @@ impl AudioOut {
             Self::Rodio(_) => false,
             #[cfg(feature = "mpv")]
             Self::Mpv(_) => true,
+            // The speaker decodes the audio itself: no filter stage here.
+            #[cfg(feature = "cast")]
+            Self::Cast(_) => false,
         }
     }
 
@@ -178,6 +232,17 @@ impl AudioOut {
             Self::Rodio(_) => Err("EQ needs the mpv backend (libmpv)".into()),
             #[cfg(feature = "mpv")]
             Self::Mpv(a) => a.apply_eq_preset(preset).map_err(|e| e.to_string()),
+            #[cfg(feature = "cast")]
+            Self::Cast(_) => Err("EQ is not available while casting".into()),
+        }
+    }
+
+    /// The cast session when this output is a network speaker.
+    #[cfg(feature = "cast")]
+    pub(crate) fn cast(&self) -> Option<&std::sync::Arc<yutu_cast::CastSink>> {
+        match self {
+            Self::Cast(c) => Some(c),
+            _ => None,
         }
     }
 }

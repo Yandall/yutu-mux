@@ -17,6 +17,8 @@
     `yutu-core` / `yutu-player`. Iced 0.14 with `tokio`, `image`, `svg`
     features.
   - `crates/yutu-desktop`: MPRIS2 D-Bus service, tray model, macOS notes.
+  - `crates/yutu-cast`: cast to network speakers: discovery (mDNS +
+    SSDP), Google Cast (CASTV2) and DLNA/UPnP sessions, local relay.
   - `packaging/install.sh`: Linux/macOS per-user installer; dependency
     setup plus prebuilt tarball/dmg download only, never compiles,
     desktop launcher or macOS app bundle.
@@ -26,7 +28,8 @@
   - `src/main.rs`: wires MPRIS `serve` + `watch_and_signal` loop, then
     runs `yutu_ui::run`.
 - Dependency rule (hard): `yutu-ui -> yutu-player -> yutu-core`.
-  `yutu-desktop` depends only on `yutu-core`. No cycles.
+  `yutu-desktop` and `yutu-cast` depend only on `yutu-core`
+  (`yutu-ui` uses `yutu-cast` behind the default `cast` feature). No cycles.
   UI never touches HTTP or audio directly: it goes through traits/tasks.
 
 ## 2. Locked product decisions (do not relitigate)
@@ -210,6 +213,21 @@
   `yutu-mux ctl`) unless the user explicitly asks for it (see the
   workflow rules); when asked, drive it with `ctl` (state, play,
   search, nav, screenshot) rather than synthetic input.
+- **Cast** (`yutu-cast`, `yutu-ui/src/cast.rs`, `cast` feature): a
+  speaker is one more `AudioOut` variant (`AudioOut::Cast`), so every
+  playback contract above holds unchanged. Picking a device parks the
+  local backend and reloads the current song there via the autoload
+  path (same position, same play/pause, no history entry); the slider
+  adopts the speaker's own volume (never pushes ours) and the local
+  level comes back on return. "This computer" keeps playing; a device
+  that drops returns paused (never blasts the laptop). Devices fetch
+  audio from the sink's relay (LAN address of the route to the device,
+  one random token at a time, GET/HEAD + Range), never from YouTube.
+  Sink calls never block; seek is refused until the device holds the
+  media (the UI's queued-seek retry covers it) and duration reads 0
+  until then. EQ is honestly off while casting. AirPlay/Alexa are out
+  of scope (no public sender protocol). Cast certs are self-signed:
+  not verified, like every open sender.
 - **MPRIS**: `PlayerCommand` inbox drained on Tick (≤0.5s lag) +
   1Hz `PropertiesChanged` watch loop with `Rate`. Must support
   play/pause/next/prev/seek/volume/shuffle/loop and track the timeline.

@@ -484,3 +484,17 @@ lyrics-failed = Lyrics failed: { $e }
 import-done-lists-errors = { $head } complete with failures: { $songs } songs ({ $liked } liked), { $done }/{ $total } playlists.
 playlist-fetch-failed = Playlist '{ $title }' failed ({ $e }) - { $done }/{ $total }.
 
+## Cast (player bar cast button and device picker)
+
+cast-to-device = Play on a speaker
+cast-this-computer = This computer
+cast-hint = Google Cast (Chromecast, Nest) and DLNA (Sonos, smart TVs) speakers on this network.
+cast-searching = Looking for speakers…
+cast-none-found = No speakers found. Check that they are on the same Wi-Fi.
+cast-search-again = Search again
+cast-connecting = Connecting…
+cast-playing-on = Playing on { $name }
+cast-eq-note = The equalizer is off while casting (the speaker plays the audio).
+cast-connect-failed = Casting to { $name } failed
+cast-lost = Casting to { $name } failed: connection lost, paused here
+cast-play-failed = Casting failed: { $name } could not play this song
