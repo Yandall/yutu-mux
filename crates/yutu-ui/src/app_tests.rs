@@ -3415,12 +3415,14 @@ fn home_shelf_actions_queue_and_log() {
     let _ = s.update(Message::PlayQuickPicks);
     assert_eq!(s.queue.current().map(|t| t.id.as_str()), Some("q1"));
     assert!(s.history.contains(&"q1".to_string()));
-    // Album cards queue that album's tracks in id order.
+    // Album card Play replaces the queue with that album (cached
+    // songs in id order when the live tracklist cannot be fetched).
     let _ = s.update(Message::PlayHomeAlbum {
         album: "Alpha".into(),
         artist: "A".into(),
     });
-    assert_eq!(s.queue.len(), 3 + 2);
+    settle_home_album(&mut s, None);
+    assert_eq!(s.queue.len(), 2);
     assert_eq!(s.queue.current().map(|t| t.id.as_str()), Some("q1"));
     // Unknown albums report honestly instead of queueing air.
     let _ = s.update(Message::PlayHomeAlbum {
@@ -3448,6 +3450,93 @@ fn home_shelves_render_with_data() {
     s.history_full = vec![hist_entry("q1", HIST_NOW), hist_entry("q2", HIST_NOW - 1)];
     s.route = Route::Home;
     let _ = s.view();
+}
+
+/// Finish a deferred home album action: `Some` lands that live
+/// tracklist, `None` fails the album lookup (cached songs play).
+/// Offline builds never defer, so this is a no-op there.
+fn settle_home_album(s: &mut AppState, live: Option<Vec<Track>>) {
+    let Some(p) = s.pending_album.clone() else {
+        return;
+    };
+    match live {
+        Some(tracks) => {
+            let _ = s.update(Message::AlbumBrowseResolved {
+                route_id: p.route.clone(),
+                title: p.album.clone(),
+                result: Ok("MPREhome".into()),
+            });
+            assert!(s.pending_album.is_some(), "waits for the tracklist");
+            let _ = s.update(Message::AlbumLiveLoaded {
+                album_id: "MPREhome".into(),
+                result: Ok(tracks),
+            });
+        }
+        None => {
+            let _ = s.update(Message::AlbumBrowseResolved {
+                route_id: p.route.clone(),
+                title: p.album.clone(),
+                result: Err("offline".into()),
+            });
+        }
+    }
+    assert!(s.pending_album.is_none());
+}
+
+#[cfg(feature = "innertube")]
+#[test]
+fn home_album_actions_use_the_full_tracklist() {
+    let mut s = test_state();
+    // Only one song of a 3-track album is cached; something else plays.
+    s.catalog
+        .insert("h2".into(), shelf_track("h2", "Two", "A", Some("Alpha")));
+    s.catalog
+        .insert("x1".into(), shelf_track("x1", "Other", "B", None));
+    let _ = s.update(Message::PlayNow("x1".into()));
+    assert_eq!(s.queue.len(), 1);
+    let live: Vec<Track> = [("h1", "One"), ("h2", "Two"), ("h3", "Three")]
+        .into_iter()
+        .map(|(id, title)| shelf_track(id, title, "A", Some("Alpha")))
+        .collect();
+    // Opening the menu starts the tracklist fetch right away.
+    let route = AppState::album_route("Alpha", "A");
+    let _ = s.update(Message::OpenHomeAlbumMenu {
+        album: "Alpha".into(),
+        artist: "A".into(),
+    });
+    assert_eq!(s.album_resolving.as_deref(), Some(route.as_str()));
+    // Play waits for the full list, then replaces the queue with it.
+    let _ = s.update(Message::PlayHomeAlbum {
+        album: "Alpha".into(),
+        artist: "A".into(),
+    });
+    assert_eq!(s.queue.len(), 1, "nothing changes before the list lands");
+    assert_eq!(
+        s.pending_album.as_ref().map(|p| p.intent),
+        Some(AlbumIntent::Play)
+    );
+    settle_home_album(&mut s, Some(live));
+    let ids: Vec<&str> = s.queue.items().iter().map(|t| t.id.as_str()).collect();
+    assert_eq!(ids, vec!["h1", "h2", "h3"]);
+    assert_eq!(s.queue.current().map(|t| t.id.as_str()), Some("h1"));
+    // Known list: Add to queue appends the whole album at once.
+    let _ = s.update(Message::QueueHomeAlbum {
+        album: "Alpha".into(),
+        artist: "A".into(),
+    });
+    assert!(s.pending_album.is_none());
+    assert_eq!(s.queue.len(), 6);
+    assert_eq!(s.queue.current().map(|t| t.id.as_str()), Some("h1"));
+    // A newer fresh play cancels a deferred album action.
+    s.catalog
+        .insert("b1".into(), shelf_track("b1", "Solo", "C", Some("Beta")));
+    let _ = s.update(Message::PlayHomeAlbum {
+        album: "Beta".into(),
+        artist: "C".into(),
+    });
+    assert!(s.pending_album.is_some());
+    let _ = s.update(Message::PlayNow("x1".into()));
+    assert!(s.pending_album.is_none());
 }
 
 #[test]
@@ -3493,12 +3582,14 @@ fn home_cards_right_click_menus() {
         artist: "A".into(),
     });
     assert!(s.coll_menu.is_none());
+    settle_home_album(&mut s, None);
     assert_eq!(s.queue.len(), 2);
     // Shuffle plays the album fresh and shuffled.
     let _ = s.update(Message::ShuffleHomeAlbum {
         album: "Alpha".into(),
         artist: "A".into(),
     });
+    settle_home_album(&mut s, None);
     assert_eq!(s.queue.len(), 2);
     assert!(s.queue.shuffle);
     // Unknown albums never open a scrim-less modal.

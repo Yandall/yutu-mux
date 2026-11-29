@@ -317,6 +317,9 @@ pub struct AppState {
     /// a time per kind, chained into the list fetch on success.
     pub(crate) artist_resolving: Option<String>,
     pub(crate) album_resolving: Option<String>,
+    /// Home album action deferred until the album's full tracklist
+    /// lands (the catalog may hold only a song or two of it).
+    pub(crate) pending_album: Option<PendingAlbum>,
     /// Full top-songs list expanded (artist page "Show all"): reset
     /// on every page open; the collapsed Popular shows the head.
     pub(crate) artist_expanded: bool,
