@@ -10180,6 +10180,52 @@ fn failed_resolve_retries_then_skips() {
 }
 
 #[test]
+fn stop_mid_load_drops_the_arrival() {
+    // Stop while the song resolves: the URL or bytes landing later
+    // are stale and must never start playback (UI and MPRIS Stop).
+    for desktop in [false, true] {
+        let mut s = test_state();
+        s.queue.push(mk_track("m1", "One", "A"));
+        s.loading_track = Some("m1".into());
+        s.resolve_attempts = 1;
+        if desktop {
+            let handle =
+                std::sync::Arc::new(std::sync::Mutex::new(yutu_desktop::MprisPlayer::default()));
+            s.mpris = Some(handle.clone());
+            handle
+                .lock()
+                .unwrap()
+                .push_command(yutu_desktop::PlayerCommand::Stop);
+            let _ = s.update(Message::Tick(std::time::Instant::now()));
+        } else {
+            let _ = s.update(Message::Stop);
+        }
+        assert!(s.loading_track.is_none(), "Stop cancels the load");
+        assert_eq!(s.resolve_attempts, 0);
+        let before = s.status.clone();
+        let t = s.update(Message::UrlResolved {
+            track_id: "m1".into(),
+            result: Ok("https://example.invalid/a.m4a".into()),
+        });
+        assert_eq!(t.units(), 0, "stale URL issues no work");
+        assert!(!s.url_cache.contains_key("m1"));
+        let t = s.update(Message::StreamResolved {
+            video_id: "m1".into(),
+            result: Ok(vec![0u8; 16]),
+        });
+        assert_eq!(t.units(), 0, "stale bytes issue no work");
+        // A late failure must not retry or skip either.
+        let t = s.update(Message::UrlResolved {
+            track_id: "m1".into(),
+            result: Err("boom".into()),
+        });
+        assert_eq!(t.units(), 0);
+        assert_eq!(s.status, before, "nothing landed");
+        assert_eq!(s.queue.current().map(|t| t.id.as_str()), Some("m1"));
+    }
+}
+
+#[test]
 fn resolve_gives_up_at_end_of_queue() {
     let mut s = test_state();
     s.queue.push(mk_track("m1", "One", "A"));
