@@ -1628,6 +1628,8 @@ impl AppState {
                     }
                     Some(t) => {
                         self.clear_queue();
+                        // The autoplay tail is this song's radio.
+                        self.playing_from = Some(self.language.radio_of(&t.title, &t.artist));
                         self.queue.push(t);
                         self.queue.jump_to(0);
                         self.autoplay_for = Some(id.clone());

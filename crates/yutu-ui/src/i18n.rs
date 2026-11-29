@@ -672,6 +672,9 @@ impl Language {
     pub fn mix_of(self, title: &str, artist: &str) -> String {
         self.tr_args("mix-of", &[("title", title), ("artist", artist)])
     }
+    pub fn radio_of(self, title: &str, artist: &str) -> String {
+        self.tr_args("radio-of", &[("title", title), ("artist", artist)])
+    }
     pub fn artist_songs_albums(self, songs: usize, albums: usize, total: &str) -> String {
         self.tr_args(
             "artist-songs-albums",

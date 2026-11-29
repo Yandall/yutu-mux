@@ -66,6 +66,8 @@ impl AppState {
             self.queue.push(rt);
         }
         self.queue.jump_to(first_new + start);
+        // Playback jumps into this list: it is the new "Playing from".
+        self.playing_from = Some(label.clone());
         self.status = self.language.queued_tracks(&label, n);
         self.apply_volume();
         let mut tasks = art_tasks;
@@ -93,6 +95,8 @@ impl AppState {
         self.status = self.language.queued_tracks(label, n);
         self.publish_mpris();
         if was_empty {
+            // An add into an empty queue starts this list: label it.
+            self.playing_from = Some(label.to_string());
             self.queue.jump_to(0);
             self.apply_volume();
             return self.play_current_task();
