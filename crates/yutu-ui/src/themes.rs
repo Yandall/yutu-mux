@@ -9,6 +9,12 @@ use dropdown::dropdown;
 use yutu_core::theme::{self as core_theme, Base, Format, Rgba, Theme};
 use yutu_core::LibraryStore;
 
+/// File picker filter for Import theme (both cases, see the picker).
+#[cfg(feature = "file-picker")]
+pub(crate) const THEME_PICKER_EXTENSIONS: &[&str] = &[
+    "toml", "json", "wsz", "TOML", "JSON", "WSZ", "Wsz", "Toml", "Json",
+];
+
 /// Pref value for "follow the system light/dark setting".
 pub(crate) const THEME_SYSTEM: &str = "system";
 /// Default theme ids.
@@ -339,7 +345,9 @@ impl AppState {
             async move {
                 rfd::AsyncFileDialog::new()
                     .set_title("Import theme")
-                    .add_filter("Theme", &["toml", "json", "wsz"])
+                    // Upper-case too: Linux portals match extensions
+                    // case-sensitively, and old skins are often `.WSZ`.
+                    .add_filter("Theme", THEME_PICKER_EXTENSIONS)
                     .pick_file()
                     .await
                     .map(|h| h.path().to_path_buf())

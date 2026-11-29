@@ -13509,3 +13509,20 @@ fn classic_window_snapshot() {
         let _ = std::fs::remove_dir_all(&tdir);
     }
 }
+
+#[cfg(feature = "file-picker")]
+#[test]
+fn theme_picker_accepts_skins_in_any_case() {
+    for ext in ["wsz", "WSZ", "toml", "TOML", "json", "JSON"] {
+        assert!(THEME_PICKER_EXTENSIONS.contains(&ext), "{ext}");
+    }
+    // Import itself is case-insensitive.
+    let (mut s, dir) = theme_test_state();
+    let src = dir.join("LOUD.WSZ");
+    std::fs::write(&src, yutu_core::winamp::fixture_wsz()).unwrap();
+    let _ = s.update(Message::ThemeImportPicked(Some(src)));
+    assert_eq!(s.theme_pick, "loud");
+    assert!(s.classic_active());
+    set_tokens(Tokens::DARK);
+    let _ = std::fs::remove_dir_all(&dir);
+}
