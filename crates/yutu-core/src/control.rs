@@ -90,6 +90,8 @@ pub enum Command {
     Mini(MiniArg),
     /// Romaji under Japanese lyrics (`None` toggles).
     LyricsRomaji(Option<bool>),
+    /// Cast to a network speaker.
+    Cast(CastArg),
     /// Save the session and close the app.
     Quit,
 }
@@ -107,6 +109,19 @@ pub enum MiniArg {
     Lyrics(Option<bool>),
     /// Capture the mini window to a PNG.
     Screenshot(Option<PathBuf>),
+}
+
+/// `cast` subcommands.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CastArg {
+    /// Session + devices from the last scan (bare `cast`).
+    Show,
+    /// Scan the network again.
+    Scan,
+    /// Connect to a device by name, id, or index in the last scan.
+    To(String),
+    /// Back to this computer.
+    Off,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -162,6 +177,10 @@ UI:
   mini lyrics [on|off]               mini player lyrics ticker
   mini screenshot [path.png]         capture the mini player window
   lyrics romaji [on|off]             romaji under Japanese lyrics
+  cast                     cast session + speakers from the last scan
+  cast scan                look for speakers on the network
+  cast <name|index>        play on a speaker from the last scan
+  cast off                 back to this computer
   quit                     save the session and close the app
 
 Client flags:
@@ -284,6 +303,14 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
             Some(other) => return Err(format!("unknown lyrics action `{other}` (romaji)")),
             None => return Err("missing lyrics action (romaji)".into()),
         },
+        "cast" => Command::Cast(
+            match args.get(1).map(|s| s.to_ascii_lowercase()).as_deref() {
+                None | Some("show" | "list") => CastArg::Show,
+                Some("scan") => CastArg::Scan,
+                Some("off" | "stop" | "local") => CastArg::Off,
+                Some(_) => CastArg::To(rest().trim().to_string()),
+            },
+        ),
         "quit" | "exit" => Command::Quit,
         other => return Err(format!("unknown command `{other}` (try `help`)")),
     };
@@ -441,6 +468,22 @@ mod tests {
 
     #[test]
     fn parses_core_commands() {
+        assert_eq!(
+            parse_command(&words("cast")),
+            Ok(Command::Cast(CastArg::Show))
+        );
+        assert_eq!(
+            parse_command(&words("cast scan")),
+            Ok(Command::Cast(CastArg::Scan))
+        );
+        assert_eq!(
+            parse_command(&words("cast off")),
+            Ok(Command::Cast(CastArg::Off))
+        );
+        assert_eq!(
+            parse_command(&words("cast Living Room")),
+            Ok(Command::Cast(CastArg::To("Living Room".into())))
+        );
         assert_eq!(parse_command(&words("state")), Ok(Command::State));
         assert_eq!(
             parse_command(&words("search daft punk")),

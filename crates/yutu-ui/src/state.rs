@@ -436,6 +436,9 @@ pub enum CollectionMenu {
 pub enum Message {
     /// Command from the opt-in control socket (`control.rs`).
     Control(ControlCall),
+    /// Cast picker and session (`cast.rs`).
+    #[cfg(feature = "cast")]
+    Cast(crate::cast::CastMsg),
     Navigate(Route),
     /// Open a URL in the system browser (About page links).
     OpenUrl(String),

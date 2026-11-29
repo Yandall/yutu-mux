@@ -1663,6 +1663,43 @@ impl Language {
     pub fn scrobbled_to(self, target: &str) -> String {
         self.tr_args("scrobbled-to", &[("target", target)])
     }
+    // Cast picker and session.
+    pub fn cast_to_device(self) -> String {
+        self.tr("cast-to-device")
+    }
+    pub fn cast_this_computer(self) -> String {
+        self.tr("cast-this-computer")
+    }
+    pub fn cast_hint(self) -> String {
+        self.tr("cast-hint")
+    }
+    pub fn cast_searching(self) -> String {
+        self.tr("cast-searching")
+    }
+    pub fn cast_none_found(self) -> String {
+        self.tr("cast-none-found")
+    }
+    pub fn cast_search_again(self) -> String {
+        self.tr("cast-search-again")
+    }
+    pub fn cast_connecting(self) -> String {
+        self.tr("cast-connecting")
+    }
+    pub fn cast_playing_on(self, name: &str) -> String {
+        self.tr_args("cast-playing-on", &[("name", name)])
+    }
+    pub fn cast_eq_note(self) -> String {
+        self.tr("cast-eq-note")
+    }
+    pub fn cast_connect_failed(self, name: &str) -> String {
+        self.tr_args("cast-connect-failed", &[("name", name)])
+    }
+    pub fn cast_lost(self, name: &str) -> String {
+        self.tr_args("cast-lost", &[("name", name)])
+    }
+    pub fn cast_play_failed(self, name: &str) -> String {
+        self.tr_args("cast-play-failed", &[("name", name)])
+    }
     pub fn fail_playback(self, title: &str) -> String {
         self.tr_args("fail-playback", &[("title", title)])
     }

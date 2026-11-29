@@ -395,7 +395,7 @@ impl AppState {
     /// usually recovers, and the give-up path logs if nothing does.
     pub(crate) fn try_play_url(&mut self, url: &str, t: &Track) -> bool {
         match &self.audio {
-            Some(audio) => match audio.play_stream_url(url) {
+            Some(audio) => match audio.play_stream_url(url, t) {
                 Ok(()) => {
                     self.loading_track = None;
                     self.stream_opened_at = Some((std::time::Instant::now(), t.id.clone()));

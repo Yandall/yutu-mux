@@ -718,6 +718,10 @@ impl AppState {
     /// One-line EQ backend note for Settings (rodio/no-device only: mpv
     /// builds show nothing, so the capped layout stays clean there).
     pub(crate) fn eq_note(&self) -> String {
+        #[cfg(feature = "cast")]
+        if self.casting() {
+            return self.language.cast_eq_note();
+        }
         match &self.audio {
             Some(a) if a.supports_eq() => String::new(),
             Some(_) => {

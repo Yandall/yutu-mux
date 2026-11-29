@@ -11,6 +11,7 @@ Native Rust YouTube Music desktop app. Iced UI (no webview). Linux, macOS, and W
   - [Windows](#windows)
   - [Manual development build](#manual-development-build)
 - [Sign in](#sign-in)
+- [Cast to speakers](#cast-to-speakers)
 - [Mini player](#mini-player)
 - [Disclaimer of use](#disclaimer-of-use)
 - [Layout](#layout)
@@ -26,6 +27,8 @@ Native Rust YouTube Music desktop app. Iced UI (no webview). Linux, macOS, and W
 - 10-band graphic EQ (mpv-only, honest fallback message on rodio)
 - Local file scan, scrobble (Last.fm + ListenBrainz), live MPRIS
 - Cookie import sign-in with two-way library sync
+- Cast to Google Cast (Chromecast, Nest, Google TV) and DLNA speakers
+  (Sonos, smart TVs, AV receivers)
 
 Honest limits: free-tier bitrate ceiling (128 kbps AAC is YouTube's,
 not ours; a signed-in Premium account streams 256 kbps AAC), no offline keep (streaming only), PO-token 403s
@@ -110,6 +113,27 @@ contents anywhere. With a Premium account, songs stream in 256 kbps
 AAC (needs a JS runtime for yt-dlp, e.g. `deno`). Details and ToS notes
 in `docs/AUTH.md`.
 
+## Cast to speakers
+
+The cast button in the player bar lists the speakers on your network:
+Google Cast devices (Chromecast, Google Nest / Home, Google TV, Cast
+TVs and speaker groups) and DLNA / UPnP renderers (Sonos, most smart
+TVs, AV receivers, Kodi). Pick one and the current song moves there at
+the same position; the queue, autoplay, media keys and lyrics keep
+working, and the volume slider controls the speaker. "This computer"
+brings playback back. The equalizer is off while casting (the speaker
+decodes the audio itself).
+
+The speaker fetches the audio from a small relay inside the app, on a
+random port of your LAN address, so a firewall must allow incoming
+connections from the speaker (on Linux with `ufw`, for example, allow
+your LAN subnet). Discovery uses mDNS (UDP 5353) and SSDP (UDP 1900).
+
+Not supported: AirPlay (Apple has no public protocol for sending to
+AirPlay 2 speakers such as the HomePod) and Alexa / Echo (Amazon offers
+no local casting protocol to third-party apps). Echo speakers still work
+over Bluetooth from your system's sound settings.
+
 ## Disclaimer of use
 
 Unofficial, not affiliated with YouTube or Google. For personal and
@@ -134,6 +158,7 @@ shell.
   (rodio + mpv), controller
 - `crates/yutu-ui`: Iced app shell (thin views only)
 - `crates/yutu-desktop`: MPRIS2 D-Bus service, tray model
+- `crates/yutu-cast`: cast to network speakers (Google Cast, DLNA)
 - `src/main.rs`: binary wiring
 
 ## Contributing

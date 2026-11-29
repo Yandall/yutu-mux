@@ -27,6 +27,8 @@ impl AppState {
     pub(crate) fn update_sync(&mut self, message: Message) -> iced::Task<Message> {
         match message {
             Message::Control(_) => unreachable!("control calls are dispatched in update()"),
+            #[cfg(feature = "cast")]
+            Message::Cast(_) => unreachable!("cast messages are dispatched in update()"),
             Message::PlayTrack(_) | Message::EnqueueTrack(_) => {
                 unreachable!("play actions are dispatched in update()")
             }
@@ -2269,6 +2271,8 @@ impl AppState {
                 // The main window owns the session: closing it quits
                 // (the daemon would otherwise keep running headless).
                 if self.main_window == Some(id) {
+                    #[cfg(feature = "cast")]
+                    self.close_cast_for_exit();
                     // Keep the mini player's spot for the next launch.
                     return self.close_mini_player().chain(iced::exit());
                 }
@@ -2623,6 +2627,13 @@ impl AppState {
                 return iced::Task::none();
             }
             Message::CloseContext => {
+                // Topmost first: the cast picker renders above every
+                // other dialog.
+                #[cfg(feature = "cast")]
+                if self.cast.open {
+                    self.cast.open = false;
+                    return iced::Task::none();
+                }
                 // Topmost first: the confirm dialogs render above the
                 // credentials dialog, so Esc dismisses them first.
                 // Scrim/Esc keeps the playlist / stays signed in.
@@ -3856,6 +3867,10 @@ impl AppState {
                     self.art_blur_task(),
                     self.mini_cover_task(),
                 ];
+                // A cast device that dropped hands playback back here
+                // before this Tick reads any position from it.
+                #[cfg(feature = "cast")]
+                tasks.push(self.cast_tick());
                 // Playlist page cover: keep asking for the large art (the
                 // fetch itself skips cached, in-flight and cooled URLs),
                 // so a cover that missed the open warm still lands.
@@ -4185,13 +4200,17 @@ impl AppState {
                         if video_id != current_id {
                             return iced::Task::none();
                         }
+                        // Checked just above: the loader is the current song.
+                        let Some(track) = self.queue.current().cloned() else {
+                            return iced::Task::none();
+                        };
                         match &self.audio {
                             None => {
                                 self.pending_resume = None;
                                 self.pending_seek = None;
                                 self.status = self.language.stream_fetched_no_device(&video_id);
                             }
-                            Some(audio) => match audio.play_track_bytes(bytes) {
+                            Some(audio) => match audio.play_track_bytes(bytes, &track) {
                                 Ok(()) => {
                                     self.paused = false;
                                     self.end_advanced = false;

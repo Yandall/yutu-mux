@@ -8969,6 +8969,7 @@ fn layout_snapshots() {
         "importplaylist",
         "importsummary",
         "favorites",
+        "cast",
     ];
     for (w, h) in sizes {
         for name in names {
@@ -9156,6 +9157,23 @@ fn layout_snapshots() {
                         s.like_id(&t.id);
                     }
                     let _ = s.update(Message::OpenPlaylist(AppState::FAVORITES_ID.into()));
+                }
+                // Cast picker: casting to one fake speaker, another listed.
+                #[cfg(feature = "cast")]
+                "cast" => {
+                    s.navigate(Route::Home);
+                    let (kitchen, _k) = yutu_cast::fake::sink("Kitchen speaker", Some(0.4));
+                    let (living, _l) = yutu_cast::fake::sink("Living Room TV", None);
+                    let living = living.device().clone();
+                    let id = kitchen.device().id.clone();
+                    s.cast.devices = vec![kitchen.device().clone(), living];
+                    s.cast.connecting = Some(id.clone());
+                    let _ = s.update(Message::Cast(crate::cast::CastMsg::Connected(
+                        id,
+                        Ok(std::sync::Arc::new(kitchen)),
+                    )));
+                    s.cast.open = true;
+                    s.modal_anim = 1.0;
                 }
                 "newplaylist" => {
                     s.navigate(Route::Home);
@@ -11034,8 +11052,8 @@ fn volume_slider_stays_capped_on_wide_windows() {
         })
     };
     // Inside the 120px cap, right of the mute button and left of the
-    // Now Playing toggle: the slider answers.
-    assert!(hits(size.width - 100.0), "slider not found inside its cap");
+    // cast / mini player / Now Playing toggles: the slider answers.
+    assert!(hits(size.width - 170.0), "slider not found inside its cap");
     // Far left of the cap (where the uncapped slider used to reach):
     // nothing.
     assert!(!hits(size.width - 350.0), "volume slider grew past its cap");
