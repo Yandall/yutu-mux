@@ -406,6 +406,9 @@ impl AppState {
         match &self.audio {
             Some(audio) => match audio.play_stream_url(url) {
                 Ok(()) => {
+                    // Paused mid-load (play/pause while "Loading..."):
+                    // the landing must honor it, not start the song.
+                    let paused_mid_load = self.paused && !self.autoload;
                     self.loading_track = None;
                     self.stream_opened_at = Some((std::time::Instant::now(), t.id.clone()));
                     self.status = self.language.playing_line(&t.title, &t.artist);
@@ -427,6 +430,11 @@ impl AppState {
                             audio.pause();
                         }
                         self.paused = true;
+                        self.status = self.language.paused_line(&t.title, &t.artist);
+                    } else if paused_mid_load {
+                        if let Some(audio) = &self.audio {
+                            audio.pause();
+                        }
                         self.status = self.language.paused_line(&t.title, &t.artist);
                     }
                     true

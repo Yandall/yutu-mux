@@ -24,8 +24,8 @@
 
 ### Fixed
 
-- Stopping while a song is still loading keeps it stopped: it no longer
-  starts playing once the load finishes.
+- Pausing or stopping while a song is still loading now sticks: the
+  song no longer starts playing once it finishes loading (#152).
 - Dropdown lists (fonts, language, sort) no longer lose their bottom
   items when they open over the player bar.
 - macOS: dragging the mini player while another window has focus no
