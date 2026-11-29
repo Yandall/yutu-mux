@@ -20,7 +20,7 @@
 ### Fixed
 
 - The queue shows "Playing from" for every source (playlists, albums,
-  artists, home cards, song radio), not only started mixes.
+  artists, home cards, song radio), not only started mixes (#151).
 - Covers no longer go missing on pages with many cards in view, and
   playlist covers hosted on ggpht.com now load (#149).
 - Now Playing lyrics no longer bounce when following the first verses
