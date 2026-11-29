@@ -4666,13 +4666,20 @@ impl AppState {
                     .values()
                     .find(|t| t.album.as_deref() == Some(album.as_str()) && &t.artist == artist)
                     .map(|t| {
+                        // The full tracklist once fetched (menu open
+                        // warms it), else the cached songs.
                         let n = self
-                            .catalog
-                            .values()
-                            .filter(|x| {
-                                x.album.as_deref() == Some(album.as_str()) && &x.artist == artist
-                            })
-                            .count();
+                            .album_live_tracks(&Self::album_route(album, artist))
+                            .map(|v| v.len())
+                            .unwrap_or_else(|| {
+                                self.catalog
+                                    .values()
+                                    .filter(|x| {
+                                        x.album.as_deref() == Some(album.as_str())
+                                            && &x.artist == artist
+                                    })
+                                    .count()
+                            });
                         (
                             self.thumb_hero(t, 56.0),
                             album.clone(),

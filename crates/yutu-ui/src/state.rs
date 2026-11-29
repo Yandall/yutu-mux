@@ -419,6 +419,26 @@ pub(crate) struct NewPlaylistForm {
     pub(crate) summary: Option<ImportSummary>,
 }
 
+/// What a home album card action does once the album's real
+/// tracklist is known (Play replaces the queue, Queue appends).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AlbumIntent {
+    Play,
+    Shuffle,
+    Queue,
+}
+
+/// A home album action waiting on its live tracklist fetch: runs on
+/// arrival (or with the cached songs when the fetch fails).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct PendingAlbum {
+    /// Synthetic album route (`album_route(album, artist)`).
+    pub(crate) route: String,
+    pub(crate) album: String,
+    pub(crate) artist: String,
+    pub(crate) intent: AlbumIntent,
+}
+
 /// Collection menu target: which search album/artist hit,
 /// community playlist, or home recommended-album group the open menu
 /// belongs to (track menus and user playlist menus keep their own

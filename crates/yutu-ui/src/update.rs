@@ -1577,42 +1577,32 @@ impl AppState {
                 }
             }
             Message::PlayHomeAlbum { album, artist } => {
-                let tracks = self.home_album_tracks(&album, &artist);
-                if tracks.is_empty() {
-                    self.status = self.language.album_not_cached(&album);
-                } else {
-                    let task = self.queue_many(tracks, self.language.album_queue_label(&album));
-                    self.publish_mpris();
-                    return task;
-                }
+                return self.home_album_action(album, artist, AlbumIntent::Play);
             }
             Message::OpenHomeAlbumMenu { album, artist } => {
                 self.open_coll_for(CollectionMenu::HomeAlbum {
                     album: album.clone(),
                     artist: artist.clone(),
                 });
+                if self.coll_menu.is_none() {
+                    return iced::Task::none();
+                }
+                // Fetch the real tracklist now (the card knows only the
+                // cached songs), so the actions usually run at once.
+                let mut tasks = self.album_fetch_tasks(&Self::album_route(&album, &artist));
                 // Same hero-header contract as playlist menus: warm
                 // the first track's hero so the menu never
                 // placeholders for its lifetime.
-                if let Some(task) = self
-                    .home_album_tracks(&album, &artist)
-                    .first()
-                    .and_then(|t| self.find_track(&t.id))
-                    .and_then(|t| self.large_art_task(&t))
-                {
-                    return task;
-                }
+                tasks.extend(
+                    self.home_album_tracks(&album, &artist)
+                        .first()
+                        .and_then(|t| self.find_track(&t.id))
+                        .and_then(|t| self.large_art_task(&t)),
+                );
+                return iced::Task::batch(tasks);
             }
             Message::QueueHomeAlbum { album, artist } => {
-                self.close_menu();
-                self.show_suggest = false;
-                let tracks = self.home_album_tracks(&album, &artist);
-                if tracks.is_empty() {
-                    self.status = self.language.album_not_cached(&album);
-                } else {
-                    let label = self.language.album_queue_label(&album);
-                    return self.append_tracks(tracks, &label);
-                }
+                return self.home_album_action(album, artist, AlbumIntent::Queue);
             }
             Message::QueueAlbum(id) => {
                 self.close_menu();
@@ -1627,17 +1617,7 @@ impl AppState {
                 return self.append_tracks(tracks, &label);
             }
             Message::ShuffleHomeAlbum { album, artist } => {
-                self.close_menu();
-                self.show_suggest = false;
-                let tracks = self.home_album_tracks(&album, &artist);
-                if tracks.is_empty() {
-                    self.status = self.language.album_not_cached(&album);
-                } else {
-                    // Same path as the playlist Shuffle pill: fully
-                    // shuffled with a random head, always reshuffled.
-                    self.cancel_drag();
-                    return self.play_fresh(tracks, &self.language.album_queue_label(&album), true);
-                }
+                return self.home_album_action(album, artist, AlbumIntent::Shuffle);
             }
             Message::PlayNow(id) => {
                 self.close_menu();
@@ -3023,6 +3003,8 @@ impl AppState {
                 }
             }
             Message::AlbumLiveLoaded { album_id, result } => {
+                let key = album_id.clone();
+                let mut tasks: Vec<iced::Task<Message>> = Vec::new();
                 let watching = self.album_loading.as_deref() == Some(album_id.as_str());
                 if watching {
                     self.album_loading = None;
@@ -3051,9 +3033,7 @@ impl AppState {
                             if showing {
                                 if let Route::Album(rid) = self.route.clone() {
                                     if let Some(url) = self.album_header_cover(&rid) {
-                                        return iced::Task::batch(
-                                            self.artwork_tasks_for_urls(&[url]),
-                                        );
+                                        tasks.extend(self.artwork_tasks_for_urls(&[url]));
                                     }
                                 }
                             }
@@ -3068,6 +3048,12 @@ impl AppState {
                             self.status = Self::failure_status(self.language.fail_live_album(), &e);
                         }
                     }
+                }
+                // A home album action waiting on this list runs now
+                // (the cached songs stand in when the fetch failed).
+                tasks.extend(self.settle_pending_album(&key));
+                if !tasks.is_empty() {
+                    return iced::Task::batch(tasks);
                 }
             }
             Message::ArtistChannelResolved {
@@ -3119,6 +3105,7 @@ impl AppState {
                 title,
                 result,
             } => {
+                let key = route_id.clone();
                 let watching = self.album_resolving.as_deref() == Some(route_id.as_str());
                 if watching {
                     self.album_resolving = None;
@@ -3154,6 +3141,11 @@ impl AppState {
                                 Self::failure_status(self.language.fail_album_lookup(), &e);
                         }
                     }
+                }
+                // Failed (or already cached) lists settle a waiting home
+                // album action; a launched fetch settles on arrival.
+                if let Some(task) = self.settle_pending_album(&key) {
+                    return task;
                 }
             }
             Message::ArtistTopExpand => {
