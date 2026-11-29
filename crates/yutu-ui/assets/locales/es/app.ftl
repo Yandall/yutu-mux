@@ -9,6 +9,7 @@ shuffle-play = Reproducción aleatoria
 mix-pill-label = Iniciar mezcla
 playing-from = Reproduciendo desde
 mix-of = Mezcla de { $title } - { $artist }
+radio-of = Radio de { $title } - { $artist }
 start-mix = Iniciar mezcla
 add-to-queue = Añadir a la fila
 remove-from-queue = Quitar de la fila

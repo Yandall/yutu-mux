@@ -835,7 +835,8 @@ impl AppState {
             .spacing(2)
             .into()
         };
-        // "Playing from" context (a started mix), YouTube Music style:
+        // "Playing from" context (mix, playlist, album, song radio...),
+        // YouTube Music style:
         // small muted caption over the source name, above Up next.
         let playing_from: Option<iced::Element<'_, Message>> = self
             .playing_from

@@ -612,7 +612,11 @@ fn stale_mix_never_hijacks_a_replaced_queue() {
         result: Ok(vec![mk_track("v9", "Come Together", "The Beatles")]),
     });
     assert_eq!(s.queue.current().map(|t| t.id.as_str()), Some("m2"));
-    assert!(s.playing_from.is_none());
+    // The stale mix never relabels the queue: it stays m2's radio.
+    assert!(s
+        .playing_from
+        .as_deref()
+        .is_some_and(|l| l.starts_with("Radio of")));
 }
 
 // Offline builds never start a mix (StartRadio only reports).
@@ -632,7 +636,10 @@ fn mix_is_dropped_when_playback_moved_on_while_loading() {
         result: Ok(vec![mk_track("m3", "Seed Song", "Seed Artist")]),
     });
     assert_eq!(s.queue.current().map(|t| t.id.as_str()), Some("m2"));
-    assert!(s.playing_from.is_none());
+    assert!(s
+        .playing_from
+        .as_deref()
+        .is_some_and(|l| l.starts_with("Radio of")));
 }
 
 // Offline builds never start a mix (StartRadio only reports).
@@ -662,6 +669,28 @@ fn mix_of_live_song_keeps_it_playing() {
     // Replacing the queue drops the "Playing from" context.
     let _ = s.update(Message::QueueClear);
     assert!(s.playing_from.is_none());
+}
+
+#[test]
+fn every_fresh_context_sets_playing_from() {
+    let mut s = test_state();
+    // A single song click plays its radio.
+    let _ = s.update(Message::PlayNow("m1".into()));
+    assert!(s
+        .playing_from
+        .as_deref()
+        .is_some_and(|l| l.starts_with("Radio of")));
+    // A list (playlist, album, artist, home card) labels itself.
+    let _ = s.queue_many(vec![mk_track("v1", "A", "B")], "Album Probe");
+    assert_eq!(s.playing_from.as_deref(), Some("Album Probe"));
+    // Append-only adds never relabel a live queue...
+    let _ = s.append_tracks(vec![mk_track("v2", "C", "D")], "Playlist Other");
+    assert_eq!(s.playing_from.as_deref(), Some("Album Probe"));
+    // ...but an add into an empty queue starts that list.
+    let _ = s.update(Message::QueueClear);
+    assert!(s.playing_from.is_none());
+    let _ = s.append_tracks(vec![mk_track("v3", "E", "F")], "Playlist Other");
+    assert_eq!(s.playing_from.as_deref(), Some("Playlist Other"));
 }
 
 #[test]

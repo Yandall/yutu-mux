@@ -9,6 +9,7 @@ shuffle-play = Shuffle play
 mix-pill-label = Start mix
 playing-from = Playing from
 mix-of = Mix of { $title } - { $artist }
+radio-of = Radio of { $title } - { $artist }
 start-mix = Start mix
 add-to-queue = Add to queue
 remove-from-queue = Remove from queue
