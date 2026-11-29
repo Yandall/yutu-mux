@@ -141,6 +141,7 @@ impl AppState {
             None
         });
         set_tokens(theme_tokens(self.active_theme(), art));
+        self.sync_classic_skin(false);
     }
 
     /// The accent the theme settles on (art accent when on and found,
@@ -187,6 +188,7 @@ impl AppState {
         self.themes = merge_themes(user);
         self.theme_failures = failures;
         self.apply_theme();
+        self.sync_classic_skin(true);
     }
 
     /// Load the saved picks (garbage keeps the defaults) and the theme
@@ -202,6 +204,8 @@ impl AppState {
             if let Some(raw) = store.get_pref("theme_dark").unwrap_or(None) {
                 self.theme_dark = raw;
             }
+            self.skin_double =
+                store.get_pref(SKIN_DOUBLE_PREF).unwrap_or(None).as_deref() == Some("1");
             self.accent_from_art = match store.get_pref("accent_from_art").unwrap_or(None) {
                 Some(v) if v == "1" => Some(true),
                 Some(v) if v == "0" => Some(false),
@@ -221,6 +225,9 @@ impl AppState {
     /// folder under a safe id (validated first, so a broken file is
     /// refused instead of landing in the folder). Returns the new id.
     pub(crate) fn import_theme_file(&mut self, src: &std::path::Path) -> Result<String, String> {
+        if core_theme::is_skin_path(src) {
+            return self.import_skin_file(src);
+        }
         let format = Format::from_path(src)
             .ok_or_else(|| core_theme::ThemeError::BadExtension.to_string())?;
         let theme = core_theme::load_file(src).map_err(|e| e.to_string())?;
@@ -306,6 +313,25 @@ impl AppState {
         )
     }
 
+    /// Skin import: check that it decodes, copy the `.wsz` in and write
+    /// an editable theme file beside it (the skin's colors, pointing at
+    /// the skin). Returns the new id.
+    pub(crate) fn import_skin_file(&mut self, src: &std::path::Path) -> Result<String, String> {
+        let skin = yutu_core::winamp::ClassicSkin::open(src).map_err(|e| e.to_string())?;
+        let stem = src.file_stem().and_then(|s| s.to_str()).unwrap_or("skin");
+        let id = core_theme::sanitize_id(stem);
+        let dir = themes_dir(&self.library_path);
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let file = format!("{id}.wsz");
+        std::fs::copy(src, dir.join(&file)).map_err(|e| e.to_string())?;
+        let toml =
+            yutu_core::winamp::skin_theme_toml(&skin, &yutu_core::winamp::skin_name(stem), &file);
+        let _ = std::fs::remove_file(dir.join(format!("{id}.json")));
+        std::fs::write(dir.join(format!("{id}.toml")), toml).map_err(|e| e.to_string())?;
+        self.reload_themes();
+        Ok(id)
+    }
+
     /// System file picker for a theme file (`.toml` / `.json`).
     #[cfg(feature = "file-picker")]
     pub(crate) fn theme_browse_task() -> iced::Task<Message> {
@@ -313,7 +339,7 @@ impl AppState {
             async move {
                 rfd::AsyncFileDialog::new()
                     .set_title("Import theme")
-                    .add_filter("Theme", &["toml", "json"])
+                    .add_filter("Theme", &["toml", "json", "wsz"])
                     .pick_file()
                     .await
                     .map(|h| h.path().to_path_buf())
@@ -481,14 +507,30 @@ impl AppState {
             }
             block = block.push(lines);
         }
-        block
-            .push(
-                toggler(self.accent_from_art_on())
-                    .label(self.language.accent_from_art())
-                    .on_toggle(Message::AccentFromArtToggled)
-                    .style(red_toggle),
-            )
-            .into()
+        block = block.push(
+            toggler(self.accent_from_art_on())
+                .label(self.language.accent_from_art())
+                .on_toggle(Message::AccentFromArtToggled)
+                .style(red_toggle),
+        );
+        // Winamp skin themes: the classic mini player's size, or why it
+        // is missing (the skin file is gone or unreadable).
+        if self.active_theme().skin.is_some() {
+            block = block.push(if self.classic_active() {
+                iced::Element::from(
+                    toggler(self.skin_double)
+                        .label(self.language.skin_double())
+                        .on_toggle(Message::SkinDoubleToggled)
+                        .style(red_toggle),
+                )
+            } else {
+                text(self.language.skin_unreadable())
+                    .size(12)
+                    .color(tk().text_muted)
+                    .into()
+            });
+        }
+        block.into()
     }
 }
 

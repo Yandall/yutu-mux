@@ -123,6 +123,8 @@ pub struct MiniPlayer {
     pub(crate) drag_hold: Option<std::time::Instant>,
     /// Detected when the window opened; gates every workaround.
     pub(crate) platform: MiniPlatform,
+    /// Drawing the classic Winamp window (the active theme's skin).
+    pub(crate) classic: bool,
 }
 
 /// Wayland only: how long after a drag starts a leave still counts as
@@ -191,8 +193,7 @@ pub(crate) fn centered_on(main_at: iced::Point, main: iced::Size, mini: iced::Si
 /// windows where the platform allows it, at the saved spot when there
 /// is one.
 pub(crate) fn mini_window_settings(
-    lyrics: bool,
-    scale: f32,
+    size: iced::Size,
     saved: Option<iced::Point>,
     platform: MiniPlatform,
 ) -> iced::window::Settings {
@@ -205,7 +206,7 @@ pub(crate) fn mini_window_settings(
     #[cfg(not(target_os = "linux"))]
     let platform_specific = base.platform_specific.clone();
     iced::window::Settings {
-        size: mini_window_size(lyrics, scale, platform),
+        size,
         min_size: None,
         position: match saved {
             Some(at) => iced::window::Position::Specific(at),
@@ -227,7 +228,7 @@ pub(crate) fn mini_window_settings(
 /// by the compositor: re-pin both hints at the new size, then resize
 /// (max cleared first so the new min never exceeds the old max;
 /// chained so the steps land in order). Elsewhere a plain resize.
-fn mini_resize(
+pub(crate) fn mini_resize(
     platform: MiniPlatform,
     id: iced::window::Id,
     size: iced::Size,
@@ -865,21 +866,20 @@ impl AppState {
         // are layout coordinates, and Wayland ignores them anyway).
         // First open: centered on the main window where its position
         // is known.
-        let scale = self.mini_scale();
+        let classic = self.classic_active();
+        let size = self.mini_size(lyrics, classic, platform);
         let saved = self
             .mini_pos
-            .or_else(|| {
-                let size = mini_window_size(lyrics, scale, platform);
-                Some(centered_on(self.main_pos?, self.window?, size))
-            })
+            .or_else(|| Some(centered_on(self.main_pos?, self.window?, size)))
             .filter(|_| platform.client_positions());
-        let (id, open) = iced::window::open(mini_window_settings(lyrics, scale, saved, platform));
+        let (id, open) = iced::window::open(mini_window_settings(size, saved, platform));
         self.mini = Some(MiniPlayer {
             id,
             lyrics,
             hovered: false,
             drag_hold: None,
             platform,
+            classic,
         });
         #[cfg_attr(
             not(any(target_os = "linux", target_os = "macos", target_os = "windows")),
@@ -1192,6 +1192,10 @@ impl AppState {
         let Some(mini) = self.mini.as_mut() else {
             return iced::Task::none();
         };
+        // The classic window has no lyrics ticker.
+        if mini.classic {
+            return iced::Task::none();
+        }
         mini.lyrics = !mini.lyrics;
         let (id, lyrics, platform) = (mini.id, mini.lyrics, mini.platform);
         self.mini_lyrics_pref = lyrics;
@@ -1292,6 +1296,9 @@ impl AppState {
         let Some(mini) = self.mini else {
             return Space::new().into();
         };
+        if mini.classic && self.classic_active() {
+            return self.classic_view();
+        }
         let opaque = mini.platform.opaque_window();
         let chips: iced::Element<'_, Message> = if mini.hovered {
             row![

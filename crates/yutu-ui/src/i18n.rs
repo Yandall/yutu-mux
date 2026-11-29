@@ -901,6 +901,12 @@ impl Language {
     pub fn accent_from_art(self) -> String {
         self.tr("accent-from-art")
     }
+    pub fn skin_double(self) -> String {
+        self.tr("skin-double")
+    }
+    pub fn skin_unreadable(self) -> String {
+        self.tr("skin-unreadable")
+    }
     pub fn theme_import_failed(self, reason: &str) -> String {
         self.tr_args("theme-import-failed", &[("reason", reason)])
     }

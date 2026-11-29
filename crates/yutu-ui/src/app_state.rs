@@ -279,6 +279,16 @@ pub struct AppState {
     pub(crate) art_accent: Option<yutu_core::theme::Rgba>,
     /// Cover URL `art_accent` was read from (stale results are dropped).
     pub(crate) art_accent_url: Option<String>,
+    /// Decoded classic skin of the active theme (path + modification
+    /// time as the cache key), drawn by the mini player.
+    pub(crate) classic: Option<(
+        (std::path::PathBuf, u128),
+        std::sync::Arc<crate::classic::ClassicAssets>,
+    )>,
+    /// Classic window at double size (pref `skin_double`).
+    pub(crate) skin_double: bool,
+    /// Title marquee position (characters scrolled).
+    pub(crate) classic_marquee: u32,
     /// Accent glide on song change: the accent it started from and when.
     pub(crate) accent_glide: Option<(yutu_core::theme::Rgba, std::time::Instant)>,
     /// UI language (persisted pref `language`; system locale on first

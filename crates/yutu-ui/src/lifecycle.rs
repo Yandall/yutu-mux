@@ -166,6 +166,9 @@ impl AppState {
             art_accent: None,
             art_accent_url: None,
             accent_glide: None,
+            classic: None,
+            skin_double: false,
+            classic_marquee: 0,
             language: Language::system_default(),
             ui_scale: UI_SCALE_DEFAULT,
             system_font_rows: Vec::new(),
@@ -706,6 +709,13 @@ impl AppState {
         // OS light/dark switches (only matters while following system,
         // but cheap enough to always track).
         let system_theme = iced::system::theme_changes().map(Message::SystemThemeChanged);
+        // Classic skin title marquee: only while it scrolls.
+        let marquee = if self.classic_marquee_running() {
+            iced::time::every(std::time::Duration::from_millis(MARQUEE_STEP_MS))
+                .map(|_| Message::ClassicMarqueeTick)
+        } else {
+            iced::Subscription::none()
+        };
         // Mini window moves (X11, macOS and Windows report them, Wayland
         // never does), remembered so it reopens where the user left it.
         let mini_moved = match self.mini {
@@ -734,6 +744,7 @@ impl AppState {
             mini_moved,
             control,
             system_theme,
+            marquee,
         ])
     }
 

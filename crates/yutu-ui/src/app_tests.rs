@@ -12211,11 +12211,15 @@ fn mini_position_is_remembered_across_opens_and_restarts() {
     assert_eq!(parse_mini_pos("1,NaN"), None);
     // No saved spot: the first placement (top-right); saved: exactly it.
     assert!(matches!(
-        mini_window_settings(false, 1.0, None, MiniPlatform::X11).position,
+        mini_window_settings(iced::Size::new(380.0, 112.0), None, MiniPlatform::X11).position,
         iced::window::Position::SpecificWith(_)
     ));
     assert!(matches!(
-        mini_window_settings(false, 1.0, Some(iced::Point::new(5.0, 6.0)), MiniPlatform::X11).position,
+        mini_window_settings(
+            iced::Size::new(380.0, 112.0),
+            Some(iced::Point::new(5.0, 6.0)),
+            MiniPlatform::X11
+        ).position,
         iced::window::Position::Specific(p) if p == iced::Point::new(5.0, 6.0)
     ));
     let mut s = test_state();
@@ -12267,8 +12271,7 @@ fn mini_window_has_its_own_app_id() {
         yutu_desktop::hyprland::MINI_CLASS
     );
     let mini = crate::mini_player::mini_window_settings(
-        false,
-        1.0,
+        iced::Size::new(380.0, 112.0),
         None,
         crate::mini_player::MiniPlatform::Hyprland,
     );
@@ -13371,4 +13374,138 @@ fn artist_page_keeps_its_data_and_takes_newer_search_data() {
     assert!(s.artist_photo("Queen").is_some_and(|p| p.contains("//b")));
     assert_eq!(s.artist_albums("Queen").len(), 1);
     assert_eq!(s.artist_albums("Queen")[0].year, Some(1981));
+}
+
+#[test]
+fn skin_import_makes_a_theme_and_a_classic_mini_player() {
+    let (mut s, dir) = theme_test_state();
+    let src = dir.join("Retro Blue.wsz");
+    std::fs::write(&src, yutu_core::winamp::fixture_wsz()).unwrap();
+    let _ = s.update(Message::ThemeImportPicked(Some(src)));
+    assert_eq!(s.theme_pick, "retro-blue");
+    let themes = themes_dir(&s.library_path);
+    assert!(themes.join("retro-blue.wsz").exists());
+    let toml = std::fs::read_to_string(themes.join("retro-blue.toml")).unwrap();
+    assert!(toml.contains("skin = \"retro-blue.wsz\""), "{toml}");
+    assert_eq!(s.active_theme().name, "Retro Blue");
+    assert!(s.active_theme().warnings.is_empty());
+    // The skin's playlist colors drive the app: green text on black.
+    assert_eq!(tk().text, iced::Color::from_rgb8(0, 0xFF, 0));
+    assert!(s.classic_active());
+    // The mini player opens as the classic window, at the skin's size.
+    let _ = s.update(Message::OpenMiniPlayer);
+    let mini = s.mini.expect("open");
+    assert!(mini.classic);
+    assert_eq!(s.classic_size(), iced::Size::new(275.0, 116.0));
+    let _ = s.update(Message::SkinDoubleToggled(true));
+    assert_eq!(s.classic_size(), iced::Size::new(550.0, 232.0));
+    // The lyrics toggle does nothing on the classic window.
+    let _ = s.update(Message::MiniToggleLyrics);
+    assert!(!s.mini.unwrap().lyrics);
+    // Back to a skinless theme: the pill returns.
+    let _ = s.update(Message::ThemeSelected("dark".into()));
+    assert!(!s.classic_active());
+    assert!(!s.mini.unwrap().classic);
+    // A broken skin is refused, never copied.
+    let bad = dir.join("bad.wsz");
+    std::fs::write(&bad, b"nope").unwrap();
+    let _ = s.update(Message::ThemeImportPicked(Some(bad)));
+    assert!(!themes.join("bad.wsz").exists());
+    assert!(s.language.is_failure_line(&s.status), "{}", s.status);
+    set_tokens(Tokens::DARK);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn classic_buttons_dispatch_the_app_actions() {
+    let (mut s, dir) = theme_test_state();
+    let src = dir.join("skin.wsz");
+    std::fs::write(&src, yutu_core::winamp::fixture_wsz()).unwrap();
+    let _ = s.update(Message::ThemeImportPicked(Some(src)));
+    for t in ["c1", "c2", "c3"] {
+        s.queue.push(mk_track(t, "Title", "Artist"));
+    }
+    s.queue.jump_to(0);
+    let _ = s.update(Message::OpenMiniPlayer);
+    let shuffle = s.queue.shuffle;
+    let _ = s.update(Message::ClassicButton(ClassicButton::Shuffle));
+    assert_ne!(s.queue.shuffle, shuffle);
+    let repeat = s.queue.repeat;
+    let _ = s.update(Message::ClassicButton(ClassicButton::Repeat));
+    assert_ne!(s.queue.repeat, repeat);
+    // Close shuts the mini player only.
+    let _ = s.update(Message::ClassicButton(ClassicButton::Close));
+    assert!(s.mini.is_none());
+    set_tokens(Tokens::DARK);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Headless look at the classic window (fixture skin): writes
+/// `classic-1x.png` / `classic-2x.png` to `YUTU_SNAPSHOT_DIR`.
+#[test]
+#[ignore]
+fn classic_window_snapshot() {
+    let dir = std::env::var("YUTU_SNAPSHOT_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|_| {
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/layout-snapshots")
+        });
+    std::fs::create_dir_all(&dir).unwrap();
+    let skin = std::env::var("YUTU_SNAPSHOT_SKIN")
+        .ok()
+        .map(|p| std::fs::read(p).unwrap())
+        .unwrap_or_else(yutu_core::winamp::fixture_wsz);
+    for double in [false, true] {
+        let (mut s, tdir) = theme_test_state();
+        let src = tdir.join("skin.wsz");
+        std::fs::write(&src, &skin).unwrap();
+        let _ = s.update(Message::ThemeImportPicked(Some(src)));
+        let _ = s.update(Message::SkinDoubleToggled(double));
+        let mut t = mk_track(
+            "s1",
+            "A Very Long Song Title For The Marquee",
+            "Some Artist",
+        );
+        t.duration_secs = 228;
+        s.queue.push(t);
+        s.queue.jump_to(0);
+        s.position_secs = 83.0;
+        s.heard_audio = true;
+        let _ = s.update(Message::OpenMiniPlayer);
+        let size = s.classic_size();
+        let theme = s.theme_for(s.mini.unwrap().id);
+        let mut sim =
+            iced_test::Simulator::with_size(iced::Settings::default(), size, s.mini_view());
+        let snap = sim.snapshot(&theme).unwrap();
+        let name = if double { "classic-2x" } else { "classic-1x" };
+        for f in std::fs::read_dir(&dir).unwrap().flatten() {
+            if f.file_name().to_string_lossy().starts_with(name) {
+                let _ = std::fs::remove_file(f.path());
+            }
+        }
+        let _ = snap.matches_image(dir.join(format!("{name}.png")));
+        drop(sim);
+        // The whole app in the skin's colors (once).
+        if !double {
+            let _ = s.update(Message::WindowResized(iced::Size::new(1280.0, 800.0)));
+            for _ in 0..80 {
+                let _ = s.update(Message::Animate);
+            }
+            let theme = s.theme();
+            let mut sim = iced_test::Simulator::with_size(
+                iced::Settings::default(),
+                iced::Size::new(1280.0, 800.0),
+                s.view(),
+            );
+            let snap = sim.snapshot(&theme).unwrap();
+            for f in std::fs::read_dir(&dir).unwrap().flatten() {
+                if f.file_name().to_string_lossy().starts_with("classic-app") {
+                    let _ = std::fs::remove_file(f.path());
+                }
+            }
+            let _ = snap.matches_image(dir.join("classic-app.png"));
+        }
+        set_tokens(Tokens::DARK);
+        let _ = std::fs::remove_dir_all(&tdir);
+    }
 }

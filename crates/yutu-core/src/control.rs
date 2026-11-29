@@ -122,6 +122,8 @@ pub enum ThemeArg {
     Reload,
     /// Accent from album art; `None` toggles.
     AccentFromArt(Option<bool>),
+    /// Classic (Winamp skin) mini player at double size; `None` toggles.
+    SkinDouble(Option<bool>),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -181,6 +183,7 @@ UI:
   theme set <id|system>              pick a theme (system: follow the OS)
   theme reload                       re-read the user themes folder
   theme art [on|off]                 accent color from album art
+  theme double [on|off]              Winamp skin mini player at 2x
   quit                     save the session and close the app
 
 Client flags:
@@ -314,9 +317,10 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
                 ),
                 Some("reload") => ThemeArg::Reload,
                 Some("art") => ThemeArg::AccentFromArt(on_off(args.get(2))?),
+                Some("double") => ThemeArg::SkinDouble(on_off(args.get(2))?),
                 Some(other) => {
                     return Err(format!(
-                        "unknown theme action `{other}` (list|set|reload|art)"
+                        "unknown theme action `{other}` (list|set|reload|art|double)"
                     ))
                 }
             },
@@ -555,6 +559,10 @@ mod tests {
         assert_eq!(
             parse_command(&words("theme art off")),
             Ok(Command::Theme(ThemeArg::AccentFromArt(Some(false))))
+        );
+        assert_eq!(
+            parse_command(&words("theme double on")),
+            Ok(Command::Theme(ThemeArg::SkinDouble(Some(true))))
         );
         assert!(parse_command(&words("theme set")).is_err());
         assert!(parse_command(&words("theme paint")).is_err());

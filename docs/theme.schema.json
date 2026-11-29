@@ -175,6 +175,11 @@
         "type": "string",
         "pattern": "^#?([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$"
       }
+    },
+    "skin": {
+      "type": "string",
+      "pattern": "^[^/\\\\:.][^/\\\\:]*\\.[wW][sS][zZ]$",
+      "description": "Winamp .wsz skin file name in the themes folder (classic mini player)."
     }
   }
 }

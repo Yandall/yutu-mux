@@ -2833,18 +2833,21 @@ impl AppState {
                 self.theme_pick = id;
                 self.save_theme_pref("theme", &self.theme_pick);
                 self.apply_theme();
+                return self.sync_mini_style(false);
             }
             Message::ThemeLightSelected(id) => {
                 self.sort_menu = None;
                 self.theme_light = id;
                 self.save_theme_pref("theme_light", &self.theme_light);
                 self.apply_theme();
+                return self.sync_mini_style(false);
             }
             Message::ThemeDarkSelected(id) => {
                 self.sort_menu = None;
                 self.theme_dark = id;
                 self.save_theme_pref("theme_dark", &self.theme_dark);
                 self.apply_theme();
+                return self.sync_mini_style(false);
             }
             Message::SystemThemeChanged(mode) => {
                 // `None` (no preference reported) keeps the last mode.
@@ -2854,8 +2857,21 @@ impl AppState {
                     iced::theme::Mode::None => {}
                 }
                 self.apply_theme();
+                return self.sync_mini_style(false);
             }
-            Message::ReloadThemes => self.reload_themes(),
+            Message::ReloadThemes => {
+                self.reload_themes();
+                return self.sync_mini_style(false);
+            }
+            Message::ClassicButton(b) => return self.classic_button(b),
+            Message::ClassicMarqueeTick => {
+                self.classic_marquee = self.classic_marquee.wrapping_add(1);
+            }
+            Message::SkinDoubleToggled(on) => {
+                self.skin_double = on;
+                self.save_theme_pref(SKIN_DOUBLE_PREF, if on { "1" } else { "0" });
+                return self.sync_mini_style(true);
+            }
             Message::OpenThemesFolder => {
                 let dir = themes_dir(&self.library_path);
                 // Detached: `open::that` waits for the opener, and some
