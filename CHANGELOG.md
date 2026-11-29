@@ -13,15 +13,26 @@
 - Every theme keeps text, knobs and the logo readable: colors that are
   too faint are adjusted, and backdrops dim more behind bright covers.
 - `ctl theme` commands to list, pick and reload themes.
+- Artist pages show every YouTube Music shelf: albums, singles & EPs,
+  videos, live performances, featured on, playlists and similar artists
+  (#149).
+- "More" on an artist's albums or singles opens their full discography
+  (#149).
+- Signed-in artist pages show your own "Fans might also like" picks,
+  like YouTube Music does (#149).
 
 ### Fixed
 
 - Opening a link from Settings no longer freezes the app until the
   browser closes (when the browser was not already running).
+- Covers no longer go missing on pages with many cards in view, and
+  playlist covers hosted on ggpht.com now load (#149).
 - Now Playing lyrics no longer bounce when following the first verses
   at the top of the list (#144).
 - Highlighted lyrics no longer reflow word by word while they scroll in;
   each verse keeps its line breaks (Now Playing and mini player) (#145).
+- Artist and album pages no longer lose their photo or albums when you
+  search for something else, and show the newest data a search finds (#148).
 
 ## 0.2.2 - 2026-11-24
 

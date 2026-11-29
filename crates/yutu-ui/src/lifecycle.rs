@@ -58,6 +58,8 @@ impl AppState {
             search_query: String::new(),
             results: SearchResults::default(),
             all_results: SearchAll::default(),
+            page_artists: Vec::new(),
+            page_albums: Vec::new(),
             queue: Queue::default(),
             liked,
             liked_order,
@@ -185,6 +187,13 @@ impl AppState {
             artist_resolving: None,
             album_resolving: None,
             artist_expanded: false,
+            artist_pages: HashMap::new(),
+            artist_pages_order: Vec::new(),
+            artist_page_loading: None,
+            artist_grids: HashMap::new(),
+            artist_grid_loading: None,
+            album_meta: HashMap::new(),
+            artist_meta: HashMap::new(),
             drawer_scroll: 0.0,
             drawer_view_h: None,
             drawer_content_h: None,
@@ -552,6 +561,8 @@ impl AppState {
     }
 
     pub(crate) fn go(&mut self, route: Route) {
+        // Pages opened from the current results must resolve them.
+        self.sync_page_entities();
         // Navigation always drops the drawer (it glides shut) and the
         // search popup (results take the page). Playlist manual drags
         // are scoped to one detail list, so any navigation drops them

@@ -1724,12 +1724,17 @@ impl AppState {
             // Album menus also open from the album page and artist
             // page cards: any album the app can list (or fetch) counts.
             CollectionMenu::Album(id) => {
-                self.results.albums.iter().any(|a| &a.id == id)
+                self.album_hit(id).is_some()
                     || self.album_browse_id(id).is_some()
                     || !self.album_display_tracks(id).is_empty()
             }
-            CollectionMenu::Artist(id) => self.results.artists.iter().any(|a| &a.id == id),
-            CollectionMenu::Playlist(id) => self.results.playlists.iter().any(|p| &p.id == id),
+            // Search-card menus close once their hit leaves the results
+            // (page entities never drop, so they cannot tell).
+            CollectionMenu::Artist(id) => {
+                self.results.artists.iter().any(|a| &a.id == id)
+                    || self.artist_meta.contains_key(id)
+            }
+            CollectionMenu::Playlist(id) => self.remote_playlist_hit(id).is_some(),
             CollectionMenu::HomeAlbum { album, artist } => self
                 .catalog
                 .values()
