@@ -15,8 +15,7 @@
 ### Changed
 
 - Playing a song from a playlist now queues the whole playlist and
-  starts at that song, so the earlier songs stay a Prev away
-  (#147).
+  starts at that song, so the earlier songs stay a Prev away (#147).
 
 ### Fixed
 

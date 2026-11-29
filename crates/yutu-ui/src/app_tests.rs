@@ -2026,6 +2026,45 @@ fn playlist_manual_drag_needs_a_move_and_ignores_action_presses() {
 }
 
 #[test]
+fn playlist_manual_click_queues_the_whole_playlist() {
+    let mut s = test_state();
+    for t in ["t0", "t1", "t2", "t3"]
+        .iter()
+        .map(|id| mk_track(id, id, "A"))
+    {
+        s.catalog.insert(t.id.clone(), t.clone());
+    }
+    let _ = s.update(Message::CreatePlaylist("Gym".into()));
+    let pid = "u1".to_string();
+    for tid in ["t0", "t1", "t2", "t3"] {
+        let _ = s.update(Message::AddToPlaylist {
+            playlist_id: pid.clone(),
+            track_id: tid.into(),
+        });
+    }
+    assert_eq!(s.playlist_sort_cached(&pid), PlaylistSort::Manual);
+    s.route = Route::PlaylistDetail(pid.clone());
+    // A clean press/release on the third row (Manual sort's own click
+    // path) queues the whole playlist and starts at the clicked song.
+    let _ = s.update(Message::TrackHover(Some(track_hover_key("playlist", "t2"))));
+    let _ = s.update(Message::PlDragStart {
+        playlist_id: pid.clone(),
+        index: 2,
+    });
+    let _ = s.update(Message::DragEnd);
+    assert_eq!(
+        s.queue
+            .items()
+            .iter()
+            .map(|t| t.id.as_str())
+            .collect::<Vec<_>>(),
+        vec!["t0", "t1", "t2", "t3"]
+    );
+    assert_eq!(s.queue.position(), Some(2));
+    assert_eq!(s.queue.current().map(|t| t.id.as_str()), Some("t2"));
+}
+
+#[test]
 fn bulk_queue_caches_everything_in_one_shot() {
     let mut s = test_state();
     let tracks: Vec<Track> = (0..250)

@@ -923,32 +923,7 @@ impl AppState {
                 }
                 self.cancel_drag();
                 self.cancel_pl_drag();
-                let Some(p) = self.find_playlist(&playlist_id) else {
-                    self.status = self.language.playlist_not_found_plain();
-                    return iced::Task::none();
-                };
-                // Same suffix rule as artist/album pages: the displayed
-                // (sorted) list plays from the clicked song on. The
-                // clicked id anchors the head: adds/reorders between
-                // render and click fall back to the index.
-                let display = self.playlist_ordered_tracks(&p);
-                let start = display
-                    .iter()
-                    .position(|t| t.id == track_id)
-                    .unwrap_or(index.min(display.len()));
-                let label = self.language.playlist_queue_label(&p.title);
-                if start >= display.len() {
-                    self.status = self.language.nothing_to_play(&label);
-                    return iced::Task::none();
-                }
-                // Fresh context like PlayNow: the old queue and tail go
-                // away, the whole playlist is queued and plays from the
-                // clicked song (earlier songs stay reachable with Prev).
-                self.clear_queue();
-                self.autoplay.clear();
-                self.autoplay_for = None;
-                self.drag = None;
-                return self.queue_many_at(display, &label, start);
+                return self.play_playlist_from(&playlist_id, &track_id, index);
             }
             Message::PlayArtistAt {
                 artist_id,
