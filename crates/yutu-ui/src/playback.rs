@@ -324,6 +324,15 @@ impl AppState {
         iced::Task::batch(follow_tasks)
     }
 
+    /// Abandon the in-flight load (Stop): its URL/bytes arrival no
+    /// longer matches `loading_track`, so it drops as stale and never
+    /// starts playback. The restore seek dies with it.
+    pub(crate) fn cancel_load(&mut self) {
+        self.loading_track = None;
+        self.resolve_attempts = 0;
+        self.pending_resume = None;
+    }
+
     /// Resolve failure for the loading track: retry the same load up
     /// to [`MAX_RESOLVE_ATTEMPTS`] (transient yt-dlp/network flakes),
     /// then skip forward when a next song exists, else report honestly

@@ -499,6 +499,9 @@ impl AppState {
                 self.seek_paused = false;
                 self.pending_seek = None;
                 self.autoload = false;
+                // Stop mid-load cancels it: the in-flight resolve lands
+                // as stale and drops instead of starting the song.
+                self.cancel_load();
                 if let Some(a) = &self.audio {
                     a.stop();
                     self.paused = false;
