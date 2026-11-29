@@ -151,6 +151,8 @@ pub enum BarItem {
     Stop,
     /// Mute button and volume slider.
     Volume,
+    /// Cast to a network speaker (speaker picker).
+    Cast,
     /// Open the mini player.
     MiniPlayer,
     /// Now Playing (lyrics) drawer.
@@ -162,7 +164,7 @@ pub enum BarItem {
 }
 
 impl BarItem {
-    pub const ALL: [BarItem; 14] = [
+    pub const ALL: [BarItem; 15] = [
         BarItem::Art,
         BarItem::Title,
         BarItem::Like,
@@ -173,6 +175,7 @@ impl BarItem {
         BarItem::Repeat,
         BarItem::Stop,
         BarItem::Volume,
+        BarItem::Cast,
         BarItem::MiniPlayer,
         BarItem::Lyrics,
         BarItem::Queue,
@@ -193,6 +196,7 @@ impl BarItem {
             BarItem::Repeat => "repeat",
             BarItem::Stop => "stop",
             BarItem::Volume => "volume",
+            BarItem::Cast => "cast",
             BarItem::MiniPlayer => "mini_player",
             BarItem::Lyrics => "lyrics",
             BarItem::Queue => "queue",
@@ -240,7 +244,7 @@ impl Default for PlayerBar {
         PlayerBar {
             left: vec![Art, Title, Like],
             center: vec![Shuffle, Prev, Play, Next, Repeat],
-            right: vec![Volume, MiniPlayer, Lyrics],
+            right: vec![Volume, Cast, MiniPlayer, Lyrics],
             seek: SeekPos::Center,
         }
     }
@@ -636,7 +640,7 @@ mod tests {
         // A group left out drops controls moved elsewhere.
         let b = section(r#"{"left": ["volume"]}"#);
         let s = parse_style(None, None, None, None, Some(&b), &mut w);
-        assert_eq!(s.player_bar.right, vec![MiniPlayer, Lyrics]);
+        assert_eq!(s.player_bar.right, vec![Cast, MiniPlayer, Lyrics]);
         let b = section(r#"{"seek": "top"}"#);
         let s = parse_style(None, None, None, None, Some(&b), &mut w);
         assert_eq!(s.player_bar.seek, SeekPos::Top);

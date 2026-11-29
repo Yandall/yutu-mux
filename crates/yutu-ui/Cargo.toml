@@ -9,6 +9,9 @@ license = "MIT"
 yutu-core = { path = "../yutu-core" }
 yutu-player = { path = "../yutu-player" }
 yutu-desktop = { path = "../yutu-desktop" }
+# Cast to network speakers (Google Cast + DLNA). Optional so the
+# offline compile check stays network-free.
+yutu-cast = { path = "../yutu-cast", optional = true }
 # URL opener for About page links (xdg-open/open/start per platform).
 open = "5"
 iced = { version = "0.14", features = ["tokio", "image", "svg", "advanced", "canvas"] }
@@ -43,7 +46,7 @@ unic-langid = { version = "0.9", features = ["macros"] }
 # Default is the real app: live search/radio + scrobble submission + mpv
 # playback (seek/position/EQ). `--no-default-features` is the offline
 # compile check (empty states, rodio-only).
-default = ["submit", "innertube", "mpv", "lyrics", "update", "romaji", "file-picker"]
+default = ["submit", "innertube", "mpv", "lyrics", "update", "romaji", "file-picker", "cast"]
 innertube = ["yutu-core/innertube", "dep:rfd"]
 # System file picker for Settings > Import theme (off in the offline
 # check, where the button is hidden).
@@ -56,6 +59,8 @@ romaji = ["yutu-core/romaji"]
 # Self-update check (About section + startup probe): own yutu-core
 # feature so `--no-default-features` stays HTTP-free.
 update = ["yutu-core/update"]
+# Cast playback to Google Cast and DLNA speakers on the LAN.
+cast = ["dep:yutu-cast"]
 # Opt-in debug UI in any build (error panel, cache census, full status
 # text): `cargo run --features debug-panel`. Debug builds show it
 # without the flag; release builds hide it without the flag.
@@ -66,3 +71,4 @@ debug-panel = []
 iced_test = "0.14"
 tokio = { version = "1", features = ["rt", "macros"] }
 yutu-core = { path = "../yutu-core", features = ["test-fixtures"] }
+yutu-cast = { path = "../yutu-cast", features = ["test-fixtures"] }

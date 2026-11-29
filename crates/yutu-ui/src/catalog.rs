@@ -961,6 +961,10 @@ impl AppState {
         if self.pending_update.is_some() {
             return true;
         }
+        #[cfg(feature = "cast")]
+        if self.cast.open {
+            return true;
+        }
         false
     }
 

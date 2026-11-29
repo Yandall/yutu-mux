@@ -117,8 +117,8 @@ seek = "center"   # or "top": the seek bar across the whole bar
 ```
 
 Available controls: `art`, `title`, `like`, `shuffle`, `prev`, `play`,
-`next`, `repeat`, `stop`, `volume`, `mini_player`, `lyrics`, `queue`,
-`radio`. Each can appear once. Leave one out and it is gone from the
+`next`, `repeat`, `stop`, `volume`, `cast`, `mini_player`, `lyrics`,
+`queue`, `radio`. Each can appear once. Leave one out and it is gone from the
 bar; `play` is always kept. A group you do not write keeps its usual
 controls. On a small window, a full group hides its last controls
 until it fits.

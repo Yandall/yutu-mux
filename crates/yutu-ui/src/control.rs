@@ -13,6 +13,8 @@
 use super::*;
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};
+#[cfg(feature = "cast")]
+use yutu_core::control::CastArg;
 use yutu_core::control::{Command, MiniArg, RepeatArg, ThemeArg};
 use yutu_core::Track;
 
@@ -130,6 +132,19 @@ impl AppState {
             || self.artist_resolving.is_some()
             || self.album_resolving.is_some()
             || self.remote_playlist_loading.is_some()
+            || self.control_cast_busy()
+    }
+
+    /// A cast scan or connect in flight (`--wait` waits for it).
+    fn control_cast_busy(&self) -> bool {
+        #[cfg(feature = "cast")]
+        {
+            self.cast.scanning || self.cast.connecting.is_some()
+        }
+        #[cfg(not(feature = "cast"))]
+        {
+            false
+        }
     }
 
     pub(crate) fn control_state(&self) -> Value {
@@ -189,6 +204,7 @@ impl AppState {
                 "romaji_setup": format!("{:?}", self.romaji_setup).to_ascii_lowercase(),
             },
             "theme": self.control_theme(),
+            "cast": self.control_cast_state(),
             "mini": {
                 "open": self.mini.is_some(),
                 "lyrics": self.mini.map_or(self.mini_lyrics_pref, |m| m.lyrics),
@@ -196,6 +212,17 @@ impl AppState {
                 "position": self.mini_pos.map(|p| json!({"x": p.x, "y": p.y})),
             },
         })
+    }
+
+    fn control_cast_state(&self) -> Value {
+        #[cfg(feature = "cast")]
+        {
+            self.control_cast()
+        }
+        #[cfg(not(feature = "cast"))]
+        {
+            Value::Null
+        }
     }
 
     fn control_page(&self) -> Value {
@@ -572,12 +599,43 @@ impl AppState {
                 reply.ok(json!({ "quitting": true }));
                 #[cfg(unix)]
                 let _ = std::fs::remove_file(yutu_core::control::socket_path());
+                #[cfg(feature = "cast")]
+                self.close_cast_for_exit();
                 // Keep the mini player's spot for the next launch, then a
                 // short grace so the reply line reaches the client.
                 return self.close_mini_player().chain(
                     iced::Task::future(tokio::time::sleep(std::time::Duration::from_millis(200)))
                         .then(|_| iced::exit()),
                 );
+            }
+            Command::Cast(arg) => {
+                #[cfg(feature = "cast")]
+                {
+                    use crate::cast::CastMsg;
+                    match arg {
+                        CastArg::Show => {
+                            reply.ok(self.control_cast());
+                            return iced::Task::none();
+                        }
+                        CastArg::Scan => vec![Message::Cast(CastMsg::Scan)],
+                        CastArg::Off => vec![Message::Cast(CastMsg::Stop)],
+                        CastArg::To(name) => match self.cast_find(&name) {
+                            Some(id) => vec![Message::Cast(CastMsg::Connect(id))],
+                            None => {
+                                reply.err(format!(
+                                    "no speaker `{name}` in the last scan (run `cast scan`, then `cast`)"
+                                ));
+                                return iced::Task::none();
+                            }
+                        },
+                    }
+                }
+                #[cfg(not(feature = "cast"))]
+                {
+                    let _ = arg;
+                    reply.err("this build has no cast support");
+                    return iced::Task::none();
+                }
             }
             Command::LyricsRomaji(want) => {
                 vec![Message::SetLyricsRomaji(

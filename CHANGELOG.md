@@ -4,6 +4,8 @@
 
 ### Added
 
+- Cast to speakers: play on Chromecast, Google Nest, Google TV, Sonos,
+  smart TVs and other DLNA speakers from the new player bar button.
 - Themes: pick Dark, Light, Catppuccin, Nord, Rose Pine, Tokyo Night
   or Gruvbox in Settings > Appearance.
 - Follow system: switch between a light and a dark theme with your OS.

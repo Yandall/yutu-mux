@@ -1,0 +1,20 @@
+[package]
+name = "yutu-cast"
+version = "0.2.2"
+edition = "2021"
+description = "Cast playback to network speakers: Google Cast + DLNA/UPnP (yutu-mux)"
+license = "MIT"
+
+[dependencies]
+yutu-core = { path = "../yutu-core" }
+serde_json = "1"
+url = "2"
+mdns-sd = "0.22.0"
+roxmltree = "0.20"
+getrandom = "0.3"
+rustls = "0.23"
+reqwest = { version = "0.13", default-features = false, features = ["default-tls", "blocking"] }
+
+[features]
+# In-process fake device for UI tests (`yutu_cast::fake`).
+test-fixtures = []

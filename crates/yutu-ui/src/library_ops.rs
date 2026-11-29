@@ -1900,6 +1900,12 @@ impl AppState {
                 self.publish_mpris();
                 task
             }
+            #[cfg(feature = "cast")]
+            Message::Cast(msg) => {
+                let task = self.update_cast(msg);
+                self.publish_mpris();
+                task
+            }
             Message::PlayTrack(i) => {
                 self.show_suggest = false;
                 let task = self.play_index(i);
