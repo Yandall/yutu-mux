@@ -15,7 +15,8 @@ never rework earlier ones.
 
 - Phases 1 to 5: done (branch `feat/theming`).
   User docs: `docs/THEMES.md`, schema `docs/theme.schema.json`.
-- Phases 6 and 7 (Winamp skins): not started.
+- Phases 6 and 7 (Winamp skins): done (branch `feat/winamp-skins`).
+  The visualizer, balance, EQ and playlist buttons stay inactive.
 
 ## Prior art (what we borrow)
 

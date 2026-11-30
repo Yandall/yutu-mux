@@ -383,6 +383,9 @@ pub struct Theme {
     pub accent_from_art: bool,
     /// Non-fatal problems (unknown keys, replaced colors).
     pub warnings: Vec<String>,
+    /// Classic Winamp skin (`.wsz` file name in the themes folder) the
+    /// mini player draws when this theme is active.
+    pub skin: Option<String>,
 }
 
 #[derive(Debug, Default, serde::Deserialize)]
@@ -390,6 +393,7 @@ struct ThemeFile {
     name: Option<String>,
     base: Option<String>,
     accent_from_art: Option<bool>,
+    skin: Option<String>,
     #[serde(default)]
     colors: BTreeMap<String, String>,
 }
@@ -597,6 +601,18 @@ pub fn parse(id: &str, text: &str, format: Format) -> Result<Theme, ThemeError> 
             palette.on_accent = fixed;
         }
     }
+    // A skin is a plain `.wsz` file name beside the theme: never a
+    // path (a theme file must not point the app anywhere else).
+    let skin = match file.skin.map(|s| s.trim().to_string()) {
+        Some(s) if is_skin_file_name(&s) => Some(s),
+        Some(s) if !s.is_empty() => {
+            warnings.push(format!(
+                "skin \"{s}\" ignored (use a .wsz file name in the themes folder)"
+            ));
+            None
+        }
+        _ => None,
+    };
     let name = file
         .name
         .map(|n| n.trim().to_string())
@@ -609,7 +625,37 @@ pub fn parse(id: &str, text: &str, format: Format) -> Result<Theme, ThemeError> 
         palette,
         accent_from_art: file.accent_from_art.unwrap_or(false),
         warnings,
+        skin,
     })
+}
+
+/// A bare `.wsz` file name (no separators, no `..`).
+pub fn is_skin_file_name(s: &str) -> bool {
+    !s.is_empty()
+        && !s.contains(['/', '\\', ':'])
+        && !s.starts_with('.')
+        && s.to_ascii_lowercase().ends_with(".wsz")
+}
+
+/// Whether a path is a Winamp skin (`.wsz`).
+pub fn is_skin_path(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("wsz"))
+}
+
+/// A theme straight from a `.wsz` dropped into the themes folder (id =
+/// file stem): the skin's colors plus its classic mini player.
+pub fn load_skin(path: &Path) -> Result<Theme, ThemeError> {
+    let skin = crate::winamp::ClassicSkin::open(path).map_err(|e| ThemeError::Io(e.to_string()))?;
+    let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("skin");
+    let file = path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or_default()
+        .to_string();
+    let text = crate::winamp::skin_theme_toml(&skin, &crate::winamp::skin_name(stem), &file);
+    parse(stem, &text, Format::Toml)
 }
 
 /// Read and parse one theme file (id = file stem).
@@ -648,9 +694,23 @@ pub fn load_dir(dir: &Path) -> (Vec<Theme>, Vec<LoadFailure>) {
         .filter_map(Result::ok)
         .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
         .map(|e| e.path())
-        .filter(|p| Format::from_path(p).is_some())
+        .filter(|p| Format::from_path(p).is_some() || is_skin_path(p))
         .collect();
     paths.sort();
+    // A skin with its own theme file (same stem) loads through that
+    // file, which points at it; a bare skin becomes a theme itself.
+    let stems: std::collections::HashSet<String> = paths
+        .iter()
+        .filter(|p| Format::from_path(p).is_some())
+        .filter_map(|p| p.file_stem().and_then(|s| s.to_str()).map(str::to_string))
+        .collect();
+    paths.retain(|p| {
+        !is_skin_path(p)
+            || !p
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .is_some_and(|s| stems.contains(s))
+    });
     if paths.len() > MAX_THEME_FILES {
         failures.push(LoadFailure {
             file: format!("{} more files", paths.len() - MAX_THEME_FILES),
@@ -663,7 +723,12 @@ pub fn load_dir(dir: &Path) -> (Vec<Theme>, Vec<LoadFailure>) {
             .file_name()
             .map(|n| n.to_string_lossy().to_string())
             .unwrap_or_default();
-        match load_file(&path) {
+        let loaded = if is_skin_path(&path) {
+            load_skin(&path)
+        } else {
+            load_file(&path)
+        };
+        match loaded {
             Ok(theme) => themes.push(theme),
             Err(e) => failures.push(LoadFailure {
                 file,
@@ -975,6 +1040,43 @@ mod tests {
         assert_eq!(failures[0].file, "bad.toml");
         let _ = std::fs::remove_dir_all(&dir);
         assert!(load_dir(&dir).0.is_empty());
+    }
+
+    #[test]
+    fn skin_key_takes_only_a_bare_wsz_name() {
+        let t = parse("t", "skin = \"retro.wsz\"", Format::Toml).unwrap();
+        assert_eq!(t.skin.as_deref(), Some("retro.wsz"));
+        for bad in ["../x.wsz", "/etc/x.wsz", "C:x.wsz", "x.zip", ".wsz"] {
+            let t = parse("t", &format!("skin = \"{bad}\""), Format::Toml).unwrap();
+            assert_eq!(t.skin, None, "{bad}");
+            assert_eq!(t.warnings.len(), 1, "{bad}");
+        }
+    }
+
+    #[test]
+    fn load_dir_turns_bare_skins_into_themes() {
+        let dir = std::env::temp_dir().join(format!("yutu-skins-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let skin = crate::winamp::tests::sample_skin();
+        std::fs::write(dir.join("retro_blue.wsz"), &skin).unwrap();
+        // A skin with its own theme file loads through that file only.
+        std::fs::write(dir.join("tuned.wsz"), &skin).unwrap();
+        std::fs::write(
+            dir.join("tuned.toml"),
+            "name = \"Tuned\"\nskin = \"tuned.wsz\"",
+        )
+        .unwrap();
+        std::fs::write(dir.join("broken.wsz"), b"nope").unwrap();
+        let (themes, failures) = load_dir(&dir);
+        let ids: Vec<_> = themes.iter().map(|t| t.id.as_str()).collect();
+        assert_eq!(ids, ["retro_blue", "tuned"]);
+        assert_eq!(themes[0].name, "Retro Blue");
+        assert_eq!(themes[0].skin.as_deref(), Some("retro_blue.wsz"));
+        assert_eq!(themes[1].name, "Tuned");
+        assert_eq!(failures.len(), 1);
+        assert_eq!(failures[0].file, "broken.wsz");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

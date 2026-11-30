@@ -13,6 +13,10 @@
 - Every theme keeps text, knobs and the logo readable: colors that are
   too faint are adjusted, and backdrops dim more behind bright covers.
 - `ctl theme` commands to list, pick and reload themes.
+- Winamp skins: import a classic .wsz skin as a theme; the whole app
+  takes its colors.
+- With a Winamp skin theme, the mini player becomes the skin's classic
+  window, optionally at double size.
 - Artist pages show every YouTube Music shelf: albums, singles & EPs,
   videos, live performances, featured on, playlists and similar artists
   (#149).

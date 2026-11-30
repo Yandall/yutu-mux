@@ -228,6 +228,21 @@
   thread-local). Reload on button, `ctl theme reload` and main
   window focus. Art accent: read from the cover on disk (Tick),
   keyed by cover URL + window color, glides `ACCENT_GLIDE_MS`.
+- **Winamp skins** (`yutu_core::winamp`, `yutu-ui/src/classic.rs`):
+  `.wsz` read in memory with caps (8 MB file, 512 entries, 4 MB per
+  entry, 32 MB unpacked), names matched by lowercase base name, only
+  `main.bmp` required (missing sheets just go undrawn: the base skin
+  is Nullsoft's, never ship it). A theme names its skin by bare file
+  name (`skin = "x.wsz"`, paths refused); a bare `.wsz` in the folder
+  is a theme by itself, import writes an editable `.toml` beside it
+  (`skin_theme_toml`, colors pre-resolved so it loads warning-free).
+  Sprite/layout coordinates follow Webamp (MIT); tests use the
+  synthetic `fixture_wsz` (no third-party skins in the repo). The
+  classic mini player is one canvas (`ClassicWindow`): seek goes
+  through `SeekPreview`/`SeekRelease`, buttons fire on release over
+  themselves (`Message::ClassicButton`), no minimize (Wayland). Shape
+  from `region.txt` only on transparent platforms. Decoded once per
+  file (`sync_classic_skin`: name compare per frame, stat on reload).
 - **MPRIS**: `PlayerCommand` inbox drained on Tick (≤0.5s lag) +
   1Hz `PropertiesChanged` watch loop with `Rate`. Must support
   play/pause/next/prev/seek/volume/shuffle/loop and track the timeline.
@@ -423,6 +438,8 @@ cargo test -p yutu-ui --lib layout_snapshots -- --ignored
 - `crates/yutu-ui/src/theme.rs` / `themes.rs`: live tokens and style
   fns / theme catalog, picks, Settings block, art accent.
 - `crates/yutu-ui/assets/themes/`: built-in themes (user format).
+- `crates/yutu-core/src/winamp.rs` / `crates/yutu-ui/src/classic.rs`:
+  Winamp `.wsz` reading, sprites, skin palette / classic mini player.
 - `crates/yutu-ui/src/mini_player.rs`: mini player window (settings,
   pill view, progress ring, lyrics ticker, per-window dispatch).
 - `crates/yutu-ui/src/i18n.rs`: app `Language`, Fluent lookup with

@@ -933,6 +933,12 @@ pub enum Message {
     ImportThemeBrowse,
     /// The picked theme file (`None` when cancelled).
     ThemeImportPicked(Option<std::path::PathBuf>),
+    /// A classic (Winamp skin) mini player button, released over itself.
+    ClassicButton(crate::classic::ClassicButton),
+    /// Step the classic window's title marquee.
+    ClassicMarqueeTick,
+    /// Classic window at double size (Settings, `ctl theme double`).
+    SkinDoubleToggled(bool),
     /// Accent from album art toggle (Settings Appearance).
     AccentFromArtToggled(bool),
     /// Accent read from a cover (`None`: art too gray or unreadable).

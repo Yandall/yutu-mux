@@ -328,6 +328,9 @@ impl AppState {
             "system_light": self.system_light,
             "accent_from_art": self.accent_from_art_on(),
             "art_accent": self.art_accent.map(|c| c.to_hex()),
+            "skin": active.skin,
+            "classic": self.classic_active(),
+            "skin_double": self.skin_double,
             "folder": themes_dir(&self.library_path).to_string_lossy(),
             "themes": self.themes.iter().map(|t| json!({
                 "id": t.id,
@@ -335,6 +338,7 @@ impl AppState {
                 "base": t.base.key(),
                 "builtin": is_builtin(&t.id),
                 "accent": t.palette.accent.to_hex(),
+                "skin": t.skin,
                 "warnings": t.warnings,
             })).collect::<Vec<_>>(),
             "failures": self.theme_failures.iter().map(|f| json!({
@@ -589,6 +593,11 @@ impl AppState {
                 ThemeArg::AccentFromArt(want) => vec![Message::AccentFromArtToggled(
                     want.unwrap_or(!self.accent_from_art_on()),
                 )],
+                ThemeArg::SkinDouble(want) => {
+                    vec![Message::SkinDoubleToggled(
+                        want.unwrap_or(!self.skin_double),
+                    )]
+                }
             },
             Command::Mini(arg) => match arg {
                 MiniArg::Toggle => vec![Message::ToggleMiniPlayer],

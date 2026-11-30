@@ -43,6 +43,7 @@ yutu-mux ctl theme                       # themes, picks, failures
 yutu-mux ctl theme set nord              # a theme id, or `system`
 yutu-mux ctl theme reload                # re-read the themes folder
 yutu-mux ctl theme art on                # accent color from album art
+yutu-mux ctl theme double on             # Winamp skin mini player at 2x
 yutu-mux ctl help                        # full command list
 ```
 

@@ -69,6 +69,9 @@ instead and the file gets a warning.
 
 ### Color keys
 
+Besides `name`, `base`, `accent_from_art` and `[colors]`, a theme can
+name a Winamp skin with `skin = "file.wsz"` (see Winamp skins below).
+
 | Key | Used for | Dark | Light |
 |---|---|---|---|
 | `window` | app background | `#0A0A0A` | `#F0F0F2` |
@@ -147,6 +150,32 @@ accepted and ignored.
 { "base": "dark", "colors": { "accent": "#1DB954", "secondary": "#A0A0A0" } }
 ```
 
+## Winamp skins
+
+Classic Winamp 2 skins (`.wsz`, e.g. from
+[skins.webamp.org](https://skins.webamp.org)) work as themes:
+
+- **Import theme** accepts a `.wsz`: it is copied into the themes
+  folder with a generated `.toml` beside it (the skin's colors, ready
+  to tweak). A `.wsz` dropped straight into the folder works too.
+- The whole app takes the skin's colors: its playlist colors
+  (`pledit.txt`) become the surfaces and text, the main window's tone
+  the background, its most vivid playlist or visualizer color the
+  accent. The readability rules above still apply.
+- The mini player becomes the skin's classic 275x116 window: title
+  marquee, time, play state, seek bar, volume, transport buttons,
+  shuffle and repeat all work. Drag it by the title bar. Close closes
+  the mini player; minimize and eject bring back the full app. The
+  window takes the skin's shape (`region.txt`) on Linux and macOS.
+- **Winamp skin mini player at double size** in Settings (or
+  `yutu-mux ctl theme double on`) draws it at 2x.
+
+Any theme can use a skin with `skin = "file.wsz"` (a file name in the
+themes folder, never a path). Only classic skins are supported:
+modern `.wal` skins are not. The visualizer, balance, EQ and playlist
+buttons are drawn but inactive. Skins are read with size limits (8 MB
+file, 32 MB unpacked).
+
 ## Editor completion
 
 [`theme.schema.json`](theme.schema.json) describes the format. Editors
@@ -161,4 +190,5 @@ yutu-mux ctl theme                 # themes, picks, failures (JSON)
 yutu-mux ctl theme set nord        # or: theme set system
 yutu-mux ctl theme reload
 yutu-mux ctl theme art on
+yutu-mux ctl theme double on       # Winamp skin mini player at 2x
 ```
