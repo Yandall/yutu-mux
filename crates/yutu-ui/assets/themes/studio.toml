@@ -1,0 +1,30 @@
+# Studio: an example of everything a theme can set besides colors
+# (shapes, spacing, layout, player bar). Copy it into your themes
+# folder under another name to make your own.
+name = "Studio"
+base = "dark"
+
+[colors]
+window = "#0E1116"
+panel = "#151A21"
+surface = "#1C232C"
+surface_hover = "#252E39"
+outline = "#2C3642"
+text = "#E6EDF3"
+text_muted = "#AAB4BF"
+accent = "#2DD4BF"
+
+[shape]
+# Square corners with thin outlines, no drop shadows.
+radius = 2
+border = 1
+shadows = false
+
+[layout]
+player = "top"
+density = "compact"
+
+[player_bar]
+left = ["art", "title", "like"]
+center = ["shuffle", "prev", "play", "stop", "next", "repeat"]
+right = ["queue", "volume", "mini_player", "lyrics"]

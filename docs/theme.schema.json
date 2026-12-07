@@ -180,6 +180,204 @@
       "type": "string",
       "pattern": "^[^/\\\\:.][^/\\\\:]*\\.[wW][sS][zZ]$",
       "description": "Winamp .wsz skin file name in the themes folder (classic mini player)."
+    },
+    "shape": {
+      "type": "object",
+      "description": "Corner radii (px, 0 to 32), outlines and shadows.",
+      "additionalProperties": false,
+      "properties": {
+        "radius": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 32,
+          "description": "One radius for every part (buttons and fields stay round until it is smaller)."
+        },
+        "button": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 32,
+          "description": "Round buttons (20 keeps them circles)."
+        },
+        "card": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 32,
+          "description": "Cards, rows, the player bar."
+        },
+        "panel": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 32,
+          "description": "Side panels."
+        },
+        "field": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 32,
+          "description": "Search and text fields."
+        },
+        "art": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 32,
+          "description": "Album art and thumbnails (square by default)."
+        },
+        "menu": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 32,
+          "description": "Right-click menus."
+        },
+        "border": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 4,
+          "description": "Outline width around panels, cards and the player bar."
+        },
+        "shadows": {
+          "type": "boolean",
+          "description": "Drop shadows under floating panels and menus."
+        }
+      }
+    },
+    "font": {
+      "type": "object",
+      "description": "The theme's font (applies at the next start).",
+      "additionalProperties": false,
+      "properties": {
+        "family": {
+          "type": "string",
+          "description": "An installed font family."
+        },
+        "file": {
+          "type": "string",
+          "pattern": "^[^/\\\\:.][^/\\\\:]*\\.([tT][tT][fF]|[oO][tT][fF])$",
+          "description": "A .ttf / .otf file name in the themes folder."
+        }
+      }
+    },
+    "images": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "background": {
+          "type": "string",
+          "pattern": "^[^/\\\\:.][^/\\\\:]*\\.([pP][nN][gG]|[jJ][pP][eE]?[gG]|[wW][eE][bB][pP])$",
+          "description": "Window background picture in the themes folder."
+        },
+        "background_dim": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Window color over the picture (0.4 by default)."
+        },
+        "icons": {
+          "type": "string",
+          "pattern": "^[^/\\\\:.][^/\\\\:.]*$",
+          "description": "Folder of .svg icons in the themes folder, named like the app's."
+        }
+      }
+    },
+    "layout": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "player": {
+          "enum": [
+            "bottom",
+            "top"
+          ],
+          "description": "Player bar position."
+        },
+        "library": {
+          "enum": [
+            "left",
+            "right"
+          ],
+          "description": "Library panel side (the queue takes the other)."
+        },
+        "density": {
+          "enum": [
+            "compact",
+            "normal",
+            "roomy"
+          ],
+          "description": "Space around the window's main parts."
+        }
+      }
+    },
+    "player_bar": {
+      "type": "object",
+      "description": "Controls in the player bar's three groups (each placed once; play is always kept).",
+      "additionalProperties": false,
+      "properties": {
+        "left": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "art",
+              "title",
+              "like",
+              "shuffle",
+              "prev",
+              "play",
+              "next",
+              "repeat",
+              "stop",
+              "volume",
+              "mini_player",
+              "lyrics",
+              "queue",
+              "radio"
+            ]
+          }
+        },
+        "center": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "art",
+              "title",
+              "like",
+              "shuffle",
+              "prev",
+              "play",
+              "next",
+              "repeat",
+              "stop",
+              "volume",
+              "mini_player",
+              "lyrics",
+              "queue",
+              "radio"
+            ]
+          }
+        },
+        "right": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "art",
+              "title",
+              "like",
+              "shuffle",
+              "prev",
+              "play",
+              "next",
+              "repeat",
+              "stop",
+              "volume",
+              "mini_player",
+              "lyrics",
+              "queue",
+              "radio"
+            ]
+          }
+        }
+      }
     }
   }
 }

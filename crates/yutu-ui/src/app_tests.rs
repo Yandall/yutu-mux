@@ -9058,6 +9058,17 @@ fn snapshot_artist_page() -> yutu_core::ArtistPage {
 #[test]
 #[ignore]
 fn layout_snapshots() {
+    fn copy_dir(src: &std::path::Path, dst: &std::path::Path) {
+        std::fs::create_dir_all(dst).unwrap();
+        for e in std::fs::read_dir(src).unwrap().flatten() {
+            let to = dst.join(e.file_name());
+            if e.path().is_dir() {
+                copy_dir(&e.path(), &to);
+            } else {
+                std::fs::copy(e.path(), to).unwrap();
+            }
+        }
+    }
     let dir = std::env::var("YUTU_SNAPSHOT_DIR")
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|_| {
@@ -9103,6 +9114,19 @@ fn layout_snapshots() {
                 continue;
             }
             let mut s = test_state();
+            // A themes folder to test with (`YUTU_SNAPSHOT_THEME_DIR`:
+            // theme files plus their pictures, icons and fonts).
+            // Copied into a folder of this run's own (test states
+            // share the temp dir's `themes` folder otherwise).
+            if let Ok(src) = std::env::var("YUTU_SNAPSHOT_THEME_DIR") {
+                let own = std::env::temp_dir()
+                    .join(format!("yutu-snapshot-themes-{}", std::process::id()));
+                s.library_path = own.join("library.db").to_string_lossy().into_owned();
+                let dst = themes_dir(&s.library_path);
+                let _ = std::fs::remove_dir_all(&dst);
+                copy_dir(std::path::Path::new(&src), &dst);
+                let _ = s.update(Message::ReloadThemes);
+            }
             // Theme under test (`YUTU_SNAPSHOT_THEME=light`, any id).
             if let Ok(theme) = std::env::var("YUTU_SNAPSHOT_THEME") {
                 let _ = s.update(Message::ThemeSelected(theme));
@@ -14096,5 +14120,223 @@ fn classic_vis_runs_only_while_the_skin_player_plays() {
     assert!(s.classic_vis.at_rest());
     assert!(!s.classic_vis_running());
     set_tokens(Tokens::DARK);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A theme state with `toml` saved as `styled.toml` (plus `files`
+/// beside it) and picked, and a song playing.
+fn styled_state(toml: &str, files: &[(&str, &[u8])]) -> (AppState, std::path::PathBuf) {
+    let (mut s, dir) = theme_test_state();
+    let themes = themes_dir(&s.library_path);
+    std::fs::create_dir_all(&themes).unwrap();
+    std::fs::write(themes.join("styled.toml"), toml).unwrap();
+    for (name, bytes) in files {
+        let path = themes.join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, bytes).unwrap();
+    }
+    let _ = s.update(Message::ReloadThemes);
+    let _ = s.update(Message::ThemeSelected("styled".into()));
+    assert_eq!(s.active_theme().id, "styled");
+    for i in 0..4 {
+        let mut t = mk_track(&format!("st{i}"), "Title", "Artist");
+        t.duration_secs = 200;
+        s.queue.push(t);
+    }
+    s.queue.jump_to(0);
+    let size = iced::Size::new(1280.0, 800.0);
+    let _ = s.update(Message::WindowResized(size));
+    settle(&mut s);
+    (s, dir)
+}
+
+/// Every message a click sends across one window row (every 12px:
+/// narrower than any player bar button).
+fn sweep_row(s: &AppState, y: f32) -> Vec<String> {
+    let size = iced::Size::new(1280.0, 800.0);
+    let mut out = Vec::new();
+    let mut x = 4.0;
+    while x < size.width {
+        for m in click_view(s, size, iced::Point::new(x, y)) {
+            let name = format!("{m:?}");
+            let name = name.split('(').next().unwrap_or("").to_string();
+            if !out.contains(&name) {
+                out.push(name);
+            }
+        }
+        x += 12.0;
+    }
+    out
+}
+
+#[test]
+fn theme_player_bar_holds_the_controls_it_lists() {
+    let (s, dir) = styled_state(
+        r#"
+[player_bar]
+left = ["art", "title"]
+center = ["stop", "prev", "play", "next"]
+right = ["queue", "radio", "volume"]
+"#,
+        &[],
+    );
+    let wh = 800.0;
+    let mut seen = Vec::new();
+    for y in [wh - 70.0, wh - 56.0, wh - 44.0] {
+        for m in sweep_row(&s, y) {
+            if !seen.contains(&m) {
+                seen.push(m);
+            }
+        }
+    }
+    for want in [
+        "Stop",
+        "Prev",
+        "TogglePause",
+        "Next",
+        "ToggleRightPin",
+        "StartRadio",
+    ] {
+        assert!(seen.iter().any(|m| m == want), "{want} missing: {seen:?}");
+    }
+    // Left out of the theme: no like, shuffle, repeat, lyrics.
+    for gone in ["Like", "ToggleShuffle", "CycleRepeat", "ToggleDrawer"] {
+        assert!(
+            !seen.iter().any(|m| m == gone),
+            "{gone} still there: {seen:?}"
+        );
+    }
+    set_tokens(Tokens::DARK);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn theme_player_bar_on_top_moves_the_bar_and_its_hover_strip() {
+    let (mut s, dir) = styled_state("[layout]\nplayer = \"top\"\n", &[]);
+    assert!(s.player_on_top());
+    // The transport answers near the top now, not at the bottom.
+    let top: Vec<String> = [40.0, 52.0, 64.0]
+        .into_iter()
+        .flat_map(|y| sweep_row(&s, y))
+        .collect();
+    assert!(top.iter().any(|m| m == "TogglePause"), "{top:?}");
+    let bottom = sweep_row(&s, 800.0 - 50.0);
+    assert!(!bottom.iter().any(|m| m == "TogglePause"), "{bottom:?}");
+    // Hovering the left edge in the bar never opens the rail; below
+    // the bar it does (unpinned).
+    assert!(s.in_player_zone(40.0));
+    assert!(!s.in_player_zone(790.0));
+    s.sidebar_pinned = false;
+    s.sidebar_latched = false;
+    let _ = s.update(Message::CursorMoved(iced::Point::new(10.0, 40.0)));
+    assert!(!s.sidebar_latched);
+    let _ = s.update(Message::CursorMoved(iced::Point::new(10.0, 400.0)));
+    assert!(s.sidebar_latched);
+    set_tokens(Tokens::DARK);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn swapped_panels_open_from_their_own_edge() {
+    let (mut s, dir) = styled_state("[layout]\nlibrary = \"right\"\n", &[]);
+    assert!(s.library_right());
+    s.sidebar_pinned = false;
+    s.right_pinned = false;
+    s.sidebar_latched = false;
+    s.right_latched = false;
+    // Left edge: the queue now.
+    let _ = s.update(Message::CursorMoved(iced::Point::new(10.0, 300.0)));
+    assert!(s.right_latched && !s.sidebar_latched);
+    // Right edge: the library.
+    let _ = s.update(Message::CursorMoved(iced::Point::new(1275.0, 300.0)));
+    assert!(s.sidebar_latched && !s.right_latched);
+    // The center row lays the library out last (right).
+    settle(&mut s);
+    assert!(s.left_slot_w() == s.right_slot_w());
+    set_tokens(Tokens::DARK);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn theme_shapes_and_density_reach_the_tokens() {
+    let (mut s, dir) = styled_state(
+        "[shape]\nradius = 0\nborder = 2\nshadows = false\n[layout]\ndensity = \"roomy\"\n",
+        &[],
+    );
+    assert_eq!(tk().shape.card, 0.0);
+    assert_eq!(button_r(), 0.0, "round buttons square off");
+    assert_eq!(card_bg(&iced::Theme::Dark).border.width, 2.0);
+    assert_eq!(soft_shadow(0.6, 28.0), iced::Shadow::default());
+    assert!(window_pad_x() > WINDOW_PAD_X);
+    // Back on Dark: the app's own look, exactly.
+    let _ = s.update(Message::ThemeSelected("dark".into()));
+    assert_eq!(tk(), Tokens::DARK);
+    assert_eq!(button_r(), 999.0);
+    assert_eq!(card_r(8.0), 8.0);
+    assert_eq!(card_bg(&iced::Theme::Dark).border.width, 0.0);
+    assert_eq!(window_pad_x(), WINDOW_PAD_X);
+    set_tokens(Tokens::DARK);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn theme_files_load_from_the_themes_folder() {
+    let mut png = Vec::new();
+    image::RgbaImage::from_pixel(2, 2, image::Rgba([200, 30, 90, 255]))
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .unwrap();
+    let icon = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="24" height="24"/></svg>"#;
+    let (mut s, dir) = styled_state(
+        "[images]\nbackground = \"bg.png\"\nicons = \"mine\"\n[font]\nfamily = \"Fira Sans\"\n",
+        &[
+            ("bg.png", &png),
+            ("mine/play.svg", icon),
+            ("mine/notes.txt", b"not an icon"),
+        ],
+    );
+    assert!(s.theme_assets.background.is_some());
+    assert!(icon_override("play").is_some());
+    assert!(icon_override("notes").is_none());
+    assert!(icon_override("pause").is_none(), "the rest stay Lucide");
+    // The font waits for a restart, saved for the next launch.
+    assert!(s.theme_font_needs_restart());
+    let store = LibraryStore::open(&s.library_path).unwrap();
+    assert_eq!(
+        store.get_pref(THEME_FONT_PREF).unwrap().as_deref(),
+        Some("name:Fira Sans")
+    );
+    // Another theme drops them all.
+    let _ = s.update(Message::ThemeSelected("dark".into()));
+    assert!(s.theme_assets.background.is_none());
+    assert!(icon_override("play").is_none());
+    assert_eq!(
+        store.get_pref(THEME_FONT_PREF).unwrap().as_deref(),
+        Some("")
+    );
+    assert!(!s.theme_font_needs_restart());
+    set_tokens(Tokens::DARK);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn startup_reads_the_saved_theme_font() {
+    assert_eq!(startup_theme_font(""), None);
+    assert_eq!(
+        startup_theme_font("name:Fira Sans").map(|(f, b)| (f, b.is_none())),
+        Some((FontFamily::Custom(intern_font_name("Fira Sans")), true))
+    );
+    // A font file: the family comes from inside the file.
+    let bundled = include_bytes!("../assets/fonts/AdwaitaSans-Regular.ttf");
+    let dir = std::env::temp_dir().join(format!("yutu-font-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("Mine.ttf");
+    std::fs::write(&path, bundled).unwrap();
+    let (family, bytes) = startup_theme_font(&format!("file:{}", path.display())).unwrap();
+    assert_eq!(family, FontFamily::Custom(intern_font_name("Adwaita Sans")));
+    assert_eq!(bytes.map(<[u8]>::len), Some(bundled.len()));
+    // Wrong type or missing: the user's own font.
+    std::fs::write(dir.join("Mine.txt"), bundled).unwrap();
+    assert!(startup_theme_font(&format!("file:{}", dir.join("Mine.txt").display())).is_none());
+    assert!(startup_theme_font(&format!("file:{}", dir.join("gone.ttf").display())).is_none());
     let _ = std::fs::remove_dir_all(&dir);
 }

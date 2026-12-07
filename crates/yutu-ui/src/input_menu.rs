@@ -416,12 +416,16 @@ impl<Message> overlay::Overlay<Message, iced::Theme, iced::Renderer>
                 border: iced::Border {
                     color: tk().outline,
                     width: 1.0,
-                    radius: 8.0.into(),
+                    radius: tk().shape.menu.into(),
                 },
-                shadow: iced::Shadow {
-                    color: tk().shadow.scale_alpha(0.45),
-                    offset: Vector::new(0.0, 4.0),
-                    blur_radius: 14.0,
+                shadow: if tk().shape.shadows {
+                    iced::Shadow {
+                        color: tk().shadow.scale_alpha(0.45),
+                        offset: Vector::new(0.0, 4.0),
+                        blur_radius: 14.0,
+                    }
+                } else {
+                    iced::Shadow::default()
                 },
                 snap: true,
             },
@@ -455,7 +459,7 @@ impl<Message> overlay::Overlay<Message, iced::Theme, iced::Renderer>
                 renderer.fill_quad(
                     Quad {
                         bounds: row,
-                        border: iced::Border::default().rounded(6),
+                        border: iced::Border::default().rounded(tk().shape.menu * 0.75),
                         ..Quad::default()
                     },
                     tk().outline,

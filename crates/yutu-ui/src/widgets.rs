@@ -79,6 +79,13 @@ pub(crate) fn heart_icon(
     if !liked {
         return btn_icon("heart", size, color);
     }
+    if let Some(themed) = icon_override("heart-filled") {
+        return svg(themed)
+            .width(size)
+            .height(size)
+            .style(move |_: &iced::Theme, _| svg::Style { color: Some(color) })
+            .into();
+    }
     pub(crate) const HEART: &str = include_str!("../assets/icons/heart.svg");
     // Parsed once: every liked row shares the handle.
     pub(crate) static FILLED_HEART: std::sync::LazyLock<svg::Handle> =
@@ -212,7 +219,7 @@ pub(crate) fn icon_hover(
     iced::widget::button::Style {
         background: hovered.then_some(iced::Background::Color(tk().surface_hover)),
         text_color: tk().text,
-        border: iced::Border::default().rounded(999),
+        border: iced::Border::default().rounded(button_r()),
         ..Default::default()
     }
 }
@@ -476,7 +483,7 @@ pub(crate) fn nav_arrow(
     iced::widget::button::Style {
         background: None,
         text_color: tk().text,
-        border: iced::Border::default().rounded(999),
+        border: iced::Border::default().rounded(button_r()),
         ..Default::default()
     }
 }
@@ -492,7 +499,7 @@ pub(crate) fn hover_row(
     iced::widget::button::Style {
         background: hovered.then_some(iced::Background::Color(tk().surface_hover)),
         text_color: tk().text,
-        border: iced::Border::default().rounded(8),
+        border: iced::Border::default().rounded(card_r(8.0)),
         ..Default::default()
     }
 }
@@ -517,7 +524,7 @@ pub(crate) fn glass_row(
         border: iced::Border {
             color: tk().text.scale_alpha(edge),
             width: if edge > 0.0 { 1.0 } else { 0.0 },
-            radius: 8.0.into(),
+            radius: card_r(8.0).into(),
         },
         ..Default::default()
     }
@@ -548,7 +555,7 @@ pub(crate) fn ghost_button(
                 tk().outline
             },
             width: 1.0,
-            radius: 20.0.into(),
+            radius: pill_r().into(),
         },
         ..Default::default()
     }
@@ -562,7 +569,7 @@ pub(crate) fn seg_group(_: &iced::Theme) -> iced::widget::container::Style {
         border: iced::Border {
             color: tk().outline,
             width: 1.0,
-            radius: 14.0.into(),
+            radius: card_r(14.0).into(),
         },
         ..Default::default()
     }
@@ -591,7 +598,7 @@ pub(crate) fn seg_button(
                 None
             },
             text_color: if active { tk().on_accent } else { tk().text },
-            border: iced::Border::default().rounded(10),
+            border: iced::Border::default().rounded(card_r(10.0)),
             ..Default::default()
         }
     }
@@ -620,7 +627,7 @@ pub(crate) fn seg_button_quiet(
             } else {
                 tk().text_muted
             },
-            border: iced::Border::default().rounded(10),
+            border: iced::Border::default().rounded(card_r(10.0)),
             ..Default::default()
         }
     }
@@ -667,7 +674,7 @@ pub(crate) fn selected_row(
     iced::widget::button::Style {
         background: Some(iced::Background::Color(tk().surface_hover)),
         text_color: tk().text,
-        border: iced::Border::default().rounded(8),
+        border: iced::Border::default().rounded(card_r(8.0)),
         ..Default::default()
     }
 }
@@ -684,7 +691,7 @@ pub(crate) fn card_button(
     iced::widget::button::Style {
         background: Some(iced::Background::Color(bg)),
         text_color: tk().text,
-        border: iced::Border::default().rounded(8),
+        border: iced::Border::default().rounded(card_r(8.0)),
         ..Default::default()
     }
 }
@@ -699,7 +706,7 @@ pub(crate) fn drop_gap(_: &iced::Theme) -> iced::widget::container::Style {
         border: iced::Border {
             color: tk().accent.scale_alpha(0.35),
             width: 1.0,
-            radius: 8.0.into(),
+            radius: card_r(8.0).into(),
         },
         ..Default::default()
     }
@@ -771,7 +778,7 @@ pub(crate) fn row_click(
     iced::widget::button::Style {
         background: None,
         text_color: tk().text,
-        border: iced::Border::default().rounded(8),
+        border: iced::Border::default().rounded(card_r(8.0)),
         ..Default::default()
     }
 }
@@ -785,7 +792,7 @@ pub(crate) fn row_bg(hovered: bool) -> impl Fn(&iced::Theme) -> iced::widget::co
         } else {
             iced::Color::TRANSPARENT
         })),
-        border: iced::Border::default().rounded(8),
+        border: iced::Border::default().rounded(card_r(8.0)),
         ..Default::default()
     }
 }

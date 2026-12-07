@@ -286,6 +286,9 @@ pub struct AppState {
     pub(crate) art_accent: Option<yutu_core::theme::Rgba>,
     /// Cover URL `art_accent` was read from (stale results are dropped).
     pub(crate) art_accent_url: Option<String>,
+    /// The active theme's background picture, icons and font pref
+    /// (`theme_assets.rs`).
+    pub(crate) theme_assets: crate::theme_assets::ThemeAssets,
     /// Decoded classic skin of the active theme (path + modification
     /// time as the cache key), drawn by the mini player.
     pub(crate) classic: Option<(

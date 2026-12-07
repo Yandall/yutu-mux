@@ -67,17 +67,26 @@ pub fn run(mpris: Option<yutu_desktop::SharedPlayer>, control: bool) -> iced::Re
     // registers (the System pick just leaves it unused) and the stored
     // family picks the renderer default. Scale reads live state, so
     // the slider applies instantly; the family is startup-fixed.
-    let startup_family = LibraryStore::open(&default_library_path())
-        .ok()
-        .and_then(|store| store.get_pref("font_family").unwrap_or(None))
+    let store = LibraryStore::open(&default_library_path()).ok();
+    let pref = |key: &str| store.as_ref().and_then(|s| s.get_pref(key).unwrap_or(None));
+    let mut startup_family = pref("font_family")
         .map(|raw| FontFamily::parse(&raw))
         .unwrap_or(FontFamily::Adwaita);
+    // The active theme's font (saved when the theme was applied) wins
+    // over the Font setting; a font file registers with the renderer.
+    let theme_font_raw = pref(THEME_FONT_PREF).unwrap_or_default();
+    let mut theme_font_bytes: Option<&'static [u8]> = None;
+    if let Some((family, bytes)) = startup_theme_font(&theme_font_raw) {
+        startup_family = family;
+        theme_font_bytes = bytes;
+    }
+    let _ = STARTUP_THEME_FONT.set(theme_font_raw);
     let _ = EFFECTIVE_FONT.set(startup_family);
     let _ = TEXT_BOOST.set(detect_text_boost());
     // A daemon instead of a single-window application: the mini player
     // is a second window. The main window opens at boot and closing it
     // quits (see `Message::WindowClosed`).
-    iced::daemon(
+    let app = iced::daemon(
         move || {
             let (mut state, task) = AppState::new();
             state.mpris = mpris.clone();
@@ -96,10 +105,14 @@ pub fn run(mpris: Option<yutu_desktop::SharedPlayer>, control: bool) -> iced::Re
         AppState::view_for,
     )
     .title(AppState::title_for)
-    .font(include_bytes!("../assets/fonts/AdwaitaSans-Regular.ttf").as_slice())
-    .default_font(body_font())
-    .scale_factor(|state: &AppState, _window| clamp_scale(state.ui_scale))
-    .theme(AppState::theme_for)
-    .subscription(AppState::subscription)
-    .run()
+    .font(include_bytes!("../assets/fonts/AdwaitaSans-Regular.ttf").as_slice());
+    let app = match theme_font_bytes {
+        Some(bytes) => app.font(bytes),
+        None => app,
+    };
+    app.default_font(body_font())
+        .scale_factor(|state: &AppState, _window| clamp_scale(state.ui_scale))
+        .theme(AppState::theme_for)
+        .subscription(AppState::subscription)
+        .run()
 }

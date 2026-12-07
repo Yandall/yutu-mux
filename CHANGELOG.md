@@ -23,6 +23,13 @@
 - Winamp skin sliders show what they set in the title area while held.
 - Winamp skin players show a live spectrum analyzer, like Winamp's,
   in the full window and the collapsed strip.
+- Themes can now change more than colors: corner shapes, outlines,
+  shadows, spacing and the font (see docs/THEMES.md).
+- Themes can set a background picture and replace the app's icons.
+- Themes can move the player bar to the top, swap the library and
+  queue panels, and choose which controls the player bar shows.
+- Player bar controls a theme can add: Stop, Queue and Song radio.
+- New built-in theme, Studio: square corners, player bar on top.
 - Volume leveling (Settings > Playback): songs play at a similar
   loudness, so quiet tracks no longer need a volume bump (#124).
 - Artist pages show every YouTube Music shelf: albums, singles & EPs,

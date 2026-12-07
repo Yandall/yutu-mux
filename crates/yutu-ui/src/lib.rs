@@ -28,6 +28,7 @@ mod search;
 mod state;
 mod storage;
 mod theme;
+mod theme_assets;
 mod themes;
 mod widgets;
 pub use app::*;
@@ -44,6 +45,7 @@ pub use search::*;
 pub use state::*;
 pub use storage::*;
 pub(crate) use theme::*;
+pub(crate) use theme_assets::*;
 pub(crate) use themes::*;
 pub(crate) use widgets::*;
 #[cfg(test)]

@@ -2552,32 +2552,23 @@ impl AppState {
                 // open anywhere inside panel + grace, collapse only outside.
                 // Y-gated above the player zone so the bottom strip never
                 // expands the rails.
-                let wh = self.window.map(|s| s.height).unwrap_or(800.0);
-                let above_player = p.y < wh - self.player_zone_h();
+                let above_player = !self.in_player_zone(p.y);
                 // Hover expand runs on the rails only: Narrow has no
                 // rail (header buttons open its drawers), and overlay
                 // modes ignore the pin.
                 let mode = self.layout();
                 let hover_mode = mode != LayoutMode::Narrow;
+                // Measured against the width each panel is opening to, so
+                // a fast cursor never outruns the glide; mirrored when the
+                // theme swaps the panels' sides.
                 if (!self.sidebar_pinned || mode.panels_overlay()) && hover_mode && !modal {
-                    if p.x < 72.0 && above_player {
-                        self.sidebar_latched = true;
-                    // Measured against the width the panel is opening
-                    // to, so a fast cursor never outruns the glide.
-                    } else if p.x >= self.sidebar_w.max(self.sidebar_target()) + SIDEBAR_GRACE
-                        || !above_player
-                    {
-                        self.sidebar_latched = false;
+                    if let Some(open) = self.edge_latch(true, p.x, above_player) {
+                        self.sidebar_latched = open;
                     }
                 }
                 if (!self.right_pinned || mode.panels_overlay()) && hover_mode && !modal {
-                    let ww = self.window.map(|s| s.width).unwrap_or(1280.0);
-                    if p.x > ww - RIGHT_RAIL_W - RIGHT_EXPAND_GRACE && above_player {
-                        self.right_latched = true;
-                    } else if p.x <= ww - self.right_w.max(self.right_target()) - RIGHT_GRACE
-                        || !above_player
-                    {
-                        self.right_latched = false;
+                    if let Some(open) = self.edge_latch(false, p.x, above_player) {
+                        self.right_latched = open;
                     }
                 }
                 return iced::Task::none();
@@ -2730,19 +2721,16 @@ impl AppState {
                 // Recompute the latch from the current cursor so unpinning
                 // with the cursor far away collapses immediately. Y-gated
                 // like CursorMoved so the player strip never expands.
-                let zone = self.player_zone_h();
-                let wh = self.window.map(|s| s.height).unwrap_or(800.0);
                 self.sidebar_latched = self.sidebar_pinned
-                    || self.cursor.is_some_and(|p| p.x < 72.0 && p.y < wh - zone);
+                    || self.cursor.is_some_and(|p| {
+                        self.edge_latch(true, p.x, !self.in_player_zone(p.y)) == Some(true)
+                    });
             }
             Message::ToggleRightPin => {
                 self.right_pinned = !self.right_pinned;
-                let ww = self.window.map(|s| s.width).unwrap_or(1280.0);
-                let wh = self.window.map(|s| s.height).unwrap_or(800.0);
-                let zone = self.player_zone_h();
                 self.right_latched = self.right_pinned
                     || self.cursor.is_some_and(|p| {
-                        p.x > ww - RIGHT_RAIL_W - RIGHT_EXPAND_GRACE && p.y < wh - zone
+                        self.edge_latch(false, p.x, !self.in_player_zone(p.y)) == Some(true)
                     });
             }
             Message::AnimationsToggled(on) => {

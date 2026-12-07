@@ -50,6 +50,7 @@ const BUILTIN: &[(&str, &str)] = &[
         include_str!("../assets/themes/catppuccin-latte.toml"),
     ),
     ("nord", include_str!("../assets/themes/nord.toml")),
+    ("studio", include_str!("../assets/themes/studio.toml")),
     ("rose-pine", include_str!("../assets/themes/rose-pine.toml")),
     (
         "tokyo-night",
@@ -127,7 +128,11 @@ pub(crate) fn theme_tokens(theme: &Theme, art_accent: Option<Rgba>) -> Tokens {
         };
         palette.on_accent = accent.readable_glyph();
     }
-    Tokens::from_palette(&palette, theme.base == Base::Light)
+    Tokens {
+        shape: theme.style.shape,
+        density: theme.style.layout.density,
+        ..Tokens::from_palette(&palette, theme.base == Base::Light)
+    }
 }
 
 impl AppState {
@@ -164,6 +169,7 @@ impl AppState {
         });
         set_tokens(theme_tokens(self.active_theme(), art));
         self.sync_classic_skin(false);
+        self.sync_theme_assets(false);
     }
 
     /// The accent the theme settles on (art accent when on and found,
@@ -211,6 +217,7 @@ impl AppState {
         self.theme_failures = failures;
         self.apply_theme();
         self.sync_classic_skin(true);
+        self.sync_theme_assets(true);
     }
 
     /// Load the saved picks (garbage keeps the defaults) and the theme
@@ -550,6 +557,26 @@ impl AppState {
                 self.language.skin_unreadable()
             };
             block = block.push(text(note).size(12).color(tk().text_muted));
+        }
+        // The theme picks a font: iced fixes the font at startup.
+        if self.theme_font_needs_restart() {
+            block = block.push(
+                text(self.language.theme_font_restart())
+                    .size(12)
+                    .color(tk().text_muted),
+            );
+        }
+        // Skipped values in the active theme's file (for theme authors).
+        let warnings = &self.active_theme().warnings;
+        if !warnings.is_empty() {
+            let mut lines = column![text(self.language.theme_warnings())
+                .size(12)
+                .color(tk().text_muted)]
+            .spacing(2);
+            for w in warnings.iter().take(6) {
+                lines = lines.push(text(format!("· {w}")).size(12).color(tk().text_muted));
+            }
+            block = block.push(lines);
         }
         block.into()
     }

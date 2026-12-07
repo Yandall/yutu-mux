@@ -386,6 +386,9 @@ pub struct Theme {
     /// Classic Winamp skin (`.wsz` file name in the themes folder) the
     /// mini player draws when this theme is active.
     pub skin: Option<String>,
+    /// Shapes, font, images, layout and player bar controls
+    /// (`crate::theme_style`; defaults are the app's own look).
+    pub style: crate::theme_style::ThemeStyle,
 }
 
 #[derive(Debug, Default, serde::Deserialize)]
@@ -396,6 +399,11 @@ struct ThemeFile {
     skin: Option<String>,
     #[serde(default)]
     colors: BTreeMap<String, String>,
+    shape: Option<crate::theme_style::Section>,
+    font: Option<crate::theme_style::Section>,
+    images: Option<crate::theme_style::Section>,
+    layout: Option<crate::theme_style::Section>,
+    player_bar: Option<crate::theme_style::Section>,
 }
 
 /// Spotifast key names mapped onto ours.
@@ -613,6 +621,14 @@ pub fn parse(id: &str, text: &str, format: Format) -> Result<Theme, ThemeError> 
         }
         _ => None,
     };
+    let style = crate::theme_style::parse_style(
+        file.shape.as_ref(),
+        file.font.as_ref(),
+        file.images.as_ref(),
+        file.layout.as_ref(),
+        file.player_bar.as_ref(),
+        &mut warnings,
+    );
     let name = file
         .name
         .map(|n| n.trim().to_string())
@@ -626,6 +642,7 @@ pub fn parse(id: &str, text: &str, format: Format) -> Result<Theme, ThemeError> 
         accent_from_art: file.accent_from_art.unwrap_or(false),
         warnings,
         skin,
+        style,
     })
 }
 
@@ -1014,6 +1031,36 @@ mod tests {
         assert_eq!(t.warnings.len(), 1, "{:?}", t.warnings);
         assert!(t.warnings[0].starts_with("accent"));
         assert_eq!(t.name, "green");
+    }
+
+    #[test]
+    fn style_sections_parse_from_toml_and_json() {
+        use crate::theme_style::{BarItem, FontChoice, PlayerPos};
+        let toml = r#"
+            [shape]
+            card = 2
+            [font]
+            file = "Mine.otf"
+            [images]
+            background = "bg.webp"
+            [layout]
+            player = "top"
+            [player_bar]
+            center = ["prev", "play", "next", "stop"]
+        "#;
+        let t = parse("t", toml, Format::Toml).unwrap();
+        assert!(t.warnings.is_empty(), "{:?}", t.warnings);
+        assert_eq!(t.style.shape.card, 2.0);
+        assert_eq!(t.style.font, FontChoice::File("Mine.otf".into()));
+        assert_eq!(t.style.images.background.as_deref(), Some("bg.webp"));
+        assert_eq!(t.style.layout.player, PlayerPos::Top);
+        assert_eq!(t.style.player_bar.center.last(), Some(&BarItem::Stop));
+        let json = r#"{"layout": {"library": "right"}, "shape": {"bogus": 1}}"#;
+        let t = parse("t", json, Format::Json).unwrap();
+        assert_eq!(t.warnings.len(), 1);
+        // No style sections: the app's own look (built-ins stay as-is).
+        let t = parse("t", "base = \"light\"", Format::Toml).unwrap();
+        assert_eq!(t.style, crate::theme_style::ThemeStyle::default());
     }
 
     #[test]
