@@ -901,6 +901,12 @@ impl Language {
     pub fn accent_from_art(self) -> String {
         self.tr("accent-from-art")
     }
+    pub fn skin_resize_hint(self) -> String {
+        self.tr("skin-resize-hint")
+    }
+    pub fn skin_unreadable(self) -> String {
+        self.tr("skin-unreadable")
+    }
     pub fn theme_import_failed(self, reason: &str) -> String {
         self.tr_args("theme-import-failed", &[("reason", reason)])
     }
@@ -1056,6 +1062,9 @@ impl Language {
     }
     pub fn needs_update_check(self) -> String {
         self.tr("needs-update-check")
+    }
+    pub fn eq_preamp(self, db: f32) -> String {
+        self.tr_args("eq-preamp", &[("db", &format!("{db:+.1}"))])
     }
     pub fn enable_custom_eq(self) -> String {
         self.tr("enable-custom-eq")

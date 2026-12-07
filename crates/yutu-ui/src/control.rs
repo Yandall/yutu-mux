@@ -151,6 +151,11 @@ impl AppState {
             "loading_track": self.loading_track,
             "position_secs": self.position_secs,
             "volume": self.volume,
+            "eq": {
+                "enabled": self.eq_enabled,
+                "preset": self.eq_preset,
+                "preamp_db": self.eq_preamp,
+            },
             "muted": self.muted,
             "shuffle": self.queue.shuffle,
             "repeat": format!("{:?}", self.queue.repeat).to_ascii_lowercase(),
@@ -328,6 +333,11 @@ impl AppState {
             "system_light": self.system_light,
             "accent_from_art": self.accent_from_art_on(),
             "art_accent": self.art_accent.map(|c| c.to_hex()),
+            "skin": active.skin,
+            "classic": self.classic_active(),
+            "skin_scale": self.skin_scale,
+            "skin_eq": self.skin_eq,
+            "skin_pl": self.skin_pl,
             "folder": themes_dir(&self.library_path).to_string_lossy(),
             "themes": self.themes.iter().map(|t| json!({
                 "id": t.id,
@@ -335,6 +345,7 @@ impl AppState {
                 "base": t.base.key(),
                 "builtin": is_builtin(&t.id),
                 "accent": t.palette.accent.to_hex(),
+                "skin": t.skin,
                 "warnings": t.warnings,
             })).collect::<Vec<_>>(),
             "failures": self.theme_failures.iter().map(|f| json!({
@@ -569,6 +580,7 @@ impl AppState {
                     want.unwrap_or(!self.lyrics_romaji),
                 )]
             }
+            Command::EqPreamp(db) => vec![Message::SetEqPreamp(db)],
             Command::Theme(arg) => match arg {
                 ThemeArg::List => {
                     reply.ok(self.control_theme());
@@ -589,6 +601,7 @@ impl AppState {
                 ThemeArg::AccentFromArt(want) => vec![Message::AccentFromArtToggled(
                     want.unwrap_or(!self.accent_from_art_on()),
                 )],
+                ThemeArg::SkinSize(k) => vec![Message::SkinScaleSelected(k)],
             },
             Command::Mini(arg) => match arg {
                 MiniArg::Toggle => vec![Message::ToggleMiniPlayer],

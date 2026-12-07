@@ -9,6 +9,28 @@ use dropdown::dropdown;
 use yutu_core::theme::{self as core_theme, Base, Format, Rgba, Theme};
 use yutu_core::LibraryStore;
 
+/// The Import theme picker. Filtered by extension (both cases: Linux
+/// portals match them case-sensitively, and old skins are often
+/// `.WSZ`), except on macOS: its open panel greys out extensions with
+/// no registered file type, which `.wsz` never has, so there every
+/// file is selectable and the import itself rejects non-themes with a
+/// clear message.
+#[cfg(feature = "file-picker")]
+fn theme_picker_dialog() -> rfd::AsyncFileDialog {
+    let dialog = rfd::AsyncFileDialog::new().set_title("Import theme");
+    if cfg!(target_os = "macos") {
+        dialog
+    } else {
+        dialog.add_filter("Theme", THEME_PICKER_EXTENSIONS)
+    }
+}
+
+/// File picker filter for Import theme (both cases, see the picker).
+#[cfg(feature = "file-picker")]
+pub(crate) const THEME_PICKER_EXTENSIONS: &[&str] = &[
+    "toml", "json", "wsz", "TOML", "JSON", "WSZ", "Wsz", "Toml", "Json",
+];
+
 /// Pref value for "follow the system light/dark setting".
 pub(crate) const THEME_SYSTEM: &str = "system";
 /// Default theme ids.
@@ -141,6 +163,7 @@ impl AppState {
             None
         });
         set_tokens(theme_tokens(self.active_theme(), art));
+        self.sync_classic_skin(false);
     }
 
     /// The accent the theme settles on (art accent when on and found,
@@ -187,6 +210,7 @@ impl AppState {
         self.themes = merge_themes(user);
         self.theme_failures = failures;
         self.apply_theme();
+        self.sync_classic_skin(true);
     }
 
     /// Load the saved picks (garbage keeps the defaults) and the theme
@@ -202,6 +226,16 @@ impl AppState {
             if let Some(raw) = store.get_pref("theme_dark").unwrap_or(None) {
                 self.theme_dark = raw;
             }
+            if let Some(v) = store.get_pref(SKIN_SCALE_PREF).unwrap_or(None) {
+                self.skin_scale = snap_skin_scale(v.parse().unwrap_or(f32::NAN));
+            }
+            self.skin_eq = store.get_pref(SKIN_EQ_PREF).unwrap_or(None).as_deref() != Some("0");
+            self.skin_pl = store.get_pref(SKIN_PL_PREF).unwrap_or(None).as_deref() != Some("0");
+            let on = |key: &str| store.get_pref(key).unwrap_or(None).as_deref() == Some("1");
+            self.skin_main_shade = on(SKIN_MAIN_SHADE_PREF);
+            self.skin_eq_shade = on(SKIN_EQ_SHADE_PREF);
+            self.skin_pl_shade = on(SKIN_PL_SHADE_PREF);
+            self.classic_remaining = on(SKIN_REMAINING_PREF);
             self.accent_from_art = match store.get_pref("accent_from_art").unwrap_or(None) {
                 Some(v) if v == "1" => Some(true),
                 Some(v) if v == "0" => Some(false),
@@ -221,6 +255,9 @@ impl AppState {
     /// folder under a safe id (validated first, so a broken file is
     /// refused instead of landing in the folder). Returns the new id.
     pub(crate) fn import_theme_file(&mut self, src: &std::path::Path) -> Result<String, String> {
+        if core_theme::is_skin_path(src) {
+            return self.import_skin_file(src);
+        }
         let format = Format::from_path(src)
             .ok_or_else(|| core_theme::ThemeError::BadExtension.to_string())?;
         let theme = core_theme::load_file(src).map_err(|e| e.to_string())?;
@@ -306,14 +343,31 @@ impl AppState {
         )
     }
 
+    /// Skin import: check that it decodes, copy the `.wsz` in and write
+    /// an editable theme file beside it (the skin's colors, pointing at
+    /// the skin). Returns the new id.
+    pub(crate) fn import_skin_file(&mut self, src: &std::path::Path) -> Result<String, String> {
+        let skin = yutu_core::winamp::ClassicSkin::open(src).map_err(|e| e.to_string())?;
+        let stem = src.file_stem().and_then(|s| s.to_str()).unwrap_or("skin");
+        let id = core_theme::sanitize_id(stem);
+        let dir = themes_dir(&self.library_path);
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let file = format!("{id}.wsz");
+        std::fs::copy(src, dir.join(&file)).map_err(|e| e.to_string())?;
+        let toml =
+            yutu_core::winamp::skin_theme_toml(&skin, &yutu_core::winamp::skin_name(stem), &file);
+        let _ = std::fs::remove_file(dir.join(format!("{id}.json")));
+        std::fs::write(dir.join(format!("{id}.toml")), toml).map_err(|e| e.to_string())?;
+        self.reload_themes();
+        Ok(id)
+    }
+
     /// System file picker for a theme file (`.toml` / `.json`).
     #[cfg(feature = "file-picker")]
     pub(crate) fn theme_browse_task() -> iced::Task<Message> {
         iced::Task::perform(
             async move {
-                rfd::AsyncFileDialog::new()
-                    .set_title("Import theme")
-                    .add_filter("Theme", &["toml", "json"])
+                theme_picker_dialog()
                     .pick_file()
                     .await
                     .map(|h| h.path().to_path_buf())
@@ -481,14 +535,23 @@ impl AppState {
             }
             block = block.push(lines);
         }
-        block
-            .push(
-                toggler(self.accent_from_art_on())
-                    .label(self.language.accent_from_art())
-                    .on_toggle(Message::AccentFromArtToggled)
-                    .style(red_toggle),
-            )
-            .into()
+        block = block.push(
+            toggler(self.accent_from_art_on())
+                .label(self.language.accent_from_art())
+                .on_toggle(Message::AccentFromArtToggled)
+                .style(red_toggle),
+        );
+        // Winamp skin themes: how to size the classic mini player, or
+        // why it is missing (the skin file is gone or unreadable).
+        if self.active_theme().skin.is_some() {
+            let note = if self.classic_active() {
+                self.language.skin_resize_hint()
+            } else {
+                self.language.skin_unreadable()
+            };
+            block = block.push(text(note).size(12).color(tk().text_muted));
+        }
+        block.into()
     }
 }
 

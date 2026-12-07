@@ -48,6 +48,7 @@ pub mod update;
 mod update_install_tests;
 #[cfg(test)]
 mod update_tests;
+pub mod winamp;
 pub mod ytdlp;
 
 /// Builder for the process-wide HTTP clients. The app runs every

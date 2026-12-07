@@ -1501,6 +1501,7 @@ impl AppState {
             }
             Message::SelectEqPreset(name) => self.select_eq_preset(&name),
             Message::SetEqBand(index, gain) => self.set_eq_band(index, gain),
+            Message::SetEqPreamp(db) => self.set_eq_preamp(db),
             Message::EqToggled(on) => self.toggle_eq(on),
             Message::ScrobbleToggled(on) => {
                 self.scrobble_enabled = on;
@@ -2833,18 +2834,21 @@ impl AppState {
                 self.theme_pick = id;
                 self.save_theme_pref("theme", &self.theme_pick);
                 self.apply_theme();
+                return self.sync_mini_style(false);
             }
             Message::ThemeLightSelected(id) => {
                 self.sort_menu = None;
                 self.theme_light = id;
                 self.save_theme_pref("theme_light", &self.theme_light);
                 self.apply_theme();
+                return self.sync_mini_style(false);
             }
             Message::ThemeDarkSelected(id) => {
                 self.sort_menu = None;
                 self.theme_dark = id;
                 self.save_theme_pref("theme_dark", &self.theme_dark);
                 self.apply_theme();
+                return self.sync_mini_style(false);
             }
             Message::SystemThemeChanged(mode) => {
                 // `None` (no preference reported) keeps the last mode.
@@ -2854,8 +2858,26 @@ impl AppState {
                     iced::theme::Mode::None => {}
                 }
                 self.apply_theme();
+                return self.sync_mini_style(false);
             }
-            Message::ReloadThemes => self.reload_themes(),
+            Message::ReloadThemes => {
+                self.reload_themes();
+                return self.sync_mini_style(false);
+            }
+            Message::ClassicButton(b) => return self.classic_button(b),
+            Message::ClassicVisTick => self.classic_vis_tick(),
+            Message::ClassicMarqueeTick => {
+                self.classic_marquee = self.classic_marquee.wrapping_add(1);
+            }
+            Message::ClassicResizeTo(scale) => return self.classic_resize_to(scale),
+            Message::ClassicResizeEnd => return self.classic_resize_end(),
+            Message::ClassicResizeNative => return self.classic_resize_native(),
+            Message::MiniResized(size) => self.mini_resized(size),
+            Message::SkinScaleSelected(scale) => {
+                self.skin_scale = snap_skin_scale(scale);
+                self.save_theme_pref(SKIN_SCALE_PREF, &self.skin_scale.to_string());
+                return self.sync_mini_style(true);
+            }
             Message::OpenThemesFolder => {
                 let dir = themes_dir(&self.library_path);
                 // Detached: `open::that` waits for the opener, and some
@@ -3958,6 +3980,7 @@ impl AppState {
                     self.art_blur_task(),
                     self.mini_cover_task(),
                     self.art_accent_task(),
+                    self.classic_resize_settle(),
                 ];
                 // Playlist page cover: keep asking for the large art (the
                 // fetch itself skips cached, in-flight and cooled URLs),
@@ -4017,8 +4040,11 @@ impl AppState {
                 }
                 // EQ curve saver: gains/bypass persist on change (drags
                 // settle within a tick, no write storm).
-                if self.eq_saved.as_ref().is_none_or(|(n, g, e)| {
-                    *n != self.eq_preset || *g != self.eq_gains || *e != self.eq_enabled
+                if self.eq_saved.as_ref().is_none_or(|(n, g, e, p)| {
+                    *n != self.eq_preset
+                        || *g != self.eq_gains
+                        || *e != self.eq_enabled
+                        || *p != self.eq_preamp
                 }) {
                     self.persist_eq();
                 }

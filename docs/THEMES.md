@@ -69,6 +69,9 @@ instead and the file gets a warning.
 
 ### Color keys
 
+Besides `name`, `base`, `accent_from_art` and `[colors]`, a theme can
+name a Winamp skin with `skin = "file.wsz"` (see Winamp skins below).
+
 | Key | Used for | Dark | Light |
 |---|---|---|---|
 | `window` | app background | `#0A0A0A` | `#F0F0F2` |
@@ -147,6 +150,50 @@ accepted and ignored.
 { "base": "dark", "colors": { "accent": "#1DB954", "secondary": "#A0A0A0" } }
 ```
 
+## Winamp skins
+
+Classic Winamp 2 skins (`.wsz`, e.g. from
+[skins.webamp.org](https://skins.webamp.org)) work as themes:
+
+- **Import theme** accepts a `.wsz`: it is copied into the themes
+  folder with a generated `.toml` beside it (the skin's colors, ready
+  to tweak). A `.wsz` dropped straight into the folder works too.
+- The whole app takes the skin's colors: its playlist colors
+  (`pledit.txt`) become the surfaces and text, the main window's tone
+  the background, its most vivid playlist or visualizer color the
+  accent. The readability rules above still apply.
+- The mini player becomes the skin's classic 275x116 window: title
+  marquee, time, play state, seek bar, volume, transport buttons,
+  shuffle and repeat all work. Drag it by the title bar. Close closes
+  the mini player; minimize and eject bring back the full app. The
+  window takes the skin's shape (`region.txt`) on Linux and macOS.
+- The main window's EQ and PL buttons show the skin's equalizer
+  (On, Presets, the preamp and the 10 bands drive the app's EQ) and playlist (the
+  queue: double-click plays a song, Rem removes the selected one, Sel
+  selects the current one, the wheel scrolls) windows, stacked below
+  it like Winamp 2.
+- While you drag a slider, the title area shows what it sets, like
+  Winamp: `VOLUME: 48%`, `SEEK TO: 1:23/3:48 (36%)`,
+  `EQ: 250HZ +3.0 DB`, `PREAMP: -2.0 DB`.
+- The visualizer box shows a live spectrum analyzer (19 bars with
+  falling peaks, in the skin's visualizer colors) while music plays,
+  with the mpv backend (the rodio fallback cannot measure).
+- Each window's shade button collapses it to a thin strip (Winamp's
+  windowshade, the main strip keeps a small analyzer); clicking the
+  time shows the remaining time; the
+  clutter bar's D toggles 1x / 2x, O and I (like Options, List, Add
+  and eject) bring back the full app.
+- Drag the mini player's bottom-right corner to resize it (1x to 4x,
+  keeping the skin's shape; 2x by default), or use
+  `yutu-mux ctl theme size 1.5`.
+
+Any theme can use a skin with `skin = "file.wsz"` (a file name in the
+themes folder, never a path). Only classic skins are supported:
+modern `.wal` skins are not. Clicking the visualizer (Winamp's
+oscilloscope mode), balance, Auto, the clutter bar's V and the playlist's Misc menu have no matching
+feature in the app and do nothing. Skins are read with size limits (8 MB
+file, 32 MB unpacked).
+
 ## Editor completion
 
 [`theme.schema.json`](theme.schema.json) describes the format. Editors
@@ -161,4 +208,5 @@ yutu-mux ctl theme                 # themes, picks, failures (JSON)
 yutu-mux ctl theme set nord        # or: theme set system
 yutu-mux ctl theme reload
 yutu-mux ctl theme art on
+yutu-mux ctl theme size 2          # Winamp skin mini player scale (1 to 4)
 ```

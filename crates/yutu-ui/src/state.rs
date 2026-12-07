@@ -597,6 +597,8 @@ pub enum Message {
     },
     SelectEqPreset(String),
     SetEqBand(usize, f32),
+    /// EQ preamp in dB (classic equalizer, Settings, `ctl eq preamp`).
+    SetEqPreamp(f32),
     EqToggled(bool),
     SeekPreview(f32),
     SeekRelease,
@@ -933,6 +935,21 @@ pub enum Message {
     ImportThemeBrowse,
     /// The picked theme file (`None` when cancelled).
     ThemeImportPicked(Option<std::path::PathBuf>),
+    /// A classic (Winamp skin) mini player button, released over itself.
+    ClassicButton(crate::classic::ClassicButton),
+    /// Step the classic window's title marquee.
+    ClassicMarqueeTick,
+    /// Read the band levels for the classic skin spectrum analyzer.
+    ClassicVisTick,
+    /// Classic window scale (`ctl theme size`, clutter bar D).
+    SkinScaleSelected(f32),
+    /// Classic window corner drag: live scale, then its end.
+    ClassicResizeTo(f32),
+    ClassicResizeEnd,
+    /// Classic window corner drag handed to the compositor (Hyprland).
+    ClassicResizeNative,
+    /// The mini window's size changed (compositor resize).
+    MiniResized(iced::Size),
     /// Accent from album art toggle (Settings Appearance).
     AccentFromArtToggled(bool),
     /// Accent read from a cover (`None`: art too gray or unreadable).

@@ -276,11 +276,13 @@ theme-dark-pick = Theme in dark mode
 theme-import = Import theme
 theme-open-folder = Open themes folder
 theme-reload = Reload themes
-theme-hint = Themes are .toml or .json files in the themes folder. Copy one to make your own.
+theme-hint = Themes are .toml or .json files (or Winamp .wsz skins) in the themes folder. Copy one to make your own.
 theme-failures = Some theme files could not be used:
 theme-import-failed = Theme import failed: { $reason }
 theme-folder-failed = Failed to open the themes folder.
 accent-from-art = Accent color from album art
+skin-resize-hint = Drag the Winamp mini player's bottom-right corner to resize it.
+skin-unreadable = This theme's Winamp skin could not be read: the mini player keeps its usual look.
 animations-section = Animations
 enable-animations = Enable animations
 animation-duration = Animation duration: { $ms } ms
@@ -335,6 +337,7 @@ up-to-date = Up to date ({ $version }).
 ## Equalizer (Settings)
 
 enable-custom-eq = Enable custom EQ
+eq-preamp = Preamp: { $db } dB
 eq-needs-mpv = EQ needs the mpv backend: install libmpv / rebuild with --features mpv.
 eq-no-device = EQ: no audio device.
 eq-saved = EQ: { $name } (kept; toggle EQ on to hear it)

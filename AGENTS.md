@@ -228,6 +228,50 @@
   thread-local). Reload on button, `ctl theme reload` and main
   window focus. Art accent: read from the cover on disk (Tick),
   keyed by cover URL + window color, glides `ACCENT_GLIDE_MS`.
+- **Winamp skins** (`yutu_core::winamp`, `yutu-ui/src/classic.rs`):
+  `.wsz` read in memory with caps (8 MB file, 512 entries, 4 MB per
+  entry, 32 MB unpacked), names matched by lowercase base name, only
+  `main.bmp` required (missing sheets just go undrawn: the base skin
+  is Nullsoft's, never ship it). A theme names its skin by bare file
+  name (`skin = "x.wsz"`, paths refused); a bare `.wsz` in the folder
+  is a theme by itself, import writes an editable `.toml` beside it
+  (`skin_theme_toml`, colors pre-resolved so it loads warning-free).
+  Sprite/layout coordinates follow Webamp (MIT); tests use the
+  synthetic `fixture_wsz` (no third-party skins in the repo). The
+  classic mini player is one canvas (`ClassicWindow`) drawing a
+  `Stack`: main window, then equalizer and playlist (main EQ/PL
+  buttons, prefs `skin_eq`/`skin_pl`), resized via `sync_mini_style`.
+  Seek goes through `SeekPreview`/`SeekRelease`, bands `SetEqBand`,
+  playlist double-click `QueueJump`, Rem `RemoveFromQueue`; buttons
+  fire on release over themselves (`Message::ClassicButton`), no
+  minimize (Wayland). Every window shades (`skin_*_shade`); the time
+  flips to remaining (`skin_remaining`); clutter D toggles 1x/2x.
+  Spectrum analyzer (main box and shaded strip): libmpv exposes no
+  PCM, so mpv `af` always ends with a lavfi graph (`meter_filter`)
+  that bandpasses a mono copy into `SPECTRUM_BANDS` (19) channels
+  merged beside the real pair, one `astats` tags each band's level,
+  `pan` drops the bands (audio untouched, forced stereo). Read as
+  `af-metadata/yutumeter` (`spectrum_db`, channels 3..) on a 40ms
+  tick only while the classic player plays (`classic_vis_running`);
+  bars jump up, fall `VIS_FALL`, peaks float down. A graph that fails
+  to build kills mpv's audio: keep to core FFmpeg filters and keep
+  `analyzer_reads_band_levels_from_mpv` (ignored, libmpv) passing.
+  Held sliders show a Winamp readout in the marquee (`status_for`,
+  canvas-local). The EQ preamp (`eq_preamp`, `SetEqPreamp`) is a
+  lavfi `volume` in front of the bands (`af_chain_with_preamp`, left
+  out at 0 dB), bypassed with them, throttled and saved like a band.
+  `classic_controls_each_send_their_message` clicks every control
+  through the real widget; `every_drawn_sprite_is_loaded` guards the
+  crop list. Canvas fills draw beneath images: anything over
+  a sprite must be an image (EQ curve dots). Size `skin_scale` (1 to 4,
+  2 default): the bottom-right corner drags it, client-side (canvas
+  tracks the pointer, window grows from its fixed top-left) except on
+  Hyprland, which keeps a resized window's center: there it is a
+  compositor `drag_resize` (`ClassicResizeNative`, sizes back as
+  `MiniResized`, Tick settles after `RESIZE_SETTLE_MS`). Ends snap to
+  quarter steps and are saved. Shape from `region.txt` only on transparent
+  platforms. Decoded once per file (`sync_classic_skin`: name compare
+  per frame, stat on reload).
 - **MPRIS**: `PlayerCommand` inbox drained on Tick (≤0.5s lag) +
   1Hz `PropertiesChanged` watch loop with `Rate`. Must support
   play/pause/next/prev/seek/volume/shuffle/loop and track the timeline.
@@ -423,6 +467,8 @@ cargo test -p yutu-ui --lib layout_snapshots -- --ignored
 - `crates/yutu-ui/src/theme.rs` / `themes.rs`: live tokens and style
   fns / theme catalog, picks, Settings block, art accent.
 - `crates/yutu-ui/assets/themes/`: built-in themes (user format).
+- `crates/yutu-core/src/winamp.rs` / `crates/yutu-ui/src/classic.rs`:
+  Winamp `.wsz` reading, sprites, skin palette / classic mini player.
 - `crates/yutu-ui/src/mini_player.rs`: mini player window (settings,
   pill view, progress ring, lyrics ticker, per-window dispatch).
 - `crates/yutu-ui/src/i18n.rs`: app `Language`, Fluent lookup with
