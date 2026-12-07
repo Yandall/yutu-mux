@@ -17,7 +17,9 @@
 //!     focus, Wayland size-hint re-pin and grab leave, client positions
 //!     on X11, macOS and Windows, macOS layer gravity (no stretched
 //!     frame while the lyrics toggle resizes the window).
-//!   - The art and title are the drag handle (no title bar).
+//!   - The art and title are the drag handle (no title bar). macOS:
+//!     the drag starts from the held press, so a click that focuses
+//!     the window never grabs it by its top-left corner.
 //!   - Sizes are logical units times the UI scale, so the window always
 //!     fits its content at any scale.
 //!   - Its own app id ([`MINI_APP_ID`], Linux) so compositor rules can
@@ -241,6 +243,18 @@ fn macos_pin_layers(id: iced::window::Id) -> iced::Task<Message> {
     .discard()
 }
 
+/// macOS only: start the window drag from the held press (winit's
+/// drag reads AppKit's current event, which on a window that was not
+/// focused is not the press and snaps the corner to the cursor; see
+/// `yutu_desktop::macos_window::begin_drag`).
+#[cfg(target_os = "macos")]
+fn macos_drag(id: iced::window::Id) -> iced::Task<Message> {
+    iced::window::run(id, |w| {
+        yutu_desktop::macos_window::begin_drag(w);
+    })
+    .discard()
+}
+
 /// Windows only: ask DWM for rounded corners on the opaque capsule
 /// window (Windows 11; older versions keep square corners).
 #[cfg(target_os = "windows")]
@@ -336,6 +350,14 @@ impl MiniPlatform {
     /// the window resizes (pinned to top-left contents gravity).
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub(crate) fn pins_layer_gravity(self) -> bool {
+        self == Self::MacOs
+    }
+
+    /// macOS: the drag starts from the held press itself, never from
+    /// whatever AppKit event is current (a click that focuses the
+    /// window would otherwise grab it by its top-left corner).
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub(crate) fn appkit_drag(self) -> bool {
         self == Self::MacOs
     }
 
@@ -1005,6 +1027,10 @@ impl AppState {
         mini.hovered = true;
         if mini.platform.grab_leave() {
             mini.drag_hold = Some(std::time::Instant::now());
+        }
+        #[cfg(target_os = "macos")]
+        if mini.platform.appkit_drag() {
+            return macos_drag(mini.id);
         }
         iced::window::drag(mini.id)
     }
