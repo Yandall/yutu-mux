@@ -21,8 +21,6 @@ Native Rust YouTube Music desktop app. Iced UI (no webview). Linux, macOS, and W
 
 - Real search, artist/album/playlist pages, queue + autoplay tail,
   shuffle/repeat, lyrics (LRCLIB), user playlists, likes/history
-- Streaming playback: mpv default (progressive URL streaming, seek,
-  EQ), rodio fallback (memory-only fetch)
 - 10-band graphic EQ (mpv-only, honest fallback message on rodio)
 - Local file scan, scrobble (Last.fm + ListenBrainz), live MPRIS
 - Cookie import sign-in with two-way library sync
