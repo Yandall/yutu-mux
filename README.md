@@ -28,8 +28,11 @@ Native Rust YouTube Music desktop app. Iced UI (no webview). Linux, macOS, and W
 - Cookie import sign-in with two-way library sync
 - Themes: built-in light/dark and popular palettes, your own theme
   files, accent from album art, classic Winamp skins with a Winamp
-  mini player ([docs/THEMES.md](docs/THEMES.md); make your own with
-  [docs/CREATING_A_THEME.md](docs/CREATING_A_THEME.md))
+  mini player ([docs/THEMES.md](docs/THEMES.md))
+- Theme styles beyond colors: corner shapes, outlines, spacing, font,
+  background picture, your own icons, player bar on top or bottom,
+  swapped side panels, and your pick of player bar controls (make your
+  own with [docs/CREATING_A_THEME.md](docs/CREATING_A_THEME.md))
 
 Honest limits: free-tier bitrate ceiling (128 kbps AAC is YouTube's,
 not ours; a signed-in Premium account streams 256 kbps AAC), no offline keep (streaming only), PO-token 403s
