@@ -18,6 +18,8 @@
 
 - Playing a song from a playlist now queues the whole playlist and
   starts at that song, so the earlier songs stay a Prev away (#147).
+- Expanding the queue panel scrolls to the playing song in the second
+  row, like the collapsed rail, instead of the last scroll position.
 
 ### Fixed
 
