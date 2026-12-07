@@ -26,6 +26,18 @@ impl AppState {
         tracks: Vec<Track>,
         label: impl Into<String>,
     ) -> iced::Task<Message> {
+        self.queue_many_at(tracks, label, 0)
+    }
+
+    /// [`Self::queue_many`] that starts playback at `start` (an index
+    /// into `tracks`, clamped): the whole list is queued, the songs
+    /// before `start` sit behind the current one as history.
+    pub(crate) fn queue_many_at(
+        &mut self,
+        tracks: Vec<Track>,
+        label: impl Into<String>,
+        start: usize,
+    ) -> iced::Task<Message> {
         let label = label.into();
         let n = tracks.len();
         if n == 0 {
@@ -41,7 +53,8 @@ impl AppState {
         // Warm art for the incoming head (thumbs, 12 tracks under the
         // task cap); the rest paints as the ahead-window reaches them
         // on advance. Deduped, so repeats cost nothing.
-        let art_tasks = self.artwork_tasks(&tracks);
+        let start = start.min(n - 1);
+        let art_tasks = self.artwork_tasks(&tracks[start..]);
         // Resolve in memory first, persist once: per-track SQLite traffic
         // (open + fsync each) freezes the GUI on long playlists.
         let resolved: Vec<Track> = tracks
@@ -52,7 +65,9 @@ impl AppState {
         for rt in resolved {
             self.queue.push(rt);
         }
-        self.queue.jump_to(first_new);
+        self.queue.jump_to(first_new + start);
+        // Playback jumps into this list: it is the new "Playing from".
+        self.playing_from = Some(label.clone());
         self.status = self.language.queued_tracks(&label, n);
         self.apply_volume();
         let mut tasks = art_tasks;
@@ -80,6 +95,8 @@ impl AppState {
         self.status = self.language.queued_tracks(label, n);
         self.publish_mpris();
         if was_empty {
+            // An add into an empty queue starts this list: label it.
+            self.playing_from = Some(label.to_string());
             self.queue.jump_to(0);
             self.apply_volume();
             return self.play_current_task();
@@ -533,6 +550,79 @@ impl AppState {
                 tracks: tracks.into_iter().cloned().collect(),
             })
             .collect()
+    }
+
+    /// Home album card action (menu Play / Shuffle / Add to queue).
+    /// The card is built from cached songs, which may be one song of
+    /// a 13-track album, so the real tracklist is fetched first and
+    /// the action runs once it lands (see [`Self::settle_pending_album`]).
+    pub(crate) fn home_album_action(
+        &mut self,
+        album: String,
+        artist: String,
+        intent: AlbumIntent,
+    ) -> iced::Task<Message> {
+        self.close_menu();
+        self.show_suggest = false;
+        // No card songs left: the card is gone, never fetch for air.
+        if self.home_album_tracks(&album, &artist).is_empty() {
+            self.status = self.language.album_not_cached(&album);
+            return iced::Task::none();
+        }
+        let route = Self::album_route(&album, &artist);
+        if self.album_live_tracks(&route).is_none() {
+            let tasks = self.album_fetch_tasks(&route);
+            if self.album_list_pending(&route) {
+                self.pending_album = Some(PendingAlbum {
+                    route,
+                    album,
+                    artist,
+                    intent,
+                });
+                self.status = self.language.loading_album_songs();
+                self.publish_mpris();
+                return iced::Task::batch(tasks);
+            }
+        }
+        self.run_home_album(album, artist, intent)
+    }
+
+    /// Run a home album action on the best list known: the live
+    /// tracklist (`track_no` order), else the cached card songs.
+    pub(crate) fn run_home_album(
+        &mut self,
+        album: String,
+        artist: String,
+        intent: AlbumIntent,
+    ) -> iced::Task<Message> {
+        let route = Self::album_route(&album, &artist);
+        let tracks = self
+            .album_live_tracks(&route)
+            .unwrap_or_else(|| self.home_album_tracks(&album, &artist));
+        if tracks.is_empty() {
+            self.status = self.language.album_not_cached(&album);
+            return iced::Task::none();
+        }
+        let label = self.language.album_queue_label(&album);
+        match intent {
+            AlbumIntent::Play | AlbumIntent::Shuffle => {
+                self.cancel_drag();
+                self.play_fresh(tracks, &label, intent == AlbumIntent::Shuffle)
+            }
+            AlbumIntent::Queue => self.append_tracks(tracks, &label),
+        }
+    }
+
+    /// Run the deferred home album action once its fetch for `key`
+    /// (album route or browse id) is over, landed or failed.
+    pub(crate) fn settle_pending_album(&mut self, key: &str) -> Option<iced::Task<Message>> {
+        let p = self.pending_album.as_ref()?;
+        let ours = p.route == key || self.album_browse_id(&p.route).as_deref() == Some(key);
+        if !ours || self.album_list_pending(&p.route) {
+            return None;
+        }
+        let p = self.pending_album.take()?;
+        Some(self.run_home_album(p.album, p.artist, p.intent))
     }
 
     /// Tracks for one recommended-album group, in card order (id

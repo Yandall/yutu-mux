@@ -84,6 +84,7 @@ impl AppState {
             eq_cooldown_until: None,
             eq_dirty: false,
             eq_enabled: true,
+            volume_leveling: false,
             eq_saved: None,
             eq_preamp: 0.0,
             seek_drag: None,
@@ -198,6 +199,7 @@ impl AppState {
             artist_full_loading: None,
             artist_resolving: None,
             album_resolving: None,
+            pending_album: None,
             artist_expanded: false,
             artist_pages: HashMap::new(),
             artist_pages_order: Vec::new(),
@@ -491,6 +493,17 @@ impl AppState {
                 state.eq_enabled,
                 state.eq_preamp,
             ));
+            // Volume leveling survives restarts (silent push, like EQ;
+            // rodio keeps the stored choice for when mpv is back).
+            state.volume_leveling =
+                store.get_pref("volume_leveling").unwrap_or(None).as_deref() == Some("1");
+            if state.volume_leveling {
+                if let Some(audio) = &state.audio {
+                    if audio.supports_eq() {
+                        let _ = audio.set_leveling(true);
+                    }
+                }
+            }
         }
         // Lyrics provider survives restarts (unknown values fall back to
         // LRCLIB, which carries synced timing).

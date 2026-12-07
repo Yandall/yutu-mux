@@ -927,32 +927,7 @@ impl AppState {
                 }
                 self.cancel_drag();
                 self.cancel_pl_drag();
-                let Some(p) = self.find_playlist(&playlist_id) else {
-                    self.status = self.language.playlist_not_found_plain();
-                    return iced::Task::none();
-                };
-                // Same suffix rule as artist/album pages: the displayed
-                // (sorted) list plays from the clicked song on. The
-                // clicked id anchors the head: adds/reorders between
-                // render and click fall back to the index.
-                let display = self.playlist_ordered_tracks(&p);
-                let start = display
-                    .iter()
-                    .position(|t| t.id == track_id)
-                    .unwrap_or(index.min(display.len()));
-                let label = self.language.playlist_queue_label(&p.title);
-                let tracks: Vec<Track> = display.into_iter().skip(start).collect();
-                if tracks.is_empty() {
-                    self.status = self.language.nothing_to_play(&label);
-                    return iced::Task::none();
-                }
-                // Fresh context like PlayNow: the old queue and tail go
-                // away, then the playlist plays from the clicked song on.
-                self.clear_queue();
-                self.autoplay.clear();
-                self.autoplay_for = None;
-                self.drag = None;
-                return self.queue_many(tracks, &label);
+                return self.play_playlist_from(&playlist_id, &track_id, index);
             }
             Message::PlayArtistAt {
                 artist_id,
@@ -1093,18 +1068,18 @@ impl AppState {
                     .iter()
                     .position(|t| t.id == track_id)
                     .unwrap_or(index.min(display.len()));
-                let tracks: Vec<Track> = display.into_iter().skip(start).collect();
                 let label = self
                     .language
                     .playlist_queue_label(&self.search_playlist_label(&playlist_id));
-                if tracks.is_empty() {
+                if start >= display.len() {
                     self.status = self.language.nothing_to_play(&label);
                     return iced::Task::none();
                 }
+                // Whole playlist queued, playback starts at the click.
                 self.clear_queue();
                 self.autoplay.clear();
                 self.autoplay_for = None;
-                return self.queue_many(tracks, &label);
+                return self.queue_many_at(display, &label, start);
             }
             Message::PlaySearchPlaylist(id) => {
                 return self.play_search_playlist(id, false);
@@ -1503,6 +1478,7 @@ impl AppState {
             Message::SetEqBand(index, gain) => self.set_eq_band(index, gain),
             Message::SetEqPreamp(db) => self.set_eq_preamp(db),
             Message::EqToggled(on) => self.toggle_eq(on),
+            Message::VolumeLevelingToggled(on) => self.toggle_volume_leveling(on),
             Message::ScrobbleToggled(on) => {
                 self.scrobble_enabled = on;
                 if let Ok(store) = LibraryStore::open(&self.library_path) {
@@ -1582,42 +1558,32 @@ impl AppState {
                 }
             }
             Message::PlayHomeAlbum { album, artist } => {
-                let tracks = self.home_album_tracks(&album, &artist);
-                if tracks.is_empty() {
-                    self.status = self.language.album_not_cached(&album);
-                } else {
-                    let task = self.queue_many(tracks, self.language.album_queue_label(&album));
-                    self.publish_mpris();
-                    return task;
-                }
+                return self.home_album_action(album, artist, AlbumIntent::Play);
             }
             Message::OpenHomeAlbumMenu { album, artist } => {
                 self.open_coll_for(CollectionMenu::HomeAlbum {
                     album: album.clone(),
                     artist: artist.clone(),
                 });
+                if self.coll_menu.is_none() {
+                    return iced::Task::none();
+                }
+                // Fetch the real tracklist now (the card knows only the
+                // cached songs), so the actions usually run at once.
+                let mut tasks = self.album_fetch_tasks(&Self::album_route(&album, &artist));
                 // Same hero-header contract as playlist menus: warm
                 // the first track's hero so the menu never
                 // placeholders for its lifetime.
-                if let Some(task) = self
-                    .home_album_tracks(&album, &artist)
-                    .first()
-                    .and_then(|t| self.find_track(&t.id))
-                    .and_then(|t| self.large_art_task(&t))
-                {
-                    return task;
-                }
+                tasks.extend(
+                    self.home_album_tracks(&album, &artist)
+                        .first()
+                        .and_then(|t| self.find_track(&t.id))
+                        .and_then(|t| self.large_art_task(&t)),
+                );
+                return iced::Task::batch(tasks);
             }
             Message::QueueHomeAlbum { album, artist } => {
-                self.close_menu();
-                self.show_suggest = false;
-                let tracks = self.home_album_tracks(&album, &artist);
-                if tracks.is_empty() {
-                    self.status = self.language.album_not_cached(&album);
-                } else {
-                    let label = self.language.album_queue_label(&album);
-                    return self.append_tracks(tracks, &label);
-                }
+                return self.home_album_action(album, artist, AlbumIntent::Queue);
             }
             Message::QueueAlbum(id) => {
                 self.close_menu();
@@ -1632,17 +1598,7 @@ impl AppState {
                 return self.append_tracks(tracks, &label);
             }
             Message::ShuffleHomeAlbum { album, artist } => {
-                self.close_menu();
-                self.show_suggest = false;
-                let tracks = self.home_album_tracks(&album, &artist);
-                if tracks.is_empty() {
-                    self.status = self.language.album_not_cached(&album);
-                } else {
-                    // Same path as the playlist Shuffle pill: fully
-                    // shuffled with a random head, always reshuffled.
-                    self.cancel_drag();
-                    return self.play_fresh(tracks, &self.language.album_queue_label(&album), true);
-                }
+                return self.home_album_action(album, artist, AlbumIntent::Shuffle);
             }
             Message::PlayNow(id) => {
                 self.close_menu();
@@ -1658,6 +1614,8 @@ impl AppState {
                     }
                     Some(t) => {
                         self.clear_queue();
+                        // The autoplay tail is this song's radio.
+                        self.playing_from = Some(self.language.radio_of(&t.title, &t.artist));
                         self.queue.push(t);
                         self.queue.jump_to(0);
                         self.autoplay_for = Some(id.clone());
@@ -3124,6 +3082,8 @@ impl AppState {
                 }
             }
             Message::AlbumLiveLoaded { album_id, result } => {
+                let key = album_id.clone();
+                let mut tasks: Vec<iced::Task<Message>> = Vec::new();
                 let watching = self.album_loading.as_deref() == Some(album_id.as_str());
                 if watching {
                     self.album_loading = None;
@@ -3152,9 +3112,7 @@ impl AppState {
                             if showing {
                                 if let Route::Album(rid) = self.route.clone() {
                                     if let Some(url) = self.album_header_cover(&rid) {
-                                        return iced::Task::batch(
-                                            self.artwork_tasks_for_urls(&[url]),
-                                        );
+                                        tasks.extend(self.artwork_tasks_for_urls(&[url]));
                                     }
                                 }
                             }
@@ -3169,6 +3127,12 @@ impl AppState {
                             self.status = Self::failure_status(self.language.fail_live_album(), &e);
                         }
                     }
+                }
+                // A home album action waiting on this list runs now
+                // (the cached songs stand in when the fetch failed).
+                tasks.extend(self.settle_pending_album(&key));
+                if !tasks.is_empty() {
+                    return iced::Task::batch(tasks);
                 }
             }
             Message::ArtistChannelResolved {
@@ -3220,6 +3184,7 @@ impl AppState {
                 title,
                 result,
             } => {
+                let key = route_id.clone();
                 let watching = self.album_resolving.as_deref() == Some(route_id.as_str());
                 if watching {
                     self.album_resolving = None;
@@ -3255,6 +3220,11 @@ impl AppState {
                                 Self::failure_status(self.language.fail_album_lookup(), &e);
                         }
                     }
+                }
+                // Failed (or already cached) lists settle a waiting home
+                // album action; a launched fetch settles on arrival.
+                if let Some(task) = self.settle_pending_album(&key) {
+                    return task;
                 }
             }
             Message::ArtistTopExpand => {

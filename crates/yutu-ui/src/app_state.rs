@@ -86,6 +86,9 @@ pub struct AppState {
     /// the Tick saver writes prefs on change, so drags settle without
     /// storms.
     pub eq_saved: Option<(String, [f32; BAND_COUNT], bool, f32)>,
+    /// Volume leveling (persisted pref, default off): an mpv loudness
+    /// stage after the EQ so every song plays near one loudness.
+    pub volume_leveling: bool,
     /// Seek-bar drag preview in seconds (Some while held): display only
     /// (time label, lyrics, MPRIS follow it). The backend seek and the
     /// auto-advance wait for release; in-memory only, never persisted.
@@ -366,6 +369,9 @@ pub struct AppState {
     /// a time per kind, chained into the list fetch on success.
     pub(crate) artist_resolving: Option<String>,
     pub(crate) album_resolving: Option<String>,
+    /// Home album action deferred until the album's full tracklist
+    /// lands (the catalog may hold only a song or two of it).
+    pub(crate) pending_album: Option<PendingAlbum>,
     /// Full top-songs list expanded (artist page "Show all"): reset
     /// on every page open; the collapsed Popular shows the head.
     pub(crate) artist_expanded: bool,
@@ -415,7 +421,7 @@ pub struct AppState {
     /// The expanded queue list was on screen after the last update.
     /// The collapsed rail is a different widget tree, so the list's
     /// scrollable is rebuilt (at the top) each time the panel expands:
-    /// the rising edge restores the saved "queue" offset.
+    /// the rising edge anchors it on the live song (`queue_anchor_y`).
     pub(crate) queue_list_shown: bool,
     /// Last fetched scroll bucket per key (scroll storms collapse).
     pub(crate) art_buckets: HashMap<&'static str, i64>,

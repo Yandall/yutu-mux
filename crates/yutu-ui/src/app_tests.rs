@@ -612,7 +612,11 @@ fn stale_mix_never_hijacks_a_replaced_queue() {
         result: Ok(vec![mk_track("v9", "Come Together", "The Beatles")]),
     });
     assert_eq!(s.queue.current().map(|t| t.id.as_str()), Some("m2"));
-    assert!(s.playing_from.is_none());
+    // The stale mix never relabels the queue: it stays m2's radio.
+    assert!(s
+        .playing_from
+        .as_deref()
+        .is_some_and(|l| l.starts_with("Radio of")));
 }
 
 // Offline builds never start a mix (StartRadio only reports).
@@ -632,7 +636,10 @@ fn mix_is_dropped_when_playback_moved_on_while_loading() {
         result: Ok(vec![mk_track("m3", "Seed Song", "Seed Artist")]),
     });
     assert_eq!(s.queue.current().map(|t| t.id.as_str()), Some("m2"));
-    assert!(s.playing_from.is_none());
+    assert!(s
+        .playing_from
+        .as_deref()
+        .is_some_and(|l| l.starts_with("Radio of")));
 }
 
 // Offline builds never start a mix (StartRadio only reports).
@@ -662,6 +669,28 @@ fn mix_of_live_song_keeps_it_playing() {
     // Replacing the queue drops the "Playing from" context.
     let _ = s.update(Message::QueueClear);
     assert!(s.playing_from.is_none());
+}
+
+#[test]
+fn every_fresh_context_sets_playing_from() {
+    let mut s = test_state();
+    // A single song click plays its radio.
+    let _ = s.update(Message::PlayNow("m1".into()));
+    assert!(s
+        .playing_from
+        .as_deref()
+        .is_some_and(|l| l.starts_with("Radio of")));
+    // A list (playlist, album, artist, home card) labels itself.
+    let _ = s.queue_many(vec![mk_track("v1", "A", "B")], "Album Probe");
+    assert_eq!(s.playing_from.as_deref(), Some("Album Probe"));
+    // Append-only adds never relabel a live queue...
+    let _ = s.append_tracks(vec![mk_track("v2", "C", "D")], "Playlist Other");
+    assert_eq!(s.playing_from.as_deref(), Some("Album Probe"));
+    // ...but an add into an empty queue starts that list.
+    let _ = s.update(Message::QueueClear);
+    assert!(s.playing_from.is_none());
+    let _ = s.append_tracks(vec![mk_track("v3", "E", "F")], "Playlist Other");
+    assert_eq!(s.playing_from.as_deref(), Some("Playlist Other"));
 }
 
 #[test]
@@ -1680,16 +1709,19 @@ fn playlist_click_plays_from_clicked_row() {
         index: 2,
         track_id: "t2".into(),
     });
-    // Clicked song plus the rest from that point replace the queue.
+    // The whole playlist replaces the queue; playback starts at the
+    // clicked song with the earlier songs behind it.
     assert_eq!(
         s.queue
             .items()
             .iter()
             .map(|t| t.id.clone())
             .collect::<Vec<_>>(),
-        vec!["t2".to_string(), "t3".to_string()]
+        vec!["t0", "t1", "t2", "t3"]
     );
+    assert_eq!(s.queue.position(), Some(2));
     assert_eq!(s.queue.current().map(|t| t.id.as_str()), Some("t2"));
+    assert_eq!(s.loading_track.as_deref(), Some("t2"));
     // Detail page renders the new rows with no panic.
     s.route = Route::PlaylistDetail("u1".into());
     let _ = s.view();
@@ -1699,7 +1731,7 @@ fn playlist_click_plays_from_clicked_row() {
         index: 9,
         track_id: "missing".into(),
     });
-    assert_eq!(s.queue.len(), 2);
+    assert_eq!(s.queue.len(), 4);
     assert!(s.status.contains("nothing to play"));
     // Unknown playlist reports honestly too.
     let _ = s.update(Message::PlayPlaylistAt {
@@ -1728,7 +1760,7 @@ fn playlist_search_click_queues_the_full_playlist() {
     // Filtered page renders (match and no-match) with no panic.
     let _ = s.view();
     // A click in the filtered view queues as if there were no search:
-    // the clicked song plus the rest of the full list after it.
+    // the full list, starting at the clicked song.
     let _ = s.update(Message::PlayPlaylistAt {
         playlist_id: "u1".into(),
         index: 2,
@@ -1740,8 +1772,9 @@ fn playlist_search_click_queues_the_full_playlist() {
             .iter()
             .map(|t| t.id.clone())
             .collect::<Vec<_>>(),
-        vec!["t2".to_string(), "t3".to_string()]
+        vec!["t0", "t1", "t2", "t3"]
     );
+    assert_eq!(s.queue.current().map(|t| t.id.as_str()), Some("t2"));
     let _ = s.update(Message::PlaylistFilterChanged("zzz".into()));
     let _ = s.view();
     // Leaving the page drops the search text.
@@ -2022,6 +2055,45 @@ fn playlist_manual_drag_needs_a_move_and_ignores_action_presses() {
 }
 
 #[test]
+fn playlist_manual_click_queues_the_whole_playlist() {
+    let mut s = test_state();
+    for t in ["t0", "t1", "t2", "t3"]
+        .iter()
+        .map(|id| mk_track(id, id, "A"))
+    {
+        s.catalog.insert(t.id.clone(), t.clone());
+    }
+    let _ = s.update(Message::CreatePlaylist("Gym".into()));
+    let pid = "u1".to_string();
+    for tid in ["t0", "t1", "t2", "t3"] {
+        let _ = s.update(Message::AddToPlaylist {
+            playlist_id: pid.clone(),
+            track_id: tid.into(),
+        });
+    }
+    assert_eq!(s.playlist_sort_cached(&pid), PlaylistSort::Manual);
+    s.route = Route::PlaylistDetail(pid.clone());
+    // A clean press/release on the third row (Manual sort's own click
+    // path) queues the whole playlist and starts at the clicked song.
+    let _ = s.update(Message::TrackHover(Some(track_hover_key("playlist", "t2"))));
+    let _ = s.update(Message::PlDragStart {
+        playlist_id: pid.clone(),
+        index: 2,
+    });
+    let _ = s.update(Message::DragEnd);
+    assert_eq!(
+        s.queue
+            .items()
+            .iter()
+            .map(|t| t.id.as_str())
+            .collect::<Vec<_>>(),
+        vec!["t0", "t1", "t2", "t3"]
+    );
+    assert_eq!(s.queue.position(), Some(2));
+    assert_eq!(s.queue.current().map(|t| t.id.as_str()), Some("t2"));
+}
+
+#[test]
 fn bulk_queue_caches_everything_in_one_shot() {
     let mut s = test_state();
     let tracks: Vec<Track> = (0..250)
@@ -2176,10 +2248,11 @@ fn search_playlist_opens_its_page_instead_of_playing() {
     assert_eq!(ids, ["q1", "q2", "q3"]);
     assert!(s.queue.is_empty());
     let _ = s.view();
-    // Row click plays from that song on.
+    // Row click queues the whole playlist and starts at that song.
     let _ = s.update(RowPlay::RemotePlaylistAt("PL7".into()).message("q2", 2));
     let queued: Vec<&str> = s.queue.items().iter().map(|t| t.id.as_str()).collect();
-    assert_eq!(queued, ["q2", "q3"]);
+    assert_eq!(queued, ["q1", "q2", "q3"]);
+    assert_eq!(s.queue.current().map(|t| t.id.as_str()), Some("q2"));
     // Play pill reuses the fetched list (whole playlist, no refetch).
     let _ = s.update(Message::PlaySearchPlaylist("PL7".into()));
     assert_eq!(s.queue.len(), 3);
@@ -3342,12 +3415,14 @@ fn home_shelf_actions_queue_and_log() {
     let _ = s.update(Message::PlayQuickPicks);
     assert_eq!(s.queue.current().map(|t| t.id.as_str()), Some("q1"));
     assert!(s.history.contains(&"q1".to_string()));
-    // Album cards queue that album's tracks in id order.
+    // Album card Play replaces the queue with that album (cached
+    // songs in id order when the live tracklist cannot be fetched).
     let _ = s.update(Message::PlayHomeAlbum {
         album: "Alpha".into(),
         artist: "A".into(),
     });
-    assert_eq!(s.queue.len(), 3 + 2);
+    settle_home_album(&mut s, None);
+    assert_eq!(s.queue.len(), 2);
     assert_eq!(s.queue.current().map(|t| t.id.as_str()), Some("q1"));
     // Unknown albums report honestly instead of queueing air.
     let _ = s.update(Message::PlayHomeAlbum {
@@ -3375,6 +3450,93 @@ fn home_shelves_render_with_data() {
     s.history_full = vec![hist_entry("q1", HIST_NOW), hist_entry("q2", HIST_NOW - 1)];
     s.route = Route::Home;
     let _ = s.view();
+}
+
+/// Finish a deferred home album action: `Some` lands that live
+/// tracklist, `None` fails the album lookup (cached songs play).
+/// Offline builds never defer, so this is a no-op there.
+fn settle_home_album(s: &mut AppState, live: Option<Vec<Track>>) {
+    let Some(p) = s.pending_album.clone() else {
+        return;
+    };
+    match live {
+        Some(tracks) => {
+            let _ = s.update(Message::AlbumBrowseResolved {
+                route_id: p.route.clone(),
+                title: p.album.clone(),
+                result: Ok("MPREhome".into()),
+            });
+            assert!(s.pending_album.is_some(), "waits for the tracklist");
+            let _ = s.update(Message::AlbumLiveLoaded {
+                album_id: "MPREhome".into(),
+                result: Ok(tracks),
+            });
+        }
+        None => {
+            let _ = s.update(Message::AlbumBrowseResolved {
+                route_id: p.route.clone(),
+                title: p.album.clone(),
+                result: Err("offline".into()),
+            });
+        }
+    }
+    assert!(s.pending_album.is_none());
+}
+
+#[cfg(feature = "innertube")]
+#[test]
+fn home_album_actions_use_the_full_tracklist() {
+    let mut s = test_state();
+    // Only one song of a 3-track album is cached; something else plays.
+    s.catalog
+        .insert("h2".into(), shelf_track("h2", "Two", "A", Some("Alpha")));
+    s.catalog
+        .insert("x1".into(), shelf_track("x1", "Other", "B", None));
+    let _ = s.update(Message::PlayNow("x1".into()));
+    assert_eq!(s.queue.len(), 1);
+    let live: Vec<Track> = [("h1", "One"), ("h2", "Two"), ("h3", "Three")]
+        .into_iter()
+        .map(|(id, title)| shelf_track(id, title, "A", Some("Alpha")))
+        .collect();
+    // Opening the menu starts the tracklist fetch right away.
+    let route = AppState::album_route("Alpha", "A");
+    let _ = s.update(Message::OpenHomeAlbumMenu {
+        album: "Alpha".into(),
+        artist: "A".into(),
+    });
+    assert_eq!(s.album_resolving.as_deref(), Some(route.as_str()));
+    // Play waits for the full list, then replaces the queue with it.
+    let _ = s.update(Message::PlayHomeAlbum {
+        album: "Alpha".into(),
+        artist: "A".into(),
+    });
+    assert_eq!(s.queue.len(), 1, "nothing changes before the list lands");
+    assert_eq!(
+        s.pending_album.as_ref().map(|p| p.intent),
+        Some(AlbumIntent::Play)
+    );
+    settle_home_album(&mut s, Some(live));
+    let ids: Vec<&str> = s.queue.items().iter().map(|t| t.id.as_str()).collect();
+    assert_eq!(ids, vec!["h1", "h2", "h3"]);
+    assert_eq!(s.queue.current().map(|t| t.id.as_str()), Some("h1"));
+    // Known list: Add to queue appends the whole album at once.
+    let _ = s.update(Message::QueueHomeAlbum {
+        album: "Alpha".into(),
+        artist: "A".into(),
+    });
+    assert!(s.pending_album.is_none());
+    assert_eq!(s.queue.len(), 6);
+    assert_eq!(s.queue.current().map(|t| t.id.as_str()), Some("h1"));
+    // A newer fresh play cancels a deferred album action.
+    s.catalog
+        .insert("b1".into(), shelf_track("b1", "Solo", "C", Some("Beta")));
+    let _ = s.update(Message::PlayHomeAlbum {
+        album: "Beta".into(),
+        artist: "C".into(),
+    });
+    assert!(s.pending_album.is_some());
+    let _ = s.update(Message::PlayNow("x1".into()));
+    assert!(s.pending_album.is_none());
 }
 
 #[test]
@@ -3420,12 +3582,14 @@ fn home_cards_right_click_menus() {
         artist: "A".into(),
     });
     assert!(s.coll_menu.is_none());
+    settle_home_album(&mut s, None);
     assert_eq!(s.queue.len(), 2);
     // Shuffle plays the album fresh and shuffled.
     let _ = s.update(Message::ShuffleHomeAlbum {
         album: "Alpha".into(),
         artist: "A".into(),
     });
+    settle_home_album(&mut s, None);
     assert_eq!(s.queue.len(), 2);
     assert!(s.queue.shuffle);
     // Unknown albums never open a scrim-less modal.
@@ -4114,6 +4278,20 @@ fn eq_bypass_keeps_curve() {
     let _ = s.update(Message::EqToggled(true));
     assert!(s.eq_enabled);
     assert!(s.status.contains("EQ: Custom"));
+}
+
+#[test]
+fn volume_leveling_toggle_persists() {
+    let mut s = test_state();
+    assert!(!s.volume_leveling, "off by default");
+    let _ = s.update(Message::VolumeLevelingToggled(true));
+    assert!(s.volume_leveling);
+    let (reopened, _) = AppState::with_library_path(s.library_path.clone());
+    assert!(reopened.volume_leveling);
+    let _ = s.update(Message::VolumeLevelingToggled(false));
+    assert!(!s.volume_leveling);
+    let (reopened, _) = AppState::with_library_path(s.library_path.clone());
+    assert!(!reopened.volume_leveling);
 }
 
 #[test]
@@ -8908,6 +9086,7 @@ fn layout_snapshots() {
         "artist",
         "artistmore",
         "settings",
+        "fontmenu",
         "nowplaying",
         "romaji",
         "history",
@@ -9011,6 +9190,13 @@ fn layout_snapshots() {
                     }
                 }
                 "settings" => s.navigate(Route::Settings),
+                // Font pick open: the list hangs past the settings
+                // scroll area over the player bar, every row drawn.
+                "fontmenu" => {
+                    s.navigate(Route::Settings);
+                    s.font_rows = (0..30).map(|i| format!("Font family {i}")).collect();
+                    s.sort_menu = Some(SelectMenu::FontFamily);
+                }
                 "history" => s.navigate(Route::History),
                 "nowplaying" => {
                     s.drawer_open = true;
@@ -12069,6 +12255,15 @@ fn mini_platform_gates_each_workaround_to_its_platform() {
 }
 
 #[test]
+fn mini_drag_from_the_held_press_is_macos_only() {
+    use crate::mini_player::MiniPlatform::*;
+    assert!(MacOs.appkit_drag());
+    for p in [Hyprland, Wayland, X11, Windows] {
+        assert!(!p.appkit_drag(), "{p:?}");
+    }
+}
+
+#[test]
 fn mini_drag_on_macos_windows_and_x11_never_holds_the_chips() {
     use crate::mini_player::MiniPlatform;
     for p in [
@@ -12874,31 +13069,48 @@ fn slash_focuses_search_without_leaving_the_page() {
 }
 
 #[test]
-fn queue_scroll_restores_when_the_panel_expands_again() {
+fn queue_list_expands_anchored_on_the_live_song() {
     let mut s = test_state();
+    s.queue = Queue::default();
+    for i in 0..10 {
+        s.queue.push(mk_track(&format!("q{i}"), "Song", "Band"));
+    }
+    let pitch = QUEUE_ROW_H + DIVIDER_PX;
     let _ = s.update(Message::WindowResized(iced::Size::new(1280.0, 800.0)));
     assert!(s.queue_list_visible() && s.queue_list_shown);
-    // The user scrolled the expanded list.
-    let _ = s.update(Message::Scrolled("queue", 420.0));
     // Unpin + cursor away: the panel collapses to the rail.
     let _ = s.update(Message::ToggleRightPin);
     let _ = s.update(Message::CursorMoved(iced::Point::new(640.0, 400.0)));
     s.right_w = s.right_target();
     assert!(s.queue_scroll_restore().is_none());
     assert!(!s.queue_list_shown);
-    // Hover expand: the list comes back on the rising edge only, with
-    // the saved offset intact.
+    // The user scrolled the list earlier: expanding ignores that and
+    // puts the live song second, like the rail.
+    s.scroll_offsets.insert("queue", 420.0);
+    s.queue.jump_to(5);
     let _ = s.update(Message::CursorMoved(iced::Point::new(1270.0, 400.0)));
     s.right_w = s.right_target();
     assert!(s.queue_scroll_restore().is_some());
-    assert!(s.queue_scroll_restore().is_none());
-    assert_eq!(s.scroll_offsets.get("queue").copied(), Some(420.0));
-    // Still-rail widths (mid-glide below the cutoff) never restore.
+    assert!(s.queue_scroll_restore().is_none(), "rising edge only");
+    assert_eq!(s.scroll_offsets.get("queue").copied(), Some(4.0 * pitch));
+    // Still-rail widths (mid-glide below the cutoff) never scroll.
     let _ = s.update(Message::CursorMoved(iced::Point::new(640.0, 400.0)));
     s.right_w = QUEUE_RAIL_CUTOFF_W - 1.0;
     assert!(s.queue_scroll_restore().is_none());
+    // Live song heads the queue: the list opens at the top.
+    s.queue.jump_to(0);
     s.right_w = QUEUE_RAIL_CUTOFF_W;
-    assert!(s.queue_scroll_restore().is_some());
+    assert!(s.queue_scroll_restore().is_none());
+    assert_eq!(s.scroll_offsets.get("queue").copied(), Some(0.0));
+    // Second song: still the top row above it.
+    s.right_w = QUEUE_RAIL_CUTOFF_W - 1.0;
+    let _ = s.queue_scroll_restore();
+    s.queue.jump_to(1);
+    s.right_w = QUEUE_RAIL_CUTOFF_W;
+    assert!(s.queue_scroll_restore().is_none());
+    assert_eq!(s.queue_anchor_y(), 0.0);
+    s.queue.jump_to(9);
+    assert_eq!(s.queue_anchor_y(), 8.0 * pitch);
 }
 
 #[test]

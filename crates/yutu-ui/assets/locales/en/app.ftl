@@ -9,6 +9,7 @@ shuffle-play = Shuffle play
 mix-pill-label = Start mix
 playing-from = Playing from
 mix-of = Mix of { $title } - { $artist }
+radio-of = Radio of { $title } - { $artist }
 start-mix = Start mix
 add-to-queue = Add to queue
 remove-from-queue = Remove from queue
@@ -350,6 +351,15 @@ eq-failed = EQ: { $name } (saved; { $e })
 eq-off-no-device = EQ off (no audio device)
 eq-off-skipped = EQ off (bypassed on { $backend })
 eq-off-failed = EQ off (saved; { $e })
+
+## Volume leveling (Settings)
+
+volume-leveling = Level volume between songs
+volume-leveling-hint = Plays every song at a similar loudness.
+leveling-on = Volume leveling on
+leveling-off = Volume leveling off
+leveling-saved = Volume leveling saved (needs the mpv backend to apply)
+leveling-failed = Volume leveling failed: { $e }
 
 ## Debug panel (debug-panel feature only)
 

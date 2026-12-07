@@ -672,6 +672,9 @@ impl Language {
     pub fn mix_of(self, title: &str, artist: &str) -> String {
         self.tr_args("mix-of", &[("title", title), ("artist", artist)])
     }
+    pub fn radio_of(self, title: &str, artist: &str) -> String {
+        self.tr_args("radio-of", &[("title", title), ("artist", artist)])
+    }
     pub fn artist_songs_albums(self, songs: usize, albums: usize, total: &str) -> String {
         self.tr_args(
             "artist-songs-albums",
@@ -1429,6 +1432,24 @@ impl Language {
     }
     pub fn eq_off_failed(self, e: &str) -> String {
         self.tr_args("eq-off-failed", &[("e", e)])
+    }
+    pub fn volume_leveling(self) -> String {
+        self.tr("volume-leveling")
+    }
+    pub fn volume_leveling_hint(self) -> String {
+        self.tr("volume-leveling-hint")
+    }
+    pub fn leveling_on(self) -> String {
+        self.tr("leveling-on")
+    }
+    pub fn leveling_off(self) -> String {
+        self.tr("leveling-off")
+    }
+    pub fn leveling_saved(self) -> String {
+        self.tr("leveling-saved")
+    }
+    pub fn leveling_failed(self, e: &str) -> String {
+        self.tr_args("leveling-failed", &[("e", e)])
     }
     // Likes, radio, playlists.
     pub fn removed_favorite(self, id: &str) -> String {

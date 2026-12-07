@@ -23,6 +23,8 @@
 - Winamp skin sliders show what they set in the title area while held.
 - Winamp skin players show a live spectrum analyzer, like Winamp's,
   in the full window and the collapsed strip.
+- Volume leveling (Settings > Playback): songs play at a similar
+  loudness, so quiet tracks no longer need a volume bump (#124).
 - Artist pages show every YouTube Music shelf: albums, singles & EPs,
   videos, live performances, featured on, playlists and similar artists
   (#149).
@@ -31,10 +33,24 @@
 - Signed-in artist pages show your own "Fans might also like" picks,
   like YouTube Music does (#149).
 
+### Changed
+
+- Playing a song from a playlist now queues the whole playlist and
+  starts at that song, so the earlier songs stay a Prev away (#147).
+- Expanding the queue panel scrolls to the playing song in the second
+  row, like the collapsed rail, instead of the last scroll position
+  (#156).
+
 ### Fixed
 
 - Opening a link from Settings no longer freezes the app until the
   browser closes (when the browser was not already running).
+- Dropdown lists (fonts, language, sort) no longer lose their bottom
+  items when they open over the player bar.
+- macOS: dragging the mini player while another window has focus no
+  longer snaps its corner to the cursor (#158).
+- The queue shows "Playing from" for every source (playlists, albums,
+  artists, home cards, song radio), not only started mixes (#151).
 - Covers no longer go missing on pages with many cards in view, and
   playlist covers hosted on ggpht.com now load (#149).
 - Now Playing lyrics no longer bounce when following the first verses
@@ -43,6 +59,9 @@
   each verse keeps its line breaks (Now Playing and mini player) (#145).
 - Artist and album pages no longer lose their photo or albums when you
   search for something else, and show the newest data a search finds (#148).
+- Home album cards now play, shuffle or queue the whole album, not just
+  the songs already in your library.
+- Play on a Home album card replaces the queue instead of adding to it.
 
 ## 0.2.2 - 2026-11-24
 

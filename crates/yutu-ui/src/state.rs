@@ -129,8 +129,9 @@ pub(crate) struct PlaylistHead<'a> {
 }
 
 /// Click behavior for a numbered song row: plain `PlayNow`, or play
-/// from here (clicked song plus the suffix behind it, like
-/// playlists) anchored at a list position. The route id re-resolves
+/// from here (artists/albums: the clicked song plus the suffix
+/// behind it; playlists: the whole list, starting at the click)
+/// anchored at a list position. The route id re-resolves
 /// the displayed list at click time, so live arrivals between render
 /// and click still queue what the row showed.
 #[derive(Debug, Clone)]
@@ -423,6 +424,26 @@ pub(crate) struct NewPlaylistForm {
     pub(crate) summary: Option<ImportSummary>,
 }
 
+/// What a home album card action does once the album's real
+/// tracklist is known (Play replaces the queue, Queue appends).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AlbumIntent {
+    Play,
+    Shuffle,
+    Queue,
+}
+
+/// A home album action waiting on its live tracklist fetch: runs on
+/// arrival (or with the cached songs when the fetch fails).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct PendingAlbum {
+    /// Synthetic album route (`album_route(album, artist)`).
+    pub(crate) route: String,
+    pub(crate) album: String,
+    pub(crate) artist: String,
+    pub(crate) intent: AlbumIntent,
+}
+
 /// Collection menu target: which search album/artist hit,
 /// community playlist, or home recommended-album group the open menu
 /// belongs to (track menus and user playlist menus keep their own
@@ -600,6 +621,7 @@ pub enum Message {
     /// EQ preamp in dB (classic equalizer, Settings, `ctl eq preamp`).
     SetEqPreamp(f32),
     EqToggled(bool),
+    VolumeLevelingToggled(bool),
     SeekPreview(f32),
     SeekRelease,
     ScrobbleToggled(bool),
@@ -681,11 +703,11 @@ pub enum Message {
     PlayAutoplay(usize),
     /// Play-all with shuffle turned on first (hero shuffle buttons).
     PlayAllShuffled,
-    /// Play one playlist from the clicked row on: the song plus the
-    /// rest of the playlist from that point replace the queue. The
-    /// clicked id anchors the suffix (ordered-view inserts between
-    /// render and click must not shift the head); the index is the
-    /// fallback when the id left the list.
+    /// Play one playlist from the clicked row: the whole playlist
+    /// replaces the queue and playback starts at the clicked song
+    /// (earlier songs sit behind it). The clicked id anchors the start
+    /// (ordered-view inserts between render and click must not shift
+    /// it); the index is the fallback when the id left the list.
     PlayPlaylistAt {
         playlist_id: String,
         index: usize,
@@ -703,8 +725,8 @@ pub enum Message {
         id: String,
         result: Result<Vec<Track>, String>,
     },
-    /// Play a search-result playlist page from the clicked row on
-    /// (same suffix rule as `PlayPlaylistAt`).
+    /// Play a search-result playlist page from the clicked row (same
+    /// whole-playlist rule as `PlayPlaylistAt`).
     PlayRemotePlaylistAt {
         playlist_id: String,
         index: usize,

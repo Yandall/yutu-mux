@@ -557,6 +557,8 @@ impl AppState {
     pub(crate) fn clear_queue(&mut self) {
         self.queue.clear();
         self.playing_from = None;
+        // A newer fresh play wins over a deferred album action.
+        self.pending_album = None;
         self.mix_gen = self.mix_gen.wrapping_add(1);
     }
 

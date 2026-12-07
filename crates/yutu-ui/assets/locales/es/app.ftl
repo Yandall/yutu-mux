@@ -9,6 +9,7 @@ shuffle-play = Reproducción aleatoria
 mix-pill-label = Iniciar mezcla
 playing-from = Reproduciendo desde
 mix-of = Mezcla de { $title } - { $artist }
+radio-of = Radio de { $title } - { $artist }
 start-mix = Iniciar mezcla
 add-to-queue = Añadir a la fila
 remove-from-queue = Quitar de la fila
@@ -350,6 +351,15 @@ eq-failed = EQ: { $name } (guardado; { $e })
 eq-off-no-device = EQ desactivado (sin dispositivo de audio)
 eq-off-skipped = EQ desactivado (omitido en { $backend })
 eq-off-failed = EQ desactivado (guardado; { $e })
+
+## Volume leveling (Settings)
+
+volume-leveling = Nivelar el volumen entre canciones
+volume-leveling-hint = Reproduce cada canción con un volumen parecido.
+leveling-on = Nivelación de volumen activada
+leveling-off = Nivelación de volumen desactivada
+leveling-saved = Nivelación de volumen guardada (necesita el backend mpv para aplicarse)
+leveling-failed = Error al nivelar el volumen: { $e }
 
 ## Debug panel (debug-panel feature only)
 
