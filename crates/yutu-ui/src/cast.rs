@@ -329,7 +329,14 @@ impl AppState {
         if !detail.is_empty() {
             labels = labels.push(text(detail).size(11).color(MUTED));
         }
-        let body = row![icon(glyph, 18.0, color), labels]
+        // "loader" is the live spinner (a connect in flight), never
+        // the static glyph.
+        let lead = if glyph == "loader" {
+            Self::spinner_frame(self.spin_frame, 18.0, MUTED)
+        } else {
+            icon(glyph, 18.0, color)
+        };
+        let body = row![lead, labels]
             .spacing(12)
             .align_y(iced::alignment::Vertical::Center);
         let mut b = row_button::row_button(body)
@@ -370,7 +377,7 @@ impl AppState {
                 DeviceKind::Dlna => "speaker",
             };
             list = list.push(self.cast_row(
-                glyph,
+                if connecting { "loader" } else { glyph },
                 d.name.clone(),
                 detail,
                 active,
@@ -379,7 +386,7 @@ impl AppState {
         }
         let footer: iced::Element<'_, Message> = if self.cast.scanning {
             row![
-                icon("loader", 14.0, MUTED),
+                Self::spinner_frame(self.spin_frame, 14.0, MUTED),
                 text(self.language.cast_searching()).size(12).color(MUTED),
             ]
             .spacing(8)
@@ -480,6 +487,8 @@ mod tests {
             std::env::temp_dir().join(format!("yutu-cast-test-{}-{n}.db", std::process::id()));
         let (mut s, _) = AppState::with_library_path(path.to_string_lossy().into_owned());
         s.language = Language::English;
+        // Settle the startup update probe (it turns the same spinner).
+        s.update_checking = false;
         // Tests never touch a real sound card.
         s.audio = None;
         s.queue.push(Track {
@@ -656,6 +665,23 @@ mod tests {
         assert!(s.cast.open, "the picker stays open to show the error");
         assert!(s.cast.error.is_some());
         assert!(s.language.is_failure_line(&s.status), "{}", s.status);
+    }
+
+    #[test]
+    fn picker_spinner_turns_while_scanning_or_connecting() {
+        let mut s = state();
+        s.cast.open = true;
+        s.cast.scanning = true;
+        assert!(s.animating(), "the scan spinner needs ticks");
+        let f0 = s.spin_frame;
+        let _ = s.update(Message::Animate);
+        assert_eq!(s.spin_frame, f0 + 1);
+        s.cast.scanning = false;
+        s.cast.connecting = Some("cast:Kitchen".into());
+        assert!(s.cast_spinning());
+        // Closed picker: nothing shows the spinner, no ticks for it.
+        s.cast.open = false;
+        assert!(!s.cast_spinning());
     }
 
     #[test]

@@ -2214,6 +2214,9 @@ impl AppState {
                     if self.update_checking || self.update_phase != UpdatePhase::Idle {
                         self.spin_frame = self.spin_frame.wrapping_add(1);
                     }
+                    if self.cast_spinning() {
+                        self.spin_frame = self.spin_frame.wrapping_add(1);
+                    }
                     // While lines resize after a verse change, re-measure
                     // the followed verse every frame: the target moves
                     // with the line to its final spot instead of being

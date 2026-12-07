@@ -1389,6 +1389,20 @@ impl AppState {
             || self.update_checking
             || self.update_phase != UpdatePhase::Idle
             || self.accent_glide.is_some()
+            || self.cast_spinning()
+    }
+
+    /// Cast picker spinner running: a scan or a connect in flight with
+    /// the picker open (closed, nothing shows it, so no ticks).
+    pub(crate) fn cast_spinning(&self) -> bool {
+        #[cfg(feature = "cast")]
+        {
+            self.cast.open && (self.cast.scanning || self.cast.connecting.is_some())
+        }
+        #[cfg(not(feature = "cast"))]
+        {
+            false
+        }
     }
 
     /// Scrollbar opacity for a scrollable key (0 when never scrolled).
