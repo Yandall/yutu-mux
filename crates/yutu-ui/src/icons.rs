@@ -74,13 +74,15 @@ pub(crate) fn icon_bytes(name: &str) -> &'static [u8] {
         "info" => include_bytes!("../assets/icons/info.svg"),
         "file-up" => include_bytes!("../assets/icons/file-up.svg"),
         "file-down" => include_bytes!("../assets/icons/file-down.svg"),
+        "square" => include_bytes!("../assets/icons/square.svg"),
         _ => include_bytes!("../assets/icons/music.svg"),
     }
 }
 
 pub(crate) fn icon(name: &str, size: f32, color: iced::Color) -> iced::Element<'static, Message> {
     use iced::widget::svg;
-    svg(svg::Handle::from_memory(icon_bytes(name)))
+    let handle = icon_override(name).unwrap_or_else(|| svg::Handle::from_memory(icon_bytes(name)));
+    svg(handle)
         .width(size)
         .height(size)
         .style(move |_: &iced::Theme, _| svg::Style { color: Some(color) })
@@ -184,20 +186,24 @@ pub(crate) fn btn_icon(
     > = std::sync::LazyLock::new(|| {
         std::sync::Mutex::new(std::collections::HashMap::<String, svg::Handle>::new())
     });
-    let handle = THICK_ICONS
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .entry(name.to_owned())
-        .or_insert_with_key(|key| {
-            let thick = thicken_svg(icon_bytes(key));
-            let bytes = if key == "play" {
-                optical_play(thick)
-            } else {
-                thick
-            };
-            svg::Handle::from_memory(bytes)
-        })
-        .clone();
+    // A theme's own icon is drawn as given (no stroke surgery).
+    let themed = icon_override(name);
+    let handle = themed.unwrap_or_else(|| {
+        THICK_ICONS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .entry(name.to_owned())
+            .or_insert_with_key(|key| {
+                let thick = thicken_svg(icon_bytes(key));
+                let bytes = if key == "play" {
+                    optical_play(thick)
+                } else {
+                    thick
+                };
+                svg::Handle::from_memory(bytes)
+            })
+            .clone()
+    });
     svg(handle)
         .width(size)
         .height(size)

@@ -15,8 +15,10 @@ never rework earlier ones.
 
 - Phases 1 to 5: done (branch `feat/theming`).
   User docs: `docs/THEMES.md`, schema `docs/theme.schema.json`.
-- Phases 6 and 7 (Winamp skins): done (branch `feat/winamp-skins`).
-  The visualizer, balance, EQ and playlist buttons stay inactive.
+- Phases 6 and 7 (Winamp skins): done (merged into `feat/theming`).
+  Balance and the visualizer's click (oscilloscope) stay inactive.
+- Phases 8 and 9 (style beyond colors, layout, player bar): done
+  (branch `feat/theme-styles`).
 
 ## Prior art (what we borrow)
 
@@ -188,7 +190,26 @@ tints on light themes. Exact list is finalized in Phase 1.
 5. Missing sprites fall back to our own drawing (the original Winamp
    base skin is Nullsoft's and cannot ship). No visualizer in v1.
 
+## Phase 8: style beyond colors
+
+1. `[shape]` (radii per part, outline width, shadows), `[font]`
+   (installed family or a font file, applied at the next start),
+   `[images]` (background picture under a window-color veil, an icon
+   folder replacing app icons by name) and `layout.density`.
+2. Defaults are the app's own look: the default theme stays
+   pixel-identical (checked with layout snapshots).
+
+## Phase 9: layout and player bar
+
+1. `layout.player` (bottom / top) and `layout.library` (left / right,
+   the queue takes the other side; hover edges, drawers and header
+   buttons mirror).
+2. `[player_bar]`: three groups of existing controls (`BarItem`), play
+   always kept; busy themed groups drop their last controls to fit.
+3. A built-in example theme (Studio).
+
 ## Out of scope
 
 In-app theme editor, arbitrary CSS, per-widget overrides, modern
-Winamp `.wal` XML skins, fonts inside themes (v1).
+Winamp `.wal` XML skins, declarative whole-window layouts and new
+behavior from themes (no scripting).

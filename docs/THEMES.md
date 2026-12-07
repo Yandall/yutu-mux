@@ -1,5 +1,9 @@
 # Themes
 
+> New to themes? Start with the step-by-step guide,
+> [Creating a theme](CREATING_A_THEME.md). This page is the full
+> reference.
+
 yutu-mux ships a few built-in themes and reads your own from plain
 text files. There is no in-app editor: a theme is a small TOML (or
 JSON) file you write in any editor. The same file works on Linux,
@@ -12,7 +16,9 @@ OS changes mode.
 ## Built-in themes
 
 Dark (default, the YouTube Music look), Light, Catppuccin Mocha, Catppuccin
-Latte, Nord, Rose Pine, Tokyo Night, Gruvbox Dark. Their files live in
+Latte, Nord, Rose Pine, Tokyo Night, Gruvbox Dark, and Studio (an
+example of the [style sections](#beyond-colors): square corners,
+player bar on top, compact spacing, extra controls). Their files live in
 [`crates/yutu-ui/assets/themes/`](../crates/yutu-ui/assets/themes/)
 and are good starting points.
 
@@ -75,7 +81,7 @@ name a Winamp skin with `skin = "file.wsz"` (see Winamp skins below).
 | Key | Used for | Dark | Light |
 |---|---|---|---|
 | `window` | app background | `#0A0A0A` | `#F0F0F2` |
-| `panel` | sidebars, drawers, player bar | `#121212` | `#FAFAFB` |
+| `panel` | sidebars, drawers | `#121212` | `#FAFAFB` |
 | `surface` | cards, Now Playing sheet | `#181818` | `#FFFFFF` |
 | `surface_hover` | card and row hover | `#282828` | `#ECECEE` |
 | `surface_active` | active nav row, focused field | `#2A2A2A` | `#E4E4E7` |
@@ -97,6 +103,9 @@ name a Winamp skin with `skin = "file.wsz"` (see Winamp skins below).
 | `handle_edge` | knob outline | transparent | `#9A9AA0` |
 | `scrim` | dim behind dialogs and drawers | `#0000008C` | `#00000059` |
 | `shadow` | drop shadows | `#000000` | `#00000080` |
+| `player_bar` | player bar background | `panel` | `panel` |
+| `play_button` | the player bar's play button | `accent` | `accent` |
+| `on_play_button` | glyph on the play button | `on_accent` | `on_accent` |
 
 Derived when omitted (from the keys in brackets): `surface` (window,
 text), `panel` and `inset` (window, surface), `surface_hover`,
@@ -104,7 +113,9 @@ text), `panel` and `inset` (window, surface), `surface_hover`,
 `outline_strong` (surface, text), `text_body`, `text_muted`,
 `text_disabled`, `placeholder` (text, surface), `accent_hover` and
 `on_accent` (accent), `handle_edge` (an outline only when the knob
-has less than 3:1 contrast with `panel`).
+has less than 3:1 contrast with `panel`), `player_bar` (panel),
+`play_button` (accent, and it follows the album art accent too),
+`on_play_button` (kept readable on `play_button` like `on_accent`).
 
 ### Readability
 
@@ -137,6 +148,112 @@ playing song's cover (the most vivid common color, adjusted so it
 always reads on `window`). The **Accent color from album art** switch
 in Settings, or `yutu-mux ctl theme art on|off`, overrides the theme's
 choice.
+
+## Beyond colors
+
+A theme can also change shapes, the font, the background, the layout
+and which controls the player bar has. Every section and key is
+optional: leave one out and the app keeps its own look for it. Values
+that cannot be used are skipped (listed under the theme picker), the
+rest of the theme still applies.
+
+```toml
+[shape]
+radius = 2          # one radius for everything, or per part:
+# button = 20       # round buttons (20 keeps them circles)
+# card = 8          # cards, rows, the player bar
+# panel = 12        # side panels
+# field = 20        # search and text fields
+# art = 0           # album art and thumbnails
+# menu = 8          # right-click menus
+border = 1          # outline around panels, cards and the bar (0 to 4)
+shadows = false     # drop shadows under floating panels and menus
+
+[font]
+family = "Inter"    # an installed font
+# file = "MyFont.ttf"  # or a .ttf / .otf file in the themes folder
+
+[images]
+background = "wallpaper.jpg"  # .png / .jpg / .webp in the themes folder
+background_dim = 0.4          # window color over it, 0 to 1
+icons = "my-icons"            # folder of .svg icons in the themes folder
+
+[layout]
+player = "top"      # player bar: "bottom" (default) or "top"
+library = "right"   # library panel side: "left" (default) or "right"
+density = "compact" # spacing: "flush", "compact", "normal" (default), "roomy"
+
+[player_bar]
+seek = "center"     # seek bar under the center group, or "top": across the bar
+left = ["art", "title", "like"]
+center = ["shuffle", "prev", "play", "stop", "next", "repeat"]
+right = ["queue", "volume", "mini_player", "lyrics"]
+```
+
+### Shapes
+
+Radii are pixels (0 to 32). `radius` sets every part at once (buttons
+and fields keep their round shape until it is smaller). Song art is
+square by default; `art = 6` rounds it.
+
+### Font
+
+The font applies the next time yutu-mux starts (Settings says so):
+the window's font is fixed at startup. A theme font wins over the
+Font setting while that theme is active. `file` names a font file
+next to the theme; the family inside it is used.
+
+### Background picture and icons
+
+The picture fills the window behind the content, cropped to fit, under
+a veil of the theme's `window` color (`background_dim`, 0.4 by
+default) so text stays readable. The panels, cards and player bar keep
+their colors: give `panel` and `surface` some transparency
+(`"#151A21CC"`) to let the picture show through them.
+
+`icons` points at a folder of `.svg` files named like the app's icons;
+each replaces the one with its name, the rest stay as they are.
+Single-color icons drawn with `currentColor` take the theme's colors.
+Names: `play`, `pause`, `skip-back`, `skip-forward`, `shuffle`,
+`repeat`, `repeat-1`, `square` (stop), `heart`, `heart-filled` (liked),
+`volume`, `volume-x`, `mic-vocal` (lyrics), `queue`, `radio`,
+`picture-in-picture-2` (mini player), `search`, `house`, `library`,
+`settings`, `menu`, `plus`, `x`, `music`, `ellipsis`, `chevron-left`,
+`chevron-right`, `panel-left`, `panel-right` (and the rest of the
+names in `crates/yutu-ui/src/icons.rs`). Limits: 256 icons of 256 KiB,
+a 16 MB picture, an 8 MB font.
+
+### Layout
+
+- `player = "top"` puts the player bar above everything.
+- `library = "right"` swaps the side panels: the library on the right,
+  the queue on the left. Hovering a window edge opens the panel on that
+  side, and on small windows the header's drawer buttons follow.
+- `density` changes the space around the window's main parts;
+  `flush` has none, so panels meet edge to edge.
+
+### Player bar
+
+Three groups, left to right. The seek bar sits under the center group,
+or across the whole bar above the groups with `seek = "top"`. Each
+name is a control the app already has, placed once:
+
+| Name | Control |
+|---|---|
+| `art`, `title` | Cover; song title and artist |
+| `like` | Add to / remove from Favorites |
+| `shuffle`, `prev`, `play`, `next`, `repeat` | Transport (`play` is always kept) |
+| `stop` | Stop playback |
+| `volume` | Mute button and volume slider |
+| `mini_player` | Open the mini player |
+| `lyrics` | Now Playing (lyrics) |
+| `queue` | Show or pin the queue panel |
+| `radio` | Song radio from the playing song |
+
+A group you leave out keeps its usual controls (minus any you placed
+elsewhere). On a small window a busy group drops its last controls
+until it fits (never play, the art or the title), and the narrowest
+stacked bar shows only the default controls you kept.
 
 ## Spotifast themes
 

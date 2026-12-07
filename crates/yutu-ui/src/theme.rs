@@ -49,8 +49,15 @@ pub(crate) struct Tokens {
     pub handle_edge: iced::Color,
     pub scrim: iced::Color,
     pub shadow: iced::Color,
+    pub player_bar: iced::Color,
+    pub play_button: iced::Color,
+    pub on_play_button: iced::Color,
     /// Light base (stock widget palette, art veils).
     pub light: bool,
+    /// Corner radii, outlines and shadows (`[shape]`).
+    pub shape: yutu_core::theme_style::Shape,
+    /// Spacing around the window's main parts (`layout.density`).
+    pub density: yutu_core::theme_style::Density,
 }
 
 /// Theme color to iced color (const so the default tokens stay a const).
@@ -87,7 +94,12 @@ impl Tokens {
             handle_edge: to_color(p.handle_edge),
             scrim: to_color(p.scrim),
             shadow: to_color(p.shadow),
+            player_bar: to_color(p.player_bar),
+            play_button: to_color(p.play_button),
+            on_play_button: to_color(p.on_play_button),
             light,
+            shape: yutu_core::theme_style::Shape::DEFAULT,
+            density: yutu_core::theme_style::Density::Normal,
         }
     }
 
@@ -128,6 +140,62 @@ pub(crate) fn set_tokens(tokens: Tokens) {
     TOKENS.with(|t| t.set(tokens));
 }
 
+/// A card-family radius: `default` scaled with the theme's card
+/// radius (the app's own 8px card leaves every default as it is).
+pub(crate) fn card_r(default: f32) -> f32 {
+    let card = tk().shape.card;
+    let base = yutu_core::theme_style::Shape::DEFAULT.card;
+    if card == base {
+        default
+    } else {
+        default * card / base
+    }
+}
+
+/// Round-button radius: the app's buttons are circles / pills, a theme
+/// with a smaller `button` radius squares them off.
+pub(crate) fn button_r() -> f32 {
+    let r = tk().shape.button;
+    if r >= yutu_core::theme_style::Shape::DEFAULT.button {
+        999.0
+    } else {
+        r
+    }
+}
+
+/// Radius for pill buttons that were exactly 20px (keeps 20 at default).
+pub(crate) fn pill_r() -> f32 {
+    tk().shape.button
+}
+
+/// The theme's outline around panels, cards and the player bar
+/// (none by default) with the given radius.
+pub(crate) fn outlined(radius: f32) -> iced::Border {
+    let w = tk().shape.border;
+    iced::Border {
+        color: if w > 0.0 {
+            tk().outline_strong
+        } else {
+            iced::Color::TRANSPARENT
+        },
+        width: w,
+        radius: radius.into(),
+    }
+}
+
+/// A drop shadow, or none when the theme turns shadows off.
+pub(crate) fn soft_shadow(alpha: f32, blur: f32) -> iced::Shadow {
+    if tk().shape.shadows {
+        iced::Shadow {
+            color: tk().shadow.scale_alpha(alpha),
+            offset: iced::Vector::new(0.0, 0.0),
+            blur_radius: blur,
+        }
+    } else {
+        iced::Shadow::default()
+    }
+}
+
 /// Content drawn over cover art or video (play overlays, the mini
 /// player's art glow): always white, whatever the theme, because the
 /// art underneath is not a theme surface.
@@ -143,7 +211,7 @@ pub(crate) fn app_bg(_: &iced::Theme) -> iced::widget::container::Style {
 pub(crate) fn sidebar_bg(_: &iced::Theme) -> iced::widget::container::Style {
     iced::widget::container::Style {
         background: Some(iced::Background::Color(tk().panel)),
-        border: iced::Border::default().rounded(12),
+        border: outlined(tk().shape.panel),
         ..Default::default()
     }
 }
@@ -151,7 +219,19 @@ pub(crate) fn sidebar_bg(_: &iced::Theme) -> iced::widget::container::Style {
 pub(crate) fn card_bg(_: &iced::Theme) -> iced::widget::container::Style {
     iced::widget::container::Style {
         background: Some(iced::Background::Color(tk().surface)),
-        border: iced::Border::default().rounded(8),
+        border: outlined(tk().shape.card),
+        ..Default::default()
+    }
+}
+
+/// Art box (cover images and their placeholder): the card surface
+/// rounded to the theme's `shape.art` (placeholders keep the card
+/// radius while art stays square, as by default).
+pub(crate) fn art_bg(_: &iced::Theme) -> iced::widget::container::Style {
+    let art = tk().shape.art;
+    iced::widget::container::Style {
+        background: Some(iced::Background::Color(tk().surface)),
+        border: iced::Border::default().rounded(if art > 0.0 { art } else { tk().shape.card }),
         ..Default::default()
     }
 }
@@ -211,7 +291,7 @@ pub(crate) fn np_backdrop_veil(
                     .add_stop(0.0, top)
                     .add_stop(1.0, bottom),
             ))),
-            border: iced::Border::default().rounded(8),
+            border: iced::Border::default().rounded(tk().shape.card),
             ..Default::default()
         }
     }
@@ -248,12 +328,8 @@ pub(crate) fn page_backdrop_veil(
 pub(crate) fn floating_panel_bg(_: &iced::Theme) -> iced::widget::container::Style {
     iced::widget::container::Style {
         background: Some(iced::Background::Color(tk().panel)),
-        border: iced::Border::default().rounded(12),
-        shadow: iced::Shadow {
-            color: tk().shadow.scale_alpha(0.6),
-            offset: iced::Vector::new(0.0, 0.0),
-            blur_radius: 28.0,
-        },
+        border: outlined(tk().shape.panel),
+        shadow: soft_shadow(0.6, 28.0),
         ..Default::default()
     }
 }
@@ -263,7 +339,7 @@ pub(crate) fn floating_panel_bg(_: &iced::Theme) -> iced::widget::container::Sty
 pub(crate) fn drawer_scrim(_: &iced::Theme) -> iced::widget::container::Style {
     iced::widget::container::Style {
         background: Some(iced::Background::Color(tk().scrim)),
-        border: iced::Border::default().rounded(12),
+        border: iced::Border::default().rounded(tk().shape.panel),
         ..Default::default()
     }
 }
@@ -282,7 +358,7 @@ pub(crate) fn rail_thumb_bg(
                 iced::Color::TRANSPARENT
             },
             width: 2.0,
-            radius: 8.0.into(),
+            radius: card_r(8.0).into(),
         },
         ..Default::default()
     }
@@ -358,10 +434,9 @@ pub(crate) fn slim_scroll_alpha(
 
 /// Shared field look (every text input, the top search pill, the file
 /// picker and select faces): one fill, border, radius and placeholder,
-/// with a lighter fill and border while hovered or focused.
-pub(crate) const FIELD_RADIUS: f32 = 20.0;
-
-/// Field fill + border for the active (hovered/focused) or resting state.
+/// with a lighter fill and border while hovered or focused. The
+/// radius is the theme's `shape.field` (20px by default). Fill +
+/// border for the active (hovered/focused) or resting state.
 pub(crate) fn field_look(active: bool) -> (iced::Background, iced::Border) {
     (
         iced::Background::Color(if active {
@@ -376,7 +451,7 @@ pub(crate) fn field_look(active: bool) -> (iced::Background, iced::Border) {
                 tk().outline
             },
             width: 1.0,
-            radius: FIELD_RADIUS.into(),
+            radius: tk().shape.field.into(),
         },
     )
 }
@@ -413,8 +488,8 @@ pub(crate) fn search_inner_input(
 
 pub(crate) fn player_bg(_: &iced::Theme) -> iced::widget::container::Style {
     iced::widget::container::Style {
-        background: Some(iced::Background::Color(tk().panel)),
-        border: iced::Border::default().rounded(8),
+        background: Some(iced::Background::Color(tk().player_bar)),
+        border: outlined(tk().shape.card),
         ..Default::default()
     }
 }
@@ -431,8 +506,52 @@ pub(crate) fn accent_button(
     iced::widget::button::Style {
         background: Some(iced::Background::Color(bg)),
         text_color: tk().on_accent,
-        border: iced::Border::default().rounded(20),
+        border: iced::Border::default().rounded(pill_r()),
         ..Default::default()
+    }
+}
+
+/// The player bar's play button: `play_button` (the accent unless the
+/// theme sets it), a touch lighter or darker under the pointer.
+pub(crate) fn play_button_style(
+    _: &iced::Theme,
+    status: iced::widget::button::Status,
+) -> iced::widget::button::Style {
+    let t = tk();
+    let bg = if t.play_button == t.accent {
+        match status {
+            iced::widget::button::Status::Hovered => t.accent_hover,
+            _ => t.accent,
+        }
+    } else {
+        match status {
+            // Hover eases toward the bar (a bright button dims a
+            // touch), or toward the text when it already is the bar.
+            iced::widget::button::Status::Hovered => {
+                let toward = if t.play_button == t.player_bar {
+                    t.text
+                } else {
+                    t.player_bar
+                };
+                mix_color(t.play_button, toward, 0.15)
+            }
+            _ => t.play_button,
+        }
+    };
+    iced::widget::button::Style {
+        background: Some(iced::Background::Color(bg)),
+        text_color: t.on_play_button,
+        border: iced::Border::default().rounded(pill_r()),
+        ..Default::default()
+    }
+}
+
+fn mix_color(a: iced::Color, b: iced::Color, t: f32) -> iced::Color {
+    iced::Color {
+        r: a.r + (b.r - a.r) * t,
+        g: a.g + (b.g - a.g) * t,
+        b: a.b + (b.b - a.b) * t,
+        a: a.a,
     }
 }
 
@@ -458,7 +577,7 @@ pub(crate) fn nav_style(
         iced::widget::button::Style {
             background,
             text_color,
-            border: iced::Border::default().rounded(10),
+            border: iced::Border::default().rounded(card_r(10.0)),
             ..Default::default()
         }
     }

@@ -251,6 +251,12 @@ palette! {
     scrim,
     /// Drop shadows (alpha set per use).
     shadow,
+    /// Player bar background (the panel color unless set).
+    player_bar,
+    /// The player bar's play button (the accent unless set).
+    play_button,
+    /// Glyph on the play button (kept readable like `on_accent`).
+    on_play_button,
 }
 
 impl Palette {
@@ -279,6 +285,9 @@ impl Palette {
         handle_edge: Rgba::new(0x00, 0x00, 0x00, 0x00),
         scrim: Rgba::new(0x00, 0x00, 0x00, 0x8C),
         shadow: Rgba::BLACK,
+        player_bar: Rgba::rgb(0x12, 0x12, 0x12),
+        play_button: Rgba::rgb(0xFF, 0x00, 0x33),
+        on_play_button: Rgba::WHITE,
     };
 
     /// Light base: white cards on a soft gray window, dark text, a
@@ -307,6 +316,9 @@ impl Palette {
         handle_edge: Rgba::rgb(0x9A, 0x9A, 0xA0),
         scrim: Rgba::new(0x00, 0x00, 0x00, 0x59),
         shadow: Rgba::new(0x00, 0x00, 0x00, 0x80),
+        player_bar: Rgba::rgb(0xFA, 0xFA, 0xFB),
+        play_button: Rgba::rgb(0xE0, 0x00, 0x2D),
+        on_play_button: Rgba::WHITE,
     };
 }
 
@@ -386,6 +398,9 @@ pub struct Theme {
     /// Classic Winamp skin (`.wsz` file name in the themes folder) the
     /// mini player draws when this theme is active.
     pub skin: Option<String>,
+    /// Shapes, font, images, layout and player bar controls
+    /// (`crate::theme_style`; defaults are the app's own look).
+    pub style: crate::theme_style::ThemeStyle,
 }
 
 #[derive(Debug, Default, serde::Deserialize)]
@@ -396,6 +411,11 @@ struct ThemeFile {
     skin: Option<String>,
     #[serde(default)]
     colors: BTreeMap<String, String>,
+    shape: Option<crate::theme_style::Section>,
+    font: Option<crate::theme_style::Section>,
+    images: Option<crate::theme_style::Section>,
+    layout: Option<crate::theme_style::Section>,
+    player_bar: Option<crate::theme_style::Section>,
 }
 
 /// Spotifast key names mapped onto ours.
@@ -475,6 +495,15 @@ const RULES: &[Rule] = &[
         &["handle", "panel", "outline_strong"],
         |p, _| knob_edge(p.handle, p.panel, p.outline_strong),
     ),
+    ("player_bar", &["panel"], |p, _| p.panel),
+    ("play_button", &["accent"], |p, _| p.accent),
+    ("on_play_button", &["play_button", "on_accent"], |p, _| {
+        if p.play_button == p.accent {
+            p.on_accent
+        } else {
+            p.play_button.readable_glyph()
+        }
+    }),
 ];
 
 /// Knob outline: none when the knob reads on the panel by itself
@@ -495,10 +524,18 @@ fn knob_edge(handle: Rgba, panel: Rgba, outline_strong: Rgba) -> Rgba {
 /// faint, not vanish).
 const CONTRAST_RULES: &[(&str, f32, &[&str])] = &[
     ("text", 7.0, &["panel", "surface"]),
-    ("text", 4.5, &["window", "surface_hover", "field"]),
+    (
+        "text",
+        4.5,
+        &["window", "surface_hover", "field", "player_bar"],
+    ),
     ("text_body", 7.0, &["panel", "surface"]),
     ("text_body", 4.5, &["window", "surface_hover", "field"]),
-    ("text_muted", 4.5, &["window", "panel", "surface"]),
+    (
+        "text_muted",
+        4.5,
+        &["window", "panel", "surface", "player_bar"],
+    ),
     ("placeholder", 4.5, &["field"]),
     ("text_disabled", 2.0, &["menu"]),
     ("accent", 3.0, &["window", "panel", "surface"]),
@@ -601,6 +638,26 @@ pub fn parse(id: &str, text: &str, format: Format) -> Result<Theme, ThemeError> 
             palette.on_accent = fixed;
         }
     }
+    // The play button follows the (possibly moved) accent unless set,
+    // and its glyph stays readable the same way.
+    if !set.contains(&"play_button") {
+        palette.play_button = palette.accent;
+    }
+    if !set.contains(&"on_play_button") && palette.play_button == palette.accent {
+        palette.on_play_button = palette.on_accent;
+    }
+    if palette.on_play_button.contrast(palette.play_button) < MIN_ON_ACCENT_CONTRAST {
+        let fixed = palette.play_button.readable_glyph();
+        if set.contains(&"on_play_button") {
+            warnings.push(format!(
+                "on_play_button {} is hard to read on play_button {}, using {}",
+                palette.on_play_button.to_hex(),
+                palette.play_button.to_hex(),
+                fixed.to_hex()
+            ));
+        }
+        palette.on_play_button = fixed;
+    }
     // A skin is a plain `.wsz` file name beside the theme: never a
     // path (a theme file must not point the app anywhere else).
     let skin = match file.skin.map(|s| s.trim().to_string()) {
@@ -613,6 +670,14 @@ pub fn parse(id: &str, text: &str, format: Format) -> Result<Theme, ThemeError> 
         }
         _ => None,
     };
+    let style = crate::theme_style::parse_style(
+        file.shape.as_ref(),
+        file.font.as_ref(),
+        file.images.as_ref(),
+        file.layout.as_ref(),
+        file.player_bar.as_ref(),
+        &mut warnings,
+    );
     let name = file
         .name
         .map(|n| n.trim().to_string())
@@ -626,6 +691,7 @@ pub fn parse(id: &str, text: &str, format: Format) -> Result<Theme, ThemeError> 
         accent_from_art: file.accent_from_art.unwrap_or(false),
         warnings,
         skin,
+        style,
     })
 }
 
@@ -1014,6 +1080,56 @@ mod tests {
         assert_eq!(t.warnings.len(), 1, "{:?}", t.warnings);
         assert!(t.warnings[0].starts_with("accent"));
         assert_eq!(t.name, "green");
+    }
+
+    /// Every TOML block in the theme guide loads with no warnings
+    /// (so the guide never teaches a value the app skips).
+    #[test]
+    fn creating_a_theme_guide_examples_parse_cleanly() {
+        let guide = include_str!("../../../docs/CREATING_A_THEME.md");
+        let mut blocks = 0;
+        for (i, part) in guide.split("```toml\n").skip(1).enumerate() {
+            let block = part.split("```").next().unwrap();
+            let t = parse("guide", block, Format::Toml)
+                .unwrap_or_else(|e| panic!("block {i}: {e:?}\n{block}"));
+            assert!(
+                t.warnings.is_empty(),
+                "block {i}: {:?}\n{block}",
+                t.warnings
+            );
+            blocks += 1;
+        }
+        assert!(blocks >= 8, "{blocks}");
+    }
+
+    #[test]
+    fn style_sections_parse_from_toml_and_json() {
+        use crate::theme_style::{BarItem, FontChoice, PlayerPos};
+        let toml = r#"
+            [shape]
+            card = 2
+            [font]
+            file = "Mine.otf"
+            [images]
+            background = "bg.webp"
+            [layout]
+            player = "top"
+            [player_bar]
+            center = ["prev", "play", "next", "stop"]
+        "#;
+        let t = parse("t", toml, Format::Toml).unwrap();
+        assert!(t.warnings.is_empty(), "{:?}", t.warnings);
+        assert_eq!(t.style.shape.card, 2.0);
+        assert_eq!(t.style.font, FontChoice::File("Mine.otf".into()));
+        assert_eq!(t.style.images.background.as_deref(), Some("bg.webp"));
+        assert_eq!(t.style.layout.player, PlayerPos::Top);
+        assert_eq!(t.style.player_bar.center.last(), Some(&BarItem::Stop));
+        let json = r#"{"layout": {"library": "right"}, "shape": {"bogus": 1}}"#;
+        let t = parse("t", json, Format::Json).unwrap();
+        assert_eq!(t.warnings.len(), 1);
+        // No style sections: the app's own look (built-ins stay as-is).
+        let t = parse("t", "base = \"light\"", Format::Toml).unwrap();
+        assert_eq!(t.style, crate::theme_style::ThemeStyle::default());
     }
 
     #[test]

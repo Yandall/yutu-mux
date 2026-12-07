@@ -153,7 +153,11 @@ impl AppState {
                 .into(),
             LayoutMode::Medium => iced::widget::Space::new().into(),
             _ => button(btn_icon(
-                "panel-left",
+                if self.library_right() {
+                    "panel-right"
+                } else {
+                    "panel-left"
+                },
                 16.0,
                 if self.sidebar_pinned {
                     tk().accent
@@ -581,19 +585,24 @@ impl AppState {
                 .interaction(iced::mouse::Interaction::Idle)
                 .into()
         };
-        if let Some(w) = left {
-            layers.push(
-                row![float(self.sidebar_view_at(w)), Space::new().width(Fill)]
+        let swapped = self.library_right();
+        let at_side = |panel: iced::Element<'a, Message>, on_right: bool| {
+            let row: iced::Element<'a, Message> = if on_right {
+                row![Space::new().width(Fill), float(panel)]
                     .height(Fill)
-                    .into(),
-            );
+                    .into()
+            } else {
+                row![float(panel), Space::new().width(Fill)]
+                    .height(Fill)
+                    .into()
+            };
+            row
+        };
+        if let Some(w) = left {
+            layers.push(at_side(self.sidebar_view_at(w), swapped));
         }
         if let Some(w) = right {
-            layers.push(
-                row![Space::new().width(Fill), float(self.right_panel_view_at(w))]
-                    .height(Fill)
-                    .into(),
-            );
+            layers.push(at_side(self.right_panel_view_at(w), !swapped));
         }
         Stack::with_children(layers).width(Fill).height(Fill).into()
     }
@@ -656,8 +665,8 @@ impl AppState {
                 let t = ordered.get(drag.from)?.clone();
                 let gw = (self.center_width() - 32.0).clamp(240.0, 760.0);
                 let press_x = self.pl_press_snap.as_ref().and_then(|s| s.pos.map(|p| p.x));
-                let slot = self.sidebar_slot_w();
-                let left = WINDOW_PAD_X / 2.0 + slot + if slot > 0.0 { PANEL_GAP } else { 0.0 };
+                let slot = self.left_slot_w();
+                let left = window_pad_x() / 2.0 + slot + if slot > 0.0 { panel_gap() } else { 0.0 };
                 let (gx, gy) = drag_ghost_pos(
                     self.cursor,
                     self.window,
@@ -930,7 +939,11 @@ impl AppState {
                 .padding(6)
                 .into(),
             _ => button(btn_icon(
-                "panel-right",
+                if self.library_right() {
+                    "panel-left"
+                } else {
+                    "panel-right"
+                },
                 16.0,
                 if self.right_pinned {
                     tk().accent
@@ -1191,6 +1204,18 @@ impl AppState {
             // One line each for title and artist (ellipsized to the
             // room beside the art and the two buttons) keeps the bar short.
             let budget = (((ww - MINI_INFO_CHROME) / 7.0) as usize).clamp(12, 80);
+            // The theme's player bar picks which controls show here too
+            // (this stacked bar keeps its own order).
+            use yutu_core::theme_style::BarItem;
+            let bar = &self.active_theme().style.player_bar;
+            fn keep_if<'a>(on: bool, el: iced::Element<'a, Message>) -> iced::Element<'a, Message> {
+                if on {
+                    el
+                } else {
+                    iced::widget::Space::new().into()
+                }
+            }
+            let keep = |i: BarItem, el| keep_if(bar.has(i), el);
             let info = row![
                 info_art,
                 column![
@@ -1205,9 +1230,9 @@ impl AppState {
                 ]
                 .spacing(1)
                 .width(Fill),
-                info_like,
-                self.mini_player_button(),
-                drawer_btn,
+                keep(BarItem::Like, info_like),
+                keep(BarItem::MiniPlayer, self.mini_player_button()),
+                keep(BarItem::Lyrics, drawer_btn),
             ]
             .spacing(8)
             .align_y(iced::alignment::Vertical::Center);
@@ -1226,27 +1251,43 @@ impl AppState {
                             .padding(6)
                             .into()
                     };
-                    shuffle_btn
+                    keep(BarItem::Shuffle, shuffle_btn)
                 },
-                button(ctrl_box(btn_icon("skip-back", 18.0, tk().text)))
-                    .style(icon_hover)
-                    .on_press(Message::Prev)
-                    .padding(6),
-                button(ctrl_box(btn_icon(play_icon, 18.0, tk().on_accent)))
-                    .style(accent_button)
+                keep(
+                    BarItem::Prev,
+                    button(ctrl_box(btn_icon("skip-back", 18.0, tk().text)))
+                        .style(icon_hover)
+                        .on_press(Message::Prev)
+                        .padding(6)
+                        .into()
+                ),
+                button(ctrl_box(btn_icon(play_icon, 18.0, tk().on_play_button)))
+                    .style(play_button_style)
                     .on_press(Message::TogglePause)
                     .padding(8),
-                button(ctrl_box(btn_icon("skip-forward", 18.0, tk().text)))
-                    .style(icon_hover)
-                    .on_press(Message::Next)
-                    .padding(6),
-                repeat_button(repeat_icon, repeat_active, 6),
+                keep(
+                    BarItem::Next,
+                    button(ctrl_box(btn_icon("skip-forward", 18.0, tk().text)))
+                        .style(icon_hover)
+                        .on_press(Message::Next)
+                        .padding(6)
+                        .into()
+                ),
+                keep(
+                    BarItem::Repeat,
+                    repeat_button(repeat_icon, repeat_active, 6)
+                ),
             ]
             .spacing(4)
             .align_y(iced::alignment::Vertical::Center);
             // Transport on the left, volume on the right: one row
             // instead of two (the slider shrinks first, never the icons).
-            let controls = row![transport, self.volume_group(MINI_VOLUME_W, 6.0, false),]
+            let volume: iced::Element<'_, Message> = if bar.has(BarItem::Volume) {
+                self.volume_group(MINI_VOLUME_W, 6.0, false)
+            } else {
+                iced::widget::Space::new().into()
+            };
+            let controls = row![transport, volume]
                 .spacing(6)
                 .align_y(iced::alignment::Vertical::Center);
             let mut bar_col = iced::widget::Column::new().spacing(6);
@@ -1281,104 +1322,238 @@ impl AppState {
         if let Some(status) = self.status_row() {
             bar_col = bar_col.push(status);
         }
+        // The theme's three groups (`[player_bar]`; the default is the
+        // classic art + title + like / transport / volume + mini +
+        // lyrics). Every control is one the app already has.
+        use yutu_core::theme_style::BarItem;
+        let bar = &self.active_theme().style.player_bar;
+        // A theme's groups fit their share of the bar: past it, the
+        // last controls drop (never play, the art or the title), so a
+        // busy bar never clips on a small window. The default bar keeps
+        // its own tuned squeeze instead.
+        let portions = (left_part + center_part + 2) as f32;
+        let inner = (ww - window_pad_x() - 20.0 - 2.0 * main_gap).max(0.0);
+        let button_w = 44.0;
+        let est = |i: BarItem| match i {
+            BarItem::Art => art_size + 8.0,
+            BarItem::Title => 90.0,
+            BarItem::Volume => MUTE_BUTTON_W + 8.0 + 40.0,
+            _ => button_w,
+        };
+        let themed = *bar != yutu_core::theme_style::PlayerBar::default();
+        let fit = |items: &[BarItem], share: f32| -> Vec<BarItem> {
+            let mut kept = items.to_vec();
+            if !themed {
+                return kept;
+            }
+            let budget = inner * share / portions;
+            while kept.iter().map(|i| est(*i)).sum::<f32>() > budget {
+                let Some(at) = kept
+                    .iter()
+                    .rposition(|i| !matches!(i, BarItem::Play | BarItem::Art | BarItem::Title))
+                else {
+                    break;
+                };
+                kept.remove(at);
+            }
+            kept
+        };
+        let kept_left = fit(&bar.left, left_part as f32);
+        let kept_center = fit(&bar.center, center_part as f32);
+        let kept_right = fit(&bar.right, 2.0);
+        // A volume slider away from its default slot keeps a fixed width,
+        // shrunk to the room its group has beside the other buttons.
+        let fixed_volume_w = {
+            let (group, share) = if kept_right.contains(&BarItem::Volume) {
+                (&kept_right, 2.0)
+            } else if kept_left.contains(&BarItem::Volume) {
+                (&kept_left, left_part as f32)
+            } else {
+                (&kept_center, center_part as f32)
+            };
+            let others: f32 = group
+                .iter()
+                .filter(|i| **i != BarItem::Volume)
+                .map(|i| est(*i))
+                .sum();
+            let room = inner * share / portions - others - MUTE_BUTTON_W - 8.0;
+            room.clamp(40.0, volume_w)
+        };
+        let mut like_slot = Some(like_button);
+        let mut shuffle_slot = Some(shuffle_button);
+        let mut item = |it: BarItem| -> Option<iced::Element<'_, Message>> {
+            let el: iced::Element<'_, Message> = match it {
+                BarItem::Art => match &current {
+                    Some(t) => self.thumb_sized(t, art_size),
+                    None => container(icon("music", 20.0, tk().text_muted))
+                        .style(card_bg)
+                        .padding(10)
+                        .into(),
+                },
+                BarItem::Title => {
+                    let artist_el: iced::Element<'_, Message> = match &current {
+                        Some(t) => button(btn_text(artist.clone(), 12).color(tk().text_muted))
+                            .style(row_click)
+                            .on_press(Message::OpenTrackArtist(t.id.clone()))
+                            .padding(0)
+                            .into(),
+                        None => text(artist.clone()).size(12).color(tk().text_muted).into(),
+                    };
+                    column![
+                        text(title.clone())
+                            .size(title_size)
+                            .width(Fill)
+                            .wrapping(Wrapping::WordOrGlyph),
+                        artist_el,
+                    ]
+                    .spacing(1)
+                    .width(Fill)
+                    .into()
+                }
+                BarItem::Like => like_slot.take()?,
+                BarItem::Shuffle => shuffle_slot.take()?,
+                BarItem::Prev => button(ctrl_box(btn_icon("skip-back", 18.0, tk().text)))
+                    .style(icon_hover)
+                    .on_press(Message::Prev)
+                    .padding(pad_side)
+                    .into(),
+                BarItem::Play => button(ctrl_box(btn_icon(play_icon, 18.0, tk().on_play_button)))
+                    .style(play_button_style)
+                    .on_press(Message::TogglePause)
+                    .padding(pad_play)
+                    .into(),
+                BarItem::Next => button(ctrl_box(btn_icon("skip-forward", 18.0, tk().text)))
+                    .style(icon_hover)
+                    .on_press(Message::Next)
+                    .padding(pad_side)
+                    .into(),
+                BarItem::Repeat => repeat_button(repeat_icon, repeat_active, pad_side),
+                BarItem::Stop => button(ctrl_box(btn_icon("square", 15.0, tk().text)))
+                    .style(icon_hover)
+                    .on_press(Message::Stop)
+                    .padding(pad_side)
+                    .into(),
+                // First on the right (the default) it stretches and gives
+                // up width on tight bars; anywhere else it keeps its size
+                // so the controls beside it stay close.
+                BarItem::Volume if bar.right.first() == Some(&BarItem::Volume) => {
+                    self.volume_group(volume_w, 8.0, true)
+                }
+                BarItem::Volume => container(
+                    row![
+                        self.mute_button(),
+                        pointing_slider(0.0..=1.0, self.volume, Message::SetVolume)
+                            .step(0.01_f32)
+                            .style(themed_slider)
+                            .width(iced::Length::Fixed(fixed_volume_w)),
+                    ]
+                    .spacing(8)
+                    .align_y(iced::alignment::Vertical::Center),
+                )
+                .into(),
+                BarItem::MiniPlayer => self.mini_player_button(),
+                BarItem::Lyrics => {
+                    let (color, style): (_, fn(&iced::Theme, button::Status) -> button::Style) =
+                        if self.drawer_open {
+                            (tk().on_accent, accent_button)
+                        } else {
+                            (tk().text_muted, icon_hover)
+                        };
+                    button(ctrl_box(btn_icon("mic-vocal", 14.0, color)))
+                        .style(style)
+                        .on_press(Message::ToggleDrawer)
+                        .padding(7)
+                        .into()
+                }
+                BarItem::Queue => {
+                    // Overlay modes open the queue drawer; push modes pin
+                    // the panel (a hover latch would close at once).
+                    let open = if self.layout().panels_overlay() {
+                        self.right_latched
+                    } else {
+                        self.right_pinned
+                    };
+                    let (color, style): (_, fn(&iced::Theme, button::Status) -> button::Style) =
+                        if open {
+                            (tk().on_accent, accent_button)
+                        } else {
+                            (tk().text_muted, icon_hover)
+                        };
+                    button(ctrl_box(btn_icon("queue", 14.0, color)))
+                        .style(style)
+                        .on_press(if self.layout().panels_overlay() {
+                            Message::ToggleQueueDrawer
+                        } else {
+                            Message::ToggleRightPin
+                        })
+                        .padding(7)
+                        .into()
+                }
+                BarItem::Radio => {
+                    let mut b = button(ctrl_box(btn_icon("radio", 14.0, tk().text_muted)))
+                        .style(icon_hover)
+                        .padding(7);
+                    if let Some(t) = &current {
+                        b = b.on_press(Message::StartRadio(t.id.clone()));
+                    }
+                    b.into()
+                }
+            };
+            Some(el)
+        };
+        let mut group = |items: &[BarItem]| -> Vec<iced::Element<'_, Message>> {
+            items.iter().filter_map(|i| item(*i)).collect()
+        };
+        let left_items = group(&kept_left);
+        let center_items = group(&kept_center);
+        let right_items = group(&kept_right);
+        let seek_row = || {
+            row![
+                text(fmt_time(shown_pos)).size(11).color(tk().text_muted),
+                seek_bar::seek_bar(shown_pos as f32, slider_max as f32),
+                text(fmt_time(duration)).size(11).color(tk().text_muted),
+            ]
+            .spacing(6)
+            .align_y(iced::alignment::Vertical::Center)
+        };
+        // `seek = "top"`: one bar across the whole player, above the
+        // groups (the center group then holds only its controls).
+        let seek_on_top = bar.seek == yutu_core::theme_style::SeekPos::Top;
+        if seek_on_top {
+            bar_col = bar_col.push(seek_row());
+        }
+        let mut center_col = column![iced::widget::Row::with_children(center_items)
+            .spacing(transport_gap)
+            .align_y(iced::alignment::Vertical::Center)]
+        .spacing(2)
+        .align_x(iced::alignment::Horizontal::Center)
+        .width(iced::Length::FillPortion(center_part));
+        if !seek_on_top {
+            center_col = center_col.push(seek_row());
+        }
+        let left_row = iced::widget::Row::with_children(left_items)
+            .spacing(8)
+            .align_y(iced::alignment::Vertical::Center);
+        // Right-click on the song side opens the song menu.
+        let song_side = bar.left.contains(&BarItem::Title) || bar.left.contains(&BarItem::Art);
+        let left_boxed: iced::Element<'_, Message> = match &current {
+            Some(t) if song_side => mouse_area(left_row)
+                .on_right_press(Message::OpenContext(t.id.clone()))
+                .into(),
+            _ => left_row.into(),
+        };
         container(
             bar_col.push(
                 row![
-                    {
-                        let art: iced::Element<'_, Message> = match &current {
-                            Some(t) => self.thumb_sized(t, art_size),
-                            None => container(icon("music", 20.0, tk().text_muted))
-                                .style(card_bg)
-                                .padding(10)
-                                .into(),
-                        };
-                        let artist_el: iced::Element<'_, Message> = match &current {
-                            Some(t) => button(btn_text(artist, 12).color(tk().text_muted))
-                                .style(row_click)
-                                .on_press(Message::OpenTrackArtist(t.id.clone()))
-                                .padding(0)
-                                .into(),
-                            None => text(artist).size(12).color(tk().text_muted).into(),
-                        };
-                        let left = row![
-                            art,
-                            column![
-                                text(title)
-                                    .size(title_size)
-                                    .width(Fill)
-                                    .wrapping(Wrapping::WordOrGlyph),
-                                artist_el,
-                            ]
-                            .spacing(1)
-                            .width(Fill),
-                            like_button,
-                        ]
-                        .spacing(8)
-                        .align_y(iced::alignment::Vertical::Center);
-                        let boxed: iced::Element<'_, Message> = match &current {
-                            Some(t) => mouse_area(left)
-                                .on_right_press(Message::OpenContext(t.id.clone()))
-                                .into(),
-                            None => left.into(),
-                        };
-                        let wrapped: iced::Element<'_, Message> = container(boxed)
-                            .width(iced::Length::FillPortion(left_part))
-                            .into();
-                        wrapped
-                    },
-                    column![
-                        row![
-                            shuffle_button,
-                            button(ctrl_box(btn_icon("skip-back", 18.0, tk().text)))
-                                .style(icon_hover)
-                                .on_press(Message::Prev)
-                                .padding(pad_side),
-                            button(ctrl_box(btn_icon(play_icon, 18.0, tk().on_accent)))
-                                .style(accent_button)
-                                .on_press(Message::TogglePause)
-                                .padding(pad_play),
-                            button(ctrl_box(btn_icon("skip-forward", 18.0, tk().text)))
-                                .style(icon_hover)
-                                .on_press(Message::Next)
-                                .padding(pad_side),
-                            repeat_button(repeat_icon, repeat_active, pad_side),
-                        ]
-                        .spacing(transport_gap)
-                        .align_y(iced::alignment::Vertical::Center),
-                        row![
-                            text(fmt_time(shown_pos)).size(11).color(tk().text_muted),
-                            seek_bar::seek_bar(shown_pos as f32, slider_max as f32),
-                            text(fmt_time(duration)).size(11).color(tk().text_muted),
-                        ]
-                        .spacing(6)
-                        .align_y(iced::alignment::Vertical::Center),
-                    ]
-                    .spacing(2)
-                    .align_x(iced::alignment::Horizontal::Center)
-                    .width(iced::Length::FillPortion(center_part)),
+                    container(left_boxed).width(iced::Length::FillPortion(left_part)),
+                    center_col,
                     // Right-aligned group: on a tight bar only the volume
                     // slider gives up width (capped at its normal size),
-                    // so the mute and Now Playing icons never shrink.
+                    // so the other icons never shrink.
                     container(
-                        row![
-                            self.volume_group(volume_w, 8.0, true),
-                            self.mini_player_button(),
-                            {
-                                if self.drawer_open {
-                                    button(ctrl_box(btn_icon("mic-vocal", 14.0, tk().on_accent)))
-                                        .style(accent_button)
-                                        .on_press(Message::ToggleDrawer)
-                                        .padding(7)
-                                } else {
-                                    button(ctrl_box(btn_icon("mic-vocal", 14.0, tk().text_muted)))
-                                        .style(icon_hover)
-                                        .on_press(Message::ToggleDrawer)
-                                        .padding(7)
-                                }
-                            },
-                        ]
-                        .spacing(8)
-                        .align_y(iced::alignment::Vertical::Center)
+                        iced::widget::Row::with_children(right_items)
+                            .spacing(8)
+                            .align_y(iced::alignment::Vertical::Center)
                     )
                     .align_x(iced::alignment::Horizontal::Right)
                     .width(iced::Length::FillPortion(2)),
@@ -2203,9 +2378,9 @@ impl AppState {
     /// Pill left edge in window coords (base pad + left slot + gap +
     /// leading header buttons).
     pub(crate) fn search_pill_left(&self) -> f32 {
-        let slot = self.sidebar_slot_w();
-        let gap = if slot > 0.0 { PANEL_GAP } else { 0.0 };
-        WINDOW_PAD_X / 2.0 + slot + gap + self.header_lead_w()
+        let slot = self.left_slot_w();
+        let gap = if slot > 0.0 { panel_gap() } else { 0.0 };
+        window_pad_x() / 2.0 + slot + gap + self.header_lead_w()
     }
 
     /// Pill geometry shared by the header pill, the suggest popup and
@@ -2220,6 +2395,8 @@ impl AppState {
         // animated width, so the pill never jitters while it glides.
         let right_glide = if self.layout().panels_overlay() {
             0.0
+        } else if self.library_right() {
+            self.sidebar_target() - self.sidebar_slot_w()
         } else {
             self.right_target() - self.right_slot_w()
         };
@@ -2386,14 +2563,33 @@ impl AppState {
         // library drawer) and leads with the library menu button. The
         // items here must match `header_lead_w` / `header_trail_w`.
         let narrow = self.layout() == LayoutMode::Narrow;
+        // Narrow drawer buttons sit on their panel's side (a theme can
+        // swap the library and queue; both buttons are the same width,
+        // so the pill geometry holds).
+        let menu_btn = || {
+            button(btn_icon("menu", 18.0, tk().text))
+                .style(icon_hover)
+                .on_press(Message::ToggleLibraryDrawer)
+                .padding(12)
+        };
+        let queue_btn = || {
+            button(btn_icon(
+                "list-music",
+                18.0,
+                if self.right_latched {
+                    tk().accent
+                } else {
+                    tk().text
+                },
+            ))
+            .style(icon_hover)
+            .on_press(Message::ToggleQueueDrawer)
+            .padding(12)
+        };
+        let swapped = self.library_right();
         let mut h = iced::widget::Row::new();
         if narrow {
-            h = h.push(
-                button(btn_icon("menu", 18.0, tk().text))
-                    .style(icon_hover)
-                    .on_press(Message::ToggleLibraryDrawer)
-                    .padding(12),
-            );
+            h = h.push(if swapped { queue_btn() } else { menu_btn() });
         }
         if self.header_nav_arrows() {
             h = h.push(back_btn).push(fwd_btn);
@@ -2402,20 +2598,7 @@ impl AppState {
         let spacer: iced::Element<'_, Message> = iced::widget::Space::new().width(Fill).into();
         h = h.push(spacer);
         if narrow {
-            h = h.push(
-                button(btn_icon(
-                    "list-music",
-                    18.0,
-                    if self.right_latched {
-                        tk().accent
-                    } else {
-                        tk().text
-                    },
-                ))
-                .style(icon_hover)
-                .on_press(Message::ToggleQueueDrawer)
-                .padding(12),
-            );
+            h = h.push(if swapped { menu_btn() } else { queue_btn() });
         } else {
             h = h.push(gear);
         }
@@ -4125,19 +4308,97 @@ impl AppState {
         // Medium reserves the rail and floats the expanded panel above,
         // Narrow reserves nothing (drawers only).
         let mut main_children: Vec<iced::Element<'_, Message>> = Vec::with_capacity(3);
+        let swapped = self.library_right();
         let left_slot = self.sidebar_slot_w();
-        if left_slot > 0.0 {
+        let right_slot = self.right_slot_w();
+        // The theme may swap the panels' sides (`layout.library`).
+        if swapped && right_slot > 0.0 {
+            main_children.push(self.right_panel_view_at(right_slot));
+        } else if !swapped && left_slot > 0.0 {
             main_children.push(self.sidebar_view_at(left_slot));
         }
         main_children.push(center);
-        let right_slot = self.right_slot_w();
-        if right_slot > 0.0 {
+        if swapped && left_slot > 0.0 {
+            main_children.push(self.sidebar_view_at(left_slot));
+        } else if !swapped && right_slot > 0.0 {
             main_children.push(self.right_panel_view_at(right_slot));
         }
         let row_layer = Row::with_children(main_children)
-            .spacing(PANEL_GAP)
+            .spacing(panel_gap())
             .height(Fill);
         let main = self.with_panel_overlays(row_layer.into());
+        // Search popup above everything in the center (including the
+        // drawer), below the context menu. The scrim wraps a hole the
+        // exact size of the input pill (shared geometry, so only the
+        // input stays clickable); anything else outside dismisses like
+        // a context menu.
+        let popup_layers = |hole_h: f32, shift: f32| {
+            let popup = self.suggest_popup()?;
+            // Shared pill edges: popup width always matches the input.
+            let (pop_left, pop_w) = self.search_pill_geom();
+            let pop_left = (pop_left - shift).max(0.0);
+            // Header band height (from the layer's top): the pill sits
+            // inside it, the popup starts right below it.
+            let hole = hole_h;
+            let dismiss = |w: iced::Length, h: iced::Length| {
+                mouse_area(iced::widget::Space::new().width(w).height(h))
+                    .on_press(Message::CloseSuggest)
+                    .on_right_press(Message::CloseSuggest)
+                    .on_enter(Message::ClearHovers)
+                    .on_exit(Message::ClearHovers)
+                    .interaction(iced::mouse::Interaction::Idle)
+            };
+            let suggest_scrim: iced::Element<'_, Message> = container(column![
+                row![
+                    dismiss(iced::Length::Fixed(pop_left), iced::Length::Fixed(hole)),
+                    // Pill hole: passive space, clicks reach the input.
+                    iced::widget::Space::new()
+                        .width(iced::Length::Fixed(pop_w))
+                        .height(iced::Length::Fixed(hole)),
+                    dismiss(iced::Length::Fill, iced::Length::Fixed(hole)),
+                ]
+                .height(iced::Length::Fixed(hole)),
+                dismiss(iced::Length::Fill, iced::Length::Fill),
+            ])
+            .width(Fill)
+            .height(Fill)
+            .into();
+            let suggest_placed: iced::Element<'_, Message> = container(column![
+                iced::widget::Space::new().height(iced::Length::Fixed(hole)),
+                row![
+                    iced::widget::Space::new().width(iced::Length::Fixed(pop_left)),
+                    container(popup).width(iced::Length::Fixed(pop_w)),
+                ],
+            ])
+            .width(Fill)
+            .height(Fill)
+            .into();
+            Some((suggest_scrim, suggest_placed))
+        };
+        let (side, top, gap) = density_pads();
+        // The header band is 50px tall under the window's top padding.
+        const HEADER_BAND_H: f32 = 50.0;
+        let on_top = self.player_on_top();
+        let mut window_popup = None;
+        // With the player bar on top the popup lives in the body (a
+        // fixed Stack either way, so opening it never resets scrolls),
+        // since the bar's height above it is not known here.
+        let main: iced::Element<'_, Message> = if on_top {
+            let (scrim, placed) = match popup_layers(HEADER_BAND_H, side) {
+                Some((a, b)) => (a, b),
+                None => (
+                    iced::widget::Space::new().into(),
+                    iced::widget::Space::new().into(),
+                ),
+            };
+            Stack::with_children(vec![main, scrim, placed])
+                .width(Fill)
+                .height(Fill)
+                .into()
+        } else {
+            window_popup = popup_layers(top + HEADER_BAND_H, 0.0);
+            main
+        };
         // Import banner first (in-flow, pushes content down): `None`
         // when idle, so the layout is untouched outside imports.
         #[cfg(feature = "innertube")]
@@ -4145,34 +4406,34 @@ impl AppState {
         #[cfg(not(feature = "innertube"))]
         let banner: Option<iced::Element<'_, Message>> = None;
         let mut base_children: Vec<iced::Element<'_, Message>> = Vec::new();
+        if on_top {
+            base_children.push(self.player_view());
+        }
         if let Some(banner) = banner {
             base_children.push(banner);
         }
         base_children.push(main);
-        base_children.push(self.player_view());
+        if !on_top {
+            base_children.push(self.player_view());
+        }
         let base: iced::Element<'_, Message> = container(
             iced::widget::Column::with_children(base_children)
-                .spacing(8)
+                .spacing(gap)
                 .height(Fill),
         )
         // Roomier top padding so the header never hugs the window
         // edge (sides/bottom stay tight).
         .padding(iced::Padding {
-            top: 16.0,
-            left: 8.0,
-            right: 8.0,
-            bottom: 8.0,
+            top,
+            left: side,
+            right: side,
+            bottom: side,
         })
         .into();
         // Background first, then the collection page cover glow (behind
         // every panel: sidebars and the player draw over it), then the
         // app itself.
-        let mut layers: Vec<iced::Element<'_, Message>> =
-            vec![container(iced::widget::Space::new())
-                .style(app_bg)
-                .width(Fill)
-                .height(Fill)
-                .into()];
+        let mut layers: Vec<iced::Element<'_, Message>> = vec![self.window_background()];
         // Always one slot (empty when there is no glow): a changing layer
         // count would shift `base` and reset every scroll position in it.
         layers.push(
@@ -4186,51 +4447,11 @@ impl AppState {
             layers.push(ghost);
         }
         // Search popup above everything in the center (including the
-        // drawer), below the context menu. The scrim wraps a hole the
-        // exact size of the input pill (shared geometry, so only the
-        // input stays clickable); anything else outside dismisses like
-        // a context menu.
-        if let Some(popup) = self.suggest_popup() {
-            // Shared pill edges: popup width always matches the input.
-            let (pop_left, pop_w) = self.search_pill_geom();
-            // Header band height: the pill sits inside it, the popup
-            // starts right below it.
-            const HOLE_H: f32 = 66.0;
-            let dismiss = |w: iced::Length, h: iced::Length| {
-                mouse_area(iced::widget::Space::new().width(w).height(h))
-                    .on_press(Message::CloseSuggest)
-                    .on_right_press(Message::CloseSuggest)
-                    .on_enter(Message::ClearHovers)
-                    .on_exit(Message::ClearHovers)
-                    .interaction(iced::mouse::Interaction::Idle)
-            };
-            let suggest_scrim: iced::Element<'_, Message> = container(column![
-                row![
-                    dismiss(iced::Length::Fixed(pop_left), iced::Length::Fixed(HOLE_H)),
-                    // Pill hole: passive space, clicks reach the input.
-                    iced::widget::Space::new()
-                        .width(iced::Length::Fixed(pop_w))
-                        .height(iced::Length::Fixed(HOLE_H)),
-                    dismiss(iced::Length::Fill, iced::Length::Fixed(HOLE_H)),
-                ]
-                .height(iced::Length::Fixed(HOLE_H)),
-                dismiss(iced::Length::Fill, iced::Length::Fill),
-            ])
-            .width(Fill)
-            .height(Fill)
-            .into();
-            let suggest_placed: iced::Element<'_, Message> = container(column![
-                iced::widget::Space::new().height(iced::Length::Fixed(HOLE_H)),
-                row![
-                    iced::widget::Space::new().width(iced::Length::Fixed(pop_left)),
-                    container(popup).width(iced::Length::Fixed(pop_w)),
-                ],
-            ])
-            .width(Fill)
-            .height(Fill)
-            .into();
-            layers.push(suggest_scrim);
-            layers.push(suggest_placed);
+        // drawer), below the context menu (built above: inside the body
+        // when the player bar sits on top).
+        if let Some((scrim, placed)) = window_popup {
+            layers.push(scrim);
+            layers.push(placed);
         }
         if let Some(menu_id) = self.context_menu.clone() {
             if let Some(t) = self.find_track(&menu_id) {
@@ -5098,7 +5319,7 @@ impl AppState {
                     .content_fit(iced::ContentFit::Cover)
                     .filter_method(image::FilterMethod::Linear)
                     .opacity(NP_BACKDROP_OPACITY)
-                    .border_radius(8.0)
+                    .border_radius(tk().shape.card)
                     .width(Fill)
                     .height(Fill)
                     .into(),

@@ -72,9 +72,12 @@
   New playlist dialog's playlist-link import (playlists only).
 - Theme: the default (built-in Dark) keeps the vivid red accent
   `#FF0033` (hover `#FF3366`), dark Spotify-style surfaces and rounded
-  inputs/surfaces. Themes (`docs/THEMES.md`) change colors only: views
-  read semantic tokens via `tk()` (`theme.rs`), never literal colors
-  (`views_use_theme_tokens_not_raw_colors` enforces it). Glyphs on
+  inputs/surfaces. Themes (`docs/THEMES.md`) change colors plus a
+  fixed set of style options (shapes, font, background, icons, layout,
+  player bar controls), never behavior: views read semantic tokens via
+  `tk()` (`theme.rs`), never literal colors
+  (`views_use_theme_tokens_not_raw_colors` enforces it), and radii
+  through `tk().shape` / `card_r` / `button_r`. Glyphs on
   the accent use `on_accent` (kept readable, never assume white);
   content over cover art uses `ART_FG` (always white).
 - Auth: cookies-only UI (the Google sign-in section was removed; the
@@ -228,6 +231,31 @@
   thread-local). Reload on button, `ctl theme reload` and main
   window focus. Art accent: read from the cover on disk (Tick),
   keyed by cover URL + window color, glides `ACCENT_GLIDE_MS`.
+  Style sections (`yutu_core::theme_style`, all optional, defaults
+  are the app's own look: the default theme must stay pixel-identical,
+  check with layout snapshots against the base branch): `[shape]`
+  lands in `Tokens.shape` (default radii pass through unchanged:
+  `card_r(8.0) == 8.0`), `layout.density` in `density_pads` (center
+  math uses `window_pad_x()` / `panel_gap()`, never the Normal
+  consts). `layout.player = top`: the search popup lives inside the
+  body Stack (bar height unknown), hover gating uses
+  `in_player_zone`. `layout.library = right`: panel order, overlays,
+  edge hover (`edge_latch`), pin icons, Narrow drawer buttons and
+  `left_slot_w` all mirror. `[player_bar]` places `BarItem`s (existing
+  messages only, `play` always kept); themed groups drop their last
+  items to fit (`fit`), the default bar keeps its tuned squeeze;
+  `seek = top` moves the seek row above the groups. Palette keys
+  `player_bar` / `play_button` / `on_play_button` default to panel /
+  accent / on_accent (a play button equal to the accent follows the
+  art accent too). `density = flush` is zero gaps. User guide:
+  `docs/CREATING_A_THEME.md` (its TOML blocks must parse warning-free,
+  `creating_a_theme_guide_examples_parse_cleanly`).
+  Files (`theme_assets.rs`) are bare names in the themes folder,
+  read capped, once per path + mtime: background (`window_background`),
+  icon folder (`icon_override`, thread-local), font saved as the
+  `theme_font` pref and loaded by `run` at the next start (restart
+  note in Settings). `YUTU_SNAPSHOT_THEME_DIR` renders a themes
+  folder in the layout snapshots.
 - **Winamp skins** (`yutu_core::winamp`, `yutu-ui/src/classic.rs`):
   `.wsz` read in memory with caps (8 MB file, 512 entries, 4 MB per
   entry, 32 MB unpacked), names matched by lowercase base name, only
@@ -464,6 +492,9 @@ cargo test -p yutu-ui --lib layout_snapshots -- --ignored
   LRCLIB fetch.
 - `crates/yutu-core/src/theme.rs`: theme file model (palette keys,
   derivation, contrast, folder scan, art accent picking).
+- `crates/yutu-core/src/theme_style.rs`: the non-color sections
+  (shape, font, images, layout, player bar) and their validation.
+- `crates/yutu-ui/src/theme_assets.rs`: theme background, icons, font.
 - `crates/yutu-ui/src/theme.rs` / `themes.rs`: live tokens and style
   fns / theme catalog, picks, Settings block, art accent.
 - `crates/yutu-ui/assets/themes/`: built-in themes (user format).
