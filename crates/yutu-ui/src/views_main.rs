@@ -1708,14 +1708,20 @@ impl AppState {
     }
 
     /// On the frame the expanded queue list reappears (hover expand,
-    /// pin, drawer open), scroll its fresh scrollable back to the last
-    /// offset the user left it at instead of the top.
+    /// pin, drawer open), anchor its fresh scrollable like the collapsed
+    /// rail (`collapsed_rail_window`): the live song sits second, first
+    /// when it heads the queue, lower only when the list cannot scroll
+    /// further (the scrollable clamps the offset at its end).
     pub(crate) fn queue_scroll_restore(&mut self) -> Option<iced::Task<Message>> {
         let shown = self.queue_list_visible();
         let appeared = shown && !self.queue_list_shown;
         self.queue_list_shown = shown;
-        let y = self.scroll_offsets.get("queue").copied().unwrap_or(0.0);
-        (appeared && y > 0.0).then(|| {
+        if !appeared {
+            return None;
+        }
+        let y = self.queue_anchor_y();
+        self.scroll_offsets.insert("queue", y);
+        (y > 0.0).then(|| {
             iced::advanced::widget::operate(
                 iced::advanced::widget::operation::scrollable::scroll_to::<Message>(
                     iced::widget::Id::new(QUEUE_SCROLL_ID),
@@ -1726,6 +1732,15 @@ impl AppState {
                 ),
             )
         })
+    }
+
+    /// Expanded queue offset that puts the row before the live song at
+    /// the top (rows are a fixed pitch: row plus divider).
+    pub(crate) fn queue_anchor_y(&self) -> f32 {
+        match self.queue.position() {
+            Some(p) if p > 0 => (p - 1) as f32 * (QUEUE_ROW_H + DIVIDER_PX),
+            _ => 0.0,
+        }
     }
 
     /// One follow-glide step: ease the drawer toward the verse target

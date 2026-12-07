@@ -369,7 +369,7 @@ pub struct AppState {
     /// The expanded queue list was on screen after the last update.
     /// The collapsed rail is a different widget tree, so the list's
     /// scrollable is rebuilt (at the top) each time the panel expands:
-    /// the rising edge restores the saved "queue" offset.
+    /// the rising edge anchors it on the live song (`queue_anchor_y`).
     pub(crate) queue_list_shown: bool,
     /// Last fetched scroll bucket per key (scroll storms collapse).
     pub(crate) art_buckets: HashMap<&'static str, i64>,

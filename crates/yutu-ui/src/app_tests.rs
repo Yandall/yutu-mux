@@ -12941,31 +12941,48 @@ fn slash_focuses_search_without_leaving_the_page() {
 }
 
 #[test]
-fn queue_scroll_restores_when_the_panel_expands_again() {
+fn queue_list_expands_anchored_on_the_live_song() {
     let mut s = test_state();
+    s.queue = Queue::default();
+    for i in 0..10 {
+        s.queue.push(mk_track(&format!("q{i}"), "Song", "Band"));
+    }
+    let pitch = QUEUE_ROW_H + DIVIDER_PX;
     let _ = s.update(Message::WindowResized(iced::Size::new(1280.0, 800.0)));
     assert!(s.queue_list_visible() && s.queue_list_shown);
-    // The user scrolled the expanded list.
-    let _ = s.update(Message::Scrolled("queue", 420.0));
     // Unpin + cursor away: the panel collapses to the rail.
     let _ = s.update(Message::ToggleRightPin);
     let _ = s.update(Message::CursorMoved(iced::Point::new(640.0, 400.0)));
     s.right_w = s.right_target();
     assert!(s.queue_scroll_restore().is_none());
     assert!(!s.queue_list_shown);
-    // Hover expand: the list comes back on the rising edge only, with
-    // the saved offset intact.
+    // The user scrolled the list earlier: expanding ignores that and
+    // puts the live song second, like the rail.
+    s.scroll_offsets.insert("queue", 420.0);
+    s.queue.jump_to(5);
     let _ = s.update(Message::CursorMoved(iced::Point::new(1270.0, 400.0)));
     s.right_w = s.right_target();
     assert!(s.queue_scroll_restore().is_some());
-    assert!(s.queue_scroll_restore().is_none());
-    assert_eq!(s.scroll_offsets.get("queue").copied(), Some(420.0));
-    // Still-rail widths (mid-glide below the cutoff) never restore.
+    assert!(s.queue_scroll_restore().is_none(), "rising edge only");
+    assert_eq!(s.scroll_offsets.get("queue").copied(), Some(4.0 * pitch));
+    // Still-rail widths (mid-glide below the cutoff) never scroll.
     let _ = s.update(Message::CursorMoved(iced::Point::new(640.0, 400.0)));
     s.right_w = QUEUE_RAIL_CUTOFF_W - 1.0;
     assert!(s.queue_scroll_restore().is_none());
+    // Live song heads the queue: the list opens at the top.
+    s.queue.jump_to(0);
     s.right_w = QUEUE_RAIL_CUTOFF_W;
-    assert!(s.queue_scroll_restore().is_some());
+    assert!(s.queue_scroll_restore().is_none());
+    assert_eq!(s.scroll_offsets.get("queue").copied(), Some(0.0));
+    // Second song: still the top row above it.
+    s.right_w = QUEUE_RAIL_CUTOFF_W - 1.0;
+    let _ = s.queue_scroll_restore();
+    s.queue.jump_to(1);
+    s.right_w = QUEUE_RAIL_CUTOFF_W;
+    assert!(s.queue_scroll_restore().is_none());
+    assert_eq!(s.queue_anchor_y(), 0.0);
+    s.queue.jump_to(9);
+    assert_eq!(s.queue_anchor_y(), 8.0 * pitch);
 }
 
 #[test]
