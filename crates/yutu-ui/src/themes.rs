@@ -9,6 +9,22 @@ use dropdown::dropdown;
 use yutu_core::theme::{self as core_theme, Base, Format, Rgba, Theme};
 use yutu_core::LibraryStore;
 
+/// The Import theme picker. Filtered by extension (both cases: Linux
+/// portals match them case-sensitively, and old skins are often
+/// `.WSZ`), except on macOS: its open panel greys out extensions with
+/// no registered file type, which `.wsz` never has, so there every
+/// file is selectable and the import itself rejects non-themes with a
+/// clear message.
+#[cfg(feature = "file-picker")]
+fn theme_picker_dialog() -> rfd::AsyncFileDialog {
+    let dialog = rfd::AsyncFileDialog::new().set_title("Import theme");
+    if cfg!(target_os = "macos") {
+        dialog
+    } else {
+        dialog.add_filter("Theme", THEME_PICKER_EXTENSIONS)
+    }
+}
+
 /// File picker filter for Import theme (both cases, see the picker).
 #[cfg(feature = "file-picker")]
 pub(crate) const THEME_PICKER_EXTENSIONS: &[&str] = &[
@@ -343,11 +359,7 @@ impl AppState {
     pub(crate) fn theme_browse_task() -> iced::Task<Message> {
         iced::Task::perform(
             async move {
-                rfd::AsyncFileDialog::new()
-                    .set_title("Import theme")
-                    // Upper-case too: Linux portals match extensions
-                    // case-sensitively, and old skins are often `.WSZ`.
-                    .add_filter("Theme", THEME_PICKER_EXTENSIONS)
+                theme_picker_dialog()
                     .pick_file()
                     .await
                     .map(|h| h.path().to_path_buf())

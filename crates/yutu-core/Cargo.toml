@@ -47,7 +47,9 @@ keyring = "4"
 lindera = { version = "=7.0.0", default-features = false, features = ["mmap"], optional = true }
 # Zip reading: the romaji dictionary download and Winamp .wsz skins
 # (deflate only, same as lindera's).
-zip = { version = "=9.0.0", default-features = false, features = ["deflate-flate2"] }
+# `legacy-zip`: Shrink/Reduce/Implode, which late-90s PKZIP used for
+# many classic Winamp skins.
+zip = { version = "=9.0.0", default-features = false, features = ["deflate-flate2", "legacy-zip"] }
 # Winamp .wsz skins (`winamp.rs`): their sprite sheets are BMPs.
 image = { version = "0.25", default-features = false, features = ["bmp"] }
 
