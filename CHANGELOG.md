@@ -36,6 +36,9 @@
   each verse keeps its line breaks (Now Playing and mini player) (#145).
 - Artist and album pages no longer lose their photo or albums when you
   search for something else, and show the newest data a search finds (#148).
+- Home album cards now play, shuffle or queue the whole album, not just
+  the songs already in your library.
+- Play on a Home album card replaces the queue instead of adding to it.
 
 ## 0.2.2 - 2026-11-24
 
