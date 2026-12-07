@@ -29,8 +29,9 @@
 - Themes can move the player bar to the top, swap the library and
   queue panels, and choose which controls the player bar shows.
 - Player bar controls a theme can add: Stop, Queue and Song radio.
-- New built-in themes: Studio (square corners, player bar on top),
-  Spotify style and YouTube Music style.
+- New built-in theme, Studio: square corners, player bar on top.
+- A step-by-step guide to making your own theme
+  (docs/CREATING_A_THEME.md).
 - Themes can color the player bar and its play button on their own,
   put the seek bar across the top of the player bar, and drop every
   gap between panels.

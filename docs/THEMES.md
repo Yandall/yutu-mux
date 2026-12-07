@@ -1,5 +1,9 @@
 # Themes
 
+> New to themes? Start with the step-by-step guide,
+> [Creating a theme](CREATING_A_THEME.md). This page is the full
+> reference.
+
 yutu-mux ships a few built-in themes and reads your own from plain
 text files. There is no in-app editor: a theme is a small TOML (or
 JSON) file you write in any editor. The same file works on Linux,
@@ -12,11 +16,9 @@ OS changes mode.
 ## Built-in themes
 
 Dark (default, the YouTube Music look), Light, Catppuccin Mocha, Catppuccin
-Latte, Nord, Rose Pine, Tokyo Night, Gruvbox Dark, and three that
-show the [style sections](#beyond-colors): Studio (square corners,
-player bar on top, compact spacing, extra controls), Spotify style and
-YouTube Music style (layouts and palettes in the spirit of those apps;
-yutu-mux is not affiliated with either). Their files live in
+Latte, Nord, Rose Pine, Tokyo Night, Gruvbox Dark, and Studio (an
+example of the [style sections](#beyond-colors): square corners,
+player bar on top, compact spacing, extra controls). Their files live in
 [`crates/yutu-ui/assets/themes/`](../crates/yutu-ui/assets/themes/)
 and are good starting points.
 

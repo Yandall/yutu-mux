@@ -51,14 +51,6 @@ const BUILTIN: &[(&str, &str)] = &[
     ),
     ("nord", include_str!("../assets/themes/nord.toml")),
     ("studio", include_str!("../assets/themes/studio.toml")),
-    (
-        "spotify-style",
-        include_str!("../assets/themes/spotify-style.toml"),
-    ),
-    (
-        "youtube-music-style",
-        include_str!("../assets/themes/youtube-music-style.toml"),
-    ),
     ("rose-pine", include_str!("../assets/themes/rose-pine.toml")),
     (
         "tokyo-night",

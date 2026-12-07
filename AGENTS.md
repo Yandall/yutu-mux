@@ -247,7 +247,9 @@
   `seek = top` moves the seek row above the groups. Palette keys
   `player_bar` / `play_button` / `on_play_button` default to panel /
   accent / on_accent (a play button equal to the accent follows the
-  art accent too). `density = flush` is zero gaps.
+  art accent too). `density = flush` is zero gaps. User guide:
+  `docs/CREATING_A_THEME.md` (its TOML blocks must parse warning-free,
+  `creating_a_theme_guide_examples_parse_cleanly`).
   Files (`theme_assets.rs`) are bare names in the themes folder,
   read capped, once per path + mtime: background (`window_background`),
   icon folder (`icon_override`, thread-local), font saved as the

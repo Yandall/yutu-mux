@@ -1082,6 +1082,26 @@ mod tests {
         assert_eq!(t.name, "green");
     }
 
+    /// Every TOML block in the theme guide loads with no warnings
+    /// (so the guide never teaches a value the app skips).
+    #[test]
+    fn creating_a_theme_guide_examples_parse_cleanly() {
+        let guide = include_str!("../../../docs/CREATING_A_THEME.md");
+        let mut blocks = 0;
+        for (i, part) in guide.split("```toml\n").skip(1).enumerate() {
+            let block = part.split("```").next().unwrap();
+            let t = parse("guide", block, Format::Toml)
+                .unwrap_or_else(|e| panic!("block {i}: {e:?}\n{block}"));
+            assert!(
+                t.warnings.is_empty(),
+                "block {i}: {:?}\n{block}",
+                t.warnings
+            );
+            blocks += 1;
+        }
+        assert!(blocks >= 8, "{blocks}");
+    }
+
     #[test]
     fn style_sections_parse_from_toml_and_json() {
         use crate::theme_style::{BarItem, FontChoice, PlayerPos};
