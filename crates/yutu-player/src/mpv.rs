@@ -62,12 +62,28 @@ pub fn clamp_eq_gain(gain_db: f32) -> f32 {
     gain_db.clamp(MIN_GAIN_DB, MAX_GAIN_DB)
 }
 
-/// Build the mpv `af` filter chain for 10 band gains (order matches
-/// [`crate::eq::EQ_FREQUENCIES`]). Output always equals
-/// [`crate::eq::EqPreset::to_mpv_af_chain`] (both sides clamp);
-/// out-of-range gains are clamped via [`clamp_eq_gain`]. Bands are 1-octave-wide
-/// (`t=o:w=1`): Hertz widths are inaudible slivers on music.
-#[must_use]
+/// Level meter at the end of every `af` chain: lavfi `astats` measures
+/// each block (reset per frame) and tags it with metadata, never
+/// touching the audio; the app reads it back as `af-metadata`
+/// (`MpvBackend::levels_db`). Last in the chain: it measures what is
+/// heard, after the EQ and preamp.
+pub const METER_FILTER: &str = "@yutumeter:astats=metadata=1:reset=1";
+
+/// A chain with the level meter appended.
+pub fn with_meter(chain: &str) -> String {
+    if chain.is_empty() {
+        METER_FILTER.to_string()
+    } else {
+        format!("{chain},{METER_FILTER}")
+    }
+}
+
+/// An `astats` level string (dB, `-inf` for silence) as a number.
+fn parse_level(raw: &str) -> Option<f32> {
+    let v = raw.trim().parse::<f32>().ok()?;
+    (!v.is_nan()).then_some(v)
+}
+
 /// The EQ chain with a preamp in front: a lavfi `volume` filter (dB)
 /// before the bands, left out at 0 dB so a flat EQ stays an exact
 /// pass-through chain.
@@ -81,6 +97,12 @@ pub fn af_chain_with_preamp(gains: &[f32; BAND_COUNT], preamp_db: f32) -> String
     }
 }
 
+/// Build the mpv `af` filter chain for 10 band gains (order matches
+/// [`crate::eq::EQ_FREQUENCIES`]). Output always equals
+/// [`crate::eq::EqPreset::to_mpv_af_chain`] (both sides clamp);
+/// out-of-range gains are clamped via [`clamp_eq_gain`]. Bands are 1-octave-wide
+/// (`t=o:w=1`): Hertz widths are inaudible slivers on music.
+#[must_use]
 pub fn af_chain_for_gains(gains: &[f32; BAND_COUNT]) -> String {
     EQ_FREQUENCIES
         .iter()
@@ -187,6 +209,9 @@ impl MpvBackend {
             Ok(())
         })
         .map_err(|e| PlayerError::NoDevice(format!("mpv init failed: {e}")))?;
+        // The level meter from the start (flat EQ: the meter alone).
+        // Best effort: a build without lavfi just shows no meter.
+        let _ = mpv.set_property("af", METER_FILTER);
         Ok(Self {
             mpv,
             temp_files: Mutex::new(Vec::new()),
@@ -327,10 +352,27 @@ impl MpvBackend {
         gains: &[f32; BAND_COUNT],
         preamp_db: f32,
     ) -> Result<(), PlayerError> {
-        let chain = af_chain_with_preamp(gains, preamp_db);
+        let chain = with_meter(&af_chain_with_preamp(gains, preamp_db));
         self.mpv
             .set_property("af", chain.as_str())
             .map_err(|e| mpv_op_err("apply EQ", e))
+    }
+
+    /// Left / right RMS level of the audio just played, in dB (`-inf`
+    /// for silence), from the meter filter. Mono plays both from the one
+    /// channel. `None` before any audio went through it.
+    #[must_use]
+    pub fn levels_db(&self) -> Option<(f32, f32)> {
+        let read = |ch: u8| {
+            self.mpv
+                .get_property::<String>(&format!(
+                    "af-metadata/yutumeter/by-key/lavfi.astats.{ch}.RMS_level"
+                ))
+                .ok()
+                .and_then(|s| parse_level(&s))
+        };
+        let left = read(1)?;
+        Some((left, read(2).unwrap_or(left)))
     }
 
     /// Current playback position in seconds (`time-pos` property).
@@ -412,6 +454,77 @@ impl AudioBackend for MpvBackend {
 mod tests {
     use super::*;
     use crate::eq::EqPreset;
+
+    #[test]
+    fn meter_ends_every_chain() {
+        assert_eq!(with_meter(""), METER_FILTER);
+        let chain = with_meter(&af_chain_with_preamp(&EqPreset::flat().bands, 2.0));
+        assert!(chain.starts_with("volume=volume=2dB,"));
+        assert!(chain.ends_with(&format!(",{METER_FILTER}")));
+        assert_eq!(parse_level("-7.31"), Some(-7.31));
+        assert_eq!(parse_level("-inf"), Some(f32::NEG_INFINITY));
+        assert_eq!(parse_level("nan"), None);
+        assert_eq!(parse_level("x"), None);
+    }
+
+    /// Real libmpv (no audio device: `ao=null`): a stereo 440 Hz tone,
+    /// the right channel 20 dB quieter, reads back through the meter.
+    #[test]
+    #[ignore = "needs libmpv at runtime"]
+    fn meter_reads_channel_levels_from_mpv() {
+        let rate = 44100u32;
+        let mut data = Vec::new();
+        for i in 0..rate * 2 {
+            let s = (i as f32 * 440.0 * std::f32::consts::TAU / rate as f32).sin();
+            data.extend_from_slice(&((s * 20000.0) as i16).to_le_bytes());
+            data.extend_from_slice(&((s * 2000.0) as i16).to_le_bytes());
+        }
+        let mut wav = Vec::new();
+        for part in [
+            &b"RIFF"[..],
+            &(36 + data.len() as u32).to_le_bytes(),
+            b"WAVEfmt ",
+            &16u32.to_le_bytes(),
+            &1u16.to_le_bytes(),
+            &2u16.to_le_bytes(),
+            &rate.to_le_bytes(),
+            &(rate * 4).to_le_bytes(),
+            &4u16.to_le_bytes(),
+            &16u16.to_le_bytes(),
+            b"data",
+            &(data.len() as u32).to_le_bytes(),
+            &data,
+        ] {
+            wav.extend_from_slice(part);
+        }
+        let path = std::env::temp_dir().join(format!("yutu-meter-{}.wav", std::process::id()));
+        std::fs::write(&path, wav).unwrap();
+        let mpv = libmpv2::Mpv::with_initializer(|init| {
+            init.set_option("vo", "null")?;
+            init.set_option("ao", "null")?;
+            Ok(())
+        })
+        .unwrap();
+        mpv.set_property("af", METER_FILTER).unwrap();
+        mpv.command("loadfile", &[path.to_str().unwrap(), "replace"])
+            .unwrap();
+        let backend = MpvBackend {
+            mpv,
+            temp_files: Mutex::new(Vec::new()),
+        };
+        let mut got = None;
+        for _ in 0..30 {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            if let Some(l) = backend.levels_db() {
+                got = Some(l);
+                break;
+            }
+        }
+        let _ = std::fs::remove_file(&path);
+        let (l, r) = got.expect("meter metadata");
+        assert!((l + 7.3).abs() < 0.5, "{l}");
+        assert!((r + 27.3).abs() < 0.5, "{r}");
+    }
 
     #[test]
     fn preamp_leads_the_chain_and_vanishes_at_zero() {

@@ -48,6 +48,31 @@ pub(crate) const SKIN_SCALE_DEFAULT: f32 = 2.0;
 const SKIN_SCALE_STEP: f32 = 0.25;
 /// How often the song title marquee steps one character.
 pub(crate) const MARQUEE_STEP_MS: u64 = 200;
+/// VU meter refresh while it shows (about 25 frames a second).
+pub(crate) const VU_TICK_MS: u64 = 40;
+/// VU meter floor: quieter than this reads as an empty bar.
+const VU_FLOOR_DB: f32 = -48.0;
+/// VU fall per tick (bars jump up, sink back smoothly).
+const VU_FALL: f32 = 0.08;
+
+/// A level in dB as a 0..1 bar length.
+pub(crate) fn vu_frac(db: f32) -> f32 {
+    if db.is_finite() {
+        ((db - VU_FLOOR_DB) / -VU_FLOOR_DB).clamp(0.0, 1.0)
+    } else {
+        0.0
+    }
+}
+
+/// One meter step: rise at once to a louder level, fall gently.
+pub(crate) fn vu_step(shown: f32, target: f32) -> f32 {
+    if target >= shown {
+        target
+    } else {
+        (shown - VU_FALL).max(target)
+    }
+}
+
 /// Two clicks on a playlist row within this play it (Winamp).
 const DOUBLE_CLICK_MS: u128 = 400;
 /// Resize grip: this many skin pixels square at the bottom-right.
@@ -85,6 +110,10 @@ pub(crate) struct ClassicAssets {
     /// beneath images, so the curve over the graph background must be
     /// images too).
     eq_dots: Vec<Handle>,
+    /// VU meter colors as 1x1 images, quiet (left) to loud (right):
+    /// the skin's `viscolor.txt` spectrum colors, or a green to red
+    /// ramp when the skin has none.
+    vu_dots: Vec<Handle>,
     pl_normal: iced::Color,
     pl_current: iced::Color,
     pl_bg: iced::Color,
@@ -228,7 +257,29 @@ impl ClassicAssets {
             sprites.insert(s, Handle::from_rgba(bmp.width, bmp.height, bmp.rgba));
         }
         let p = skin.pledit;
+        // viscolor.txt rows 2..=17 run loud (top) to quiet (bottom).
+        let vu_colors: Vec<yutu_core::theme::Rgba> = if skin.viscolor.len() >= 18 {
+            skin.viscolor[2..18].iter().rev().copied().collect()
+        } else {
+            (0..16)
+                .map(|i| {
+                    let t = i as f32 / 15.0;
+                    let green = yutu_core::theme::Rgba::rgb(0x20, 0xD0, 0x20);
+                    let yellow = yutu_core::theme::Rgba::rgb(0xE8, 0xD0, 0x20);
+                    let red = yutu_core::theme::Rgba::rgb(0xE8, 0x30, 0x20);
+                    if t < 0.6 {
+                        green.mix(yellow, t / 0.6)
+                    } else {
+                        yellow.mix(red, (t - 0.6) / 0.4)
+                    }
+                })
+                .collect()
+        };
         Self {
+            vu_dots: vu_colors
+                .into_iter()
+                .map(|c| Handle::from_rgba(1, 1, vec![c.r, c.g, c.b, 0xFF]))
+                .collect(),
             sprites,
             nums_ex,
             has_eq: skin.has(winamp::Sheet::Eqmain),
@@ -686,6 +737,8 @@ pub(crate) struct ClassicWindow<'a> {
     pub current: Option<usize>,
     /// The time display counts down (remaining time).
     pub remaining: bool,
+    /// Windowshade VU meter, left / right (0..1).
+    pub vu: (f32, f32),
     /// Resize through the compositor (Hyprland keeps a resized
     /// window's center, so a client-side drag would chase itself).
     pub native_resize: bool,
@@ -867,6 +920,27 @@ impl ClassicWindow<'_> {
                 secs % 60
             );
             self.draw_glyphs(frame, &text, L::SHADE_TIME.0, L::SHADE_TIME.1);
+        }
+        // VU meter in the strip's visualizer box (Winamp's windowshade
+        // look): left channel on top, right below, quiet to loud in the
+        // skin's colors. Images, not fills: fills draw under images.
+        if self.play == ClassicPlay::Playing && !self.assets.vu_dots.is_empty() {
+            let (vx, vy, vw) = (L::SHADE_VIS.0, L::SHADE_VIS.1, L::SHADE_VIS.2);
+            let k = self.scale;
+            let n = self.assets.vu_dots.len();
+            for (row, level) in [(0.0, self.vu.0), (3.0, self.vu.1)] {
+                let len = (level.clamp(0.0, 1.0) * vw).round() as usize;
+                for x in 0..len {
+                    let dot = &self.assets.vu_dots[(x * n / vw as usize).min(n - 1)];
+                    frame.draw_image(
+                        Rectangle::new(
+                            Point::new((vx + x as f32) * k, (vy + row) * k),
+                            iced::Size::new(k, 2.0 * k),
+                        ),
+                        canvas::Image::new(dot.clone()).filter_method(FilterMethod::Nearest),
+                    );
+                }
+            }
         }
         self.draw_sprite(
             frame,
@@ -1722,6 +1796,7 @@ impl AppState {
             tracks: self.queue.items(),
             current: self.queue.position(),
             remaining: self.classic_remaining,
+            vu: self.classic_vu,
             native_resize: self.mini.is_some_and(|m| m.platform.hyprland()),
         })
         .width(iced::Length::Fixed(size.width))
@@ -1888,6 +1963,32 @@ impl AppState {
             // Handled in the canvas (it knows the selected row).
             ClassicButton::PlRemove | ClassicButton::PlSelect => iced::Task::none(),
         }
+    }
+
+    /// The windowshade VU meter shows and moves: classic mini player
+    /// open and shaded, something playing (or bars still falling).
+    pub(crate) fn classic_vu_running(&self) -> bool {
+        self.mini.is_some_and(|m| m.classic)
+            && self.classic.is_some()
+            && self.skin_main_shade
+            && (self.classic_play() == ClassicPlay::Playing
+                || self.classic_vu.0 > 0.0
+                || self.classic_vu.1 > 0.0)
+    }
+
+    /// One VU step: read the levels (silence when paused or stopped)
+    /// and move the bars toward them.
+    pub(crate) fn classic_vu_tick(&mut self) {
+        let target = match (&self.audio, self.classic_play()) {
+            (Some(audio), ClassicPlay::Playing) => audio
+                .levels_db()
+                .map_or((0.0, 0.0), |(l, r)| (vu_frac(l), vu_frac(r))),
+            _ => (0.0, 0.0),
+        };
+        self.classic_vu = (
+            vu_step(self.classic_vu.0, target.0),
+            vu_step(self.classic_vu.1, target.1),
+        );
     }
 
     /// The title marquee needs stepping (classic window open with a
@@ -2079,6 +2180,18 @@ mod tests {
         assert_eq!(snap_skin_scale(0.2), SKIN_SCALE_MIN);
         assert_eq!(snap_skin_scale(f32::NAN), SKIN_SCALE_DEFAULT);
         assert_eq!(clamp_skin_scale(2.37), 2.37);
+    }
+
+    #[test]
+    fn vu_maps_decibels_and_falls_gently() {
+        assert_eq!(vu_frac(0.0), 1.0);
+        assert_eq!(vu_frac(-24.0), 0.5);
+        assert_eq!(vu_frac(-90.0), 0.0);
+        assert_eq!(vu_frac(f32::NEG_INFINITY), 0.0);
+        // Up at once, down by one fall step at most.
+        assert_eq!(vu_step(0.2, 0.9), 0.9);
+        assert!((vu_step(0.9, 0.0) - (0.9 - VU_FALL)).abs() < 1e-6);
+        assert_eq!(vu_step(0.05, 0.0), 0.0);
     }
 
     #[test]

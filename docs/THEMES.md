@@ -176,7 +176,8 @@ Classic Winamp 2 skins (`.wsz`, e.g. from
   Winamp: `VOLUME: 48%`, `SEEK TO: 1:23/3:48 (36%)`,
   `EQ: 250HZ +3.0 DB`, `PREAMP: -2.0 DB`.
 - Each window's shade button collapses it to a thin strip (Winamp's
-  windowshade); clicking the time shows the remaining time; the
+  windowshade; the main strip shows a stereo level meter while music
+  plays, in the skin's visualizer colors, with the mpv backend); clicking the time shows the remaining time; the
   clutter bar's D toggles 1x / 2x, O and I (like Options, List, Add
   and eject) bring back the full app.
 - Drag the mini player's bottom-right corner to resize it (1x to 4x,
@@ -185,7 +186,9 @@ Classic Winamp 2 skins (`.wsz`, e.g. from
 
 Any theme can use a skin with `skin = "file.wsz"` (a file name in the
 themes folder, never a path). Only classic skins are supported:
-modern `.wal` skins are not. The visualizer, balance, Auto,
+modern `.wal` skins are not. The full window's visualizer (spectrum
+analyzers need raw audio, which the player does not expose), balance,
+Auto,
 the clutter bar's V and the playlist's Misc menu have no matching
 feature in the app and do nothing. Skins are read with size limits (8 MB
 file, 32 MB unpacked).

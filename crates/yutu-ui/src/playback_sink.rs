@@ -171,6 +171,16 @@ impl AudioOut {
         }
     }
 
+    /// Left / right level (dB) of what is playing, for the Winamp skin
+    /// VU meter (mpv only: rodio has no filter graph to measure in).
+    pub(crate) fn levels_db(&self) -> Option<(f32, f32)> {
+        match self {
+            Self::Rodio(_) => None,
+            #[cfg(feature = "mpv")]
+            Self::Mpv(a) => a.levels_db(),
+        }
+    }
+
     /// Apply the EQ curve with a preamp in front (dB, 0 = none).
     pub(crate) fn apply_eq(&self, preset: &EqPreset, preamp_db: f32) -> Result<(), String> {
         #[cfg(not(feature = "mpv"))]

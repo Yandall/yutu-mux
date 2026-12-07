@@ -301,6 +301,8 @@ pub struct AppState {
     pub(crate) skin_eq_shade: bool,
     pub(crate) skin_pl_shade: bool,
     pub(crate) classic_remaining: bool,
+    /// Windowshade VU meter, left / right (0..1, smoothed).
+    pub(crate) classic_vu: (f32, f32),
     /// A compositor-driven (Hyprland) resize of the classic window is
     /// running: when the last size change arrived.
     pub(crate) classic_native_resize: Option<std::time::Instant>,

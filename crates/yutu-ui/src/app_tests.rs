@@ -13479,6 +13479,7 @@ fn classic_window_snapshot() {
             s.skin_main_shade = true;
             s.skin_eq_shade = true;
             s.skin_pl_shade = true;
+            s.classic_vu = (0.85, 0.55);
         }
         s.classic_remaining = std::env::var_os("YUTU_SNAPSHOT_REMAINING").is_some();
         let mut t = mk_track(
@@ -13859,4 +13860,23 @@ fn eq_preamp_steps_saves_and_survives_bypass() {
     let _ = s.update(Message::Tick(std::time::Instant::now()));
     let (again, _) = AppState::with_library_path(s.library_path.clone());
     assert_eq!(again.eq_preamp, -4.0);
+}
+
+#[test]
+fn classic_vu_runs_only_while_the_shaded_player_plays() {
+    let (mut s, dir) = classic_state();
+    assert!(!s.classic_vu_running(), "not shaded");
+    let _ = s.update(Message::ClassicButton(ClassicButton::Shade));
+    assert!(s.classic_vu_running(), "shaded and playing");
+    // Paused: the bars fall to rest, then the ticks stop.
+    s.paused = true;
+    s.classic_vu = (0.5, 0.3);
+    assert!(s.classic_vu_running());
+    for _ in 0..10 {
+        let _ = s.update(Message::ClassicVuTick);
+    }
+    assert_eq!(s.classic_vu, (0.0, 0.0));
+    assert!(!s.classic_vu_running());
+    set_tokens(Tokens::DARK);
+    let _ = std::fs::remove_dir_all(&dir);
 }
