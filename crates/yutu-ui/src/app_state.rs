@@ -79,9 +79,13 @@ pub struct AppState {
     /// EQ bypass toggle (persisted pref, default on). Off applies a
     /// flat chain but keeps `eq_gains` + labels, so the curve survives.
     pub eq_enabled: bool,
-    /// Last persisted EQ curve (preset name, gains, bypass): the Tick
-    /// saver writes prefs on change, so drags settle without storms.
-    pub eq_saved: Option<(String, [f32; BAND_COUNT], bool)>,
+    /// EQ preamp in dB (pref `eq_preamp`, clamped like the bands): a
+    /// gain stage in front of the bands, bypassed with them.
+    pub eq_preamp: f32,
+    /// Last persisted EQ curve (preset name, gains, bypass, preamp):
+    /// the Tick saver writes prefs on change, so drags settle without
+    /// storms.
+    pub eq_saved: Option<(String, [f32; BAND_COUNT], bool, f32)>,
     /// Volume leveling (persisted pref, default off): an mpv loudness
     /// stage after the EQ so every song plays near one loudness.
     pub volume_leveling: bool,
@@ -264,6 +268,54 @@ pub struct AppState {
     /// Display font pick (persisted pref `font_family`; relaunch to
     /// apply, since the renderer font is fixed at startup).
     pub(crate) font_family: FontFamily,
+    /// Theme catalog: built-ins then user files (`themes.rs`).
+    pub(crate) themes: Vec<yutu_core::theme::Theme>,
+    /// User theme files that could not be read (Settings note).
+    pub(crate) theme_failures: Vec<yutu_core::theme::LoadFailure>,
+    /// Theme pick (persisted pref `theme`): a theme id or `system`.
+    pub(crate) theme_pick: String,
+    /// Follow-system pair (prefs `theme_light` / `theme_dark`).
+    pub(crate) theme_light: String,
+    pub(crate) theme_dark: String,
+    /// The OS asks for light mode (from iced's system theme events).
+    pub(crate) system_light: bool,
+    /// Accent from album art: `None` follows the theme's default
+    /// (pref `accent_from_art`).
+    pub(crate) accent_from_art: Option<bool>,
+    /// Accent picked from the playing song's cover, when one was found.
+    pub(crate) art_accent: Option<yutu_core::theme::Rgba>,
+    /// Cover URL `art_accent` was read from (stale results are dropped).
+    pub(crate) art_accent_url: Option<String>,
+    /// The active theme's background picture, icons and font pref
+    /// (`theme_assets.rs`).
+    pub(crate) theme_assets: crate::theme_assets::ThemeAssets,
+    /// Decoded classic skin of the active theme (path + modification
+    /// time as the cache key), drawn by the mini player.
+    pub(crate) classic: Option<(
+        (std::path::PathBuf, u128),
+        std::sync::Arc<crate::classic::ClassicAssets>,
+    )>,
+    /// Classic window scale (pref `skin_scale`, 1 to 4; corner drag).
+    pub(crate) skin_scale: f32,
+    /// Classic equalizer / playlist windows shown (prefs `skin_eq`,
+    /// `skin_pl`).
+    pub(crate) skin_eq: bool,
+    pub(crate) skin_pl: bool,
+    /// Classic windows shaded (prefs `skin_*_shade`), and the time
+    /// display counting down (pref `skin_remaining`).
+    pub(crate) skin_main_shade: bool,
+    pub(crate) skin_eq_shade: bool,
+    pub(crate) skin_pl_shade: bool,
+    pub(crate) classic_remaining: bool,
+    /// Windowshade VU meter, left / right (0..1, smoothed).
+    pub(crate) classic_vis: crate::classic::ClassicVis,
+    /// A compositor-driven (Hyprland) resize of the classic window is
+    /// running: when the last size change arrived.
+    pub(crate) classic_native_resize: Option<std::time::Instant>,
+    /// Title marquee position (characters scrolled).
+    pub(crate) classic_marquee: u32,
+    /// Accent glide on song change: the accent it started from and when.
+    pub(crate) accent_glide: Option<(yutu_core::theme::Rgba, std::time::Instant)>,
     /// UI language (persisted pref `language`; system locale on first
     /// launch; applies instantly, views read it every frame).
     pub(crate) language: Language,
@@ -500,6 +552,9 @@ pub struct AppState {
     /// Now Playing backdrops: cover URL to a tiny (8x8) downscale that
     /// the drawer stretches with linear filtering into soft color blobs.
     pub(crate) art_blur: HashMap<String, iced::widget::image::Handle>,
+    /// Light and dark tones of each decoded glow (`art_tones`), so the
+    /// backdrop veils can keep text readable over bright or dark art.
+    pub(crate) art_blur_tone: HashMap<String, (yutu_core::theme::Rgba, yutu_core::theme::Rgba)>,
     pub(crate) art_blur_loading: HashSet<String>,
     /// Failed artwork URLs with the failure instant: sketchy or removed
     /// covers are not refetched for a cooldown (stops retry loops when

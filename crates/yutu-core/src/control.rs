@@ -92,6 +92,10 @@ pub enum Command {
     Mini(MiniArg),
     /// Romaji under Japanese lyrics (`None` toggles).
     LyricsRomaji(Option<bool>),
+    /// Themes: list, pick, reload, art accent.
+    Theme(ThemeArg),
+    /// EQ preamp in dB (-12 to 12).
+    EqPreamp(f32),
     /// Save the session and close the app.
     Quit,
 }
@@ -109,6 +113,21 @@ pub enum MiniArg {
     Lyrics(Option<bool>),
     /// Capture the mini window to a PNG.
     Screenshot(Option<PathBuf>),
+}
+
+/// `theme` subcommands.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ThemeArg {
+    /// Every theme (id, name, base, active) plus the picks (bare `theme`).
+    List,
+    /// Pick a theme id, or `system` to follow the OS light/dark mode.
+    Set(String),
+    /// Re-read the user themes folder.
+    Reload,
+    /// Accent from album art; `None` toggles.
+    AccentFromArt(Option<bool>),
+    /// Classic (Winamp skin) mini player scale (1 to 4).
+    SkinSize(f32),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -165,6 +184,12 @@ UI:
   mini lyrics [on|off]               mini player lyrics ticker
   mini screenshot [path.png]         capture the mini player window
   lyrics romaji [on|off]             romaji under Japanese lyrics
+  theme [list]                       themes and the current pick
+  theme set <id|system>              pick a theme (system: follow the OS)
+  theme reload                       re-read the user themes folder
+  theme art [on|off]                 accent color from album art
+  theme size <1..4>                  Winamp skin mini player scale
+  eq preamp <-12..12>                EQ preamp in dB
   quit                     save the session and close the app
 
 Client flags:
@@ -287,6 +312,42 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
             Some("romaji") => Command::LyricsRomaji(on_off(args.get(2))?),
             Some(other) => return Err(format!("unknown lyrics action `{other}` (romaji)")),
             None => return Err("missing lyrics action (romaji)".into()),
+        },
+        "theme" => Command::Theme(
+            match args.get(1).map(|s| s.to_ascii_lowercase()).as_deref() {
+                None | Some("list") => ThemeArg::List,
+                Some("set") => ThemeArg::Set(
+                    args.get(2)
+                        .map(|s| s.trim().to_string())
+                        .filter(|s| !s.is_empty())
+                        .ok_or("missing theme id (see `theme list`)")?,
+                ),
+                Some("reload") => ThemeArg::Reload,
+                Some("art") => ThemeArg::AccentFromArt(on_off(args.get(2))?),
+                Some("size") => ThemeArg::SkinSize(
+                    args.get(2)
+                        .map(|s| s.trim_end_matches(['x', 'X']))
+                        .and_then(|s| s.parse::<f32>().ok())
+                        .filter(|v| (1.0..=4.0).contains(v))
+                        .ok_or("size must be between 1 and 4")?,
+                ),
+                Some(other) => {
+                    return Err(format!(
+                        "unknown theme action `{other}` (list|set|reload|art|size)"
+                    ))
+                }
+            },
+        ),
+        "eq" => match args.get(1).map(|s| s.to_ascii_lowercase()).as_deref() {
+            Some("preamp") => Command::EqPreamp(
+                args.get(2)
+                    .map(|s| s.trim_end_matches(|c: char| c.is_ascii_alphabetic()))
+                    .and_then(|s| s.parse::<f32>().ok())
+                    .filter(|v| (-12.0..=12.0).contains(v))
+                    .ok_or("preamp must be between -12 and 12 (dB)")?,
+            ),
+            Some(other) => return Err(format!("unknown eq action `{other}` (preamp)")),
+            None => return Err("missing eq action (preamp)".into()),
         },
         "quit" | "exit" => Command::Quit,
         other => return Err(format!("unknown command `{other}` (try `help`)")),
@@ -512,6 +573,43 @@ mod tests {
             Ok(Command::LyricsRomaji(None))
         );
         assert!(parse_command(&words("lyrics")).is_err());
+        assert_eq!(
+            parse_command(&words("theme")),
+            Ok(Command::Theme(ThemeArg::List))
+        );
+        assert_eq!(
+            parse_command(&words("theme set nord")),
+            Ok(Command::Theme(ThemeArg::Set("nord".into())))
+        );
+        assert_eq!(
+            parse_command(&words("theme reload")),
+            Ok(Command::Theme(ThemeArg::Reload))
+        );
+        assert_eq!(
+            parse_command(&words("theme art off")),
+            Ok(Command::Theme(ThemeArg::AccentFromArt(Some(false))))
+        );
+        assert_eq!(
+            parse_command(&words("theme size 1.5x")),
+            Ok(Command::Theme(ThemeArg::SkinSize(1.5)))
+        );
+        assert!(parse_command(&words("theme size 5")).is_err());
+        assert_eq!(
+            parse_command(&words("theme size 2")),
+            Ok(Command::Theme(ThemeArg::SkinSize(2.0)))
+        );
+        assert!(parse_command(&words("theme set")).is_err());
+        assert_eq!(
+            parse_command(&words("eq preamp -3.5")),
+            Ok(Command::EqPreamp(-3.5))
+        );
+        assert_eq!(
+            parse_command(&words("eq preamp 6dB")),
+            Ok(Command::EqPreamp(6.0))
+        );
+        assert!(parse_command(&words("eq preamp 20")).is_err());
+        assert!(parse_command(&words("eq")).is_err());
+        assert!(parse_command(&words("theme paint")).is_err());
         assert!(parse_command(&words("lyrics karaoke")).is_err());
     }
 

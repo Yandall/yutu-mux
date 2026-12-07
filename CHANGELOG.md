@@ -4,6 +4,37 @@
 
 ### Added
 
+- Themes: pick Dark, Light, Catppuccin, Nord, Rose Pine, Tokyo Night
+  or Gruvbox in Settings > Appearance.
+- Follow system: switch between a light and a dark theme with your OS.
+- Your own themes: import a .toml or .json file, or drop it in the
+  themes folder (see docs/THEMES.md). Spotifast themes work too.
+- Optional accent color taken from the playing song's album art.
+- Every theme keeps text, knobs and the logo readable: colors that are
+  too faint are adjusted, and backdrops dim more behind bright covers.
+- `ctl theme` commands to list, pick and reload themes.
+- Winamp skins: import a classic .wsz skin as a theme; the whole app
+  takes its colors.
+- With a Winamp skin theme, the mini player becomes the skin's classic
+  window, with its equalizer and playlist windows.
+- Resize the Winamp skin mini player by dragging its bottom-right corner.
+- EQ preamp: boost or cut everything before the bands (Settings EQ,
+  the Winamp skin equalizer, `ctl eq preamp`).
+- Winamp skin sliders show what they set in the title area while held.
+- Winamp skin players show a live spectrum analyzer, like Winamp's,
+  in the full window and the collapsed strip.
+- Themes can now change more than colors: corner shapes, outlines,
+  shadows, spacing and the font (see docs/THEMES.md).
+- Themes can set a background picture and replace the app's icons.
+- Themes can move the player bar to the top, swap the library and
+  queue panels, and choose which controls the player bar shows.
+- Player bar controls a theme can add: Stop, Queue and Song radio.
+- New built-in theme, Studio: square corners, player bar on top.
+- A step-by-step guide to making your own theme
+  (docs/CREATING_A_THEME.md).
+- Themes can color the player bar and its play button on their own,
+  put the seek bar across the top of the player bar, and drop every
+  gap between panels.
 - Volume leveling (Settings > Playback): songs play at a similar
   loudness, so quiet tracks no longer need a volume bump (#124).
 - Artist pages show every YouTube Music shelf: albums, singles & EPs,
@@ -24,6 +55,8 @@
 
 ### Fixed
 
+- Opening a link from Settings no longer freezes the app until the
+  browser closes (when the browser was not already running).
 - Pausing or stopping while a song is still loading now sticks: the
   song no longer starts playing once it finishes loading (#152).
 - Mouse back/forward buttons now navigate pages even when the mouse

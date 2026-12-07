@@ -128,7 +128,7 @@ impl AppState {
         let Some(page) = self.artist_pages.get(channel) else {
             return text(self.language.section_empty())
                 .size(12)
-                .color(MUTED)
+                .color(tk().text_muted)
                 .into();
         };
         let title = page
@@ -146,7 +146,7 @@ impl AppState {
         let heading: iced::Element<'_, Message> = if loading {
             row![
                 text(title).size(28).font(bold_font()),
-                Self::spinner_frame(self.spin_frame, 14.0, MUTED),
+                Self::spinner_frame(self.spin_frame, 14.0, tk().text_muted),
             ]
             .spacing(10)
             .align_y(iced::alignment::Vertical::Center)
@@ -155,7 +155,7 @@ impl AppState {
             text(title).size(28).font(bold_font()).into()
         };
         column![
-            iced::widget::button(btn_text(page.name.clone(), 13).color(MUTED))
+            iced::widget::button(btn_text(page.name.clone(), 13).color(tk().text_muted))
                 .style(row_click)
                 .on_press(Message::OpenArtist(channel.to_string()))
                 .padding(0),

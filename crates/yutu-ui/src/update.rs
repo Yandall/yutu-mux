@@ -48,7 +48,7 @@ impl AppState {
             Message::OpenUrl(url) => {
                 // Best effort: a missing opener only logs (stderr
                 // keeps the detail, the status line stays quiet).
-                if let Err(e) = open::that(&url) {
+                if let Err(e) = open::that_detached(&url) {
                     yutu_core::app_log::warn("yutu-ui", format!("open {url} failed: {e}"));
                 }
             }
@@ -757,6 +757,10 @@ impl AppState {
                     // Tiny entries, but a long session plays many songs.
                     if self.art_blur.len() >= ART_BLUR_CAP {
                         self.art_blur.clear();
+                        self.art_blur_tone.clear();
+                    }
+                    if let Some(tones) = yutu_core::theme::art_tones(&rgba) {
+                        self.art_blur_tone.insert(url.clone(), tones);
                     }
                     let handle =
                         iced::widget::image::Handle::from_rgba(ART_BLUR_PX, ART_BLUR_PX, rgba);
@@ -1475,6 +1479,7 @@ impl AppState {
             }
             Message::SelectEqPreset(name) => self.select_eq_preset(&name),
             Message::SetEqBand(index, gain) => self.set_eq_band(index, gain),
+            Message::SetEqPreamp(db) => self.set_eq_preamp(db),
             Message::EqToggled(on) => self.toggle_eq(on),
             Message::VolumeLevelingToggled(on) => self.toggle_volume_leveling(on),
             Message::ScrobbleToggled(on) => {
@@ -2150,6 +2155,9 @@ impl AppState {
                 return self.pl_release_task();
             }
             Message::Animate => {
+                if self.accent_glide.is_some() {
+                    self.step_accent_glide();
+                }
                 if !self.animations_enabled {
                     self.sidebar_w = self.sidebar_target();
                     self.right_w = self.right_target();
@@ -2547,32 +2555,23 @@ impl AppState {
                 // open anywhere inside panel + grace, collapse only outside.
                 // Y-gated above the player zone so the bottom strip never
                 // expands the rails.
-                let wh = self.window.map(|s| s.height).unwrap_or(800.0);
-                let above_player = p.y < wh - self.player_zone_h();
+                let above_player = !self.in_player_zone(p.y);
                 // Hover expand runs on the rails only: Narrow has no
                 // rail (header buttons open its drawers), and overlay
                 // modes ignore the pin.
                 let mode = self.layout();
                 let hover_mode = mode != LayoutMode::Narrow;
+                // Measured against the width each panel is opening to, so
+                // a fast cursor never outruns the glide; mirrored when the
+                // theme swaps the panels' sides.
                 if (!self.sidebar_pinned || mode.panels_overlay()) && hover_mode && !modal {
-                    if p.x < 72.0 && above_player {
-                        self.sidebar_latched = true;
-                    // Measured against the width the panel is opening
-                    // to, so a fast cursor never outruns the glide.
-                    } else if p.x >= self.sidebar_w.max(self.sidebar_target()) + SIDEBAR_GRACE
-                        || !above_player
-                    {
-                        self.sidebar_latched = false;
+                    if let Some(open) = self.edge_latch(true, p.x, above_player) {
+                        self.sidebar_latched = open;
                     }
                 }
                 if (!self.right_pinned || mode.panels_overlay()) && hover_mode && !modal {
-                    let ww = self.window.map(|s| s.width).unwrap_or(1280.0);
-                    if p.x > ww - RIGHT_RAIL_W - RIGHT_EXPAND_GRACE && above_player {
-                        self.right_latched = true;
-                    } else if p.x <= ww - self.right_w.max(self.right_target()) - RIGHT_GRACE
-                        || !above_player
-                    {
-                        self.right_latched = false;
+                    if let Some(open) = self.edge_latch(false, p.x, above_player) {
+                        self.right_latched = open;
                     }
                 }
                 return iced::Task::none();
@@ -2725,19 +2724,16 @@ impl AppState {
                 // Recompute the latch from the current cursor so unpinning
                 // with the cursor far away collapses immediately. Y-gated
                 // like CursorMoved so the player strip never expands.
-                let zone = self.player_zone_h();
-                let wh = self.window.map(|s| s.height).unwrap_or(800.0);
                 self.sidebar_latched = self.sidebar_pinned
-                    || self.cursor.is_some_and(|p| p.x < 72.0 && p.y < wh - zone);
+                    || self.cursor.is_some_and(|p| {
+                        self.edge_latch(true, p.x, !self.in_player_zone(p.y)) == Some(true)
+                    });
             }
             Message::ToggleRightPin => {
                 self.right_pinned = !self.right_pinned;
-                let ww = self.window.map(|s| s.width).unwrap_or(1280.0);
-                let wh = self.window.map(|s| s.height).unwrap_or(800.0);
-                let zone = self.player_zone_h();
                 self.right_latched = self.right_pinned
                     || self.cursor.is_some_and(|p| {
-                        p.x > ww - RIGHT_RAIL_W - RIGHT_EXPAND_GRACE && p.y < wh - zone
+                        self.edge_latch(false, p.x, !self.in_player_zone(p.y)) == Some(true)
                     });
             }
             Message::AnimationsToggled(on) => {
@@ -2780,6 +2776,99 @@ impl AppState {
                 // so a no-op must never erase a visible failure).
                 if let Some(note) = font_pick_status(family, effective_font()) {
                     self.status = note;
+                }
+            }
+            Message::ThemeSelected(id) => {
+                self.sort_menu = None;
+                self.theme_pick = id;
+                self.save_theme_pref("theme", &self.theme_pick);
+                self.apply_theme();
+                return self.sync_mini_style(false);
+            }
+            Message::ThemeLightSelected(id) => {
+                self.sort_menu = None;
+                self.theme_light = id;
+                self.save_theme_pref("theme_light", &self.theme_light);
+                self.apply_theme();
+                return self.sync_mini_style(false);
+            }
+            Message::ThemeDarkSelected(id) => {
+                self.sort_menu = None;
+                self.theme_dark = id;
+                self.save_theme_pref("theme_dark", &self.theme_dark);
+                self.apply_theme();
+                return self.sync_mini_style(false);
+            }
+            Message::SystemThemeChanged(mode) => {
+                // `None` (no preference reported) keeps the last mode.
+                match mode {
+                    iced::theme::Mode::Light => self.system_light = true,
+                    iced::theme::Mode::Dark => self.system_light = false,
+                    iced::theme::Mode::None => {}
+                }
+                self.apply_theme();
+                return self.sync_mini_style(false);
+            }
+            Message::ReloadThemes => {
+                self.reload_themes();
+                return self.sync_mini_style(false);
+            }
+            Message::ClassicButton(b) => return self.classic_button(b),
+            Message::ClassicVisTick => self.classic_vis_tick(),
+            Message::ClassicMarqueeTick => {
+                self.classic_marquee = self.classic_marquee.wrapping_add(1);
+            }
+            Message::ClassicResizeTo(scale) => return self.classic_resize_to(scale),
+            Message::ClassicResizeEnd => return self.classic_resize_end(),
+            Message::ClassicResizeNative => return self.classic_resize_native(),
+            Message::MiniResized(size) => self.mini_resized(size),
+            Message::SkinScaleSelected(scale) => {
+                self.skin_scale = snap_skin_scale(scale);
+                self.save_theme_pref(SKIN_SCALE_PREF, &self.skin_scale.to_string());
+                return self.sync_mini_style(true);
+            }
+            Message::OpenThemesFolder => {
+                let dir = themes_dir(&self.library_path);
+                // Detached: `open::that` waits for the opener, and some
+                // file managers keep it alive until their window closes,
+                // which froze the whole UI.
+                if let Err(e) =
+                    std::fs::create_dir_all(&dir).and_then(|_| open::that_detached(&dir))
+                {
+                    yutu_core::app_log::warn("theme", format_args!("open folder: {e}"));
+                    self.status = self.language.theme_folder_failed();
+                }
+            }
+            Message::ImportThemeBrowse => {
+                #[cfg(feature = "file-picker")]
+                return Self::theme_browse_task();
+            }
+            Message::ThemeImportPicked(path) => {
+                if let Some(path) = path {
+                    match self.import_theme_file(&path) {
+                        Ok(id) => return self.update(Message::ThemeSelected(id)),
+                        Err(e) => {
+                            yutu_core::app_log::warn("theme", format_args!("import: {e}"));
+                            self.status = self.language.theme_import_failed(&e);
+                        }
+                    }
+                }
+            }
+            Message::AccentFromArtToggled(on) => {
+                self.accent_from_art = Some(on);
+                self.save_theme_pref("accent_from_art", if on { "1" } else { "0" });
+                self.apply_theme();
+                return self.art_accent_task();
+            }
+            Message::ArtAccentReady { url, accent } => {
+                if self.art_accent_url.as_deref() == Some(url.as_str()) {
+                    // Glide from what is on screen now (mid-glide too).
+                    let from = self.glide_accent().unwrap_or_else(|| self.target_accent());
+                    self.art_accent = accent;
+                    if self.animations_enabled && from != self.target_accent() {
+                        self.accent_glide = Some((from, std::time::Instant::now()));
+                    }
+                    self.apply_theme();
                 }
             }
             Message::UiScaleChanged(scale) => {
@@ -3851,6 +3940,8 @@ impl AppState {
                     self.drain_player_commands(),
                     self.art_blur_task(),
                     self.mini_cover_task(),
+                    self.art_accent_task(),
+                    self.classic_resize_settle(),
                 ];
                 // Playlist page cover: keep asking for the large art (the
                 // fetch itself skips cached, in-flight and cooled URLs),
@@ -3910,8 +4001,11 @@ impl AppState {
                 }
                 // EQ curve saver: gains/bypass persist on change (drags
                 // settle within a tick, no write storm).
-                if self.eq_saved.as_ref().is_none_or(|(n, g, e)| {
-                    *n != self.eq_preset || *g != self.eq_gains || *e != self.eq_enabled
+                if self.eq_saved.as_ref().is_none_or(|(n, g, e, p)| {
+                    *n != self.eq_preset
+                        || *g != self.eq_gains
+                        || *e != self.eq_enabled
+                        || *p != self.eq_preamp
                 }) {
                     self.persist_eq();
                 }

@@ -42,11 +42,14 @@ pub mod song_match;
 pub mod stream;
 #[cfg(all(test, unix))]
 mod test_exec;
+pub mod theme;
+pub mod theme_style;
 pub mod update;
 #[cfg(all(test, feature = "update"))]
 mod update_install_tests;
 #[cfg(test)]
 mod update_tests;
+pub mod winamp;
 pub mod ytdlp;
 
 /// Builder for the process-wide HTTP clients. The app runs every

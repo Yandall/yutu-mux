@@ -171,13 +171,27 @@ impl AudioOut {
         }
     }
 
-    pub(crate) fn apply_eq(&self, preset: &EqPreset) -> Result<(), String> {
+    /// Spectrum band levels (dB, low to high) of what is playing, for
+    /// the Winamp skin analyzer (mpv only: rodio has no filter graph to
+    /// measure in).
+    pub(crate) fn spectrum_db(&self) -> Option<Vec<f32>> {
+        match self {
+            Self::Rodio(_) => None,
+            #[cfg(feature = "mpv")]
+            Self::Mpv(a) => a.spectrum_db().map(|b| b.to_vec()),
+        }
+    }
+
+    /// Apply the EQ curve with a preamp in front (dB, 0 = none).
+    pub(crate) fn apply_eq(&self, preset: &EqPreset, preamp_db: f32) -> Result<(), String> {
         #[cfg(not(feature = "mpv"))]
-        let _ = preset;
+        let _ = (preset, preamp_db);
         match self {
             Self::Rodio(_) => Err("EQ needs the mpv backend (libmpv)".into()),
             #[cfg(feature = "mpv")]
-            Self::Mpv(a) => a.apply_eq_preset(preset).map_err(|e| e.to_string()),
+            Self::Mpv(a) => a
+                .apply_eq_gains_preamp(&preset.bands, preamp_db)
+                .map_err(|e| e.to_string()),
         }
     }
 

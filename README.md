@@ -50,15 +50,19 @@ Native Rust YouTube Music desktop app. Iced UI (no webview). Linux, macOS, and W
 
 - Real search, artist/album/playlist pages, queue + autoplay tail,
   shuffle/repeat, lyrics (LRCLIB), user playlists, likes/history
-- Streaming playback: mpv default (progressive URL streaming, seek,
-  EQ), rodio fallback (memory-only fetch)
 - 10-band graphic EQ (mpv-only, honest fallback message on rodio)
 - Local file scan, scrobble (Last.fm + ListenBrainz), live MPRIS
 - Cookie import sign-in with two-way library sync
-
-Honest limits: free-tier bitrate ceiling (128 kbps AAC is YouTube's,
-not ours; a signed-in Premium account streams 256 kbps AAC), no offline keep (streaming only), PO-token 403s
-surface as errors.
+- Higher quality audio with YouTube Premium: sign in by importing the
+  cookies of a Premium account and songs stream at 256 kbps AAC
+  instead of the free tier's 128 kbps
+- Themes: built-in light/dark and popular palettes, your own theme
+  files, accent from album art, classic Winamp skins with a Winamp
+  mini player ([docs/THEMES.md](docs/THEMES.md))
+- Theme styles beyond colors: corner shapes, outlines, spacing, font,
+  background picture, your own icons, player bar on top or bottom,
+  swapped side panels, and your pick of player bar controls (make your
+  own with [docs/CREATING_A_THEME.md](docs/CREATING_A_THEME.md))
 
 ## Screenshots
 

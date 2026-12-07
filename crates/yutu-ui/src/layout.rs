@@ -260,8 +260,33 @@ pub(crate) const MIN_WINDOW_W: f32 = 360.0;
 pub(crate) const MIN_WINDOW_H: f32 = 480.0;
 /// Base window padding (left + right) and the row gap beside a side
 /// panel slot. Shared by every center-width formula.
+/// (Normal density: see [`window_pad_x`] / [`panel_gap`].)
 pub(crate) const WINDOW_PAD_X: f32 = 16.0;
 pub(crate) const PANEL_GAP: f32 = 8.0;
+
+/// Window edge padding (each side and bottom), top padding and the gap
+/// between the main parts, for the theme's `layout.density`.
+pub(crate) fn density_pads() -> (f32, f32, f32) {
+    use yutu_core::theme_style::Density;
+    match tk().density {
+        // Edge to edge (a sliver of top room keeps the header off the
+        // window's edge).
+        Density::Flush => (0.0, 4.0, 0.0),
+        Density::Compact => (4.0, 10.0, 4.0),
+        Density::Normal => (WINDOW_PAD_X / 2.0, 16.0, PANEL_GAP),
+        Density::Roomy => (14.0, 22.0, 14.0),
+    }
+}
+
+/// Window padding, left + right.
+pub(crate) fn window_pad_x() -> f32 {
+    2.0 * density_pads().0
+}
+
+/// Gap beside a side panel slot and between the body and the player.
+pub(crate) fn panel_gap() -> f32 {
+    density_pads().2
+}
 /// Center width below which the header drops its back/forward arrows.
 pub(crate) const HEADER_ARROWS_MIN_CENTER: f32 = 480.0;
 /// Wide-mode body cap (Normal keeps `CENTER_MAX_W`).
@@ -406,7 +431,7 @@ impl AppState {
     pub(crate) fn right_full_w(&self) -> f32 {
         let ww = self.window_w();
         match self.layout() {
-            LayoutMode::Narrow if ww < 500.0 => (ww - WINDOW_PAD_X).max(0.0),
+            LayoutMode::Narrow if ww < 500.0 => (ww - window_pad_x()).max(0.0),
             LayoutMode::Narrow => (ww - 56.0).min(360.0),
             LayoutMode::Wide => RIGHT_WIDE_W,
             _ => RIGHT_FULL_W,
@@ -477,8 +502,8 @@ impl AppState {
     /// and the gap beside each present slot. One formula for every
     /// caller, so geometry never drifts between views.
     pub(crate) fn center_width(&self) -> f32 {
-        let gap = |w: f32| if w > 0.0 { w + PANEL_GAP } else { 0.0 };
-        (self.window_w() - WINDOW_PAD_X - gap(self.sidebar_slot_w()) - gap(self.right_slot_w()))
+        let gap = |w: f32| if w > 0.0 { w + panel_gap() } else { 0.0 };
+        (self.window_w() - window_pad_x() - gap(self.sidebar_slot_w()) - gap(self.right_slot_w()))
             .max(0.0)
     }
 
@@ -506,7 +531,8 @@ impl AppState {
     /// rows: the whole panel scrolls instead of only the list.
     pub(crate) fn sidebar_short(&self) -> bool {
         let wh = self.window.map(|s| s.height).unwrap_or(800.0);
-        let avail = wh - 16.0 - 8.0 - PANEL_GAP - self.player_zone_h();
+        let (side, top, gap) = density_pads();
+        let avail = wh - top - side - gap - self.player_zone_h();
         avail < SIDEBAR_SHORT_BELOW
     }
 
@@ -559,6 +585,68 @@ impl AppState {
             PLAYER_ZONE_MINIMAL_H
         } else {
             PLAYER_ZONE_H
+        }
+    }
+
+    /// The theme puts the library panel on the right (the queue takes
+    /// the left).
+    pub(crate) fn library_right(&self) -> bool {
+        self.active_theme().style.layout.library == yutu_core::theme_style::LibrarySide::Right
+    }
+
+    /// Width the panel on the window's left takes from the center row.
+    pub(crate) fn left_slot_w(&self) -> f32 {
+        if self.library_right() {
+            self.right_slot_w()
+        } else {
+            self.sidebar_slot_w()
+        }
+    }
+
+    /// Hover latch for one panel from the cursor's x: `Some(true)`
+    /// opens (entering the edge strip), `Some(false)` closes (past the
+    /// panel plus grace), `None` keeps it. Mirrored for a panel on the
+    /// right edge.
+    pub(crate) fn edge_latch(&self, library: bool, x: f32, above_player: bool) -> Option<bool> {
+        let ww = self.window.map(|s| s.width).unwrap_or(1280.0);
+        let (enter, width, grace) = if library {
+            (
+                72.0,
+                self.sidebar_w.max(self.sidebar_target()),
+                SIDEBAR_GRACE,
+            )
+        } else {
+            (
+                RIGHT_RAIL_W + RIGHT_EXPAND_GRACE,
+                self.right_w.max(self.right_target()),
+                RIGHT_GRACE,
+            )
+        };
+        let on_right = library == self.library_right();
+        // Distance from the panel's own window edge.
+        let from_edge = if on_right { ww - x } else { x };
+        if from_edge < enter && above_player {
+            Some(true)
+        } else if from_edge >= width + grace || !above_player {
+            Some(false)
+        } else {
+            None
+        }
+    }
+
+    /// The theme puts the player bar above the body.
+    pub(crate) fn player_on_top(&self) -> bool {
+        self.active_theme().style.layout.player == yutu_core::theme_style::PlayerPos::Top
+    }
+
+    /// Whether a window y falls in the player bar's strip (top or
+    /// bottom, per the theme): hovering there never expands the rails.
+    pub(crate) fn in_player_zone(&self, y: f32) -> bool {
+        let wh = self.window.map(|s| s.height).unwrap_or(800.0);
+        if self.player_on_top() {
+            y < density_pads().1 + self.player_zone_h()
+        } else {
+            y >= wh - self.player_zone_h()
         }
     }
 }
@@ -689,7 +777,7 @@ pub(crate) fn song_meta_text(
     use iced::widget::text::Wrapping;
     text(song_meta(plays, duration_secs))
         .size(12)
-        .color(MUTED)
+        .color(tk().text_muted)
         .wrapping(Wrapping::None)
         .into()
 }

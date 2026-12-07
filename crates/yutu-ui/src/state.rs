@@ -292,6 +292,10 @@ pub enum SelectMenu {
     LyricsProvider,
     /// Settings display-font pick.
     FontFamily,
+    /// Settings theme pick, and the Follow system light/dark pair.
+    Theme,
+    ThemeLight,
+    ThemeDark,
 }
 
 /// Which sign-in started an import (status wording only). `Sync` is a
@@ -614,6 +618,8 @@ pub enum Message {
     },
     SelectEqPreset(String),
     SetEqBand(usize, f32),
+    /// EQ preamp in dB (classic equalizer, Settings, `ctl eq preamp`).
+    SetEqPreamp(f32),
     EqToggled(bool),
     VolumeLevelingToggled(bool),
     SeekPreview(f32),
@@ -934,6 +940,45 @@ pub enum Message {
     /// Display font pick (Settings Appearance): persisted, takes
     /// effect on relaunch (the renderer font is fixed at startup).
     FontFamilyChanged(FontFamily),
+    /// Theme pick (Settings Appearance, `ctl theme set`): a theme id
+    /// or `system`; persisted, applies instantly.
+    ThemeSelected(String),
+    /// Follow-system pair picks (shown while the pick is `system`).
+    ThemeLightSelected(String),
+    ThemeDarkSelected(String),
+    /// The OS light/dark mode (startup query + change events).
+    SystemThemeChanged(iced::theme::Mode),
+    /// Re-read the user themes folder (button, `ctl theme reload`,
+    /// main window focus).
+    ReloadThemes,
+    /// Open the user themes folder in the file manager.
+    OpenThemesFolder,
+    /// Pick a theme file to import (system file picker).
+    ImportThemeBrowse,
+    /// The picked theme file (`None` when cancelled).
+    ThemeImportPicked(Option<std::path::PathBuf>),
+    /// A classic (Winamp skin) mini player button, released over itself.
+    ClassicButton(crate::classic::ClassicButton),
+    /// Step the classic window's title marquee.
+    ClassicMarqueeTick,
+    /// Read the band levels for the classic skin spectrum analyzer.
+    ClassicVisTick,
+    /// Classic window scale (`ctl theme size`, clutter bar D).
+    SkinScaleSelected(f32),
+    /// Classic window corner drag: live scale, then its end.
+    ClassicResizeTo(f32),
+    ClassicResizeEnd,
+    /// Classic window corner drag handed to the compositor (Hyprland).
+    ClassicResizeNative,
+    /// The mini window's size changed (compositor resize).
+    MiniResized(iced::Size),
+    /// Accent from album art toggle (Settings Appearance).
+    AccentFromArtToggled(bool),
+    /// Accent read from a cover (`None`: art too gray or unreadable).
+    ArtAccentReady {
+        url: String,
+        accent: Option<yutu_core::theme::Rgba>,
+    },
     /// UI scale 0.8..=1.5 (Settings Appearance slider): persisted,
     /// applies instantly through the application scale factor.
     UiScaleChanged(f32),

@@ -1,0 +1,406 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "yutu-mux theme",
+  "description": "A yutu-mux theme (docs/THEMES.md). Every key is optional.",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "description": "Name shown in the picker (default: the file name)."
+    },
+    "base": {
+      "enum": [
+        "dark",
+        "light"
+      ],
+      "description": "Built-in palette that fills every key you omit.",
+      "default": "dark"
+    },
+    "accent_from_art": {
+      "type": "boolean",
+      "description": "Take the accent from the playing song's cover.",
+      "default": false
+    },
+    "colors": {
+      "type": "object",
+      "description": "Semantic colors: #RGB, #RRGGBB or #RRGGBBAA.",
+      "properties": {
+        "window": {
+          "type": "string",
+          "pattern": "^#?([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$",
+          "description": "App background"
+        },
+        "panel": {
+          "type": "string",
+          "pattern": "^#?([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$",
+          "description": "Sidebars, drawers, player bar"
+        },
+        "surface": {
+          "type": "string",
+          "pattern": "^#?([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$",
+          "description": "Cards, Now Playing sheet"
+        },
+        "surface_hover": {
+          "type": "string",
+          "pattern": "^#?([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$",
+          "description": "Card and row hover"
+        },
+        "surface_active": {
+          "type": "string",
+          "pattern": "^#?([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$",
+          "description": "Active nav row, focused field"
+        },
+        "inset": {
+          "type": "string",
+          "pattern": "^#?([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$",
+          "description": "Segmented pickers"
+        },
+        "field": {
+          "type": "string",
+          "pattern": "^#?([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$",
+          "description": "Text inputs, secondary buttons"
+        },
+        "field_hover": {
+          "type": "string",
+          "pattern": "^#?([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$",
+          "description": "Secondary buttons hovered"
+        },
+        "menu": {
+          "type": "string",
+          "pattern": "^#?([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$",
+          "description": "Text field context menu"
+        },
+        "outline": {
+          "type": "string",
+          "pattern": "^#?([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$",
+          "description": "Borders, slider rails, seek track"
+        },
+        "outline_strong": {
+          "type": "string",
+          "pattern": "^#?([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$",
+          "description": "Focused borders"
+        },
+        "text": {
+          "type": "string",
+          "pattern": "^#?([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$",
+          "description": "Titles and icons"
+        },
+        "text_body": {
+          "type": "string",
+          "pattern": "^#?([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$",
+          "description": "Plain labels"
+        },
+        "text_muted": {
+          "type": "string",
+          "pattern": "^#?([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$",
+          "description": "Secondary text, idle icons"
+        },
+        "text_disabled": {
+          "type": "string",
+          "pattern": "^#?([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$",
+          "description": "Disabled entries"
+        },
+        "placeholder": {
+          "type": "string",
+          "pattern": "^#?([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$",
+          "description": "Input placeholders"
+        },
+        "accent": {
+          "type": "string",
+          "pattern": "^#?([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$",
+          "description": "Active controls, the live song"
+        },
+        "accent_hover": {
+          "type": "string",
+          "pattern": "^#?([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$",
+          "description": "Accent under the pointer"
+        },
+        "on_accent": {
+          "type": "string",
+          "pattern": "^#?([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$",
+          "description": "Glyphs on the accent (kept readable)"
+        },
+        "handle": {
+          "type": "string",
+          "pattern": "^#?([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$",
+          "description": "Slider, toggle and seek knobs"
+        },
+        "handle_edge": {
+          "type": "string",
+          "pattern": "^#?([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$",
+          "description": "Knob outline (derived: only when the knob blends into the panel)"
+        },
+        "scrim": {
+          "type": "string",
+          "pattern": "^#?([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$",
+          "description": "Dim behind dialogs and drawers"
+        },
+        "shadow": {
+          "type": "string",
+          "pattern": "^#?([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$",
+          "description": "Drop shadows"
+        },
+        "player_bar": {
+          "type": "string",
+          "pattern": "^#?([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$",
+          "description": "Player bar background (panel unless set)"
+        },
+        "play_button": {
+          "type": "string",
+          "pattern": "^#?([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$",
+          "description": "The player bar's play button (accent unless set)"
+        },
+        "on_play_button": {
+          "type": "string",
+          "pattern": "^#?([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$",
+          "description": "Glyph on the play button (kept readable)"
+        },
+        "secondary": {
+          "type": "string",
+          "pattern": "^#?([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$",
+          "description": "Spotifast alias of text_muted"
+        },
+        "dim": {
+          "type": "string",
+          "pattern": "^#?([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$",
+          "description": "Spotifast alias of text_disabled"
+        },
+        "overlay": {
+          "type": "string",
+          "pattern": "^#?([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$",
+          "description": "Spotifast alias of scrim"
+        },
+        "danger": {
+          "type": "string",
+          "pattern": "^#?([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$",
+          "description": "Accepted and ignored"
+        },
+        "warning": {
+          "type": "string",
+          "pattern": "^#?([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$",
+          "description": "Accepted and ignored"
+        },
+        "tint": {
+          "type": "string",
+          "pattern": "^#?([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$",
+          "description": "Accepted and ignored"
+        }
+      },
+      "additionalProperties": {
+        "type": "string",
+        "pattern": "^#?([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$"
+      }
+    },
+    "skin": {
+      "type": "string",
+      "pattern": "^[^/\\\\:.][^/\\\\:]*\\.[wW][sS][zZ]$",
+      "description": "Winamp .wsz skin file name in the themes folder (classic mini player)."
+    },
+    "shape": {
+      "type": "object",
+      "description": "Corner radii (px, 0 to 32), outlines and shadows.",
+      "additionalProperties": false,
+      "properties": {
+        "radius": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 32,
+          "description": "One radius for every part (buttons and fields stay round until it is smaller)."
+        },
+        "button": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 32,
+          "description": "Round buttons (20 keeps them circles)."
+        },
+        "card": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 32,
+          "description": "Cards, rows, the player bar."
+        },
+        "panel": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 32,
+          "description": "Side panels."
+        },
+        "field": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 32,
+          "description": "Search and text fields."
+        },
+        "art": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 32,
+          "description": "Album art and thumbnails (square by default)."
+        },
+        "menu": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 32,
+          "description": "Right-click menus."
+        },
+        "border": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 4,
+          "description": "Outline width around panels, cards and the player bar."
+        },
+        "shadows": {
+          "type": "boolean",
+          "description": "Drop shadows under floating panels and menus."
+        }
+      }
+    },
+    "font": {
+      "type": "object",
+      "description": "The theme's font (applies at the next start).",
+      "additionalProperties": false,
+      "properties": {
+        "family": {
+          "type": "string",
+          "description": "An installed font family."
+        },
+        "file": {
+          "type": "string",
+          "pattern": "^[^/\\\\:.][^/\\\\:]*\\.([tT][tT][fF]|[oO][tT][fF])$",
+          "description": "A .ttf / .otf file name in the themes folder."
+        }
+      }
+    },
+    "images": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "background": {
+          "type": "string",
+          "pattern": "^[^/\\\\:.][^/\\\\:]*\\.([pP][nN][gG]|[jJ][pP][eE]?[gG]|[wW][eE][bB][pP])$",
+          "description": "Window background picture in the themes folder."
+        },
+        "background_dim": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Window color over the picture (0.4 by default)."
+        },
+        "icons": {
+          "type": "string",
+          "pattern": "^[^/\\\\:.][^/\\\\:.]*$",
+          "description": "Folder of .svg icons in the themes folder, named like the app's."
+        }
+      }
+    },
+    "layout": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "player": {
+          "enum": [
+            "bottom",
+            "top"
+          ],
+          "description": "Player bar position."
+        },
+        "library": {
+          "enum": [
+            "left",
+            "right"
+          ],
+          "description": "Library panel side (the queue takes the other)."
+        },
+        "density": {
+          "enum": [
+            "flush",
+            "compact",
+            "normal",
+            "roomy"
+          ],
+          "description": "Space around the window's main parts."
+        }
+      }
+    },
+    "player_bar": {
+      "type": "object",
+      "description": "Controls in the player bar's three groups (each placed once; play is always kept).",
+      "additionalProperties": false,
+      "properties": {
+        "left": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "art",
+              "title",
+              "like",
+              "shuffle",
+              "prev",
+              "play",
+              "next",
+              "repeat",
+              "stop",
+              "volume",
+              "mini_player",
+              "lyrics",
+              "queue",
+              "radio"
+            ]
+          }
+        },
+        "center": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "art",
+              "title",
+              "like",
+              "shuffle",
+              "prev",
+              "play",
+              "next",
+              "repeat",
+              "stop",
+              "volume",
+              "mini_player",
+              "lyrics",
+              "queue",
+              "radio"
+            ]
+          }
+        },
+        "right": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "art",
+              "title",
+              "like",
+              "shuffle",
+              "prev",
+              "play",
+              "next",
+              "repeat",
+              "stop",
+              "volume",
+              "mini_player",
+              "lyrics",
+              "queue",
+              "radio"
+            ]
+          }
+        },
+        "seek": {
+          "enum": [
+            "center",
+            "top"
+          ],
+          "description": "Seek bar under the center group, or across the bar above the groups."
+        }
+      }
+    }
+  }
+}
