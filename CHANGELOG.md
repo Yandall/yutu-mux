@@ -4,6 +4,8 @@
 
 ### Added
 
+- Volume leveling (Settings > Playback): songs play at a similar
+  loudness, so quiet tracks no longer need a volume bump (#124).
 - Artist pages show every YouTube Music shelf: albums, singles & EPs,
   videos, live performances, featured on, playlists and similar artists
   (#149).
