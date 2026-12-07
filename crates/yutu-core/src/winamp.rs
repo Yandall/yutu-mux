@@ -154,10 +154,12 @@ pub enum Sheet {
     Eqmain,
     /// Playlist window (tiles, buttons).
     Pledit,
+    /// Equalizer window shade strip.
+    EqEx,
 }
 
 impl Sheet {
-    pub const ALL: [Sheet; 14] = [
+    pub const ALL: [Sheet; 15] = [
         Sheet::Main,
         Sheet::Cbuttons,
         Sheet::Titlebar,
@@ -172,6 +174,7 @@ impl Sheet {
         Sheet::Text,
         Sheet::Eqmain,
         Sheet::Pledit,
+        Sheet::EqEx,
     ];
 
     /// File name inside the archive.
@@ -191,6 +194,7 @@ impl Sheet {
             Sheet::Text => "text.bmp",
             Sheet::Eqmain => "eqmain.bmp",
             Sheet::Pledit => "pledit.bmp",
+            Sheet::EqEx => "eq_ex.bmp",
         }
     }
 }
@@ -283,6 +287,34 @@ pub mod sprites {
     pub const PL_SCROLL_HANDLE: Sprite = sp(Pledit, 52, 53, 8, 18);
     pub const PL_SCROLL_HANDLE_SELECTED: Sprite = sp(Pledit, 61, 53, 8, 18);
     pub const PL_CLOSE_SELECTED: Sprite = sp(Pledit, 52, 42, 9, 9);
+    pub const PL_COLLAPSE_SELECTED: Sprite = sp(Pledit, 62, 42, 9, 9);
+    pub const PL_EXPAND_SELECTED: Sprite = sp(Pledit, 150, 42, 9, 9);
+    pub const PL_SHADE: Sprite = sp(Pledit, 72, 57, 25, 14);
+    pub const PL_SHADE_LEFT: Sprite = sp(Pledit, 72, 42, 25, 14);
+    pub const PL_SHADE_RIGHT_SELECTED: Sprite = sp(Pledit, 99, 42, 50, 14);
+
+    // Title bar extras: options and shade buttons, the shade strip,
+    // the clutter bar's lit letters.
+    pub const OPTIONS_DEPRESSED: Sprite = sp(Titlebar, 0, 9, 9, 9);
+    pub const SHADE_DEPRESSED: Sprite = sp(Titlebar, 9, 18, 9, 9);
+    pub const MAIN_SHADE: Sprite = sp(Titlebar, 27, 29, 275, 14);
+    pub const MAIN_SHADE_BUTTON_DEPRESSED: Sprite = sp(Titlebar, 9, 27, 9, 9);
+    pub const MAIN_SHADE_POSITION: Sprite = sp(Titlebar, 0, 36, 17, 7);
+    pub const MAIN_SHADE_THUMB: Sprite = sp(Titlebar, 20, 36, 3, 7);
+    pub const CLUTTER_O: Sprite = sp(Titlebar, 304, 47, 8, 8);
+    pub const CLUTTER_A: Sprite = sp(Titlebar, 312, 55, 8, 7);
+    pub const CLUTTER_I: Sprite = sp(Titlebar, 320, 62, 8, 7);
+    pub const CLUTTER_D: Sprite = sp(Titlebar, 328, 69, 8, 8);
+
+    // Remaining-time minus sign (numbers.bmp / nums_ex.bmp).
+    pub const MINUS: Sprite = sp(Numbers, 20, 6, 5, 1);
+    pub const MINUS_EX: Sprite = sp(NumsEx, 99, 0, 9, 13);
+
+    // Equalizer shade strip (eq_ex.bmp).
+    pub const EQ_SHADE: Sprite = sp(EqEx, 0, 0, 275, 14);
+    pub const EQ_SHADE_MAXIMIZE_ACTIVE: Sprite = sp(EqEx, 1, 38, 9, 9);
+    pub const EQ_MINIMIZE_ACTIVE: Sprite = sp(EqEx, 1, 47, 9, 9);
+    pub const EQ_SHADE_CLOSE_ACTIVE: Sprite = sp(EqEx, 11, 47, 9, 9);
 }
 
 /// Equalizer band slider background frame `i` (0 = -12 dB at the
@@ -373,10 +405,33 @@ pub mod layout {
     /// (x, y, w, h) at 1x.
     pub type Rect = (f32, f32, f32, f32);
     pub const TITLE_BAR: Rect = (0.0, 0.0, 275.0, 14.0);
+    /// Every window's height when shaded (a title strip).
+    pub const SHADE_H: f32 = 14.0;
+    pub const OPTIONS: Rect = (6.0, 3.0, 9.0, 9.0);
     pub const MINIMIZE: Rect = (244.0, 3.0, 9.0, 9.0);
     pub const SHADE: Rect = (254.0, 3.0, 9.0, 9.0);
     pub const CLOSE: Rect = (264.0, 3.0, 9.0, 9.0);
     pub const CLUTTER_BAR: Rect = (10.0, 22.0, 8.0, 43.0);
+    /// Clutter bar letters O, A, I, D, V.
+    pub const CLUTTER_O: Rect = (10.0, 25.0, 8.0, 8.0);
+    pub const CLUTTER_A: Rect = (10.0, 33.0, 8.0, 7.0);
+    pub const CLUTTER_I: Rect = (10.0, 40.0, 8.0, 7.0);
+    pub const CLUTTER_D: Rect = (10.0, 47.0, 8.0, 8.0);
+    /// The time display (click: elapsed / remaining).
+    pub const TIME: Rect = (39.0, 26.0, 59.0, 13.0);
+    /// Minus sign spot (numbers.bmp: 5x1 at +6; nums_ex.bmp: a digit).
+    pub const MINUS_X: f32 = 38.0;
+    // Main window shaded (a 275x14 strip).
+    pub const SHADE_TRANSPORT: [Rect; 6] = [
+        (169.0, 2.0, 7.0, 10.0),
+        (176.0, 2.0, 10.0, 10.0),
+        (186.0, 2.0, 9.0, 10.0),
+        (195.0, 2.0, 9.0, 10.0),
+        (204.0, 2.0, 10.0, 10.0),
+        (215.0, 2.0, 10.0, 10.0),
+    ];
+    pub const SHADE_POSITION: Rect = (226.0, 4.0, 17.0, 7.0);
+    pub const SHADE_TIME: (f32, f32) = (127.0, 4.0);
     pub const PLAY_PAUSE: Rect = (26.0, 28.0, 9.0, 9.0);
     /// Time digits' left edges (minutes, minutes, seconds, seconds).
     pub const TIME_DIGITS_X: [f32; 4] = [48.0, 60.0, 78.0, 90.0];
@@ -406,6 +461,7 @@ pub mod layout {
     pub const EQ_H: f32 = 116.0;
     pub const EQ_TITLE_BAR: Rect = (0.0, 0.0, 275.0, 14.0);
     pub const EQ_CLOSE: Rect = (264.0, 3.0, 9.0, 9.0);
+    pub const EQ_SHADE: Rect = (254.0, 3.0, 9.0, 9.0);
     pub const EQ_ON: Rect = (14.0, 18.0, 26.0, 12.0);
     pub const EQ_AUTO: Rect = (40.0, 18.0, 32.0, 12.0);
     pub const EQ_PRESETS: Rect = (217.0, 18.0, 44.0, 12.0);
@@ -428,6 +484,10 @@ pub mod layout {
     pub const PL_TILES: u32 = 4;
     pub const PL_H: f32 = PL_TOP_H + PL_TILE_H * PL_TILES as f32 + PL_BOTTOM_H;
     pub const PL_CLOSE: Rect = (264.0, 3.0, 9.0, 9.0);
+    pub const PL_SHADE: Rect = (254.0, 3.0, 9.0, 9.0);
+    /// Shaded playlist: current song text and its time (right edge).
+    pub const PL_SHADE_TEXT: (f32, f32) = (5.0, 4.0);
+    pub const PL_SHADE_TIME_RIGHT: f32 = 245.0;
     /// Track list box (inside the left and right edge tiles).
     pub const PL_LIST: Rect = (12.0, 20.0, 243.0, PL_TILE_H * PL_TILES as f32);
     pub const PL_ROW_H: f32 = 13.0;
@@ -437,6 +497,10 @@ pub mod layout {
     /// Bottom bar menus (from the window's bottom edge).
     pub const PL_ADD: Rect = (14.0, -30.0, 22.0, 18.0);
     pub const PL_REMOVE: Rect = (43.0, -30.0, 22.0, 18.0);
+    pub const PL_SELECT: Rect = (72.0, -30.0, 22.0, 18.0);
+    pub const PL_MISC: Rect = (101.0, -30.0, 22.0, 18.0);
+    /// List menu, from the window's right edge.
+    pub const PL_LIST_RIGHT: Rect = (-44.0, -30.0, 22.0, 18.0);
     /// Right corner (150 wide) parts, relative to its left edge.
     pub const PL_RUNNING_TIME: (f32, f32) = (7.0, 10.0);
     pub const PL_MINI_BUTTONS: (f32, f32) = (3.0, 22.0);
@@ -793,6 +857,7 @@ pub fn fixture_wsz() -> Vec<u8> {
         ("Fixture/text.bmp", sheet(155, 18, [0x00, 0xE0, 0x00], (5, 6))),
         ("Fixture/eqmain.bmp", sheet(275, 315, [0x34, 0x40, 0x70], (15, 65))),
         ("Fixture/pledit.bmp", sheet(280, 186, [0x30, 0x48, 0x88], (25, 20))),
+        ("Fixture/eq_ex.bmp", sheet(275, 56, [0x40, 0x48, 0x78], (275, 14))),
         (
             "Fixture/pledit.txt",
             b"[Text]\r\nNormal=#00FF00\r\nCurrent=#FFFFFF\r\nNormalBG=#000000\r\nSelectedBG=#0000C6\r\n"

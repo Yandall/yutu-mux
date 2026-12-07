@@ -13474,6 +13474,13 @@ fn classic_window_snapshot() {
         std::fs::write(&src, &skin).unwrap();
         let _ = s.update(Message::ThemeImportPicked(Some(src)));
         let _ = s.update(Message::SkinScaleSelected(if double { 2.0 } else { 1.0 }));
+        // `YUTU_SNAPSHOT_SHADE=1`: every window shaded, remaining time.
+        if std::env::var_os("YUTU_SNAPSHOT_SHADE").is_some() {
+            s.skin_main_shade = true;
+            s.skin_eq_shade = true;
+            s.skin_pl_shade = true;
+        }
+        s.classic_remaining = std::env::var_os("YUTU_SNAPSHOT_REMAINING").is_some();
         let mut t = mk_track(
             "s1",
             "A Very Long Song Title For The Marquee",
@@ -13556,6 +13563,157 @@ fn theme_picker_accepts_skins_in_any_case() {
     let _ = s.update(Message::ThemeImportPicked(Some(src)));
     assert_eq!(s.theme_pick, "loud");
     assert!(s.classic_active());
+    set_tokens(Tokens::DARK);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Classic skin test state: fixture skin, a 12-song queue playing,
+/// the mini player open with every window.
+fn classic_state() -> (AppState, std::path::PathBuf) {
+    let (mut s, dir) = theme_test_state();
+    let src = dir.join("skin.wsz");
+    std::fs::write(&src, yutu_core::winamp::fixture_wsz()).unwrap();
+    let _ = s.update(Message::ThemeImportPicked(Some(src)));
+    for i in 0..12 {
+        let mut t = mk_track(&format!("k{i}"), "Title", "Artist");
+        t.duration_secs = 200;
+        s.queue.push(t);
+    }
+    s.queue.jump_to(0);
+    s.heard_audio = true;
+    s.position_secs = 30.0;
+    let _ = s.update(Message::OpenMiniPlayer);
+    (s, dir)
+}
+
+/// What a click at skin point (x, y) sends through the real widget.
+fn classic_click(s: &AppState, x: f32, y: f32) -> Vec<String> {
+    let k = s.skin_scale;
+    let mut sim =
+        iced_test::Simulator::with_size(iced::Settings::default(), s.classic_size(), s.mini_view());
+    sim.point_at(iced::Point::new(x * k, y * k));
+    let _ = sim.simulate(iced_test::simulator::click());
+    sim.into_messages().map(|m| format!("{m:?}")).collect()
+}
+
+/// Every classic control, clicked through the real widget at 2x with
+/// all windows open, sends its message (balance, preamp, Auto and
+/// Misc have no app feature behind them and stay inert).
+#[test]
+fn classic_controls_each_send_their_message() {
+    let (s, dir) = classic_state();
+    let pl = 232.0;
+    let by = pl + yutu_core::winamp::layout::PL_H - 38.0;
+    let cases: Vec<(f32, f32, &str)> = vec![
+        (10.0, 7.0, "ClassicButton(Options)"),
+        (248.0, 7.0, "ClassicButton(Minimize)"),
+        (258.0, 7.0, "ClassicButton(Shade)"),
+        (268.0, 7.0, "ClassicButton(Close)"),
+        (100.0, 7.0, "MiniDrag"),
+        (14.0, 28.0, "ClassicButton(ClutterO)"),
+        (14.0, 43.0, "ClassicButton(ClutterI)"),
+        (14.0, 50.0, "ClassicButton(ClutterD)"),
+        (70.0, 32.0, "ClassicButton(Time)"),
+        (27.0, 97.0, "ClassicButton(Previous)"),
+        (50.0, 97.0, "ClassicButton(Play)"),
+        (73.0, 97.0, "ClassicButton(Pause)"),
+        (96.0, 97.0, "ClassicButton(Stop)"),
+        (118.0, 97.0, "ClassicButton(Next)"),
+        (146.0, 97.0, "ClassicButton(Eject)"),
+        (186.0, 96.0, "ClassicButton(Shuffle)"),
+        (223.0, 96.0, "ClassicButton(Repeat)"),
+        (230.0, 63.0, "ClassicButton(ToggleEq)"),
+        (253.0, 63.0, "ClassicButton(TogglePl)"),
+        (120.0, 77.0, "SeekPreview"),
+        (140.0, 63.0, "SetVolume"),
+        (26.0, 116.0 + 24.0, "ClassicButton(EqOn)"),
+        (238.0, 116.0 + 24.0, "ClassicButton(EqPresets)"),
+        (84.0, 116.0 + 50.0, "SetEqBand(0"),
+        (258.0, 116.0 + 7.0, "ClassicButton(EqShade)"),
+        (268.0, 116.0 + 7.0, "ClassicButton(EqClose)"),
+        (258.0, pl + 7.0, "ClassicButton(PlShade)"),
+        (268.0, pl + 7.0, "ClassicButton(PlClose)"),
+        (25.0, by + 17.0, "ClassicButton(PlAdd)"),
+        (242.0, by + 17.0, "ClassicButton(PlList)"),
+        (125.0 + 18.0, by + 27.0, "ClassicButton(Play)"),
+    ];
+    let mut failures = Vec::new();
+    for (x, y, want) in cases {
+        let got = classic_click(&s, x, y);
+        if !got.iter().any(|m| m.starts_with(want)) {
+            failures.push(format!("({x}, {y}) wanted {want}, got {got:?}"));
+        }
+    }
+    // Inert on purpose: nothing behind them in the app.
+    for (x, y) in [
+        (195.0, 63.0),
+        (55.0, 116.0 + 24.0),
+        (27.0, 116.0 + 70.0),
+        (112.0, by + 17.0),
+    ] {
+        let got = classic_click(&s, x, y);
+        if !got.is_empty() {
+            failures.push(format!("({x}, {y}) should be inert, got {got:?}"));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+    set_tokens(Tokens::DARK);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn classic_shade_time_and_clutter_actions() {
+    let (mut s, dir) = classic_state();
+    let full = s.classic_size();
+    // Shade collapses each window to its 14px strip, saved.
+    let _ = s.update(Message::ClassicButton(ClassicButton::Shade));
+    let _ = s.update(Message::ClassicButton(ClassicButton::EqShade));
+    let _ = s.update(Message::ClassicButton(ClassicButton::PlShade));
+    assert_eq!(
+        s.classic_size(),
+        iced::Size::new(full.width, 14.0 * 3.0 * s.skin_scale)
+    );
+    let (again, _) = AppState::with_library_path(s.library_path.clone());
+    assert!(again.skin_main_shade && again.skin_eq_shade && again.skin_pl_shade);
+    // The shaded strips keep working: transport, seek, unshade, drag.
+    assert!(classic_click(&s, 180.0, 6.0)
+        .iter()
+        .any(|m| m == "ClassicButton(Play)"));
+    assert!(classic_click(&s, 233.0, 7.0)
+        .iter()
+        .any(|m| m.starts_with("SeekPreview")));
+    assert!(classic_click(&s, 258.0, 14.0 + 7.0)
+        .iter()
+        .any(|m| m == "ClassicButton(EqShade)"));
+    assert!(classic_click(&s, 258.0, 28.0 + 7.0)
+        .iter()
+        .any(|m| m == "ClassicButton(PlShade)"));
+    assert!(classic_click(&s, 100.0, 28.0 + 7.0)
+        .iter()
+        .any(|m| m == "MiniDrag"));
+    let _ = s.update(Message::ClassicButton(ClassicButton::Shade));
+    let _ = s.update(Message::ClassicButton(ClassicButton::EqShade));
+    let _ = s.update(Message::ClassicButton(ClassicButton::PlShade));
+    assert_eq!(s.classic_size(), full);
+    // The time display flips to remaining time (saved).
+    assert!(!s.classic_remaining);
+    let _ = s.update(Message::ClassicButton(ClassicButton::Time));
+    assert!(s.classic_remaining);
+    let (again, _) = AppState::with_library_path(s.library_path.clone());
+    assert!(again.classic_remaining);
+    // Clutter D flips between 1x and 2x.
+    assert_eq!(s.skin_scale, 2.0);
+    let _ = s.update(Message::ClassicButton(ClassicButton::ClutterD));
+    assert_eq!(s.skin_scale, 1.0);
+    let _ = s.update(Message::ClassicButton(ClassicButton::ClutterD));
+    assert_eq!(s.skin_scale, 2.0);
+    // Presets steps through the built-in curves.
+    let before = s.eq_preset.clone();
+    let _ = s.update(Message::ClassicButton(ClassicButton::EqPresets));
+    assert_ne!(s.eq_preset, before);
+    // Options opens the app (the mini player closes).
+    let _ = s.update(Message::ClassicButton(ClassicButton::Options));
+    assert!(s.mini.is_none());
     set_tokens(Tokens::DARK);
     let _ = std::fs::remove_dir_all(&dir);
 }

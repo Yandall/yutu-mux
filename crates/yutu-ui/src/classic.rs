@@ -32,6 +32,12 @@ pub(crate) const SKIN_SCALE_PREF: &str = "skin_scale";
 /// Prefs: equalizer / playlist windows shown.
 pub(crate) const SKIN_EQ_PREF: &str = "skin_eq";
 pub(crate) const SKIN_PL_PREF: &str = "skin_pl";
+/// Prefs: windows shaded (collapsed to their title strip).
+pub(crate) const SKIN_MAIN_SHADE_PREF: &str = "skin_main_shade";
+pub(crate) const SKIN_EQ_SHADE_PREF: &str = "skin_eq_shade";
+pub(crate) const SKIN_PL_SHADE_PREF: &str = "skin_pl_shade";
+/// Pref: the time display counts down.
+pub(crate) const SKIN_REMAINING_PREF: &str = "skin_remaining";
 /// Offered sizes (Settings, `ctl theme size`). 2x by default: 1x is
 /// the 1998 pixel size, tiny on today's screens.
 pub(crate) const SKIN_SCALES: [f32; 4] = [1.0, 1.5, 2.0, 3.0];
@@ -143,6 +149,27 @@ fn wanted_sprites(nums_ex: bool) -> Vec<Sprite> {
         S::PL_SCROLL_HANDLE,
         S::PL_SCROLL_HANDLE_SELECTED,
         S::PL_CLOSE_SELECTED,
+        S::PL_COLLAPSE_SELECTED,
+        S::PL_EXPAND_SELECTED,
+        S::PL_SHADE,
+        S::PL_SHADE_LEFT,
+        S::PL_SHADE_RIGHT_SELECTED,
+        S::OPTIONS_DEPRESSED,
+        S::SHADE_DEPRESSED,
+        S::MAIN_SHADE,
+        S::MAIN_SHADE_BUTTON_DEPRESSED,
+        S::MAIN_SHADE_POSITION,
+        S::MAIN_SHADE_THUMB,
+        S::CLUTTER_O,
+        S::CLUTTER_A,
+        S::CLUTTER_I,
+        S::CLUTTER_D,
+        S::MINUS,
+        S::MINUS_EX,
+        S::EQ_SHADE,
+        S::EQ_SHADE_MAXIMIZE_ACTIVE,
+        S::EQ_MINIMIZE_ACTIVE,
+        S::EQ_SHADE_CLOSE_ACTIVE,
     ];
     v.extend((0..winamp::SLIDER_FRAMES).map(winamp::volume_frame));
     v.extend((0..winamp::SLIDER_FRAMES).map(winamp::eq_slider_frame));
@@ -210,31 +237,101 @@ impl ClassicAssets {
     }
 }
 
-/// Which windows the stack shows, and where they start (skin px).
+/// Which windows the stack shows, where they start (skin px), and
+/// which are shaded (collapsed to a 14px strip, Winamp's windowshade).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Stack {
+    pub main_shade: bool,
     pub eq_y: Option<f32>,
+    pub eq_shade: bool,
     pub pl_y: Option<f32>,
+    pub pl_shade: bool,
 }
 
 impl Stack {
+    #[cfg(test)]
     pub(crate) fn new(eq: bool, pl: bool) -> Self {
-        let eq_y = eq.then_some(winamp::MAIN_H as f32);
-        let pl_y = pl.then_some(winamp::MAIN_H as f32 + if eq { L::EQ_H } else { 0.0 });
-        Self { eq_y, pl_y }
+        Self::shaded(eq, pl, false, false, false)
+    }
+
+    pub(crate) fn shaded(
+        eq: bool,
+        pl: bool,
+        main_shade: bool,
+        eq_shade: bool,
+        pl_shade: bool,
+    ) -> Self {
+        let main_h = if main_shade {
+            L::SHADE_H
+        } else {
+            winamp::MAIN_H as f32
+        };
+        let eq_h = if eq_shade { L::SHADE_H } else { L::EQ_H };
+        Self {
+            main_shade,
+            eq_y: eq.then_some(main_h),
+            eq_shade,
+            pl_y: pl.then_some(main_h + if eq { eq_h } else { 0.0 }),
+            pl_shade,
+        }
+    }
+
+    fn main_h(self) -> f32 {
+        if self.main_shade {
+            L::SHADE_H
+        } else {
+            winamp::MAIN_H as f32
+        }
+    }
+
+    fn eq_h(self) -> f32 {
+        if self.eq_shade {
+            L::SHADE_H
+        } else {
+            L::EQ_H
+        }
+    }
+
+    fn pl_h(self) -> f32 {
+        if self.pl_shade {
+            L::SHADE_H
+        } else {
+            L::PL_H
+        }
     }
 
     /// Total height (skin px).
     pub(crate) fn height(self) -> f32 {
-        winamp::MAIN_H as f32
-            + if self.eq_y.is_some() { L::EQ_H } else { 0.0 }
-            + if self.pl_y.is_some() { L::PL_H } else { 0.0 }
+        self.main_h()
+            + if self.eq_y.is_some() {
+                self.eq_h()
+            } else {
+                0.0
+            }
+            + if self.pl_y.is_some() {
+                self.pl_h()
+            } else {
+                0.0
+            }
     }
 }
 
 /// Clickable parts of the classic windows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ClassicButton {
+    /// Title bar options (Winamp's main menu): opens the app.
+    Options,
+    /// Windowshade toggles (main, equalizer, playlist).
+    Shade,
+    EqShade,
+    PlShade,
+    /// Clutter bar: O (options) and I (file info) open the app, D
+    /// toggles double size.
+    ClutterO,
+    ClutterI,
+    ClutterD,
+    /// The time display: elapsed / remaining.
+    Time,
     Minimize,
     Close,
     Previous,
@@ -256,7 +353,14 @@ pub enum ClassicButton {
     PlClose,
     PlAdd,
     PlRemove,
+    /// Playlist Sel: selects the current song.
+    PlSelect,
+    /// Playlist List: opens the app (its queue).
+    PlList,
 }
+
+/// Shade button spot on every title bar.
+const SHADE_BTN: L::Rect = (254.0, 3.0, 9.0, 9.0);
 
 fn shift(r: L::Rect, dy: f32) -> L::Rect {
     (r.0, r.1 + dy, r.2, r.3)
@@ -287,33 +391,68 @@ fn pl_bottom_buttons(by: f32) -> Vec<(ClassicButton, L::Rect)> {
         ClassicButton::PlRemove,
         shift(L::PL_REMOVE, by + L::PL_BOTTOM_H),
     ));
+    v.push((
+        ClassicButton::PlSelect,
+        shift(L::PL_SELECT, by + L::PL_BOTTOM_H),
+    ));
+    let list = L::PL_LIST_RIGHT;
+    v.push((
+        ClassicButton::PlList,
+        (275.0 + list.0, by + L::PL_BOTTOM_H + list.1, list.2, list.3),
+    ));
     v
 }
 
 /// Every button with its rectangle for a stack.
 fn buttons(stack: Stack) -> Vec<(ClassicButton, L::Rect)> {
     let mut v = vec![
+        (ClassicButton::Options, L::OPTIONS),
         (ClassicButton::Minimize, L::MINIMIZE),
+        (ClassicButton::Shade, SHADE_BTN),
         (ClassicButton::Close, L::CLOSE),
-        (ClassicButton::Previous, L::PREVIOUS),
-        (ClassicButton::Play, L::PLAY),
-        (ClassicButton::Pause, L::PAUSE),
-        (ClassicButton::Stop, L::STOP),
-        (ClassicButton::Next, L::NEXT),
-        (ClassicButton::Eject, L::EJECT),
-        (ClassicButton::Shuffle, L::SHUFFLE),
-        (ClassicButton::Repeat, L::REPEAT),
-        (ClassicButton::ToggleEq, L::EQ_BUTTON),
-        (ClassicButton::TogglePl, L::PLAYLIST_BUTTON),
     ];
+    if stack.main_shade {
+        let transport = [
+            ClassicButton::Previous,
+            ClassicButton::Play,
+            ClassicButton::Pause,
+            ClassicButton::Stop,
+            ClassicButton::Next,
+            ClassicButton::Eject,
+        ];
+        v.extend(transport.into_iter().zip(L::SHADE_TRANSPORT));
+    } else {
+        v.extend([
+            (ClassicButton::Previous, L::PREVIOUS),
+            (ClassicButton::Play, L::PLAY),
+            (ClassicButton::Pause, L::PAUSE),
+            (ClassicButton::Stop, L::STOP),
+            (ClassicButton::Next, L::NEXT),
+            (ClassicButton::Eject, L::EJECT),
+            (ClassicButton::Shuffle, L::SHUFFLE),
+            (ClassicButton::Repeat, L::REPEAT),
+            (ClassicButton::ToggleEq, L::EQ_BUTTON),
+            (ClassicButton::TogglePl, L::PLAYLIST_BUTTON),
+            (ClassicButton::ClutterO, L::CLUTTER_O),
+            (ClassicButton::ClutterI, L::CLUTTER_I),
+            (ClassicButton::ClutterD, L::CLUTTER_D),
+            (ClassicButton::Time, L::TIME),
+        ]);
+    }
     if let Some(y) = stack.eq_y {
         v.push((ClassicButton::EqClose, shift(L::EQ_CLOSE, y)));
-        v.push((ClassicButton::EqOn, shift(L::EQ_ON, y)));
-        v.push((ClassicButton::EqPresets, shift(L::EQ_PRESETS, y)));
+        v.push((ClassicButton::EqShade, shift(L::EQ_SHADE, y)));
+        if !stack.eq_shade {
+            v.push((ClassicButton::EqOn, shift(L::EQ_ON, y)));
+            v.push((ClassicButton::EqPresets, shift(L::EQ_PRESETS, y)));
+        }
     }
     if let Some(y) = stack.pl_y {
         v.push((ClassicButton::PlClose, shift(L::PL_CLOSE, y)));
-        v.extend(pl_bottom_buttons(y + L::PL_H - L::PL_BOTTOM_H));
+        v.push((ClassicButton::PlShade, shift(L::PL_SHADE, y)));
+        if !stack.pl_shade {
+            v.extend(pl_bottom_buttons(y + L::PL_H - L::PL_BOTTOM_H));
+        }
     }
     v
 }
@@ -324,6 +463,8 @@ pub(crate) enum ClassicHit {
     /// A button (and its rectangle, so a release can check it).
     Button(ClassicButton, L::Rect),
     Seek,
+    /// The shaded main window's small position bar.
+    ShadeSeek,
     Volume,
     /// Equalizer band slider `i`.
     EqBand(usize),
@@ -339,10 +480,13 @@ pub(crate) fn classic_hit(p: Point, stack: Stack) -> ClassicHit {
     if let Some((b, r)) = buttons(stack).into_iter().find(|(_, r)| hit(*r, p)) {
         return ClassicHit::Button(b, r);
     }
-    if hit(L::POSITION, p) {
+    if stack.main_shade {
+        if hit(L::SHADE_POSITION, p) {
+            return ClassicHit::ShadeSeek;
+        }
+    } else if hit(L::POSITION, p) {
         return ClassicHit::Seek;
-    }
-    if hit(L::VOLUME, p) {
+    } else if hit(L::VOLUME, p) {
         return ClassicHit::Volume;
     }
     if hit(L::TITLE_BAR, p) {
@@ -352,27 +496,36 @@ pub(crate) fn classic_hit(p: Point, stack: Stack) -> ClassicHit {
         if hit(shift(L::EQ_TITLE_BAR, y), p) {
             return ClassicHit::Drag;
         }
-        for (i, x) in L::EQ_BANDS_X.iter().enumerate() {
-            if hit((*x, y + L::EQ_BAND_Y, L::EQ_BAND_W, L::EQ_BAND_H), p) {
-                return ClassicHit::EqBand(i);
+        if !stack.eq_shade {
+            for (i, x) in L::EQ_BANDS_X.iter().enumerate() {
+                if hit((*x, y + L::EQ_BAND_Y, L::EQ_BAND_W, L::EQ_BAND_H), p) {
+                    return ClassicHit::EqBand(i);
+                }
             }
         }
     }
     if let Some(y) = stack.pl_y {
-        if hit((0.0, y, 275.0, L::PL_TOP_H), p) {
+        let top = if stack.pl_shade {
+            L::SHADE_H
+        } else {
+            L::PL_TOP_H
+        };
+        if hit((0.0, y, 275.0, top), p) {
             return ClassicHit::Drag;
         }
-        let list = shift(L::PL_LIST, y);
-        if hit(list, p) {
-            let row = ((p.y - list.1 - L::PL_LIST_PAD) / L::PL_ROW_H).floor();
-            return if row >= 0.0 && (row as usize) < pl_visible_rows() {
-                ClassicHit::PlRow(row as usize)
-            } else {
-                ClassicHit::None
-            };
-        }
-        if hit((L::PL_SCROLL_X, list.1, 8.0, list.3), p) {
-            return ClassicHit::PlScroll;
+        if !stack.pl_shade {
+            let list = shift(L::PL_LIST, y);
+            if hit(list, p) {
+                let row = ((p.y - list.1 - L::PL_LIST_PAD) / L::PL_ROW_H).floor();
+                return if row >= 0.0 && (row as usize) < pl_visible_rows() {
+                    ClassicHit::PlRow(row as usize)
+                } else {
+                    ClassicHit::None
+                };
+            }
+            if hit((L::PL_SCROLL_X, list.1, 8.0, list.3), p) {
+                return ClassicHit::PlScroll;
+            }
         }
     }
     ClassicHit::None
@@ -456,6 +609,8 @@ pub(crate) struct ClassicWindow<'a> {
     pub eq_gains: [f32; yutu_player::BAND_COUNT],
     pub tracks: &'a [Track],
     pub current: Option<usize>,
+    /// The time display counts down (remaining time).
+    pub remaining: bool,
 }
 
 /// Pointer state between events.
@@ -481,6 +636,20 @@ impl ClassicWindow<'_> {
 
     fn seek_value(&self, x: f32) -> f32 {
         (slider_frac(L::POSITION, L::POSITION_THUMB_W, x) * self.duration).round()
+    }
+
+    fn shade_seek_value(&self, x: f32) -> f32 {
+        (slider_frac(L::SHADE_POSITION, 3.0, x) * self.duration).round()
+    }
+
+    /// Seconds the time display shows, and whether it counts down.
+    fn shown_time(&self) -> (u32, bool) {
+        let pos = self.position.max(0.0);
+        if self.remaining && self.duration > 0.0 {
+            ((self.duration - pos).max(0.0) as u32, true)
+        } else {
+            (pos as u32, false)
+        }
     }
 
     /// First playlist row shown: the user's scroll while the same song
@@ -553,10 +722,64 @@ impl ClassicWindow<'_> {
         )
     }
 
+    /// The shaded main window: title strip with mini time, position
+    /// and transport (the strip's art carries the button faces).
+    fn draw_main_shade(&self, frame: &mut Frame, state: &ClassicPress) {
+        let pressed = |b: ClassicButton| state.button.is_some_and(|(p, _)| p == b) && state.over;
+        self.draw_sprite(frame, S::MAIN_SHADE, 0.0, 0.0);
+        if pressed(ClassicButton::Options) {
+            self.draw_sprite(frame, S::OPTIONS_DEPRESSED, L::OPTIONS.0, L::OPTIONS.1);
+        }
+        if pressed(ClassicButton::Minimize) {
+            self.draw_sprite(frame, S::MINIMIZE_DEPRESSED, L::MINIMIZE.0, L::MINIMIZE.1);
+        }
+        if pressed(ClassicButton::Shade) {
+            self.draw_sprite(
+                frame,
+                S::MAIN_SHADE_BUTTON_DEPRESSED,
+                SHADE_BTN.0,
+                SHADE_BTN.1,
+            );
+        }
+        if pressed(ClassicButton::Close) {
+            self.draw_sprite(frame, S::CLOSE_DEPRESSED, L::CLOSE.0, L::CLOSE.1);
+        }
+        if self.play != ClassicPlay::Stopped {
+            let (secs, minus) = self.shown_time();
+            let text = format!(
+                "{}{:>2}:{:02}",
+                if minus { "-" } else { " " },
+                (secs / 60).min(99),
+                secs % 60
+            );
+            self.draw_glyphs(frame, &text, L::SHADE_TIME.0, L::SHADE_TIME.1);
+        }
+        self.draw_sprite(
+            frame,
+            S::MAIN_SHADE_POSITION,
+            L::SHADE_POSITION.0,
+            L::SHADE_POSITION.1,
+        );
+        if self.duration > 0.0 && self.play != ClassicPlay::Stopped {
+            let frac = (self.position / self.duration).clamp(0.0, 1.0);
+            let x = L::SHADE_POSITION.0 + frac * (L::SHADE_POSITION.2 - 3.0);
+            self.draw_sprite(frame, S::MAIN_SHADE_THUMB, x.round(), L::SHADE_POSITION.1);
+        }
+    }
+
     fn draw_main(&self, frame: &mut Frame, state: &ClassicPress) {
+        if self.stack.main_shade {
+            return self.draw_main_shade(frame, state);
+        }
         let pressed = |b: ClassicButton| state.button.is_some_and(|(p, _)| p == b) && state.over;
         self.draw_sprite(frame, S::MAIN_WINDOW, 0.0, 0.0);
         self.draw_sprite(frame, S::TITLE_BAR_SELECTED, 0.0, 0.0);
+        if pressed(ClassicButton::Options) {
+            self.draw_sprite(frame, S::OPTIONS_DEPRESSED, L::OPTIONS.0, L::OPTIONS.1);
+        }
+        if pressed(ClassicButton::Shade) {
+            self.draw_sprite(frame, S::SHADE_DEPRESSED, SHADE_BTN.0, SHADE_BTN.1);
+        }
         if pressed(ClassicButton::Minimize) {
             self.draw_sprite(frame, S::MINIMIZE_DEPRESSED, L::MINIMIZE.0, L::MINIMIZE.1);
         }
@@ -564,6 +787,18 @@ impl ClassicWindow<'_> {
             self.draw_sprite(frame, S::CLOSE_DEPRESSED, L::CLOSE.0, L::CLOSE.1);
         }
         self.draw_sprite(frame, S::CLUTTER_BAR, L::CLUTTER_BAR.0, L::CLUTTER_BAR.1);
+        // Lit letters: A (always on top, as the mini player is), D at
+        // 2x and up, O / I / D while held.
+        self.draw_sprite(frame, S::CLUTTER_A, L::CLUTTER_A.0, L::CLUTTER_A.1);
+        if self.scale >= 2.0 || pressed(ClassicButton::ClutterD) {
+            self.draw_sprite(frame, S::CLUTTER_D, L::CLUTTER_D.0, L::CLUTTER_D.1);
+        }
+        if pressed(ClassicButton::ClutterO) {
+            self.draw_sprite(frame, S::CLUTTER_O, L::CLUTTER_O.0, L::CLUTTER_O.1);
+        }
+        if pressed(ClassicButton::ClutterI) {
+            self.draw_sprite(frame, S::CLUTTER_I, L::CLUTTER_I.0, L::CLUTTER_I.1);
+        }
         let indicator = match self.play {
             ClassicPlay::Playing => S::PLAYING,
             ClassicPlay::Paused => S::PAUSED,
@@ -572,7 +807,14 @@ impl ClassicWindow<'_> {
         self.draw_sprite(frame, indicator, L::PLAY_PAUSE.0, L::PLAY_PAUSE.1);
         // Elapsed time (blank when stopped, like Winamp).
         if self.play != ClassicPlay::Stopped {
-            let secs = self.position.max(0.0) as u32;
+            let (secs, minus) = self.shown_time();
+            if minus {
+                if self.assets.nums_ex {
+                    self.draw_sprite(frame, S::MINUS_EX, L::MINUS_X, L::TIME_Y);
+                } else {
+                    self.draw_sprite(frame, S::MINUS, L::MINUS_X, L::TIME_Y + 6.0);
+                }
+            }
             let (m, s) = ((secs / 60).min(99), secs % 60);
             let digits = [m / 10, m % 10, s / 10, s % 10];
             for (d, x) in digits.iter().zip(L::TIME_DIGITS_X) {
@@ -701,8 +943,37 @@ impl ClassicWindow<'_> {
 
     fn draw_eq(&self, frame: &mut Frame, state: &ClassicPress, y: f32) {
         let pressed = |b: ClassicButton| state.button.is_some_and(|(p, _)| p == b) && state.over;
+        if self.stack.eq_shade {
+            // Skins without eq_ex.bmp: the full title bar stands in.
+            let strip = if self.assets.get(S::EQ_SHADE).is_some() {
+                S::EQ_SHADE
+            } else {
+                S::EQ_TITLE_BAR_SELECTED
+            };
+            self.draw_sprite(frame, strip, 0.0, y);
+            if pressed(ClassicButton::EqShade) {
+                self.draw_sprite(
+                    frame,
+                    S::EQ_SHADE_MAXIMIZE_ACTIVE,
+                    SHADE_BTN.0,
+                    y + SHADE_BTN.1,
+                );
+            }
+            if pressed(ClassicButton::EqClose) {
+                self.draw_sprite(
+                    frame,
+                    S::EQ_SHADE_CLOSE_ACTIVE,
+                    L::EQ_CLOSE.0,
+                    y + L::EQ_CLOSE.1,
+                );
+            }
+            return;
+        }
         self.draw_sprite(frame, S::EQ_WINDOW, 0.0, y);
         self.draw_sprite(frame, S::EQ_TITLE_BAR_SELECTED, 0.0, y);
+        if pressed(ClassicButton::EqShade) {
+            self.draw_sprite(frame, S::EQ_MINIMIZE_ACTIVE, SHADE_BTN.0, y + SHADE_BTN.1);
+        }
         if pressed(ClassicButton::EqClose) {
             self.draw_sprite(frame, S::EQ_CLOSE_ACTIVE, L::EQ_CLOSE.0, y + L::EQ_CLOSE.1);
         }
@@ -783,7 +1054,47 @@ impl ClassicWindow<'_> {
         }
     }
 
+    /// The shaded playlist: a strip with the current song and its time
+    /// in the skin's bitmap font.
+    fn draw_pl_shade(&self, frame: &mut Frame, state: &ClassicPress, y: f32) {
+        let pressed = |b: ClassicButton| state.button.is_some_and(|(p, _)| p == b) && state.over;
+        for i in 0..11 {
+            self.draw_sprite(frame, S::PL_SHADE, i as f32 * 25.0, y);
+        }
+        self.draw_sprite(frame, S::PL_SHADE_LEFT, 0.0, y);
+        self.draw_sprite(frame, S::PL_SHADE_RIGHT_SELECTED, 225.0, y);
+        if pressed(ClassicButton::PlShade) {
+            self.draw_sprite(frame, S::PL_EXPAND_SELECTED, SHADE_BTN.0, y + SHADE_BTN.1);
+        }
+        if pressed(ClassicButton::PlClose) {
+            self.draw_sprite(
+                frame,
+                S::PL_CLOSE_SELECTED,
+                L::PL_CLOSE.0,
+                y + L::PL_CLOSE.1,
+            );
+        }
+        if let Some(t) = self.current.and_then(|i| self.tracks.get(i)) {
+            let time = clock(u64::from(t.duration_secs));
+            let cw = winamp::CHAR_W as f32;
+            let tx = L::PL_SHADE_TIME_RIGHT - time.chars().count() as f32 * cw;
+            let room = ((tx - L::PL_SHADE_TEXT.0) / cw) as usize;
+            let label = format!(
+                "{}. {} - {}",
+                self.current.unwrap_or(0) + 1,
+                t.artist,
+                t.title
+            );
+            let label: String = label.chars().take(room.saturating_sub(1)).collect();
+            self.draw_glyphs(frame, &label, L::PL_SHADE_TEXT.0, y + L::PL_SHADE_TEXT.1);
+            self.draw_glyphs(frame, &time, tx, y + L::PL_SHADE_TEXT.1);
+        }
+    }
+
     fn draw_pl(&self, frame: &mut Frame, state: &ClassicPress, y: f32) {
+        if self.stack.pl_shade {
+            return self.draw_pl_shade(frame, state, y);
+        }
         let pressed = |b: ClassicButton| state.button.is_some_and(|(p, _)| p == b) && state.over;
         // Frame: top tiles with the title centered, edge tiles, bottom
         // corners (275 wide: the two corners meet, no bottom tile).
@@ -800,6 +1111,9 @@ impl ClassicWindow<'_> {
                 L::PL_CLOSE.0,
                 y + L::PL_CLOSE.1,
             );
+        }
+        if pressed(ClassicButton::PlShade) {
+            self.draw_sprite(frame, S::PL_COLLAPSE_SELECTED, SHADE_BTN.0, y + SHADE_BTN.1);
         }
         for i in 0..L::PL_TILES {
             let ty = y + L::PL_TOP_H + i as f32 * L::PL_TILE_H;
@@ -922,6 +1236,13 @@ impl Program<Message> for ClassicWindow<'_> {
                                 .and_capture(),
                         )
                     }
+                    ClassicHit::ShadeSeek if self.duration > 0.0 => {
+                        state.drag = Some(ClassicHit::ShadeSeek);
+                        Some(
+                            Action::publish(Message::SeekPreview(self.shade_seek_value(p.x)))
+                                .and_capture(),
+                        )
+                    }
                     ClassicHit::Volume => {
                         state.drag = Some(ClassicHit::Volume);
                         let v = slider_frac(L::VOLUME, L::VOLUME_THUMB_W, p.x);
@@ -995,6 +1316,10 @@ impl Program<Message> for ClassicWindow<'_> {
                     Some(ClassicHit::Seek) => Some(
                         Action::publish(Message::SeekPreview(self.seek_value(p.x))).and_capture(),
                     ),
+                    Some(ClassicHit::ShadeSeek) => Some(
+                        Action::publish(Message::SeekPreview(self.shade_seek_value(p.x)))
+                            .and_capture(),
+                    ),
                     Some(ClassicHit::Volume) => Some(
                         Action::publish(Message::SetVolume(slider_frac(
                             L::VOLUME,
@@ -1022,6 +1347,12 @@ impl Program<Message> for ClassicWindow<'_> {
                     if !state.over {
                         return Some(Action::request_redraw());
                     }
+                    // Sel picks the current song (and brings it into view).
+                    if b == ClassicButton::PlSelect {
+                        state.selected = self.current;
+                        state.scroll = None;
+                        return Some(Action::request_redraw().and_capture());
+                    }
                     // Remove acts on the selected row (none: nothing).
                     if b == ClassicButton::PlRemove {
                         let id = state
@@ -1037,7 +1368,7 @@ impl Program<Message> for ClassicWindow<'_> {
                     return Some(Action::publish(Message::ClassicButton(b)).and_capture());
                 }
                 match drag {
-                    Some(ClassicHit::Seek) => {
+                    Some(ClassicHit::Seek | ClassicHit::ShadeSeek) => {
                         Some(Action::publish(Message::SeekRelease).and_capture())
                     }
                     Some(_) => Some(Action::request_redraw()),
@@ -1083,6 +1414,7 @@ impl Program<Message> for ClassicWindow<'_> {
             Some(
                 ClassicHit::Button(..)
                 | ClassicHit::Seek
+                | ClassicHit::ShadeSeek
                 | ClassicHit::Volume
                 | ClassicHit::EqBand(_)
                 | ClassicHit::PlRow(_)
@@ -1188,7 +1520,13 @@ impl AppState {
             .classic
             .as_ref()
             .map_or((false, false), |(_, a)| (a.has_eq, a.has_pl));
-        Stack::new(eq && self.skin_eq, pl && self.skin_pl)
+        Stack::shaded(
+            eq && self.skin_eq,
+            pl && self.skin_pl,
+            self.skin_main_shade,
+            self.skin_eq_shade,
+            self.skin_pl_shade,
+        )
     }
 
     /// Classic window size (logical px).
@@ -1242,6 +1580,7 @@ impl AppState {
             eq_gains: self.eq_gains,
             tracks: self.queue.items(),
             current: self.queue.position(),
+            remaining: self.classic_remaining,
         })
         .width(iced::Length::Fixed(size.width))
         .height(iced::Length::Fixed(size.height))
@@ -1267,9 +1606,45 @@ impl AppState {
     }
 
     /// A classic button released over itself: the app's own actions.
+    /// Flip a saved classic flag and resize the mini window to fit.
+    fn toggle_classic_flag(
+        &mut self,
+        pref: &str,
+        flag: fn(&mut AppState) -> &mut bool,
+    ) -> iced::Task<Message> {
+        let slot = flag(self);
+        *slot = !*slot;
+        let on = *slot;
+        self.save_theme_pref(pref, if on { "1" } else { "0" });
+        self.sync_mini_style(true)
+    }
+
     pub(crate) fn classic_button(&mut self, b: ClassicButton) -> iced::Task<Message> {
         match b {
             ClassicButton::Close => self.update(Message::MiniClose),
+            ClassicButton::Options
+            | ClassicButton::ClutterO
+            | ClassicButton::ClutterI
+            | ClassicButton::PlList => self.update(Message::MiniRestore),
+            ClassicButton::Shade => {
+                self.toggle_classic_flag(SKIN_MAIN_SHADE_PREF, |s| &mut s.skin_main_shade)
+            }
+            ClassicButton::EqShade => {
+                self.toggle_classic_flag(SKIN_EQ_SHADE_PREF, |s| &mut s.skin_eq_shade)
+            }
+            ClassicButton::PlShade => {
+                self.toggle_classic_flag(SKIN_PL_SHADE_PREF, |s| &mut s.skin_pl_shade)
+            }
+            ClassicButton::ClutterD => {
+                let next = if self.skin_scale >= 2.0 { 1.0 } else { 2.0 };
+                self.update(Message::SkinScaleSelected(next))
+            }
+            ClassicButton::Time => {
+                self.classic_remaining = !self.classic_remaining;
+                let v = if self.classic_remaining { "1" } else { "0" };
+                self.save_theme_pref(SKIN_REMAINING_PREF, v);
+                iced::Task::none()
+            }
             // No minimize on purpose (a minimized mini window cannot be
             // restored on Wayland): back to the full app instead, like
             // eject and the playlist's Add (Winamp's "open file").
@@ -1312,7 +1687,7 @@ impl AppState {
                 }
             }
             // Handled in the canvas (it knows the selected row).
-            ClassicButton::PlRemove => iced::Task::none(),
+            ClassicButton::PlRemove | ClassicButton::PlSelect => iced::Task::none(),
         }
     }
 
@@ -1338,8 +1713,11 @@ mod tests {
     use super::*;
 
     const MAIN_ONLY: Stack = Stack {
+        main_shade: false,
         eq_y: None,
+        eq_shade: false,
         pl_y: None,
+        pl_shade: false,
     };
 
     #[test]
@@ -1422,6 +1800,37 @@ mod tests {
         ));
         // Only the playlist: it sits right under the main window.
         assert_eq!(Stack::new(false, true).pl_y, Some(116.0));
+    }
+
+    /// Every `S::` sprite this module draws is cropped at load (a
+    /// missing one silently draws nothing).
+    #[test]
+    fn every_drawn_sprite_is_loaded() {
+        let src = include_str!("classic.rs");
+        let body = &src[..src.find("#[cfg(test)]").unwrap()];
+        let wanted = wanted_sprites(true);
+        let mut names: Vec<&str> = body
+            .split("S::")
+            .skip(1)
+            .map(|rest| {
+                let end = rest
+                    .find(|c: char| !(c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_'))
+                    .unwrap_or(rest.len());
+                &rest[..end]
+            })
+            .filter(|n| !n.is_empty())
+            .collect();
+        names.sort();
+        names.dedup();
+        let list = &body
+            [body.find("fn wanted_sprites").unwrap()..body.find("impl ClassicAssets").unwrap()];
+        for n in names {
+            assert!(
+                list.contains(&format!("S::{n},")),
+                "S::{n} is drawn but never loaded"
+            );
+        }
+        assert!(wanted.len() > 100);
     }
 
     #[test]

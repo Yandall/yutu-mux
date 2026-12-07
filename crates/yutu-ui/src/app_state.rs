@@ -291,6 +291,12 @@ pub struct AppState {
     /// `skin_pl`).
     pub(crate) skin_eq: bool,
     pub(crate) skin_pl: bool,
+    /// Classic windows shaded (prefs `skin_*_shade`), and the time
+    /// display counting down (pref `skin_remaining`).
+    pub(crate) skin_main_shade: bool,
+    pub(crate) skin_eq_shade: bool,
+    pub(crate) skin_pl_shade: bool,
+    pub(crate) classic_remaining: bool,
     /// Title marquee position (characters scrolled).
     pub(crate) classic_marquee: u32,
     /// Accent glide on song change: the accent it started from and when.

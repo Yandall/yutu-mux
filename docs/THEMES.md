@@ -169,15 +169,21 @@ Classic Winamp 2 skins (`.wsz`, e.g. from
   window takes the skin's shape (`region.txt`) on Linux and macOS.
 - The main window's EQ and PL buttons show the skin's equalizer
   (On, Presets and the 10 bands drive the app's EQ) and playlist (the
-  queue: double-click plays a song, Rem removes the selected one, the
-  wheel scrolls) windows, stacked below it like Winamp 2.
+  queue: double-click plays a song, Rem removes the selected one, Sel
+  selects the current one, the wheel scrolls) windows, stacked below
+  it like Winamp 2.
+- Each window's shade button collapses it to a thin strip (Winamp's
+  windowshade); clicking the time shows the remaining time; the
+  clutter bar's D toggles 1x / 2x, O and I (like Options, List, Add
+  and eject) bring back the full app.
 - **Winamp skin mini player size** in Settings (or
   `yutu-mux ctl theme size 1.5`) picks 1x, 1.5x, 2x (default) or 3x.
 
 Any theme can use a skin with `skin = "file.wsz"` (a file name in the
 themes folder, never a path). Only classic skins are supported:
-modern `.wal` skins are not. The visualizer, balance, preamp, Auto
-and the playlist's Sel, Misc and List menus are drawn but inactive. Skins are read with size limits (8 MB
+modern `.wal` skins are not. The visualizer, balance, preamp, Auto,
+the clutter bar's V and the playlist's Misc menu have no matching
+feature in the app and do nothing. Skins are read with size limits (8 MB
 file, 32 MB unpacked).
 
 ## Editor completion

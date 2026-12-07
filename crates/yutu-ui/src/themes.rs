@@ -231,6 +231,11 @@ impl AppState {
             }
             self.skin_eq = store.get_pref(SKIN_EQ_PREF).unwrap_or(None).as_deref() != Some("0");
             self.skin_pl = store.get_pref(SKIN_PL_PREF).unwrap_or(None).as_deref() != Some("0");
+            let on = |key: &str| store.get_pref(key).unwrap_or(None).as_deref() == Some("1");
+            self.skin_main_shade = on(SKIN_MAIN_SHADE_PREF);
+            self.skin_eq_shade = on(SKIN_EQ_SHADE_PREF);
+            self.skin_pl_shade = on(SKIN_PL_SHADE_PREF);
+            self.classic_remaining = on(SKIN_REMAINING_PREF);
             self.accent_from_art = match store.get_pref("accent_from_art").unwrap_or(None) {
                 Some(v) if v == "1" => Some(true),
                 Some(v) if v == "0" => Some(false),

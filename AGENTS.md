@@ -244,7 +244,11 @@
   Seek goes through `SeekPreview`/`SeekRelease`, bands `SetEqBand`,
   playlist double-click `QueueJump`, Rem `RemoveFromQueue`; buttons
   fire on release over themselves (`Message::ClassicButton`), no
-  minimize (Wayland). Canvas fills draw beneath images: anything over
+  minimize (Wayland). Every window shades (`skin_*_shade`); the time
+  flips to remaining (`skin_remaining`); clutter D toggles 1x/2x.
+  `classic_controls_each_send_their_message` clicks every control
+  through the real widget; `every_drawn_sprite_is_loaded` guards the
+  crop list. Canvas fills draw beneath images: anything over
   a sprite must be an image (EQ curve dots). Size `skin_scale` (1,
   1.5, 2 default, 3). Shape from `region.txt` only on transparent
   platforms. Decoded once per file (`sync_classic_skin`: name compare
