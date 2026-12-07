@@ -12230,6 +12230,15 @@ fn mini_platform_gates_each_workaround_to_its_platform() {
 }
 
 #[test]
+fn mini_drag_from_the_held_press_is_macos_only() {
+    use crate::mini_player::MiniPlatform::*;
+    assert!(MacOs.appkit_drag());
+    for p in [Hyprland, Wayland, X11, Windows] {
+        assert!(!p.appkit_drag(), "{p:?}");
+    }
+}
+
+#[test]
 fn mini_drag_on_macos_windows_and_x11_never_holds_the_chips() {
     use crate::mini_player::MiniPlatform;
     for p in [

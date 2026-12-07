@@ -26,6 +26,8 @@
 
 - Dropdown lists (fonts, language, sort) no longer lose their bottom
   items when they open over the player bar.
+- macOS: dragging the mini player while another window has focus no
+  longer snaps its corner to the cursor (#158).
 - The queue shows "Playing from" for every source (playlists, albums,
   artists, home cards, song radio), not only started mixes (#151).
 - Covers no longer go missing on pages with many cards in view, and
