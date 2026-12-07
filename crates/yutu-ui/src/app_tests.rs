@@ -13276,3 +13276,91 @@ fn artist_page_keeps_its_data_and_takes_newer_search_data() {
     assert_eq!(s.artist_albums("Queen").len(), 1);
     assert_eq!(s.artist_albums("Queen")[0].year, Some(1981));
 }
+
+/// Every way a mouse can send back/forward reaches navigation: the
+/// side buttons (X11 8/9, Wayland BTN_SIDE/EXTRA, Windows XBUTTON1/2,
+/// macOS buttons 3/4 all arrive as `Back`/`Forward`) and the Browser
+/// Back/Forward keys that vendor drivers and remappers send instead.
+#[test]
+fn mouse_side_buttons_and_browser_keys_walk_history() {
+    use iced::keyboard::{key::Named, Key, Modifiers};
+    use iced::mouse::{Button, Event as Mouse};
+    let back_inputs: Vec<Option<Message>> = vec![
+        AppState::main_event_message(iced::Event::Mouse(Mouse::ButtonPressed(Button::Back))),
+        AppState::key_message(&Key::Named(Named::BrowserBack), Modifiers::empty()),
+        AppState::key_message(&Key::Named(Named::GoBack), Modifiers::empty()),
+        #[cfg(not(target_os = "macos"))]
+        AppState::key_message(&Key::Named(Named::ArrowLeft), Modifiers::ALT),
+        #[cfg(target_os = "macos")]
+        AppState::key_message(&Key::Character("[".into()), Modifiers::LOGO),
+    ];
+    let forward_inputs: Vec<Option<Message>> = vec![
+        AppState::main_event_message(iced::Event::Mouse(Mouse::ButtonPressed(Button::Forward))),
+        AppState::key_message(&Key::Named(Named::BrowserForward), Modifiers::empty()),
+        #[cfg(not(target_os = "macos"))]
+        AppState::key_message(&Key::Named(Named::ArrowRight), Modifiers::ALT),
+        #[cfg(target_os = "macos")]
+        AppState::key_message(&Key::Character("]".into()), Modifiers::LOGO),
+    ];
+    for (back, forward) in back_inputs
+        .into_iter()
+        .zip(forward_inputs.into_iter().cycle())
+    {
+        let back = back.expect("back input maps to a message");
+        let forward = forward.expect("forward input maps to a message");
+        assert!(matches!(back, Message::NavBack), "{back:?}");
+        assert!(matches!(forward, Message::NavForward), "{forward:?}");
+        let mut s = test_state();
+        let _ = s.update(Message::Navigate(Route::Search));
+        let _ = s.update(Message::Navigate(Route::Settings));
+        let _ = s.update(back);
+        assert_eq!(s.route, Route::Search);
+        let _ = s.update(forward);
+        assert_eq!(s.route, Route::Settings);
+    }
+    // Side releases never touch a queue drag (left release owns it).
+    assert!(
+        AppState::main_event_message(iced::Event::Mouse(Mouse::ButtonReleased(Button::Back)))
+            .is_none()
+    );
+    // Plain arrows stay free for scrolling and text carets.
+    assert!(AppState::key_message(&Key::Named(Named::ArrowLeft), Modifiers::empty()).is_none());
+    assert!(AppState::key_message(&Key::Named(Named::ArrowLeft), Modifiers::CTRL).is_none());
+}
+
+/// The app listens for side buttons only when no widget captured the
+/// press: no widget on any page may swallow them (rows, cards, lists,
+/// scrollables, inputs).
+#[test]
+fn no_widget_swallows_mouse_side_buttons() {
+    use iced::mouse::{Button, Event as Mouse};
+    for route in [
+        Route::Home,
+        Route::Search,
+        Route::History,
+        Route::Discovery,
+        Route::Settings,
+    ] {
+        let mut s = test_state();
+        let size = iced::Size::new(1280.0, 800.0);
+        let _ = s.update(Message::WindowResized(size));
+        let _ = s.update(Message::Navigate(route.clone()));
+        settle(&mut s);
+        let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), size, s.view());
+        for y in (10..800).step_by(80) {
+            for x in (10..1280).step_by(80) {
+                sim.point_at(iced::Point::new(x as f32, y as f32));
+                for button in [Button::Back, Button::Forward] {
+                    let status = sim.simulate([
+                        iced::Event::Mouse(Mouse::ButtonPressed(button)),
+                        iced::Event::Mouse(Mouse::ButtonReleased(button)),
+                    ]);
+                    assert!(
+                        status.iter().all(|s| *s == iced::event::Status::Ignored),
+                        "{route:?}: {button:?} captured at ({x}, {y})"
+                    );
+                }
+            }
+        }
+    }
+}
