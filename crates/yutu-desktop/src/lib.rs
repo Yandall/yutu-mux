@@ -17,6 +17,7 @@ pub const MPRIS_IDENTITY: &str = "yutu-mux";
 #[cfg(target_os = "linux")]
 pub mod hyprland;
 pub mod macos;
+pub mod macos_nav;
 pub mod macos_notes;
 #[cfg(target_os = "macos")]
 pub mod macos_window;
