@@ -269,6 +269,9 @@ pub(crate) const PANEL_GAP: f32 = 8.0;
 pub(crate) fn density_pads() -> (f32, f32, f32) {
     use yutu_core::theme_style::Density;
     match tk().density {
+        // Edge to edge (a sliver of top room keeps the header off the
+        // window's edge).
+        Density::Flush => (0.0, 4.0, 0.0),
         Density::Compact => (4.0, 10.0, 4.0),
         Density::Normal => (WINDOW_PAD_X / 2.0, 16.0, PANEL_GAP),
         Density::Roomy => (14.0, 22.0, 14.0),

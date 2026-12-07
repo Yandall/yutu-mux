@@ -51,6 +51,14 @@ const BUILTIN: &[(&str, &str)] = &[
     ),
     ("nord", include_str!("../assets/themes/nord.toml")),
     ("studio", include_str!("../assets/themes/studio.toml")),
+    (
+        "spotify-style",
+        include_str!("../assets/themes/spotify-style.toml"),
+    ),
+    (
+        "youtube-music-style",
+        include_str!("../assets/themes/youtube-music-style.toml"),
+    ),
     ("rose-pine", include_str!("../assets/themes/rose-pine.toml")),
     (
         "tokyo-night",
@@ -127,6 +135,11 @@ pub(crate) fn theme_tokens(theme: &Theme, art_accent: Option<Rgba>) -> Tokens {
             Base::Light => accent.mix(Rgba::BLACK, 0.15),
         };
         palette.on_accent = accent.readable_glyph();
+        // A play button that follows the accent follows the art too.
+        if theme.palette.play_button == theme.palette.accent {
+            palette.play_button = accent;
+            palette.on_play_button = palette.on_accent;
+        }
     }
     Tokens {
         shape: theme.style.shape,

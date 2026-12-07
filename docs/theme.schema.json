@@ -140,6 +140,21 @@
           "pattern": "^#?([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$",
           "description": "Drop shadows"
         },
+        "player_bar": {
+          "type": "string",
+          "pattern": "^#?([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$",
+          "description": "Player bar background (panel unless set)"
+        },
+        "play_button": {
+          "type": "string",
+          "pattern": "^#?([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$",
+          "description": "The player bar's play button (accent unless set)"
+        },
+        "on_play_button": {
+          "type": "string",
+          "pattern": "^#?([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$",
+          "description": "Glyph on the play button (kept readable)"
+        },
         "secondary": {
           "type": "string",
           "pattern": "^#?([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$",
@@ -298,6 +313,7 @@
         },
         "density": {
           "enum": [
+            "flush",
             "compact",
             "normal",
             "roomy"
@@ -376,6 +392,13 @@
               "radio"
             ]
           }
+        },
+        "seek": {
+          "enum": [
+            "center",
+            "top"
+          ],
+          "description": "Seek bar under the center group, or across the bar above the groups."
         }
       }
     }

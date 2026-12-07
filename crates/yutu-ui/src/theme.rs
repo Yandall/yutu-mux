@@ -49,6 +49,9 @@ pub(crate) struct Tokens {
     pub handle_edge: iced::Color,
     pub scrim: iced::Color,
     pub shadow: iced::Color,
+    pub player_bar: iced::Color,
+    pub play_button: iced::Color,
+    pub on_play_button: iced::Color,
     /// Light base (stock widget palette, art veils).
     pub light: bool,
     /// Corner radii, outlines and shadows (`[shape]`).
@@ -91,6 +94,9 @@ impl Tokens {
             handle_edge: to_color(p.handle_edge),
             scrim: to_color(p.scrim),
             shadow: to_color(p.shadow),
+            player_bar: to_color(p.player_bar),
+            play_button: to_color(p.play_button),
+            on_play_button: to_color(p.on_play_button),
             light,
             shape: yutu_core::theme_style::Shape::DEFAULT,
             density: yutu_core::theme_style::Density::Normal,
@@ -482,7 +488,7 @@ pub(crate) fn search_inner_input(
 
 pub(crate) fn player_bg(_: &iced::Theme) -> iced::widget::container::Style {
     iced::widget::container::Style {
-        background: Some(iced::Background::Color(tk().panel)),
+        background: Some(iced::Background::Color(tk().player_bar)),
         border: outlined(tk().shape.card),
         ..Default::default()
     }
@@ -502,6 +508,50 @@ pub(crate) fn accent_button(
         text_color: tk().on_accent,
         border: iced::Border::default().rounded(pill_r()),
         ..Default::default()
+    }
+}
+
+/// The player bar's play button: `play_button` (the accent unless the
+/// theme sets it), a touch lighter or darker under the pointer.
+pub(crate) fn play_button_style(
+    _: &iced::Theme,
+    status: iced::widget::button::Status,
+) -> iced::widget::button::Style {
+    let t = tk();
+    let bg = if t.play_button == t.accent {
+        match status {
+            iced::widget::button::Status::Hovered => t.accent_hover,
+            _ => t.accent,
+        }
+    } else {
+        match status {
+            // Hover eases toward the bar (a bright button dims a
+            // touch), or toward the text when it already is the bar.
+            iced::widget::button::Status::Hovered => {
+                let toward = if t.play_button == t.player_bar {
+                    t.text
+                } else {
+                    t.player_bar
+                };
+                mix_color(t.play_button, toward, 0.15)
+            }
+            _ => t.play_button,
+        }
+    };
+    iced::widget::button::Style {
+        background: Some(iced::Background::Color(bg)),
+        text_color: t.on_play_button,
+        border: iced::Border::default().rounded(pill_r()),
+        ..Default::default()
+    }
+}
+
+fn mix_color(a: iced::Color, b: iced::Color, t: f32) -> iced::Color {
+    iced::Color {
+        r: a.r + (b.r - a.r) * t,
+        g: a.g + (b.g - a.g) * t,
+        b: a.b + (b.b - a.b) * t,
+        a: a.a,
     }
 }
 

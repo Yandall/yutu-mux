@@ -1261,8 +1261,8 @@ impl AppState {
                         .padding(6)
                         .into()
                 ),
-                button(ctrl_box(btn_icon(play_icon, 18.0, tk().on_accent)))
-                    .style(accent_button)
+                button(ctrl_box(btn_icon(play_icon, 18.0, tk().on_play_button)))
+                    .style(play_button_style)
                     .on_press(Message::TogglePause)
                     .padding(8),
                 keep(
@@ -1417,8 +1417,8 @@ impl AppState {
                     .on_press(Message::Prev)
                     .padding(pad_side)
                     .into(),
-                BarItem::Play => button(ctrl_box(btn_icon(play_icon, 18.0, tk().on_accent)))
-                    .style(accent_button)
+                BarItem::Play => button(ctrl_box(btn_icon(play_icon, 18.0, tk().on_play_button)))
+                    .style(play_button_style)
                     .on_press(Message::TogglePause)
                     .padding(pad_play)
                     .into(),
@@ -1507,6 +1507,30 @@ impl AppState {
         let left_items = group(&kept_left);
         let center_items = group(&kept_center);
         let right_items = group(&kept_right);
+        let seek_row = || {
+            row![
+                text(fmt_time(shown_pos)).size(11).color(tk().text_muted),
+                seek_bar::seek_bar(shown_pos as f32, slider_max as f32),
+                text(fmt_time(duration)).size(11).color(tk().text_muted),
+            ]
+            .spacing(6)
+            .align_y(iced::alignment::Vertical::Center)
+        };
+        // `seek = "top"`: one bar across the whole player, above the
+        // groups (the center group then holds only its controls).
+        let seek_on_top = bar.seek == yutu_core::theme_style::SeekPos::Top;
+        if seek_on_top {
+            bar_col = bar_col.push(seek_row());
+        }
+        let mut center_col = column![iced::widget::Row::with_children(center_items)
+            .spacing(transport_gap)
+            .align_y(iced::alignment::Vertical::Center)]
+        .spacing(2)
+        .align_x(iced::alignment::Horizontal::Center)
+        .width(iced::Length::FillPortion(center_part));
+        if !seek_on_top {
+            center_col = center_col.push(seek_row());
+        }
         let left_row = iced::widget::Row::with_children(left_items)
             .spacing(8)
             .align_y(iced::alignment::Vertical::Center);
@@ -1522,21 +1546,7 @@ impl AppState {
             bar_col.push(
                 row![
                     container(left_boxed).width(iced::Length::FillPortion(left_part)),
-                    column![
-                        iced::widget::Row::with_children(center_items)
-                            .spacing(transport_gap)
-                            .align_y(iced::alignment::Vertical::Center),
-                        row![
-                            text(fmt_time(shown_pos)).size(11).color(tk().text_muted),
-                            seek_bar::seek_bar(shown_pos as f32, slider_max as f32),
-                            text(fmt_time(duration)).size(11).color(tk().text_muted),
-                        ]
-                        .spacing(6)
-                        .align_y(iced::alignment::Vertical::Center),
-                    ]
-                    .spacing(2)
-                    .align_x(iced::alignment::Horizontal::Center)
-                    .width(iced::Length::FillPortion(center_part)),
+                    center_col,
                     // Right-aligned group: on a tight bar only the volume
                     // slider gives up width (capped at its normal size),
                     // so the other icons never shrink.

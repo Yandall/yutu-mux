@@ -243,7 +243,11 @@
   edge hover (`edge_latch`), pin icons, Narrow drawer buttons and
   `left_slot_w` all mirror. `[player_bar]` places `BarItem`s (existing
   messages only, `play` always kept); themed groups drop their last
-  items to fit (`fit`), the default bar keeps its tuned squeeze.
+  items to fit (`fit`), the default bar keeps its tuned squeeze;
+  `seek = top` moves the seek row above the groups. Palette keys
+  `player_bar` / `play_button` / `on_play_button` default to panel /
+  accent / on_accent (a play button equal to the accent follows the
+  art accent too). `density = flush` is zero gaps.
   Files (`theme_assets.rs`) are bare names in the themes folder,
   read capped, once per path + mtime: background (`window_background`),
   icon folder (`icon_override`, thread-local), font saved as the

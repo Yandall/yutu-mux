@@ -119,6 +119,8 @@ pub enum LibrarySide {
 /// Spacing around the window's main parts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Density {
+    /// No gaps or window padding: panels meet edge to edge.
+    Flush,
     Compact,
     #[default]
     Normal,
@@ -213,13 +215,23 @@ impl BarItem {
     }
 }
 
-/// The player bar's three groups, left to right. The seek bar always
-/// sits under the center group.
+/// Where the player bar's seek bar sits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SeekPos {
+    /// Under the center group (times on both sides).
+    #[default]
+    Center,
+    /// Across the bar's whole width, above the groups.
+    Top,
+}
+
+/// The player bar's three groups, left to right, and its seek bar.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlayerBar {
     pub left: Vec<BarItem>,
     pub center: Vec<BarItem>,
     pub right: Vec<BarItem>,
+    pub seek: SeekPos,
 }
 
 impl Default for PlayerBar {
@@ -229,6 +241,7 @@ impl Default for PlayerBar {
             left: vec![Art, Title, Like],
             center: vec![Shuffle, Prev, Play, Next, Repeat],
             right: vec![Volume, MiniPlayer, Lyrics],
+            seek: SeekPos::Center,
         }
     }
 }
@@ -404,14 +417,15 @@ pub(crate) fn parse_style(
             ("player", Some("top")) => style.layout.player = PlayerPos::Top,
             ("library", Some("left")) => style.layout.library = LibrarySide::Left,
             ("library", Some("right")) => style.layout.library = LibrarySide::Right,
+            ("density", Some("flush")) => style.layout.density = Density::Flush,
             ("density", Some("compact")) => style.layout.density = Density::Compact,
             ("density", Some("normal")) => style.layout.density = Density::Normal,
             ("density", Some("roomy")) => style.layout.density = Density::Roomy,
             ("player", _) => warnings.push("layout.player must be \"bottom\" or \"top\"".into()),
             ("library", _) => warnings.push("layout.library must be \"left\" or \"right\"".into()),
-            ("density", _) => {
-                warnings.push("layout.density must be \"compact\", \"normal\" or \"roomy\"".into())
-            }
+            ("density", _) => warnings.push(
+                "layout.density must be \"flush\", \"compact\", \"normal\" or \"roomy\"".into(),
+            ),
             (other, _) => warnings.push(format!("unknown layout key \"{other}\" ignored")),
         }
     }
@@ -443,8 +457,20 @@ pub(crate) fn parse_style(
         let left = group("left", warnings);
         let center = group("center", warnings);
         let right = group("right", warnings);
+        let seek = match bar
+            .get("seek")
+            .map(|v| text(v).map(str::to_ascii_lowercase))
+        {
+            None => SeekPos::Center,
+            Some(Some(w)) if w == "center" => SeekPos::Center,
+            Some(Some(w)) if w == "top" => SeekPos::Top,
+            Some(_) => {
+                warnings.push("player_bar.seek must be \"center\" or \"top\"".into());
+                SeekPos::Center
+            }
+        };
         for key in bar.keys() {
-            if !["left", "center", "right"].contains(&key.as_str()) {
+            if !["left", "center", "right", "seek"].contains(&key.as_str()) {
                 warnings.push(format!("unknown player_bar key \"{key}\" ignored"));
             }
         }
@@ -458,6 +484,7 @@ pub(crate) fn parse_style(
             left: rest(left, default.left),
             center: rest(center, default.center),
             right: rest(right, default.right),
+            seek,
         };
         // Play/pause always stays reachable on the bar.
         if !style.player_bar.has(BarItem::Play) {
@@ -578,6 +605,13 @@ mod tests {
                 density: Density::Compact
             }
         );
+        let l = section(r#"{"density": "flush"}"#);
+        assert_eq!(
+            parse_style(None, None, None, Some(&l), None, &mut w)
+                .layout
+                .density,
+            Density::Flush
+        );
         let l = section(r#"{"player": "left"}"#);
         assert_eq!(
             parse_style(None, None, None, Some(&l), None, &mut w).layout,
@@ -603,6 +637,10 @@ mod tests {
         let b = section(r#"{"left": ["volume"]}"#);
         let s = parse_style(None, None, None, None, Some(&b), &mut w);
         assert_eq!(s.player_bar.right, vec![MiniPlayer, Lyrics]);
+        let b = section(r#"{"seek": "top"}"#);
+        let s = parse_style(None, None, None, None, Some(&b), &mut w);
+        assert_eq!(s.player_bar.seek, SeekPos::Top);
+        assert_eq!(s.player_bar.center, PlayerBar::default().center);
         // Play cannot be dropped.
         let b = section(r#"{"center": ["prev", "next"]}"#);
         let s = parse_style(None, None, None, None, Some(&b), &mut w);

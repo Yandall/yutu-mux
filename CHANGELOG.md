@@ -29,7 +29,11 @@
 - Themes can move the player bar to the top, swap the library and
   queue panels, and choose which controls the player bar shows.
 - Player bar controls a theme can add: Stop, Queue and Song radio.
-- New built-in theme, Studio: square corners, player bar on top.
+- New built-in themes: Studio (square corners, player bar on top),
+  Spotify style and YouTube Music style.
+- Themes can color the player bar and its play button on their own,
+  put the seek bar across the top of the player bar, and drop every
+  gap between panels.
 - Volume leveling (Settings > Playback): songs play at a similar
   loudness, so quiet tracks no longer need a volume bump (#124).
 - Artist pages show every YouTube Music shelf: albums, singles & EPs,

@@ -12,9 +12,11 @@ OS changes mode.
 ## Built-in themes
 
 Dark (default, the YouTube Music look), Light, Catppuccin Mocha, Catppuccin
-Latte, Nord, Rose Pine, Tokyo Night, Gruvbox Dark, and Studio (an
-example of the [style sections](#beyond-colors): square corners,
-player bar on top, compact spacing, extra controls). Their files live in
+Latte, Nord, Rose Pine, Tokyo Night, Gruvbox Dark, and three that
+show the [style sections](#beyond-colors): Studio (square corners,
+player bar on top, compact spacing, extra controls), Spotify style and
+YouTube Music style (layouts and palettes in the spirit of those apps;
+yutu-mux is not affiliated with either). Their files live in
 [`crates/yutu-ui/assets/themes/`](../crates/yutu-ui/assets/themes/)
 and are good starting points.
 
@@ -77,7 +79,7 @@ name a Winamp skin with `skin = "file.wsz"` (see Winamp skins below).
 | Key | Used for | Dark | Light |
 |---|---|---|---|
 | `window` | app background | `#0A0A0A` | `#F0F0F2` |
-| `panel` | sidebars, drawers, player bar | `#121212` | `#FAFAFB` |
+| `panel` | sidebars, drawers | `#121212` | `#FAFAFB` |
 | `surface` | cards, Now Playing sheet | `#181818` | `#FFFFFF` |
 | `surface_hover` | card and row hover | `#282828` | `#ECECEE` |
 | `surface_active` | active nav row, focused field | `#2A2A2A` | `#E4E4E7` |
@@ -99,6 +101,9 @@ name a Winamp skin with `skin = "file.wsz"` (see Winamp skins below).
 | `handle_edge` | knob outline | transparent | `#9A9AA0` |
 | `scrim` | dim behind dialogs and drawers | `#0000008C` | `#00000059` |
 | `shadow` | drop shadows | `#000000` | `#00000080` |
+| `player_bar` | player bar background | `panel` | `panel` |
+| `play_button` | the player bar's play button | `accent` | `accent` |
+| `on_play_button` | glyph on the play button | `on_accent` | `on_accent` |
 
 Derived when omitted (from the keys in brackets): `surface` (window,
 text), `panel` and `inset` (window, surface), `surface_hover`,
@@ -106,7 +111,9 @@ text), `panel` and `inset` (window, surface), `surface_hover`,
 `outline_strong` (surface, text), `text_body`, `text_muted`,
 `text_disabled`, `placeholder` (text, surface), `accent_hover` and
 `on_accent` (accent), `handle_edge` (an outline only when the knob
-has less than 3:1 contrast with `panel`).
+has less than 3:1 contrast with `panel`), `player_bar` (panel),
+`play_button` (accent, and it follows the album art accent too),
+`on_play_button` (kept readable on `play_button` like `on_accent`).
 
 ### Readability
 
@@ -172,9 +179,10 @@ icons = "my-icons"            # folder of .svg icons in the themes folder
 [layout]
 player = "top"      # player bar: "bottom" (default) or "top"
 library = "right"   # library panel side: "left" (default) or "right"
-density = "compact" # spacing: "compact", "normal" (default), "roomy"
+density = "compact" # spacing: "flush", "compact", "normal" (default), "roomy"
 
 [player_bar]
+seek = "center"     # seek bar under the center group, or "top": across the bar
 left = ["art", "title", "like"]
 center = ["shuffle", "prev", "play", "stop", "next", "repeat"]
 right = ["queue", "volume", "mini_player", "lyrics"]
@@ -219,12 +227,14 @@ a 16 MB picture, an 8 MB font.
 - `library = "right"` swaps the side panels: the library on the right,
   the queue on the left. Hovering a window edge opens the panel on that
   side, and on small windows the header's drawer buttons follow.
-- `density` changes the space around the window's main parts.
+- `density` changes the space around the window's main parts;
+  `flush` has none, so panels meet edge to edge.
 
 ### Player bar
 
-Three groups, left to right; the seek bar always sits under the center
-group. Each name is a control the app already has, placed once:
+Three groups, left to right. The seek bar sits under the center group,
+or across the whole bar above the groups with `seek = "top"`. Each
+name is a control the app already has, placed once:
 
 | Name | Control |
 |---|---|

@@ -251,6 +251,12 @@ palette! {
     scrim,
     /// Drop shadows (alpha set per use).
     shadow,
+    /// Player bar background (the panel color unless set).
+    player_bar,
+    /// The player bar's play button (the accent unless set).
+    play_button,
+    /// Glyph on the play button (kept readable like `on_accent`).
+    on_play_button,
 }
 
 impl Palette {
@@ -279,6 +285,9 @@ impl Palette {
         handle_edge: Rgba::new(0x00, 0x00, 0x00, 0x00),
         scrim: Rgba::new(0x00, 0x00, 0x00, 0x8C),
         shadow: Rgba::BLACK,
+        player_bar: Rgba::rgb(0x12, 0x12, 0x12),
+        play_button: Rgba::rgb(0xFF, 0x00, 0x33),
+        on_play_button: Rgba::WHITE,
     };
 
     /// Light base: white cards on a soft gray window, dark text, a
@@ -307,6 +316,9 @@ impl Palette {
         handle_edge: Rgba::rgb(0x9A, 0x9A, 0xA0),
         scrim: Rgba::new(0x00, 0x00, 0x00, 0x59),
         shadow: Rgba::new(0x00, 0x00, 0x00, 0x80),
+        player_bar: Rgba::rgb(0xFA, 0xFA, 0xFB),
+        play_button: Rgba::rgb(0xE0, 0x00, 0x2D),
+        on_play_button: Rgba::WHITE,
     };
 }
 
@@ -483,6 +495,15 @@ const RULES: &[Rule] = &[
         &["handle", "panel", "outline_strong"],
         |p, _| knob_edge(p.handle, p.panel, p.outline_strong),
     ),
+    ("player_bar", &["panel"], |p, _| p.panel),
+    ("play_button", &["accent"], |p, _| p.accent),
+    ("on_play_button", &["play_button", "on_accent"], |p, _| {
+        if p.play_button == p.accent {
+            p.on_accent
+        } else {
+            p.play_button.readable_glyph()
+        }
+    }),
 ];
 
 /// Knob outline: none when the knob reads on the panel by itself
@@ -503,10 +524,18 @@ fn knob_edge(handle: Rgba, panel: Rgba, outline_strong: Rgba) -> Rgba {
 /// faint, not vanish).
 const CONTRAST_RULES: &[(&str, f32, &[&str])] = &[
     ("text", 7.0, &["panel", "surface"]),
-    ("text", 4.5, &["window", "surface_hover", "field"]),
+    (
+        "text",
+        4.5,
+        &["window", "surface_hover", "field", "player_bar"],
+    ),
     ("text_body", 7.0, &["panel", "surface"]),
     ("text_body", 4.5, &["window", "surface_hover", "field"]),
-    ("text_muted", 4.5, &["window", "panel", "surface"]),
+    (
+        "text_muted",
+        4.5,
+        &["window", "panel", "surface", "player_bar"],
+    ),
     ("placeholder", 4.5, &["field"]),
     ("text_disabled", 2.0, &["menu"]),
     ("accent", 3.0, &["window", "panel", "surface"]),
@@ -608,6 +637,26 @@ pub fn parse(id: &str, text: &str, format: Format) -> Result<Theme, ThemeError> 
             }
             palette.on_accent = fixed;
         }
+    }
+    // The play button follows the (possibly moved) accent unless set,
+    // and its glyph stays readable the same way.
+    if !set.contains(&"play_button") {
+        palette.play_button = palette.accent;
+    }
+    if !set.contains(&"on_play_button") && palette.play_button == palette.accent {
+        palette.on_play_button = palette.on_accent;
+    }
+    if palette.on_play_button.contrast(palette.play_button) < MIN_ON_ACCENT_CONTRAST {
+        let fixed = palette.play_button.readable_glyph();
+        if set.contains(&"on_play_button") {
+            warnings.push(format!(
+                "on_play_button {} is hard to read on play_button {}, using {}",
+                palette.on_play_button.to_hex(),
+                palette.play_button.to_hex(),
+                fixed.to_hex()
+            ));
+        }
+        palette.on_play_button = fixed;
     }
     // A skin is a plain `.wsz` file name beside the theme: never a
     // path (a theme file must not point the app anywhere else).

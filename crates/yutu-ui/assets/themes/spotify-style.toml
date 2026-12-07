@@ -1,0 +1,36 @@
+# Spotify style: a layout and palette in the spirit of the Spotify
+# desktop app (not affiliated with or endorsed by Spotify).
+name = "Spotify style"
+base = "dark"
+
+[colors]
+window = "#000000"
+panel = "#121212"
+surface = "#181818"
+surface_hover = "#282828"
+surface_active = "#2A2A2A"
+field = "#1F1F1F"
+outline = "#2A2A2A"
+text = "#FFFFFF"
+text_muted = "#B3B3B3"
+accent = "#1ED760"
+# The bar sits on the black window; its play button is a white circle.
+player_bar = "#000000"
+play_button = "#FFFFFF"
+on_play_button = "#000000"
+
+[shape]
+panel = 8
+card = 6
+art = 4
+field = 20
+
+[layout]
+player = "bottom"
+library = "left"
+density = "normal"
+
+[player_bar]
+left = ["art", "title", "like"]
+center = ["shuffle", "prev", "play", "next", "repeat"]
+right = ["lyrics", "queue", "volume", "mini_player"]

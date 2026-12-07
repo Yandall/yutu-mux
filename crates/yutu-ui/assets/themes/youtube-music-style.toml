@@ -1,0 +1,40 @@
+# YouTube Music style: a layout and palette in the spirit of the
+# YouTube Music web app (not affiliated with or endorsed by YouTube).
+name = "YouTube Music style"
+base = "dark"
+
+[colors]
+window = "#030303"
+panel = "#0F0F0F"
+surface = "#1D1D1D"
+surface_hover = "#2A2A2A"
+field = "#212121"
+outline = "#303030"
+text = "#FFFFFF"
+text_muted = "#AAAAAA"
+accent = "#FF0000"
+# A gray bar with a plain white play glyph (the button blends in).
+player_bar = "#212121"
+play_button = "#212121"
+on_play_button = "#FFFFFF"
+
+[shape]
+# Flat, edge to edge: square panels and rows, softly rounded art.
+panel = 0
+card = 0
+art = 4
+field = 8
+menu = 8
+shadows = false
+
+[layout]
+player = "bottom"
+library = "left"
+density = "flush"
+
+[player_bar]
+# Transport left, the song in the middle, the progress line on top.
+seek = "top"
+left = ["prev", "play", "next"]
+center = ["art", "title", "like"]
+right = ["volume", "repeat", "shuffle", "lyrics"]

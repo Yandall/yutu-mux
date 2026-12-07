@@ -14340,3 +14340,82 @@ fn startup_reads_the_saved_theme_font() {
     assert!(startup_theme_font(&format!("file:{}", dir.join("gone.ttf").display())).is_none());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn play_button_follows_the_accent_unless_the_theme_sets_it() {
+    // Unset: the accent's look, art accent included.
+    let (mut s, dir) = styled_state("[colors]\naccent = \"#1ED760\"\n", &[]);
+    assert_eq!(tk().play_button, tk().accent);
+    assert_eq!(tk().on_play_button, tk().on_accent);
+    assert_eq!(tk().player_bar, tk().panel);
+    let art = yutu_core::theme::Rgba::rgb(0x30, 0x60, 0xE0);
+    let t = theme_tokens(s.active_theme(), Some(art));
+    assert_eq!(t.play_button, tok(art));
+    // Set: its own colors, kept readable, art or not.
+    let themes = themes_dir(&s.library_path);
+    std::fs::write(
+        themes.join("styled.toml"),
+        "[colors]\nplayer_bar = \"#000000\"\nplay_button = \"#FFFFFF\"\non_play_button = \"#FFFFFF\"\n",
+    )
+    .unwrap();
+    let _ = s.update(Message::ReloadThemes);
+    let theme = s.active_theme().clone();
+    assert_eq!(theme.palette.on_play_button, yutu_core::theme::Rgba::BLACK);
+    assert!(theme.warnings.iter().any(|w| w.contains("on_play_button")));
+    assert_eq!(tk().player_bar, iced::Color::BLACK);
+    assert_eq!(
+        theme_tokens(&theme, Some(art)).play_button,
+        iced::Color::WHITE
+    );
+    let style = play_button_style(&iced::Theme::Dark, iced::widget::button::Status::Active);
+    assert_eq!(
+        style.background,
+        Some(iced::Background::Color(iced::Color::WHITE))
+    );
+    set_tokens(Tokens::DARK);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn seek_bar_on_top_spans_the_player_bar() {
+    let seek_rows = |s: &AppState| -> Vec<f32> {
+        let size = iced::Size::new(1280.0, 800.0);
+        (0..40)
+            .map(|i| 800.0 - 110.0 + i as f32 * 2.5)
+            .filter(|y| {
+                click_view(s, size, iced::Point::new(640.0, *y))
+                    .iter()
+                    .any(|m| format!("{m:?}").starts_with("Seek"))
+            })
+            .collect()
+    };
+    let (s, dir) = styled_state("[player_bar]\nseek = \"top\"\n", &[]);
+    let top = seek_rows(&s);
+    let (plain, dir2) = styled_state("[shape]\ncard = 8\n", &[]);
+    let under = seek_rows(&plain);
+    assert!(!top.is_empty() && !under.is_empty(), "{top:?} {under:?}");
+    // Above the transport row instead of below it.
+    assert!(top[0] < under[0] - 20.0, "{top:?} {under:?}");
+    // Across the bar: it answers near the left edge too.
+    let size = iced::Size::new(1280.0, 800.0);
+    assert!(
+        click_view(&s, size, iced::Point::new(120.0, top[top.len() / 2]))
+            .iter()
+            .any(|m| format!("{m:?}").starts_with("Seek"))
+    );
+    set_tokens(Tokens::DARK);
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&dir2);
+}
+
+#[test]
+fn flush_density_drops_every_gap() {
+    let (s, dir) = styled_state("[layout]\ndensity = \"flush\"\n", &[]);
+    assert_eq!(window_pad_x(), 0.0);
+    assert_eq!(panel_gap(), 0.0);
+    // The center takes the whole window minus the panel slots.
+    let slots = s.sidebar_slot_w() + s.right_slot_w();
+    assert!((s.center_width() - (1280.0 - slots)).abs() < 0.5);
+    set_tokens(Tokens::DARK);
+    let _ = std::fs::remove_dir_all(&dir);
+}
