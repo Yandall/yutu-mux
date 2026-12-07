@@ -285,8 +285,12 @@ pub struct AppState {
         (std::path::PathBuf, u128),
         std::sync::Arc<crate::classic::ClassicAssets>,
     )>,
-    /// Classic window at double size (pref `skin_double`).
-    pub(crate) skin_double: bool,
+    /// Classic window scale (pref `skin_scale`, one of `SKIN_SCALES`).
+    pub(crate) skin_scale: f32,
+    /// Classic equalizer / playlist windows shown (prefs `skin_eq`,
+    /// `skin_pl`).
+    pub(crate) skin_eq: bool,
+    pub(crate) skin_pl: bool,
     /// Title marquee position (characters scrolled).
     pub(crate) classic_marquee: u32,
     /// Accent glide on song change: the accent it started from and when.

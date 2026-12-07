@@ -937,8 +937,8 @@ pub enum Message {
     ClassicButton(crate::classic::ClassicButton),
     /// Step the classic window's title marquee.
     ClassicMarqueeTick,
-    /// Classic window at double size (Settings, `ctl theme double`).
-    SkinDoubleToggled(bool),
+    /// Classic window scale (Settings, `ctl theme size`).
+    SkinScaleSelected(f32),
     /// Accent from album art toggle (Settings Appearance).
     AccentFromArtToggled(bool),
     /// Accent read from a cover (`None`: art too gray or unreadable).

@@ -238,11 +238,17 @@
   (`skin_theme_toml`, colors pre-resolved so it loads warning-free).
   Sprite/layout coordinates follow Webamp (MIT); tests use the
   synthetic `fixture_wsz` (no third-party skins in the repo). The
-  classic mini player is one canvas (`ClassicWindow`): seek goes
-  through `SeekPreview`/`SeekRelease`, buttons fire on release over
-  themselves (`Message::ClassicButton`), no minimize (Wayland). Shape
-  from `region.txt` only on transparent platforms. Decoded once per
-  file (`sync_classic_skin`: name compare per frame, stat on reload).
+  classic mini player is one canvas (`ClassicWindow`) drawing a
+  `Stack`: main window, then equalizer and playlist (main EQ/PL
+  buttons, prefs `skin_eq`/`skin_pl`), resized via `sync_mini_style`.
+  Seek goes through `SeekPreview`/`SeekRelease`, bands `SetEqBand`,
+  playlist double-click `QueueJump`, Rem `RemoveFromQueue`; buttons
+  fire on release over themselves (`Message::ClassicButton`), no
+  minimize (Wayland). Canvas fills draw beneath images: anything over
+  a sprite must be an image (EQ curve dots). Size `skin_scale` (1,
+  1.5, 2 default, 3). Shape from `region.txt` only on transparent
+  platforms. Decoded once per file (`sync_classic_skin`: name compare
+  per frame, stat on reload).
 - **MPRIS**: `PlayerCommand` inbox drained on Tick (≤0.5s lag) +
   1Hz `PropertiesChanged` watch loop with `Rate`. Must support
   play/pause/next/prev/seek/volume/shuffle/loop and track the timeline.

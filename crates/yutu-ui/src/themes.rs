@@ -226,8 +226,11 @@ impl AppState {
             if let Some(raw) = store.get_pref("theme_dark").unwrap_or(None) {
                 self.theme_dark = raw;
             }
-            self.skin_double =
-                store.get_pref(SKIN_DOUBLE_PREF).unwrap_or(None).as_deref() == Some("1");
+            if let Some(v) = store.get_pref(SKIN_SCALE_PREF).unwrap_or(None) {
+                self.skin_scale = snap_skin_scale(v.parse().unwrap_or(SKIN_SCALE_DEFAULT));
+            }
+            self.skin_eq = store.get_pref(SKIN_EQ_PREF).unwrap_or(None).as_deref() != Some("0");
+            self.skin_pl = store.get_pref(SKIN_PL_PREF).unwrap_or(None).as_deref() != Some("0");
             self.accent_from_art = match store.get_pref("accent_from_art").unwrap_or(None) {
                 Some(v) if v == "1" => Some(true),
                 Some(v) if v == "0" => Some(false),
@@ -537,11 +540,22 @@ impl AppState {
         // is missing (the skin file is gone or unreadable).
         if self.active_theme().skin.is_some() {
             block = block.push(if self.classic_active() {
+                let sizes = SKIN_SCALES.into_iter().map(|k| {
+                    let label = format!("{}x", k);
+                    iced::widget::button(btn_text(label, 12))
+                        .style(seg_button(k == self.skin_scale))
+                        .on_press(Message::SkinScaleSelected(k))
+                        .padding([6, 12])
+                        .into()
+                });
                 iced::Element::from(
-                    toggler(self.skin_double)
-                        .label(self.language.skin_double())
-                        .on_toggle(Message::SkinDoubleToggled)
-                        .style(red_toggle),
+                    column![
+                        text(self.language.skin_size()).size(13),
+                        iced::widget::container(iced::widget::Row::with_children(sizes).spacing(2))
+                            .style(seg_group)
+                            .padding(4),
+                    ]
+                    .spacing(6),
                 )
             } else {
                 text(self.language.skin_unreadable())

@@ -122,8 +122,8 @@ pub enum ThemeArg {
     Reload,
     /// Accent from album art; `None` toggles.
     AccentFromArt(Option<bool>),
-    /// Classic (Winamp skin) mini player at double size; `None` toggles.
-    SkinDouble(Option<bool>),
+    /// Classic (Winamp skin) mini player scale (1, 1.5, 2 or 3).
+    SkinSize(f32),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -183,7 +183,7 @@ UI:
   theme set <id|system>              pick a theme (system: follow the OS)
   theme reload                       re-read the user themes folder
   theme art [on|off]                 accent color from album art
-  theme double [on|off]              Winamp skin mini player at 2x
+  theme size <1|1.5|2|3>             Winamp skin mini player size
   quit                     save the session and close the app
 
 Client flags:
@@ -317,10 +317,16 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
                 ),
                 Some("reload") => ThemeArg::Reload,
                 Some("art") => ThemeArg::AccentFromArt(on_off(args.get(2))?),
-                Some("double") => ThemeArg::SkinDouble(on_off(args.get(2))?),
+                Some("size") => ThemeArg::SkinSize(
+                    args.get(2)
+                        .map(|s| s.trim_end_matches(['x', 'X']))
+                        .and_then(|s| s.parse::<f32>().ok())
+                        .filter(|v| [1.0, 1.5, 2.0, 3.0].contains(v))
+                        .ok_or("size must be 1, 1.5, 2 or 3")?,
+                ),
                 Some(other) => {
                     return Err(format!(
-                        "unknown theme action `{other}` (list|set|reload|art|double)"
+                        "unknown theme action `{other}` (list|set|reload|art|size)"
                     ))
                 }
             },
@@ -561,8 +567,13 @@ mod tests {
             Ok(Command::Theme(ThemeArg::AccentFromArt(Some(false))))
         );
         assert_eq!(
-            parse_command(&words("theme double on")),
-            Ok(Command::Theme(ThemeArg::SkinDouble(Some(true))))
+            parse_command(&words("theme size 1.5x")),
+            Ok(Command::Theme(ThemeArg::SkinSize(1.5)))
+        );
+        assert!(parse_command(&words("theme size 4")).is_err());
+        assert_eq!(
+            parse_command(&words("theme size 2")),
+            Ok(Command::Theme(ThemeArg::SkinSize(2.0)))
         );
         assert!(parse_command(&words("theme set")).is_err());
         assert!(parse_command(&words("theme paint")).is_err());

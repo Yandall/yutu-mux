@@ -167,13 +167,17 @@ Classic Winamp 2 skins (`.wsz`, e.g. from
   shuffle and repeat all work. Drag it by the title bar. Close closes
   the mini player; minimize and eject bring back the full app. The
   window takes the skin's shape (`region.txt`) on Linux and macOS.
-- **Winamp skin mini player at double size** in Settings (or
-  `yutu-mux ctl theme double on`) draws it at 2x.
+- The main window's EQ and PL buttons show the skin's equalizer
+  (On, Presets and the 10 bands drive the app's EQ) and playlist (the
+  queue: double-click plays a song, Rem removes the selected one, the
+  wheel scrolls) windows, stacked below it like Winamp 2.
+- **Winamp skin mini player size** in Settings (or
+  `yutu-mux ctl theme size 1.5`) picks 1x, 1.5x, 2x (default) or 3x.
 
 Any theme can use a skin with `skin = "file.wsz"` (a file name in the
 themes folder, never a path). Only classic skins are supported:
-modern `.wal` skins are not. The visualizer, balance, EQ and playlist
-buttons are drawn but inactive. Skins are read with size limits (8 MB
+modern `.wal` skins are not. The visualizer, balance, preamp, Auto
+and the playlist's Sel, Misc and List menus are drawn but inactive. Skins are read with size limits (8 MB
 file, 32 MB unpacked).
 
 ## Editor completion
@@ -190,5 +194,5 @@ yutu-mux ctl theme                 # themes, picks, failures (JSON)
 yutu-mux ctl theme set nord        # or: theme set system
 yutu-mux ctl theme reload
 yutu-mux ctl theme art on
-yutu-mux ctl theme double on       # Winamp skin mini player at 2x
+yutu-mux ctl theme size 2          # Winamp skin mini player size
 ```

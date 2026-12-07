@@ -150,10 +150,14 @@ pub enum Sheet {
     Numbers,
     NumsEx,
     Text,
+    /// Equalizer window.
+    Eqmain,
+    /// Playlist window (tiles, buttons).
+    Pledit,
 }
 
 impl Sheet {
-    pub const ALL: [Sheet; 12] = [
+    pub const ALL: [Sheet; 14] = [
         Sheet::Main,
         Sheet::Cbuttons,
         Sheet::Titlebar,
@@ -166,6 +170,8 @@ impl Sheet {
         Sheet::Numbers,
         Sheet::NumsEx,
         Sheet::Text,
+        Sheet::Eqmain,
+        Sheet::Pledit,
     ];
 
     /// File name inside the archive.
@@ -183,6 +189,8 @@ impl Sheet {
             Sheet::Numbers => "numbers.bmp",
             Sheet::NumsEx => "nums_ex.bmp",
             Sheet::Text => "text.bmp",
+            Sheet::Eqmain => "eqmain.bmp",
+            Sheet::Pledit => "pledit.bmp",
         }
     }
 }
@@ -244,6 +252,50 @@ pub mod sprites {
     pub const STEREO: Sprite = sp(Monoster, 0, 12, 29, 12);
     pub const STEREO_SELECTED: Sprite = sp(Monoster, 0, 0, 29, 12);
     pub const MONO: Sprite = sp(Monoster, 29, 12, 27, 12);
+    pub const EQ_BUTTON_SELECTED: Sprite = sp(Shufrep, 0, 73, 23, 12);
+    pub const PLAYLIST_BUTTON_SELECTED: Sprite = sp(Shufrep, 23, 73, 23, 12);
+
+    // Equalizer window (eqmain.bmp).
+    pub const EQ_WINDOW: Sprite = sp(Eqmain, 0, 0, 275, 116);
+    pub const EQ_TITLE_BAR_SELECTED: Sprite = sp(Eqmain, 0, 134, 275, 14);
+    pub const EQ_SLIDER_THUMB: Sprite = sp(Eqmain, 0, 164, 11, 11);
+    pub const EQ_SLIDER_THUMB_SELECTED: Sprite = sp(Eqmain, 0, 176, 11, 11);
+    pub const EQ_CLOSE_ACTIVE: Sprite = sp(Eqmain, 0, 125, 9, 9);
+    pub const EQ_ON: Sprite = sp(Eqmain, 10, 119, 26, 12);
+    pub const EQ_ON_DEPRESSED: Sprite = sp(Eqmain, 128, 119, 26, 12);
+    pub const EQ_ON_SELECTED: Sprite = sp(Eqmain, 69, 119, 26, 12);
+    pub const EQ_ON_SELECTED_DEPRESSED: Sprite = sp(Eqmain, 187, 119, 26, 12);
+    pub const EQ_AUTO: Sprite = sp(Eqmain, 36, 119, 32, 12);
+    pub const EQ_GRAPH_BACKGROUND: Sprite = sp(Eqmain, 0, 294, 113, 19);
+    pub const EQ_PRESETS: Sprite = sp(Eqmain, 224, 164, 44, 12);
+    pub const EQ_PRESETS_SELECTED: Sprite = sp(Eqmain, 224, 176, 44, 12);
+    pub const EQ_PREAMP_LINE: Sprite = sp(Eqmain, 0, 314, 113, 1);
+
+    // Playlist window (pledit.bmp).
+    pub const PL_TOP_TILE: Sprite = sp(Pledit, 127, 0, 25, 20);
+    pub const PL_TOP_LEFT: Sprite = sp(Pledit, 0, 0, 25, 20);
+    pub const PL_TITLE: Sprite = sp(Pledit, 26, 0, 100, 20);
+    pub const PL_TOP_RIGHT: Sprite = sp(Pledit, 153, 0, 25, 20);
+    pub const PL_LEFT_TILE: Sprite = sp(Pledit, 0, 42, 12, 29);
+    pub const PL_RIGHT_TILE: Sprite = sp(Pledit, 31, 42, 20, 29);
+    pub const PL_BOTTOM_LEFT: Sprite = sp(Pledit, 0, 72, 125, 38);
+    pub const PL_BOTTOM_RIGHT: Sprite = sp(Pledit, 126, 72, 150, 38);
+    pub const PL_SCROLL_HANDLE: Sprite = sp(Pledit, 52, 53, 8, 18);
+    pub const PL_SCROLL_HANDLE_SELECTED: Sprite = sp(Pledit, 61, 53, 8, 18);
+    pub const PL_CLOSE_SELECTED: Sprite = sp(Pledit, 52, 42, 9, 9);
+}
+
+/// Equalizer band slider background frame `i` (0 = -12 dB at the
+/// bottom, 27 = +12 dB): 14 frames per row, 15px apart, two rows.
+pub fn eq_slider_frame(i: u32) -> Sprite {
+    let i = i.min(SLIDER_FRAMES - 1);
+    sp(
+        Sheet::Eqmain,
+        13 + (i % 14) * 15,
+        164 + (i / 14) * 65,
+        14,
+        63,
+    )
 }
 
 /// Volume / balance backgrounds: 28 frames, 15px apart on the sheet.
@@ -348,6 +400,47 @@ pub mod layout {
     /// Thumb sizes and travel.
     pub const POSITION_THUMB_W: f32 = 29.0;
     pub const VOLUME_THUMB_W: f32 = 14.0;
+
+    // Equalizer window (Webamp `equalizer-window.css`), relative to
+    // the window's top-left.
+    pub const EQ_H: f32 = 116.0;
+    pub const EQ_TITLE_BAR: Rect = (0.0, 0.0, 275.0, 14.0);
+    pub const EQ_CLOSE: Rect = (264.0, 3.0, 9.0, 9.0);
+    pub const EQ_ON: Rect = (14.0, 18.0, 26.0, 12.0);
+    pub const EQ_AUTO: Rect = (40.0, 18.0, 32.0, 12.0);
+    pub const EQ_PRESETS: Rect = (217.0, 18.0, 44.0, 12.0);
+    pub const EQ_GRAPH: Rect = (86.0, 17.0, 113.0, 19.0);
+    pub const EQ_PREAMP: Rect = (21.0, 38.0, 14.0, 63.0);
+    /// Band sliders' left edges (60 Hz .. 16 kHz), top 38, 14x63.
+    pub const EQ_BANDS_X: [f32; 10] = [
+        78.0, 96.0, 114.0, 132.0, 150.0, 168.0, 186.0, 204.0, 222.0, 240.0,
+    ];
+    pub const EQ_BAND_Y: f32 = 38.0;
+    pub const EQ_BAND_W: f32 = 14.0;
+    pub const EQ_BAND_H: f32 = 63.0;
+    pub const EQ_THUMB: f32 = 11.0;
+
+    // Playlist window (Webamp `playlist-window.css`) at a fixed width.
+    pub const PL_TOP_H: f32 = 20.0;
+    pub const PL_BOTTOM_H: f32 = 38.0;
+    pub const PL_TILE_H: f32 = 29.0;
+    /// Middle tiles shown (the window is not resizable here).
+    pub const PL_TILES: u32 = 4;
+    pub const PL_H: f32 = PL_TOP_H + PL_TILE_H * PL_TILES as f32 + PL_BOTTOM_H;
+    pub const PL_CLOSE: Rect = (264.0, 3.0, 9.0, 9.0);
+    /// Track list box (inside the left and right edge tiles).
+    pub const PL_LIST: Rect = (12.0, 20.0, 243.0, PL_TILE_H * PL_TILES as f32);
+    pub const PL_ROW_H: f32 = 13.0;
+    pub const PL_LIST_PAD: f32 = 3.0;
+    /// Scroll handle column (in the right tile).
+    pub const PL_SCROLL_X: f32 = 260.0;
+    /// Bottom bar menus (from the window's bottom edge).
+    pub const PL_ADD: Rect = (14.0, -30.0, 22.0, 18.0);
+    pub const PL_REMOVE: Rect = (43.0, -30.0, 22.0, 18.0);
+    /// Right corner (150 wide) parts, relative to its left edge.
+    pub const PL_RUNNING_TIME: (f32, f32) = (7.0, 10.0);
+    pub const PL_MINI_BUTTONS: (f32, f32) = (3.0, 22.0);
+    pub const PL_MINI_TIME: (f32, f32) = (66.0, 23.0);
 }
 
 /// A cropped sprite, straight RGBA8.
@@ -565,6 +658,21 @@ impl ClassicSkin {
         Rgba::rgb((r / n) as u8, (g / n) as u8, (b / n) as u8)
     }
 
+    /// The equalizer graph's line colors, top to bottom (19 pixels of
+    /// `eqmain.bmp` at 115,294). Empty without the sheet.
+    pub fn eq_line_colors(&self) -> Vec<Rgba> {
+        let Some(img) = self.sheets.get(&Sheet::Eqmain) else {
+            return Vec::new();
+        };
+        (294..313)
+            .filter(|y| 115 < img.width() && *y < img.height())
+            .map(|y| {
+                let p = img.get_pixel(115, y);
+                Rgba::rgb(p[0], p[1], p[2])
+            })
+            .collect()
+    }
+
     /// The window shape as a 275x116 mask, when the skin has one.
     pub fn mask(&self) -> Option<Vec<bool>> {
         self.region
@@ -683,6 +791,8 @@ pub fn fixture_wsz() -> Vec<u8> {
         ("Fixture/monoster.bmp", sheet(58, 24, [0x60, 0x60, 0x60], (29, 12))),
         ("Fixture/nums_ex.bmp", sheet(108, 13, [0x00, 0xD0, 0x00], (9, 13))),
         ("Fixture/text.bmp", sheet(155, 18, [0x00, 0xE0, 0x00], (5, 6))),
+        ("Fixture/eqmain.bmp", sheet(275, 315, [0x34, 0x40, 0x70], (15, 65))),
+        ("Fixture/pledit.bmp", sheet(280, 186, [0x30, 0x48, 0x88], (25, 20))),
         (
             "Fixture/pledit.txt",
             b"[Text]\r\nNormal=#00FF00\r\nCurrent=#FFFFFF\r\nNormalBG=#000000\r\nSelectedBG=#0000C6\r\n"
@@ -872,9 +982,19 @@ pub(crate) mod tests {
             balance_frame(27),
             digit(9, true),
             glyph('*'),
+            sprites::EQ_WINDOW,
+            sprites::EQ_PREAMP_LINE,
+            sprites::EQ_PRESETS_SELECTED,
+            eq_slider_frame(27),
+            sprites::PL_BOTTOM_RIGHT,
+            sprites::PL_SCROLL_HANDLE_SELECTED,
         ] {
             assert!(skin.sprite(s).is_some(), "{s:?}");
         }
+        assert_eq!(skin.eq_line_colors().len(), 19);
+        assert_eq!(eq_slider_frame(0), sp(Sheet::Eqmain, 13, 164, 14, 63));
+        assert_eq!(eq_slider_frame(14), sp(Sheet::Eqmain, 13, 229, 14, 63));
+        assert_eq!(eq_slider_frame(27), sp(Sheet::Eqmain, 208, 229, 14, 63));
     }
 
     #[test]

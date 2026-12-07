@@ -901,8 +901,8 @@ impl Language {
     pub fn accent_from_art(self) -> String {
         self.tr("accent-from-art")
     }
-    pub fn skin_double(self) -> String {
-        self.tr("skin-double")
+    pub fn skin_size(self) -> String {
+        self.tr("skin-size")
     }
     pub fn skin_unreadable(self) -> String {
         self.tr("skin-unreadable")

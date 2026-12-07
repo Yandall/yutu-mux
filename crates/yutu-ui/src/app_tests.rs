@@ -13396,9 +13396,21 @@ fn skin_import_makes_a_theme_and_a_classic_mini_player() {
     let _ = s.update(Message::OpenMiniPlayer);
     let mini = s.mini.expect("open");
     assert!(mini.classic);
+    // The fixture skin has every window: main + EQ + playlist, 2x.
+    let tall = 116.0 + 116.0 + yutu_core::winamp::layout::PL_H;
+    assert_eq!(s.classic_size(), iced::Size::new(550.0, tall * 2.0));
+    let _ = s.update(Message::SkinScaleSelected(1.0));
+    assert_eq!(s.classic_size(), iced::Size::new(275.0, tall));
+    // Hiding the EQ and playlist windows shrinks it to the main one.
+    let _ = s.update(Message::ClassicButton(ClassicButton::ToggleEq));
+    let _ = s.update(Message::ClassicButton(ClassicButton::PlClose));
     assert_eq!(s.classic_size(), iced::Size::new(275.0, 116.0));
-    let _ = s.update(Message::SkinDoubleToggled(true));
-    assert_eq!(s.classic_size(), iced::Size::new(550.0, 232.0));
+    // Saved: a restart keeps the scale and the hidden windows.
+    let (again, _) = AppState::with_library_path(s.library_path.clone());
+    assert_eq!(
+        (again.skin_scale, again.skin_eq, again.skin_pl),
+        (1.0, false, false)
+    );
     // The lyrics toggle does nothing on the classic window.
     let _ = s.update(Message::MiniToggleLyrics);
     assert!(!s.mini.unwrap().lyrics);
@@ -13456,11 +13468,12 @@ fn classic_window_snapshot() {
         .map(|p| std::fs::read(p).unwrap())
         .unwrap_or_else(yutu_core::winamp::fixture_wsz);
     for double in [false, true] {
+        // 1x and the default 2x.
         let (mut s, tdir) = theme_test_state();
         let src = tdir.join("skin.wsz");
         std::fs::write(&src, &skin).unwrap();
         let _ = s.update(Message::ThemeImportPicked(Some(src)));
-        let _ = s.update(Message::SkinDoubleToggled(double));
+        let _ = s.update(Message::SkinScaleSelected(if double { 2.0 } else { 1.0 }));
         let mut t = mk_track(
             "s1",
             "A Very Long Song Title For The Marquee",
@@ -13468,7 +13481,27 @@ fn classic_window_snapshot() {
         );
         t.duration_secs = 228;
         s.queue.push(t);
+        for (i, (artist, title)) in [
+            ("Diablo Swing Orchestra", "Heroines"),
+            ("Eclectek", "We Are Going To Eclecfunk Your Ass"),
+            ("Auto-Pilot", "Seventeen"),
+            ("Muhammad Ali", "Release The Kraken"),
+            ("Vampire Weekend", "A-Punk"),
+            ("Radiohead", "Paranoid Android"),
+            ("Daft Punk", "Around The World"),
+            ("Boards Of Canada", "Roygbiv"),
+            ("Aphex Twin", "Windowlicker"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let mut t = mk_track(&format!("s{}", i + 2), title, artist);
+            t.duration_secs = 150 + 37 * i as u32;
+            s.queue.push(t);
+        }
         s.queue.jump_to(0);
+        s.eq_gains = [6.0, 4.0, 2.0, 0.0, -2.0, -3.0, -1.0, 2.0, 5.0, 8.0];
+        s.eq_enabled = true;
         s.position_secs = 83.0;
         s.heard_audio = true;
         let _ = s.update(Message::OpenMiniPlayer);

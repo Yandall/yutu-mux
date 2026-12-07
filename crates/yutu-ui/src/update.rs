@@ -2867,9 +2867,9 @@ impl AppState {
             Message::ClassicMarqueeTick => {
                 self.classic_marquee = self.classic_marquee.wrapping_add(1);
             }
-            Message::SkinDoubleToggled(on) => {
-                self.skin_double = on;
-                self.save_theme_pref(SKIN_DOUBLE_PREF, if on { "1" } else { "0" });
+            Message::SkinScaleSelected(scale) => {
+                self.skin_scale = snap_skin_scale(scale);
+                self.save_theme_pref(SKIN_SCALE_PREF, &self.skin_scale.to_string());
                 return self.sync_mini_style(true);
             }
             Message::OpenThemesFolder => {
