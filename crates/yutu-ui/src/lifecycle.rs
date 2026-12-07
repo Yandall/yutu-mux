@@ -707,8 +707,13 @@ impl AppState {
         } else {
             iced::Subscription::none()
         };
+        #[cfg(target_os = "macos")]
+        let swipe_nav = crate::macos_nav::subscription();
+        #[cfg(not(target_os = "macos"))]
+        let swipe_nav = iced::Subscription::none();
         iced::Subscription::batch([
             keys,
+            swipe_nav,
             suggest_keys,
             tick,
             events,

@@ -29,6 +29,8 @@
 - Mouse back/forward buttons now navigate pages even when the mouse
   sends them as Browser Back/Forward keys; Alt+Left/Right (Cmd+[ / ] on
   macOS) work too.
+- macOS: mouse back/forward buttons set up as page swipes (Logi Options+,
+  Mac Mouse Fix, SteerMouse) now navigate pages.
 - Dropdown lists (fonts, language, sort) no longer lose their bottom
   items when they open over the player bar.
 - macOS: dragging the mini player while another window has focus no

@@ -24,6 +24,9 @@ objc2-quartz-core = { version = "0.3", default-features = false, features = ["st
 # Mini player drag: the pointer location as a `CGPoint` (`macos_window.rs`).
 objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "objc2", "CFCGTypes"] }
 raw-window-handle = "0.6"
+# Mouse-driver swipe navigation (`macos_nav.rs`): the AppKit event
+# monitor handler is a block. Same version objc2 0.6 already pulls in.
+block2 = "0.6"
 
 # Windows media keys + SMTC via souvlaki (SystemMediaTransportControls).
 # The hidden HWND owner is created with the `windows` crate (same 0.44
