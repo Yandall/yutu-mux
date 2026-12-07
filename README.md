@@ -24,6 +24,9 @@ Native Rust YouTube Music desktop app. Iced UI (no webview). Linux, macOS, and W
 - 10-band graphic EQ (mpv-only, honest fallback message on rodio)
 - Local file scan, scrobble (Last.fm + ListenBrainz), live MPRIS
 - Cookie import sign-in with two-way library sync
+- Higher quality audio with YouTube Premium: sign in by importing the
+  cookies of a Premium account and songs stream at 256 kbps AAC
+  instead of the free tier's 128 kbps
 - Themes: built-in light/dark and popular palettes, your own theme
   files, accent from album art, classic Winamp skins with a Winamp
   mini player ([docs/THEMES.md](docs/THEMES.md))
