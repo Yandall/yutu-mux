@@ -499,6 +499,9 @@ impl AppState {
                 self.seek_paused = false;
                 self.pending_seek = None;
                 self.autoload = false;
+                // Stop mid-load cancels it: the in-flight resolve lands
+                // as stale and drops instead of starting the song.
+                self.cancel_load();
                 if let Some(a) = &self.audio {
                     a.stop();
                     self.paused = false;
@@ -4186,6 +4189,9 @@ impl AppState {
                             }
                             Some(audio) => match audio.play_track_bytes(bytes) {
                                 Ok(()) => {
+                                    // Paused mid-load: honor it on landing
+                                    // (same as the autoload buffer below).
+                                    let paused_mid_load = self.paused;
                                     self.paused = false;
                                     self.end_advanced = false;
                                     self.position_secs = 0.0;
@@ -4195,7 +4201,7 @@ impl AppState {
                                     }
                                     self.consume_deferred_seeks();
                                     // A startup autoload buffers paused.
-                                    if self.autoload {
+                                    if self.autoload || paused_mid_load {
                                         self.autoload = false;
                                         if let Some(audio) = &self.audio {
                                             audio.pause();
