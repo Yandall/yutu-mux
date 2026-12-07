@@ -16,7 +16,8 @@
 - Winamp skins: import a classic .wsz skin as a theme; the whole app
   takes its colors.
 - With a Winamp skin theme, the mini player becomes the skin's classic
-  window, with its equalizer and playlist windows, at 1x to 3x size.
+  window, with its equalizer and playlist windows.
+- Resize the Winamp skin mini player by dragging its bottom-right corner.
 - Artist pages show every YouTube Music shelf: albums, singles & EPs,
   videos, live performances, featured on, playlists and similar artists
   (#149).

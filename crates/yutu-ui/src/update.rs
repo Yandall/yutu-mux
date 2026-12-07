@@ -2867,6 +2867,10 @@ impl AppState {
             Message::ClassicMarqueeTick => {
                 self.classic_marquee = self.classic_marquee.wrapping_add(1);
             }
+            Message::ClassicResizeTo(scale) => return self.classic_resize_to(scale),
+            Message::ClassicResizeEnd => return self.classic_resize_end(),
+            Message::ClassicResizeNative => return self.classic_resize_native(),
+            Message::MiniResized(size) => self.mini_resized(size),
             Message::SkinScaleSelected(scale) => {
                 self.skin_scale = snap_skin_scale(scale);
                 self.save_theme_pref(SKIN_SCALE_PREF, &self.skin_scale.to_string());
@@ -3974,6 +3978,7 @@ impl AppState {
                     self.art_blur_task(),
                     self.mini_cover_task(),
                     self.art_accent_task(),
+                    self.classic_resize_settle(),
                 ];
                 // Playlist page cover: keep asking for the large art (the
                 // fetch itself skips cached, in-flight and cooled URLs),

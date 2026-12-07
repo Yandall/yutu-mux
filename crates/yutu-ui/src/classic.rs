@@ -27,7 +27,7 @@ use std::sync::Arc;
 use yutu_core::winamp::{self, layout as L, sprites as S, ClassicSkin, Sprite};
 use yutu_core::Track;
 
-/// Pref: classic window scale (one of `SKIN_SCALES`).
+/// Pref: classic window scale (1 to 4, quarter steps).
 pub(crate) const SKIN_SCALE_PREF: &str = "skin_scale";
 /// Prefs: equalizer / playlist windows shown.
 pub(crate) const SKIN_EQ_PREF: &str = "skin_eq";
@@ -38,24 +38,37 @@ pub(crate) const SKIN_EQ_SHADE_PREF: &str = "skin_eq_shade";
 pub(crate) const SKIN_PL_SHADE_PREF: &str = "skin_pl_shade";
 /// Pref: the time display counts down.
 pub(crate) const SKIN_REMAINING_PREF: &str = "skin_remaining";
-/// Offered sizes (Settings, `ctl theme size`). 2x by default: 1x is
-/// the 1998 pixel size, tiny on today's screens.
-pub(crate) const SKIN_SCALES: [f32; 4] = [1.0, 1.5, 2.0, 3.0];
+/// Scale range (drag the bottom-right corner, `ctl theme size`). 2x
+/// by default: 1x is the 1998 pixel size, tiny on today's screens.
+pub(crate) const SKIN_SCALE_MIN: f32 = 1.0;
+pub(crate) const SKIN_SCALE_MAX: f32 = 4.0;
 pub(crate) const SKIN_SCALE_DEFAULT: f32 = 2.0;
+/// Scales settle on quarter steps when a resize ends (nearest-neighbor
+/// pixels stay even-looking).
+const SKIN_SCALE_STEP: f32 = 0.25;
 /// How often the song title marquee steps one character.
 pub(crate) const MARQUEE_STEP_MS: u64 = 200;
 /// Two clicks on a playlist row within this play it (Winamp).
 const DOUBLE_CLICK_MS: u128 = 400;
+/// Resize grip: this many skin pixels square at the bottom-right.
+const RESIZE_GRIP: f32 = 10.0;
+/// Compositor-driven resizes (Hyprland) settle once no size change
+/// arrived for this long.
+pub(crate) const RESIZE_SETTLE_MS: u128 = 400;
 
-/// Nearest offered scale for a stored value (garbage: the default).
-pub(crate) fn snap_skin_scale(v: f32) -> f32 {
-    if !v.is_finite() {
-        return SKIN_SCALE_DEFAULT;
+/// A scale inside the range (garbage: the default), unsnapped.
+pub(crate) fn clamp_skin_scale(v: f32) -> f32 {
+    if v.is_finite() {
+        v.clamp(SKIN_SCALE_MIN, SKIN_SCALE_MAX)
+    } else {
+        SKIN_SCALE_DEFAULT
     }
-    SKIN_SCALES
-        .into_iter()
-        .min_by(|a, b| (a - v).abs().total_cmp(&(b - v).abs()))
-        .unwrap_or(SKIN_SCALE_DEFAULT)
+}
+
+/// A scale inside the range, on a quarter step (saved values).
+pub(crate) fn snap_skin_scale(v: f32) -> f32 {
+    let v = clamp_skin_scale(v);
+    (v / SKIN_SCALE_STEP).round() * SKIN_SCALE_STEP
 }
 
 /// A skin's sprites as image handles, plus the colors its equalizer
@@ -473,10 +486,24 @@ pub(crate) enum ClassicHit {
     PlScroll,
     /// A title bar outside its buttons: moves the window.
     Drag,
+    /// The bottom-right corner: resizes (keeps the skin's aspect).
+    Resize,
     None,
 }
 
 pub(crate) fn classic_hit(p: Point, stack: Stack) -> ClassicHit {
+    let h = stack.height();
+    if hit(
+        (
+            275.0 - RESIZE_GRIP,
+            h - RESIZE_GRIP,
+            RESIZE_GRIP,
+            RESIZE_GRIP,
+        ),
+        p,
+    ) {
+        return ClassicHit::Resize;
+    }
     if let Some((b, r)) = buttons(stack).into_iter().find(|(_, r)| hit(*r, p)) {
         return ClassicHit::Button(b, r);
     }
@@ -611,6 +638,9 @@ pub(crate) struct ClassicWindow<'a> {
     pub current: Option<usize>,
     /// The time display counts down (remaining time).
     pub remaining: bool,
+    /// Resize through the compositor (Hyprland keeps a resized
+    /// window's center, so a client-side drag would chase itself).
+    pub native_resize: bool,
 }
 
 /// Pointer state between events.
@@ -627,6 +657,9 @@ pub(crate) struct ClassicPress {
     scroll: Option<usize>,
     scrolled_at: Option<usize>,
     last_click: Option<(usize, std::time::Instant)>,
+    /// Corner drag in progress: where it started (window px) and the
+    /// scale then.
+    resize: Option<(Point, f32)>,
 }
 
 impl ClassicWindow<'_> {
@@ -1278,6 +1311,15 @@ impl Program<Message> for ClassicWindow<'_> {
                         Some(Action::request_redraw().and_capture())
                     }
                     ClassicHit::Drag => Some(Action::publish(Message::MiniDrag).and_capture()),
+                    ClassicHit::Resize if self.native_resize => {
+                        Some(Action::publish(Message::ClassicResizeNative).and_capture())
+                    }
+                    ClassicHit::Resize => {
+                        // Window coordinates: the top-left stays put
+                        // while the window grows, so they stay valid.
+                        state.resize = Some((cursor.position()?, self.scale));
+                        Some(Action::request_redraw().and_capture())
+                    }
                     _ => None,
                 }
             }
@@ -1298,6 +1340,18 @@ impl Program<Message> for ClassicWindow<'_> {
                 }
                 self.scroll_by(state, rows);
                 Some(Action::request_redraw().and_capture())
+            }
+            Event::Mouse(mouse::Event::CursorMoved { position }) if state.resize.is_some() => {
+                let (start, scale) = state.resize?;
+                let stack_h = self.stack.height();
+                let w = 275.0 * scale + (position.x - start.x);
+                let h = stack_h * scale + (position.y - start.y);
+                // Uniform scale (pixel art): whichever edge leads.
+                let next = clamp_skin_scale((w / 275.0).max(h / stack_h));
+                if (next - self.scale).abs() < 0.02 {
+                    return Some(Action::capture());
+                }
+                Some(Action::publish(Message::ClassicResizeTo(next)).and_capture())
             }
             Event::Mouse(mouse::Event::CursorMoved { .. }) => {
                 // Off-window moves still drive a held slider.
@@ -1340,6 +1394,9 @@ impl Program<Message> for ClassicWindow<'_> {
                 }
             }
             Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
+                if state.resize.take().is_some() {
+                    return Some(Action::publish(Message::ClassicResizeEnd).and_capture());
+                }
                 let drag = state.drag.take();
                 if let Some((b, _)) = state.button.take() {
                     // Winamp semantics: a button fires on release, and
@@ -1404,6 +1461,9 @@ impl Program<Message> for ClassicWindow<'_> {
         bounds: Rectangle,
         cursor: mouse::Cursor,
     ) -> mouse::Interaction {
+        if state.resize.is_some() {
+            return mouse::Interaction::ResizingDiagonallyDown;
+        }
         if state.drag.is_some() || state.button.is_some() {
             return mouse::Interaction::Pointer;
         }
@@ -1411,6 +1471,7 @@ impl Program<Message> for ClassicWindow<'_> {
             .position_in(bounds)
             .map(|p| classic_hit(self.to_skin(p), self.stack))
         {
+            Some(ClassicHit::Resize) => mouse::Interaction::ResizingDiagonallyDown,
             Some(
                 ClassicHit::Button(..)
                 | ClassicHit::Seek
@@ -1581,6 +1642,7 @@ impl AppState {
             tracks: self.queue.items(),
             current: self.queue.position(),
             remaining: self.classic_remaining,
+            native_resize: self.mini.is_some_and(|m| m.platform.hyprland()),
         })
         .width(iced::Length::Fixed(size.width))
         .height(iced::Length::Fixed(size.height))
@@ -1606,6 +1668,63 @@ impl AppState {
     }
 
     /// A classic button released over itself: the app's own actions.
+    /// Corner drag (client side): live scale, window follows.
+    pub(crate) fn classic_resize_to(&mut self, scale: f32) -> iced::Task<Message> {
+        self.skin_scale = clamp_skin_scale(scale);
+        self.sync_mini_style(true)
+    }
+
+    /// End of a resize: settle on a quarter step, save it, and fit the
+    /// window exactly (also re-pins Wayland's size hints).
+    pub(crate) fn classic_resize_end(&mut self) -> iced::Task<Message> {
+        self.classic_native_resize = None;
+        self.skin_scale = snap_skin_scale(self.skin_scale);
+        self.save_theme_pref(SKIN_SCALE_PREF, &self.skin_scale.to_string());
+        let fit = self.sync_mini_style(true);
+        match self.mini {
+            Some(m) if m.platform.hyprland() => iced::window::set_resizable(m.id, false).chain(fit),
+            _ => fit,
+        }
+    }
+
+    /// Hyprland: hand the corner drag to the compositor (the window
+    /// becomes resizable between 1x and 4x for the drag; sizes come
+    /// back as `MiniResized`, and Tick settles it once they stop).
+    pub(crate) fn classic_resize_native(&mut self) -> iced::Task<Message> {
+        let Some(m) = self.mini else {
+            return iced::Task::none();
+        };
+        self.classic_native_resize = Some(std::time::Instant::now());
+        let h = self.classic_stack().height();
+        let size = |k: f32| iced::Size::new(275.0 * k, h * k);
+        iced::window::set_resizable(m.id, true)
+            .chain(iced::window::set_max_size(m.id, Some(size(SKIN_SCALE_MAX))))
+            .chain(iced::window::set_min_size(m.id, Some(size(SKIN_SCALE_MIN))))
+            .chain(iced::window::drag_resize(
+                m.id,
+                iced::window::Direction::SouthEast,
+            ))
+    }
+
+    /// A mini window size the compositor applied during a native
+    /// resize: the scale that fits it.
+    pub(crate) fn mini_resized(&mut self, size: iced::Size) {
+        if self.classic_native_resize.is_none() || !self.mini.is_some_and(|m| m.classic) {
+            return;
+        }
+        let h = self.classic_stack().height();
+        self.skin_scale = clamp_skin_scale((size.width / 275.0).min(size.height / h));
+        self.classic_native_resize = Some(std::time::Instant::now());
+    }
+
+    /// Tick: a native resize with no size change for a while is done.
+    pub(crate) fn classic_resize_settle(&mut self) -> iced::Task<Message> {
+        match self.classic_native_resize {
+            Some(at) if at.elapsed().as_millis() >= RESIZE_SETTLE_MS => self.classic_resize_end(),
+            _ => iced::Task::none(),
+        }
+    }
+
     /// Flip a saved classic flag and resize the mini window to fit.
     fn toggle_classic_flag(
         &mut self,
@@ -1872,10 +1991,31 @@ mod tests {
     }
 
     #[test]
-    fn skin_scale_snaps_to_the_offered_sizes() {
+    fn skin_scale_clamps_and_settles_on_quarters() {
         assert_eq!(snap_skin_scale(2.0), 2.0);
         assert_eq!(snap_skin_scale(1.4), 1.5);
-        assert_eq!(snap_skin_scale(9.0), 3.0);
+        assert_eq!(snap_skin_scale(2.6), 2.5);
+        assert_eq!(snap_skin_scale(9.0), SKIN_SCALE_MAX);
+        assert_eq!(snap_skin_scale(0.2), SKIN_SCALE_MIN);
         assert_eq!(snap_skin_scale(f32::NAN), SKIN_SCALE_DEFAULT);
+        assert_eq!(clamp_skin_scale(2.37), 2.37);
+    }
+
+    #[test]
+    fn the_bottom_right_corner_resizes() {
+        let stack = Stack::new(true, true);
+        let h = stack.height();
+        assert_eq!(
+            classic_hit(Point::new(270.0, h - 3.0), stack),
+            ClassicHit::Resize
+        );
+        assert_eq!(
+            classic_hit(Point::new(270.0, 113.0), MAIN_ONLY),
+            ClassicHit::Resize
+        );
+        assert_ne!(
+            classic_hit(Point::new(250.0, h - 3.0), stack),
+            ClassicHit::Resize
+        );
     }
 }

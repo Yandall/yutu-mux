@@ -227,7 +227,7 @@ impl AppState {
                 self.theme_dark = raw;
             }
             if let Some(v) = store.get_pref(SKIN_SCALE_PREF).unwrap_or(None) {
-                self.skin_scale = snap_skin_scale(v.parse().unwrap_or(SKIN_SCALE_DEFAULT));
+                self.skin_scale = snap_skin_scale(v.parse().unwrap_or(f32::NAN));
             }
             self.skin_eq = store.get_pref(SKIN_EQ_PREF).unwrap_or(None).as_deref() != Some("0");
             self.skin_pl = store.get_pref(SKIN_PL_PREF).unwrap_or(None).as_deref() != Some("0");
@@ -541,33 +541,15 @@ impl AppState {
                 .on_toggle(Message::AccentFromArtToggled)
                 .style(red_toggle),
         );
-        // Winamp skin themes: the classic mini player's size, or why it
-        // is missing (the skin file is gone or unreadable).
+        // Winamp skin themes: how to size the classic mini player, or
+        // why it is missing (the skin file is gone or unreadable).
         if self.active_theme().skin.is_some() {
-            block = block.push(if self.classic_active() {
-                let sizes = SKIN_SCALES.into_iter().map(|k| {
-                    let label = format!("{}x", k);
-                    iced::widget::button(btn_text(label, 12))
-                        .style(seg_button(k == self.skin_scale))
-                        .on_press(Message::SkinScaleSelected(k))
-                        .padding([6, 12])
-                        .into()
-                });
-                iced::Element::from(
-                    column![
-                        text(self.language.skin_size()).size(13),
-                        iced::widget::container(iced::widget::Row::with_children(sizes).spacing(2))
-                            .style(seg_group)
-                            .padding(4),
-                    ]
-                    .spacing(6),
-                )
+            let note = if self.classic_active() {
+                self.language.skin_resize_hint()
             } else {
-                text(self.language.skin_unreadable())
-                    .size(12)
-                    .color(tk().text_muted)
-                    .into()
-            });
+                self.language.skin_unreadable()
+            };
+            block = block.push(text(note).size(12).color(tk().text_muted));
         }
         block.into()
     }

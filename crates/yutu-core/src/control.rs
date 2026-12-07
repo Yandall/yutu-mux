@@ -122,7 +122,7 @@ pub enum ThemeArg {
     Reload,
     /// Accent from album art; `None` toggles.
     AccentFromArt(Option<bool>),
-    /// Classic (Winamp skin) mini player scale (1, 1.5, 2 or 3).
+    /// Classic (Winamp skin) mini player scale (1 to 4).
     SkinSize(f32),
 }
 
@@ -183,7 +183,7 @@ UI:
   theme set <id|system>              pick a theme (system: follow the OS)
   theme reload                       re-read the user themes folder
   theme art [on|off]                 accent color from album art
-  theme size <1|1.5|2|3>             Winamp skin mini player size
+  theme size <1..4>                  Winamp skin mini player scale
   quit                     save the session and close the app
 
 Client flags:
@@ -321,8 +321,8 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
                     args.get(2)
                         .map(|s| s.trim_end_matches(['x', 'X']))
                         .and_then(|s| s.parse::<f32>().ok())
-                        .filter(|v| [1.0, 1.5, 2.0, 3.0].contains(v))
-                        .ok_or("size must be 1, 1.5, 2 or 3")?,
+                        .filter(|v| (1.0..=4.0).contains(v))
+                        .ok_or("size must be between 1 and 4")?,
                 ),
                 Some(other) => {
                     return Err(format!(
@@ -570,7 +570,7 @@ mod tests {
             parse_command(&words("theme size 1.5x")),
             Ok(Command::Theme(ThemeArg::SkinSize(1.5)))
         );
-        assert!(parse_command(&words("theme size 4")).is_err());
+        assert!(parse_command(&words("theme size 5")).is_err());
         assert_eq!(
             parse_command(&words("theme size 2")),
             Ok(Command::Theme(ThemeArg::SkinSize(2.0)))

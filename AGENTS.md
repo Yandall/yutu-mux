@@ -249,8 +249,13 @@
   `classic_controls_each_send_their_message` clicks every control
   through the real widget; `every_drawn_sprite_is_loaded` guards the
   crop list. Canvas fills draw beneath images: anything over
-  a sprite must be an image (EQ curve dots). Size `skin_scale` (1,
-  1.5, 2 default, 3). Shape from `region.txt` only on transparent
+  a sprite must be an image (EQ curve dots). Size `skin_scale` (1 to 4,
+  2 default): the bottom-right corner drags it, client-side (canvas
+  tracks the pointer, window grows from its fixed top-left) except on
+  Hyprland, which keeps a resized window's center: there it is a
+  compositor `drag_resize` (`ClassicResizeNative`, sizes back as
+  `MiniResized`, Tick settles after `RESIZE_SETTLE_MS`). Ends snap to
+  quarter steps and are saved. Shape from `region.txt` only on transparent
   platforms. Decoded once per file (`sync_classic_skin`: name compare
   per frame, stat on reload).
 - **MPRIS**: `PlayerCommand` inbox drained on Tick (≤0.5s lag) +

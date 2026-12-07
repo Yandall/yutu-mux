@@ -285,7 +285,7 @@ pub struct AppState {
         (std::path::PathBuf, u128),
         std::sync::Arc<crate::classic::ClassicAssets>,
     )>,
-    /// Classic window scale (pref `skin_scale`, one of `SKIN_SCALES`).
+    /// Classic window scale (pref `skin_scale`, 1 to 4; corner drag).
     pub(crate) skin_scale: f32,
     /// Classic equalizer / playlist windows shown (prefs `skin_eq`,
     /// `skin_pl`).
@@ -297,6 +297,9 @@ pub struct AppState {
     pub(crate) skin_eq_shade: bool,
     pub(crate) skin_pl_shade: bool,
     pub(crate) classic_remaining: bool,
+    /// A compositor-driven (Hyprland) resize of the classic window is
+    /// running: when the last size change arrived.
+    pub(crate) classic_native_resize: Option<std::time::Instant>,
     /// Title marquee position (characters scrolled).
     pub(crate) classic_marquee: u32,
     /// Accent glide on song change: the accent it started from and when.

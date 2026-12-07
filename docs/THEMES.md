@@ -176,8 +176,9 @@ Classic Winamp 2 skins (`.wsz`, e.g. from
   windowshade); clicking the time shows the remaining time; the
   clutter bar's D toggles 1x / 2x, O and I (like Options, List, Add
   and eject) bring back the full app.
-- **Winamp skin mini player size** in Settings (or
-  `yutu-mux ctl theme size 1.5`) picks 1x, 1.5x, 2x (default) or 3x.
+- Drag the mini player's bottom-right corner to resize it (1x to 4x,
+  keeping the skin's shape; 2x by default), or use
+  `yutu-mux ctl theme size 1.5`.
 
 Any theme can use a skin with `skin = "file.wsz"` (a file name in the
 themes folder, never a path). Only classic skins are supported:
@@ -200,5 +201,5 @@ yutu-mux ctl theme                 # themes, picks, failures (JSON)
 yutu-mux ctl theme set nord        # or: theme set system
 yutu-mux ctl theme reload
 yutu-mux ctl theme art on
-yutu-mux ctl theme size 2          # Winamp skin mini player size
+yutu-mux ctl theme size 2          # Winamp skin mini player scale (1 to 4)
 ```

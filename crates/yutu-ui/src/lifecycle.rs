@@ -174,6 +174,7 @@ impl AppState {
             skin_eq_shade: false,
             skin_pl_shade: false,
             classic_remaining: false,
+            classic_native_resize: None,
             classic_marquee: 0,
             language: Language::system_default(),
             ui_scale: UI_SCALE_DEFAULT,
@@ -726,11 +727,18 @@ impl AppState {
         // never does), remembered so it reopens where the user left it.
         let mini_moved = match self.mini {
             Some(mini) => iced::event::listen_with(|event, _status, window| match event {
-                iced::Event::Window(iced::window::Event::Moved(at)) => Some((window, at)),
+                iced::Event::Window(iced::window::Event::Moved(at)) => {
+                    Some((window, Message::MiniMoved(at)))
+                }
+                // Compositor resizes (the classic window's Hyprland
+                // corner drag).
+                iced::Event::Window(iced::window::Event::Resized(size)) => {
+                    Some((window, Message::MiniResized(size)))
+                }
                 _ => None,
             })
             .with(mini.id)
-            .filter_map(|(id, (window, at))| (id == window).then_some(Message::MiniMoved(at))),
+            .filter_map(|(id, (window, msg))| (id == window).then_some(msg)),
             None => iced::Subscription::none(),
         };
         let control = if self.control_enabled {

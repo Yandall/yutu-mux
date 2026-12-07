@@ -13583,6 +13583,11 @@ fn classic_state() -> (AppState, std::path::PathBuf) {
     s.heard_audio = true;
     s.position_secs = 30.0;
     let _ = s.update(Message::OpenMiniPlayer);
+    // Platform set explicitly (detection would follow the test host):
+    // X11 takes the client-side corner drag.
+    if let Some(m) = s.mini.as_mut() {
+        m.platform = crate::mini_player::MiniPlatform::X11;
+    }
     (s, dir)
 }
 
@@ -13714,6 +13719,88 @@ fn classic_shade_time_and_clutter_actions() {
     // Options opens the app (the mini player closes).
     let _ = s.update(Message::ClassicButton(ClassicButton::Options));
     assert!(s.mini.is_none());
+    set_tokens(Tokens::DARK);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn classic_corner_drag_resizes_and_saves() {
+    let (mut s, dir) = classic_state();
+    let k = s.skin_scale;
+    let size = s.classic_size();
+    let h = size.height / k;
+    // Through the real widget: press the grip, drag 110px right and
+    // down, release.
+    let start = iced::Point::new(270.0 * k, (h - 4.0) * k);
+    let end = iced::Point::new(start.x + 110.0, start.y + 110.0);
+    let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), size, s.mini_view());
+    sim.point_at(start);
+    let _ = sim.simulate([
+        iced::Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left)),
+        iced::Event::Mouse(iced::mouse::Event::CursorMoved { position: end }),
+        iced::Event::Mouse(iced::mouse::Event::ButtonReleased(
+            iced::mouse::Button::Left,
+        )),
+    ]);
+    let msgs: Vec<String> = sim.into_messages().map(|m| format!("{m:?}")).collect();
+    let grow = msgs
+        .iter()
+        .find_map(|m| {
+            m.strip_prefix("ClassicResizeTo(")?
+                .strip_suffix(')')?
+                .parse::<f32>()
+                .ok()
+        })
+        .unwrap_or_else(|| panic!("no resize: {msgs:?}"));
+    assert!(grow > k, "{grow}");
+    assert_eq!(msgs.last().map(String::as_str), Some("ClassicResizeEnd"));
+    // The app follows live, then settles on a quarter step and saves.
+    let _ = s.update(Message::ClassicResizeTo(2.37));
+    assert_eq!(s.classic_size().width, (275.0 * 2.37f32).ceil());
+    let _ = s.update(Message::ClassicResizeEnd);
+    assert_eq!(s.skin_scale, 2.25);
+    let (again, _) = AppState::with_library_path(s.library_path.clone());
+    assert_eq!(again.skin_scale, 2.25);
+    // Never below 1x or above 4x.
+    let _ = s.update(Message::ClassicResizeTo(0.3));
+    assert_eq!(s.skin_scale, 1.0);
+    let _ = s.update(Message::ClassicResizeTo(12.0));
+    assert_eq!(s.skin_scale, 4.0);
+    set_tokens(Tokens::DARK);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn classic_native_resize_follows_the_compositor_and_settles() {
+    let (mut s, dir) = classic_state();
+    if let Some(m) = s.mini.as_mut() {
+        m.platform = crate::mini_player::MiniPlatform::Hyprland;
+    }
+    let h = s.classic_size().height / s.skin_scale;
+    // The corner hands the drag to the compositor on Hyprland.
+    let k = s.skin_scale;
+    let mut sim =
+        iced_test::Simulator::with_size(iced::Settings::default(), s.classic_size(), s.mini_view());
+    sim.point_at(iced::Point::new(270.0 * k, (h - 4.0) * k));
+    let _ = sim.simulate(iced_test::simulator::click());
+    let msgs: Vec<String> = sim.into_messages().map(|m| format!("{m:?}")).collect();
+    assert_eq!(msgs, ["ClassicResizeNative"]);
+    // Sizes only count while a native resize runs.
+    let _ = s.update(Message::MiniResized(iced::Size::new(900.0, 900.0)));
+    assert_eq!(s.skin_scale, 2.0);
+    let _ = s.update(Message::ClassicResizeNative);
+    assert!(s.classic_native_resize.is_some());
+    // The fitting scale (aspect kept: the tighter edge wins).
+    let _ = s.update(Message::MiniResized(iced::Size::new(275.0 * 3.1, h * 3.6)));
+    assert!((s.skin_scale - 3.1).abs() < 1e-3, "{}", s.skin_scale);
+    // Quiet for a while: Tick settles and saves it.
+    s.classic_native_resize =
+        Some(std::time::Instant::now() - std::time::Duration::from_millis(500));
+    let _ = s.classic_resize_settle();
+    assert!(s.classic_native_resize.is_none());
+    assert_eq!(s.skin_scale, 3.0);
+    let (again, _) = AppState::with_library_path(s.library_path.clone());
+    assert_eq!(again.skin_scale, 3.0);
     set_tokens(Tokens::DARK);
     let _ = std::fs::remove_dir_all(&dir);
 }
