@@ -62,19 +62,58 @@ pub fn clamp_eq_gain(gain_db: f32) -> f32 {
     gain_db.clamp(MIN_GAIN_DB, MAX_GAIN_DB)
 }
 
-/// Level meter at the end of every `af` chain: lavfi `astats` measures
-/// each block (reset per frame) and tags it with metadata, never
-/// touching the audio; the app reads it back as `af-metadata`
-/// (`MpvBackend::levels_db`). Last in the chain: it measures what is
-/// heard, after the EQ and preamp.
-pub const METER_FILTER: &str = "@yutumeter:astats=metadata=1:reset=1";
+/// Spectrum analyzer bands (Winamp's 19 bars), log-spaced centers
+/// from [`SPECTRUM_LOW_HZ`] to [`SPECTRUM_HIGH_HZ`].
+pub const SPECTRUM_BANDS: usize = 19;
+pub const SPECTRUM_LOW_HZ: f32 = 40.0;
+pub const SPECTRUM_HIGH_HZ: f32 = 16000.0;
 
-/// A chain with the level meter appended.
+/// Center frequency of one analyzer band.
+#[must_use]
+pub fn spectrum_band_hz(band: usize) -> f32 {
+    let t = band as f32 / (SPECTRUM_BANDS - 1) as f32;
+    SPECTRUM_LOW_HZ * (SPECTRUM_HIGH_HZ / SPECTRUM_LOW_HZ).powf(t)
+}
+
+/// The analyzer at the end of every `af` chain. libmpv hands out no
+/// raw audio, so the bands are measured inside the filter graph: a
+/// mono copy of the sound splits into [`SPECTRUM_BANDS`] half-octave
+/// `bandpass` filters, merged as extra channels beside the real ones
+/// so one `astats` (reset per frame) tags each band's level as frame
+/// metadata, then `pan` keeps only the real stereo pair. The audio
+/// heard is untouched (forced to stereo); the app reads the levels
+/// back as `af-metadata` ([`MpvBackend::spectrum_db`]). Last in the
+/// chain: it measures what is heard, after the EQ and preamp.
+#[must_use]
+pub fn meter_filter() -> String {
+    let n = SPECTRUM_BANDS;
+    let splits: String = (0..n).map(|i| format!("[b{i}]")).collect();
+    let bands: Vec<String> = (0..n)
+        .map(|i| {
+            format!(
+                "[b{i}]bandpass=f={:.0}:t=o:w=0.5[c{i}]",
+                spectrum_band_hz(i)
+            )
+        })
+        .collect();
+    let merged: String = (0..n).map(|i| format!("[c{i}]")).collect();
+    format!(
+        "@yutumeter:lavfi=[aformat=channel_layouts=stereo,asplit=2[o][m];\
+         [m]pan=mono|c0=0.5*c0+0.5*c1,asplit={n}{splits};{};\
+         [o]{merged}amerge=inputs={},\
+         astats=metadata=1:reset=1:measure_perchannel=RMS_level:measure_overall=none,\
+         pan=stereo|c0=c0|c1=c1]",
+        bands.join(";"),
+        n + 1
+    )
+}
+
+/// A chain with the analyzer appended.
 pub fn with_meter(chain: &str) -> String {
     if chain.is_empty() {
-        METER_FILTER.to_string()
+        meter_filter()
     } else {
-        format!("{chain},{METER_FILTER}")
+        format!("{chain},{}", meter_filter())
     }
 }
 
@@ -209,9 +248,9 @@ impl MpvBackend {
             Ok(())
         })
         .map_err(|e| PlayerError::NoDevice(format!("mpv init failed: {e}")))?;
-        // The level meter from the start (flat EQ: the meter alone).
-        // Best effort: a build without lavfi just shows no meter.
-        let _ = mpv.set_property("af", METER_FILTER);
+        // The analyzer from the start (flat EQ: the analyzer alone).
+        // Best effort: a build without lavfi just shows no bars.
+        let _ = mpv.set_property("af", meter_filter().as_str());
         Ok(Self {
             mpv,
             temp_files: Mutex::new(Vec::new()),
@@ -358,21 +397,24 @@ impl MpvBackend {
             .map_err(|e| mpv_op_err("apply EQ", e))
     }
 
-    /// Left / right RMS level of the audio just played, in dB (`-inf`
-    /// for silence), from the meter filter. Mono plays both from the one
-    /// channel. `None` before any audio went through it.
+    /// Level of each analyzer band in the audio just played, in dB
+    /// (`-inf` for silence), low to high. `None` before any audio went
+    /// through the analyzer. Band `i` is `astats` channel `i + 3`
+    /// (channels 1 and 2 are the real left / right).
     #[must_use]
-    pub fn levels_db(&self) -> Option<(f32, f32)> {
-        let read = |ch: u8| {
-            self.mpv
+    pub fn spectrum_db(&self) -> Option<[f32; SPECTRUM_BANDS]> {
+        let mut out = [f32::NEG_INFINITY; SPECTRUM_BANDS];
+        for (i, v) in out.iter_mut().enumerate() {
+            let raw = self
+                .mpv
                 .get_property::<String>(&format!(
-                    "af-metadata/yutumeter/by-key/lavfi.astats.{ch}.RMS_level"
+                    "af-metadata/yutumeter/by-key/lavfi.astats.{}.RMS_level",
+                    i + 3
                 ))
-                .ok()
-                .and_then(|s| parse_level(&s))
-        };
-        let left = read(1)?;
-        Some((left, read(2).unwrap_or(left)))
+                .ok()?;
+            *v = parse_level(&raw)?;
+        }
+        Some(out)
     }
 
     /// Current playback position in seconds (`time-pos` property).
@@ -457,27 +499,37 @@ mod tests {
 
     #[test]
     fn meter_ends_every_chain() {
-        assert_eq!(with_meter(""), METER_FILTER);
+        let meter = meter_filter();
+        assert_eq!(with_meter(""), meter);
         let chain = with_meter(&af_chain_with_preamp(&EqPreset::flat().bands, 2.0));
         assert!(chain.starts_with("volume=volume=2dB,"));
-        assert!(chain.ends_with(&format!(",{METER_FILTER}")));
+        assert!(chain.ends_with(&format!(",{meter}")));
+        // One bandpass per bar, merged after the real pair, which is
+        // all that leaves the graph.
+        assert_eq!(meter.matches("bandpass=").count(), SPECTRUM_BANDS);
+        assert!(meter.contains(&format!("amerge=inputs={}", SPECTRUM_BANDS + 1)));
+        assert!(meter.ends_with("pan=stereo|c0=c0|c1=c1]"), "{meter}");
+        assert!(!meter.contains('\n') && !meter.contains("  "), "{meter}");
+        assert!((spectrum_band_hz(0) - SPECTRUM_LOW_HZ).abs() < 0.01);
+        assert!((spectrum_band_hz(SPECTRUM_BANDS - 1) - SPECTRUM_HIGH_HZ).abs() < 1.0);
         assert_eq!(parse_level("-7.31"), Some(-7.31));
         assert_eq!(parse_level("-inf"), Some(f32::NEG_INFINITY));
         assert_eq!(parse_level("nan"), None);
         assert_eq!(parse_level("x"), None);
     }
 
-    /// Real libmpv (no audio device: `ao=null`): a stereo 440 Hz tone,
-    /// the right channel 20 dB quieter, reads back through the meter.
+    /// Real libmpv (no audio device: `ao=null`): 100 Hz on the left,
+    /// 1 kHz on the right; the analyzer's loudest bands sit at those
+    /// two frequencies and the top band stays quiet.
     #[test]
     #[ignore = "needs libmpv at runtime"]
-    fn meter_reads_channel_levels_from_mpv() {
+    fn analyzer_reads_band_levels_from_mpv() {
         let rate = 44100u32;
         let mut data = Vec::new();
         for i in 0..rate * 2 {
-            let s = (i as f32 * 440.0 * std::f32::consts::TAU / rate as f32).sin();
-            data.extend_from_slice(&((s * 20000.0) as i16).to_le_bytes());
-            data.extend_from_slice(&((s * 2000.0) as i16).to_le_bytes());
+            let t = i as f32 * std::f32::consts::TAU / rate as f32;
+            data.extend_from_slice(&(((t * 100.0).sin() * 8000.0) as i16).to_le_bytes());
+            data.extend_from_slice(&(((t * 1000.0).sin() * 8000.0) as i16).to_le_bytes());
         }
         let mut wav = Vec::new();
         for part in [
@@ -505,7 +557,7 @@ mod tests {
             Ok(())
         })
         .unwrap();
-        mpv.set_property("af", METER_FILTER).unwrap();
+        mpv.set_property("af", meter_filter().as_str()).unwrap();
         mpv.command("loadfile", &[path.to_str().unwrap(), "replace"])
             .unwrap();
         let backend = MpvBackend {
@@ -515,15 +567,29 @@ mod tests {
         let mut got = None;
         for _ in 0..30 {
             std::thread::sleep(std::time::Duration::from_millis(100));
-            if let Some(l) = backend.levels_db() {
-                got = Some(l);
+            if let Some(bands) = backend.spectrum_db() {
+                got = Some(bands);
                 break;
             }
         }
         let _ = std::fs::remove_file(&path);
-        let (l, r) = got.expect("meter metadata");
-        assert!((l + 7.3).abs() < 0.5, "{l}");
-        assert!((r + 27.3).abs() < 0.5, "{r}");
+        let bands = got.expect("analyzer metadata");
+        let nearest = |hz: f32| {
+            (0..SPECTRUM_BANDS)
+                .min_by(|&a, &b| {
+                    let d = |i| (spectrum_band_hz(i) / hz).ln().abs();
+                    d(a).total_cmp(&d(b))
+                })
+                .unwrap()
+        };
+        let (low, mid) = (nearest(100.0), nearest(1000.0));
+        let mut order: Vec<usize> = (0..SPECTRUM_BANDS).collect();
+        order.sort_by(|&a, &b| bands[b].total_cmp(&bands[a]));
+        assert!(
+            order[..2].contains(&low) && order[..2].contains(&mid),
+            "{bands:?}"
+        );
+        assert!(bands[SPECTRUM_BANDS - 1] < bands[mid] - 20.0, "{bands:?}");
     }
 
     #[test]

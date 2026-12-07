@@ -2865,7 +2865,7 @@ impl AppState {
                 return self.sync_mini_style(false);
             }
             Message::ClassicButton(b) => return self.classic_button(b),
-            Message::ClassicVuTick => self.classic_vu_tick(),
+            Message::ClassicVisTick => self.classic_vis_tick(),
             Message::ClassicMarqueeTick => {
                 self.classic_marquee = self.classic_marquee.wrapping_add(1);
             }

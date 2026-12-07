@@ -175,7 +175,7 @@ impl AppState {
             skin_eq_shade: false,
             skin_pl_shade: false,
             classic_remaining: false,
-            classic_vu: (0.0, 0.0),
+            classic_vis: crate::classic::ClassicVis::default(),
             classic_native_resize: None,
             classic_marquee: 0,
             language: Language::system_default(),
@@ -730,10 +730,10 @@ impl AppState {
         // OS light/dark switches (only matters while following system,
         // but cheap enough to always track).
         let system_theme = iced::system::theme_changes().map(Message::SystemThemeChanged);
-        // Classic windowshade VU meter: only while it shows and moves.
-        let vu = if self.classic_vu_running() {
-            iced::time::every(std::time::Duration::from_millis(VU_TICK_MS))
-                .map(|_| Message::ClassicVuTick)
+        // Classic skin spectrum analyzer: only while it moves.
+        let vu = if self.classic_vis_running() {
+            iced::time::every(std::time::Duration::from_millis(VIS_TICK_MS))
+                .map(|_| Message::ClassicVisTick)
         } else {
             iced::Subscription::none()
         };

@@ -246,11 +246,16 @@
   fire on release over themselves (`Message::ClassicButton`), no
   minimize (Wayland). Every window shades (`skin_*_shade`); the time
   flips to remaining (`skin_remaining`); clutter D toggles 1x/2x.
-  Windowshade VU meter: mpv `af` always ends with lavfi `astats`
-  (`METER_FILTER`, measures only), read as `af-metadata/yutumeter`
-  (`levels_db`) on a 40ms tick only while the shaded classic player
-  plays (`classic_vu_running`); bars jump up, fall `VU_FALL` per tick.
-  No spectrum: libmpv exposes no PCM, and fake bars would be mock data.
+  Spectrum analyzer (main box and shaded strip): libmpv exposes no
+  PCM, so mpv `af` always ends with a lavfi graph (`meter_filter`)
+  that bandpasses a mono copy into `SPECTRUM_BANDS` (19) channels
+  merged beside the real pair, one `astats` tags each band's level,
+  `pan` drops the bands (audio untouched, forced stereo). Read as
+  `af-metadata/yutumeter` (`spectrum_db`, channels 3..) on a 40ms
+  tick only while the classic player plays (`classic_vis_running`);
+  bars jump up, fall `VIS_FALL`, peaks float down. A graph that fails
+  to build kills mpv's audio: keep to core FFmpeg filters and keep
+  `analyzer_reads_band_levels_from_mpv` (ignored, libmpv) passing.
   Held sliders show a Winamp readout in the marquee (`status_for`,
   canvas-local). The EQ preamp (`eq_preamp`, `SetEqPreamp`) is a
   lavfi `volume` in front of the bands (`af_chain_with_preamp`, left

@@ -939,8 +939,8 @@ pub enum Message {
     ClassicButton(crate::classic::ClassicButton),
     /// Step the classic window's title marquee.
     ClassicMarqueeTick,
-    /// Read the levels for the classic windowshade VU meter.
-    ClassicVuTick,
+    /// Read the band levels for the classic skin spectrum analyzer.
+    ClassicVisTick,
     /// Classic window scale (`ctl theme size`, clutter bar D).
     SkinScaleSelected(f32),
     /// Classic window corner drag: live scale, then its end.

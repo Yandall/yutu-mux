@@ -13479,7 +13479,12 @@ fn classic_window_snapshot() {
             s.skin_main_shade = true;
             s.skin_eq_shade = true;
             s.skin_pl_shade = true;
-            s.classic_vu = (0.85, 0.55);
+        }
+        // A lively analyzer (bars falling from a sweep, peaks above).
+        for i in 0..crate::classic::VIS_BANDS {
+            let v = 0.25 + 0.7 * ((i as f32 * 0.7).sin() * 0.5 + 0.5);
+            s.classic_vis.bars[i] = v;
+            s.classic_vis.peaks[i] = (v + 0.15).min(1.0);
         }
         s.classic_remaining = std::env::var_os("YUTU_SNAPSHOT_REMAINING").is_some();
         let mut t = mk_track(
@@ -13863,20 +13868,21 @@ fn eq_preamp_steps_saves_and_survives_bypass() {
 }
 
 #[test]
-fn classic_vu_runs_only_while_the_shaded_player_plays() {
+fn classic_vis_runs_only_while_the_skin_player_plays() {
     let (mut s, dir) = classic_state();
-    assert!(!s.classic_vu_running(), "not shaded");
+    assert!(s.classic_vis_running(), "open and playing");
     let _ = s.update(Message::ClassicButton(ClassicButton::Shade));
-    assert!(s.classic_vu_running(), "shaded and playing");
-    // Paused: the bars fall to rest, then the ticks stop.
+    assert!(s.classic_vis_running(), "the shaded strip has one too");
+    // Paused: the bars and peaks fall to rest, then the ticks stop.
     s.paused = true;
-    s.classic_vu = (0.5, 0.3);
-    assert!(s.classic_vu_running());
-    for _ in 0..10 {
-        let _ = s.update(Message::ClassicVuTick);
+    s.classic_vis.bars[3] = 0.5;
+    s.classic_vis.peaks[3] = 0.7;
+    assert!(s.classic_vis_running());
+    for _ in 0..80 {
+        let _ = s.update(Message::ClassicVisTick);
     }
-    assert_eq!(s.classic_vu, (0.0, 0.0));
-    assert!(!s.classic_vu_running());
+    assert!(s.classic_vis.at_rest());
+    assert!(!s.classic_vis_running());
     set_tokens(Tokens::DARK);
     let _ = std::fs::remove_dir_all(&dir);
 }

@@ -431,8 +431,10 @@ pub mod layout {
         (215.0, 2.0, 10.0, 10.0),
     ];
     pub const SHADE_POSITION: Rect = (226.0, 4.0, 17.0, 7.0);
-    /// The shaded strip's visualizer box (VU meter).
+    /// The shaded strip's visualizer box (spectrum analyzer).
     pub const SHADE_VIS: Rect = (79.0, 5.0, 38.0, 5.0);
+    /// The main window's visualizer box (spectrum analyzer).
+    pub const VIS: Rect = (24.0, 43.0, 76.0, 16.0);
     pub const SHADE_TIME: (f32, f32) = (127.0, 4.0);
     pub const PLAY_PAUSE: Rect = (26.0, 28.0, 9.0, 9.0);
     /// Time digits' left edges (minutes, minutes, seconds, seconds).

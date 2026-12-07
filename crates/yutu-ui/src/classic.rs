@@ -48,28 +48,59 @@ pub(crate) const SKIN_SCALE_DEFAULT: f32 = 2.0;
 const SKIN_SCALE_STEP: f32 = 0.25;
 /// How often the song title marquee steps one character.
 pub(crate) const MARQUEE_STEP_MS: u64 = 200;
-/// VU meter refresh while it shows (about 25 frames a second).
-pub(crate) const VU_TICK_MS: u64 = 40;
-/// VU meter floor: quieter than this reads as an empty bar.
-const VU_FLOOR_DB: f32 = -48.0;
-/// VU fall per tick (bars jump up, sink back smoothly).
-const VU_FALL: f32 = 0.08;
+/// Spectrum analyzer refresh while it moves (about 25 frames a second).
+pub(crate) const VIS_TICK_MS: u64 = 40;
+/// Analyzer bars (Winamp's 19; the player measures the same count).
+pub(crate) const VIS_BANDS: usize = 19;
+/// Band level range shown, in dB: the floor is an empty bar, the top
+/// a full one (a loud master's half-octave bands sit near -25 dB).
+const VIS_FLOOR_DB: f32 = -66.0;
+const VIS_TOP_DB: f32 = -12.0;
+/// Lift per band, low to high (music carries less energy up top than
+/// the pink noise the range was set with; Winamp's bars stay lively).
+const VIS_TILT_DB: f32 = 0.35;
+/// Bar fall per tick (bars jump up, sink back smoothly).
+const VIS_FALL: f32 = 0.06;
+/// Peak dot fall per tick (slower than the bars, so they float).
+const VIS_PEAK_FALL: f32 = 0.015;
 
-/// A level in dB as a 0..1 bar length.
-pub(crate) fn vu_frac(db: f32) -> f32 {
+/// One band's level in dB as a 0..1 bar height.
+pub(crate) fn vis_frac(db: f32, band: usize) -> f32 {
     if db.is_finite() {
-        ((db - VU_FLOOR_DB) / -VU_FLOOR_DB).clamp(0.0, 1.0)
+        let lifted = db + VIS_TILT_DB * band as f32;
+        ((lifted - VIS_FLOOR_DB) / (VIS_TOP_DB - VIS_FLOOR_DB)).clamp(0.0, 1.0)
     } else {
         0.0
     }
 }
 
-/// One meter step: rise at once to a louder level, fall gently.
-pub(crate) fn vu_step(shown: f32, target: f32) -> f32 {
-    if target >= shown {
-        target
-    } else {
-        (shown - VU_FALL).max(target)
+/// The spectrum analyzer's bars and peak dots (0..1 each).
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub(crate) struct ClassicVis {
+    pub bars: [f32; VIS_BANDS],
+    pub peaks: [f32; VIS_BANDS],
+}
+
+impl ClassicVis {
+    /// Nothing left to draw (every bar and peak down).
+    pub(crate) fn at_rest(&self) -> bool {
+        self.bars.iter().chain(&self.peaks).all(|v| *v <= 0.0)
+    }
+
+    /// One step toward the measured heights (`None`: silence): bars
+    /// rise at once and fall gently, peaks ride the bars and float down
+    /// slower.
+    pub(crate) fn step(&mut self, target: Option<&[f32]>) {
+        for i in 0..VIS_BANDS {
+            let t = target.and_then(|t| t.get(i)).copied().unwrap_or(0.0);
+            let bar = &mut self.bars[i];
+            *bar = if t >= *bar {
+                t
+            } else {
+                (*bar - VIS_FALL).max(t)
+            };
+            self.peaks[i] = (self.peaks[i] - VIS_PEAK_FALL).max(*bar).max(0.0);
+        }
     }
 }
 
@@ -110,10 +141,15 @@ pub(crate) struct ClassicAssets {
     /// beneath images, so the curve over the graph background must be
     /// images too).
     eq_dots: Vec<Handle>,
-    /// VU meter colors as 1x1 images, quiet (left) to loud (right):
-    /// the skin's `viscolor.txt` spectrum colors, or a green to red
-    /// ramp when the skin has none.
-    vu_dots: Vec<Handle>,
+    /// Analyzer bars by height, as column images (bar `h` pixels tall
+    /// is `vis_bars[h - 1]`): the main window's 16-row box and the
+    /// shaded strip's 5-row one. Colors by row, Winamp style: the
+    /// skin's `viscolor.txt` spectrum rows (loud on top), or a green to
+    /// red ramp when the skin has none.
+    vis_bars: Vec<Handle>,
+    vis_bars_shade: Vec<Handle>,
+    /// Peak dot color (`viscolor.txt` row 23) as a 1x1 image.
+    vis_peak: Handle,
     pl_normal: iced::Color,
     pl_current: iced::Color,
     pl_bg: iced::Color,
@@ -258,28 +294,43 @@ impl ClassicAssets {
         }
         let p = skin.pledit;
         // viscolor.txt rows 2..=17 run loud (top) to quiet (bottom).
-        let vu_colors: Vec<yutu_core::theme::Rgba> = if skin.viscolor.len() >= 18 {
-            skin.viscolor[2..18].iter().rev().copied().collect()
+        let rgba = |c: yutu_core::theme::Rgba| [c.r, c.g, c.b, 0xFF];
+        let grad: Vec<[u8; 4]> = if skin.viscolor.len() >= 18 {
+            skin.viscolor[2..18].iter().map(|c| rgba(*c)).collect()
         } else {
             (0..16)
                 .map(|i| {
-                    let t = i as f32 / 15.0;
+                    let t = 1.0 - i as f32 / 15.0;
                     let green = yutu_core::theme::Rgba::rgb(0x20, 0xD0, 0x20);
                     let yellow = yutu_core::theme::Rgba::rgb(0xE8, 0xD0, 0x20);
                     let red = yutu_core::theme::Rgba::rgb(0xE8, 0x30, 0x20);
-                    if t < 0.6 {
+                    rgba(if t < 0.6 {
                         green.mix(yellow, t / 0.6)
                     } else {
                         yellow.mix(red, (t - 0.6) / 0.4)
-                    }
+                    })
                 })
                 .collect()
         };
+        // A bar `h` tall shows the bottom `h` rows of the box.
+        let columns = |rows: &[[u8; 4]]| -> Vec<Handle> {
+            (1..=rows.len())
+                .map(|h| {
+                    let px = rows[rows.len() - h..].concat();
+                    Handle::from_rgba(1, h as u32, px)
+                })
+                .collect()
+        };
+        let shade_rows: Vec<[u8; 4]> = (0..5).map(|y| grad[(y * 16 + 8) / 5]).collect();
+        let peak = skin
+            .viscolor
+            .get(23)
+            .copied()
+            .unwrap_or(yutu_core::theme::Rgba::rgb(0x96, 0x96, 0x96));
         Self {
-            vu_dots: vu_colors
-                .into_iter()
-                .map(|c| Handle::from_rgba(1, 1, vec![c.r, c.g, c.b, 0xFF]))
-                .collect(),
+            vis_bars: columns(&grad),
+            vis_bars_shade: columns(&shade_rows),
+            vis_peak: Handle::from_rgba(1, 1, rgba(peak).to_vec()),
             sprites,
             nums_ex,
             has_eq: skin.has(winamp::Sheet::Eqmain),
@@ -737,8 +788,8 @@ pub(crate) struct ClassicWindow<'a> {
     pub current: Option<usize>,
     /// The time display counts down (remaining time).
     pub remaining: bool,
-    /// Windowshade VU meter, left / right (0..1).
-    pub vu: (f32, f32),
+    /// Spectrum analyzer (main window box and shaded strip).
+    pub vis: ClassicVis,
     /// Resize through the compositor (Hyprland keeps a resized
     /// window's center, so a client-side drag would chase itself).
     pub native_resize: bool,
@@ -891,6 +942,45 @@ impl ClassicWindow<'_> {
 
     /// The shaded main window: title strip with mini time, position
     /// and transport (the strip's art carries the button faces).
+    /// The analyzer's bars and peak dots in a box (`(x, y, height)` at
+    /// 1x), each bar `width` wide every `stride` pixels. Column images
+    /// stretched sideways, never fills: fills draw beneath images.
+    fn draw_vis(&self, frame: &mut Frame, at: (f32, f32, f32), bar: (f32, f32), shade: bool) {
+        let (x0, y0, h) = at;
+        let (stride, width) = bar;
+        let columns = if shade {
+            &self.assets.vis_bars_shade
+        } else {
+            &self.assets.vis_bars
+        };
+        let k = self.scale;
+        let img = |h: &Handle| canvas::Image::new(h.clone()).filter_method(FilterMethod::Nearest);
+        for i in 0..VIS_BANDS {
+            let x = (x0 + i as f32 * stride) * k;
+            let rows = (self.vis.bars[i] * h).round() as usize;
+            if let Some(col) = rows.checked_sub(1).and_then(|r| columns.get(r)) {
+                let top = y0 + h - rows as f32;
+                frame.draw_image(
+                    Rectangle::new(
+                        Point::new(x, top * k),
+                        iced::Size::new(width * k, rows as f32 * k),
+                    ),
+                    img(col),
+                );
+            }
+            let peak = (self.vis.peaks[i] * h).round();
+            if peak >= 1.0 {
+                frame.draw_image(
+                    Rectangle::new(
+                        Point::new(x, (y0 + h - peak) * k),
+                        iced::Size::new(width * k, k),
+                    ),
+                    img(&self.assets.vis_peak),
+                );
+            }
+        }
+    }
+
     fn draw_main_shade(&self, frame: &mut Frame, state: &ClassicPress) {
         let pressed = |b: ClassicButton| state.button.is_some_and(|(p, _)| p == b) && state.over;
         self.draw_sprite(frame, S::MAIN_SHADE, 0.0, 0.0);
@@ -921,27 +1011,10 @@ impl ClassicWindow<'_> {
             );
             self.draw_glyphs(frame, &text, L::SHADE_TIME.0, L::SHADE_TIME.1);
         }
-        // VU meter in the strip's visualizer box (Winamp's windowshade
-        // look): left channel on top, right below, quiet to loud in the
-        // skin's colors. Images, not fills: fills draw under images.
-        if self.play == ClassicPlay::Playing && !self.assets.vu_dots.is_empty() {
-            let (vx, vy, vw) = (L::SHADE_VIS.0, L::SHADE_VIS.1, L::SHADE_VIS.2);
-            let k = self.scale;
-            let n = self.assets.vu_dots.len();
-            for (row, level) in [(0.0, self.vu.0), (3.0, self.vu.1)] {
-                let len = (level.clamp(0.0, 1.0) * vw).round() as usize;
-                for x in 0..len {
-                    let dot = &self.assets.vu_dots[(x * n / vw as usize).min(n - 1)];
-                    frame.draw_image(
-                        Rectangle::new(
-                            Point::new((vx + x as f32) * k, (vy + row) * k),
-                            iced::Size::new(k, 2.0 * k),
-                        ),
-                        canvas::Image::new(dot.clone()).filter_method(FilterMethod::Nearest),
-                    );
-                }
-            }
-        }
+        // The analyzer in the strip's visualizer box (Winamp's
+        // windowshade look: 1px bars, 2px apart).
+        let (vx, vy, vw, vh) = L::SHADE_VIS;
+        self.draw_vis(frame, (vx, vy, vh), (vw / VIS_BANDS as f32, 1.0), true);
         self.draw_sprite(
             frame,
             S::MAIN_SHADE_POSITION,
@@ -962,6 +1035,9 @@ impl ClassicWindow<'_> {
         let pressed = |b: ClassicButton| state.button.is_some_and(|(p, _)| p == b) && state.over;
         self.draw_sprite(frame, S::MAIN_WINDOW, 0.0, 0.0);
         self.draw_sprite(frame, S::TITLE_BAR_SELECTED, 0.0, 0.0);
+        // Spectrum analyzer: 19 bars, 3px wide and 1px apart.
+        let (vx, vy, vw, vh) = L::VIS;
+        self.draw_vis(frame, (vx, vy, vh), (vw / VIS_BANDS as f32, 3.0), false);
         if pressed(ClassicButton::Options) {
             self.draw_sprite(frame, S::OPTIONS_DEPRESSED, L::OPTIONS.0, L::OPTIONS.1);
         }
@@ -1796,7 +1872,7 @@ impl AppState {
             tracks: self.queue.items(),
             current: self.queue.position(),
             remaining: self.classic_remaining,
-            vu: self.classic_vu,
+            vis: self.classic_vis,
             native_resize: self.mini.is_some_and(|m| m.platform.hyprland()),
         })
         .width(iced::Length::Fixed(size.width))
@@ -1965,30 +2041,28 @@ impl AppState {
         }
     }
 
-    /// The windowshade VU meter shows and moves: classic mini player
-    /// open and shaded, something playing (or bars still falling).
-    pub(crate) fn classic_vu_running(&self) -> bool {
+    /// The spectrum analyzer moves: classic mini player open and
+    /// something playing (or bars still falling).
+    pub(crate) fn classic_vis_running(&self) -> bool {
         self.mini.is_some_and(|m| m.classic)
             && self.classic.is_some()
-            && self.skin_main_shade
-            && (self.classic_play() == ClassicPlay::Playing
-                || self.classic_vu.0 > 0.0
-                || self.classic_vu.1 > 0.0)
+            && (self.classic_play() == ClassicPlay::Playing || !self.classic_vis.at_rest())
     }
 
-    /// One VU step: read the levels (silence when paused or stopped)
-    /// and move the bars toward them.
-    pub(crate) fn classic_vu_tick(&mut self) {
-        let target = match (&self.audio, self.classic_play()) {
-            (Some(audio), ClassicPlay::Playing) => audio
-                .levels_db()
-                .map_or((0.0, 0.0), |(l, r)| (vu_frac(l), vu_frac(r))),
-            _ => (0.0, 0.0),
+    /// One analyzer step: read the band levels (silence when paused or
+    /// stopped) and move the bars toward them.
+    pub(crate) fn classic_vis_tick(&mut self) {
+        let target: Option<Vec<f32>> = match (&self.audio, self.classic_play()) {
+            (Some(audio), ClassicPlay::Playing) => audio.spectrum_db().map(|bands| {
+                bands
+                    .iter()
+                    .enumerate()
+                    .map(|(i, db)| vis_frac(*db, i))
+                    .collect()
+            }),
+            _ => None,
         };
-        self.classic_vu = (
-            vu_step(self.classic_vu.0, target.0),
-            vu_step(self.classic_vu.1, target.1),
-        );
+        self.classic_vis.step(target.as_deref());
     }
 
     /// The title marquee needs stepping (classic window open with a
@@ -2183,15 +2257,28 @@ mod tests {
     }
 
     #[test]
-    fn vu_maps_decibels_and_falls_gently() {
-        assert_eq!(vu_frac(0.0), 1.0);
-        assert_eq!(vu_frac(-24.0), 0.5);
-        assert_eq!(vu_frac(-90.0), 0.0);
-        assert_eq!(vu_frac(f32::NEG_INFINITY), 0.0);
-        // Up at once, down by one fall step at most.
-        assert_eq!(vu_step(0.2, 0.9), 0.9);
-        assert!((vu_step(0.9, 0.0) - (0.9 - VU_FALL)).abs() < 1e-6);
-        assert_eq!(vu_step(0.05, 0.0), 0.0);
+    fn vis_maps_decibels_and_falls_gently() {
+        assert_eq!(vis_frac(VIS_TOP_DB, 0), 1.0);
+        assert_eq!(vis_frac(-90.0, 0), 0.0);
+        assert_eq!(vis_frac(f32::NEG_INFINITY, 3), 0.0);
+        // A loud master's band sits in the upper half, higher bands
+        // lifted a little.
+        assert!((0.6..0.9).contains(&vis_frac(-25.0, 0)));
+        assert!(vis_frac(-25.0, 18) > vis_frac(-25.0, 0));
+        let mut v = ClassicVis::default();
+        assert!(v.at_rest());
+        let mut t = [0.0; VIS_BANDS];
+        t[4] = 0.9;
+        v.step(Some(&t));
+        assert_eq!((v.bars[4], v.peaks[4]), (0.9, 0.9), "bars jump up");
+        v.step(None);
+        assert!((v.bars[4] - (0.9 - VIS_FALL)).abs() < 1e-6);
+        assert!((v.peaks[4] - (0.9 - VIS_PEAK_FALL)).abs() < 1e-6);
+        assert!(v.peaks[4] > v.bars[4], "peaks float above the bars");
+        for _ in 0..200 {
+            v.step(None);
+        }
+        assert!(v.at_rest());
     }
 
     #[test]

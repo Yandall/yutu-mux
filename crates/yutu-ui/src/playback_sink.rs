@@ -171,13 +171,14 @@ impl AudioOut {
         }
     }
 
-    /// Left / right level (dB) of what is playing, for the Winamp skin
-    /// VU meter (mpv only: rodio has no filter graph to measure in).
-    pub(crate) fn levels_db(&self) -> Option<(f32, f32)> {
+    /// Spectrum band levels (dB, low to high) of what is playing, for
+    /// the Winamp skin analyzer (mpv only: rodio has no filter graph to
+    /// measure in).
+    pub(crate) fn spectrum_db(&self) -> Option<Vec<f32>> {
         match self {
             Self::Rodio(_) => None,
             #[cfg(feature = "mpv")]
-            Self::Mpv(a) => a.levels_db(),
+            Self::Mpv(a) => a.spectrum_db().map(|b| b.to_vec()),
         }
     }
 

@@ -21,7 +21,8 @@
 - EQ preamp: boost or cut everything before the bands (Settings EQ,
   the Winamp skin equalizer, `ctl eq preamp`).
 - Winamp skin sliders show what they set in the title area while held.
-- The collapsed Winamp skin player shows a live stereo level meter.
+- Winamp skin players show a live spectrum analyzer, like Winamp's,
+  in the full window and the collapsed strip.
 - Artist pages show every YouTube Music shelf: albums, singles & EPs,
   videos, live performances, featured on, playlists and similar artists
   (#149).
