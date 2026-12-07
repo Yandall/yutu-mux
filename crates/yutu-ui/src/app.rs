@@ -99,6 +99,9 @@ pub fn run(mpris: Option<yutu_desktop::SharedPlayer>, control: bool) -> iced::Re
             let open = open
                 .then(iced::window::position)
                 .map(|at| at.map_or(Message::NoOp, Message::MainMoved));
+            // macOS: mouse utilities send back/forward as swipes.
+            #[cfg(target_os = "macos")]
+            let open = open.chain(crate::macos_nav::install(main));
             (state, iced::Task::batch([open, task]))
         },
         AppState::update,

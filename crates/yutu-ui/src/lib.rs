@@ -56,6 +56,8 @@ mod artist_shelves_tests;
 mod dialogs_menus;
 mod library_ops;
 mod lifecycle;
+#[cfg(target_os = "macos")]
+mod macos_nav;
 mod mini_player;
 mod persist;
 mod playback;

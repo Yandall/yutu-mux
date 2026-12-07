@@ -373,6 +373,7 @@ impl AppState {
                 self.heard_audio = false;
                 self.stream_opened_at = None;
                 self.autoload = false;
+                self.cancel_load();
                 self.paused = true;
                 self.status = self.language.desktop_stopped();
             }

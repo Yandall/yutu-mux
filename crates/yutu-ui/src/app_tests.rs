@@ -10371,6 +10371,84 @@ fn failed_resolve_retries_then_skips() {
 }
 
 #[test]
+#[cfg(feature = "mpv")]
+fn pause_mid_load_holds_when_the_stream_lands() {
+    // Play/pause pressed while "Loading...": the landing must keep
+    // the song paused (not start it); toggled back, it plays.
+    for (presses, want_paused) in [(1, true), (2, false)] {
+        let backend = match MpvBackend::new() {
+            Ok(b) => b,
+            Err(e) => {
+                eprintln!("SKIP: mpv unavailable in this environment: {e}");
+                return;
+            }
+        };
+        let mut s = test_state();
+        s.audio = Some(AudioOut::Mpv(backend));
+        s.queue.push(mk_track("m1", "One", "A"));
+        let _ = s.play_current_task();
+        assert_eq!(s.loading_track.as_deref(), Some("m1"));
+        for _ in 0..presses {
+            let _ = s.update(Message::TogglePause);
+        }
+        let _ = s.update(Message::UrlResolved {
+            track_id: "m1".into(),
+            result: Ok("https://r1.googlevideo.com/audio".into()),
+        });
+        assert!(s.loading_track.is_none(), "the stream landed");
+        assert_eq!(s.paused, want_paused, "{presses} press(es)");
+        let word = if want_paused { "Paused" } else { "Playing" };
+        assert!(s.status.contains(word), "{}", s.status);
+    }
+}
+
+#[test]
+fn stop_mid_load_drops_the_arrival() {
+    // Stop while the song resolves: the URL or bytes landing later
+    // are stale and must never start playback (UI and MPRIS Stop).
+    for desktop in [false, true] {
+        let mut s = test_state();
+        s.queue.push(mk_track("m1", "One", "A"));
+        s.loading_track = Some("m1".into());
+        s.resolve_attempts = 1;
+        if desktop {
+            let handle =
+                std::sync::Arc::new(std::sync::Mutex::new(yutu_desktop::MprisPlayer::default()));
+            s.mpris = Some(handle.clone());
+            handle
+                .lock()
+                .unwrap()
+                .push_command(yutu_desktop::PlayerCommand::Stop);
+            let _ = s.update(Message::Tick(std::time::Instant::now()));
+        } else {
+            let _ = s.update(Message::Stop);
+        }
+        assert!(s.loading_track.is_none(), "Stop cancels the load");
+        assert_eq!(s.resolve_attempts, 0);
+        let before = s.status.clone();
+        let t = s.update(Message::UrlResolved {
+            track_id: "m1".into(),
+            result: Ok("https://example.invalid/a.m4a".into()),
+        });
+        assert_eq!(t.units(), 0, "stale URL issues no work");
+        assert!(!s.url_cache.contains_key("m1"));
+        let t = s.update(Message::StreamResolved {
+            video_id: "m1".into(),
+            result: Ok(vec![0u8; 16]),
+        });
+        assert_eq!(t.units(), 0, "stale bytes issue no work");
+        // A late failure must not retry or skip either.
+        let t = s.update(Message::UrlResolved {
+            track_id: "m1".into(),
+            result: Err("boom".into()),
+        });
+        assert_eq!(t.units(), 0);
+        assert_eq!(s.status, before, "nothing landed");
+        assert_eq!(s.queue.current().map(|t| t.id.as_str()), Some("m1"));
+    }
+}
+
+#[test]
 fn resolve_gives_up_at_end_of_queue() {
     let mut s = test_state();
     s.queue.push(mk_track("m1", "One", "A"));
@@ -14418,4 +14496,92 @@ fn flush_density_drops_every_gap() {
     assert!((s.center_width() - (1280.0 - slots)).abs() < 0.5);
     set_tokens(Tokens::DARK);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Every way a mouse can send back/forward reaches navigation: the
+/// side buttons (X11 8/9, Wayland BTN_SIDE/EXTRA, Windows XBUTTON1/2,
+/// macOS buttons 3/4 all arrive as `Back`/`Forward`) and the Browser
+/// Back/Forward keys that vendor drivers and remappers send instead.
+#[test]
+fn mouse_side_buttons_and_browser_keys_walk_history() {
+    use iced::keyboard::{key::Named, Key, Modifiers};
+    use iced::mouse::{Button, Event as Mouse};
+    let back_inputs: Vec<Option<Message>> = vec![
+        AppState::main_event_message(iced::Event::Mouse(Mouse::ButtonPressed(Button::Back))),
+        AppState::key_message(&Key::Named(Named::BrowserBack), Modifiers::empty()),
+        AppState::key_message(&Key::Named(Named::GoBack), Modifiers::empty()),
+        #[cfg(not(target_os = "macos"))]
+        AppState::key_message(&Key::Named(Named::ArrowLeft), Modifiers::ALT),
+        #[cfg(target_os = "macos")]
+        AppState::key_message(&Key::Character("[".into()), Modifiers::LOGO),
+    ];
+    let forward_inputs: Vec<Option<Message>> = vec![
+        AppState::main_event_message(iced::Event::Mouse(Mouse::ButtonPressed(Button::Forward))),
+        AppState::key_message(&Key::Named(Named::BrowserForward), Modifiers::empty()),
+        #[cfg(not(target_os = "macos"))]
+        AppState::key_message(&Key::Named(Named::ArrowRight), Modifiers::ALT),
+        #[cfg(target_os = "macos")]
+        AppState::key_message(&Key::Character("]".into()), Modifiers::LOGO),
+    ];
+    for (back, forward) in back_inputs
+        .into_iter()
+        .zip(forward_inputs.into_iter().cycle())
+    {
+        let back = back.expect("back input maps to a message");
+        let forward = forward.expect("forward input maps to a message");
+        assert!(matches!(back, Message::NavBack), "{back:?}");
+        assert!(matches!(forward, Message::NavForward), "{forward:?}");
+        let mut s = test_state();
+        let _ = s.update(Message::Navigate(Route::Search));
+        let _ = s.update(Message::Navigate(Route::Settings));
+        let _ = s.update(back);
+        assert_eq!(s.route, Route::Search);
+        let _ = s.update(forward);
+        assert_eq!(s.route, Route::Settings);
+    }
+    // Side releases never touch a queue drag (left release owns it).
+    assert!(
+        AppState::main_event_message(iced::Event::Mouse(Mouse::ButtonReleased(Button::Back)))
+            .is_none()
+    );
+    // Plain arrows stay free for scrolling and text carets.
+    assert!(AppState::key_message(&Key::Named(Named::ArrowLeft), Modifiers::empty()).is_none());
+    assert!(AppState::key_message(&Key::Named(Named::ArrowLeft), Modifiers::CTRL).is_none());
+}
+
+/// The app listens for side buttons only when no widget captured the
+/// press: no widget on any page may swallow them (rows, cards, lists,
+/// scrollables, inputs).
+#[test]
+fn no_widget_swallows_mouse_side_buttons() {
+    use iced::mouse::{Button, Event as Mouse};
+    for route in [
+        Route::Home,
+        Route::Search,
+        Route::History,
+        Route::Discovery,
+        Route::Settings,
+    ] {
+        let mut s = test_state();
+        let size = iced::Size::new(1280.0, 800.0);
+        let _ = s.update(Message::WindowResized(size));
+        let _ = s.update(Message::Navigate(route.clone()));
+        settle(&mut s);
+        let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), size, s.view());
+        for y in (10..800).step_by(80) {
+            for x in (10..1280).step_by(80) {
+                sim.point_at(iced::Point::new(x as f32, y as f32));
+                for button in [Button::Back, Button::Forward] {
+                    let status = sim.simulate([
+                        iced::Event::Mouse(Mouse::ButtonPressed(button)),
+                        iced::Event::Mouse(Mouse::ButtonReleased(button)),
+                    ]);
+                    assert!(
+                        status.iter().all(|s| *s == iced::event::Status::Ignored),
+                        "{route:?}: {button:?} captured at ({x}, {y})"
+                    );
+                }
+            }
+        }
+    }
 }

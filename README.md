@@ -4,6 +4,7 @@ Native Rust YouTube Music desktop app. Iced UI (no webview). Linux, macOS, and W
 
 ## Content
 
+- [Highlights](#highlights)
 - [Features](#features)
 - [Screenshots](#screenshots)
 - [Install](#install)
@@ -16,6 +17,34 @@ Native Rust YouTube Music desktop app. Iced UI (no webview). Linux, macOS, and W
 - [Layout](#layout)
 - [Contributing](#contributing)
 - [License](#license)
+
+## Highlights
+
+- **Lightweight and native**: pure Rust with an Iced UI, no browser
+  engine or Electron inside. The whole app uses only about 100 MB of
+  memory while playing (measured on macOS).
+- **Premium quality when you have it**: signed-in YouTube Music Premium
+  accounts stream 256 kbps AAC; everyone else gets the standard 128 kbps.
+- **Synced lyrics everywhere**: time-synced lyrics from LRCLIB in Now
+  Playing, the Lyrics page and the mini player, with optional romaji
+  under Japanese lyrics so you can sing along.
+- **Mini player**: a small floating, always-on-top window with controls,
+  a progress ring tinted by the cover and a rolling lyrics ticker.
+- **Bring your playlists**: import from YouTube Music, Spotify, Apple
+  Music or Deezer links, or a CSV export. Music videos are swapped for
+  their song versions, and any playlist exports back to CSV.
+- **Your library, in sync**: sign in by importing a cookie file to get
+  your playlists, likes and history with two-way sync.
+- **Better sound**: a 10-band graphic EQ and volume leveling so quiet
+  songs play as loud as the rest.
+- **Smart queue**: a manual queue kept apart from the autoplay radio
+  tail, true shuffle, repeat, and drag-to-reorder.
+- **Fits your desktop**: MPRIS and media keys (Windows media flyout
+  too), Last.fm and ListenBrainz scrobbling, a responsive layout from
+  phone-sized windows to ultrawide, English and Spanish UI, and in-app
+  updates.
+- **Scriptable**: an opt-in local control socket lets you drive the
+  running app with `yutu-mux ctl` (see [docs/CONTROL.md](docs/CONTROL.md)).
 
 ## Features
 

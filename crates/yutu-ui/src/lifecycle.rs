@@ -660,19 +660,9 @@ impl AppState {
 
     pub fn subscription(&self) -> iced::Subscription<Message> {
         let keys = iced::keyboard::listen().filter_map(|event| match event {
-            iced::keyboard::Event::KeyPressed { key, .. } => match key.as_ref() {
-                iced::keyboard::Key::Named(iced::keyboard::key::Named::Space) => {
-                    Some(Message::TogglePause)
-                }
-                iced::keyboard::Key::Character(" ") => Some(Message::TogglePause),
-                iced::keyboard::Key::Character("/") => Some(Message::FocusSearch),
-                iced::keyboard::Key::Character("n") => Some(Message::Next),
-                iced::keyboard::Key::Character("p") => Some(Message::Prev),
-                iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape) => {
-                    Some(Message::CloseContext)
-                }
-                _ => None,
-            },
+            iced::keyboard::Event::KeyPressed { key, modifiers, .. } => {
+                Self::key_message(&key, modifiers)
+            }
             _ => None,
         });
         // Suggest navigation lives on its own subscription so it only
@@ -781,8 +771,13 @@ impl AppState {
         } else {
             iced::Subscription::none()
         };
+        #[cfg(target_os = "macos")]
+        let swipe_nav = crate::macos_nav::subscription();
+        #[cfg(not(target_os = "macos"))]
+        let swipe_nav = iced::Subscription::none();
         iced::Subscription::batch([
             keys,
+            swipe_nav,
             suggest_keys,
             tick,
             events,
@@ -798,9 +793,47 @@ impl AppState {
         ])
     }
 
+    /// App-level message for a key press no widget claimed.
+    /// Back/forward also arrive as keys: many mice (vendor firmware,
+    /// Solaar/logiops, Logi Options, Synapse, input remappers) send
+    /// their side buttons as the Browser Back/Forward keys (XF86Back
+    /// on Linux, VK_BROWSER_BACK on Windows) instead of mouse buttons,
+    /// so both reach `NavBack`/`NavForward`. The OS shortcut joins
+    /// them: Alt+Left/Right on Linux/Windows, Cmd+[ / Cmd+] on macOS
+    /// (Alt+arrows there are word jumps in text fields).
+    pub(crate) fn key_message(
+        key: &iced::keyboard::Key,
+        modifiers: iced::keyboard::Modifiers,
+    ) -> Option<Message> {
+        use iced::keyboard::key::Named;
+        use iced::keyboard::Key;
+        match key.as_ref() {
+            Key::Named(Named::BrowserBack | Named::GoBack) => Some(Message::NavBack),
+            Key::Named(Named::BrowserForward) => Some(Message::NavForward),
+            #[cfg(not(target_os = "macos"))]
+            Key::Named(Named::ArrowLeft) if modifiers.alt() && !modifiers.control() => {
+                Some(Message::NavBack)
+            }
+            #[cfg(not(target_os = "macos"))]
+            Key::Named(Named::ArrowRight) if modifiers.alt() && !modifiers.control() => {
+                Some(Message::NavForward)
+            }
+            #[cfg(target_os = "macos")]
+            Key::Character("[") if modifiers.logo() => Some(Message::NavBack),
+            #[cfg(target_os = "macos")]
+            Key::Character("]") if modifiers.logo() => Some(Message::NavForward),
+            Key::Named(Named::Space) | Key::Character(" ") => Some(Message::TogglePause),
+            Key::Character("/") => Some(Message::FocusSearch),
+            Key::Character("n") => Some(Message::Next),
+            Key::Character("p") => Some(Message::Prev),
+            Key::Named(Named::Escape) => Some(Message::CloseContext),
+            _ => None,
+        }
+    }
+
     /// App-level message for a main window event the app tracks
     /// (cursor, size, side buttons, drag press/release).
-    fn main_event_message(event: iced::Event) -> Option<Message> {
+    pub(crate) fn main_event_message(event: iced::Event) -> Option<Message> {
         match event {
             iced::Event::Mouse(iced::mouse::Event::CursorMoved { position }) => {
                 Some(Message::CursorMoved(position))

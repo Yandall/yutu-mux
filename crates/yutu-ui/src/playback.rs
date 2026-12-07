@@ -352,6 +352,15 @@ impl AppState {
         iced::Task::batch(follow_tasks)
     }
 
+    /// Abandon the in-flight load (Stop): its URL/bytes arrival no
+    /// longer matches `loading_track`, so it drops as stale and never
+    /// starts playback. The restore seek dies with it.
+    pub(crate) fn cancel_load(&mut self) {
+        self.loading_track = None;
+        self.resolve_attempts = 0;
+        self.pending_resume = None;
+    }
+
     /// Resolve failure for the loading track: retry the same load up
     /// to [`MAX_RESOLVE_ATTEMPTS`] (transient yt-dlp/network flakes),
     /// then skip forward when a next song exists, else report honestly
@@ -425,6 +434,9 @@ impl AppState {
         match &self.audio {
             Some(audio) => match audio.play_stream_url(url) {
                 Ok(()) => {
+                    // Paused mid-load (play/pause while "Loading..."):
+                    // the landing must honor it, not start the song.
+                    let paused_mid_load = self.paused && !self.autoload;
                     self.loading_track = None;
                     self.stream_opened_at = Some((std::time::Instant::now(), t.id.clone()));
                     self.status = self.language.playing_line(&t.title, &t.artist);
@@ -446,6 +458,11 @@ impl AppState {
                             audio.pause();
                         }
                         self.paused = true;
+                        self.status = self.language.paused_line(&t.title, &t.artist);
+                    } else if paused_mid_load {
+                        if let Some(audio) = &self.audio {
+                            audio.pause();
+                        }
                         self.status = self.language.paused_line(&t.title, &t.artist);
                     }
                     true
