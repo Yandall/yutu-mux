@@ -32,10 +32,6 @@ Native Rust YouTube Music desktop app. Iced UI (no webview). Linux, macOS, and W
   swapped side panels, and your pick of player bar controls (make your
   own with [docs/CREATING_A_THEME.md](docs/CREATING_A_THEME.md))
 
-Honest limits: free-tier bitrate ceiling (128 kbps AAC is YouTube's,
-not ours; a signed-in Premium account streams 256 kbps AAC), no offline keep (streaming only), PO-token 403s
-surface as errors.
-
 ## Screenshots
 
 ![Playlist view](assets/screenshots/yutu-mux-screenshot-1.png)
