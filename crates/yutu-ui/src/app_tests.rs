@@ -8974,6 +8974,7 @@ fn layout_snapshots() {
         "artist",
         "artistmore",
         "settings",
+        "fontmenu",
         "nowplaying",
         "romaji",
         "history",
@@ -9073,6 +9074,13 @@ fn layout_snapshots() {
                     }
                 }
                 "settings" => s.navigate(Route::Settings),
+                // Font pick open: the list hangs past the settings
+                // scroll area over the player bar, every row drawn.
+                "fontmenu" => {
+                    s.navigate(Route::Settings);
+                    s.font_rows = (0..30).map(|i| format!("Font family {i}")).collect();
+                    s.sort_menu = Some(SelectMenu::FontFamily);
+                }
                 "history" => s.navigate(Route::History),
                 "nowplaying" => {
                     s.drawer_open = true;
