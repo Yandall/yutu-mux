@@ -481,6 +481,10 @@ pub(crate) enum ClassicHit {
     Volume,
     /// Equalizer band slider `i`.
     EqBand(usize),
+    /// Equalizer preamp slider.
+    Preamp,
+    /// Balance (no balance in the app: shows its status only).
+    Balance,
     /// Playlist row (index into the visible rows).
     PlRow(usize),
     PlScroll,
@@ -515,6 +519,8 @@ pub(crate) fn classic_hit(p: Point, stack: Stack) -> ClassicHit {
         return ClassicHit::Seek;
     } else if hit(L::VOLUME, p) {
         return ClassicHit::Volume;
+    } else if hit(L::BALANCE, p) {
+        return ClassicHit::Balance;
     }
     if hit(L::TITLE_BAR, p) {
         return ClassicHit::Drag;
@@ -524,6 +530,9 @@ pub(crate) fn classic_hit(p: Point, stack: Stack) -> ClassicHit {
             return ClassicHit::Drag;
         }
         if !stack.eq_shade {
+            if hit(shift(L::EQ_PREAMP, y), p) {
+                return ClassicHit::Preamp;
+            }
             for (i, x) in L::EQ_BANDS_X.iter().enumerate() {
                 if hit((*x, y + L::EQ_BAND_Y, L::EQ_BAND_W, L::EQ_BAND_H), p) {
                     return ClassicHit::EqBand(i);
@@ -586,6 +595,44 @@ fn gain_frac(g: f32) -> f32 {
         .clamp(0.0, 1.0)
 }
 
+/// An EQ gain the way it lands (half-dB steps), signed.
+fn db_text(g: f32) -> String {
+    format!("{:+.1} DB", (g * 2.0).round() / 2.0)
+}
+
+/// Band frequency label: `62HZ`, `1KHZ`, `16KHZ`.
+fn freq_text(i: usize) -> String {
+    let f = yutu_player::EQ_FREQUENCIES[i.min(yutu_player::BAND_COUNT - 1)];
+    if f >= 1000.0 {
+        format!("{}KHZ", (f / 1000.0).round())
+    } else {
+        format!("{}HZ", f.round())
+    }
+}
+
+/// Status text for a held control (shown in the title marquee).
+pub(crate) fn status_for(hit: ClassicHit, value: f32, duration: f32) -> Option<String> {
+    Some(match hit {
+        ClassicHit::Seek | ClassicHit::ShadeSeek => {
+            let pct = if duration > 0.0 {
+                (value / duration * 100.0).round() as u32
+            } else {
+                0
+            };
+            format!(
+                "SEEK TO: {}/{} ({pct}%)",
+                clock(value.max(0.0) as u64),
+                clock(duration.max(0.0) as u64)
+            )
+        }
+        ClassicHit::Volume => format!("VOLUME: {}%", (value * 100.0).round() as u32),
+        ClassicHit::Balance => "BALANCE: CENTER".to_string(),
+        ClassicHit::EqBand(i) => format!("EQ: {} {}", freq_text(i), db_text(value)),
+        ClassicHit::Preamp => format!("PREAMP: {}", db_text(value)),
+        _ => return None,
+    })
+}
+
 /// `m:ss` (or `h:mm:ss` past an hour).
 fn clock(secs: u64) -> String {
     if secs >= 3600 {
@@ -634,6 +681,7 @@ pub(crate) struct ClassicWindow<'a> {
     pub marquee_step: u32,
     pub eq_on: bool,
     pub eq_gains: [f32; yutu_player::BAND_COUNT],
+    pub eq_preamp: f32,
     pub tracks: &'a [Track],
     pub current: Option<usize>,
     /// The time display counts down (remaining time).
@@ -660,6 +708,9 @@ pub(crate) struct ClassicPress {
     /// Corner drag in progress: where it started (window px) and the
     /// scale then.
     resize: Option<(Point, f32)>,
+    /// What a held control is setting, shown in the title marquee
+    /// (Winamp: "VOLUME: 48%", "EQ: 250HZ +3.0 DB").
+    status: Option<String>,
 }
 
 impl ClassicWindow<'_> {
@@ -669,6 +720,36 @@ impl ClassicWindow<'_> {
 
     fn seek_value(&self, x: f32) -> f32 {
         (slider_frac(L::POSITION, L::POSITION_THUMB_W, x) * self.duration).round()
+    }
+
+    /// A held slider at `p`: its message, with the marquee status set.
+    fn slide(&self, state: &mut ClassicPress, hit: ClassicHit, p: Point) -> Action<Message> {
+        let eq_y = self.stack.eq_y.unwrap_or(0.0);
+        let (msg, value) = match hit {
+            ClassicHit::Seek => {
+                let v = self.seek_value(p.x);
+                (Message::SeekPreview(v), v)
+            }
+            ClassicHit::ShadeSeek => {
+                let v = self.shade_seek_value(p.x);
+                (Message::SeekPreview(v), v)
+            }
+            ClassicHit::Volume => {
+                let v = slider_frac(L::VOLUME, L::VOLUME_THUMB_W, p.x);
+                (Message::SetVolume(v), v)
+            }
+            ClassicHit::EqBand(i) => {
+                let g = eq_gain_at(p.y, eq_y);
+                (Message::SetEqBand(i, g), g)
+            }
+            ClassicHit::Preamp => {
+                let g = eq_gain_at(p.y, eq_y);
+                (Message::SetEqPreamp(g), g)
+            }
+            _ => return Action::capture(),
+        };
+        state.status = status_for(hit, value, self.duration);
+        Action::publish(msg).and_capture()
     }
 
     fn shade_seek_value(&self, x: f32) -> f32 {
@@ -862,7 +943,17 @@ impl ClassicWindow<'_> {
         // Song title marquee: whole-character steps, so the glyphs that
         // fit the box are drawn in place (images in a clipped canvas
         // frame do not render).
-        let chars: Vec<char> = self.marquee.chars().collect();
+        // A held control's status replaces the title (still, clipped).
+        if let Some(status) = &state.status {
+            let fit = (L::MARQUEE.2 / winamp::CHAR_W as f32) as usize;
+            let text: String = status.chars().take(fit).collect();
+            self.draw_glyphs(frame, &text, L::MARQUEE.0, L::MARQUEE.1);
+        }
+        let chars: Vec<char> = if state.status.is_some() {
+            Vec::new()
+        } else {
+            self.marquee.chars().collect()
+        };
         if !chars.is_empty() {
             let cw = winamp::CHAR_W as f32;
             let fits = chars.len() as f32 * cw <= L::MARQUEE.2;
@@ -1029,7 +1120,8 @@ impl ClassicWindow<'_> {
         // line colors (one color per row, top to bottom).
         let g = L::EQ_GRAPH;
         self.draw_sprite(frame, S::EQ_GRAPH_BACKGROUND, g.0, y + g.1);
-        self.draw_sprite(frame, S::EQ_PREAMP_LINE, g.0, y + g.1 + 9.0);
+        let pre_row = ((1.0 - gain_frac(self.eq_preamp)) * (g.3 - 1.0)).round();
+        self.draw_sprite(frame, S::EQ_PREAMP_LINE, g.0, y + g.1 + pre_row);
         if !self.assets.eq_dots.is_empty() {
             let n = self.eq_gains.len() - 1;
             let span = g.2 - 1.0;
@@ -1053,20 +1145,26 @@ impl ClassicWindow<'_> {
                 );
             }
         }
-        // Preamp (not adjustable here): centered.
-        let mid = winamp::SLIDER_FRAMES / 2;
+        // Preamp: same slider look as the bands.
+        let travel = L::EQ_BAND_H - L::EQ_THUMB;
+        let pf = gain_frac(self.eq_preamp);
+        let pre_i = (pf * (winamp::SLIDER_FRAMES - 1) as f32).round() as u32;
         self.draw_sprite(
             frame,
-            winamp::eq_slider_frame(mid),
+            winamp::eq_slider_frame(pre_i),
             L::EQ_PREAMP.0,
             y + L::EQ_PREAMP.1,
         );
-        let travel = L::EQ_BAND_H - L::EQ_THUMB;
+        let thumb = if state.drag == Some(ClassicHit::Preamp) {
+            S::EQ_SLIDER_THUMB_SELECTED
+        } else {
+            S::EQ_SLIDER_THUMB
+        };
         self.draw_sprite(
             frame,
-            S::EQ_SLIDER_THUMB,
+            thumb,
             L::EQ_PREAMP.0 + 1.0,
-            y + L::EQ_BAND_Y + (travel / 2.0).round(),
+            y + L::EQ_BAND_Y + ((1.0 - pf) * travel).round(),
         );
         for (i, x) in L::EQ_BANDS_X.iter().enumerate() {
             let f = gain_frac(self.eq_gains[i]);
@@ -1262,29 +1360,20 @@ impl Program<Message> for ClassicWindow<'_> {
                         state.over = true;
                         Some(Action::request_redraw().and_capture())
                     }
-                    ClassicHit::Seek if self.duration > 0.0 => {
-                        state.drag = Some(ClassicHit::Seek);
-                        Some(
-                            Action::publish(Message::SeekPreview(self.seek_value(p.x)))
-                                .and_capture(),
-                        )
+                    ClassicHit::Seek | ClassicHit::ShadeSeek if self.duration <= 0.0 => None,
+                    h @ (ClassicHit::Seek
+                    | ClassicHit::ShadeSeek
+                    | ClassicHit::Volume
+                    | ClassicHit::EqBand(_)
+                    | ClassicHit::Preamp) => {
+                        state.drag = Some(h);
+                        Some(self.slide(state, h, p))
                     }
-                    ClassicHit::ShadeSeek if self.duration > 0.0 => {
-                        state.drag = Some(ClassicHit::ShadeSeek);
-                        Some(
-                            Action::publish(Message::SeekPreview(self.shade_seek_value(p.x)))
-                                .and_capture(),
-                        )
-                    }
-                    ClassicHit::Volume => {
-                        state.drag = Some(ClassicHit::Volume);
-                        let v = slider_frac(L::VOLUME, L::VOLUME_THUMB_W, p.x);
-                        Some(Action::publish(Message::SetVolume(v)).and_capture())
-                    }
-                    ClassicHit::EqBand(i) => {
-                        state.drag = Some(ClassicHit::EqBand(i));
-                        let gain = eq_gain_at(p.y, self.stack.eq_y.unwrap_or(0.0));
-                        Some(Action::publish(Message::SetEqBand(i, gain)).and_capture())
+                    ClassicHit::Balance => {
+                        // Nothing to set: Winamp's readout only.
+                        state.drag = Some(ClassicHit::Balance);
+                        state.status = status_for(ClassicHit::Balance, 0.0, self.duration);
+                        Some(Action::request_redraw().and_capture())
                     }
                     ClassicHit::PlRow(r) => {
                         let i = self.pl_first(state) + r;
@@ -1367,25 +1456,13 @@ impl Program<Message> for ClassicWindow<'_> {
                     return None;
                 }
                 match state.drag {
-                    Some(ClassicHit::Seek) => Some(
-                        Action::publish(Message::SeekPreview(self.seek_value(p.x))).and_capture(),
-                    ),
-                    Some(ClassicHit::ShadeSeek) => Some(
-                        Action::publish(Message::SeekPreview(self.shade_seek_value(p.x)))
-                            .and_capture(),
-                    ),
-                    Some(ClassicHit::Volume) => Some(
-                        Action::publish(Message::SetVolume(slider_frac(
-                            L::VOLUME,
-                            L::VOLUME_THUMB_W,
-                            p.x,
-                        )))
-                        .and_capture(),
-                    ),
-                    Some(ClassicHit::EqBand(i)) => {
-                        let gain = eq_gain_at(p.y, self.stack.eq_y.unwrap_or(0.0));
-                        Some(Action::publish(Message::SetEqBand(i, gain)).and_capture())
-                    }
+                    Some(
+                        h @ (ClassicHit::Seek
+                        | ClassicHit::ShadeSeek
+                        | ClassicHit::Volume
+                        | ClassicHit::EqBand(_)
+                        | ClassicHit::Preamp),
+                    ) => Some(self.slide(state, h, p)),
                     Some(ClassicHit::PlScroll) => {
                         self.scroll_to_y(state, p.y);
                         Some(Action::request_redraw().and_capture())
@@ -1398,6 +1475,7 @@ impl Program<Message> for ClassicWindow<'_> {
                     return Some(Action::publish(Message::ClassicResizeEnd).and_capture());
                 }
                 let drag = state.drag.take();
+                state.status = None;
                 if let Some((b, _)) = state.button.take() {
                     // Winamp semantics: a button fires on release, and
                     // only when the pointer is still on it.
@@ -1478,6 +1556,7 @@ impl Program<Message> for ClassicWindow<'_> {
                 | ClassicHit::ShadeSeek
                 | ClassicHit::Volume
                 | ClassicHit::EqBand(_)
+                | ClassicHit::Preamp
                 | ClassicHit::PlRow(_)
                 | ClassicHit::PlScroll,
             ) => mouse::Interaction::Pointer,
@@ -1639,6 +1718,7 @@ impl AppState {
             marquee_step: self.classic_marquee,
             eq_on: self.eq_enabled,
             eq_gains: self.eq_gains,
+            eq_preamp: self.eq_preamp,
             tracks: self.queue.items(),
             current: self.queue.position(),
             remaining: self.classic_remaining,

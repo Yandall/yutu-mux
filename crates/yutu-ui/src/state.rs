@@ -597,6 +597,8 @@ pub enum Message {
     },
     SelectEqPreset(String),
     SetEqBand(usize, f32),
+    /// EQ preamp in dB (classic equalizer, Settings, `ctl eq preamp`).
+    SetEqPreamp(f32),
     EqToggled(bool),
     SeekPreview(f32),
     SeekRelease,

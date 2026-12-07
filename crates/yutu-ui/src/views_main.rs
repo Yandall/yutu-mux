@@ -3037,6 +3037,19 @@ impl AppState {
                         .spacing(8)
                         .align_y(iced::alignment::Vertical::Center),
                         eq_graph::eq_graph(self.eq_gains),
+                        // Preamp: a gain stage before the bands.
+                        column![
+                            text(self.language.eq_preamp(self.eq_preamp)).size(12),
+                            pointing_slider(
+                                MIN_GAIN_DB..=MAX_GAIN_DB,
+                                self.eq_preamp,
+                                Message::SetEqPreamp
+                            )
+                            .step(0.5_f32)
+                            .style(themed_slider)
+                            .width(Fill),
+                        ]
+                        .spacing(4),
                     ]
                     .spacing(8),
                 )

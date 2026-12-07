@@ -18,6 +18,9 @@
 - With a Winamp skin theme, the mini player becomes the skin's classic
   window, with its equalizer and playlist windows.
 - Resize the Winamp skin mini player by dragging its bottom-right corner.
+- EQ preamp: boost or cut everything before the bands (Settings EQ,
+  the Winamp skin equalizer, `ctl eq preamp`).
+- Winamp skin sliders show what they set in the title area while held.
 - Artist pages show every YouTube Music shelf: albums, singles & EPs,
   videos, live performances, featured on, playlists and similar artists
   (#149).

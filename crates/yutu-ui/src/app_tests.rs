@@ -13602,8 +13602,9 @@ fn classic_click(s: &AppState, x: f32, y: f32) -> Vec<String> {
 }
 
 /// Every classic control, clicked through the real widget at 2x with
-/// all windows open, sends its message (balance, preamp, Auto and
-/// Misc have no app feature behind them and stay inert).
+/// all windows open, sends its message (balance, Auto and Misc have
+/// no app feature behind them and stay inert; balance only shows its
+/// readout).
 #[test]
 fn classic_controls_each_send_their_message() {
     let (s, dir) = classic_state();
@@ -13634,6 +13635,7 @@ fn classic_controls_each_send_their_message() {
         (26.0, 116.0 + 24.0, "ClassicButton(EqOn)"),
         (238.0, 116.0 + 24.0, "ClassicButton(EqPresets)"),
         (84.0, 116.0 + 50.0, "SetEqBand(0"),
+        (27.0, 116.0 + 70.0, "SetEqPreamp"),
         (258.0, 116.0 + 7.0, "ClassicButton(EqShade)"),
         (268.0, 116.0 + 7.0, "ClassicButton(EqClose)"),
         (258.0, pl + 7.0, "ClassicButton(PlShade)"),
@@ -13650,12 +13652,7 @@ fn classic_controls_each_send_their_message() {
         }
     }
     // Inert on purpose: nothing behind them in the app.
-    for (x, y) in [
-        (195.0, 63.0),
-        (55.0, 116.0 + 24.0),
-        (27.0, 116.0 + 70.0),
-        (112.0, by + 17.0),
-    ] {
+    for (x, y) in [(195.0, 63.0), (55.0, 116.0 + 24.0), (112.0, by + 17.0)] {
         let got = classic_click(&s, x, y);
         if !got.is_empty() {
             failures.push(format!("({x}, {y}) should be inert, got {got:?}"));
@@ -13803,4 +13800,63 @@ fn classic_native_resize_follows_the_compositor_and_settles() {
     assert_eq!(again.skin_scale, 3.0);
     set_tokens(Tokens::DARK);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn classic_status_text_names_what_a_drag_sets() {
+    assert_eq!(
+        status_for(ClassicHit::EqBand(1), -4.2, 0.0).as_deref(),
+        Some("EQ: 62HZ -4.0 DB")
+    );
+    assert_eq!(
+        status_for(ClassicHit::EqBand(9), 3.0, 0.0).as_deref(),
+        Some("EQ: 16KHZ +3.0 DB")
+    );
+    assert_eq!(
+        status_for(ClassicHit::Preamp, 0.0, 0.0).as_deref(),
+        Some("PREAMP: +0.0 DB")
+    );
+    assert_eq!(
+        status_for(ClassicHit::Volume, 0.476, 0.0).as_deref(),
+        Some("VOLUME: 48%")
+    );
+    assert_eq!(
+        status_for(ClassicHit::Seek, 83.0, 228.0).as_deref(),
+        Some("SEEK TO: 1:23/3:48 (36%)")
+    );
+    assert_eq!(
+        status_for(ClassicHit::Balance, 0.0, 0.0).as_deref(),
+        Some("BALANCE: CENTER")
+    );
+    assert_eq!(status_for(ClassicHit::Drag, 0.0, 0.0), None);
+}
+
+#[test]
+fn classic_preamp_slider_sets_the_preamp() {
+    let (s, dir) = classic_state();
+    // Through the real widget: top of the preamp slider is +12 dB.
+    let got = classic_click(&s, 27.0, 116.0 + 39.0);
+    assert!(got.iter().any(|m| m.starts_with("SetEqPreamp(")), "{got:?}");
+    set_tokens(Tokens::DARK);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn eq_preamp_steps_saves_and_survives_bypass() {
+    let mut s = test_state();
+    let _ = s.update(Message::SetEqPreamp(3.3));
+    assert_eq!(s.eq_preamp, 3.5);
+    let _ = s.update(Message::SetEqPreamp(40.0));
+    assert_eq!(s.eq_preamp, MAX_GAIN_DB);
+    let _ = s.update(Message::SetEqPreamp(f32::NAN));
+    assert_eq!(s.eq_preamp, MAX_GAIN_DB);
+    let _ = s.update(Message::SetEqPreamp(-2.0));
+    // Bypass keeps it for when the EQ comes back on.
+    let _ = s.update(Message::EqToggled(false));
+    let _ = s.update(Message::SetEqPreamp(-4.0));
+    assert_eq!(s.eq_preamp, -4.0);
+    // The Tick saver persists it; a restart restores it.
+    let _ = s.update(Message::Tick(std::time::Instant::now()));
+    let (again, _) = AppState::with_library_path(s.library_path.clone());
+    assert_eq!(again.eq_preamp, -4.0);
 }

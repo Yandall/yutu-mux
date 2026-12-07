@@ -68,6 +68,19 @@ pub fn clamp_eq_gain(gain_db: f32) -> f32 {
 /// out-of-range gains are clamped via [`clamp_eq_gain`]. Bands are 1-octave-wide
 /// (`t=o:w=1`): Hertz widths are inaudible slivers on music.
 #[must_use]
+/// The EQ chain with a preamp in front: a lavfi `volume` filter (dB)
+/// before the bands, left out at 0 dB so a flat EQ stays an exact
+/// pass-through chain.
+pub fn af_chain_with_preamp(gains: &[f32; BAND_COUNT], preamp_db: f32) -> String {
+    let bands = af_chain_for_gains(gains);
+    let pre = clamp_eq_gain(preamp_db);
+    if pre == 0.0 {
+        bands
+    } else {
+        format!("volume=volume={pre}dB,{bands}")
+    }
+}
+
 pub fn af_chain_for_gains(gains: &[f32; BAND_COUNT]) -> String {
     EQ_FREQUENCIES
         .iter()
@@ -304,7 +317,17 @@ impl MpvBackend {
     /// curves go through here; presets delegate). Gains are clamped,
     /// never rejected.
     pub fn apply_eq_gains(&self, gains: &[f32; BAND_COUNT]) -> Result<(), PlayerError> {
-        let chain = af_chain_for_gains(gains);
+        self.apply_eq_gains_preamp(gains, 0.0)
+    }
+
+    /// Apply 10-band gains plus a preamp (dB, clamped like the bands)
+    /// as one mpv `af` chain.
+    pub fn apply_eq_gains_preamp(
+        &self,
+        gains: &[f32; BAND_COUNT],
+        preamp_db: f32,
+    ) -> Result<(), PlayerError> {
+        let chain = af_chain_with_preamp(gains, preamp_db);
         self.mpv
             .set_property("af", chain.as_str())
             .map_err(|e| mpv_op_err("apply EQ", e))
@@ -389,6 +412,22 @@ impl AudioBackend for MpvBackend {
 mod tests {
     use super::*;
     use crate::eq::EqPreset;
+
+    #[test]
+    fn preamp_leads_the_chain_and_vanishes_at_zero() {
+        let flat = EqPreset::flat().bands;
+        assert_eq!(af_chain_with_preamp(&flat, 0.0), af_chain_for_gains(&flat));
+        let chain = af_chain_with_preamp(&flat, 3.5);
+        assert!(
+            chain.starts_with("volume=volume=3.5dB,equalizer=f=31:"),
+            "{chain}"
+        );
+        assert!(af_chain_with_preamp(&flat, 99.0).starts_with("volume=volume=12dB,"));
+        assert_eq!(
+            af_chain_with_preamp(&flat, f32::NAN),
+            af_chain_for_gains(&flat)
+        );
+    }
 
     #[test]
     fn volume_mapping_clamps_and_scales() {

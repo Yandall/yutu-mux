@@ -246,6 +246,10 @@
   fire on release over themselves (`Message::ClassicButton`), no
   minimize (Wayland). Every window shades (`skin_*_shade`); the time
   flips to remaining (`skin_remaining`); clutter D toggles 1x/2x.
+  Held sliders show a Winamp readout in the marquee (`status_for`,
+  canvas-local). The EQ preamp (`eq_preamp`, `SetEqPreamp`) is a
+  lavfi `volume` in front of the bands (`af_chain_with_preamp`, left
+  out at 0 dB), bypassed with them, throttled and saved like a band.
   `classic_controls_each_send_their_message` clicks every control
   through the real widget; `every_drawn_sprite_is_loaded` guards the
   crop list. Canvas fills draw beneath images: anything over

@@ -151,6 +151,11 @@ impl AppState {
             "loading_track": self.loading_track,
             "position_secs": self.position_secs,
             "volume": self.volume,
+            "eq": {
+                "enabled": self.eq_enabled,
+                "preset": self.eq_preset,
+                "preamp_db": self.eq_preamp,
+            },
             "muted": self.muted,
             "shuffle": self.queue.shuffle,
             "repeat": format!("{:?}", self.queue.repeat).to_ascii_lowercase(),
@@ -575,6 +580,7 @@ impl AppState {
                     want.unwrap_or(!self.lyrics_romaji),
                 )]
             }
+            Command::EqPreamp(db) => vec![Message::SetEqPreamp(db)],
             Command::Theme(arg) => match arg {
                 ThemeArg::List => {
                     reply.ok(self.control_theme());

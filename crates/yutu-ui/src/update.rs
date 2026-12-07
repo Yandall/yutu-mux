@@ -1501,6 +1501,7 @@ impl AppState {
             }
             Message::SelectEqPreset(name) => self.select_eq_preset(&name),
             Message::SetEqBand(index, gain) => self.set_eq_band(index, gain),
+            Message::SetEqPreamp(db) => self.set_eq_preamp(db),
             Message::EqToggled(on) => self.toggle_eq(on),
             Message::ScrobbleToggled(on) => {
                 self.scrobble_enabled = on;
@@ -4038,8 +4039,11 @@ impl AppState {
                 }
                 // EQ curve saver: gains/bypass persist on change (drags
                 // settle within a tick, no write storm).
-                if self.eq_saved.as_ref().is_none_or(|(n, g, e)| {
-                    *n != self.eq_preset || *g != self.eq_gains || *e != self.eq_enabled
+                if self.eq_saved.as_ref().is_none_or(|(n, g, e, p)| {
+                    *n != self.eq_preset
+                        || *g != self.eq_gains
+                        || *e != self.eq_enabled
+                        || *p != self.eq_preamp
                 }) {
                     self.persist_eq();
                 }

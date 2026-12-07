@@ -337,6 +337,7 @@ up-to-date = Up to date ({ $version }).
 ## Equalizer (Settings)
 
 enable-custom-eq = Enable custom EQ
+eq-preamp = Preamp: { $db } dB
 eq-needs-mpv = EQ needs the mpv backend: install libmpv / rebuild with --features mpv.
 eq-no-device = EQ: no audio device.
 eq-saved = EQ: { $name } (kept; toggle EQ on to hear it)

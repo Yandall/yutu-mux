@@ -645,6 +645,26 @@ impl AppState {
         }
     }
 
+    /// Nudge the EQ preamp (dB): clamped and stepped like a band, with
+    /// the same live push throttle (`eq_dirty` + Tick flush). Bypassed
+    /// EQ keeps it for the toggle.
+    pub(crate) fn set_eq_preamp(&mut self, db: f32) {
+        if !db.is_finite() {
+            return;
+        }
+        self.eq_preamp = ((db * 2.0).round() / 2.0).clamp(MIN_GAIN_DB, MAX_GAIN_DB);
+        if !self.eq_enabled {
+            return;
+        }
+        let now = std::time::Instant::now();
+        if self.eq_cooldown_until.is_none_or(|until| now >= until) {
+            self.eq_cooldown_until = Some(now + std::time::Duration::from_millis(600));
+            self.apply_eq_curve();
+        } else {
+            self.eq_dirty = true;
+        }
+    }
+
     /// Push the current `eq_gains` to the backend under the current
     /// `eq_preset` name, with the same honest reporting as preset
     /// selection (rodio records the curve and says so).
@@ -658,7 +678,7 @@ impl AppState {
             None => {
                 self.status = self.language.eq_no_device_name(&name);
             }
-            Some(audio) => match audio.apply_eq(&preset) {
+            Some(audio) => match audio.apply_eq(&preset, self.eq_preamp) {
                 Ok(()) => {
                     self.status = self.language.eq_active(&name, audio.backend_name());
                 }
@@ -685,7 +705,7 @@ impl AppState {
                 None => {
                     self.status = self.language.eq_off_no_device();
                 }
-                Some(audio) => match audio.apply_eq(&flat) {
+                Some(audio) => match audio.apply_eq(&flat, 0.0) {
                     Ok(()) => {
                         self.status = self.language.eq_off_skipped(audio.backend_name());
                     }
@@ -712,9 +732,17 @@ impl AppState {
                     && store
                         .set_pref("eq_enabled", if self.eq_enabled { "1" } else { "0" })
                         .is_ok()
+                    && store
+                        .set_pref("eq_preamp", &self.eq_preamp.to_string())
+                        .is_ok()
             })
             .unwrap_or(false);
-        self.eq_saved = Some((self.eq_preset.clone(), self.eq_gains, self.eq_enabled));
+        self.eq_saved = Some((
+            self.eq_preset.clone(),
+            self.eq_gains,
+            self.eq_enabled,
+            self.eq_preamp,
+        ));
         ok
     }
 

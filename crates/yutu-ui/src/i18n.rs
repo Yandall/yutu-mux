@@ -1063,6 +1063,9 @@ impl Language {
     pub fn needs_update_check(self) -> String {
         self.tr("needs-update-check")
     }
+    pub fn eq_preamp(self, db: f32) -> String {
+        self.tr_args("eq-preamp", &[("db", &format!("{db:+.1}"))])
+    }
     pub fn enable_custom_eq(self) -> String {
         self.tr("enable-custom-eq")
     }

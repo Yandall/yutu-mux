@@ -85,6 +85,7 @@ impl AppState {
             eq_dirty: false,
             eq_enabled: true,
             eq_saved: None,
+            eq_preamp: 0.0,
             seek_drag: None,
             seek_drag_at: None,
             seek_paused: false,
@@ -449,6 +450,12 @@ impl AppState {
         // nothing (there is no reused handle to carry stale EQ).
         if let Ok(store) = LibraryStore::open(&state.library_path) {
             state.eq_enabled = store.get_pref("eq_enabled").unwrap_or(None).as_deref() != Some("0");
+            state.eq_preamp = store
+                .get_pref("eq_preamp")
+                .unwrap_or(None)
+                .and_then(|v| v.parse::<f32>().ok())
+                .filter(|v| v.is_finite())
+                .map_or(0.0, |v| v.clamp(MIN_GAIN_DB, MAX_GAIN_DB));
             if let Some(gains) = store
                 .get_pref("eq_gains")
                 .unwrap_or(None)
@@ -457,7 +464,7 @@ impl AppState {
                 state.eq_preset =
                     EqPreset::builtin_name_for(&gains).unwrap_or_else(|| "Custom".to_string());
                 state.eq_gains = gains;
-                if state.eq_preset != "Flat" && state.eq_enabled {
+                if (state.eq_preset != "Flat" || state.eq_preamp != 0.0) && state.eq_enabled {
                     if let Some(audio) = &state.audio {
                         let preset = EqPreset {
                             name: state.eq_preset.clone(),
@@ -466,7 +473,8 @@ impl AppState {
                         // A rejected chain falls back to Flat rather
                         // than reopening mislabeled (rodio keeps the
                         // stored choice: it applies on mpv, as always).
-                        if audio.supports_eq() && audio.apply_eq(&preset).is_err() {
+                        if audio.supports_eq() && audio.apply_eq(&preset, state.eq_preamp).is_err()
+                        {
                             state.eq_preset = "Flat".to_string();
                             state.eq_gains = [0.0; BAND_COUNT];
                         }
@@ -476,7 +484,12 @@ impl AppState {
                 state.eq_gains = [0.0; BAND_COUNT];
                 state.eq_preset = "Flat".to_string();
             }
-            state.eq_saved = Some((state.eq_preset.clone(), state.eq_gains, state.eq_enabled));
+            state.eq_saved = Some((
+                state.eq_preset.clone(),
+                state.eq_gains,
+                state.eq_enabled,
+                state.eq_preamp,
+            ));
         }
         // Lyrics provider survives restarts (unknown values fall back to
         // LRCLIB, which carries synced timing).

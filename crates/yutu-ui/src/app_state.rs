@@ -79,9 +79,13 @@ pub struct AppState {
     /// EQ bypass toggle (persisted pref, default on). Off applies a
     /// flat chain but keeps `eq_gains` + labels, so the curve survives.
     pub eq_enabled: bool,
-    /// Last persisted EQ curve (preset name, gains, bypass): the Tick
-    /// saver writes prefs on change, so drags settle without storms.
-    pub eq_saved: Option<(String, [f32; BAND_COUNT], bool)>,
+    /// EQ preamp in dB (pref `eq_preamp`, clamped like the bands): a
+    /// gain stage in front of the bands, bypassed with them.
+    pub eq_preamp: f32,
+    /// Last persisted EQ curve (preset name, gains, bypass, preamp):
+    /// the Tick saver writes prefs on change, so drags settle without
+    /// storms.
+    pub eq_saved: Option<(String, [f32; BAND_COUNT], bool, f32)>,
     /// Seek-bar drag preview in seconds (Some while held): display only
     /// (time label, lyrics, MPRIS follow it). The backend seek and the
     /// auto-advance wait for release; in-memory only, never persisted.
