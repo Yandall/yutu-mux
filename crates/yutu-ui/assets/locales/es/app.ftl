@@ -514,6 +514,7 @@ playlist-fetch-failed = Lista «{ $title }» falló ({ $e }): { $done }/{ $total
 ## Cast (player bar cast button and device picker)
 
 cast-to-device = Reproducir en un altavoz
+cast-experimental = La transmisión es experimental: es posible que algunos altavoces aún no funcionen o necesiten una excepción en el cortafuegos.
 cast-this-computer = Este equipo
 cast-hint = Altavoces Google Cast (Chromecast, Nest) y DLNA (Sonos, televisores) de esta red.
 cast-searching = Buscando altavoces…

@@ -514,6 +514,7 @@ playlist-fetch-failed = Playlist '{ $title }' failed ({ $e }) - { $done }/{ $tot
 ## Cast (player bar cast button and device picker)
 
 cast-to-device = Play on a speaker
+cast-experimental = Casting is experimental: some speakers may not work yet, or may need a firewall exception.
 cast-this-computer = This computer
 cast-hint = Google Cast (Chromecast, Nest) and DLNA (Sonos, smart TVs) speakers on this network.
 cast-searching = Looking for speakers…

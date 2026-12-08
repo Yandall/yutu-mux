@@ -54,6 +54,21 @@ pub enum CastMsg {
     Stop,
 }
 
+/// Alert surface for the experimental notice (accent family, low
+/// alpha, so white text keeps its contrast on the dark card).
+fn experimental_notice(_: &iced::Theme) -> iced::widget::container::Style {
+    iced::widget::container::Style {
+        background: Some(iced::Background::Color(iced::Color { a: 0.10, ..ACCENT })),
+        border: iced::Border {
+            color: iced::Color { a: 0.45, ..ACCENT },
+            width: 1.0,
+            radius: 8.0.into(),
+        },
+        text_color: Some(iced::Color::WHITE),
+        ..Default::default()
+    }
+}
+
 /// Picker subtitle for a device ("Google Nest Mini · Google Cast").
 fn device_detail(d: &CastDevice) -> String {
     let kind = match d.kind {
@@ -405,8 +420,25 @@ impl AppState {
             )
             .into()
         };
+        // Experimental notice: faint accent tint + hairline edge so it
+        // reads as an alert without shouting over the device list.
+        let notice: iced::Element<'_, Message> = container(
+            row![
+                icon("info", 16.0, ACCENT),
+                text(self.language.cast_experimental())
+                    .size(12)
+                    .width(iced::Length::Fill),
+            ]
+            .spacing(10)
+            .align_y(iced::alignment::Vertical::Center),
+        )
+        .style(experimental_notice)
+        .padding([8, 12])
+        .width(iced::Length::Fill)
+        .into();
         let mut card = column![
             text(self.language.cast_to_device()).size(16),
+            notice,
             text(self.language.cast_hint()).size(12).color(MUTED),
             scrollable(list).height(iced::Length::Shrink),
         ]
@@ -687,6 +719,7 @@ mod tests {
     #[test]
     fn picker_is_a_modal_and_esc_closes_it() {
         let mut s = state();
+        assert!(s.language.cast_experimental().contains("experimental"));
         s.cast.open = true;
         assert!(s.modal_open());
         assert!(s.cast_dialog().is_some());

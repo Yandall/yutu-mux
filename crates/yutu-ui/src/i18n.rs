@@ -1736,6 +1736,9 @@ impl Language {
     pub fn cast_to_device(self) -> String {
         self.tr("cast-to-device")
     }
+    pub fn cast_experimental(self) -> String {
+        self.tr("cast-experimental")
+    }
     pub fn cast_this_computer(self) -> String {
         self.tr("cast-this-computer")
     }
