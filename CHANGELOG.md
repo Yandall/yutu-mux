@@ -4,6 +4,8 @@
 
 ### Added
 
+- Copy link: right-click a song, album, artist or playlist to copy its
+  YouTube Music link (also `ctl link`).
 - Scrolling the Now Playing lyrics by hand shows a "Back to autoscroll"
   button that brings the lyrics back to the current line (#180).
 - Sign in with Google: Settings > Account opens Google's sign-in page

@@ -46,6 +46,7 @@ pub mod scrobble;
 pub mod secure_store;
 pub mod security;
 pub mod sign_in_window;
+pub mod share;
 pub mod song_match;
 pub mod stream;
 #[cfg(all(test, unix))]

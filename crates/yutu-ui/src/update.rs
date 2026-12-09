@@ -54,6 +54,11 @@ impl AppState {
                     yutu_core::app_log::warn("yutu-ui", format!("open {url} failed: {e}"));
                 }
             }
+            Message::CopyLink(url) => {
+                self.close_menu();
+                self.status = self.language.link_copied();
+                return iced::clipboard::write(url);
+            }
             Message::NoOp => {}
             Message::CheckForUpdates => {
                 // One probe at a time, and never under a download (the
