@@ -11328,6 +11328,54 @@ fn new_playlist_dialog_creates_and_opens_the_list() {
 }
 
 #[test]
+fn save_queue_dialog_saves_the_mix_with_its_autoplay_tail() {
+    let mut s = test_state();
+    // Nothing queued: no dialog, just a failure line.
+    let _ = s.update(Message::OpenSaveQueue);
+    assert!(s.new_playlist.is_none());
+    let a = mk_track("aaaaaaaaaaa", "A", "X");
+    let b = mk_track("bbbbbbbbbbb", "B", "X");
+    let c = mk_track("ccccccccccc", "C", "Y");
+    s.queue.push(a.clone());
+    s.queue.push(b.clone());
+    s.queue.jump_to(0);
+    // A repeat of a queued song in autoplay is saved once.
+    s.autoplay = vec![c.clone(), b.clone()];
+    s.playing_from = Some("Mix of A".into());
+    let _ = s.update(Message::OpenSaveQueue);
+    let form = s.new_playlist.as_ref().unwrap();
+    assert_eq!(form.title, "Mix of A");
+    assert_eq!(form.seed.len(), 4);
+    // Create only: the Import tab cannot be picked.
+    let _ = s.update(Message::NewPlaylistModeChanged(NewPlaylistMode::Import));
+    assert_eq!(
+        s.new_playlist.as_ref().unwrap().mode,
+        NewPlaylistMode::Create
+    );
+    let _ = s.update(Message::SubmitNewPlaylist);
+    assert!(s.new_playlist.is_none());
+    assert_eq!(s.user_playlists.len(), 1);
+    let pl = &s.user_playlists[0];
+    assert_eq!(pl.title, "Mix of A");
+    let ids: Vec<&str> = pl.tracks.iter().map(|t| t.id.as_str()).collect();
+    assert_eq!(ids, [a.id.as_str(), b.id.as_str(), c.id.as_str()]);
+    // Saving never touches playback.
+    assert_eq!(s.queue.len(), 2);
+    assert_eq!(s.autoplay.len(), 2);
+}
+
+#[test]
+fn save_queue_with_a_title_creates_right_away() {
+    let mut s = test_state();
+    s.queue.push(mk_track("aaaaaaaaaaa", "A", "X"));
+    s.queue.jump_to(0);
+    let _ = s.update(Message::SaveQueueAsPlaylist("Kept".into()));
+    assert!(s.new_playlist.is_none());
+    assert_eq!(s.user_playlists.len(), 1);
+    assert_eq!(s.user_playlists[0].tracks.len(), 1);
+}
+
+#[test]
 fn new_playlist_dialog_closes_on_esc_and_cancel() {
     let mut s = test_state();
     let _ = s.update(Message::OpenNewPlaylist);

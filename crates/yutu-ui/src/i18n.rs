@@ -494,6 +494,18 @@ impl Language {
     pub fn clear_queue(self, n: usize) -> String {
         self.tr_args("clear-queue", &[("n", &n.to_string())])
     }
+    pub fn save_queue(self) -> String {
+        self.tr("save-queue")
+    }
+    pub fn save_queue_songs(self, n: usize) -> String {
+        self.tr_args("save-queue-songs", &[("n", &n.to_string())])
+    }
+    pub fn save_queue_cta(self) -> String {
+        self.tr("save-queue-cta")
+    }
+    pub fn save_queue_empty(self) -> String {
+        self.tr("save-queue-empty")
+    }
     pub fn nothing_playing(self) -> String {
         self.tr("nothing-playing")
     }

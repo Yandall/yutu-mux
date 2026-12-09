@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Added
+
+- Save as playlist button in the queue panel: keep a mix or radio as
+  one of your playlists (also `ctl save-queue`).
+
 ## 0.3.0 - 2026-12-09
 
 ### Added

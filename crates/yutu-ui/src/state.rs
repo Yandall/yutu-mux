@@ -422,6 +422,10 @@ pub(crate) struct NewPlaylistForm {
     pub(crate) error: Option<String>,
     /// Import done with notes to show (replaces the form until closed).
     pub(crate) summary: Option<ImportSummary>,
+    /// Save-queue dialog: the queue's songs (manual queue, then the
+    /// autoplay tail) the new playlist starts with. Non-empty means
+    /// Create only (no Import tab).
+    pub(crate) seed: Vec<Track>,
 }
 
 /// What a home album card action does once the album's real
@@ -551,6 +555,12 @@ pub enum Message {
     },
     /// Library "New playlist" button: opens the create/import dialog.
     OpenNewPlaylist,
+    /// Queue panel "Save as playlist": opens the create dialog seeded
+    /// with the queue and autoplay songs, titled after "Playing from".
+    OpenSaveQueue,
+    /// Create a playlist from the queue and autoplay songs right away
+    /// (`ctl save-queue <title>`).
+    SaveQueueAsPlaylist(String),
     /// Scrim/Esc/Cancel: closes the dialog (an import in flight is
     /// dropped when it lands).
     CloseNewPlaylist,
