@@ -290,29 +290,30 @@ published `.sha256` files are integrity checks, not signatures.
 
 ## 7. Version-bump checklist (next release)
 
-There are FIVE `Cargo.toml` version fields (the binary crate counts
-too); today all read `0.2.2`:
+There are SIX `Cargo.toml` version fields (the binary crate counts
+too); today all read `0.3.0`:
 
 1. `Cargo.toml` (binary `yutu-mux`)
 2. `crates/yutu-core/Cargo.toml`
 3. `crates/yutu-player/Cargo.toml`
 4. `crates/yutu-ui/Cargo.toml`
 5. `crates/yutu-desktop/Cargo.toml`
+6. `crates/yutu-cast/Cargo.toml`
 
 Then:
 
-6. Move the shipped notes under a dated `## X.Y.Z` entry in
+7. Move the shipped notes under a dated `## X.Y.Z` entry in
    `CHANGELOG.md` (add a fresh heading on top for the next cycle).
-7. Commit, tag `git tag vX.Y.Z`, push tag — `release.yml` builds the
+8. Commit, tag `git tag vX.Y.Z`, push tag — `release.yml` builds the
    Linux tarball, the macOS disk image, and the Windows zip + installer
    and attaches all of them to the GitHub Release automatically.
-8. Update `packaging/windows/scoop/yutu-mux.json` (`version` plus the
+9. Update `packaging/windows/scoop/yutu-mux.json` (`version` plus the
    `64bit` `hash` from the published `.zip.sha256`).
-9. Only an Intel-mac asset still needs a by-hand build on a Mac
-   (Section 5) and a `gh release upload` of the
-   `YutuMux-<version>-macos-x86_64.dmg` plus its `.dmg.sha256` to the
-   same Release.
-10. Regenerate the Flatpak vendor outputs (Section 2) from the tagged tree
+10. Only an Intel-mac asset still needs a by-hand build on a Mac
+    (Section 5) and a `gh release upload` of the
+    `YutuMux-<version>-macos-x86_64.dmg` plus its `.dmg.sha256` to the
+    same Release.
+11. Regenerate the Flatpak vendor outputs (Section 2) from the tagged tree
     before `flatpak-builder`, and verify `flatpak run` + the MPRIS check.
 
 ## 8. License hygiene

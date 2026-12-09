@@ -2,10 +2,12 @@
 
 ## Unreleased
 
+## 0.3.0 - 2026-12-09
+
 ### Added
 
-- Cast to speakers: play on Chromecast, Google Nest, Google TV, Sonos,
-  smart TVs and other DLNA speakers from the new player bar button.
+- Cast to speakers (experimental): play on Chromecast, Google Nest,
+  Google TV, Sonos, smart TVs and other DLNA speakers (#155).
 - Themes: pick Dark, Light, Catppuccin, Nord, Rose Pine, Tokyo Night
   or Gruvbox in Settings > Appearance.
 - Follow system: switch between a light and a dark theme with your OS.
