@@ -58,13 +58,19 @@ pub enum CastMsg {
 /// alpha, so white text keeps its contrast on the dark card).
 fn experimental_notice(_: &iced::Theme) -> iced::widget::container::Style {
     iced::widget::container::Style {
-        background: Some(iced::Background::Color(iced::Color { a: 0.10, ..ACCENT })),
+        background: Some(iced::Background::Color(iced::Color {
+            a: 0.10,
+            ..tk().accent
+        })),
         border: iced::Border {
-            color: iced::Color { a: 0.45, ..ACCENT },
+            color: iced::Color {
+                a: 0.45,
+                ..tk().accent
+            },
             width: 1.0,
-            radius: 8.0.into(),
+            radius: card_r(8.0).into(),
         },
-        text_color: Some(iced::Color::WHITE),
+        text_color: Some(tk().text),
         ..Default::default()
     }
 }
@@ -307,9 +313,9 @@ impl AppState {
     pub(crate) fn cast_button(&self) -> iced::Element<'_, Message> {
         use iced::widget::{button, text, tooltip};
         let btn = if self.casting() {
-            button(ctrl_box(btn_icon("cast", 14.0, iced::Color::WHITE))).style(accent_button)
+            button(ctrl_box(btn_icon("cast", 14.0, tk().on_accent))).style(accent_button)
         } else {
-            button(ctrl_box(btn_icon("cast", 14.0, MUTED))).style(icon_hover)
+            button(ctrl_box(btn_icon("cast", 14.0, tk().text_muted))).style(icon_hover)
         };
         let tip = match &self.cast.active {
             Some(d) => self.language.cast_playing_on(&d.name),
@@ -334,7 +340,7 @@ impl AppState {
     ) -> iced::Element<'a, Message> {
         use iced::widget::{column, row, text, text::Wrapping};
         use iced::Fill;
-        let color = if active { ACCENT } else { iced::Color::WHITE };
+        let color = if active { tk().accent } else { tk().text };
         let mut labels = column![text(name)
             .size(14)
             .color(color)
@@ -342,12 +348,12 @@ impl AppState {
         .spacing(2)
         .width(Fill);
         if !detail.is_empty() {
-            labels = labels.push(text(detail).size(11).color(MUTED));
+            labels = labels.push(text(detail).size(11).color(tk().text_muted));
         }
         // "loader" is the live spinner (a connect in flight), never
         // the static glyph.
         let lead = if glyph == "loader" {
-            Self::spinner_frame(self.spin_frame, 18.0, MUTED)
+            Self::spinner_frame(self.spin_frame, 18.0, tk().text_muted)
         } else {
             icon(glyph, 18.0, color)
         };
@@ -401,8 +407,10 @@ impl AppState {
         }
         let footer: iced::Element<'_, Message> = if self.cast.scanning {
             row![
-                Self::spinner_frame(self.spin_frame, 14.0, MUTED),
-                text(self.language.cast_searching()).size(12).color(MUTED),
+                Self::spinner_frame(self.spin_frame, 14.0, tk().text_muted),
+                text(self.language.cast_searching())
+                    .size(12)
+                    .color(tk().text_muted),
             ]
             .spacing(8)
             .align_y(iced::alignment::Vertical::Center)
@@ -410,7 +418,11 @@ impl AppState {
         } else {
             let mut col = column![].spacing(8);
             if self.cast.devices.is_empty() {
-                col = col.push(text(self.language.cast_none_found()).size(12).color(MUTED));
+                col = col.push(
+                    text(self.language.cast_none_found())
+                        .size(12)
+                        .color(tk().text_muted),
+                );
             }
             col.push(
                 button(btn_text(self.language.cast_search_again(), 12))
@@ -424,7 +436,7 @@ impl AppState {
         // reads as an alert without shouting over the device list.
         let notice: iced::Element<'_, Message> = container(
             row![
-                icon("info", 16.0, ACCENT),
+                icon("info", 16.0, tk().accent),
                 text(self.language.cast_experimental())
                     .size(12)
                     .width(iced::Length::Fill),
@@ -439,15 +451,21 @@ impl AppState {
         let mut card = column![
             text(self.language.cast_to_device()).size(16),
             notice,
-            text(self.language.cast_hint()).size(12).color(MUTED),
+            text(self.language.cast_hint())
+                .size(12)
+                .color(tk().text_muted),
             scrollable(list).height(iced::Length::Shrink),
         ]
         .spacing(10);
         if let Some(e) = &self.cast.error {
-            card = card.push(text(e.clone()).size(12).color(ACCENT));
+            card = card.push(text(e.clone()).size(12).color(tk().accent));
         }
         if casting {
-            card = card.push(text(self.language.cast_eq_note()).size(11).color(MUTED));
+            card = card.push(
+                text(self.language.cast_eq_note())
+                    .size(11)
+                    .color(tk().text_muted),
+            );
         }
         let card: iced::Element<'_, Message> = container(card.push(footer))
             .style(card_bg)

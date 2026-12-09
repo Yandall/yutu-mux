@@ -233,6 +233,9 @@ impl AudioOut {
             Self::Rodio(_) => None,
             #[cfg(feature = "mpv")]
             Self::Mpv(a) => a.spectrum_db().map(|b| b.to_vec()),
+            // The speaker plays the audio: nothing here to measure.
+            #[cfg(feature = "cast")]
+            Self::Cast(_) => None,
         }
     }
 

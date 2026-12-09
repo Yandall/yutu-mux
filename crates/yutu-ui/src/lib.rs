@@ -16,9 +16,9 @@ mod app_state;
 mod catalog;
 mod control;
 pub use control::{ControlCall, ControlReply, ReplySlot};
-mod classic;
 #[cfg(feature = "cast")]
 mod cast;
+mod classic;
 mod fonts;
 mod helpers;
 mod icons;
