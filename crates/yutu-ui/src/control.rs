@@ -507,6 +507,19 @@ impl AppState {
                     return iced::Task::none();
                 }
             },
+            Command::Link(id) => {
+                let Some(id) = id.or_else(|| self.queue.current().map(|t| t.id.clone())) else {
+                    reply.err("nothing is playing; pass a track id");
+                    return iced::Task::none();
+                };
+                match yutu_core::share::song_link(&id) {
+                    Some(url) => vec![Message::CopyLink(url)],
+                    None => {
+                        reply.err(format!("`{id}` is not a YouTube video id"));
+                        return iced::Task::none();
+                    }
+                }
+            }
             Command::Nav(page) => match self.control_nav(&page) {
                 Ok(m) => m,
                 Err(e) => {

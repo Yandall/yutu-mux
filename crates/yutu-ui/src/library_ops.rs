@@ -1432,6 +1432,25 @@ impl AppState {
     /// searched albums (disambiguated by the catalog owner when titles
     /// collide across artists), then via recorded aliases and the live
     /// cache itself. Unknown titles mean catalog-only.
+    /// YouTube Music link for an album menu or page id: real browse
+    /// ids pass through, synthetic routes resolve via
+    /// [`Self::album_browse_id`]; `None` hides the menu entry.
+    pub(crate) fn album_share_link(&self, route_id: &str) -> Option<String> {
+        yutu_core::share::album_link(route_id).or_else(|| {
+            self.album_browse_id(route_id)
+                .and_then(|id| yutu_core::share::album_link(&id))
+        })
+    }
+
+    /// YouTube Music link for an artist id or name route (see
+    /// [`Self::artist_channel_id`]); `None` hides the menu entry.
+    pub(crate) fn artist_share_link(&self, route_id: &str) -> Option<String> {
+        yutu_core::share::artist_link(route_id).or_else(|| {
+            self.artist_channel_id(route_id)
+                .and_then(|id| yutu_core::share::artist_link(&id))
+        })
+    }
+
     pub(crate) fn album_browse_id(&self, route_id: &str) -> Option<String> {
         if self.album_hit(route_id).is_some() {
             return Some(route_id.to_string());

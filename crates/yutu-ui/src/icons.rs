@@ -78,6 +78,7 @@ pub(crate) fn icon_bytes(name: &str) -> &'static [u8] {
         "cast" => include_bytes!("../assets/icons/cast.svg"),
         "speaker" => include_bytes!("../assets/icons/speaker.svg"),
         "laptop" => include_bytes!("../assets/icons/laptop.svg"),
+        "link" => include_bytes!("../assets/icons/link.svg"),
         _ => include_bytes!("../assets/icons/music.svg"),
     }
 }

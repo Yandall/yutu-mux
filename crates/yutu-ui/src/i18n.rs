@@ -722,6 +722,12 @@ impl Language {
     pub fn start_mix(self) -> String {
         self.tr("start-mix")
     }
+    pub fn copy_link(self) -> String {
+        self.tr("copy-link")
+    }
+    pub fn link_copied(self) -> String {
+        self.tr("link-copied")
+    }
     pub fn lyrics_menu(self) -> String {
         self.tr("lyrics-menu")
     }

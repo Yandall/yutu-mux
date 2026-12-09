@@ -14603,3 +14603,37 @@ fn no_widget_swallows_mouse_side_buttons() {
         }
     }
 }
+
+#[test]
+fn copy_link_closes_menus_and_resolves_share_ids() {
+    let mut s = test_state();
+    s.context_menu = Some("v1".into());
+    s.coll_menu = Some(CollectionMenu::Album("MPREb_x".into()));
+    let _ = s.update(Message::CopyLink(
+        "https://music.youtube.com/watch?v=dQw4w9WgXcQ".into(),
+    ));
+    assert!(s.context_menu.is_none() && s.coll_menu.is_none());
+    // Real ids pass straight through.
+    assert_eq!(
+        s.album_share_link("MPREb_tox").as_deref(),
+        Some("https://music.youtube.com/browse/MPREb_tox")
+    );
+    assert_eq!(
+        s.artist_share_link("UCqueen1").as_deref(),
+        Some("https://music.youtube.com/channel/UCqueen1")
+    );
+    // Synthetic routes stay hidden until an alias names the real id.
+    let route = AppState::album_route("Toxicity", "System of a Down");
+    assert_eq!(s.album_share_link(&route), None);
+    s.album_alias.insert(route.clone(), "MPREb_tox".into());
+    assert_eq!(
+        s.album_share_link(&route).as_deref(),
+        Some("https://music.youtube.com/browse/MPREb_tox")
+    );
+    assert_eq!(s.artist_share_link("Queen"), None);
+    s.artist_alias.insert("Queen".into(), "UCqueen1".into());
+    assert_eq!(
+        s.artist_share_link("Queen").as_deref(),
+        Some("https://music.youtube.com/channel/UCqueen1")
+    );
+}

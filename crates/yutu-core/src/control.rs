@@ -69,6 +69,9 @@ pub enum Command {
     ClearQueue,
     /// Toggle like on a track id (the current track when omitted).
     Like(Option<String>),
+    /// Copy a track's YouTube Music link to the clipboard (the current
+    /// track when omitted), like the context menu's "Copy link".
+    Link(Option<String>),
     /// Go to a page: `home`, `search`, `history`, `discovery`,
     /// `settings`, `back`, `forward`, `artist:<id>`, `album:<id>`,
     /// `playlist:<id>`, `lyrics:<id>`, `artist-more:<channel>:<shelf>`.
@@ -183,6 +186,7 @@ Playback:
   remove <track-id>        remove from the queue
   clear-queue              clear the manual queue
   like [track-id]          toggle like (current track by default)
+  link [track-id]          copy the song link (current track by default)
 
 UI:
   nav <page>               home|search|history|discovery|settings|back|forward
@@ -296,6 +300,7 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
         "remove" => Command::Remove(need(args, 1, "track id")?.into()),
         "clear-queue" => Command::ClearQueue,
         "like" => Command::Like(args.get(1).cloned()),
+        "link" | "copy-link" => Command::Link(args.get(1).cloned()),
         "nav" | "go" => Command::Nav(need(args, 1, "page")?.into()),
         "now-playing" => Command::NowPlaying(on_off(args.get(1))?),
         "library" => Command::Library(on_off(args.get(1))?),
@@ -578,6 +583,11 @@ mod tests {
             Ok(Command::Resize(800.0, 600.0))
         );
         assert_eq!(parse_command(&words("like")), Ok(Command::Like(None)));
+        assert_eq!(parse_command(&words("link")), Ok(Command::Link(None)));
+        assert_eq!(
+            parse_command(&words("link dQw4w9WgXcQ")),
+            Ok(Command::Link(Some("dQw4w9WgXcQ".into())))
+        );
         assert_eq!(parse_command(&words("quit")), Ok(Command::Quit));
         assert_eq!(parse_command(&words("float")), Ok(Command::Float(None)));
         assert_eq!(
@@ -718,6 +728,7 @@ mod tests {
             "clear-queue",
             "level",
             "like",
+            "link",
             "nav",
             "now-playing",
             "library",
