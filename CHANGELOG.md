@@ -18,6 +18,8 @@
 - Songs you play now land in your YouTube Music history, so
   recommendations and your recap include them (off in Settings > Sync).
 - Mini player: drag the progress ring around the cover to seek (#166).
+- Save as playlist button in the queue panel: keep a mix or radio as
+  one of your playlists (also `ctl save-queue`).
 
 ### Changed
 

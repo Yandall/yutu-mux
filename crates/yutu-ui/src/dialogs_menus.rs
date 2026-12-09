@@ -41,6 +41,29 @@ impl AppState {
         btn.into()
     }
 
+    /// Queue panel "Save as playlist" icon (beside Clear queue): opens
+    /// the create dialog seeded with the queue and autoplay songs, so a
+    /// mix or radio can be kept. Same height as the Clear pill.
+    pub(crate) fn save_queue_button(&self) -> iced::Element<'_, Message> {
+        use iced::widget::{button, container, text, tooltip};
+        let btn = button(
+            container(btn_icon("list-plus", 16.0, tk().text_muted)).center_y(iced::Length::Fill),
+        )
+        .style(icon_hover)
+        .on_press(Message::OpenSaveQueue)
+        .padding([0, 8])
+        .height(iced::Length::Fixed(PILL_H));
+        tooltip(
+            btn,
+            container(text(self.language.save_queue()).size(12).color(tk().text))
+                .style(floating_panel_bg)
+                .padding([6, 10]),
+            tooltip::Position::Top,
+        )
+        .gap(6)
+        .into()
+    }
+
     /// Account panel: "Sign in with Google" (the sign-in window helper,
     /// shown only when it is installed) on top, cookie-file import below
     /// as the fallback. No OAuth client needed either way. A saved
@@ -424,6 +447,8 @@ impl AppState {
         use iced::Fill;
         let form = self.new_playlist.as_ref()?;
         let import = form.mode == NewPlaylistMode::Import;
+        // Queue save: same form, Create only, with the song count.
+        let saving_queue = !form.seed.is_empty();
         let label = |s: String| text(s).size(12).color(tk().text_muted);
         let field = |placeholder: String, value: &str| {
             text_input(&placeholder, value)
@@ -449,7 +474,13 @@ impl AppState {
             .width(iced::Length::Shrink)
         };
         let header = row![
-            text(self.language.new_playlist()).size(18).width(Fill),
+            text(if saving_queue {
+                self.language.save_queue()
+            } else {
+                self.language.new_playlist()
+            })
+            .size(18)
+            .width(Fill),
             button(btn_icon("x", 16.0, tk().text_muted))
                 .style(icon_hover)
                 .on_press(Message::CloseNewPlaylist)
@@ -474,6 +505,9 @@ impl AppState {
                 .height(iced::Length::Fixed(1.0)),
         ];
         let mut fields = column![].spacing(14);
+        if saving_queue {
+            fields = fields.push(label(self.language.save_queue_songs(form.seed.len())));
+        }
         if import {
             // Which links work lives in the tooltip, keeping the form
             // itself short.
@@ -604,6 +638,8 @@ impl AppState {
             self.language.new_playlist_importing()
         } else if import {
             self.language.new_playlist_import()
+        } else if saving_queue {
+            self.language.save_queue_cta()
         } else {
             self.language.new_playlist_create()
         };
@@ -620,7 +656,11 @@ impl AppState {
         ]
         .spacing(8)
         .align_y(iced::alignment::Vertical::Center);
-        let mut content = column![tabs, fields].spacing(16);
+        let mut content = if saving_queue {
+            column![fields].spacing(16)
+        } else {
+            column![tabs, fields].spacing(16)
+        };
         // Import finished with notes: the summary replaces the form (the
         // playlist is already created and open behind the dialog).
         if let Some(sum) = &form.summary {
