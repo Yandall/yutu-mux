@@ -511,3 +511,18 @@ lyrics-failed = Letra fallida: { $e }
 import-done-lists-errors = { $head } completa con errores: { $songs } canciones ({ $liked } en favoritos), { $done }/{ $total } listas.
 playlist-fetch-failed = Lista «{ $title }» falló ({ $e }): { $done }/{ $total }.
 
+## Cast (player bar cast button and device picker)
+
+cast-to-device = Reproducir en un altavoz
+cast-experimental = La transmisión es experimental: es posible que algunos altavoces aún no funcionen o necesiten una excepción en el cortafuegos.
+cast-this-computer = Este equipo
+cast-hint = Altavoces Google Cast (Chromecast, Nest) y DLNA (Sonos, televisores) de esta red.
+cast-searching = Buscando altavoces…
+cast-none-found = No se encontraron altavoces. Comprueba que estén en la misma red wifi.
+cast-search-again = Buscar de nuevo
+cast-connecting = Conectando…
+cast-playing-on = Reproduciendo en { $name }
+cast-eq-note = El ecualizador se desactiva al transmitir (el altavoz reproduce el audio).
+cast-connect-failed = Falló la conexión con { $name }
+cast-lost = Error de conexión con { $name }: en pausa en este equipo
+cast-play-failed = Error al transmitir: { $name } no pudo reproducir esta canción

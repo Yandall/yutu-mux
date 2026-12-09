@@ -245,6 +245,7 @@ name is a control the app already has, placed once:
 | `shuffle`, `prev`, `play`, `next`, `repeat` | Transport (`play` is always kept) |
 | `stop` | Stop playback |
 | `volume` | Mute button and volume slider |
+| `cast` | Play on a speaker (speaker picker) |
 | `mini_player` | Open the mini player |
 | `lyrics` | Now Playing (lyrics) |
 | `queue` | Show or pin the queue panel |

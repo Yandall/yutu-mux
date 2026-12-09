@@ -16,12 +16,16 @@ mod app_state;
 mod catalog;
 mod control;
 pub use control::{ControlCall, ControlReply, ReplySlot};
+#[cfg(feature = "cast")]
+mod cast;
 mod classic;
 mod fonts;
 mod helpers;
 mod icons;
 mod layout;
 mod playback_sink;
+#[cfg(feature = "cast")]
+pub use cast::CastMsg;
 mod radio;
 mod romaji;
 mod search;

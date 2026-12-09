@@ -1084,6 +1084,18 @@ impl AppState {
         .into()
     }
 
+    /// Cast button, or nothing in builds without casting.
+    fn cast_slot(&self) -> iced::Element<'_, Message> {
+        #[cfg(feature = "cast")]
+        {
+            self.cast_button()
+        }
+        #[cfg(not(feature = "cast"))]
+        {
+            iced::widget::Space::new().width(0).height(0).into()
+        }
+    }
+
     pub(crate) fn player_view(&self) -> iced::Element<'_, Message> {
         use iced::widget::{button, column, container, mouse_area, row, text, text::Wrapping};
         use iced::Fill;
@@ -1231,6 +1243,7 @@ impl AppState {
                 .spacing(1)
                 .width(Fill),
                 keep(BarItem::Like, info_like),
+                keep(BarItem::Cast, self.cast_slot()),
                 keep(BarItem::MiniPlayer, self.mini_player_button()),
                 keep(BarItem::Lyrics, drawer_btn),
             ]
@@ -1451,6 +1464,11 @@ impl AppState {
                     .align_y(iced::alignment::Vertical::Center),
                 )
                 .into(),
+                // Builds without casting have no button to show.
+                #[cfg(feature = "cast")]
+                BarItem::Cast => self.cast_button(),
+                #[cfg(not(feature = "cast"))]
+                BarItem::Cast => return None,
                 BarItem::MiniPlayer => self.mini_player_button(),
                 BarItem::Lyrics => {
                     let (color, style): (_, fn(&iced::Theme, button::Status) -> button::Style) =
@@ -5233,6 +5251,11 @@ impl AppState {
         // scrim/Esc stays signed in (safe default).
         #[cfg(feature = "innertube")]
         if let Some(dialog) = self.signout_dialog() {
+            layers.push(dialog);
+        }
+        // Cast picker on top: scrim/Esc closes it, nothing changes.
+        #[cfg(feature = "cast")]
+        if let Some(dialog) = self.cast_dialog() {
             layers.push(dialog);
         }
         // Always a Stack (even with one layer): flipping between bare

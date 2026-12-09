@@ -285,6 +285,8 @@ impl AppState {
             update_skipped_tag: None,
             #[cfg(feature = "innertube")]
             pending_signout: false,
+            #[cfg(feature = "cast")]
+            cast: Default::default(),
             scrobble_modal_open: false,
             artwork: HashMap::new(),
             artwork_loading: HashSet::new(),
