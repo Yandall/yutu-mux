@@ -1130,13 +1130,42 @@ impl AppState {
                 self.clear_hovers();
                 return Self::unfocus_task();
             }
+            Message::OpenSaveQueue => {
+                self.close_menu();
+                let seed = self.queue_save_tracks();
+                if seed.is_empty() {
+                    self.status = self.language.save_queue_empty();
+                    self.publish_mpris();
+                    return iced::Task::none();
+                }
+                if self.modal_target() == 0.0 {
+                    self.modal_anim = 0.0;
+                }
+                self.new_playlist = Some(NewPlaylistForm {
+                    title: self.playing_from.clone().unwrap_or_default(),
+                    seed,
+                    ..NewPlaylistForm::default()
+                });
+                self.clear_hovers();
+                return Self::unfocus_task();
+            }
+            Message::SaveQueueAsPlaylist(title) => {
+                let seed = self.queue_save_tracks();
+                if seed.is_empty() {
+                    self.status = self.language.save_queue_empty();
+                    self.publish_mpris();
+                    return iced::Task::none();
+                }
+                return self.create_playlist(NewPlaylistSpec::titled(title), seed).1;
+            }
             Message::CloseNewPlaylist => {
                 self.new_playlist = None;
                 self.new_playlist_gen += 1;
             }
             Message::NewPlaylistModeChanged(mode) => {
                 if let Some(f) = self.new_playlist.as_mut() {
-                    if !f.busy {
+                    // A queue save is Create only.
+                    if !f.busy && f.seed.is_empty() {
                         f.mode = mode;
                         f.error = None;
                     }

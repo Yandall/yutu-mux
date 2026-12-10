@@ -67,6 +67,9 @@ pub enum Command {
     /// Remove a track id from the queue.
     Remove(String),
     ClearQueue,
+    /// Save the queue and autoplay songs as a playlist: with a title
+    /// it is created right away, without one the dialog opens.
+    SaveQueue(Option<String>),
     /// Toggle like on a track id (the current track when omitted).
     Like(Option<String>),
     /// Go to a page: `home`, `search`, `history`, `discovery`,
@@ -182,6 +185,7 @@ Playback:
   jump <index>             jump to a queue index (0-based)
   remove <track-id>        remove from the queue
   clear-queue              clear the manual queue
+  save-queue [title]       save the queue as a playlist (no title: dialog)
   like [track-id]          toggle like (current track by default)
 
 UI:
@@ -295,6 +299,11 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
         "jump" => Command::Jump(num(need(args, 1, "queue index")?, "index")?),
         "remove" => Command::Remove(need(args, 1, "track id")?.into()),
         "clear-queue" => Command::ClearQueue,
+        "save-queue" => {
+            let t = rest();
+            let t = t.trim();
+            Command::SaveQueue((!t.is_empty()).then(|| t.to_string()))
+        }
         "like" => Command::Like(args.get(1).cloned()),
         "nav" | "go" => Command::Nav(need(args, 1, "page")?.into()),
         "now-playing" => Command::NowPlaying(on_off(args.get(1))?),
@@ -554,6 +563,14 @@ mod tests {
             parse_command(&words("search daft punk")),
             Ok(Command::Search("daft punk".into()))
         );
+        assert_eq!(
+            parse_command(&words("save-queue Road trip")),
+            Ok(Command::SaveQueue(Some("Road trip".into())))
+        );
+        assert_eq!(
+            parse_command(&words("save-queue")),
+            Ok(Command::SaveQueue(None))
+        );
         assert_eq!(parse_command(&words("seek 42.5")), Ok(Command::Seek(42.5)));
         assert_eq!(
             parse_command(&words("play-result 3")),
@@ -716,6 +733,7 @@ mod tests {
             "jump",
             "remove",
             "clear-queue",
+            "save-queue",
             "level",
             "like",
             "nav",

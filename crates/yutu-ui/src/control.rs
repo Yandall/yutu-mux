@@ -500,6 +500,10 @@ impl AppState {
             }
             Command::Remove(id) => vec![Message::RemoveFromQueue(id)],
             Command::ClearQueue => vec![Message::QueueClear],
+            Command::SaveQueue(title) => vec![match title {
+                Some(t) => Message::SaveQueueAsPlaylist(t),
+                None => Message::OpenSaveQueue,
+            }],
             Command::Like(id) => match id.or_else(|| self.queue.current().map(|t| t.id.clone())) {
                 Some(id) => vec![Message::Like(id)],
                 None => {

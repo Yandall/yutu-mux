@@ -72,6 +72,18 @@ impl AppState {
         (Some(id), task)
     }
 
+    /// Songs a queue save keeps: the manual queue in its shown order,
+    /// then the autoplay tail (a song radio lives there). Repeats are
+    /// dropped by [`Self::create_playlist`].
+    pub(crate) fn queue_save_tracks(&self) -> Vec<Track> {
+        self.queue
+            .items()
+            .iter()
+            .chain(self.autoplay.iter())
+            .cloned()
+            .collect()
+    }
+
     /// New-playlist dialog CTA. Create mode makes the list right away;
     /// Import mode validates the link and starts the source fetch (the
     /// dialog stays open, busy, until [`Self::finish_playlist_import`]).
@@ -97,7 +109,7 @@ impl AppState {
                     privacy: form.privacy,
                     video_ids: Vec::new(),
                 };
-                let (id, sync) = self.create_playlist(spec, Vec::new());
+                let (id, sync) = self.create_playlist(spec, form.seed);
                 let open = id
                     .map(|id| self.update_sync(Message::OpenPlaylist(id)))
                     .unwrap_or_else(iced::Task::none);
