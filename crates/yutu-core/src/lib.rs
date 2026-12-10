@@ -23,6 +23,8 @@ pub mod models;
 pub mod playlist_sources;
 pub mod pot;
 #[cfg(feature = "innertube")]
+pub mod premium_player;
+#[cfg(feature = "innertube")]
 pub mod raw_artist;
 #[cfg(all(test, feature = "innertube"))]
 mod raw_artist_tests;

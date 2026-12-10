@@ -120,6 +120,12 @@ pub(crate) const RESOLVE_TIMEOUT_SECS: u64 = 20;
 /// and a stalled one must leave yt-dlp most of [`RESOLVE_TIMEOUT_SECS`].
 #[cfg(feature = "innertube")]
 pub(crate) const DIRECT_RESOLVE_BUDGET_SECS: u64 = 7;
+/// Whole budget of the native Premium resolver: a song takes about a
+/// second, the first after a new player version a few more (download
+/// and preprocessing); a stalled one still leaves yt-dlp's signed-in
+/// run time inside [`RESOLVE_TIMEOUT_SECS`].
+#[cfg(feature = "innertube")]
+pub(crate) const PREMIUM_RESOLVE_BUDGET_SECS: u64 = 10;
 /// Prefetch the next song once the current one has played this long:
 /// early enough to be warm for any skip, late enough that songs flicked
 /// past never fire one.

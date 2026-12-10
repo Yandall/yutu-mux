@@ -49,8 +49,18 @@
   yt-dlp, and client-level ones (bot check after a fresh token,
   ciphered URLs, a stream refused past 1 MiB by the late-byte probe,
   mpv never opening a stream, its 7s budget) rest it for 10 min.
-  Signed-in sessions still owed a Premium attempt skip it. Live check:
-  `direct_resolve_plays_past_one_mib_live` (ignored, network).
+  Live check: `direct_resolve_plays_past_one_mib_live` (ignored,
+  network). Signed-in sessions owed a Premium attempt go first through
+  `yutu_core::premium_player`: signed-in `WEB_REMIX` `player` POST
+  (`signatureTimestamp` from the player script), itag 141, `n`/sig
+  solved by the bundled yt-dlp EJS solver (`assets/ejs/`, pinned by
+  hash, update per its README) in Deno or Node 20+ with no permissions
+  (never pass cookies or `--allow-*` to the runtime). Player
+  preprocessed once per version (`<data>/player/`, warmed at boot).
+  ATV song without 141 on a never-Premium session = not Premium
+  (shared 30 min backoff via `ytdlp::record_premium`); engine failures
+  rest it 10 min and fall to yt-dlp's signed-in run below. Live check:
+  `premium_resolves_itag_141_natively_live` (ignored).
   Next-song prefetch fires 5s into a song (`PREFETCH_AFTER_SECS`).
   Signed-in cookie sessions try `web_music` first for Premium 256 kbps
   AAC (itag 141), player JS variant `tv` pinned first then yt-dlp's

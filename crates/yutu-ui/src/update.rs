@@ -4123,10 +4123,13 @@ impl AppState {
                 // take the normal retry/skip path (fresh resolve).
                 if self.stream_open_failed(now) {
                     if let Some((_, id)) = self.stream_opened_at.take() {
-                        // The URL may have come from the direct resolver:
-                        // rest it so the retry asks yt-dlp instead.
+                        // The URL may have come from a direct resolver:
+                        // rest both so the retry asks yt-dlp instead.
                         #[cfg(feature = "innertube")]
-                        yutu_core::direct_player::back_off("mpv never opened a stream");
+                        {
+                            yutu_core::direct_player::back_off("mpv never opened a stream");
+                            yutu_core::premium_player::back_off("mpv never opened a stream");
+                        }
                         self.url_cache.remove(&id);
                         if self.prefetched.as_ref().is_some_and(|(p, _)| p == &id) {
                             self.prefetched = None;
