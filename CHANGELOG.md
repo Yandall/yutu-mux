@@ -17,6 +17,7 @@
   not pinned and the cursor leaves it.
 - Songs you play now land in your YouTube Music history, so
   recommendations and your recap include them (off in Settings > Sync).
+- Mini player: drag the progress ring around the cover to seek (#166).
 
 ### Changed
 
