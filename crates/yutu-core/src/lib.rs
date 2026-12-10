@@ -7,6 +7,8 @@ pub mod control;
 mod cookie_jar;
 #[cfg(feature = "innertube")]
 pub mod cookie_refresh;
+#[cfg(feature = "innertube")]
+pub mod direct_player;
 pub mod discovery;
 pub mod history;
 #[cfg(feature = "innertube")]
