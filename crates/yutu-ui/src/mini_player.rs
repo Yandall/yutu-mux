@@ -2,8 +2,8 @@
 //! frameless, transparent, always-on-top window holding only the live
 //! song and the transport. The capsule glows with the cover's colors
 //! (the same 8x8 downscale as the Now Playing glow), progress is a
-//! ring around the round art, and a lyrics toggle grows the window
-//! downward into a five-line synced ticker.
+//! ring around the round art (drag it to seek), and a lyrics toggle
+//! grows the window downward into a five-line synced ticker.
 //!
 //! Rules:
 //!   - The main window keeps running untouched: opening the mini
@@ -727,17 +727,152 @@ pub(crate) fn ticker_window(len: usize, at: Option<usize>) -> Vec<(usize, i32)> 
 }
 
 /// Progress ring around the round art (white arc on a faint track,
-/// starting at 12 o'clock).
+/// starting at 12 o'clock). It is also the seek control: press on the
+/// ring (not the art, which drags the window) previews that point of
+/// the song, dragging around it slides the preview, release commits
+/// (`SeekPreview` / `SeekRelease`, the player bar's own path, so the
+/// held-drag contracts apply unchanged).
 struct ProgressRing {
     frac: f32,
+    /// Song length in seconds (0 while unknown: the ring stays inert).
+    max: f32,
+}
+
+/// Ring drag state: held, the last previewed fraction (so a drag that
+/// crosses 12 o'clock pins to the end it came from instead of jumping
+/// to the other one), and hover (knob shown).
+#[derive(Default)]
+struct RingState {
+    dragging: bool,
+    last: f32,
+    hovered: bool,
+}
+
+/// Pointer distance band from the ring center that counts as the
+/// ring: a little into the art edge, out to the box edge (the stroke
+/// alone is 3px, too thin to hit).
+const MINI_RING_HIT: (f32, f32) = (MINI_ART / 2.0 - 2.0, MINI_RING / 2.0 + 1.0);
+/// Knob radius drawn at the arc end on hover and while dragging.
+const MINI_RING_KNOB: f32 = 4.5;
+
+/// Whether a point (relative to the ring center) lands on the ring.
+pub(crate) fn ring_hit(dx: f32, dy: f32) -> bool {
+    let d = dx.hypot(dy);
+    (MINI_RING_HIT.0..=MINI_RING_HIT.1).contains(&d)
+}
+
+/// Fraction 0..1 of a point around the ring center, clockwise from
+/// 12 o'clock (screen y grows downward).
+pub(crate) fn ring_frac(dx: f32, dy: f32) -> f32 {
+    let a = dx.atan2(-dy);
+    let f = a / std::f32::consts::TAU;
+    if f < 0.0 {
+        f + 1.0
+    } else {
+        f
+    }
+}
+
+/// Drag continuity: a jump of more than half a turn crossed 12 o'clock,
+/// so pin to the end the drag came from (0 or 1) instead of wrapping.
+pub(crate) fn ring_drag_frac(last: f32, raw: f32) -> f32 {
+    if (raw - last).abs() > 0.5 {
+        if last > 0.5 {
+            1.0
+        } else {
+            0.0
+        }
+    } else {
+        raw
+    }
+}
+
+/// Ring fraction to a whole-second position (the seek bar's 1s steps).
+pub(crate) fn ring_secs(frac: f32, max: f32) -> f32 {
+    (frac.clamp(0.0, 1.0) * max)
+        .round()
+        .clamp(0.0, max.max(0.0))
 }
 
 impl iced::widget::canvas::Program<Message> for ProgressRing {
-    type State = ();
+    type State = RingState;
+
+    fn update(
+        &self,
+        state: &mut Self::State,
+        event: &iced::widget::canvas::Event,
+        bounds: iced::Rectangle,
+        cursor: iced::mouse::Cursor,
+    ) -> Option<iced::widget::canvas::Action<Message>> {
+        use iced::mouse::{Button, Event as M};
+        use iced::widget::canvas::{Action, Event};
+        let center = bounds.center();
+        let rel = |p: iced::Point| (p.x - center.x, p.y - center.y);
+        let preview = |state: &mut RingState, frac: f32| {
+            state.last = frac;
+            Action::publish(Message::SeekPreview(ring_secs(frac, self.max))).and_capture()
+        };
+        match event {
+            Event::Mouse(M::ButtonPressed(Button::Left)) => {
+                if self.max <= 0.0 {
+                    return None;
+                }
+                let (dx, dy) = rel(cursor.position_over(bounds)?);
+                if !ring_hit(dx, dy) {
+                    return None;
+                }
+                state.dragging = true;
+                Some(preview(state, ring_frac(dx, dy)))
+            }
+            Event::Mouse(M::CursorMoved { .. }) => {
+                if state.dragging {
+                    // Off the ring (or the window edge) mid-drag keeps
+                    // following the angle.
+                    let (dx, dy) = rel(cursor.position()?);
+                    let frac = ring_drag_frac(state.last, ring_frac(dx, dy));
+                    return Some(preview(state, frac));
+                }
+                let over = self.max > 0.0
+                    && cursor.position_over(bounds).is_some_and(|p| {
+                        let (dx, dy) = rel(p);
+                        ring_hit(dx, dy)
+                    });
+                if over != state.hovered {
+                    state.hovered = over;
+                    return Some(Action::request_redraw());
+                }
+                None
+            }
+            Event::Mouse(M::CursorLeft) if state.hovered && !state.dragging => {
+                state.hovered = false;
+                Some(Action::request_redraw())
+            }
+            Event::Mouse(M::ButtonReleased(Button::Left)) if state.dragging => {
+                state.dragging = false;
+                Some(Action::publish(Message::SeekRelease).and_capture())
+            }
+            _ => None,
+        }
+    }
+
+    fn mouse_interaction(
+        &self,
+        state: &Self::State,
+        _bounds: iced::Rectangle,
+        _cursor: iced::mouse::Cursor,
+    ) -> iced::mouse::Interaction {
+        // Only on the ring itself: the art inside keeps the window
+        // drag's Grab (the mouse area's vote wins over None).
+        if state.dragging || state.hovered {
+            iced::mouse::Interaction::Pointer
+        } else {
+            iced::mouse::Interaction::None
+        }
+    }
 
     fn draw(
         &self,
-        _state: &Self::State,
+        state: &Self::State,
         renderer: &iced::Renderer,
         _theme: &iced::Theme,
         bounds: iced::Rectangle,
@@ -754,8 +889,8 @@ impl iced::widget::canvas::Program<Message> for ProgressRing {
                 .with_color(ART_FG.scale_alpha(0.18)),
         );
         let frac = self.frac.clamp(0.0, 1.0);
+        let start = -std::f32::consts::FRAC_PI_2;
         if frac > 0.0 {
-            let start = -std::f32::consts::FRAC_PI_2;
             let arc = Path::new(|b| {
                 b.arc(Arc {
                     center,
@@ -771,6 +906,11 @@ impl iced::widget::canvas::Program<Message> for ProgressRing {
                     .with_color(ART_FG)
                     .with_line_cap(LineCap::Round),
             );
+        }
+        if state.dragging || state.hovered {
+            let a = start + std::f32::consts::TAU * frac;
+            let knob = iced::Point::new(center.x + radius * a.cos(), center.y + radius * a.sin());
+            frame.fill(&Path::circle(knob, MINI_RING_KNOB), ART_FG);
         }
         vec![frame.into_geometry()]
     }
@@ -1513,6 +1653,7 @@ impl AppState {
         } else {
             0.0
         };
+        let max = duration.max(0.0) as f32;
         // Inline chips (opaque window, hovered) take the title's place,
         // so neither is squeezed; the title is back once the pointer
         // leaves. The space around them still drags the window.
@@ -1542,7 +1683,7 @@ impl AppState {
             .into()
         };
         let handle = row![
-            self.mini_ring_art(frac),
+            self.mini_ring_art(frac, max),
             container(info).width(Fill).clip(true),
         ]
         .spacing(10)
@@ -1640,7 +1781,7 @@ impl AppState {
     /// until the art lands, so the row never jumps). The filtered hero
     /// downscale (`mini_cover`) keeps it sharp on hidpi screens; the
     /// 120px row raster is only the fallback until it lands.
-    fn mini_ring_art(&self, frac: f32) -> iced::Element<'_, Message> {
+    fn mini_ring_art(&self, frac: f32, max: f32) -> iced::Element<'_, Message> {
         use iced::widget::{canvas, container, image, Stack};
         let handle = self.queue.current().and_then(|t| {
             let hero = self.hero_art_for(t);
@@ -1673,7 +1814,7 @@ impl AppState {
                 .into(),
         };
         Stack::with_children(vec![
-            canvas(ProgressRing { frac })
+            canvas(ProgressRing { frac, max })
                 .width(iced::Length::Fixed(MINI_RING))
                 .height(iced::Length::Fixed(MINI_RING))
                 .into(),

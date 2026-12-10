@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- Mini player: drag the progress ring around the cover to seek.
+
 ## 0.3.0 - 2026-12-09
 
 ### Added

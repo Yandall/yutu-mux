@@ -172,6 +172,8 @@
   app's cursor, layout mode or drag arming. Views/titles/themes go
   through `view_for` / `title_for` / `theme_for`; `view()` stays the
   main window. Lyrics toggle resizes downward, kept in `mini_lyrics`.
+  The progress ring seeks (press/drag on the ring band, `ring_hit`;
+  the art inside still drags the window) via `SeekPreview`/`SeekRelease`.
   Own app id `yutu-mux-mini` (README has the Hyprland rule). Position
   saved in `mini_pos`: window `Moved` events (X11/macOS/Windows), or
   `hyprctl` under Hyprland (read on close, moved back on open, top
