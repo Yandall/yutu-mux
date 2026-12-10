@@ -220,7 +220,7 @@
   workflow rules); when asked, drive it with `ctl` (state, play,
   search, nav, screenshot) rather than synthetic input.
 - **Themes** (`yutu_core::theme`, `yutu-ui/src/themes.rs`): a theme
-  is data (TOML or Spotifast JSON): `base` + optional semantic colors,
+  is data (TOML or JSON): `base` + optional semantic colors,
   omitted keys derived from the set ones, an unchanged base stays
   byte-identical. Built-ins are bundled `.toml` files; user files in
   `<data>/themes/` (beside the library db) replace a built-in of the

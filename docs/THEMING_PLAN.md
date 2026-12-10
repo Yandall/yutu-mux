@@ -24,7 +24,6 @@ never rework earlier ones.
 
 | App | Format | Borrowed idea |
 |---|---|---|
-| Spotifast (Rust/egui) | JSON per theme: `base` + ~17 semantic color keys, missing keys inherit | Small colors-only format, base inheritance, bundled editable palettes, follow-system light/dark pair, accent from art, file limits, invalid files skipped, `.wsz` support |
 | Zed, Helix, Alacritty | TOML/JSON palettes | Semantic keys ("panel", "text"), not per-widget ones |
 | VS Code | JSON + published schema | Schema gives authors editor completion |
 | Base16 / tinted-theming | 16-color YAML | Optional importer later: a big ready library |
@@ -46,7 +45,7 @@ never rework earlier ones.
   `iced::Theme::custom(name, palette)` built from the tokens.
 - **File format**: TOML (`*.toml`), comments allowed, every key
   optional except `name`; `base = "dark" | "light"` fills the rest.
-  Spotifast-style `*.json` with the same key names is accepted too.
+  A `*.json` file with the same key names is accepted too.
   Colors are `#RRGGBB` or `#RRGGBBAA`.
 - **Fonts stay out of themes (v1)**: the font pick already lives in
   Appearance and needs a restart; a theme switch must be instant.
@@ -113,10 +112,10 @@ tints on light themes. Exact list is finalized in Phase 1.
 2. Contrast helpers (relative luminance, ratio) and the `on_accent`
    fallback; muted text kept >= 4.5:1 against `surface` when the
    author did not set it.
-3. TOML + Spotifast-compatible JSON parsing (`serde`, `toml`), size
+3. TOML + JSON parsing (`serde`, `toml`), size
    limit 64 KiB, unknown keys warn (not fail).
 4. Tests: inheritance, hex forms, derived colors, contrast fallback,
-   Spotifast JSON round trip, malformed input errors.
+   JSON round trip, malformed input errors.
 
 ## Phase 3: built-in themes + picker
 

@@ -256,11 +256,10 @@ elsewhere). On a small window a busy group drops its last controls
 until it fits (never play, the art or the title), and the narrowest
 stacked bar shows only the default controls you kept.
 
-## Spotifast themes
+## JSON themes
 
-JSON files in the [Spotifast](https://spotifast.rocks) format load as
-they are: `base` plus `colors` with the same key names. Its
-`secondary`, `dim` and `overlay` keys map to `text_muted`,
+JSON files load too: `base` plus `colors` with the same key names.
+The `secondary`, `dim` and `overlay` keys map to `text_muted`,
 `text_disabled` and `scrim`; `danger`, `warning` and `tint` are
 accepted and ignored.
 

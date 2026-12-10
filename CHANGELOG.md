@@ -12,7 +12,7 @@
   or Gruvbox in Settings > Appearance.
 - Follow system: switch between a light and a dark theme with your OS.
 - Your own themes: import a .toml or .json file, or drop it in the
-  themes folder (see docs/THEMES.md). Spotifast themes work too.
+  themes folder (see docs/THEMES.md).
 - Optional accent color taken from the playing song's album art.
 - Every theme keeps text, knobs and the logo readable: colors that are
   too faint are adjusted, and backdrops dim more behind bright covers.

@@ -158,17 +158,17 @@
         "secondary": {
           "type": "string",
           "pattern": "^#?([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$",
-          "description": "Spotifast alias of text_muted"
+          "description": "Alias of text_muted"
         },
         "dim": {
           "type": "string",
           "pattern": "^#?([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$",
-          "description": "Spotifast alias of text_disabled"
+          "description": "Alias of text_disabled"
         },
         "overlay": {
           "type": "string",
           "pattern": "^#?([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$",
-          "description": "Spotifast alias of scrim"
+          "description": "Alias of scrim"
         },
         "danger": {
           "type": "string",

@@ -1,6 +1,6 @@
 //! Theme files: the data model behind yutu-mux themes.
 //!
-//! A theme is plain data (TOML, or Spotifast-style JSON): a `base`
+//! A theme is plain data (TOML, or JSON): a `base`
 //! (`dark` or `light`) plus any subset of the semantic color keys in
 //! [`Palette`]. Keys an author leaves out come from the base, or are
 //! derived from the keys they did set (a theme that only sets
@@ -350,7 +350,7 @@ impl Base {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Format {
     Toml,
-    /// Spotifast-compatible JSON (`base` + `colors`).
+    /// JSON (`base` + `colors`).
     Json,
 }
 
@@ -418,7 +418,7 @@ struct ThemeFile {
     player_bar: Option<crate::theme_style::Section>,
 }
 
-/// Spotifast key names mapped onto ours.
+/// Alternate JSON key names mapped onto ours.
 fn alias(key: &str) -> &str {
     match key {
         "secondary" => "text_muted",
@@ -1063,7 +1063,7 @@ mod tests {
     }
 
     #[test]
-    fn spotifast_json_maps_its_keys() {
+    fn json_alias_keys_map_onto_ours() {
         let json = r##"{"base":"light","colors":{"accent":"#1DB954","secondary":"#555555",
             "dim":"#999999","overlay":"#00000066","danger":"#FF0000","tint":"#11223344"}}"##;
         let t = parse("green", json, Format::Json).unwrap();
