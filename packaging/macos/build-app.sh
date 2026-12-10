@@ -90,6 +90,11 @@ else
 fi
 BIN="$ROOT/target/release/yutu-mux"
 [ -x "$BIN" ] || { echo "error: release binary missing at $BIN" >&2; exit 1; }
+# The Sign in with Google window (WKWebView, system frameworks only).
+# shellcheck disable=SC2086
+(cd "$ROOT" && cargo build --release $LOCK_ARGS -p yutu-login)
+HELPER="$ROOT/target/release/yutu-mux-login"
+[ -x "$HELPER" ] || { echo "error: sign-in helper missing at $HELPER" >&2; exit 1; }
 
 STAGE="$OUT/stage"
 APP="$STAGE/$APP_NAME.app"
@@ -98,6 +103,8 @@ mkdir -p "$APP/Contents/"{MacOS,Resources}
 
 echo "==> staging bundle"
 cp "$BIN" "$APP/Contents/MacOS/yutu-mux-bin"
+# Beside the app binary: that is where the app looks for it.
+cp "$HELPER" "$APP/Contents/MacOS/yutu-mux-login"
 cat > "$APP/Contents/MacOS/$APP_NAME" <<'EOF'
 #!/bin/sh
 # Finder launches get a skeletal PATH: Homebrew, the bundled yt-dlp

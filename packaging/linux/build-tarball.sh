@@ -44,8 +44,12 @@ esac
 
 echo "==> building release ($VERSION, $ARCH)"
 (cd "$ROOT" && cargo build --release --locked)
+# The Sign in with Google window: its own program (links WebKitGTK).
+(cd "$ROOT" && cargo build --release --locked -p yutu-login)
 BIN="$ROOT/target/release/yutu-mux"
+HELPER="$ROOT/target/release/yutu-mux-login"
 [ -x "$BIN" ] || { echo "error: release binary missing at $BIN" >&2; exit 1; }
+[ -x "$HELPER" ] || { echo "error: sign-in helper missing at $HELPER" >&2; exit 1; }
 
 echo "==> staging tarball"
 NAME="yutu-mux-$VERSION-linux-$ARCH"
@@ -53,7 +57,7 @@ FOLDER="$OUT/$NAME"
 rm -rf "$FOLDER"
 mkdir -p "$FOLDER/stage/$NAME"
 STAGE="$FOLDER/stage/$NAME"
-cp "$BIN" "$STAGE/"
+cp "$BIN" "$HELPER" "$STAGE/"
 cp "$ROOT/README.md" "$STAGE/"
 if test -f "$ROOT/LICENSE"; then cp "$ROOT/LICENSE" "$STAGE/"; fi
 cp "$ROOT/flatpak/org.yutu_mux.YutuMux.yaml" "$ROOT/flatpak/org.yutu_mux.YutuMux.desktop" "$STAGE/"

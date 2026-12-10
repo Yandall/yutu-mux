@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### Added
+
+- Sign in with Google: Settings > Account opens Google's sign-in page
+  in its own window, no cookie file export needed.
+- `ctl sign-in` opens the same sign-in window.
+
+### Changed
+
+- The Settings "Cookie import" section is now "Account"; importing a
+  cookies file stays available below the new sign-in button.
+
 ## 0.3.0 - 2026-12-09
 
 ### Added

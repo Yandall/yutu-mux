@@ -41,14 +41,16 @@ impl AppState {
         btn.into()
     }
 
-    /// Cookie import panel: normal browser login, no OAuth client needed.
-    /// A saved session stays signed in across restarts (re-import refreshes
-    /// without another export); likes, dislikes, and playlist edits mirror
-    /// to YouTube Music while signed in. Syncing (not a separate import)
-    /// pulls web changes in: the Sync section below holds the action.
+    /// Account panel: "Sign in with Google" (the sign-in window helper,
+    /// shown only when it is installed) on top, cookie-file import below
+    /// as the fallback. No OAuth client needed either way. A saved
+    /// session stays signed in across restarts; likes, dislikes, and
+    /// playlist edits mirror to YouTube Music while signed in. Syncing
+    /// (not a separate import) pulls web changes in: the Sync section
+    /// below holds the action.
     #[cfg(feature = "innertube")]
     pub(crate) fn cookie_section(&self) -> iced::Element<'_, Message> {
-        use iced::widget::{button, column, text, text::Wrapping, Column, Row};
+        use iced::widget::{button, column, text, text::Wrapping, Column, Row, Space};
         use iced::Fill;
         if self.cookie_logged_in {
             return column![
@@ -128,17 +130,36 @@ impl AppState {
                     .into(),
             );
         }
-        let content: Vec<iced::Element<'_, Message>> = vec![
-            text(self.language.cookie_explainer())
-                .size(11)
-                .color(tk().text_muted)
-                .into(),
+        let mut content: Vec<iced::Element<'_, Message>> = Vec::new();
+        let file_note = if self.sign_in_helper.is_some() {
+            let busy = self.pipeline_busy();
+            content.push(
+                button(self.busy_content(self.language.sign_in_google(), 12.0))
+                    .style(accent_button)
+                    .on_press_maybe((!busy).then_some(Message::SignInWithGoogle))
+                    .padding([12, 16])
+                    .height(iced::Length::Fixed(PILL_H))
+                    .into(),
+            );
+            content.push(
+                text(self.language.sign_in_explainer())
+                    .size(11)
+                    .color(tk().text_muted)
+                    .into(),
+            );
+            content.push(Space::new().height(iced::Length::Fixed(8.0)).into());
+            self.language.cookie_file_alternative()
+        } else {
+            self.language.cookie_explainer()
+        };
+        content.extend([
+            text(file_note).size(11).color(tk().text_muted).into(),
             Row::with_children(row_items)
                 .spacing(8)
                 .align_y(iced::alignment::Vertical::Center)
                 .width(Fill)
                 .into(),
-        ];
+        ]);
         Column::with_children(content).spacing(4).into()
     }
 

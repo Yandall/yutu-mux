@@ -1,0 +1,17 @@
+[package]
+name = "yutu-login"
+version = "0.3.0"
+edition = "2021"
+description = "Google sign-in window for yutu-mux (system webview, separate process)"
+license = "MIT"
+
+# Its own small program, so only it links the system web engine
+# (WebKitGTK on Linux): the app starts without it and falls back to
+# cookie-file import when the helper or the engine is missing.
+[[bin]]
+name = "yutu-mux-login"
+path = "src/main.rs"
+
+[dependencies]
+wry = "0.58"
+tao = "0.38"

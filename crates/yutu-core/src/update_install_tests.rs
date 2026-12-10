@@ -86,6 +86,54 @@ fn linux_tarball_install_atomically_replaces_the_exe() {
 }
 
 #[test]
+fn linux_tarball_install_brings_the_sign_in_helper_along() {
+    let dir = scratch("tarball-helper");
+    let archive = dir.join("yutu-mux-9.9.9-linux-x86_64.tar.gz");
+    {
+        let file = std::fs::File::create(&archive).unwrap();
+        let enc = flate2::write::GzEncoder::new(file, flate2::Compression::default());
+        let mut tar = tar::Builder::new(enc);
+        for (name, body) in [
+            ("yutu-mux-9.9.9-linux-x86_64/yutu-mux", b"new".as_slice()),
+            (
+                "yutu-mux-9.9.9-linux-x86_64/yutu-mux-login",
+                b"helper".as_slice(),
+            ),
+        ] {
+            let mut header = tar::Header::new_gnu();
+            header.set_size(body.len() as u64);
+            header.set_mode(0o755);
+            header.set_cksum();
+            tar.append_data(&mut header, name, body).unwrap();
+        }
+        tar.into_inner().unwrap().finish().unwrap();
+    }
+    let bin = dir.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let exe = bin.join("yutu-mux");
+    std::fs::write(&exe, b"old").unwrap();
+    install_linux_tarball_to(&archive, &exe).expect("install");
+    assert_eq!(std::fs::read(&exe).unwrap(), b"new");
+    let helper = bin.join("yutu-mux-login");
+    assert_eq!(std::fs::read(&helper).unwrap(), b"helper");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let mode = std::fs::metadata(&helper).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o755);
+    }
+    // Only the two binaries: no staging droppings.
+    let mut names: Vec<String> = std::fs::read_dir(&bin)
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    assert_eq!(names, ["yutu-mux", "yutu-mux-login"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn linux_tarball_without_a_binary_is_honest() {
     let dir = scratch("tarball-empty");
     let archive = dir.join("pkg.tar.gz");

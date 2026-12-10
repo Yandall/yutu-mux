@@ -50,7 +50,7 @@ actionable error. Premium accounts are exempt from PO-token gating.
   actionable message. Cookie material never appears in errors or logs.
 - A successful cookie import stashes the normalised header at
   `{data_dir}/cookie_session.txt` (0600, same as the OAuth token file), so
-  restarts stay signed in: Settings shows "Signed in with cookies" with
+  restarts stay signed in: Settings shows "Signed in to YouTube Music" with
   one-click re-import plus sign-out (deletes the file). Startup itself
   still does zero network; the session only reconnects on user action.
 - Connection errors echo server responses only — never request headers.

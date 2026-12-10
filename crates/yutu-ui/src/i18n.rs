@@ -985,6 +985,21 @@ impl Language {
     pub fn cookie_explainer(self) -> String {
         self.tr("cookie-explainer")
     }
+    pub fn sign_in_google(self) -> String {
+        self.tr("sign-in-google")
+    }
+    pub fn sign_in_explainer(self) -> String {
+        self.tr("sign-in-explainer")
+    }
+    pub fn cookie_file_alternative(self) -> String {
+        self.tr("cookie-file-alternative")
+    }
+    pub fn sign_in_window_title(self) -> String {
+        self.tr("sign-in-window-title")
+    }
+    pub fn sign_in_waiting(self) -> String {
+        self.tr("sign-in-waiting")
+    }
     pub fn choose_cookies_file(self) -> String {
         self.tr("choose-cookies-file")
     }
@@ -1228,6 +1243,7 @@ impl Language {
     pub fn import_head(self, kind: crate::ImportKind) -> String {
         match kind {
             crate::ImportKind::Cookie => self.tr("import-head-cookie"),
+            crate::ImportKind::SignIn => self.tr("import-head-signin"),
             crate::ImportKind::Library => self.tr("import-head-library"),
             crate::ImportKind::Sync => self.tr("import-head-sync"),
         }
@@ -1236,6 +1252,7 @@ impl Language {
     pub fn import_failed(self, kind: crate::ImportKind) -> String {
         match kind {
             crate::ImportKind::Cookie => self.tr("import-failed-cookie"),
+            crate::ImportKind::SignIn => self.tr("import-failed-signin"),
             crate::ImportKind::Library => self.tr("import-failed-library"),
             crate::ImportKind::Sync => self.tr("import-failed-sync"),
         }

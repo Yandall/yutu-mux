@@ -205,6 +205,7 @@ impl AppState {
             },
             "theme": self.control_theme(),
             "cast": self.control_cast_state(),
+            "account": self.control_account(),
             "mini": {
                 "open": self.mini.is_some(),
                 "lyrics": self.mini.map_or(self.mini_lyrics_pref, |m| m.lyrics),
@@ -212,6 +213,23 @@ impl AppState {
                 "position": self.mini_pos.map(|p| json!({"x": p.x, "y": p.y})),
             },
         })
+    }
+
+    /// Sign-in state: a saved session, the sign-in window, the helper.
+    fn control_account(&self) -> Value {
+        #[cfg(feature = "innertube")]
+        {
+            json!({
+                "signed_in": self.cookie_logged_in || self.logged_in,
+                "sign_in_window": self.sign_in_open,
+                "sign_in_available": self.sign_in_helper.is_some(),
+                "importing": self.import_active,
+            })
+        }
+        #[cfg(not(feature = "innertube"))]
+        {
+            Value::Null
+        }
     }
 
     fn control_cast_state(&self) -> Value {
@@ -588,6 +606,30 @@ impl AppState {
                 let _ = want;
                 reply.err("float needs a Hyprland session");
                 return iced::Task::none();
+            }
+            Command::SignIn => {
+                #[cfg(feature = "innertube")]
+                {
+                    let refused = if self.cookie_logged_in {
+                        Some("already signed in")
+                    } else if self.sign_in_helper.is_none() {
+                        Some("the sign-in window (yutu-mux-login) is not installed")
+                    } else if self.pipeline_busy() {
+                        Some("a sign-in or import is already running")
+                    } else {
+                        None
+                    };
+                    if let Some(why) = refused {
+                        reply.err(why);
+                        return iced::Task::none();
+                    }
+                    vec![Message::SignInWithGoogle]
+                }
+                #[cfg(not(feature = "innertube"))]
+                {
+                    reply.err("sign-in needs the innertube feature");
+                    return iced::Task::none();
+                }
             }
             Command::Quit => {
                 // Same savers a manual quit relies on; a failed save

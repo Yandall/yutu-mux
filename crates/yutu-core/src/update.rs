@@ -403,24 +403,40 @@ pub fn install_linux_tarball_to(asset_path: &Path, exe_path: &Path) -> Result<Re
     let fresh = find_file_named(&pkg_dir, "yutu-mux").ok_or_else(|| {
         "update install failed: release archive did not contain a yutu-mux binary".to_string()
     })?;
-    let staging = exe_path.with_extension(format!("update-new.{}", std::process::id()));
-    std::fs::copy(&fresh, &staging)
+    // The sign-in window helper goes beside the app first (older
+    // archives have none), so the app swapped in last finds it.
+    let helper_name = crate::sign_in_window::HELPER_NAME;
+    if let Some(helper) = find_file_named(&pkg_dir, helper_name) {
+        if let Some(dir) = exe_path.parent() {
+            replace_executable(&helper, &dir.join(helper_name))?;
+        }
+    }
+    replace_executable(&fresh, exe_path)?;
+    Ok(Relaunch::Exec(exe_path.to_path_buf()))
+}
+
+/// Copy `fresh` over `target` atomically (temp file beside it, then a
+/// rename, so a crash never leaves a half-written exe), mode 0755.
+#[cfg(feature = "update")]
+fn replace_executable(fresh: &Path, target: &Path) -> Result<(), String> {
+    let staging = target.with_extension(format!("update-new.{}", std::process::id()));
+    std::fs::copy(fresh, &staging)
         .map_err(|e| format!("update install failed: cannot write next to the app ({e}); install the release manually"))?;
-    std::fs::rename(&staging, exe_path).map_err(|e| {
+    std::fs::rename(&staging, target).map_err(|e| {
         let _ = std::fs::remove_file(&staging);
         format!("update install failed: cannot replace the app ({e}); install the release manually")
     })?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt as _;
-        let mut perms = std::fs::metadata(exe_path)
+        let mut perms = std::fs::metadata(target)
             .map_err(|e| format!("update install failed: {e}"))?
             .permissions();
         perms.set_mode(0o755);
-        std::fs::set_permissions(exe_path, perms)
+        std::fs::set_permissions(target, perms)
             .map_err(|e| format!("update install failed: {e}"))?;
     }
-    Ok(Relaunch::Exec(exe_path.to_path_buf()))
+    Ok(())
 }
 
 /// macOS disk image install: mount read-only, copy the bundled
