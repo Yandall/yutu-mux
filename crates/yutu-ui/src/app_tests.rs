@@ -14603,3 +14603,72 @@ fn no_widget_swallows_mouse_side_buttons() {
         }
     }
 }
+
+#[test]
+fn mini_ring_math_maps_angles_to_song_fractions() {
+    use crate::mini_player::{ring_drag_frac, ring_frac, ring_hit, ring_secs};
+    // Clockwise from 12 o'clock (screen y grows down).
+    assert!(ring_frac(0.0, -24.0).abs() < 1e-4);
+    assert!((ring_frac(24.0, 0.0) - 0.25).abs() < 1e-4);
+    assert!((ring_frac(0.0, 24.0) - 0.5).abs() < 1e-4);
+    assert!((ring_frac(-24.0, 0.0) - 0.75).abs() < 1e-4);
+    // The ring band hits; the art center and far corners do not.
+    assert!(ring_hit(0.0, -24.5));
+    assert!(ring_hit(19.0, 0.0));
+    assert!(!ring_hit(0.0, 0.0));
+    assert!(!ring_hit(10.0, 5.0));
+    assert!(!ring_hit(30.0, 0.0));
+    // Crossing 12 o'clock pins to the end the drag came from.
+    assert_eq!(ring_drag_frac(0.95, 0.02), 1.0);
+    assert_eq!(ring_drag_frac(0.03, 0.97), 0.0);
+    assert_eq!(ring_drag_frac(0.40, 0.45), 0.45);
+    // Whole seconds, clamped to the song.
+    assert_eq!(ring_secs(0.25, 200.0), 50.0);
+    assert_eq!(ring_secs(1.2, 200.0), 200.0);
+    assert_eq!(ring_secs(0.5, 0.0), 0.0);
+}
+
+/// Pressing the mini player's progress ring previews a seek to that
+/// point and release commits; the art inside still drags the window.
+#[test]
+fn mini_ring_drags_to_seek() {
+    let (mut s, dir) = theme_test_state();
+    let mut t = mk_track("r1", "Title", "Artist");
+    t.duration_secs = 200;
+    s.queue.push(t);
+    s.queue.jump_to(0);
+    s.position_secs = 30.0;
+    let _ = s.update(Message::OpenMiniPlayer);
+    let platform = crate::mini_player::MiniPlatform::X11;
+    if let Some(m) = s.mini.as_mut() {
+        m.platform = platform;
+    }
+    let size = crate::mini_player::mini_window_size(false, 1.0, platform);
+    // Ring center: margin + header left pad + half the 52px ring box;
+    // vertically margin + chip row + gap + half the 60px pill.
+    let center = iced::Point::new(10.0 + 4.0 + 26.0, 10.0 + 26.0 + 6.0 + 30.0);
+    let run = |at: iced::Point| {
+        let mut sim =
+            iced_test::Simulator::with_size(iced::Settings::default(), size, s.mini_view());
+        sim.point_at(at);
+        let _ = sim.simulate(iced_test::simulator::click());
+        sim.into_messages()
+            .map(|m| format!("{m:?}"))
+            .collect::<Vec<_>>()
+    };
+    // 3 o'clock on the ring: a quarter of the 200s song.
+    let got = run(iced::Point::new(center.x + 24.0, center.y));
+    assert!(got.iter().any(|m| m == "SeekPreview(50.0)"), "{got:?}");
+    assert!(got.iter().any(|m| m == "SeekRelease"), "{got:?}");
+    assert!(!got.iter().any(|m| m == "MiniDrag"), "{got:?}");
+    // The art center still drags the window and never seeks.
+    let got = run(center);
+    assert!(got.iter().any(|m| m == "MiniDrag"), "{got:?}");
+    assert!(!got.iter().any(|m| m.starts_with("Seek")), "{got:?}");
+    // The messages land as a real seek.
+    let _ = s.update(Message::SeekPreview(50.0));
+    let _ = s.update(Message::SeekRelease);
+    assert!((s.position_secs - 50.0).abs() < 1e-6);
+    assert!(s.seek_drag.is_none());
+    let _ = std::fs::remove_dir_all(&dir);
+}
