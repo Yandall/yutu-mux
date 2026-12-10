@@ -7644,6 +7644,7 @@ dependencies = [
  "serde_json",
  "tokio",
  "unic-langid",
+ "unicode-script",
  "yutu-cast",
  "yutu-core",
  "yutu-desktop",

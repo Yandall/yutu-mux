@@ -1884,9 +1884,15 @@ impl AppState {
     pub fn update(&mut self, message: Message) -> iced::Task<Message> {
         let task = self.dispatch(message);
         self.verse_sync();
-        match self.queue_scroll_restore() {
-            Some(restore) => iced::Task::batch([task, restore]),
-            None => task,
+        // Lyrics land in many handlers; one place starts romaji jobs.
+        let extra: Vec<_> = [self.queue_scroll_restore(), self.romaji_job_task()]
+            .into_iter()
+            .flatten()
+            .collect();
+        if extra.is_empty() {
+            task
+        } else {
+            iced::Task::batch(std::iter::once(task).chain(extra))
         }
     }
 

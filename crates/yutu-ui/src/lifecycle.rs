@@ -109,8 +109,8 @@ impl AppState {
             lyrics_romaji: false,
             romaji_setup: RomajiSetup::Idle,
             romaji_lines: HashMap::new(),
-            #[cfg(feature = "romaji")]
-            romanizer: None,
+            romaji_queue: Vec::new(),
+            romaji_dict_checked: false,
             lyrics_follow: true,
             lyrics_follow_at: None,
             lyrics_target: 0.0,
@@ -589,9 +589,10 @@ impl AppState {
             state.update_checking = true;
             init.push(Self::update_check_task(APP_VERSION.to_string()));
         }
-        // Romaji kept on: load the dictionary built on first enable (a
-        // missing one downloads again, e.g. after a data dir wipe).
-        init.push(state.romaji_setup_task());
+        // Romaji kept on: nothing loads at boot. The first Japanese
+        // lyrics start a job (a missing dictionary downloads again then,
+        // e.g. after a data dir wipe).
+        state.romaji_dict_checked = true;
         (state, iced::Task::batch(init))
     }
 
