@@ -534,9 +534,9 @@ pub enum Message {
     /// Romaji under Japanese lyrics on/off (Settings toggle, lyrics
     /// stepper quick toggle, `ctl lyrics romaji`).
     SetLyricsRomaji(bool),
-    /// Romaji dictionary setup finished (analyzer or failure text).
+    /// Romanize job finished (romaji per queued line, or failure text).
     #[cfg(feature = "romaji")]
-    RomajiReady(Result<RomanizerHandle, String>),
+    RomajiReady(Result<RomajiBatch, String>),
     StartRadio(String),
     PlayAll,
     CreatePlaylist(String),

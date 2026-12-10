@@ -263,16 +263,37 @@ impl MpvBackend {
             init.set_option("audio-display", "no")?;
             init.set_option("gapless-audio", "yes")?;
             // Read-ahead caps: the defaults (150 MiB ahead, 50 MiB
-            // behind) are sized for video. A song is a few MB, so this
-            // still buffers whole tracks; long mixes refetch by range
-            // on seeks outside the window instead of growing RAM.
-            init.set_option("demuxer-max-bytes", "16MiB")?;
-            init.set_option("demuxer-max-back-bytes", "4MiB")?;
+            // behind) are sized for video. 4 MiB is about two minutes
+            // of 256 kbps audio ahead (one minute behind): plenty to
+            // ride out network stalls, while 16 MiB held whole songs
+            // (~18 MB resident). Seeks outside the window refetch by
+            // range.
+            init.set_option("demuxer-max-bytes", "4MiB")?;
+            init.set_option("demuxer-max-back-bytes", "2MiB")?;
             // We hand mpv resolved googlevideo URLs: its ytdl_hook
             // fallback re-runs yt-dlp on those (which cannot work) after
             // any open failure, delaying the error. Best-effort: builds
             // without Lua lack the option and must still start.
             let _ = init.set_option("ytdl", "no");
+            // Headless player: no Lua at all. mpv starts one LuaJIT VM
+            // and thread per built-in script (OSC, stats, console,
+            // select, positioning, commands, context menu, auto
+            // profiles) plus any user scripts, none of which a
+            // `vo=null` audio backend can show. Best-effort like `ytdl`:
+            // older or Lua-less builds may not know every option.
+            for opt in [
+                "load-scripts",
+                "osc",
+                "load-stats-overlay",
+                "load-console",
+                "load-select",
+                "load-positioning",
+                "load-commands",
+                "load-context-menu",
+                "load-auto-profiles",
+            ] {
+                let _ = init.set_option(opt, "no");
+            }
             Ok(())
         })
         .map_err(|e| PlayerError::NoDevice(format!("mpv init failed: {e}")))?;

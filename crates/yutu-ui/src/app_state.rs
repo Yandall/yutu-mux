@@ -143,9 +143,10 @@ pub struct AppState {
     /// Romanized lyric lines keyed by line text (`None`: nothing to
     /// romanize), filled when lyrics land, read by every lyrics view.
     pub(crate) romaji_lines: HashMap<String, Option<String>>,
-    /// Loaded analyzer (set up on first enable, see `romaji.rs`).
-    #[cfg(feature = "romaji")]
-    pub(crate) romanizer: Option<RomanizerHandle>,
+    /// Lines waiting for the next romanize job (see `romaji.rs`).
+    pub(crate) romaji_queue: Vec<String>,
+    /// The dictionary was set up (or a job ran) this session.
+    pub(crate) romaji_dict_checked: bool,
     /// Lyrics follow: auto-scroll the drawer so the current verse stays
     /// centered. Manual scrolling disengages (proximity, seek, or track
     /// change re-engages); never persisted.

@@ -206,7 +206,8 @@
   joins adjectival nouns; ー spelled from the lemma reading
   (`spell_long_vowels`). Artist-chosen readings (運命 "sadame") are
   out of reach by design. Romaji is computed when lyrics land, never
-  in `view`. Songs need kana to count as Japanese; lines without
+  in `view`, by a job that opens the dictionary, romanizes the queued
+  lines and drops it (never kept loaded: ~115 MB mapped). Songs need kana to count as Japanese; lines without
   Japanese get no romaji. Every lyrics view shows it (page, drawer,
   mini ticker); `lyric_row_h` and the ticker fit
   (`ticker_slot_height`) count the romaji line.

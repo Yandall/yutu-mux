@@ -13004,6 +13004,53 @@ fn enabling_romaji_starts_setup_once() {
     assert_eq!(s.romaji_setup, RomajiSetup::Preparing);
 }
 
+#[cfg(feature = "romaji")]
+#[test]
+fn romaji_dictionary_opens_only_for_japanese_lyrics() {
+    let s = test_state();
+    let path = s.library_path.clone();
+    let mut s = s;
+    let _ = s.update(Message::SetLyricsRomaji(true));
+    let _ = s.update(Message::RomajiReady(Ok(Vec::new())));
+    // A restart with the option on starts nothing at boot.
+    let (mut s, _) = AppState::with_library_path(path);
+    assert!(s.lyrics_romaji);
+    let _ = s.update(Message::NoOp);
+    assert_eq!(s.romaji_setup, RomajiSetup::Idle, "no job at boot");
+    // English lyrics queue nothing.
+    let english = yutu_core::LyricsResult {
+        plain: "Oh yeah".into(),
+        synced: vec![],
+        instrumental: false,
+    };
+    s.cache_lyrics("en".into(), english, LyricsProvider::Lrclib);
+    let _ = s.update(Message::NoOp);
+    assert_eq!(s.romaji_setup, RomajiSetup::Idle);
+    // Japanese lyrics start one job with their lines, deduped.
+    let japanese = yutu_core::LyricsResult {
+        plain: "君の名は\n君の名は\nOh yeah".into(),
+        synced: vec![],
+        instrumental: false,
+    };
+    s.cache_lyrics("jp".into(), japanese, LyricsProvider::Lrclib);
+    assert_eq!(
+        s.romaji_queue,
+        vec!["君の名は".to_string(), "Oh yeah".to_string()]
+    );
+    let _ = s.update(Message::NoOp);
+    assert_eq!(s.romaji_setup, RomajiSetup::Preparing);
+    assert!(s.romaji_queue.is_empty(), "the job took the lines");
+    let _ = s.update(Message::RomajiReady(Ok(vec![
+        ("君の名は".into(), Some("kimi no na wa".into())),
+        ("Oh yeah".into(), None),
+    ])));
+    assert_eq!(s.romaji_setup, RomajiSetup::Idle);
+    assert_eq!(s.romaji_line("君の名は"), Some("kimi no na wa"));
+    // Known lines never queue again.
+    s.romanize_cached("jp", LyricsProvider::Lrclib);
+    assert!(s.romaji_queue.is_empty());
+}
+
 #[test]
 fn mini_ticker_fits_romaji_under_each_verse() {
     use crate::mini_player::{

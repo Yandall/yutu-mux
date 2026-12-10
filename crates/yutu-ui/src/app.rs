@@ -63,6 +63,8 @@ pub(crate) fn window_settings() -> iced::window::Settings {
 /// Run the app. `control` opens the local control socket
 /// (`yutu_core::control`) so scripts and agents can drive it.
 pub fn run(mpris: Option<yutu_desktop::SharedPlayer>, control: bool) -> iced::Result {
+    // Before any text shapes: bounded glyph fallback (see the fn).
+    install_font_fallback();
     // Display startup: the bundled Adwaita Sans variable face always
     // registers (the System pick just leaves it unused) and the stored
     // family picks the renderer default. Scale reads live state, so

@@ -749,7 +749,7 @@ impl AppState {
                 }
                 return self.update(Message::SetLyricsProvider(next));
             }
-            Message::SetLyricsRomaji(on) => return self.set_lyrics_romaji(on),
+            Message::SetLyricsRomaji(on) => self.set_lyrics_romaji(on),
             #[cfg(feature = "romaji")]
             Message::RomajiReady(result) => self.romaji_ready(result),
             Message::MiniCoverReady { url, rgba } => self.mini_cover_ready(url, rgba),

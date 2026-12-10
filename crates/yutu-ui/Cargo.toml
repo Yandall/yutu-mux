@@ -42,6 +42,11 @@ chrono = "0.4"
 fluent-bundle = "0.16"
 unic-langid = { version = "0.9", features = ["macros"] }
 
+# Font fallback script type (same crate cosmic-text uses, see
+# `fonts::install_font_fallback`).
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+unicode-script = "0.5"
+
 [features]
 # Default is the real app: live search/radio + scrobble submission + mpv
 # playback (seek/position/EQ). `--no-default-features` is the offline

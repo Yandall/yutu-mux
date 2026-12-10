@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### Fixed
+
+- Lower memory use: with romaji on, the Japanese dictionary is only
+  open while new lyrics are romanized (up to ~115 MB less).
+- Lower memory use with Japanese or styled song titles: missing
+  characters no longer open hundreds of system fonts (Linux).
+- Linux: the app no longer loads the OpenGL driver next to Vulkan.
+- Linux: much lower memory on systems with transparent huge pages
+  on (CachyOS, Fedora): the app opts out of them.
+- Smaller playback buffer and fewer background threads.
+
 ## 0.3.0 - 2026-12-09
 
 ### Added

@@ -100,7 +100,79 @@ fn cap_malloc_arenas() {
     }
 }
 
+/// Linux: render through Vulkan alone when a Vulkan driver is
+/// installed. wgpu's default probe also brings up OpenGL, which maps
+/// Mesa's GL driver and LLVM (~15 MB resident) for an adapter iced
+/// never picks over Vulkan. Machines without a Vulkan driver (no ICD
+/// manifest) keep the default probe, and an explicit WGPU_BACKEND
+/// always wins.
+#[cfg(target_os = "linux")]
+fn pin_vulkan_backend() {
+    if std::env::var_os("WGPU_BACKEND").is_some() {
+        return;
+    }
+    let env_dirs = ["XDG_DATA_HOME", "XDG_CONFIG_HOME"]
+        .into_iter()
+        .filter_map(std::env::var_os)
+        .map(std::path::PathBuf::from);
+    let explicit = ["VK_DRIVER_FILES", "VK_ICD_FILENAMES"]
+        .into_iter()
+        .any(|key| std::env::var_os(key).is_some_and(|v| !v.is_empty()));
+    let dirs: Vec<std::path::PathBuf> = ["/usr/share", "/usr/local/share", "/etc"]
+        .into_iter()
+        .map(std::path::PathBuf::from)
+        .chain(env_dirs)
+        .map(|d| d.join("vulkan/icd.d"))
+        .collect();
+    if explicit || dirs.iter().any(|d| has_icd_manifest(d)) {
+        // Main thread, before any other thread exists (see `main`).
+        std::env::set_var("WGPU_BACKEND", "vulkan");
+    }
+}
+
+/// True when `dir` holds a Vulkan driver manifest (`*.json`).
+#[cfg(target_os = "linux")]
+fn has_icd_manifest(dir: &std::path::Path) -> bool {
+    std::fs::read_dir(dir).is_ok_and(|entries| {
+        entries
+            .flatten()
+            .any(|e| e.path().extension().is_some_and(|x| x == "json"))
+    })
+}
+
+/// Linux: opt this process out of transparent huge pages. With THP
+/// set to `always` (CachyOS, Fedora and others ship it), the kernel
+/// backs allocator arenas with 2 MB pages, so a few live objects pin
+/// a whole huge page: measured 62 of 75 MB of mimalloc RSS against
+/// ~15 MB of live data. A GUI's small, scattered heap gains nothing
+/// from huge pages. Runs before anything allocates much; a kernel
+/// without the flag just keeps the default.
+#[cfg(target_os = "linux")]
+fn disable_huge_pages() {
+    // SAFETY: plain process-flag syscall with integer arguments.
+    unsafe {
+        libc::prctl(libc::PR_SET_THP_DISABLE, 1, 0, 0, 0);
+    }
+}
+
+/// Cap the async runtime's worker threads (iced builds it with one
+/// worker per CPU core: 16+ threads on a desktop, each with its own
+/// stack and allocator pages). The app's async work is network waits,
+/// SQLite and short decodes; heavy work already runs on the blocking
+/// pool. An explicit TOKIO_WORKER_THREADS wins. Must run before any
+/// thread starts.
+fn cap_async_workers() {
+    if std::env::var_os("TOKIO_WORKER_THREADS").is_none() {
+        std::env::set_var("TOKIO_WORKER_THREADS", ASYNC_WORKERS.to_string());
+    }
+}
+
+/// Worker count for [`cap_async_workers`].
+const ASYNC_WORKERS: usize = 4;
+
 fn main() -> iced::Result {
+    #[cfg(target_os = "linux")]
+    disable_huge_pages();
     tune_mimalloc();
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     cap_malloc_arenas();
@@ -110,6 +182,9 @@ fn main() -> iced::Result {
     if args.get(1).map(String::as_str) == Some("ctl") {
         std::process::exit(ctl::run(&args[2..]));
     }
+    #[cfg(target_os = "linux")]
+    pin_vulkan_backend();
+    cap_async_workers();
     // File logging first (everything below lands in today's log, kept
     // a week): panics are chained into it too, so a wedge or crash
     // always leaves a trail even when stderr is lost (Finder launch).
