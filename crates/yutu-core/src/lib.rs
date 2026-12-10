@@ -18,6 +18,7 @@ pub mod lyrics_providers;
 #[cfg(test)]
 mod lyrics_tests;
 pub mod models;
+pub mod play_report;
 pub mod playlist_sources;
 pub mod pot;
 #[cfg(feature = "innertube")]
@@ -131,6 +132,9 @@ pub use models::{
     MixedRef, NewPlaylistSpec, Playlist, PlaylistHit, PlaylistPrivacy, QueueSnapshot, SearchAll,
     SearchResults, ShelfItem, ShelfItemKind, ShelfMore, TopHit, TopKind, Track,
 };
+#[cfg(feature = "innertube")]
+pub use play_report::report_play;
+pub use play_report::{is_video_id, should_report};
 pub use pot::{fetch_po_token, find_botguard_bin, parse_po_output, PoToken};
 #[cfg(feature = "innertube")]
 pub use raw_search::{

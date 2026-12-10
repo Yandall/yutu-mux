@@ -534,6 +534,14 @@ pub enum Message {
     /// Romaji under Japanese lyrics on/off (Settings toggle, lyrics
     /// stepper quick toggle, `ctl lyrics romaji`).
     SetLyricsRomaji(bool),
+    /// Report plays to YouTube Music on/off (Sync toggle,
+    /// `ctl report-plays`).
+    SetReportPlays(bool),
+    /// A play report finished (logged only).
+    PlayReported {
+        id: String,
+        result: Result<(), String>,
+    },
     /// Romaji dictionary setup finished (analyzer or failure text).
     #[cfg(feature = "romaji")]
     RomajiReady(Result<RomanizerHandle, String>),

@@ -92,6 +92,8 @@ pub enum Command {
     Mini(MiniArg),
     /// Romaji under Japanese lyrics (`None` toggles).
     LyricsRomaji(Option<bool>),
+    /// Report plays to YouTube Music (`None` toggles).
+    ReportPlays(Option<bool>),
     /// Themes: list, pick, reload, art accent.
     Theme(ThemeArg),
     /// EQ preamp in dB (-12 to 12).
@@ -199,6 +201,7 @@ UI:
   mini lyrics [on|off]               mini player lyrics ticker
   mini screenshot [path.png]         capture the mini player window
   lyrics romaji [on|off]             romaji under Japanese lyrics
+  report-plays [on|off]              add plays to the YouTube Music history
   theme [list]                       themes and the current pick
   theme set <id|system>              pick a theme (system: follow the OS)
   theme reload                       re-read the user themes folder
@@ -332,6 +335,7 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
             Some(other) => return Err(format!("unknown lyrics action `{other}` (romaji)")),
             None => return Err("missing lyrics action (romaji)".into()),
         },
+        "report-plays" => Command::ReportPlays(on_off(args.get(1))?),
         "theme" => Command::Theme(
             match args.get(1).map(|s| s.to_ascii_lowercase()).as_deref() {
                 None | Some("list") => ThemeArg::List,
@@ -615,6 +619,14 @@ mod tests {
             parse_command(&words("lyrics romaji")),
             Ok(Command::LyricsRomaji(None))
         );
+        assert_eq!(
+            parse_command(&words("report-plays off")),
+            Ok(Command::ReportPlays(Some(false)))
+        );
+        assert_eq!(
+            parse_command(&words("report-plays")),
+            Ok(Command::ReportPlays(None))
+        );
         assert!(parse_command(&words("lyrics")).is_err());
         assert_eq!(
             parse_command(&words("theme")),
@@ -728,6 +740,7 @@ mod tests {
             "float",
             "mini",
             "lyrics romaji",
+            "report-plays",
             "quit",
         ] {
             assert!(HELP.contains(w), "help misses {w}");

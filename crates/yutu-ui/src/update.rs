@@ -750,6 +750,8 @@ impl AppState {
                 return self.update(Message::SetLyricsProvider(next));
             }
             Message::SetLyricsRomaji(on) => return self.set_lyrics_romaji(on),
+            Message::SetReportPlays(on) => self.set_report_plays(on),
+            Message::PlayReported { id, result } => self.on_play_reported(&id, result),
             #[cfg(feature = "romaji")]
             Message::RomajiReady(result) => self.romaji_ready(result),
             Message::MiniCoverReady { url, rgba } => self.mini_cover_ready(url, rgba),
@@ -4110,6 +4112,9 @@ impl AppState {
                     self.heard_audio = true;
                     self.stream_opened_at = None;
                 }
+                // YouTube Music play report (once per load, after real
+                // listening; see `play_report.rs`).
+                tasks.push(self.play_report_tick(dt));
                 // Length learning: a playing track whose metadata had no
                 // duration takes the backend's (only once audio is heard
                 // for this load, so a stale previous file never counts).

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Added
+
+- Optional: add what you play to your YouTube Music history, so
+  recommendations and your yearly recap include it (Settings > Sync).
+
 ## 0.3.0 - 2026-12-09
 
 ### Added

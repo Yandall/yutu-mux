@@ -14603,3 +14603,49 @@ fn no_widget_swallows_mouse_side_buttons() {
         }
     }
 }
+
+#[test]
+fn play_report_counts_real_listening_once_per_load() {
+    let mut s = test_state();
+    s.audio = None;
+    s.report_plays = true;
+    s.queue.push(mk_track("dQw4w9WgXcQ", "One", "A"));
+    // Loading or unheard: no time counts.
+    s.loading_track = Some("dQw4w9WgXcQ".into());
+    let _ = s.play_report_tick(2.0);
+    s.loading_track = None;
+    let _ = s.play_report_tick(2.0);
+    assert_eq!(s.report_listened, 0.0, "nothing heard yet");
+    s.heard_audio = true;
+    // Paused time never counts.
+    s.paused = true;
+    let _ = s.play_report_tick(2.0);
+    assert_eq!(s.report_listened, 0.0);
+    s.paused = false;
+    for _ in 0..14 {
+        let _ = s.play_report_tick(2.0);
+    }
+    assert!(!s.report_sent, "28s is not a play yet");
+    let _ = s.play_report_tick(2.0);
+    assert!(s.report_sent, "30s of a 200s song is a play");
+    // Once per load: more listening adds nothing.
+    let _ = s.play_report_tick(2.0);
+    assert_eq!(s.report_listened, 30.0);
+    // A new load starts over.
+    s.reset_play_report();
+    assert!(!s.report_sent);
+    assert_eq!(s.report_listened, 0.0);
+}
+
+#[test]
+fn report_plays_switch_persists_and_defaults_off() {
+    let mut s = test_state();
+    assert!(!s.report_plays, "off until the user opts in");
+    let _ = s.update(Message::SetReportPlays(true));
+    assert!(s.report_plays);
+    let (reloaded, _) = AppState::with_library_path(s.library_path.clone());
+    assert!(reloaded.report_plays);
+    let _ = s.update(Message::SetReportPlays(false));
+    let (reloaded, _) = AppState::with_library_path(s.library_path.clone());
+    assert!(!reloaded.report_plays);
+}

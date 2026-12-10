@@ -138,6 +138,13 @@ pub struct AppState {
     pub(crate) lyrics_manual: HashSet<String>,
     /// Romaji under Japanese lyrics (persisted `lyrics_romaji` pref).
     pub(crate) lyrics_romaji: bool,
+    /// Report plays to YouTube Music (persisted `report_plays` pref,
+    /// off by default; see `play_report.rs`).
+    pub(crate) report_plays: bool,
+    /// Seconds of real playback heard in the current load.
+    pub(crate) report_listened: f64,
+    /// The current load already reached its report point.
+    pub(crate) report_sent: bool,
     /// Dictionary setup progress for the romaji option.
     pub(crate) romaji_setup: RomajiSetup,
     /// Romanized lyric lines keyed by line text (`None`: nothing to
