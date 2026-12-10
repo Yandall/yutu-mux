@@ -146,7 +146,7 @@ page in its own window (the system web engine: WebKitGTK on Linux).
 Your password goes only to Google; the app keeps the YouTube Music
 session in the OS keychain. Never paste cookie contents anywhere.
 With a Premium account, songs stream in 256 kbps
-AAC (needs a JS runtime for yt-dlp, e.g. `deno`). Details and ToS notes
+AAC (needs Deno or Node 20+ installed). Details and ToS notes
 in `docs/AUTH.md`.
 
 ## Cast to speakers
