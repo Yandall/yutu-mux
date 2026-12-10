@@ -175,21 +175,23 @@ install_linux_runtime_deps() {
         fi
         run_sudo apt-get install -y \
             curl ca-certificates tar yt-dlp libmpv2 "$alsa_pkg" \
-            libx11-6 libwayland-client0 libxkbcommon0 libsqlite3-0 libssl3
+            libx11-6 libwayland-client0 libxkbcommon0 libsqlite3-0 libssl3 \
+            libwebkit2gtk-4.1-0
     elif have dnf; then
         run_sudo dnf install -y \
             curl ca-certificates tar yt-dlp mpv-libs \
-            alsa-lib libX11 wayland libxkbcommon sqlite openssl-libs
+            alsa-lib libX11 wayland libxkbcommon sqlite openssl-libs webkit2gtk4.1
     elif have pacman; then
         run_sudo pacman -S --needed \
             curl ca-certificates tar yt-dlp mpv \
-            alsa-lib libx11 wayland libxkbcommon sqlite openssl
+            alsa-lib libx11 wayland libxkbcommon sqlite openssl webkit2gtk-4.1
     elif have zypper; then
         run_sudo zypper install -y \
             curl ca-certificates tar yt-dlp libmpv2 \
-            alsa libX11-6 libwayland-client0 libxkbcommon0 libsqlite3-0 libopenssl3
+            alsa libX11-6 libwayland-client0 libxkbcommon0 libsqlite3-0 libopenssl3 \
+            libwebkit2gtk-4_1-0
     else
-        fail "no supported package manager found; install ALSA, X11/Wayland, SQLite, OpenSSL, libmpv and yt-dlp, then rerun with --no-deps"
+        fail "no supported package manager found; install ALSA, X11/Wayland, SQLite, OpenSSL, libmpv, WebKitGTK 4.1 and yt-dlp, then rerun with --no-deps"
     fi
 }
 
@@ -275,7 +277,7 @@ resolve_latest_tag() {
 
 if [ "$DEPS" -eq 1 ]; then
     if [ "$OS" = Linux ]; then
-        say "System dependencies: ALSA, X11/Wayland, SQLite, OpenSSL, libmpv and yt-dlp (runtime only, no compiler or Rust)."
+        say "System dependencies: ALSA, X11/Wayland, SQLite, OpenSSL, libmpv, WebKitGTK (Sign in with Google window) and yt-dlp (runtime only, no compiler or Rust)."
     else
         say "Homebrew dependencies: mpv and yt-dlp (runtime only, no compiler or Rust; the bundle also carries its own copies)."
     fi
@@ -328,6 +330,7 @@ if [ "$OS" = "Linux" ]; then
         say "would download $URL and unpack it"
         say "would verify $URL.sha256 before unpacking"
         BIN_SRC="$TMP_ROOT/yutu-mux-$ASSET_VERSION-linux-$ARCH/yutu-mux"
+        HELPER_SRC="$TMP_ROOT/yutu-mux-$ASSET_VERSION-linux-$ARCH/yutu-mux-login"
     elif [ -n "${YUTU_TEST_RELEASE_FILE:-}" ]; then
         say "Using test release file $YUTU_TEST_RELEASE_FILE."
         cp "$YUTU_TEST_RELEASE_FILE" "$TMP_ROOT/pkg.tar.gz"
@@ -420,6 +423,14 @@ if [ "$OS" = Linux ]; then
         write_desktop_file "$STAGED_DESKTOP" "$BIN_DIR/yutu-mux"
     fi
     install_new_file 755 "$BIN_DIR/yutu-mux" "$BIN_SRC"
+    # The Sign in with Google window, beside the app (where it looks).
+    # Releases before it have none: cookie-file sign-in still works.
+    if [ "$DRY_RUN" -eq 0 ]; then
+        HELPER_SRC="$(dirname -- "$BIN_SRC")/yutu-mux-login"
+    fi
+    if [ "$DRY_RUN" -eq 1 ] || [ -f "${HELPER_SRC:-}" ]; then
+        install_new_file 755 "$BIN_DIR/yutu-mux-login" "$HELPER_SRC"
+    fi
     install_new_file 644 "$APPS_DIR/yutu-mux.desktop" "$STAGED_DESKTOP"
     # Icons ship inside the tarball; a checkout run prefers its own
     # icon tree (same files).
@@ -486,4 +497,4 @@ case ":$PATH:" in
     *":$PREFIX/bin:"*) ;;
     *) say "Add $PREFIX/bin to PATH to run yutu-mux from a terminal." ;;
 esac
-say "Launch yutu-mux and sign in through Settings with a cookies.txt file."
+say "Launch yutu-mux and sign in through Settings (Sign in with Google)."

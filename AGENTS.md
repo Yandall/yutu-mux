@@ -19,6 +19,9 @@
   - `crates/yutu-desktop`: MPRIS2 D-Bus service, tray model, macOS notes.
   - `crates/yutu-cast`: cast to network speakers: discovery (mDNS +
     SSDP), Google Cast (CASTV2) and DLNA/UPnP sessions, local relay.
+  - `crates/yutu-login`: `yutu-mux-login`, the Sign in with Google
+    window (wry + tao on the system webview). Its own binary, shipped
+    beside `yutu-mux`; depends on no workspace crate.
   - `packaging/install.sh`: Linux/macOS per-user installer; dependency
     setup plus prebuilt tarball/dmg download only, never compiles,
     desktop launcher or macOS app bundle.
@@ -29,7 +32,8 @@
     runs `yutu_ui::run`.
 - Dependency rule (hard): `yutu-ui -> yutu-player -> yutu-core`.
   `yutu-desktop` and `yutu-cast` depend only on `yutu-core`
-  (`yutu-ui` uses `yutu-cast` behind the default `cast` feature). No cycles.
+  (`yutu-ui` uses `yutu-cast` behind the default `cast` feature).
+  `yutu-login` stands alone: nothing links it, the app spawns it. No cycles.
   UI never touches HTTP or audio directly: it goes through traits/tasks.
 
 ## 2. Locked product decisions (do not relitigate)
@@ -83,11 +87,20 @@
   through `tk().shape` / `card_r` / `button_r`. Glyphs on
   the accent use `on_accent` (kept readable, never assume white);
   content over cover art uses `ART_FG` (always white).
-- Auth: cookies-only UI (the Google sign-in section was removed; the
-  OAuth device-flow backend stays for legacy saved sessions only).
-  Cookie-file import is the login path. Never paste cookie contents;
-  secrets only via env vars at test time. Signed-in cookie rows carry
-  no import button: Sync now (Sync section) is the one refresh.
+- Auth: cookie sessions only (the OAuth device-flow backend stays for
+  legacy saved sessions only). **Sign in with Google** is the main
+  login path: the `yutu-mux-login` helper opens Google's page in the
+  system webview (incognito), and once music.youtube.com has a
+  `SAPISID` it prints `cookie <header>` (else `cancelled` /
+  `failed <why>`) on stdout, the only channel the session travels on
+  (never argv/env/file; helper stderr dropped). The app finds it beside
+  its own exe (then absolute `PATH`), never links a web engine itself
+  (the UI stays pure Iced), hides the button without it and keeps
+  cookie-file import below as the fallback. Both feed the same import
+  (`ImportKind::SignIn` vs `Cookie`: only a file import offers the
+  export cleanup). Never paste cookie contents; secrets only via env
+  vars at test time. Signed-in cookie rows carry no import button:
+  Sync now (Sync section) is the one refresh.
 
 ## 3. Behavioral contracts (regressions live here)
 
@@ -441,7 +454,12 @@ cargo test -p yutu-ui --lib layout_snapshots -- --ignored
   `YUTU_OAUTH_CLIENT_SECRET`, `YUTU_TEST_OAUTH_FILE`,
   `YUTU_TEST_COOKIE_FILE`, `YUTU_TEST_LYRICS_VIDEO_ID`.
 - System deps: ALSA, X11/Wayland, SQLite, OpenSSL + `libmpv`
-  (`sudo pacman -S mpv` / `sudo apt install libmpv-dev` / `brew install mpv`).
+  (`sudo pacman -S mpv` / `sudo apt install libmpv-dev` / `brew install mpv`),
+  plus GTK 3 + WebKitGTK 4.1 on Linux for `yutu-login` (`webkit2gtk-4.1`
+  / `libwebkit2gtk-4.1-dev`). `cargo run` builds only the app: run
+  `cargo build -p yutu-login` once to get the sign-in button in dev.
+  Packaging (tarball, macOS bundle, Windows zip/Setup, `install.sh`,
+  the in-app tarball updater) ships the helper beside the app binary.
 - GUI/audio confirmation needs a display+audio machine; headless env
   verifies logic paths only. Never ask the user to paste secrets.
 
@@ -502,6 +520,9 @@ cargo test -p yutu-ui --lib layout_snapshots -- --ignored
   suggestions, recommendations, thumb pickers.
 - `crates/yutu-core/src/auth.rs`: OAuth device flow + `OAuthPersist` +
   cookie auth (redacted Debug).
+- `crates/yutu-core/src/sign_in_window.rs`: finds and runs the
+  `yutu-mux-login` helper, parses its answer;
+  `crates/yutu-login/src/`: the sign-in window itself.
 - `crates/yutu-core/src/app_log.rs`: file logging (`<data>/logs/`,
   7-day retention) + stderr mirror; every prod `eprintln!` routes here.
 - `crates/yutu-core/src/models.rs`: Track/Album/Artist.

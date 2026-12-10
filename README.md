@@ -34,8 +34,8 @@ Native Rust YouTube Music desktop app. Iced UI (no webview). Linux, macOS, and W
 - **Bring your playlists**: import from YouTube Music, Spotify, Apple
   Music or Deezer links, or a CSV export. Music videos are swapped for
   their song versions, and any playlist exports back to CSV.
-- **Your library, in sync**: sign in by importing a cookie file to get
-  your playlists, likes and history with two-way sync.
+- **Your library, in sync**: sign in with Google to get your
+  playlists, likes and history with two-way sync.
 - **Better sound**: a 10-band graphic EQ and volume leveling so quiet
   songs play as loud as the rest.
 - **Smart queue**: a manual queue kept apart from the autoplay radio
@@ -53,9 +53,9 @@ Native Rust YouTube Music desktop app. Iced UI (no webview). Linux, macOS, and W
   shuffle/repeat, lyrics (LRCLIB), user playlists, likes/history
 - 10-band graphic EQ (mpv-only, honest fallback message on rodio)
 - Local file scan, scrobble (Last.fm + ListenBrainz), live MPRIS
-- Cookie import sign-in with two-way library sync
-- Higher quality audio with YouTube Premium: sign in by importing the
-  cookies of a Premium account and songs stream at 256 kbps AAC
+- Sign in with Google (or a cookie file) with two-way library sync
+- Higher quality audio with YouTube Premium: sign in with a Premium
+  account and songs stream at 256 kbps AAC
   instead of the free tier's 128 kbps
 - Themes: built-in light/dark and popular palettes, your own theme
   files, accent from album art, classic Winamp skins with a Winamp
@@ -117,10 +117,11 @@ Rust 1.99+ via `mise use -g rust@stable`. System deps:
 
 ```sh
 # Arch
-sudo pacman -S mpv alsa-lib sqlite openssl yt-dlp
+sudo pacman -S mpv alsa-lib sqlite openssl yt-dlp webkit2gtk-4.1
 # Debian/Ubuntu
 sudo apt install libasound2-dev pkg-config libx11-dev libwayland-dev \
-  libxkbcommon-dev libsqlite3-dev libssl-dev libmpv-dev yt-dlp
+  libxkbcommon-dev libsqlite3-dev libssl-dev libmpv-dev yt-dlp \
+  libgtk-3-dev libwebkit2gtk-4.1-dev
 # macOS
 brew install mpv yt-dlp
 ```
@@ -128,6 +129,7 @@ brew install mpv yt-dlp
 Then:
 
 ```sh
+cargo build -p yutu-login   # the Sign in with Google window (once)
 cargo run            # native Iced GUI (needs display + audio)
 cargo run --features debug-panel   # with the debug UI (bug reports)
 cargo test           # headless-safe (audio/D-Bus/network tests skip)
@@ -139,9 +141,12 @@ the portable tarball, `docs/TROUBLESHOOTING.md` for common failures.
 
 ## Sign in
 
-Settings imports a Netscape `cookies.txt` (private window, export via a
-"Get cookies.txt" extension). The file picker reads it, the app never
-shows its contents, the session is stored at 0600. Never paste cookie
+Settings > Account > **Sign in with Google** opens Google's sign-in
+page in its own window (the system web engine: WebKitGTK on Linux).
+Your password goes only to Google; the app keeps the YouTube Music
+session in the OS keychain. As a fallback, Settings also imports a
+Netscape `cookies.txt` (private window, export via a "Get cookies.txt"
+extension). The app never shows its contents. Never paste cookie
 contents anywhere. With a Premium account, songs stream in 256 kbps
 AAC (needs a JS runtime for yt-dlp, e.g. `deno`). Details and ToS notes
 in `docs/AUTH.md`.

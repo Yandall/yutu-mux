@@ -35,6 +35,9 @@ modules:
       - mkdir -p .cargo && cp flatpak/vendor-config.toml .cargo/config.toml
       - cargo --offline build --release --locked
       - install -Dm755 target/release/yutu-mux /app/bin/yutu-mux
+      # Sign in with Google window: needs WebKitGTK 4.1 from the GNOME
+      # runtime, which this freedesktop one lacks, so Flatpak builds
+      # leave it out and sign in with a cookie file.
       - install -Dm644 flatpak/org.yutu_mux.YutuMux.desktop /app/share/applications/org.yutu_mux.YutuMux.desktop
       # App icon: expected at flatpak/org.yutu_mux.YutuMux.svg (see docs/PACKAGING.md).
       # Skipped until real artwork lands; the desktop file already references

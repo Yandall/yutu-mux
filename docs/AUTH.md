@@ -5,7 +5,31 @@
 Search + browse via unauthenticated Innertube clients. No login, no cookies.
 Some streams/playlists will 403 or be unavailable — expected.
 
-## Cookie login (Phase 4)
+## Sign in with Google
+
+`Settings → Account → Sign in with Google` opens Google's own sign-in
+page in a separate window (`yutu-mux-login`, installed beside the app).
+It runs the system web engine: WebKitGTK 4.1 on Linux, WKWebView on
+macOS, WebView2 on Windows. Passwords, 2-step verification and passkeys
+all happen on Google's page; the app never sees them.
+
+- The window is a separate program, so the app itself links no web
+  engine: when the helper or WebKitGTK is missing the button is hidden
+  (or reports the failure) and cookie-file import below still works.
+- The webview is private (incognito): nothing of the sign-in is written
+  to disk by the window.
+- Once the page lands on music.youtube.com with a `SAPISID` cookie, the
+  window reads the cookies that YouTube Music gets (`youtube.com` rows
+  only, HttpOnly included), hands them to the app on a private pipe
+  (never argv, env or a file) and closes. Its stderr is dropped.
+- From there it is the same as a cookie import: the library is pulled,
+  and only then is the session saved in the OS keychain.
+- On Windows, Chromium's device-bound sessions are turned off for the
+  window, otherwise Google ties the session to a key only that window
+  holds and the copy stops working after some hours.
+- `yutu-mux ctl sign-in` opens the same window.
+
+## Cookie login (fallback)
 
 1. Fresh browser private window → log into YouTube Music → export cookies
    (`Get cookies.txt LOCALLY` addon) → save as `cookies.txt`.

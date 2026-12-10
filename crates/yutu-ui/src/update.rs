@@ -3338,6 +3338,63 @@ impl AppState {
                     }
                 }
             }
+            #[cfg(feature = "innertube")]
+            Message::SignInWithGoogle => {
+                if self.cookie_logged_in || self.login_busy || self.import_active {
+                    return iced::Task::none();
+                }
+                let Some(helper) = self.sign_in_helper.clone() else {
+                    return iced::Task::none();
+                };
+                self.login_busy = true;
+                self.sign_in_open = true;
+                self.status = self.language.sign_in_waiting();
+                self.publish_mpris();
+                return Self::sign_in_window_task(helper, self.language.sign_in_window_title());
+            }
+            #[cfg(feature = "innertube")]
+            Message::SignInWindowClosed(outcome) => {
+                use yutu_core::sign_in_window::Outcome;
+                self.sign_in_open = false;
+                match outcome {
+                    Outcome::Signed(header) => {
+                        match yutu_core::CookieAuth::from_header_str(&header) {
+                            Ok(auth) => {
+                                self.import_active = true;
+                                self.sync_active = false;
+                                // No export file behind this session:
+                                // nothing for the cleanup prompt to name.
+                                self.pending_cookie_source = None;
+                                self.pending_cookie_cleanup = None;
+                                self.status = self.language.importing_library();
+                                self.publish_mpris();
+                                return Self::signed_in_import_task(
+                                    auth,
+                                    self.library_path.clone(),
+                                );
+                            }
+                            Err(e) => {
+                                self.login_busy = false;
+                                yutu_core::app_log::warn(
+                                    "yutu-login",
+                                    format!("sign-in window: {e}"),
+                                );
+                                self.status = Self::failure_status(self.language.fail_signin(), &e);
+                            }
+                        }
+                    }
+                    Outcome::Cancelled => {
+                        self.login_busy = false;
+                        self.status.clear();
+                    }
+                    Outcome::Failed(e) => {
+                        self.login_busy = false;
+                        yutu_core::app_log::warn("yutu-login", format!("sign-in window: {e}"));
+                        self.status = Self::failure_status(self.language.fail_signin(), &e);
+                    }
+                }
+                self.publish_mpris();
+            }
             Message::CookieImport => {
                 let path = self.cookie_path.trim().to_string();
                 #[cfg(feature = "innertube")]
@@ -3449,7 +3506,7 @@ impl AppState {
                     s.import_active = false;
                     s.sync_active = false;
                     s.mark_synced();
-                    if kind == ImportKind::Cookie {
+                    if kind.signs_in() {
                         s.cookie_logged_in = cookie_session_exists();
                     }
                 };

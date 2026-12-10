@@ -73,6 +73,7 @@ remove_sudo() {
 }
 
 remove_file "$PREFIX/bin/yutu-mux"
+remove_file "$PREFIX/bin/yutu-mux-login"
 remove_file "$PREFIX/share/applications/yutu-mux.desktop"
 # Icon theme entries installed alongside the Linux launcher. A dangling
 # glob matches nothing and remove_file skips missing paths.

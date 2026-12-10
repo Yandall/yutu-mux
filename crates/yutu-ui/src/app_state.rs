@@ -608,6 +608,14 @@ pub struct AppState {
     /// A login/library network task is in flight.
     #[cfg(feature = "innertube")]
     pub(crate) login_busy: bool,
+    /// The `yutu-mux-login` helper, found once at startup. `None` (not
+    /// installed, a plain `cargo run`) hides "Sign in with Google" and
+    /// leaves cookie-file import as the way in.
+    #[cfg(feature = "innertube")]
+    pub(crate) sign_in_helper: Option<std::path::PathBuf>,
+    /// The sign-in window is open (its button shows the spinner).
+    #[cfg(feature = "innertube")]
+    pub(crate) sign_in_open: bool,
     /// Staged import progress: songs (liked) in the base stage, playlists
     /// done/total, plus the run generation (stale playlist arrivals from
     /// an older run are ignored). Powers the per-playlist status line.

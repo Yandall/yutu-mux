@@ -16,6 +16,7 @@ members = [
     "crates/yutu-ui",
     "crates/yutu-desktop",
     "crates/yutu-cast",
+    "crates/yutu-login",
 ]
 
 [dependencies]

@@ -1010,7 +1010,7 @@ impl AppState {
         kind: ImportKind,
         staged: StagedImport,
     ) -> iced::Task<Message> {
-        if kind == ImportKind::Cookie {
+        if kind.signs_in() {
             self.cookie_logged_in = cookie_session_exists();
         }
         // Never resurrect lists the user deleted locally but hasn't

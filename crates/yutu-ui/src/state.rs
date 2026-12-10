@@ -304,6 +304,9 @@ pub enum SelectMenu {
 #[cfg(feature = "innertube")]
 pub enum ImportKind {
     Cookie,
+    /// "Sign in with Google": a cookie session from the sign-in window
+    /// (no export file, so no cleanup prompt).
+    SignIn,
     Library,
     Sync,
 }
@@ -319,10 +322,17 @@ pub(crate) struct PlaylistLive {
 
 #[cfg(feature = "innertube")]
 impl ImportKind {
+    /// A fresh sign-in (cookie file or the sign-in window): it saves
+    /// the session that marks the app signed in.
+    pub(crate) fn signs_in(self) -> bool {
+        matches!(self, ImportKind::Cookie | ImportKind::SignIn)
+    }
+
     /// Short source name for failure lines ("Cookie import failed").
     pub(crate) fn label(self) -> &'static str {
         match self {
             ImportKind::Cookie => "Cookie",
+            ImportKind::SignIn => "Sign-in",
             ImportKind::Library => "Library",
             ImportKind::Sync => "Sync",
         }
@@ -1072,6 +1082,14 @@ pub enum Message {
     /// File picker result (`None` = cancelled, path unchanged).
     #[cfg(feature = "innertube")]
     CookieFilePicked(Option<String>),
+    /// Open the "Sign in with Google" window (Settings button, `ctl
+    /// sign-in`). Ignored while signed in or while a sign-in or an
+    /// import is already running.
+    #[cfg(feature = "innertube")]
+    SignInWithGoogle,
+    /// The sign-in window closed: signed in, cancelled or failed.
+    #[cfg(feature = "innertube")]
+    SignInWindowClosed(yutu_core::sign_in_window::Outcome),
     /// First import stage done (songs + liked + playlist headers).
     #[cfg(feature = "innertube")]
     ImportStageReady {

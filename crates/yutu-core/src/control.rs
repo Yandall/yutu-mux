@@ -98,6 +98,8 @@ pub enum Command {
     EqPreamp(f32),
     /// Cast to a network speaker.
     Cast(CastArg),
+    /// Open the "Sign in with Google" window.
+    SignIn,
     /// Save the session and close the app.
     Quit,
 }
@@ -183,6 +185,7 @@ Playback:
   remove <track-id>        remove from the queue
   clear-queue              clear the manual queue
   like [track-id]          toggle like (current track by default)
+  sign-in                  open the Sign in with Google window
 
 UI:
   nav <page>               home|search|history|discovery|settings|back|forward
@@ -376,6 +379,7 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
                 Some(_) => CastArg::To(rest().trim().to_string()),
             },
         ),
+        "sign-in" | "login" => Command::SignIn,
         "quit" | "exit" => Command::Quit,
         other => return Err(format!("unknown command `{other}` (try `help`)")),
     };
@@ -579,6 +583,7 @@ mod tests {
         );
         assert_eq!(parse_command(&words("like")), Ok(Command::Like(None)));
         assert_eq!(parse_command(&words("quit")), Ok(Command::Quit));
+        assert_eq!(parse_command(&words("sign-in")), Ok(Command::SignIn));
         assert_eq!(parse_command(&words("float")), Ok(Command::Float(None)));
         assert_eq!(
             parse_command(&words("float on")),
@@ -729,6 +734,7 @@ mod tests {
             "mini",
             "lyrics romaji",
             "quit",
+            "sign-in",
         ] {
             assert!(HELP.contains(w), "help misses {w}");
         }
