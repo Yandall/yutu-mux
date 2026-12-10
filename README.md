@@ -35,7 +35,8 @@ Native Rust YouTube Music desktop app. Iced UI (no webview). Linux, macOS, and W
   Music or Deezer links, or a CSV export. Music videos are swapped for
   their song versions, and any playlist exports back to CSV.
 - **Your library, in sync**: sign in by importing a cookie file to get
-  your playlists, likes and history with two-way sync.
+  your playlists and likes with two-way sync, and optionally add what
+  you play to your YouTube Music history (recommendations and recap).
 - **Better sound**: a 10-band graphic EQ and volume leveling so quiet
   songs play as loud as the rest.
 - **Smart queue**: a manual queue kept apart from the autoplay radio

@@ -203,6 +203,7 @@ impl AppState {
                 "romaji": self.lyrics_romaji,
                 "romaji_setup": format!("{:?}", self.romaji_setup).to_ascii_lowercase(),
             },
+            "report_plays": self.report_plays,
             "theme": self.control_theme(),
             "cast": self.control_cast_state(),
             "mini": {
@@ -641,6 +642,9 @@ impl AppState {
                 vec![Message::SetLyricsRomaji(
                     want.unwrap_or(!self.lyrics_romaji),
                 )]
+            }
+            Command::ReportPlays(want) => {
+                vec![Message::SetReportPlays(want.unwrap_or(!self.report_plays))]
             }
             Command::EqPreamp(db) => vec![Message::SetEqPreamp(db)],
             Command::Theme(arg) => match arg {
