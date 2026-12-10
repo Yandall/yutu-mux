@@ -41,8 +41,17 @@
   `AudioOut` shields the UI from backend choice. EQ is honestly mpv-only;
   rodio must say so in the UI, never fake it. EQ bands are 1-octave-wide
   (`t=o:w=1`): Hertz widths are inaudible 1 Hz slivers on music.
-- Resolver: **yt-dlp sidecar primary** (`--get-url --quiet --no-warnings`,
-  AAC preferred). Raw rustypipe path removed.
+- Resolver: **direct visionOS `player` request first**
+  (`yutu_core::direct_player`, ~0.3s, one cached `visitorData` token),
+  **yt-dlp sidecar fallback** (`--get-url --quiet --no-warnings`, ~2.5s,
+  AAC preferred), both AAC first. Raw rustypipe path removed. The
+  direct path is anonymous and plain-URL only; any failure falls to
+  yt-dlp, and client-level ones (bot check after a fresh token,
+  ciphered URLs, a stream refused past 1 MiB by the late-byte probe,
+  mpv never opening a stream, its 7s budget) rest it for 10 min.
+  Signed-in sessions still owed a Premium attempt skip it. Live check:
+  `direct_resolve_plays_past_one_mib_live` (ignored, network).
+  Next-song prefetch fires 5s into a song (`PREFETCH_AFTER_SECS`).
   Signed-in cookie sessions try `web_music` first for Premium 256 kbps
   AAC (itag 141), player JS variant `tv` pinned first then yt-dlp's
   default (`PREMIUM_JS_VARIANTS`: the challenge solver can break on one

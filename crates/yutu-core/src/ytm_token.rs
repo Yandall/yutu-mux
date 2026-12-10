@@ -115,7 +115,7 @@ impl std::fmt::Debug for ModernBrowserToken {
 /// Fetch the YouTube Music homepage (the same document upstream parses
 /// for client version / visitor data). Errors name the failure, never
 /// cookie material.
-async fn fetch_login_page(cookies: Option<&str>) -> Result<String, String> {
+pub(crate) async fn fetch_login_page(cookies: Option<&str>) -> Result<String, String> {
     // One client for the process: each connect used to build its own
     // (root-cert parse plus a fresh TLS handshake). No cookie store, so
     // the per-request header below is the only credential sent.
@@ -178,7 +178,7 @@ fn parse_sapisid(header: &str) -> Option<String> {
 
 /// `VISITOR_DATA` out of the login page `ytcfg` blob (same markers
 /// upstream scans for).
-fn parse_visitor_id(page: &str) -> Option<String> {
+pub(crate) fn parse_visitor_id(page: &str) -> Option<String> {
     let raw = page.split_once("ytcfg.set({")?.1.split_once("})")?.0.trim();
     let mut map: serde_json::Map<String, serde_json::Value> =
         serde_json::from_str(&format!("{{{raw}}}")).ok()?;

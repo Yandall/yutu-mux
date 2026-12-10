@@ -580,6 +580,12 @@ impl AppState {
         ];
         if state.audio.is_some() && state.queue.current().is_some() {
             init.push(state.autoload_current_task());
+        } else {
+            // Nothing to autoload: fetch the direct resolver's visitor
+            // token now, so the first click is one request (an autoload
+            // fetches it on its own).
+            #[cfg(feature = "innertube")]
+            init.push(iced::Task::future(yutu_core::direct_player::warm()).discard());
         }
         // Silent startup probe (best effort, never blocks the window):
         // a newer release surfaces in the status + About section, an

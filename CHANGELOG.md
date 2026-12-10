@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Changed
+
+- Songs start much faster: the audio stream is now found with one quick
+  request, with yt-dlp kept as the fallback.
+- The next song is prepared a few seconds into the current one, so
+  skipping ahead starts at once.
+
 ## 0.3.0 - 2026-12-09
 
 ### Added

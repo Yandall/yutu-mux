@@ -289,14 +289,15 @@ impl AppState {
         // Prefetched URL: instant, unless its expiry passed while we
         // sat paused (a stale URL fails slow in mpv; re-resolve fast).
         if let Some((_, url)) = self.prefetched.take() {
-            let fresh = url_expiry(&url).is_none_or(|exp| exp > now_unix() as u64 + 60);
+            let fresh =
+                url_expiry(&url).is_none_or(|exp| exp > now_unix() as u64 + URL_FRESH_MARGIN_SECS);
             if fresh && self.try_play_url(&url, &t) {
                 return iced::Task::batch(follow_tasks);
             }
         }
         // Fresh cached URL: instant (back/prev/replay never re-resolve).
         if let Some((url, expires)) = self.url_cache.get(&t.id).cloned() {
-            if expires > now_unix() as u64 + 60 && self.try_play_url(&url, &t) {
+            if expires > now_unix() as u64 + URL_FRESH_MARGIN_SECS && self.try_play_url(&url, &t) {
                 return iced::Task::batch(follow_tasks);
             }
         }
@@ -760,21 +761,48 @@ impl AppState {
         }
     }
 
-    /// Next-song prefetch due check (pure for tests): the last 2s of
-    /// a known-length song with nothing loading and nothing warmed.
-    /// Fires once per track (see `prefetch_attempted`); failures stay
-    /// silent until the advance, which retries with its own budget.
-    pub(crate) fn prefetch_due(&self, position_secs: f64, duration_secs: f64) -> Option<String> {
-        if self.paused
-            || !duration_secs.is_finite()
-            || duration_secs <= 2.0
-            || self.prefetched.is_some()
-            || self.loading_track.is_some()
-            || position_secs < duration_secs - 2.0
+    /// Next-song prefetch due check (pure for tests): once the current
+    /// song has played [`PREFETCH_AFTER_SECS`] (songs skipped past in
+    /// a flick never fire), with nothing loading and the next song not
+    /// already warm (prefetch slot or a fresh cached URL). A queue edit
+    /// that changes the next song makes it due again. Fires once per
+    /// track (see `prefetch_attempted`); failures stay silent until the
+    /// advance, which retries with its own budget.
+    pub(crate) fn prefetch_due(&self, position_secs: f64) -> Option<String> {
+        if self.paused || self.loading_track.is_some() || position_secs < PREFETCH_AFTER_SECS {
+            return None;
+        }
+        let next = self.peek_next_id()?;
+        if self.prefetched.as_ref().is_some_and(|(id, _)| *id == next) {
+            return None;
+        }
+        let now = now_unix() as u64;
+        if self
+            .url_cache
+            .get(&next)
+            .is_some_and(|(_, expires)| *expires > now + URL_FRESH_MARGIN_SECS)
         {
             return None;
         }
-        self.peek_next_id()
+        Some(next)
+    }
+
+    /// Remember a resolved stream URL until its `expire=` stamp (URLs
+    /// without one are not cached). Dead entries are swept first, then
+    /// the cap holds: unbounded sessions must not pin a URL per song.
+    pub(crate) fn cache_stream_url(&mut self, track_id: &str, url: &str) {
+        let Some(expires) = url_expiry(url) else {
+            return;
+        };
+        let now = now_unix() as u64;
+        self.url_cache.retain(|_, (_, exp)| *exp > now);
+        if self.url_cache.len() >= URL_CACHE_CAP && !self.url_cache.contains_key(track_id) {
+            if let Some(key) = self.url_cache.keys().next().cloned() {
+                self.url_cache.remove(&key);
+            }
+        }
+        self.url_cache
+            .insert(track_id.to_string(), (url.to_string(), expires));
     }
 
     /// Open-failure watchdog predicate (pure, Tick-tested): a stream

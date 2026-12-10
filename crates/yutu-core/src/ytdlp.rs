@@ -167,6 +167,13 @@ fn premium_backed_off(fp: u64) -> bool {
         .is_some_and(|at| at.elapsed() < PREMIUM_RETRY_AFTER)
 }
 
+/// True when `auth` would still try Premium audio first (no recent
+/// failed attempt): callers keep the yt-dlp signed-in path ahead of
+/// faster standard-quality resolvers only then.
+pub fn premium_pending(auth: &crate::auth::CookieAuth) -> bool {
+    !premium_backed_off(session_fingerprint(auth))
+}
+
 /// Record (`failed`) or clear the backoff for one session.
 fn set_premium_backoff(fp: u64, failed: bool) {
     let mut guard = PREMIUM_BACKOFF.lock().unwrap_or_else(|e| e.into_inner());
