@@ -331,15 +331,21 @@ pub(crate) async fn resolve_via_raw(video_id: &str) -> Result<Vec<u8>, String> {
     ))
 }
 
-/// yt-dlp `--get-url` only (no fetch): the fast path behind instant
-/// playback. Failures name the track; the caller decides bytes-vs-stream.
+/// Stream URL only (no fetch): the path behind instant playback. The
+/// direct resolver goes first (one request, see [`direct_stream_url`]),
+/// then yt-dlp `--get-url`. Failures name the track; the caller decides
+/// bytes-vs-stream.
 /// The sidecar runs on the blocking pool (it takes seconds, and on an
 /// async worker it would also starve the caller's timeout). The URL is
 /// then warmed: some clients' fresh URLs answer 403 for a few seconds,
 /// and mpv opening one at once fails the load.
 pub(crate) async fn resolve_stream_url(video_id: &str) -> Result<String, String> {
-    let bin = yutu_core::find_yt_dlp()
-        .ok_or_else(|| "yt-dlp not installed: install it to play music.".to_string())?;
+    let bin = yutu_core::find_yt_dlp();
+    #[cfg(feature = "innertube")]
+    if let Some(url) = direct_stream_url(video_id, bin.is_some()).await {
+        return Ok(url);
+    }
+    let bin = bin.ok_or_else(|| "yt-dlp not installed: install it to play music.".to_string())?;
     let url = ytdlp_resolve(&bin, video_id).await?;
     yutu_player::warm_stream_url(&url, std::time::Duration::from_secs(STREAM_WARM_SECS))
         .await
@@ -362,6 +368,199 @@ pub(crate) async fn ytdlp_resolve(bin: &str, video_id: &str) -> Result<String, S
     .await
     .map_err(|e| format!("stream resolver stopped: {e}"))?
     .map_err(|e| e.to_string())
+}
+
+/// Files past this size get the late-byte probe (the cutoff some
+/// networks see starts at 1 MiB).
+#[cfg(feature = "innertube")]
+const CUTOFF_PROBE_FROM: u64 = 1024 * 1024 + 1;
+
+/// The fast paths, before any yt-dlp run. A signed-in session still
+/// owed a Premium attempt asks [`premium_stream_url`] first (256 kbps,
+/// ~1s); then the anonymous direct `player` request
+/// (`yutu_core::direct_player`, ~0.3s). `None` means "use yt-dlp": a
+/// Premium engine failure (yt-dlp's signed-in run may still work), a
+/// resting or failed direct resolve, a URL that never goes live, or one
+/// refused past 1 MiB (which also rests the path, so the next songs go
+/// straight to yt-dlp). Each path has its own time budget.
+#[cfg(feature = "innertube")]
+async fn direct_stream_url(video_id: &str, have_ytdlp: bool) -> Option<String> {
+    let session = tokio::task::spawn_blocking(playback_session)
+        .await
+        .ok()
+        .flatten()
+        .filter(yutu_core::ytdlp::premium_pending);
+    if let Some(auth) = session {
+        let budget = std::time::Duration::from_secs(PREMIUM_RESOLVE_BUDGET_SECS);
+        let step = tokio::time::timeout(budget, premium_stream_url(video_id, &auth))
+            .await
+            .unwrap_or_else(|_| {
+                yutu_core::premium_player::back_off("Premium resolve ran out of time");
+                PremiumStep::AskYtdlp
+            });
+        match step {
+            PremiumStep::Url(url) => return Some(url),
+            PremiumStep::Standard => {}
+            // yt-dlp's signed-in run is the Premium fallback; without
+            // it, standard quality is all there is.
+            PremiumStep::AskYtdlp if have_ytdlp => return None,
+            PremiumStep::AskYtdlp => {}
+        }
+    }
+    let budget = std::time::Duration::from_secs(DIRECT_RESOLVE_BUDGET_SECS);
+    match tokio::time::timeout(budget, direct_stream_url_inner(video_id)).await {
+        Ok(url) => url,
+        Err(_) => {
+            yutu_core::direct_player::back_off("direct resolve ran out of time");
+            None
+        }
+    }
+}
+
+/// What the native Premium attempt decided.
+#[cfg(feature = "innertube")]
+enum PremiumStep {
+    /// Premium audio, warmed and checked.
+    Url(String),
+    /// No Premium audio for this song (or the account): standard paths.
+    Standard,
+    /// The native engine failed: yt-dlp's signed-in run next.
+    AskYtdlp,
+}
+
+/// Signed-in Premium audio without yt-dlp (`yutu_core::premium_player`).
+/// A plain song without Premium audio on a session that never had it
+/// records "not Premium" (shared with the yt-dlp path's backoff, so
+/// neither asks again for a while).
+#[cfg(feature = "innertube")]
+async fn premium_stream_url(video_id: &str, auth: &yutu_core::CookieAuth) -> PremiumStep {
+    use yutu_core::premium_player::{self, PremiumMiss};
+    if premium_player::backed_off() {
+        return PremiumStep::AskYtdlp;
+    }
+    let started = std::time::Instant::now();
+    let stream = match premium_player::resolve(video_id, auth, &player_cache_dir()).await {
+        Ok(s) => s,
+        Err(PremiumMiss::NotPremium) => {
+            yutu_core::ytdlp::record_premium(auth, false);
+            yutu_core::app_log::info(
+                "yutu-stream",
+                "signed-in account has no Premium audio; standard quality",
+            );
+            return PremiumStep::Standard;
+        }
+        Err(PremiumMiss::NoPremiumAudio) => return PremiumStep::Standard,
+        Err(PremiumMiss::Engine(e)) => {
+            yutu_core::app_log::info(
+                "yutu-stream",
+                format_args!("native Premium resolve of {video_id} failed ({e})"),
+            );
+            return PremiumStep::AskYtdlp;
+        }
+    };
+    if !stream_is_live(&stream.url, stream.content_length).await {
+        premium_player::back_off("Premium stream URL refused");
+        return PremiumStep::AskYtdlp;
+    }
+    yutu_core::ytdlp::record_premium(auth, true);
+    yutu_core::app_log::info(
+        "yutu-stream",
+        format_args!(
+            "Premium audio for {video_id}: itag 141 in {} ms",
+            started.elapsed().as_millis()
+        ),
+    );
+    PremiumStep::Url(stream.url)
+}
+
+/// Startup warm-up of the fast resolvers, off the window's path: the
+/// anonymous visitor token (`direct`, skipped when an autoload is about
+/// to fetch it anyway) and, for a signed-in session still owed Premium,
+/// the preprocessed player, so the first song is one request.
+#[cfg(feature = "innertube")]
+pub(crate) async fn warm_resolvers(direct: bool) {
+    let premium = tokio::task::spawn_blocking(|| {
+        playback_session().is_some_and(|s| yutu_core::ytdlp::premium_pending(&s))
+    })
+    .await
+    .unwrap_or(false);
+    let premium_warm = async {
+        if premium {
+            yutu_core::premium_player::warm(player_cache_dir()).await;
+        }
+    };
+    let direct_warm = async {
+        if direct {
+            yutu_core::direct_player::warm().await;
+        }
+    };
+    tokio::join!(premium_warm, direct_warm);
+}
+
+/// Where the preprocessed player lives between launches.
+#[cfg(feature = "innertube")]
+pub(crate) fn player_cache_dir() -> std::path::PathBuf {
+    std::path::PathBuf::from(crate::storage::data_dir()).join("player")
+}
+
+/// Fresh-URL warm-up, then the late-byte probe on files past 1 MiB:
+/// true when the URL serves its first and last bytes (transport errors
+/// fail open, like the warm-up).
+#[cfg(feature = "innertube")]
+async fn stream_is_live(url: &str, content_length: Option<u64>) -> bool {
+    let warm = std::time::Duration::from_secs(STREAM_WARM_SECS);
+    if yutu_player::warm_stream_url(url, warm).await.is_err() {
+        return false;
+    }
+    match content_length.filter(|l| *l >= CUTOFF_PROBE_FROM) {
+        Some(len) => !matches!(
+            yutu_player::stream_serves_byte(url, len - 1).await,
+            Ok(false)
+        ),
+        None => true,
+    }
+}
+
+#[cfg(feature = "innertube")]
+async fn direct_stream_url_inner(video_id: &str) -> Option<String> {
+    use yutu_core::direct_player;
+    if direct_player::backed_off() {
+        return None;
+    }
+    let started = std::time::Instant::now();
+    let stream = match direct_player::resolve(video_id).await {
+        Ok(s) => s,
+        Err(e) => {
+            yutu_core::app_log::info(
+                "yutu-stream",
+                format_args!("direct resolve of {video_id} failed ({e}); using yt-dlp"),
+            );
+            return None;
+        }
+    };
+    let warm = std::time::Duration::from_secs(STREAM_WARM_SECS);
+    if let Err(e) = yutu_player::warm_stream_url(&stream.url, warm).await {
+        yutu_core::app_log::info(
+            "yutu-stream",
+            format_args!("direct URL for {video_id} never went live ({e}); using yt-dlp"),
+        );
+        return None;
+    }
+    if let Some(len) = stream.content_length.filter(|l| *l >= CUTOFF_PROBE_FROM) {
+        if let Ok(false) = yutu_player::stream_serves_byte(&stream.url, len - 1).await {
+            direct_player::back_off("stream refused past 1 MiB on this network");
+            return None;
+        }
+    }
+    yutu_core::app_log::info(
+        "yutu-stream",
+        format_args!(
+            "direct audio for {video_id}: itag {} in {} ms",
+            stream.itag,
+            started.elapsed().as_millis()
+        ),
+    );
+    Some(stream.url)
 }
 
 /// The signed-in cookie session for Premium audio, if any.
@@ -532,7 +731,18 @@ pub(crate) async fn hydrate_one(_id: String) -> Vec<Track> {
 /// then falls back to a direct sidecar fetch (memory-only) (`-o -`, whose own HTTP
 /// stack handles the headers/retries a bare GET lacks).
 pub(crate) async fn resolve_and_fetch(video_id: &str) -> Result<Vec<u8>, String> {
-    if let Some(bin) = yutu_core::find_yt_dlp() {
+    let bin = yutu_core::find_yt_dlp();
+    #[cfg(feature = "innertube")]
+    if let Some(url) = direct_stream_url(video_id, bin.is_some()).await {
+        match yutu_player::fetch_bytes(&url).await {
+            Ok(bytes) => return Ok(bytes),
+            Err(e) => yutu_core::app_log::warn(
+                "yutu-stream",
+                format_args!("direct URL fetch failed ({e}); using yt-dlp"),
+            ),
+        }
+    }
+    if let Some(bin) = bin {
         let resolved = ytdlp_resolve(&bin, video_id).await;
         if let Ok(url) = &resolved {
             warm_for_fetch(url).await;

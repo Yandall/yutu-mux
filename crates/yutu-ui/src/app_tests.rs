@@ -10330,25 +10330,65 @@ fn prefetch_is_kept_only_for_the_upcoming_track() {
 }
 
 #[test]
-fn prefetch_due_fires_two_seconds_before_end() {
+fn prefetch_due_fires_early_in_the_song() {
     let mut s = test_state();
     s.queue.push(mk_track("m1", "One", "A"));
     s.queue.push(mk_track("m2", "Two", "A"));
-    // Window opens exactly 2s before the end (inclusive).
-    assert_eq!(s.prefetch_due(198.0, 200.0).as_deref(), Some("m2"));
-    assert_eq!(s.prefetch_due(197.9, 200.0), None);
-    // Unknown/short durations never time an end.
-    assert_eq!(s.prefetch_due(0.0, 0.0), None);
-    assert_eq!(s.prefetch_due(0.0, 2.0), None);
+    // Due once the song has played a few seconds, not near its end.
+    assert_eq!(s.prefetch_due(PREFETCH_AFTER_SECS).as_deref(), Some("m2"));
+    assert_eq!(s.prefetch_due(PREFETCH_AFTER_SECS - 0.1), None);
     // Busy states hold their fire.
     s.paused = true;
-    assert_eq!(s.prefetch_due(199.0, 200.0), None);
+    assert_eq!(s.prefetch_due(30.0), None);
     s.paused = false;
-    s.prefetched = Some(("m2".into(), "https://example.invalid/x".into()));
-    assert_eq!(s.prefetch_due(199.0, 200.0), None);
-    s.prefetched = None;
     s.loading_track = Some("m1".into());
-    assert_eq!(s.prefetch_due(199.0, 200.0), None);
+    assert_eq!(s.prefetch_due(30.0), None);
+    s.loading_track = None;
+    // Already warm: in the slot or freshly cached.
+    s.prefetched = Some(("m2".into(), "https://example.invalid/x".into()));
+    assert_eq!(s.prefetch_due(30.0), None);
+    s.prefetched = None;
+    let far = now_unix() as u64 + 3600;
+    s.url_cache
+        .insert("m2".into(), ("https://example.invalid/m2".into(), far));
+    assert_eq!(s.prefetch_due(30.0), None);
+    // A nearly expired cache entry does not count as warm.
+    let soon = now_unix() as u64 + 10;
+    s.url_cache
+        .insert("m2".into(), ("https://example.invalid/m2".into(), soon));
+    assert_eq!(s.prefetch_due(30.0).as_deref(), Some("m2"));
+}
+
+#[test]
+fn prefetch_reaims_when_the_next_song_changes() {
+    let mut s = test_state();
+    let _ = s.update(Message::EnqueueTrack("m1".into()));
+    let _ = s.update(Message::EnqueueTrack("m2".into()));
+    let _ = s.update(Message::EnqueueTrack("m3".into()));
+    let _ = s.update(Message::QueueJump(0));
+    s.loading_track = None;
+    s.prefetched = Some(("m2".into(), "https://example.invalid/m2".into()));
+    assert_eq!(s.prefetch_due(30.0), None);
+    // m2 leaves the queue: m3 is next now and gets its own prefetch.
+    s.queue.remove_id("m2");
+    assert_eq!(s.prefetch_due(30.0).as_deref(), Some("m3"));
+}
+
+#[test]
+fn prefetched_urls_land_in_the_url_cache() {
+    let mut s = test_state();
+    let _ = s.update(Message::EnqueueTrack("m1".into()));
+    let _ = s.update(Message::EnqueueTrack("m2".into()));
+    let _ = s.update(Message::QueueJump(0));
+    let exp = now_unix() as u64 + 3600;
+    let url = format!("https://rr1.googlevideo.com/videoplayback?expire={exp}");
+    // Not the upcoming track (queue changed mid-prefetch): cached only.
+    let _ = s.update(Message::UrlPrefetched {
+        track_id: "zzz".into(),
+        result: Ok(url.clone()),
+    });
+    assert_eq!(s.url_cache.get("zzz"), Some(&(url.clone(), exp)));
+    assert!(s.prefetched.is_none());
 }
 
 /// Failed loads retry the same track, then skip forward.

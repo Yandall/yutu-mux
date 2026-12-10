@@ -63,7 +63,7 @@ pub fn find_yt_dlp() -> Option<String> {
     None
 }
 
-fn is_executable_file(path: &std::path::Path) -> bool {
+pub(crate) fn is_executable_file(path: &std::path::Path) -> bool {
     if !path.is_file() {
         return false;
     }
@@ -150,7 +150,7 @@ const PREMIUM_RETRY_AFTER: std::time::Duration = std::time::Duration::from_secs(
 type Backoff = std::collections::HashMap<u64, std::time::Instant>;
 static PREMIUM_BACKOFF: std::sync::Mutex<Option<Backoff>> = std::sync::Mutex::new(None);
 
-fn session_fingerprint(auth: &crate::auth::CookieAuth) -> u64 {
+pub(crate) fn session_fingerprint(auth: &crate::auth::CookieAuth) -> u64 {
     use std::hash::{BuildHasher, Hasher};
     static KEYS: std::sync::OnceLock<std::collections::hash_map::RandomState> =
         std::sync::OnceLock::new();
@@ -165,6 +165,20 @@ fn premium_backed_off(fp: u64) -> bool {
         .as_ref()
         .and_then(|m| m.get(&fp))
         .is_some_and(|at| at.elapsed() < PREMIUM_RETRY_AFTER)
+}
+
+/// True when `auth` would still try Premium audio first (no recent
+/// failed attempt): callers keep the yt-dlp signed-in path ahead of
+/// faster standard-quality resolvers only then.
+pub fn premium_pending(auth: &crate::auth::CookieAuth) -> bool {
+    !premium_backed_off(session_fingerprint(auth))
+}
+
+/// Record what a Premium attempt outside yt-dlp learned (the native
+/// signed-in resolver): `false` skips Premium attempts for this session
+/// for the same window a failed sidecar run does, `true` clears it.
+pub fn record_premium(auth: &crate::auth::CookieAuth, premium: bool) {
+    set_premium_backoff(session_fingerprint(auth), !premium);
 }
 
 /// Record (`failed`) or clear the backoff for one session.

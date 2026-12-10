@@ -115,6 +115,24 @@ pub(crate) const MAX_RESOLVE_ATTEMPTS: u8 = 3;
 /// loader on a hung yt-dlp. Generous: healthy resolves take seconds
 /// (worst case: pinned client fails, default set, then URL warm-up).
 pub(crate) const RESOLVE_TIMEOUT_SECS: u64 = 20;
+/// Whole budget of the direct resolver (token, `player` request, URL
+/// warm-up, late-byte probe): healthy runs take well under a second,
+/// and a stalled one must leave yt-dlp most of [`RESOLVE_TIMEOUT_SECS`].
+#[cfg(feature = "innertube")]
+pub(crate) const DIRECT_RESOLVE_BUDGET_SECS: u64 = 7;
+/// Whole budget of the native Premium resolver: a song takes about a
+/// second, the first after a new player version a few more (download
+/// and preprocessing); a stalled one still leaves yt-dlp's signed-in
+/// run time inside [`RESOLVE_TIMEOUT_SECS`].
+#[cfg(feature = "innertube")]
+pub(crate) const PREMIUM_RESOLVE_BUDGET_SECS: u64 = 10;
+/// Prefetch the next song once the current one has played this long:
+/// early enough to be warm for any skip, late enough that songs flicked
+/// past never fire one.
+pub(crate) const PREFETCH_AFTER_SECS: f64 = 5.0;
+/// A cached or prefetched URL counts as fresh only with this much life
+/// left (a stale URL fails slow in mpv; re-resolving is fast).
+pub(crate) const URL_FRESH_MARGIN_SECS: u64 = 60;
 /// Longest wait for a fresh stream URL to stop answering 403 (seen:
 /// up to ~3.5s on yt-dlp's `tv_samsung` client URLs).
 pub(crate) const STREAM_WARM_SECS: u64 = 6;

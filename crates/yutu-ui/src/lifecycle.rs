@@ -578,9 +578,15 @@ impl AppState {
             system_font_task(),
             iced::system::theme().map(Message::SystemThemeChanged),
         ];
-        if state.audio.is_some() && state.queue.current().is_some() {
+        let autoload = state.audio.is_some() && state.queue.current().is_some();
+        if autoload {
             init.push(state.autoload_current_task());
         }
+        // Fast resolvers' tokens and the Premium player, fetched now so
+        // the first click is one request (an autoload fetches the
+        // anonymous token on its own).
+        #[cfg(feature = "innertube")]
+        init.push(iced::Task::future(crate::search::warm_resolvers(!autoload)).discard());
         // Silent startup probe (best effort, never blocks the window):
         // a newer release surfaces in the status + About section, an
         // up-to-date or failed probe stays quiet (see the handler).

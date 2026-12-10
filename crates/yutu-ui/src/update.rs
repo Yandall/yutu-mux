@@ -4123,6 +4123,13 @@ impl AppState {
                 // take the normal retry/skip path (fresh resolve).
                 if self.stream_open_failed(now) {
                     if let Some((_, id)) = self.stream_opened_at.take() {
+                        // The URL may have come from a direct resolver:
+                        // rest both so the retry asks yt-dlp instead.
+                        #[cfg(feature = "innertube")]
+                        {
+                            yutu_core::direct_player::back_off("mpv never opened a stream");
+                            yutu_core::premium_player::back_off("mpv never opened a stream");
+                        }
                         self.url_cache.remove(&id);
                         if self.prefetched.as_ref().is_some_and(|(p, _)| p == &id) {
                             self.prefetched = None;
@@ -4133,11 +4140,11 @@ impl AppState {
                         ));
                     }
                 }
-                // Prefetch the next song 2s before the current one ends,
-                // so the advance lands on a warm URL. One attempt per
-                // track: failures stay silent until the advance, which
-                // retries with its own budget.
-                if let Some(id) = self.prefetch_due(self.position_secs, duration) {
+                // Prefetch the next song early in the current one, so
+                // skips and the advance land on a warm URL. One attempt
+                // per track: failures stay silent until the advance,
+                // which retries with its own budget.
+                if let Some(id) = self.prefetch_due(self.position_secs) {
                     if self.prefetch_attempted.as_deref() != Some(id.as_str()) {
                         self.prefetch_attempted = Some(id.clone());
                         tasks.push(Self::prefetch_task(id));
@@ -4233,20 +4240,7 @@ impl AppState {
                         return self.retry_or_skip_failed(track_id, e);
                     }
                     Ok(url) => {
-                        if let Some(expires) = url_expiry(&url) {
-                            // Sweep dead entries first (URLs expire in
-                            // hours), then cap: unbounded sessions must
-                            // not pin a URL per song ever played.
-                            let now = now_unix() as u64;
-                            self.url_cache.retain(|_, (_, exp)| *exp > now);
-                            if self.url_cache.len() >= URL_CACHE_CAP {
-                                if let Some(key) = self.url_cache.keys().next().cloned() {
-                                    self.url_cache.remove(&key);
-                                }
-                            }
-                            self.url_cache
-                                .insert(track_id.clone(), (url.clone(), expires));
-                        }
+                        self.cache_stream_url(&track_id, &url);
                         if let Some(t) = self.queue.current().cloned() {
                             if t.id == track_id && !self.try_play_url(&url, &t) {
                                 // Stream play failed: fall back to bytes.
@@ -4259,9 +4253,11 @@ impl AppState {
                 }
             }
             Message::UrlPrefetched { track_id, result } => {
-                // Keep it only if it is still the upcoming track.
-                if self.peek_next_id().as_deref() == Some(track_id.as_str()) {
-                    if let Ok(url) = result {
+                if let Ok(url) = result {
+                    // Cached either way: a queue edit can bring it back.
+                    self.cache_stream_url(&track_id, &url);
+                    // The slot only holds the upcoming track.
+                    if self.peek_next_id().as_deref() == Some(track_id.as_str()) {
                         self.prefetched = Some((track_id, url));
                     }
                 }

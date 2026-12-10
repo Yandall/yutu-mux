@@ -5,6 +5,8 @@ pub mod auth;
 pub mod backend;
 pub mod control;
 mod cookie_jar;
+#[cfg(feature = "innertube")]
+pub mod direct_player;
 pub mod discovery;
 pub mod history;
 #[cfg(feature = "innertube")]
@@ -20,6 +22,8 @@ mod lyrics_tests;
 pub mod models;
 pub mod playlist_sources;
 pub mod pot;
+#[cfg(feature = "innertube")]
+pub mod premium_player;
 #[cfg(feature = "innertube")]
 pub mod raw_artist;
 #[cfg(all(test, feature = "innertube"))]

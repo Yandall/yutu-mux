@@ -27,16 +27,34 @@ Some streams/playlists will 403 or be unavailable — expected.
 ## Premium audio (256 kbps)
 
 Signed in with a YouTube Premium account, each song is first resolved
-as that account through yt-dlp's `web_music` client, which serves the
-256 kbps AAC stream (itag 141). yt-dlp needs a JavaScript runtime for
-this client (`deno` is enabled by default) to solve the player's
-challenges; the `tv` player variant is pinned first (the solver can lag
-behind yt-dlp's default `main` variant), then yt-dlp's default. A song
-that is unavailable for the account does not pause Premium for others.
-Free accounts, a missing runtime or an expired session simply fall back
-to the standard 128 kbps path; the signed-in attempt then pauses for 30 minutes so songs do not
-pay for a failing lookup each time. The log line `signed-in audio for
-<id>: format 141` confirms Premium quality.
+natively (`crates/yutu-core/src/premium_player.rs`): one signed-in
+`player` request as the YouTube Music web client, which offers the
+256 kbps AAC stream (itag 141) to Premium accounts only, then the
+stream URL's `n` and signature challenges are solved by yt-dlp's own
+EJS solver (bundled in `crates/yutu-core/assets/ejs/`) running in Deno
+or Node 20+ with no permissions (Deno's sandbox, Node's `--permission`).
+The JS runtime only ever sees the player script and the challenges,
+never cookies. The player script is downloaded and preprocessed once
+per YouTube player version (at startup for signed-in sessions) and
+kept in `<data>/player/`, so a song costs about a second instead of a
+3-4 s yt-dlp run. The log line `Premium audio for <id>: itag 141 in N
+ms` confirms it.
+
+Premium is read from the answer: a plain song without itag 141, from a
+session that never got it, means the account has no Premium (standard
+quality, and Premium attempts pause for 30 minutes); other videos
+without it just play at standard quality. If the native path fails
+(no Deno/Node, a player the solver cannot read, network), the song
+goes through yt-dlp's `web_music` client as before (the native path
+rests for 10 minutes): yt-dlp needs a JavaScript runtime for it too
+(`deno` is enabled by default), with the `tv` player variant pinned
+first (the solver can lag behind yt-dlp's default `main` variant),
+then yt-dlp's default. A song that is unavailable for the account does
+not pause Premium for others. Free accounts, a missing runtime or an
+expired session fall back to the standard 128 kbps path; the
+signed-in attempt then pauses for 30 minutes so songs do not pay for a
+failing lookup each time. The yt-dlp log line `signed-in audio for
+<id>: format 141` confirms Premium quality on that path.
 
 How the session reaches yt-dlp (it only reads cookies from a file):
 

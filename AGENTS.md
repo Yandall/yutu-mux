@@ -41,8 +41,27 @@
   `AudioOut` shields the UI from backend choice. EQ is honestly mpv-only;
   rodio must say so in the UI, never fake it. EQ bands are 1-octave-wide
   (`t=o:w=1`): Hertz widths are inaudible 1 Hz slivers on music.
-- Resolver: **yt-dlp sidecar primary** (`--get-url --quiet --no-warnings`,
-  AAC preferred). Raw rustypipe path removed.
+- Resolver: **direct visionOS `player` request first**
+  (`yutu_core::direct_player`, ~0.3s, one cached `visitorData` token),
+  **yt-dlp sidecar fallback** (`--get-url --quiet --no-warnings`, ~2.5s,
+  AAC preferred), both AAC first. Raw rustypipe path removed. The
+  direct path is anonymous and plain-URL only; any failure falls to
+  yt-dlp, and client-level ones (bot check after a fresh token,
+  ciphered URLs, a stream refused past 1 MiB by the late-byte probe,
+  mpv never opening a stream, its 7s budget) rest it for 10 min.
+  Live check: `direct_resolve_plays_past_one_mib_live` (ignored,
+  network). Signed-in sessions owed a Premium attempt go first through
+  `yutu_core::premium_player`: signed-in `WEB_REMIX` `player` POST
+  (`signatureTimestamp` from the player script), itag 141, `n`/sig
+  solved by the bundled yt-dlp EJS solver (`assets/ejs/`, pinned by
+  hash, update per its README) in Deno or Node 20+ with no permissions
+  (never pass cookies or `--allow-*` to the runtime). Player
+  preprocessed once per version (`<data>/player/`, warmed at boot).
+  ATV song without 141 on a never-Premium session = not Premium
+  (shared 30 min backoff via `ytdlp::record_premium`); engine failures
+  rest it 10 min and fall to yt-dlp's signed-in run below. Live check:
+  `premium_resolves_itag_141_natively_live` (ignored).
+  Next-song prefetch fires 5s into a song (`PREFETCH_AFTER_SECS`).
   Signed-in cookie sessions try `web_music` first for Premium 256 kbps
   AAC (itag 141), player JS variant `tv` pinned first then yt-dlp's
   default (`PREMIUM_JS_VARIANTS`: the challenge solver can break on one
