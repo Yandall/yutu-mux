@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Added
+
+- Copy link: right-click a song, album, artist or playlist to copy its
+  YouTube Music link (also `ctl link`).
+
 ## 0.3.0 - 2026-12-09
 
 ### Added

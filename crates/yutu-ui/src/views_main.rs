@@ -4632,6 +4632,26 @@ impl AppState {
                     .height(iced::Length::Fixed(MENU_ROW_H))
                     .into(),
                 ];
+                if let Some(url) = yutu_core::share::song_link(&t.id) {
+                    items.push(
+                        row_button(
+                            row![
+                                btn_icon("link", 14.0, tk().text),
+                                btn_text(self.language.copy_link(), 14)
+                            ]
+                            .spacing(8)
+                            .align_y(iced::alignment::Vertical::Center)
+                            .width(Fill)
+                            .height(Fill),
+                        )
+                        .style(hover_row)
+                        .on_press(Message::CopyLink(url))
+                        .padding(8)
+                        .width(Fill)
+                        .height(iced::Length::Fixed(MENU_ROW_H))
+                        .into(),
+                    );
+                }
                 if self.queue.items().iter().any(|q| q.id == t.id) {
                     items.push(
                         row_button(
@@ -4827,6 +4847,15 @@ impl AppState {
                     .into(),
                 ];
                 let mut pl_items = items;
+                // Only lists that live on YouTube Music have a link
+                // (local shells and Favorites hide the entry).
+                if let Some(url) = yutu_core::share::playlist_link(&pid3) {
+                    pl_items.push(menu_item(
+                        "link",
+                        self.language.copy_link(),
+                        Message::CopyLink(url),
+                    ));
+                }
                 // Export works for every list, Favorites included (the
                 // save dialog ships with the online build only).
                 #[cfg(feature = "innertube")]
@@ -5141,6 +5170,21 @@ impl AppState {
                             ));
                         }
                     }
+                }
+                let link = match &menu {
+                    CollectionMenu::Album(id) => self.album_share_link(id),
+                    CollectionMenu::Artist(id) => self.artist_share_link(id),
+                    CollectionMenu::Playlist(id) => yutu_core::share::playlist_link(id),
+                    CollectionMenu::HomeAlbum { album, artist } => {
+                        self.album_share_link(&Self::album_route(album, artist))
+                    }
+                };
+                if let Some(url) = link {
+                    items.push(menu_item(
+                        "link",
+                        self.language.copy_link(),
+                        Message::CopyLink(url),
+                    ));
                 }
                 let coll_menu = container(
                     column![
