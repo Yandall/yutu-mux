@@ -21,6 +21,9 @@
   previous and next verses peek in, fading toward the edges.
 - Side panels opened by hovering now close when the pointer leaves the
   window or you switch to another app (#172).
+- Opening a page now starts at the top instead of keeping the last
+  page's scroll; Back and Forward return to where you left each page
+  (#177).
 
 ## 0.3.0 - 2026-12-09
 

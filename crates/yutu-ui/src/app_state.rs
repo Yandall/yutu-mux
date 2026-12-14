@@ -167,6 +167,13 @@ pub struct AppState {
     /// Browser-style back/forward stacks (Route history, capped).
     pub(crate) nav_back: Vec<Route>,
     pub(crate) nav_forward: Vec<Route>,
+    /// Page scroll saved with each history entry (parallel to
+    /// `nav_back` / `nav_forward`): Back/Forward bring it back like a
+    /// browser, new pages open at the top.
+    pub(crate) nav_back_scroll: Vec<f32>,
+    pub(crate) nav_forward_scroll: Vec<f32>,
+    /// Body scroll the next `update` commands (set by navigation).
+    pub(crate) body_scroll_to: Option<f32>,
     /// Memoized Home/Discovery shelves (quick picks, albums, more-from,
     /// weekly mix, forgotten): ranking scans the whole catalog plus a
     /// history query, so views read this instead of recomputing per

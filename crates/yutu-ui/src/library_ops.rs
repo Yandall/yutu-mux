@@ -1920,7 +1920,7 @@ impl AppState {
     /// position moves in many handlers; one place catches them all).
     pub fn update(&mut self, message: Message) -> iced::Task<Message> {
         let dragging = self.drag.is_some();
-        let task = self.dispatch(message);
+        let mut task = self.dispatch(message);
         self.verse_sync();
         // A queue drag held the hover-expanded panel open: once it ends
         // (release, cancel), the panel follows the cursor again.
@@ -1928,6 +1928,9 @@ impl AppState {
             if let Some(p) = self.cursor {
                 self.hover_latch(p);
             }
+        }
+        if let Some(y) = self.body_scroll_to.take() {
+            task = iced::Task::batch([task, Self::body_scroll_task(y)]);
         }
         match self.queue_scroll_restore() {
             Some(restore) => iced::Task::batch([task, restore]),

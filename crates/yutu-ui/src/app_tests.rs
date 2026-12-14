@@ -6064,6 +6064,37 @@ fn browser_back_forward_walk_history() {
 }
 
 #[test]
+fn navigation_scroll_is_per_page_like_a_browser() {
+    let mut s = test_state();
+    let _ = s.update(Message::Scrolled("body", 800.0));
+    // A new page opens at the top, never at the old page's offset.
+    let _ = s.update(Message::Navigate(Route::Search));
+    assert_eq!(s.body_scroll(), 0.0);
+    assert!(s.body_scroll_to.is_none(), "update applies the jump");
+    let _ = s.update(Message::Scrolled("body", 300.0));
+    let _ = s.update(Message::Navigate(Route::Discovery));
+    assert_eq!(s.body_scroll(), 0.0);
+    // Back/Forward restore each page's own offset.
+    let _ = s.update(Message::NavBack);
+    assert_eq!(s.route, Route::Search);
+    assert_eq!(s.body_scroll(), 300.0);
+    let _ = s.update(Message::NavBack);
+    assert_eq!(s.route, Route::Home);
+    assert_eq!(s.body_scroll(), 800.0);
+    let _ = s.update(Message::NavForward);
+    assert_eq!(s.body_scroll(), 300.0);
+    let _ = s.update(Message::NavForward);
+    assert_eq!(s.route, Route::Discovery);
+    assert_eq!(s.body_scroll(), 0.0);
+    // Re-selecting the page already shown keeps its scroll.
+    let _ = s.update(Message::Scrolled("body", 120.0));
+    let _ = s.update(Message::Navigate(Route::Discovery));
+    assert_eq!(s.body_scroll(), 120.0);
+    assert_eq!(s.nav_back.len(), s.nav_back_scroll.len());
+    assert_eq!(s.nav_forward.len(), s.nav_forward_scroll.len());
+}
+
+#[test]
 fn home_search_stays_home_until_navigation() {
     let mut s = test_state();
     let _ = s.update(Message::HomeSearchChanged("beatles".into()));
