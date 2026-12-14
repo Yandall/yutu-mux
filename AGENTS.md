@@ -220,14 +220,16 @@
   mini ticker); `lyric_row_h` and the ticker fit
   (`ticker_slot_height`) count the romaji line.
 - **Word-by-word lyrics** (`karaoke.rs`): lines with `words` (their
-  texts joined always spell the line) sweep only on the current verse,
-  sung part at the verse color, rest at `KARAOKE_REST_ALPHA`, the
-  current word filling by letters (`LyricLine::sung_chars`), mapped
-  onto the pre-broken verse (`broken_split`, never re-wrap). A 50ms
-  `KaraokeTick` refreshes the position only while word lyrics are on
-  screen and playing (`karaoke_running`) and only in the free-running
-  clock state (drag, load, queued seek, seek hold and pause keep their
-  own clocks). Line-timed providers look exactly as before.
+  texts joined always spell the line) sweep only on the current verse:
+  a soft edge `KARAOKE_EDGE_CHARS` wide fills the sung word like a
+  loading bar (`LyricLine::sung_levels`: a word starts fully dim, ends
+  fully lit), glyphs eased between the verse color and
+  `KARAOKE_REST_ALPHA`, equal shades sharing a span, mapped onto the
+  pre-broken verse (`karaoke_runs`, never re-wrap). A `KaraokeTick` at
+  the animation rate refreshes the position only while word lyrics are
+  on screen and playing (`karaoke_running`) and only in the
+  free-running clock state (drag, load, queued seek, seek hold and
+  pause keep their own clocks). Line-timed providers look as before.
 - **Control socket** (`docs/CONTROL.md`): opt-in only (`--control` /
   `YUTU_CONTROL=1`), Unix socket `0600` in a `0700` dir, no TCP.
   Commands parse in `yutu_core::control` and execute in

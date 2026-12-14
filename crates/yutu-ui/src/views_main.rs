@@ -2088,20 +2088,18 @@ impl AppState {
                     // keeps its words per row while it grows or shrinks.
                     let broken = Self::lyric_verse_lines(&l.text, col_w);
                     let color = tk().text.scale_alpha(alpha);
-                    let sung = if is_current {
-                        l.sung_chars(self.karaoke_pos_ms())
+                    let levels = if is_current {
+                        l.sung_levels(self.karaoke_pos_ms(), KARAOKE_EDGE_CHARS)
                     } else {
                         None
                     };
-                    let line: iced::Element<'_, Message> = match sung {
+                    let line: iced::Element<'_, Message> = match levels {
                         // Word timing: the current verse sweeps.
-                        Some(sung) => karaoke_text(
-                            &broken,
-                            broken_split(&broken, &l.text, sung),
+                        Some(levels) => karaoke_text(
+                            karaoke_runs(&broken, &l.text, &levels),
                             size,
                             bold,
                             color,
-                            color.scale_alpha(KARAOKE_REST_ALPHA),
                             iced::widget::text::Wrapping::default(),
                         ),
                         None => {

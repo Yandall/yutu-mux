@@ -1114,7 +1114,7 @@ impl AppState {
         visible: &[&str],
         romaji: &[Option<&str>],
         at: Option<usize>,
-        sung: Option<usize>,
+        sung: Option<&[f32]>,
     ) -> iced::Element<'_, Message> {
         use iced::widget::{column, container, pin, text, text::Wrapping, Stack};
         use iced::Fill;
@@ -1145,22 +1145,14 @@ impl AppState {
             };
             let color = ART_FG.scale_alpha(alpha);
             // Word timing: the current verse sweeps (the original text
-            // maps the sung share onto its pre-broken lines).
-            let sweep = sung.filter(|_| at == Some(l.index)).and_then(|s| {
+            // maps the levels onto its pre-broken lines).
+            let sweep = sung.filter(|_| at == Some(l.index)).and_then(|levels| {
                 visible
                     .get(l.index)
-                    .map(|orig| broken_split(&l.text, orig, s))
+                    .map(|orig| karaoke_runs(&l.text, orig, levels))
             });
             let line: iced::Element<'_, Message> = match sweep {
-                Some(split) => karaoke_text(
-                    &l.text,
-                    split,
-                    l.size,
-                    l.bold,
-                    color,
-                    color.scale_alpha(KARAOKE_REST_ALPHA),
-                    wrap,
-                ),
+                Some(runs) => karaoke_text(runs, l.size, l.bold, color, wrap),
                 None => {
                     let line = text(l.text)
                         .size(l.size)
@@ -1785,9 +1777,9 @@ impl AppState {
                             .iter()
                             .filter(|l| !l.text.trim().is_empty())
                             .nth(at)
-                            .and_then(|l| l.sung_chars(self.karaoke_pos_ms()))
+                            .and_then(|l| l.sung_levels(self.karaoke_pos_ms(), KARAOKE_EDGE_CHARS))
                     });
-                    return self.mini_wheel(&visible, &romaji, at, sung);
+                    return self.mini_wheel(&visible, &romaji, at, sung.as_deref());
                 }
                 // Plain lyrics carry no timing: the whole text, wrapped,
                 // static and scrollable by hand, so the ticker never

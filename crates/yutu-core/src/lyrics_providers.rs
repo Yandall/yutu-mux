@@ -313,32 +313,46 @@ pub struct LyricWord {
 }
 
 impl LyricLine {
-    /// How many characters of `text` are sung at `position_ms`: every
-    /// finished word, plus the share of the current word its elapsed
-    /// time covers (a fill that sweeps through the word). `None` when
-    /// the line has no word timing.
-    pub fn sung_chars(&self, position_ms: u64) -> Option<usize> {
+    /// How lit each character of `text` is at `position_ms`, from 0
+    /// (not sung yet) to 1 (sung): finished words are 1, upcoming ones 0,
+    /// and the current word carries a soft edge `edge_chars` wide that
+    /// sweeps through its letters with the elapsed time, so the word
+    /// fills like a loading bar instead of jumping letter by letter. The
+    /// edge enters before the first letter and leaves past the last, so
+    /// a word starts fully dim and ends fully lit. Separators stay 0
+    /// until their word ends (they are invisible). One level per char of
+    /// `text`; `None` when the line has no word timing.
+    pub fn sung_levels(&self, position_ms: u64, edge_chars: f32) -> Option<Vec<f32>> {
         if self.words.is_empty() {
             return None;
         }
-        let mut sung = 0usize;
+        let edge = edge_chars.max(0.01);
+        let mut out = Vec::with_capacity(self.text.len());
         for w in &self.words {
             let chars = w.text.chars().count();
             if position_ms >= w.end_ms {
-                sung += chars;
+                out.extend(std::iter::repeat_n(1.0, chars));
                 continue;
             }
-            if position_ms >= w.start_ms {
-                // Only the letters fill; the trailing separator lands
-                // with the end of the word.
-                let letters = w.text.trim_end().chars().count();
-                let span = w.end_ms.saturating_sub(w.start_ms).max(1);
-                let elapsed = position_ms - w.start_ms;
-                sung += (letters as u64 * elapsed / span) as usize;
+            if position_ms < w.start_ms {
+                out.extend(std::iter::repeat_n(0.0, chars));
+                continue;
             }
-            break;
+            let letters = w.text.trim_end().chars().count();
+            let span = w.end_ms.saturating_sub(w.start_ms).max(1) as f32;
+            let f = ((position_ms - w.start_ms) as f32 / span).clamp(0.0, 1.0);
+            // Edge center, in letters: -edge/2 at the start, past the
+            // last letter by edge/2 at the end.
+            let center = f * (letters as f32 + edge) - edge / 2.0;
+            for i in 0..chars {
+                if i >= letters {
+                    out.push(0.0);
+                    continue;
+                }
+                out.push(((center - (i as f32 + 0.5)) / edge + 0.5).clamp(0.0, 1.0));
+            }
         }
-        Some(sung)
+        Some(out)
     }
 }
 

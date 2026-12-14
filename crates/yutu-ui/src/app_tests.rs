@@ -9343,7 +9343,8 @@ fn layout_snapshots() {
                             instrumental: false,
                         },
                     );
-                    s.position_secs = 28.0;
+                    // Midway through "lanterns": the soft edge shows.
+                    s.position_secs = 26.4;
                 }
                 "romaji" => {
                     s.drawer_open = true;
@@ -14700,21 +14701,32 @@ fn no_widget_swallows_mouse_side_buttons() {
 }
 
 #[test]
-fn karaoke_split_maps_onto_broken_verses() {
-    // Spaces turned into breaks keep the count.
-    assert_eq!(broken_split("Hello\nroad", "Hello road", 0), 0);
-    assert_eq!(broken_split("Hello\nroad", "Hello road", 3), 3);
-    assert_eq!(broken_split("Hello\nroad", "Hello road", 6), 6);
-    assert_eq!(broken_split("Hello\nroad", "Hello road", 8), 8);
-    // A break inside a long word is skipped, never counted.
-    assert_eq!(broken_split("abc\ndef", "abcdef", 4), 5);
-    // Past the end: everything sung.
-    assert_eq!(broken_split("ab", "ab", 9), 2);
-    // Multibyte text splits on char boundaries.
-    let b = "사랑\n해요";
-    let at = broken_split(b, "사랑 해요", 3);
-    assert!(b.is_char_boundary(at));
-    assert_eq!(&b[..at], "사랑\n");
+fn karaoke_runs_map_levels_onto_broken_verses() {
+    let joined = |runs: &[(String, f32)]| runs.iter().map(|(t, _)| t.as_str()).collect::<String>();
+    // Spaces turned into breaks keep the mapping; equal shades merge.
+    let lv = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0];
+    let runs = karaoke_runs("Hello\nroad", "Hello road", &lv);
+    assert_eq!(joined(&runs), "Hello\nroad");
+    assert_eq!(
+        runs,
+        [("Hello\n".to_string(), 1.0), ("road".to_string(), 0.0)]
+    );
+    // A break inside a long word takes its neighbor's shade.
+    let runs = karaoke_runs("abc\ndef", "abcdef", &[1.0, 1.0, 1.0, 0.0, 0.0, 0.0]);
+    assert_eq!(runs, [("abc\n".to_string(), 1.0), ("def".to_string(), 0.0)]);
+    // The soft edge: a gradient of eased in-between shades, brightest
+    // first, every one a valid blend.
+    let runs = karaoke_runs("abcd", "abcd", &[1.0, 0.7, 0.3, 0.0]);
+    assert_eq!(joined(&runs), "abcd");
+    assert_eq!(runs.len(), 4);
+    assert!(runs.windows(2).all(|w| w[0].1 > w[1].1));
+    assert!(runs.iter().all(|(_, s)| (0.0..=1.0).contains(s)));
+    // Multibyte text maps per char, never per byte.
+    let runs = karaoke_runs("사랑\n해요", "사랑 해요", &[1.0, 1.0, 1.0, 0.0, 0.0]);
+    assert_eq!(runs[0], ("사랑\n".to_string(), 1.0));
+    // Leading whitespace in the source keeps the indices aligned.
+    let runs = karaoke_runs("ab", " ab", &[0.0, 1.0, 0.0]);
+    assert_eq!(runs, [("a".to_string(), 1.0), ("b".to_string(), 0.0)]);
 }
 
 /// A playing song whose shown lyrics carry word timing.

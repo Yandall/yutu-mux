@@ -279,7 +279,7 @@ async fn live_lrclib_beatles_yesterday() {
 }
 
 #[test]
-fn sung_chars_sweeps_through_the_current_word() {
+fn sung_levels_sweep_a_soft_edge_through_the_current_word() {
     let line = LyricLine {
         start_ms: 1_000,
         text: "Hello road".into(),
@@ -297,19 +297,30 @@ fn sung_chars_sweeps_through_the_current_word() {
         ],
         romanized: None,
     };
-    assert_eq!(line.sung_chars(500), Some(0));
-    assert_eq!(line.sung_chars(1_000), Some(0));
-    // Halfway through "Hello": its letters fill, not the space.
-    assert_eq!(line.sung_chars(1_500), Some(2));
-    assert_eq!(line.sung_chars(2_000), Some(6));
-    assert_eq!(line.sung_chars(2_200), Some(8));
-    assert_eq!(line.sung_chars(9_000), Some(10));
+    let at = |ms| line.sung_levels(ms, 2.0).unwrap();
+    assert_eq!(at(500).len(), 10, "one level per char");
+    // Before and at the word's start: fully dim.
+    assert!(at(500).iter().all(|l| *l == 0.0));
+    assert!(at(1_000).iter().all(|l| *l == 0.0));
+    // Mid-word: lit behind the edge, dim ahead, a gradient between.
+    let mid = at(1_500);
+    assert_eq!(mid[0], 1.0);
+    assert!(mid[2] > 0.0 && mid[2] < 1.0, "edge on the middle letter");
+    assert_eq!(mid[4], 0.0);
+    assert!(mid.windows(2).take(4).all(|w| w[0] >= w[1]), "monotonic");
+    // It moves every millisecond: no steps.
+    assert!(at(1_510)[2] > mid[2]);
+    // Word done: every letter (and its space) fully lit; next word dim.
+    let done = at(2_000);
+    assert!(done[..6].iter().all(|l| *l == 1.0));
+    assert!(done[6..].iter().all(|l| *l == 0.0));
+    assert!(at(9_000).iter().all(|l| *l == 1.0));
     let untimed = LyricLine {
         start_ms: 0,
         text: "x".into(),
         ..Default::default()
     };
-    assert_eq!(untimed.sung_chars(10), None);
+    assert_eq!(untimed.sung_levels(10, 2.0), None);
 }
 
 #[test]

@@ -2,74 +2,104 @@
 //! (`LyricLine::words`, Better Lyrics today).
 //!
 //! Rules:
-//! - Only the current verse sweeps: its sung part draws at the verse's
-//!   own color, the rest at `KARAOKE_REST_ALPHA` of it, and the current
-//!   word fills letter by letter (`LyricLine::sung_chars`). Every other
-//!   verse, and every line-timed provider, looks exactly as before.
-//! - The verse keeps its pre-broken text (`verse_breaks`): the split is
-//!   mapped onto it (`broken_split`), so words never reflow mid-sweep.
-//! - The 500ms Tick is too coarse for words: while word-timed lyrics are
-//!   on screen and playing (`karaoke_running`), a `KARAOKE_TICK_MS`
-//!   clock refreshes the position, and only in the free-running state
-//!   (no drag, load, queued seek, seek hold or pause: those keep their
-//!   own clocks in the Tick handler).
+//! - Only the current verse sweeps: a soft edge `KARAOKE_EDGE_CHARS`
+//!   wide fills the word being sung like a loading bar
+//!   (`LyricLine::sung_levels`), sung text at the verse's own color, the
+//!   rest at `KARAOKE_REST_ALPHA` of it. Every glyph blends smoothly
+//!   (eased, `KARAOKE_SHADES` steps); equal shades share one span.
+//! - The verse keeps its pre-broken text (`verse_breaks`): the levels
+//!   are mapped onto it (`karaoke_runs`), so words never reflow mid-sweep.
+//! - The 500ms Tick is too coarse for a sweep: while word-timed lyrics
+//!   are on screen and playing (`karaoke_running`), a `KARAOKE_TICK_MS`
+//!   clock (the animation rate) refreshes the position, and only in the
+//!   free-running state (no drag, load, queued seek, seek hold or pause:
+//!   those keep their own clocks in the Tick handler).
+//! - Every other verse, and every line-timed provider, looks exactly as
+//!   before.
 
 #[allow(unused_imports)]
 use super::*;
 
-/// Word clock period while word-timed lyrics are on screen.
-pub(crate) const KARAOKE_TICK_MS: u64 = 50;
+/// Word clock period while word-timed lyrics are on screen (the
+/// animation rate: the sweep must glide, not tick).
+pub(crate) const KARAOKE_TICK_MS: u64 = ANIM_TICK_MS;
 
 /// Alpha of the not-yet-sung part of the current verse, relative to the
 /// verse's own alpha.
 pub(crate) const KARAOKE_REST_ALPHA: f32 = 0.45;
 
-/// Byte index into `broken` (the verse after `verse_breaks`: some spaces
-/// turned into line breaks, maybe extra breaks inside a long word) where
-/// the first `sung` characters of `original` end.
-pub(crate) fn broken_split(broken: &str, original: &str, sung: usize) -> usize {
-    if sung == 0 {
-        return 0;
-    }
-    let mut orig = original.trim().chars().peekable();
-    let mut taken = 0usize;
-    for (i, c) in broken.char_indices() {
-        let Some(&o) = orig.peek() else {
-            break;
-        };
-        if o == c || (c == '\n' && o.is_whitespace()) {
-            orig.next();
-            taken += 1;
-            if taken >= sung {
-                return i + c.len_utf8();
-            }
-        }
-        // Anything else is a break the wrapper inserted: skip it.
-    }
-    broken.len()
+/// Width of the soft edge that sweeps through a word, in characters.
+pub(crate) const KARAOKE_EDGE_CHARS: f32 = 2.5;
+
+/// Shade steps a glyph blends through (finer than the eye can tell
+/// apart, coarse enough that neighbors share spans).
+pub(crate) const KARAOKE_SHADES: f32 = 32.0;
+
+/// Smoothstep easing for a glyph's blend (the edge has no hard start or
+/// end).
+fn ease(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
 }
 
-/// A verse drawn in two colors: `broken[..split]` sung, the rest dim.
+/// `broken` (the verse after `verse_breaks`: some spaces turned into
+/// line breaks, maybe extra breaks inside a long word) cut into runs of
+/// equal shade, from `levels` (one per char of `original`, see
+/// `LyricLine::sung_levels`). Each run carries its eased, quantized lit
+/// level (0 dim, 1 sung). Whitespace and inserted breaks take the shade
+/// of the glyph before them (they are invisible), so they never split a
+/// run. The runs concatenate back to `broken`.
+pub(crate) fn karaoke_runs(broken: &str, original: &str, levels: &[f32]) -> Vec<(String, f32)> {
+    // Indices stay those of `original` (levels are per its chars) while
+    // leading whitespace, which `verse_breaks` trims, is skipped.
+    let mut orig = original
+        .chars()
+        .enumerate()
+        .skip_while(|(_, c)| c.is_whitespace())
+        .peekable();
+    let mut runs: Vec<(String, f32)> = Vec::new();
+    let mut last = 0.0f32;
+    for c in broken.chars() {
+        let mapped = match orig.peek() {
+            Some(&(i, o)) if o == c || (c == '\n' && o.is_whitespace()) => {
+                orig.next();
+                Some(i)
+            }
+            _ => None,
+        };
+        let shade = match mapped {
+            Some(i) if !c.is_whitespace() => {
+                let lit = ease(levels.get(i).copied().unwrap_or(0.0));
+                (lit * KARAOKE_SHADES).round() / KARAOKE_SHADES
+            }
+            _ => last,
+        };
+        last = shade;
+        match runs.last_mut() {
+            Some((text, s)) if *s == shade => text.push(c),
+            _ => runs.push((c.to_string(), shade)),
+        }
+    }
+    runs
+}
+
+/// A verse drawn from its shade runs: each run blends from the dim rest
+/// color to `color` by its level.
 pub(crate) fn karaoke_text<'a>(
-    broken: &str,
-    split: usize,
+    runs: Vec<(String, f32)>,
     size: f32,
     bold: bool,
-    sung: iced::Color,
-    rest: iced::Color,
+    color: iced::Color,
     wrapping: iced::widget::text::Wrapping,
 ) -> iced::Element<'a, Message> {
     use iced::widget::{rich_text, span, text::Span};
-    let split = split.min(broken.len());
-    let split = (0..=split)
-        .rev()
-        .find(|i| broken.is_char_boundary(*i))
-        .unwrap_or(0);
-    let (a, b) = broken.split_at(split);
-    let spans: Vec<Span<'a, (), iced::Font>> = vec![
-        span(a.to_string()).color(sung),
-        span(b.to_string()).color(rest),
-    ];
+    let spans: Vec<Span<'a, (), iced::Font>> = runs
+        .into_iter()
+        .map(|(text, lit)| {
+            let alpha = KARAOKE_REST_ALPHA + (1.0 - KARAOKE_REST_ALPHA) * lit;
+            span(text).color(color.scale_alpha(alpha))
+        })
+        .collect();
     let mut r = rich_text(spans)
         .size(size)
         .align_x(iced::alignment::Horizontal::Center)
