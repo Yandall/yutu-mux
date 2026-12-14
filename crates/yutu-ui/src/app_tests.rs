@@ -7670,6 +7670,46 @@ fn sidebars_pin_and_reveal() {
     assert!(s.right_open());
 }
 
+/// A hover-expanded rail collapses once the pointer leaves the window
+/// or another window takes focus (no motion event would close it), in
+/// push and overlay modes alike; pins and Narrow drawers stay put.
+#[test]
+fn hover_rails_collapse_when_the_window_loses_the_pointer() {
+    use iced::mouse::Event as Mouse;
+    use iced::window::Event as Win;
+    for lost in [
+        iced::Event::Mouse(Mouse::CursorLeft),
+        iced::Event::Window(Win::Unfocused),
+    ] {
+        let msg = || AppState::main_event_message(lost.clone()).expect("mapped");
+        assert!(matches!(msg(), Message::HoverLost));
+        for width in [1280.0, 1000.0] {
+            let mut s = test_state();
+            let _ = s.update(Message::ToggleSidebarPin);
+            let _ = s.update(Message::ToggleRightPin);
+            let _ = s.update(Message::WindowResized(iced::Size::new(width, 800.0)));
+            let _ = s.update(Message::CursorMoved(iced::Point::new(10.0, 400.0)));
+            assert!(s.sidebar_open());
+            let _ = s.update(msg());
+            assert!(!s.sidebar_open(), "{width}: {lost:?}");
+            let _ = s.update(Message::CursorMoved(iced::Point::new(width - 10.0, 400.0)));
+            assert!(s.right_open());
+            let _ = s.update(msg());
+            assert!(!s.right_open(), "{width}: {lost:?}");
+        }
+        // Pinned panels ignore it.
+        let mut s = test_state();
+        let _ = s.update(Message::WindowResized(iced::Size::new(1280.0, 800.0)));
+        let _ = s.update(msg());
+        assert!(s.sidebar_open() && s.right_open());
+        // Narrow drawers opened by their button stay open.
+        let _ = s.update(Message::WindowResized(iced::Size::new(600.0, 800.0)));
+        let _ = s.update(Message::ToggleLibraryDrawer);
+        let _ = s.update(msg());
+        assert!(s.sidebar_open());
+    }
+}
+
 #[test]
 fn empty_collapsed_rail_stays_visible() {
     let mut s = test_state();

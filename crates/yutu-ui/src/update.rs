@@ -2569,6 +2569,18 @@ impl AppState {
                 }
                 return iced::Task::none();
             }
+            Message::HoverLost => {
+                // Hover modes only: Narrow drawers open on a click and
+                // stay until dismissed. Menus/dialogs and drags freeze
+                // the latch like `CursorMoved` does (a menu anchored in
+                // an expanded rail must not lose its panel).
+                let frozen = self.modal_freeze() || self.drag.is_some() || self.pl_drag.is_some();
+                if self.layout() != LayoutMode::Narrow && !frozen {
+                    self.sidebar_latched = false;
+                    self.right_latched = false;
+                }
+                return iced::Task::none();
+            }
             Message::WindowResized(sz) => {
                 let first = self.window.is_none();
                 let before = self.layout();
