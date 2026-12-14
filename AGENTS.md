@@ -145,7 +145,8 @@
   `sidebar_w` / `right_w`. Minimum window 360 x 480.
   Content follows `content_width()`: rows drop the heart < 480,
   headers stack < 560, quick picks single column < 600, Now Playing
-  two-column >= 900 (hero fixed, lyrics scroll alone; follow math
+  two-column once art + lyrics fit (`NP_TWO_COL_MIN_CONTENT`, body
+  height `NP_TWO_COL_MIN_BODY_H`) (hero fixed, lyrics scroll alone; follow math
   uses `LYRIC_STEPPER_H` there), Wide caps the body at 1400. Row
   titles ellipsize to a per-frame char budget (`row_title_chars`).
 - **Link import prefers songs**: every music video row (OMV/UGC) of an

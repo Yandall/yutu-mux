@@ -301,11 +301,16 @@ pub(crate) fn panel_gap() -> f32 {
 pub(crate) const HEADER_ARROWS_MIN_CENTER: f32 = 480.0;
 /// Wide-mode body cap (Normal keeps `CENTER_MAX_W`).
 pub(crate) const CENTER_MAX_W_WIDE: f32 = 1400.0;
-/// Now Playing two-column layout: minimum content width, hero column
-/// width (300px art plus breathing room), and the gap to the lyrics.
-pub(crate) const NP_TWO_COL_MIN_CONTENT: f32 = 900.0;
+/// Now Playing two-column layout: hero column width (300px art plus
+/// breathing room), the gap to the lyrics, the narrowest lyrics column
+/// worth putting beside the art, and the body height the fixed hero
+/// (art, titles, heart) needs to stay whole. Below either, the page
+/// stacks the art above the lyrics.
 pub(crate) const NP_HERO_COL_W: f32 = 320.0;
 pub(crate) const NP_COL_GAP: f32 = 40.0;
+pub(crate) const NP_LYRICS_MIN_W: f32 = 300.0;
+pub(crate) const NP_TWO_COL_MIN_CONTENT: f32 = NP_HERO_COL_W + NP_COL_GAP + NP_LYRICS_MIN_W;
+pub(crate) const NP_TWO_COL_MIN_BODY_H: f32 = 540.0;
 /// Provider stepper height above the lyrics (two-column follow math).
 pub(crate) const LYRIC_STEPPER_H: f32 = 30.0;
 /// Now Playing backdrop: downscale edge (pixels) and cache size.
@@ -569,15 +574,20 @@ impl AppState {
     /// held between a readable floor and a comfortable line length.
     pub(crate) fn lyrics_col_w(&self) -> f32 {
         if self.np_two_col() {
-            (self.content_width() - NP_HERO_COL_W - NP_COL_GAP).clamp(280.0, 640.0)
+            (self.content_width() - NP_HERO_COL_W - NP_COL_GAP).clamp(NP_LYRICS_MIN_W, 640.0)
         } else {
             (self.center_width() - 64.0).clamp(280.0, 560.0)
         }
     }
 
-    /// Now Playing puts art and lyrics side by side on wide content.
+    /// Now Playing puts art and lyrics side by side whenever both fit:
+    /// the lyrics column keeps a readable width and the body is tall
+    /// enough for the fixed hero.
     pub(crate) fn np_two_col(&self) -> bool {
-        self.content_width() >= NP_TWO_COL_MIN_CONTENT
+        let wh = self.window.map(|s| s.height).unwrap_or(800.0);
+        let (side, top, gap) = density_pads();
+        let body_h = wh - top - side - gap - self.player_zone_h();
+        self.content_width() >= NP_TWO_COL_MIN_CONTENT && body_h >= NP_TWO_COL_MIN_BODY_H
     }
 
     /// Usable body width inside the center padding, capped.
