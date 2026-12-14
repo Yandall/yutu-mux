@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Fixed
+
+- Play next on a song already in the queue moves it up instead of
+  adding a second copy.
+- The queue's remove button removes the exact row you clicked, even
+  when the same song is queued twice.
+
 ## 0.3.0 - 2026-12-09
 
 ### Added

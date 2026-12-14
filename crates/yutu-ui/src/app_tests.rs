@@ -6439,6 +6439,39 @@ fn play_next_inserts_after_current() {
 }
 
 #[test]
+fn play_next_moves_a_queued_song_instead_of_copying() {
+    let mut s = test_state();
+    for id in ["m1", "m2", "m3", "m4"] {
+        let _ = s.update(Message::EnqueueTrack(id.into()));
+    }
+    let _ = s.update(Message::QueueJump(0));
+    let _ = s.update(Message::PlayNext("m4".into()));
+    let ids: Vec<_> = s.queue.items().iter().map(|t| t.id.as_str()).collect();
+    assert_eq!(ids, ["m1", "m4", "m2", "m3"]);
+    assert_eq!(s.queue.position(), Some(0));
+}
+
+#[test]
+fn row_remove_drops_the_clicked_row_not_the_first_match() {
+    let mut s = test_state();
+    // m1 m2 m3 m2, playing m1: the same song queued twice.
+    for id in ["m1", "m2", "m3", "m2"] {
+        let t = s.find_track(id).unwrap();
+        s.queue.push(t);
+    }
+    assert!(s.queue.jump_to(0));
+    let _ = s.update(Message::RemoveQueueAt(3));
+    let ids: Vec<_> = s.queue.items().iter().map(|t| t.id.as_str()).collect();
+    assert_eq!(ids, ["m1", "m2", "m3"]);
+    assert_eq!(s.queue.position(), Some(0));
+    assert!(s.status.contains("Removed m2"));
+    // Out of range: honest error, queue untouched.
+    let _ = s.update(Message::RemoveQueueAt(9));
+    assert_eq!(s.queue.len(), 3);
+    assert!(s.status.contains("Not in queue"));
+}
+
+#[test]
 fn context_menu_opens_navigates_and_closes() {
     let mut s = test_state();
     assert!(s.context_menu.is_none());

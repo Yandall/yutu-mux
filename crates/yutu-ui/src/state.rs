@@ -749,6 +749,9 @@ pub enum Message {
     },
     /// Remove one occurrence from the manual queue (menu / hover remove).
     RemoveFromQueue(String),
+    /// Remove the manual-queue row at this index (row ×, classic Rem):
+    /// the exact row clicked, even when the song is queued twice.
+    RemoveQueueAt(usize),
     /// Drop an autoplay-tail item by index.
     RemoveAutoplay(usize),
     /// Row-leave: clears the hover only when it still names this row.

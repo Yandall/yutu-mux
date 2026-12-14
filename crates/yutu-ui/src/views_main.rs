@@ -446,14 +446,12 @@ impl AppState {
         let pos = self.queue.position();
         let is_current = Some(i) == pos;
         let menu_id = t.id.clone();
-        let remove_id = t.id.clone();
         let hovered = self.hovered_queue == Some(i);
         // Width-stable hover reveal (see `hover_remove_slot`): the
         // idle slot is the same × box, transparent and inert, so the
         // press dynamics are unchanged (mouse_area only exists armed).
         let remove_btn: iced::Element<'_, Message> = {
-            let slot =
-                Self::hover_remove_slot(hovered.then_some(Message::RemoveFromQueue(remove_id)));
+            let slot = Self::hover_remove_slot(hovered.then_some(Message::RemoveQueueAt(i)));
             if hovered {
                 mouse_area(slot)
                     .on_enter(Message::RemoveHover(Some(i)))
