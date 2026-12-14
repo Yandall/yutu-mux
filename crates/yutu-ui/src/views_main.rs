@@ -920,7 +920,7 @@ impl AppState {
                 )
                 .direction(iced::widget::scrollable::Direction::Vertical(slim_bar()))
                 .style(move |t, s| slim_scroll_alpha(t, s, self.scroll_opacity("queue")))
-                .on_scroll(|v| Message::Scrolled("queue", v.absolute_offset().y))
+                .on_scroll(|v| Message::ScrolledView("queue", ScrollView::from_viewport(v)))
                 .id(iced::widget::Id::new(QUEUE_SCROLL_ID))
                 .height(Fill)
                 .into(),
@@ -4062,14 +4062,16 @@ impl AppState {
             )
             .direction(iced::widget::scrollable::Direction::Vertical(slim_bar()))
             .style(move |t, s| slim_scroll_alpha(t, s, self.scroll_opacity("body")))
-            .on_scroll(|v| Message::Scrolled("body", v.absolute_offset().y))
+            .on_scroll(|v| Message::ScrolledView("body", ScrollView::from_viewport(v)))
+            .id(iced::widget::Id::new(BODY_SCROLL_ID))
             .height(Fill)
             .into()
         } else {
             scrollable(container(body).padding(20).width(Fill))
                 .direction(iced::widget::scrollable::Direction::Vertical(slim_bar()))
                 .style(move |t, s| slim_scroll_alpha(t, s, self.scroll_opacity("body")))
-                .on_scroll(|v| Message::Scrolled("body", v.absolute_offset().y))
+                .on_scroll(|v| Message::ScrolledView("body", ScrollView::from_viewport(v)))
+                .id(iced::widget::Id::new(BODY_SCROLL_ID))
                 .height(Fill)
                 .into()
         };

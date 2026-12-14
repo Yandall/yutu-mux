@@ -87,6 +87,34 @@ pub(crate) fn slot_commit(len: usize, from: usize, slot: usize) -> Option<usize>
     }
 }
 
+/// Drag edge auto-scroll speed (px per second, negative = up) for a
+/// cursor over a list's viewport. Zero outside the list's columns, in
+/// its middle, or when the list cannot move further that way. Inside a
+/// zone the speed eases in with depth; at the edge and past it (over a
+/// header or the player bar) it holds the maximum. Zones shrink on short
+/// lists so top and bottom never overlap.
+pub(crate) fn drag_edge_speed(view: ScrollView, cursor: iced::Point) -> f32 {
+    let b = view.bounds;
+    if b.height <= 0.0 || cursor.x < b.x || cursor.x > b.x + b.width {
+        return 0.0;
+    }
+    let zone = DRAG_EDGE_ZONE_PX.min(b.height / 4.0).max(1.0);
+    let max_y = (view.content_h - b.height).max(0.0);
+    let ramp = |depth: f32| {
+        let t = (depth / zone).clamp(0.0, 1.0);
+        DRAG_EDGE_MAX_SPEED * t * t
+    };
+    let top_depth = b.y + zone - cursor.y;
+    let bottom_depth = cursor.y - (b.y + b.height - zone);
+    if top_depth > 0.0 && view.offset_y > 0.5 {
+        -ramp(top_depth)
+    } else if bottom_depth > 0.0 && view.offset_y < max_y - 0.5 {
+        ramp(bottom_depth)
+    } else {
+        0.0
+    }
+}
+
 /// Preview order for an insertion slot (test helper for the commit map).
 #[cfg(test)]
 pub(crate) fn drag_slot_preview(len: usize, from: usize, slot: Option<usize>) -> Vec<usize> {

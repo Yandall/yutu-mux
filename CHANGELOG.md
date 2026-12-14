@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Added
+
+- Dragging a song to the top or bottom edge of the queue or a playlist
+  now scrolls the list, so long lists reorder without a scroll gesture.
+
 ### Fixed
 
 - Play next on a song already in the queue moves it up instead of

@@ -2143,6 +2143,9 @@ impl AppState {
                 return self.pl_release_task();
             }
             Message::Animate => {
+                // Drag edge auto-scroll runs whatever the animation
+                // setting (an accessibility aid, not decoration).
+                let edge = self.drag_edge_scroll_task();
                 if self.accent_glide.is_some() {
                     self.step_accent_glide();
                 }
@@ -2213,8 +2216,11 @@ impl AppState {
                     let glide = self.lyrics_glide_task();
                     if glide.is_some() || probe.is_some() {
                         self.publish_mpris();
-                        return iced::Task::batch(glide.into_iter().chain(probe));
+                        return iced::Task::batch(glide.into_iter().chain(probe).chain(edge));
                     }
+                }
+                if let Some(edge) = edge {
+                    return edge;
                 }
             }
             Message::ToggleDrawer => {
@@ -2294,6 +2300,10 @@ impl AppState {
                     self.lit_scroll("drawer");
                     self.lyrics_follow = false;
                 }
+            }
+            Message::ScrolledView(key, view) => {
+                self.scroll_views.insert(key, view);
+                return self.update(Message::Scrolled(key, view.offset_y));
             }
             Message::Scrolled(key, y) => {
                 self.lit_scroll(key);

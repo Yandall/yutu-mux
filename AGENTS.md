@@ -339,6 +339,12 @@
   (every menu row is that fixed height, so the anchor cannot drift).
 - Drag-drop queue: grip press + hover target + release-anywhere; ghost row
   + live preview.
+- Drag edge auto-scroll: a live (not merely armed) queue or playlist
+  drag near the list's top/bottom edge, or past it, scrolls it on the
+  `Animate` tick (`drag_edge_speed`, runs even with animations off).
+  Geometry comes from `ScrolledView` (viewports republish on every
+  redraw); row hover lanes re-fire as the list slides, so the slot
+  follows. New draggable lists use the same path.
 - Animations: `ease_toward` converging on a 33ms `Animate` subscription
   that only runs while `animating()` is true. Sidebars/drawer animate;
   keep steps small or motion feels clunky.

@@ -421,6 +421,11 @@ pub struct AppState {
     /// Scroll y offset per scrollable key: drives lazy art visibility
     /// (the component fetches only what the viewport covers).
     pub(crate) scroll_offsets: HashMap<&'static str, f32>,
+    /// Last viewport per drag-target scrollable (queue list, page body):
+    /// window-space bounds plus offset and content height, republished
+    /// by the widget on every redraw that changes them. Drives the edge
+    /// auto-scroll while a row drag is live.
+    pub(crate) scroll_views: HashMap<&'static str, ScrollView>,
     /// The expanded queue list was on screen after the last update.
     /// The collapsed rail is a different widget tree, so the list's
     /// scrollable is rebuilt (at the top) each time the panel expands:
