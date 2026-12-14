@@ -2829,6 +2829,7 @@ impl AppState {
             }
             Message::ClassicButton(b) => return self.classic_button(b),
             Message::ClassicVisTick => self.classic_vis_tick(),
+            Message::KaraokeTick(now) => self.karaoke_tick(now),
             Message::ClassicMarqueeTick => {
                 self.classic_marquee = self.classic_marquee.wrapping_add(1);
             }

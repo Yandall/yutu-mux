@@ -22,6 +22,7 @@ mod classic;
 mod fonts;
 mod helpers;
 mod icons;
+mod karaoke;
 mod layout;
 mod playback_sink;
 #[cfg(feature = "cast")]
@@ -41,6 +42,7 @@ pub(crate) use classic::*;
 pub(crate) use fonts::*;
 pub(crate) use helpers::*;
 pub(crate) use icons::*;
+pub(crate) use karaoke::*;
 pub(crate) use layout::*;
 pub(crate) use playback_sink::*;
 pub use radio::*;

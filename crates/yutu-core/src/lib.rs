@@ -127,7 +127,8 @@ pub use library::{
 pub use lyrics_providers::fetch_lrclib;
 pub use lyrics_providers::{
     line_at, normalize_for_match, parse_lrc, score_candidate, ytm_lyrics_to_result,
-    ytm_timed_to_result, LyricLine, LyricsProvider, LyricsResult, MatchCandidate, MatchQuery,
+    ytm_timed_to_result, LyricLine, LyricWord, LyricsProvider, LyricsResult, MatchCandidate,
+    MatchQuery,
 };
 pub use models::{
     hires_thumb_url, Album, Artist, ArtistPage, ArtistShelf, HistoryEntry, Lyrics, LyricsLine,

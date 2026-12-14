@@ -19,6 +19,7 @@ fn tagged(start_ms: u64, text: &str) -> LyricLine {
     LyricLine {
         start_ms,
         text: text.to_owned(),
+        ..Default::default()
     }
 }
 
@@ -275,4 +276,46 @@ async fn live_lrclib_beatles_yesterday() {
         ),
         Err(e) => panic!("live LRCLIB fetch failed: {e}"),
     }
+}
+
+#[test]
+fn sung_chars_sweeps_through_the_current_word() {
+    let line = LyricLine {
+        start_ms: 1_000,
+        text: "Hello road".into(),
+        words: vec![
+            LyricWord {
+                start_ms: 1_000,
+                end_ms: 2_000,
+                text: "Hello ".into(),
+            },
+            LyricWord {
+                start_ms: 2_000,
+                end_ms: 2_400,
+                text: "road".into(),
+            },
+        ],
+        romanized: None,
+    };
+    assert_eq!(line.sung_chars(500), Some(0));
+    assert_eq!(line.sung_chars(1_000), Some(0));
+    // Halfway through "Hello": its letters fill, not the space.
+    assert_eq!(line.sung_chars(1_500), Some(2));
+    assert_eq!(line.sung_chars(2_000), Some(6));
+    assert_eq!(line.sung_chars(2_200), Some(8));
+    assert_eq!(line.sung_chars(9_000), Some(10));
+    let untimed = LyricLine {
+        start_ms: 0,
+        text: "x".into(),
+        ..Default::default()
+    };
+    assert_eq!(untimed.sung_chars(10), None);
+}
+
+#[test]
+fn lyric_line_extras_stay_optional_on_disk() {
+    let old: LyricLine = serde_json::from_str(r#"{"start_ms":5,"text":"a"}"#).unwrap();
+    assert!(old.words.is_empty() && old.romanized.is_none());
+    let json = serde_json::to_string(&old).unwrap();
+    assert_eq!(json, r#"{"start_ms":5,"text":"a"}"#);
 }

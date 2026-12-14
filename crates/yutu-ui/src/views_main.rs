@@ -2081,18 +2081,41 @@ impl AppState {
                     let (size, alpha, bold) = crate::mini_player::verse_style(vi as f32 - focus);
                     let size = size * LYRICS_VIEW_SCALE;
                     let row_id = lyric_row_id(vi);
+                    let is_current = at == Some(vi);
                     vi += 1;
                     let ms = l.start_ms;
                     // Broken once at the highlighted style: the line
                     // keeps its words per row while it grows or shrinks.
-                    let mut line = text(Self::lyric_verse_lines(&l.text, col_w))
-                        .size(size)
-                        .color(tk().text.scale_alpha(alpha))
-                        .align_x(iced::alignment::Horizontal::Center)
-                        .width(Fill);
-                    if bold {
-                        line = line.font(bold_font());
-                    }
+                    let broken = Self::lyric_verse_lines(&l.text, col_w);
+                    let color = tk().text.scale_alpha(alpha);
+                    let sung = if is_current {
+                        l.sung_chars(self.karaoke_pos_ms())
+                    } else {
+                        None
+                    };
+                    let line: iced::Element<'_, Message> = match sung {
+                        // Word timing: the current verse sweeps.
+                        Some(sung) => karaoke_text(
+                            &broken,
+                            broken_split(&broken, &l.text, sung),
+                            size,
+                            bold,
+                            color,
+                            color.scale_alpha(KARAOKE_REST_ALPHA),
+                            iced::widget::text::Wrapping::default(),
+                        ),
+                        None => {
+                            let mut line = text(broken)
+                                .size(size)
+                                .color(color)
+                                .align_x(iced::alignment::Horizontal::Center)
+                                .width(Fill);
+                            if bold {
+                                line = line.font(bold_font());
+                            }
+                            line.into()
+                        }
+                    };
                     let verse = self.verse_with_romaji_broken(line, &l.text, size, alpha, col_w);
                     // Id'd wrapper: the drawer follow measures the live
                     // row through it (exact wrap, no estimate).
@@ -2151,9 +2174,10 @@ impl AppState {
     pub(crate) fn lyrics_provider_stepper(&self, track_id: &str) -> iced::Element<'_, Message> {
         use iced::widget::{button, row, text};
         let label = self.lyrics_shown_provider(track_id).label();
-        // Japanese lyrics add the romaji quick toggle on the right,
-        // mirrored by a spacer so the provider label stays centered.
-        let romaji = cfg!(feature = "romaji") && self.lyrics_shown_japanese(track_id);
+        // Romanizable lyrics (Japanese, or a provider romanization) add
+        // the romaji quick toggle on the right, mirrored by a spacer so
+        // the provider label stays centered.
+        let romaji = self.lyrics_shown_romanizable(track_id);
         let mut items: Vec<iced::Element<'_, Message>> = Vec::new();
         if romaji {
             items.push(

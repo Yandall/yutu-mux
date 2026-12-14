@@ -55,7 +55,9 @@
   Lyrics** via its community service Unison (`better_lyrics.rs`, by
   video id, no token; TTML/LRC flattened to line timing). The main
   Better Lyrics API needs a Cloudflare Turnstile token: never solve or
-  proxy it. No Genius/Musixmatch for MVP.
+  proxy it; its `/translate` is a Google relay, also unused. TTML word
+  spans become `LyricLine::words`, transliterations `romanized`. No
+  Genius/Musixmatch for MVP.
 - No mock data in the app. Real search, real click-to-play, real queue.
   `MockBackend` exists only for tests.
 - Zero emoji in the app. **Lucide SVG icons only** (ISC, pinned 0.469.0,
@@ -211,9 +213,21 @@
   (`spell_long_vowels`). Artist-chosen readings (運命 "sadame") are
   out of reach by design. Romaji is computed when lyrics land, never
   in `view`. Songs need kana to count as Japanese; lines without
-  Japanese get no romaji. Every lyrics view shows it (page, drawer,
+  Japanese get no romaji. A provider's own romanization
+  (`LyricLine::romanized`, any language, no dictionary) wins for its
+  line under the same switch, and also shows the stepper toggle
+  (`lyrics_shown_romanizable`). Every lyrics view shows it (page, drawer,
   mini ticker); `lyric_row_h` and the ticker fit
   (`ticker_slot_height`) count the romaji line.
+- **Word-by-word lyrics** (`karaoke.rs`): lines with `words` (their
+  texts joined always spell the line) sweep only on the current verse,
+  sung part at the verse color, rest at `KARAOKE_REST_ALPHA`, the
+  current word filling by letters (`LyricLine::sung_chars`), mapped
+  onto the pre-broken verse (`broken_split`, never re-wrap). A 50ms
+  `KaraokeTick` refreshes the position only while word lyrics are on
+  screen and playing (`karaoke_running`) and only in the free-running
+  clock state (drag, load, queued seek, seek hold and pause keep their
+  own clocks). Line-timed providers look exactly as before.
 - **Control socket** (`docs/CONTROL.md`): opt-in only (`--control` /
   `YUTU_CONTROL=1`), Unix socket `0600` in a `0700` dir, no TCP.
   Commands parse in `yutu_core::control` and execute in

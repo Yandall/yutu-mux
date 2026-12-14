@@ -285,10 +285,61 @@ pub const LRCLIB_API_URL: &str = "https://lrclib.net/api/get";
 pub const LYRICS_USER_AGENT: &str = "yutu-mux/0.2.0 (https://github.com/Yandall/yutu-mux)";
 
 /// One synced lyric line.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+///
+/// `words` and `romanized` are optional extras some providers carry
+/// (Better Lyrics today); both stay empty elsewhere and are skipped in
+/// the serialized form, so older disk entries still load.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct LyricLine {
     pub start_ms: u64,
     pub text: String,
+    /// Word timing (karaoke). When non-empty, the words' texts joined in
+    /// order spell `text` exactly (separators ride on the word before
+    /// them), so a sung prefix maps straight onto the line's characters.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub words: Vec<LyricWord>,
+    /// The provider's own romanization of this line, when it has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub romanized: Option<String>,
+}
+
+/// One timed word (or syllable) of a [`LyricLine`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct LyricWord {
+    pub start_ms: u64,
+    pub end_ms: u64,
+    /// The word as it appears in the line, trailing separator included.
+    pub text: String,
+}
+
+impl LyricLine {
+    /// How many characters of `text` are sung at `position_ms`: every
+    /// finished word, plus the share of the current word its elapsed
+    /// time covers (a fill that sweeps through the word). `None` when
+    /// the line has no word timing.
+    pub fn sung_chars(&self, position_ms: u64) -> Option<usize> {
+        if self.words.is_empty() {
+            return None;
+        }
+        let mut sung = 0usize;
+        for w in &self.words {
+            let chars = w.text.chars().count();
+            if position_ms >= w.end_ms {
+                sung += chars;
+                continue;
+            }
+            if position_ms >= w.start_ms {
+                // Only the letters fill; the trailing separator lands
+                // with the end of the word.
+                let letters = w.text.trim_end().chars().count();
+                let span = w.end_ms.saturating_sub(w.start_ms).max(1);
+                let elapsed = position_ms - w.start_ms;
+                sung += (letters as u64 * elapsed / span) as usize;
+            }
+            break;
+        }
+        Some(sung)
+    }
 }
 
 /// Lyrics for one track: plain text plus optional synced lines.
@@ -418,9 +469,14 @@ pub fn parse_lrc(input: &str) -> Vec<LyricLine> {
             out.push(LyricLine {
                 start_ms,
                 text: String::new(),
+                ..Default::default()
             });
         }
-        out.push(LyricLine { start_ms, text });
+        out.push(LyricLine {
+            start_ms,
+            text,
+            ..Default::default()
+        });
     }
     out
 }

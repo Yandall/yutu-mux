@@ -1114,6 +1114,7 @@ impl AppState {
         visible: &[&str],
         romaji: &[Option<&str>],
         at: Option<usize>,
+        sung: Option<usize>,
     ) -> iced::Element<'_, Message> {
         use iced::widget::{column, container, pin, text, text::Wrapping, Stack};
         use iced::Fill;
@@ -1133,11 +1134,6 @@ impl AppState {
         for l in lines {
             let alpha = l.alpha.clamp(0.0, 1.0);
             let broken = l.text.contains('\n');
-            let mut line = text(l.text)
-                .size(l.size)
-                .color(ART_FG.scale_alpha(l.alpha.clamp(0.0, 1.0)))
-                .align_x(iced::alignment::Horizontal::Center)
-                .width(Fill);
             // The current verse comes pre-broken (its lines never
             // change mid-glide; wrapping is only a safety net) and
             // keeps it while it grows in; neighbors are cut to one
@@ -1147,7 +1143,35 @@ impl AppState {
             } else {
                 Wrapping::None
             };
-            line = if l.bold { line.font(bold_font()) } else { line }.wrapping(wrap);
+            let color = ART_FG.scale_alpha(alpha);
+            // Word timing: the current verse sweeps (the original text
+            // maps the sung share onto its pre-broken lines).
+            let sweep = sung.filter(|_| at == Some(l.index)).and_then(|s| {
+                visible
+                    .get(l.index)
+                    .map(|orig| broken_split(&l.text, orig, s))
+            });
+            let line: iced::Element<'_, Message> = match sweep {
+                Some(split) => karaoke_text(
+                    &l.text,
+                    split,
+                    l.size,
+                    l.bold,
+                    color,
+                    color.scale_alpha(KARAOKE_REST_ALPHA),
+                    wrap,
+                ),
+                None => {
+                    let line = text(l.text)
+                        .size(l.size)
+                        .color(color)
+                        .align_x(iced::alignment::Horizontal::Center)
+                        .width(Fill);
+                    if l.bold { line.font(bold_font()) } else { line }
+                        .wrapping(wrap)
+                        .into()
+                }
+            };
             let slot: iced::Element<'_, Message> = match l.romaji {
                 Some(r) => column![
                     line,
@@ -1160,7 +1184,7 @@ impl AppState {
                 ]
                 .spacing(MINI_ROMAJI_GAP)
                 .into(),
-                None => line.into(),
+                None => line,
             };
             wheel = wheel.push(
                 pin(container(slot).width(iced::Length::Fixed(width)))
@@ -1754,7 +1778,16 @@ impl AppState {
                     let romaji: Vec<Option<&str>> =
                         visible.iter().map(|l| self.romaji_line(l)).collect();
                     let at = self.lyric_cursor_at(id);
-                    return self.mini_wheel(&visible, &romaji, at);
+                    // Word timing of the current verse (karaoke sweep).
+                    let sung = at.and_then(|at| {
+                        cached
+                            .synced
+                            .iter()
+                            .filter(|l| !l.text.trim().is_empty())
+                            .nth(at)
+                            .and_then(|l| l.sung_chars(self.karaoke_pos_ms()))
+                    });
+                    return self.mini_wheel(&visible, &romaji, at, sung);
                 }
                 // Plain lyrics carry no timing: the whole text, wrapped,
                 // static and scrollable by hand, so the ticker never

@@ -8,16 +8,25 @@
 //! adds inline `<mm:ss.xx>` word tags) or `plain`. A miss is a 404.
 //!
 //! The main Better Lyrics API is not used: it requires a Cloudflare
-//! Turnstile token, which only a browser can produce.
+//! Turnstile token, which only a browser can produce. Its translate
+//! endpoint is not used either (a Google Translate relay).
 //!
-//! yutu-mux highlights whole lines, so word timing collapses to its
-//! line: every TTML `<p>` becomes one [`LyricLine`] at its `begin`, and
-//! each `<div>` (a verse, chorus, ...) is a stanza, separated by the
-//! same empty-text markers `parse_lrc` emits for blank LRC lines.
-//! Background vocals (`ttm:role="x-bg"`) stay on their line in
-//! parentheses; inline translation/romanization spans are dropped.
+//! Rules:
+//! - Every TTML `<p>` becomes one [`LyricLine`] at its `begin`; each
+//!   `<div>` (a verse, chorus, ...) is a stanza, separated by the same
+//!   empty-text markers `parse_lrc` emits for blank LRC lines.
+//! - Timed `<span>`s become the line's [`LyricWord`]s (karaoke); the
+//!   words joined always spell the line text exactly.
+//! - Background vocals (`ttm:role="x-bg"`) stay on their line in
+//!   parentheses; inline translation spans are dropped.
+//! - Romanization comes from the head's `<transliterations>` (matched
+//!   by `itunes:key`) or inline `x-roman` spans, into
+//!   [`LyricLine::romanized`].
+//! - Richsync LRC keeps its `<mm:ss.xx>` word tags as words.
 
-use crate::lyrics_providers::{parse_lrc, parse_timestamp, LyricLine, LyricsResult};
+use std::collections::HashMap;
+
+use crate::lyrics_providers::{parse_lrc, parse_timestamp, LyricLine, LyricWord, LyricsResult};
 
 /// Unison lyrics endpoint.
 pub const UNISON_LYRICS_URL: &str = "https://unison.betterlyrics.org/lyrics";
@@ -55,7 +64,7 @@ pub fn unison_to_result(format: &str, lyrics: &str) -> Result<LyricsResult, Stri
             TtmlLyrics::Synced(lines) => lines,
             TtmlLyrics::Plain(text) => return plain_result(&text),
         },
-        "lrc" => parse_lrc(&strip_word_tags(lyrics)),
+        "lrc" => parse_richsync_lrc(lyrics),
         "plain" => return plain_result(lyrics),
         _ => return Err("better lyrics: unsupported lyrics format".to_string()),
     };
@@ -107,6 +116,100 @@ pub(crate) fn strip_word_tags(input: &str) -> String {
     }
     out.push_str(rest);
     out
+}
+
+/// LRC lines via [`parse_lrc`], plus word timing from inline `<mm:ss.xx>`
+/// tags (enhanced LRC): each tag times the text up to the next tag; the
+/// last word of a line ends at its closing tag, or else at the next
+/// line's start.
+pub(crate) fn parse_richsync_lrc(input: &str) -> Vec<LyricLine> {
+    let mut lines = parse_lrc(&strip_word_tags(input));
+    // (line start, words as pieces) per raw line that has word tags.
+    let mut raw: Vec<(u64, Vec<Piece>)> = Vec::new();
+    for raw_line in input.lines() {
+        let mut rest = raw_line.trim_start();
+        let mut starts = Vec::new();
+        while let Some(tag) = rest.strip_prefix('[') {
+            let Some(close) = tag.find(']') else { break };
+            match parse_timestamp(&tag[..close]) {
+                Some(ms) => starts.push(ms),
+                None => break,
+            }
+            rest = &tag[close + 1..];
+        }
+        if starts.is_empty() || !rest.contains('<') {
+            continue;
+        }
+        let mut pieces: Vec<Piece> = Vec::new();
+        let mut current: Option<u64> = None;
+        let mut text = String::new();
+        let mut tail = rest;
+        loop {
+            let next_tag = tail.find('<').and_then(|open| {
+                let after = &tail[open + 1..];
+                let close = after.find('>')?;
+                parse_timestamp(&after[..close]).map(|ms| (open, open + 1 + close + 1, ms))
+            });
+            let (seg, after, ms) = match next_tag {
+                Some((open, end, ms)) => (&tail[..open], Some(&tail[end..]), Some(ms)),
+                None => (tail, None, None),
+            };
+            text.push_str(seg);
+            if let Some(ms) = ms {
+                if !text.is_empty() {
+                    pieces.push(Piece {
+                        text: std::mem::take(&mut text),
+                        time: current.map(|s| (s, ms.max(s))),
+                    });
+                }
+                current = Some(ms);
+            }
+            match after {
+                Some(a) => tail = a,
+                None => break,
+            }
+        }
+        if !text.is_empty() {
+            // Open end: closed below at the next line's start.
+            pieces.push(Piece {
+                text,
+                time: current.map(|s| (s, u64::MAX)),
+            });
+        }
+        for start in starts {
+            raw.push((start, pieces.clone()));
+        }
+    }
+    // Every line's start, timed words or not: an open last word runs
+    // to whichever line comes next.
+    let mut starts: Vec<u64> = lines.iter().map(|l| l.start_ms).collect();
+    starts.dedup();
+    let mut words_by_line: HashMap<(u64, String), Vec<LyricWord>> = HashMap::new();
+    for (start, pieces) in &raw {
+        let next_start = starts.iter().copied().find(|s| s > start);
+        let pieces: Vec<Piece> = pieces
+            .iter()
+            .map(|p| Piece {
+                text: p.text.clone(),
+                time: p.time.map(|(s, e)| {
+                    let end = if e == u64::MAX {
+                        next_start.unwrap_or(s + 1000).max(s)
+                    } else {
+                        e
+                    };
+                    (s, end)
+                }),
+            })
+            .collect();
+        let (text, words) = assemble(&pieces);
+        words_by_line.insert((*start, text), words);
+    }
+    for line in &mut lines {
+        if let Some(words) = words_by_line.remove(&(line.start_ms, line.text.clone())) {
+            line.words = words;
+        }
+    }
+    lines
 }
 
 /// What a TTML document holds once flattened to lines.
@@ -162,6 +265,21 @@ pub(crate) fn parse_ttml_time(value: &str) -> Option<u64> {
     Some((secs_of(num)? * scale * 1000.0).round() as u64)
 }
 
+/// A run of line text, timed when it came from a timed `<span>` (or a
+/// word tag), untimed for the spaces and punctuation between them.
+#[derive(Debug, Clone)]
+struct Piece {
+    text: String,
+    time: Option<(u64, u64)>,
+}
+
+/// One `<p>` read: its text runs and its inline romanization.
+#[derive(Default)]
+struct LineParts {
+    pieces: Vec<Piece>,
+    roman: String,
+}
+
 /// Flatten an Apple-style TTML document into lines (see the module docs).
 pub(crate) fn parse_ttml(input: &str) -> Result<TtmlLyrics, String> {
     if input.len() > MAX_TTML_BYTES {
@@ -175,23 +293,28 @@ pub(crate) fn parse_ttml(input: &str) -> Result<TtmlLyrics, String> {
     else {
         return Err("better lyrics: no lyrics found".to_string());
     };
+    let romanized = transliterations(&doc);
 
-    // (start, text, starts a new stanza)
-    let mut lines: Vec<(Option<u64>, String, bool)> = Vec::new();
+    struct Read {
+        start: Option<u64>,
+        line: LyricLine,
+        new_stanza: bool,
+    }
+    let mut lines: Vec<Read> = Vec::new();
     let mut last_block: Option<roxmltree::NodeId> = None;
     for p in body
         .descendants()
         .filter(|n| n.is_element() && n.tag_name().name() == "p")
     {
-        let mut text = String::new();
-        collect_text(p, &mut text);
-        let text = collapse_ws(&text);
+        let mut parts = LineParts::default();
+        collect_parts(p, &mut parts);
+        let (text, words) = assemble(&parts.pieces);
         if text.is_empty() {
             continue;
         }
         let start = attr(p, "begin")
             .and_then(parse_ttml_time)
-            .or_else(|| first_begin(p));
+            .or_else(|| words.iter().map(|w| w.start_ms).min());
         let block = p
             .ancestors()
             .skip(1)
@@ -199,40 +322,72 @@ pub(crate) fn parse_ttml(input: &str) -> Result<TtmlLyrics, String> {
             .map(|n| n.id());
         let new_stanza = !lines.is_empty() && block != last_block;
         last_block = block;
-        lines.push((start, text, new_stanza));
+        let roman = attr(p, "key")
+            .and_then(|k| romanized.get(k).cloned())
+            .or_else(|| Some(collapse_ws(&parts.roman)).filter(|r| !r.is_empty()))
+            .filter(|r| *r != text);
+        lines.push(Read {
+            start,
+            line: LyricLine {
+                start_ms: start.unwrap_or(0),
+                text,
+                words,
+                romanized: roman,
+            },
+            new_stanza,
+        });
     }
     if lines.is_empty() {
         return Err("better lyrics: no lyrics found".to_string());
     }
-    if lines.iter().any(|(start, _, _)| start.is_none()) {
+    if lines.iter().any(|r| r.start.is_none()) {
         let mut plain = String::new();
-        for (_, text, new_stanza) in &lines {
+        for r in &lines {
             if !plain.is_empty() {
                 plain.push('\n');
             }
-            if *new_stanza {
+            if r.new_stanza {
                 plain.push('\n');
             }
-            plain.push_str(text);
+            plain.push_str(&r.line.text);
         }
         return Ok(TtmlLyrics::Plain(plain));
     }
-    let mut timed: Vec<(u64, String, bool)> = lines
-        .into_iter()
-        .map(|(start, text, brk)| (start.unwrap_or(0), text, brk))
-        .collect();
-    timed.sort_by_key(|(start, _, _)| *start);
-    let mut out = Vec::with_capacity(timed.len() + 8);
-    for (start_ms, text, new_stanza) in timed {
-        if new_stanza {
+    lines.sort_by_key(|r| r.line.start_ms);
+    let mut out = Vec::with_capacity(lines.len() + 8);
+    for r in lines {
+        if r.new_stanza {
             out.push(LyricLine {
-                start_ms,
-                text: String::new(),
+                start_ms: r.line.start_ms,
+                ..Default::default()
             });
         }
-        out.push(LyricLine { start_ms, text });
+        out.push(r.line);
     }
     Ok(TtmlLyrics::Synced(out))
+}
+
+/// Romanized line text by `itunes:key`, from the head's
+/// `<transliterations>` (first transliteration wins per key).
+fn transliterations(doc: &roxmltree::Document<'_>) -> HashMap<String, String> {
+    let mut out = HashMap::new();
+    for t in doc
+        .descendants()
+        .filter(|n| n.is_element() && n.tag_name().name() == "transliteration")
+    {
+        for item in t.children().filter(|n| n.is_element()) {
+            let Some(key) = attr(item, "for") else {
+                continue;
+            };
+            let mut parts = LineParts::default();
+            collect_parts(item, &mut parts);
+            let (text, _) = assemble(&parts.pieces);
+            if !text.is_empty() {
+                out.entry(key.to_string()).or_insert(text);
+            }
+        }
+    }
+    out
 }
 
 /// An attribute by local name, whatever its namespace prefix.
@@ -242,54 +397,150 @@ fn attr<'a>(node: roxmltree::Node<'a, '_>, local: &str) -> Option<&'a str> {
         .map(|a| a.value())
 }
 
-/// The earliest `begin` among a line's spans (lines that time only their
-/// words).
-fn first_begin(p: roxmltree::Node<'_, '_>) -> Option<u64> {
-    p.descendants()
-        .skip(1)
-        .filter(|n| n.is_element())
-        .filter_map(|n| attr(n, "begin").and_then(parse_ttml_time))
-        .min()
+/// All text under `node`, untimed.
+fn plain_text(node: roxmltree::Node<'_, '_>) -> String {
+    node.descendants()
+        .filter(|n| n.is_text())
+        .filter_map(|n| n.text())
+        .collect()
 }
 
-/// Append the sung text under `node`: background vocals in parentheses,
-/// translation and romanization spans skipped, `<br/>` as a space.
-fn collect_text(node: roxmltree::Node<'_, '_>, out: &mut String) {
+/// Read the sung text under `node` into timed and untimed pieces:
+/// background vocals in parentheses, translation spans skipped,
+/// romanization spans set aside, `<br/>` as a space.
+fn collect_parts(node: roxmltree::Node<'_, '_>, out: &mut LineParts) {
     for child in node.children() {
         if child.is_text() {
-            out.push_str(child.text().unwrap_or_default());
+            out.pieces.push(Piece {
+                text: child.text().unwrap_or_default().to_string(),
+                time: None,
+            });
             continue;
         }
         if !child.is_element() {
             continue;
         }
         if child.tag_name().name() == "br" {
-            out.push(' ');
+            out.pieces.push(Piece {
+                text: " ".into(),
+                time: None,
+            });
             continue;
         }
         match attr(child, "role") {
-            Some(role) if role.starts_with("x-translation") || role.starts_with("x-roman") => {}
+            Some(role) if role.starts_with("x-translation") => {}
+            Some(role) if role.starts_with("x-roman") => {
+                out.roman.push(' ');
+                out.roman.push_str(&plain_text(child));
+            }
             Some("x-bg") => {
-                let mut bg = String::new();
-                collect_text(child, &mut bg);
-                let bg = collapse_ws(&bg);
-                if bg.is_empty() {
+                let mut bg = LineParts::default();
+                collect_parts(child, &mut bg);
+                let joined: String = bg.pieces.iter().map(|p| p.text.as_str()).collect();
+                let joined = joined.trim();
+                if joined.is_empty() {
                     continue;
                 }
-                if !out.ends_with(char::is_whitespace) && !out.is_empty() {
-                    out.push(' ');
-                }
-                if bg.starts_with('(') {
-                    out.push_str(&bg);
-                } else {
-                    out.push('(');
-                    out.push_str(&bg);
-                    out.push(')');
+                let wrap = !joined.starts_with('(');
+                out.pieces.push(Piece {
+                    text: if wrap { " (".into() } else { " ".into() },
+                    time: None,
+                });
+                out.pieces.extend(bg.pieces);
+                if wrap {
+                    out.pieces.push(Piece {
+                        text: ")".into(),
+                        time: None,
+                    });
                 }
             }
-            _ => collect_text(child, out),
+            _ => {
+                let begin = attr(child, "begin").and_then(parse_ttml_time);
+                let timed_inside = child
+                    .descendants()
+                    .skip(1)
+                    .any(|n| n.is_element() && attr(n, "begin").is_some());
+                match begin {
+                    Some(start) if !timed_inside => {
+                        let end = attr(child, "end")
+                            .and_then(parse_ttml_time)
+                            .unwrap_or(start)
+                            .max(start);
+                        out.pieces.push(Piece {
+                            text: plain_text(child),
+                            time: Some((start, end)),
+                        });
+                    }
+                    _ => collect_parts(child, out),
+                }
+            }
         }
     }
+}
+
+/// Collapse a line's pieces into its display text (whitespace runs to
+/// one space, trimmed) and its words. Separators ride on the word before
+/// them; untimed text that opens a new token (an opening parenthesis)
+/// joins the word after it, any other untimed text the word before.
+/// The words' texts always concatenate to the returned text; no timed
+/// piece means no words.
+fn assemble(pieces: &[Piece]) -> (String, Vec<LyricWord>) {
+    // Collapsed output per piece.
+    let mut outs: Vec<String> = vec![String::new(); pieces.len()];
+    let mut pending_space = false;
+    let mut last_out: Option<usize> = None;
+    for (i, p) in pieces.iter().enumerate() {
+        for c in p.text.chars() {
+            if c.is_whitespace() {
+                pending_space = true;
+                continue;
+            }
+            if pending_space {
+                if let Some(prev) = last_out {
+                    outs[prev].push(' ');
+                }
+                pending_space = false;
+            }
+            outs[i].push(c);
+            last_out = Some(i);
+        }
+    }
+    let text: String = outs.concat();
+    if !pieces.iter().any(|p| p.time.is_some()) {
+        return (text, Vec::new());
+    }
+    let mut words: Vec<LyricWord> = Vec::new();
+    let mut carry = String::new();
+    for (p, out) in pieces.iter().zip(outs) {
+        if out.is_empty() {
+            continue;
+        }
+        match p.time {
+            Some((start, end)) => {
+                let mut text = std::mem::take(&mut carry);
+                text.push_str(&out);
+                words.push(LyricWord {
+                    start_ms: start,
+                    end_ms: end.max(start),
+                    text,
+                });
+            }
+            None => {
+                let opens_token = words.last().is_none_or(|w| w.text.ends_with(' '));
+                match words.last_mut() {
+                    Some(w) if !opens_token => w.text.push_str(&out),
+                    _ => carry.push_str(&out),
+                }
+            }
+        }
+    }
+    if !carry.is_empty() {
+        match words.last_mut() {
+            Some(w) => w.text.push_str(&carry),
+            None => return (text, Vec::new()),
+        }
+    }
+    (text, words)
 }
 
 fn collapse_ws(s: &str) -> String {
@@ -393,6 +644,70 @@ mod tests {
         assert_eq!(crate::line_at(&lines, 62_600), Some(3));
     }
 
+    /// Words of a line as (text, start, end).
+    fn words(l: &LyricLine) -> Vec<(&str, u64, u64)> {
+        l.words
+            .iter()
+            .map(|w| (w.text.as_str(), w.start_ms, w.end_ms))
+            .collect()
+    }
+
+    #[test]
+    fn ttml_words_spell_the_line_with_timing() {
+        let TtmlLyrics::Synced(lines) = parse_ttml(TTML).unwrap() else {
+            panic!("expected synced lines");
+        };
+        assert_eq!(
+            words(&lines[0]),
+            [("Hello, ", 1_640, 2_100), ("road", 2_100, 2_550)]
+        );
+        // Syllables join without a space; the background vocal keeps
+        // its parentheses on its own timed word.
+        assert_eq!(
+            words(&lines[1]),
+            [
+                ("un", 5_200, 5_600),
+                ("der ", 5_600, 6_000),
+                ("lights ", 6_000, 7_000),
+                ("(ooh)", 6_500, 7_000),
+            ]
+        );
+        // Line-timed only: no words, and stanza markers never have any.
+        assert!(lines[2].words.is_empty());
+        assert!(lines[3].words.is_empty());
+        for l in &lines {
+            if !l.words.is_empty() {
+                let joined: String = l.words.iter().map(|w| w.text.as_str()).collect();
+                assert_eq!(joined, l.text);
+            }
+        }
+    }
+
+    #[test]
+    fn ttml_transliterations_land_on_their_lines() {
+        let doc = r#"<tt xmlns="http://www.w3.org/ns/ttml" xmlns:itunes="http://music.apple.com/lyric-ttml-internal" xmlns:ttm="http://www.w3.org/ns/ttml#metadata">
+  <head><metadata><iTunesMetadata xmlns="http://music.apple.com/lyric-ttml-internal">
+    <transliterations><transliteration xml:lang="ko-Latn">
+      <text for="L1"><span begin="1.0" end="1.5">sa</span><span begin="1.5" end="2.0">rang</span></text>
+    </transliteration></transliterations>
+  </iTunesMetadata></metadata></head>
+  <body><div>
+    <p begin="1.0" end="2.0" itunes:key="L1">사랑</p>
+    <p begin="3.0" end="4.0" itunes:key="L2">해요<span ttm:role="x-roman">haeyo</span></p>
+    <p begin="5.0" end="6.0" itunes:key="L3">love</p>
+  </div></body>
+</tt>"#;
+        let TtmlLyrics::Synced(lines) = parse_ttml(doc).unwrap() else {
+            panic!("expected synced lines");
+        };
+        assert_eq!(lines[0].text, "사랑");
+        assert_eq!(lines[0].romanized.as_deref(), Some("sarang"));
+        // Inline romanization: set aside, never part of the sung text.
+        assert_eq!(lines[1].text, "해요");
+        assert_eq!(lines[1].romanized.as_deref(), Some("haeyo"));
+        assert_eq!(lines[2].romanized, None);
+    }
+
     #[test]
     fn ttml_line_begin_falls_back_to_first_word() {
         let doc = r#"<tt xmlns="http://www.w3.org/ns/ttml"><body><div><p><span begin="00:00:03.250">a</span> <span begin="00:00:02.000">b</span></p></div></body></tt>"#;
@@ -444,6 +759,22 @@ mod tests {
         let texts: Vec<&str> = res.synced.iter().map(|l| l.text.as_str()).collect();
         assert_eq!(texts, ["Hello road", "", "a <b> c"]);
         assert_eq!(res.synced[0].start_ms, 1_000);
+    }
+
+    #[test]
+    fn richsync_lrc_keeps_word_timing() {
+        let lrc = "[00:01.00]<00:01.00>Hello <00:01.50>road<00:02.00>\n[00:03.00]<00:03.00>open <00:03.40>end\n[00:05.00]plain line";
+        let lines = parse_richsync_lrc(lrc);
+        assert_eq!(
+            words(&lines[0]),
+            [("Hello ", 1_000, 1_500), ("road", 1_500, 2_000)]
+        );
+        // No closing tag: the last word runs to the next line.
+        assert_eq!(
+            words(&lines[1]),
+            [("open ", 3_000, 3_400), ("end", 3_400, 5_000)]
+        );
+        assert!(lines[2].words.is_empty());
     }
 
     #[test]

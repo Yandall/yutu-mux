@@ -6,6 +6,10 @@
 
 - Better Lyrics as a lyrics provider: community synced lyrics, picked in
   Settings or with the lyrics `< >` switcher.
+- Word-by-word lyrics: when Better Lyrics has word timing, the current
+  line lights up word by word as it is sung.
+- Romanized lyrics from Better Lyrics (Korean, Chinese and more) show
+  under each line when the romaji option is on.
 
 ## 0.3.0 - 2026-12-09
 
