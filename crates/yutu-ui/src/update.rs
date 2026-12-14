@@ -2247,7 +2247,7 @@ impl AppState {
             }
             Message::OpenMiniPlayer => return self.open_mini_player(),
             Message::ToggleMiniPlayer => return self.toggle_mini_player(),
-            Message::MiniClose => return self.close_mini_player(),
+            Message::MiniClose => return self.dismiss_mini_player(),
             Message::MiniRestore => return self.restore_from_mini(),
             Message::MiniToggleLyrics => return self.toggle_mini_lyrics(),
             Message::MiniHover(over) => self.mini_hover(over),

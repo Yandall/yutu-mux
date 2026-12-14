@@ -143,3 +143,18 @@ pub fn begin_drag<W: HasWindowHandle + ?Sized>(window: &W) -> bool {
     }
     true
 }
+
+/// Give up being the active app (`-[NSApplication deactivate]`):
+/// the previously active app comes back and no window of ours is
+/// raised. The mini player's Close calls it before closing, so AppKit
+/// does not promote the main window to key and frontmost. Must run on
+/// the main thread.
+pub fn deactivate_app() {
+    use objc2::class;
+    // SAFETY: `sharedApplication` returns the live NSApplication and
+    // `deactivate` takes no arguments; runs on the main thread.
+    unsafe {
+        let app: Retained<AnyObject> = msg_send![class!(NSApplication), sharedApplication];
+        let _: () = msg_send![&*app, deactivate];
+    }
+}
