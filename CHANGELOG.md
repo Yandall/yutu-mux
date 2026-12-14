@@ -6,6 +6,8 @@
 
 - Dragging a song to the top or bottom edge of the queue or a playlist
   now scrolls the list, so long lists reorder without a scroll gesture.
+- The queue panel stays open while you drag a song, even when it is
+  not pinned and the cursor leaves it.
 
 ### Fixed
 

@@ -2551,32 +2551,7 @@ impl AppState {
                         }
                     }
                 }
-                // Modal freeze: hover latch never glides behind menus
-                // or dialogs.
-                let modal = self.modal_freeze();
-                // Latched hover hysteresis: expand on rail/edge entry, stay
-                // open anywhere inside panel + grace, collapse only outside.
-                // Y-gated above the player zone so the bottom strip never
-                // expands the rails.
-                let above_player = !self.in_player_zone(p.y);
-                // Hover expand runs on the rails only: Narrow has no
-                // rail (header buttons open its drawers), and overlay
-                // modes ignore the pin.
-                let mode = self.layout();
-                let hover_mode = mode != LayoutMode::Narrow;
-                // Measured against the width each panel is opening to, so
-                // a fast cursor never outruns the glide; mirrored when the
-                // theme swaps the panels' sides.
-                if (!self.sidebar_pinned || mode.panels_overlay()) && hover_mode && !modal {
-                    if let Some(open) = self.edge_latch(true, p.x, above_player) {
-                        self.sidebar_latched = open;
-                    }
-                }
-                if (!self.right_pinned || mode.panels_overlay()) && hover_mode && !modal {
-                    if let Some(open) = self.edge_latch(false, p.x, above_player) {
-                        self.right_latched = open;
-                    }
-                }
+                self.hover_latch(p);
                 return iced::Task::none();
             }
             Message::WindowResized(sz) => {

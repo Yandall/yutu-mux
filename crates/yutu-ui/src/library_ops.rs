@@ -1878,12 +1878,57 @@ impl AppState {
         }
     }
 
+    /// Hover expand/collapse of the side panels for a cursor at `p`
+    /// (latched hysteresis: expand on rail/edge entry, stay open inside
+    /// panel + grace, collapse only outside).
+    pub(crate) fn hover_latch(&mut self, p: iced::Point) {
+        // Modal freeze: hover latch never glides behind menus
+        // or dialogs.
+        let modal = self.modal_freeze();
+        // Latched hover hysteresis: expand on rail/edge entry, stay
+        // open anywhere inside panel + grace, collapse only outside.
+        // Y-gated above the player zone so the bottom strip never
+        // expands the rails.
+        let above_player = !self.in_player_zone(p.y);
+        // Hover expand runs on the rails only: Narrow has no
+        // rail (header buttons open its drawers), and overlay
+        // modes ignore the pin.
+        let mode = self.layout();
+        let hover_mode = mode != LayoutMode::Narrow;
+        // Measured against the width each panel is opening to, so
+        // a fast cursor never outruns the glide; mirrored when the
+        // theme swaps the panels' sides.
+        if (!self.sidebar_pinned || mode.panels_overlay()) && hover_mode && !modal {
+            if let Some(open) = self.edge_latch(true, p.x, above_player) {
+                self.sidebar_latched = open;
+            }
+        }
+        if (!self.right_pinned || mode.panels_overlay()) && hover_mode && !modal {
+            if let Some(open) = self.edge_latch(false, p.x, above_player) {
+                // A held queue drag keeps the panel open wherever the
+                // cursor goes (edge auto-scroll, trackpad slips); the
+                // release re-checks (see `update`).
+                if open || self.drag.is_none() {
+                    self.right_latched = open;
+                }
+            }
+        }
+    }
+
     /// Iced entry point: dispatch the message, then let the mini
     /// player's synced ticker notice a changed current line (the
     /// position moves in many handlers; one place catches them all).
     pub fn update(&mut self, message: Message) -> iced::Task<Message> {
+        let dragging = self.drag.is_some();
         let task = self.dispatch(message);
         self.verse_sync();
+        // A queue drag held the hover-expanded panel open: once it ends
+        // (release, cancel), the panel follows the cursor again.
+        if dragging && self.drag.is_none() {
+            if let Some(p) = self.cursor {
+                self.hover_latch(p);
+            }
+        }
         match self.queue_scroll_restore() {
             Some(restore) => iced::Task::batch([task, restore]),
             None => task,

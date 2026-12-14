@@ -14822,3 +14822,31 @@ fn live_playlist_drag_at_the_page_edge_auto_scrolls() {
     let _ = s.update(Message::PlDragEnd);
     assert_eq!(s.drag_edge_velocity(), None);
 }
+
+#[test]
+fn held_queue_drag_keeps_the_hover_expanded_panel_open() {
+    let mut s = test_state();
+    let _ = s.update(Message::WindowResized(iced::Size::new(1280.0, 800.0)));
+    for id in ["m1", "m2", "m3"] {
+        let _ = s.update(Message::EnqueueTrack(id.into()));
+    }
+    s.right_pinned = false;
+    s.right_latched = false;
+    // Hover expands the unpinned queue panel.
+    let _ = s.update(Message::CursorMoved(iced::Point::new(1270.0, 300.0)));
+    assert!(s.right_latched);
+    let _ = s.update(Message::PanelHover(0));
+    let _ = s.update(Message::DragStart(0));
+    let _ = s.update(Message::DragSlot(2));
+    // Leaving the panel mid-drag never collapses it.
+    let _ = s.update(Message::CursorMoved(iced::Point::new(400.0, 300.0)));
+    assert!(s.right_latched, "the drag holds the panel open");
+    // The release outside collapses it like a normal hover exit.
+    let _ = s.update(Message::DragEnd);
+    assert!(!s.right_latched);
+    // Without a drag, leaving collapses it right away.
+    let _ = s.update(Message::CursorMoved(iced::Point::new(1270.0, 300.0)));
+    assert!(s.right_latched);
+    let _ = s.update(Message::CursorMoved(iced::Point::new(400.0, 300.0)));
+    assert!(!s.right_latched);
+}

@@ -345,6 +345,9 @@
   Geometry comes from `ScrolledView` (viewports republish on every
   redraw); row hover lanes re-fire as the list slides, so the slot
   follows. New draggable lists use the same path.
+  A held queue drag (armed or live) keeps the hover-expanded queue
+  panel latched open (`hover_latch`); `update` re-latches from the
+  cursor once the drag ends.
 - Animations: `ease_toward` converging on a 33ms `Animate` subscription
   that only runs while `animating()` is true. Sidebars/drawer animate;
   keep steps small or motion feels clunky.
