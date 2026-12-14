@@ -1721,29 +1721,15 @@ impl AppState {
             Message::RemoveFromQueue(id) => {
                 self.close_menu();
                 self.cancel_drag();
-                let was_current = self.queue.current().is_some_and(|t| t.id == id);
-                if self.queue.remove_id(&id) {
-                    self.status = self.language.removed_from_queue(&id);
-                    if was_current {
-                        // The ghost must not keep playing: move on, or stop.
-                        if self.advance_queue() {
-                            self.apply_volume();
-                            self.publish_mpris();
-                            return self.play_current_task();
-                        }
-                        if let Some(a) = &self.audio {
-                            a.stop();
-                        }
-                        // Stopped, not finished: disarm both idle nets
-                        // (the index fell back to the previous song).
-                        self.heard_audio = false;
-                        self.stream_opened_at = None;
-                        self.position_secs = 0.0;
-                        self.loading_track = None;
-                    }
-                } else {
-                    self.status = self.language.not_in_queue(&id);
+                match self.queue.find_id(&id) {
+                    Some(i) => return self.remove_queue_at(i),
+                    None => self.status = self.language.not_in_queue(&id),
                 }
+            }
+            Message::RemoveQueueAt(i) => {
+                self.close_menu();
+                self.cancel_drag();
+                return self.remove_queue_at(i);
             }
             Message::RemoveAutoplay(i) => {
                 self.close_menu();

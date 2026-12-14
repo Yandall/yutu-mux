@@ -235,6 +235,37 @@ impl AppState {
         ))
     }
 
+    /// Remove the manual-queue row at `i` (exactly that row, even when the
+    /// song is queued twice). Removing the current song moves playback on,
+    /// or stops when nothing follows.
+    pub(crate) fn remove_queue_at(&mut self, i: usize) -> iced::Task<Message> {
+        let Some(id) = self.queue.items().get(i).map(|t| t.id.clone()) else {
+            self.status = self.language.not_in_queue(&format!("#{i}"));
+            return iced::Task::none();
+        };
+        let was_current = self.queue.position() == Some(i);
+        self.queue.remove_at(i);
+        self.status = self.language.removed_from_queue(&id);
+        if was_current {
+            // The ghost must not keep playing: move on, or stop.
+            if self.advance_queue() {
+                self.apply_volume();
+                self.publish_mpris();
+                return self.play_current_task();
+            }
+            if let Some(a) = &self.audio {
+                a.stop();
+            }
+            // Stopped, not finished: disarm both idle nets
+            // (the index fell back to the previous song).
+            self.heard_audio = false;
+            self.stream_opened_at = None;
+            self.position_secs = 0.0;
+            self.loading_track = None;
+        }
+        iced::Task::none()
+    }
+
     /// Play whatever is current (no-op on an empty queue). Fast paths first:
     /// a prefetched URL or a fresh cached URL plays instantly with no
     /// fetch; otherwise a resolve task runs (mpv streams the URL, rodio
