@@ -35,13 +35,14 @@
 //!   - The synced ticker is a wheel picker: the current line sits on
 //!     the center band and the wheel glides (ease-out, 450ms) to the
 //!     next line; far seeks, new songs and disabled animations jump.
-//!   - The synced ticker never cuts the current verse: a long one wraps
-//!     whole, at a smaller size and with fewer neighbor lines when
-//!     needed (`MINI_TICKER_LAYOUTS`). Neighbor lines are one ellipsized
-//!     line each. Romaji (when on) sits under each verse in the same
-//!     slot and counts toward the fit, so the wheel keeps fewer
-//!     neighbors rather than cutting the verse. Unsynced lyrics show
-//!     in full instead, wrapped and scrollable by hand.
+//!   - The synced ticker never cuts a verse: each one is wrapped once,
+//!     at the size it takes as the current line (smaller for a long
+//!     one, `MINI_TICKER_SIZES`), and keeps those lines at every size,
+//!     so no word moves to another line while a verse grows or
+//!     shrinks. Neighbor lines join, nearest first, while they fit.
+//!     Romaji (when on) sits under each verse in the same slot and
+//!     counts toward the fit. Unsynced lyrics show in full instead,
+//!     wrapped and scrollable by hand.
 
 use super::*;
 
@@ -81,19 +82,9 @@ const MINI_TITLE_CHARS: usize = 18;
 /// Ticker padding (vertical, horizontal) and gap between lines.
 const MINI_TICKER_PAD: (f32, f32) = (16.0, 24.0);
 const MINI_TICKER_GAP: f32 = 10.0;
-/// Synced ticker layouts, best first: (current verse size, how far
-/// the neighbor lines reach). A long verse is never cut: it steps down
-/// in size, then gives up neighbor lines, until it fits whole.
-const MINI_TICKER_LAYOUTS: [(f32, u32); 8] = [
-    (21.0, 2),
-    (16.0, 2),
-    (14.0, 2),
-    (16.0, 1),
-    (14.0, 1),
-    (16.0, 0),
-    (14.0, 0),
-    (13.0, 0),
-];
+/// Sizes a verse may take while it is the current line, best first.
+/// A long verse is never cut: it steps down until it fits.
+const MINI_TICKER_SIZES: [f32; 4] = [21.0, 16.0, 14.0, 13.0];
 /// Glow strength over the base surface, then a dark veil on top so
 /// white text always reads (same idea as the Now Playing sheet).
 const MINI_GLOW_OPACITY: f32 = 0.9;
@@ -396,7 +387,7 @@ fn hypr_mini_window() -> iced::Task<Option<yutu_desktop::hyprland::HyprWindow>> 
 }
 
 /// Text size of a neighbor line `distance` lines from the current
-/// verse (always one line, ellipsized).
+/// verse.
 pub(crate) fn ticker_neighbor_size(distance: i32) -> f32 {
     if distance.unsigned_abs() <= 1 {
         14.0
@@ -427,26 +418,18 @@ pub(crate) type TickerLine = (String, f32, i32, Option<String>);
 /// Gap between a verse and its romaji line.
 const MINI_ROMAJI_GAP: f32 = 2.0;
 
-/// Height of one ticker slot: the verse (current wrapped in bold,
-/// neighbors one line) plus its romaji line (current wrapped,
-/// neighbors one line) when it has one.
-fn ticker_slot_height(text: &str, size: f32, current: bool, romaji: Option<&str>) -> f32 {
-    let width = ticker_text_width();
-    let verse = if current {
-        wrapped_height(text, width, size, bold_font())
-    } else {
-        line_h(size)
-    };
+/// Rows of a pre-broken line.
+fn rows(s: &str) -> f32 {
+    s.lines().count().max(1) as f32
+}
+
+/// Height of one ticker slot: the pre-broken verse plus its romaji
+/// line(s) when it has some.
+fn ticker_slot_height(text: &str, size: f32, romaji: Option<&str>) -> f32 {
     let roma = romaji.map_or(0.0, |r| {
-        let rsize = romaji_size(size);
-        MINI_ROMAJI_GAP
-            + if current {
-                wrapped_height(r, width, rsize, body_font())
-            } else {
-                line_h(rsize)
-            }
+        MINI_ROMAJI_GAP + rows(r) * line_h(romaji_size(size))
     });
-    verse + roma
+    rows(text) * line_h(size) + roma
 }
 
 /// Measured height of drawn ticker lines (see [`ticker_slot_height`])
@@ -454,74 +437,113 @@ fn ticker_slot_height(text: &str, size: f32, current: bool, romaji: Option<&str>
 pub(crate) fn ticker_content_height(lines: &[TickerLine]) -> f32 {
     let rows: f32 = lines
         .iter()
-        .map(|(text, size, d, roma)| ticker_slot_height(text, *size, *d == 0, roma.as_deref()))
+        .map(|(text, size, _, roma)| ticker_slot_height(text, *size, roma.as_deref()))
         .sum();
     rows + MINI_TICKER_GAP * lines.len().saturating_sub(1) as f32
 }
 
-/// Synced ticker lines ready to draw: `(text, size, distance)`. The
-/// current verse is always whole (pre-broken at its size, bold, see
-/// [`verse_breaks`]); the first layout of
-/// `MINI_TICKER_LAYOUTS` that fits the ticker picks its size and how
-/// many neighbor lines stay. Neighbors are one ellipsized line each.
-/// Measured with the real font, so the fit matches what is drawn.
+/// A verse (and its romaji) broken once at the size it takes as the
+/// current line, bold: `(text, size, romaji)`. The first size of
+/// `MINI_TICKER_SIZES` that leaves room for a one-line neighbor on
+/// each side wins, else the first that fits the ticker alone. It
+/// depends on the verse only, so the verse shows these same lines
+/// before, while and after it is current (only the size changes).
+pub(crate) fn ticker_verse(verse: &str, romaji: Option<&str>) -> (String, f32, Option<String>) {
+    let w = ticker_text_width() - VERSE_BREAK_SLACK;
+    let at = |size: f32| {
+        (
+            verse_breaks(verse, w, size, bold_font()),
+            romaji.map(|r| verse_breaks(r, w, romaji_size(size), body_font())),
+        )
+    };
+    let budget = ticker_budget();
+    let with_neighbors = budget - 2.0 * (line_h(ticker_neighbor_size(1)) + MINI_TICKER_GAP);
+    for limit in [with_neighbors, budget] {
+        for size in MINI_TICKER_SIZES {
+            let (text, roma) = at(size);
+            if ticker_slot_height(&text, size, roma.as_deref()) <= limit {
+                return (text, size, roma);
+            }
+        }
+    }
+    // Longer than the ticker even alone at the smallest size: the
+    // verse still shows whole, centered (rare; the clip trims).
+    let size = MINI_TICKER_SIZES[MINI_TICKER_SIZES.len() - 1];
+    let (text, roma) = at(size);
+    (text, size, roma)
+}
+
+/// Synced ticker lines ready to draw: `(text, size, distance,
+/// romaji)`. Every verse is whole and pre-broken by [`ticker_verse`]:
+/// the current one at its own size, neighbors smaller
+/// ([`ticker_neighbor_size`]) with the same lines. Neighbors join in
+/// rings (both ±1, then both ±2) while the ticker has room; the
+/// current verse may draw smaller (same lines) to keep the ±1 ring.
 ///
-/// `romaji[i]` is the romaji line under visible line `i` (missing or
-/// `None`: no second line). A neighbor's romaji is one ellipsized line
-/// too; the current verse's wraps whole like the verse.
+/// `romaji[i]` is the romaji under visible line `i` (missing or
+/// `None`: no second line).
 pub(crate) fn ticker_lines(
     visible: &[&str],
     romaji: &[Option<&str>],
     at: Option<usize>,
 ) -> Vec<TickerLine> {
-    let width = ticker_text_width();
     let window = ticker_window(visible.len(), at);
-    let roma = |i: usize| romaji.get(i).copied().flatten();
-    let neighbor = |i: usize, d: i32| {
-        let size = ticker_neighbor_size(d);
-        (
-            fit_lines(visible[i], width, size, 1),
-            size,
-            d,
-            roma(i).map(|r| fit_lines(r, width, romaji_size(size), 1)),
-        )
-    };
-    // The current verse (and its romaji) broken once at its own
-    // size and weight: every glide frame draws these same lines.
-    let current = |i: usize, size: f32| -> TickerLine {
-        let w = width - VERSE_BREAK_SLACK;
-        (
-            verse_breaks(visible[i], w, size, bold_font()),
-            size,
-            0,
-            roma(i).map(|r| verse_breaks(r, w, romaji_size(size), body_font())),
-        )
-    };
-    let Some(&(cur, _)) = window.iter().find(|(_, d)| *d == 0) else {
-        // Before the first verse: upcoming lines only.
-        return window.into_iter().map(|(i, d)| neighbor(i, d)).collect();
-    };
-    let layout = |(size, reach): (f32, u32)| -> Vec<TickerLine> {
-        window
-            .iter()
-            .filter(|(_, d)| d.unsigned_abs() <= reach)
-            .map(|&(i, d)| {
-                if d == 0 {
-                    current(i, size)
-                } else {
-                    neighbor(i, d)
-                }
-            })
-            .collect()
+    let line = |i: usize, d: i32| -> TickerLine {
+        let (text, size, roma) = ticker_verse(visible[i], romaji.get(i).copied().flatten());
+        let size = if d == 0 {
+            size
+        } else {
+            ticker_neighbor_size(d)
+        };
+        (text, size, d, roma)
     };
     let budget = ticker_budget();
-    MINI_TICKER_LAYOUTS
-        .into_iter()
-        .map(layout)
-        .find(|lines| ticker_content_height(lines) <= budget)
-        // Longer than the ticker even alone at the smallest size: the
-        // verse still shows whole, centered (rare; the clip trims).
-        .unwrap_or_else(|| vec![current(cur, 13.0)])
+    let Some(&(cur, _)) = window.iter().find(|(_, d)| *d == 0) else {
+        // Before the first verse: upcoming lines, in order, while
+        // they fit (the first always shows).
+        let mut lines: Vec<TickerLine> = Vec::new();
+        for &(i, d) in &window {
+            lines.push(line(i, d));
+            if lines.len() > 1 && ticker_content_height(&lines) > budget {
+                lines.pop();
+                break;
+            }
+        }
+        return lines;
+    };
+    // Rings of neighbors (±1, then ±2) join whole or not at all, so
+    // the current verse keeps the center band. For the ±1 ring the
+    // current verse may draw smaller (down to the neighbors' size,
+    // same lines); the faint ±2 ring only joins when there is room.
+    let mut lines = vec![line(cur, 0)];
+    for k in 1..=2 {
+        let ring: Vec<TickerLine> = window
+            .iter()
+            .filter(|(_, d)| d.unsigned_abs() == k)
+            .map(|&(i, d)| line(i, d))
+            .collect();
+        let shown = lines[0].1;
+        let floor = if k == 1 {
+            ticker_neighbor_size(1)
+        } else {
+            shown
+        };
+        let fit = MINI_TICKER_SIZES
+            .into_iter()
+            .filter(|&s| s <= shown && s >= floor)
+            .find_map(|size| {
+                let mut next = lines.clone();
+                next[0].1 = size;
+                next.extend(ring.iter().cloned());
+                (ticker_content_height(&next) <= budget).then_some(next)
+            });
+        match fit {
+            Some(next) => lines = next,
+            None => break,
+        }
+    }
+    lines.sort_by_key(|l| l.2);
+    lines
 }
 
 /// Synced lyric line look by its (continuous) distance from the
@@ -603,7 +625,7 @@ pub(crate) fn wheel_layout(
                 None => (d - 1).max(0) as usize,
             };
             let current = at.is_some() && d == 0;
-            let height = ticker_slot_height(&text, size, current, romaji.as_deref());
+            let height = ticker_slot_height(&text, size, romaji.as_deref());
             let alpha = match (current, d.unsigned_abs()) {
                 (true, _) => 1.0,
                 (false, 1) => 0.72,
@@ -1138,11 +1160,11 @@ impl AppState {
                 .color(ART_FG.scale_alpha(l.alpha.clamp(0.0, 1.0)))
                 .align_x(iced::alignment::Horizontal::Center)
                 .width(Fill);
-            // The current verse comes pre-broken (its lines never
-            // change mid-glide; wrapping is only a safety net) and
-            // keeps it while it grows in; neighbors are cut to one
-            // line already, so a measuring hair never wraps them.
-            let wrap = if l.bold || broken {
+            // Every verse comes pre-broken at its highlighted size,
+            // so it keeps the same lines at every size (wrapping is
+            // only a safety net); a one-line verse never wraps, so a
+            // measuring hair cannot break it either.
+            let wrap = if broken {
                 Wrapping::WordOrGlyph
             } else {
                 Wrapping::None

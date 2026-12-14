@@ -191,15 +191,15 @@ pub(crate) fn truncate_title(title: &str, max: usize) -> String {
 /// "…" when it would spill onto another line. Measured with the
 /// renderer's own font system, so the cut matches what is drawn.
 /// The last few (text, width, size, lines, font) results are memoized:
-/// the view re-runs on every frame and the inputs rarely change (the
-/// mini player's ticker fits five lines per frame).
+/// the view re-runs on every frame and the inputs rarely change.
 pub(crate) fn fit_lines(s: &str, width: f32, size: f32, max_lines: usize) -> String {
     fit_lines_font(s, width, size, max_lines, crate::fonts::body_font())
 }
 
 /// Height of `s` wrapped (word or glyph) into `width` px at `size` px
 /// in `font`, measured with the renderer's own font system. The last
-/// few results are memoized (the view re-runs on every frame).
+/// few results are memoized. Tests only: views draw pre-broken text.
+#[cfg(test)]
 pub(crate) fn wrapped_height(s: &str, width: f32, size: f32, font: iced::Font) -> f32 {
     use iced::advanced::text::Paragraph as _;
     use std::cell::RefCell;

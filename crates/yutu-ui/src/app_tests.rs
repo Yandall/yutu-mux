@@ -12477,51 +12477,54 @@ fn mini_drag_keeps_the_chips_until_a_real_exit() {
 #[test]
 fn mini_ticker_long_lines_stay_inside_their_slots() {
     use crate::mini_player::{
-        ticker_budget, ticker_content_height, ticker_lines, ticker_neighbor_size, ticker_text_width,
+        ticker_budget, ticker_content_height, ticker_lines, ticker_neighbor_size, ticker_verse,
     };
     let long = "and every word we never said is drifting down the river \
                 past the porch light and the lanterns and the morning";
     let longer = "the kettle sang a tune about the harbor and the gulls, \
                   the ferry bells, the salt upon the window and the long \
                   gray afternoons we spent counting boats beyond the pier";
-    let w = ticker_text_width();
-    // A long current verse is never cut: whole, bold, smaller than
-    // the 21px of a short verse, and the layout fits the ticker.
-    let visible = vec![long, long, long, "short", long];
+    let mid = "and every word we never said is drifting down";
+    let whole = |text: &str, verse: &str| text.split_whitespace().eq(verse.split_whitespace());
+    // A long current verse is never cut: whole, bold, wrapped, drawn
+    // smaller (same lines) to keep its neighbors, and the layout fits
+    // the ticker.
+    let visible = vec![mid, mid, long, mid, mid];
     let lines = ticker_lines(&visible, &[], Some(2));
     let cur = lines.iter().find(|l| l.2 == 0).unwrap();
-    assert!(
-        cur.0.split_whitespace().eq(long.split_whitespace()),
-        "the verse stays whole"
-    );
-    assert!(cur.1 < 21.0);
+    assert!(whole(&cur.0, long), "the verse stays whole");
+    assert_eq!(cur.0, ticker_verse(long, None).0, "its own lines");
+    assert!(cur.0.contains('\n') && cur.1 < 21.0);
     assert!(ticker_content_height(&lines) <= ticker_budget());
-    // Neighbors: one line each, ellipsized when too wide.
+    // Neighbors are whole too, smaller, with the very lines they get
+    // as the current verse.
+    assert_eq!(lines.len(), 3, "the ±1 ring fits");
     for (text, size, d, _) in lines.iter().filter(|l| l.2 != 0) {
+        let i = (2 + d) as usize;
         assert_eq!(*size, ticker_neighbor_size(*d));
-        assert_eq!(fit_lines(text, w, *size, 1), *text, "{d} fits one line");
-        if text != "short" {
-            assert!(text.ends_with('…'), "{d}: {text}");
-        }
+        assert!(whole(text, visible[i]), "{d}: {text}");
+        assert_eq!(*text, ticker_verse(visible[i], None).0, "{d}");
     }
-    // A much longer verse gives up neighbor lines instead of words.
+    // A much longer verse gets smaller and gives up neighbor lines
+    // instead of words.
     let visible = vec![long, long, longer, long, long];
     let lines = ticker_lines(&visible, &[], Some(2));
     let cur = lines.iter().find(|l| l.2 == 0).unwrap();
-    assert!(
-        cur.0.split_whitespace().eq(longer.split_whitespace()),
-        "the verse stays whole"
-    );
+    assert!(whole(&cur.0, longer), "the verse stays whole");
+    assert!(cur.1 < 21.0);
     assert!(lines.len() < 5, "fewer neighbors make room");
     assert!(ticker_content_height(&lines) <= ticker_budget());
-    // A short current verse keeps the full size and all five slots.
+    // Neighbors join in rings, so the current verse stays centered.
+    assert!(lines.iter().map(|l| l.2).sum::<i32>() == 0);
+    // A short current verse keeps the full size.
     let visible = vec![long, long, long, "short", long];
     let lines = ticker_lines(&visible, &[], Some(3));
     let cur = lines.iter().find(|l| l.2 == 0).unwrap();
     assert_eq!((cur.0.as_str(), cur.1), ("short", 21.0));
-    assert_eq!(lines.len(), 4, "index 3 of 5: two above, one below");
     // Before the first verse: upcoming lines only, never panics.
-    assert_eq!(ticker_lines(&visible, &[], None).len(), 3);
+    let before = ticker_lines(&visible, &[], None);
+    assert!(!before.is_empty() && before.iter().all(|l| l.2 > 0));
+    assert!(ticker_content_height(&before) <= ticker_budget());
     // Rendering long lines never panics (synced and plain).
     let mut s = synced_state(6.0);
     let mut entry = s.lyrics_cache[&("m1".to_string(), LyricsProvider::Lrclib)].clone();
@@ -13329,6 +13332,31 @@ fn mini_wheel_keeps_the_incoming_verse_lines_through_the_glide() {
         let l = f.iter().find(|l| l.index == 1).unwrap();
         assert_eq!(l.text, target, "frame {step}");
     }
+}
+
+#[test]
+fn mini_wheel_verses_keep_their_lines_highlighted_or_not() {
+    use crate::mini_player::{ticker_verse, wheel_frame, wheel_layout};
+    let long = "and every word we never said is drifting down the river";
+    let other = "past the porch light and the lanterns and the morning";
+    let visible = ["first light", long, other, "fourth gate", long];
+    // Each verse is drawn with the lines it gets as the current one,
+    // in every wheel and every glide frame: only its size changes, no
+    // word moves to another line.
+    for at in 0..visible.len() - 1 {
+        let a = wheel_layout(&visible, &[], Some(at));
+        let b = wheel_layout(&visible, &[], Some(at + 1));
+        for step in 0..=10 {
+            for l in wheel_frame(&a, &b, step as f32 / 10.0) {
+                assert_eq!(
+                    l.text,
+                    ticker_verse(visible[l.index], None).0,
+                    "{at} {step}"
+                );
+            }
+        }
+    }
+    assert!(ticker_verse(long, None).0.contains('\n'));
 }
 
 /// Theme guard: views name colors through `tk()` tokens, never raw
