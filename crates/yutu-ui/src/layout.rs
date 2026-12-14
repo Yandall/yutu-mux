@@ -148,6 +148,16 @@ pub(crate) const LYRICS_SCROLL_ID: &str = "drawer-lyrics";
 /// Below this panel width the queue draws the thumbnail rail.
 pub(crate) const QUEUE_RAIL_CUTOFF_W: f32 = 140.0;
 pub(crate) const QUEUE_SCROLL_ID: &str = "queue-list";
+/// The center page body scrollable (playlist pages, Favorites).
+pub(crate) const BODY_SCROLL_ID: &str = "page-body";
+/// Drag edge auto-scroll: a live row drag whose cursor sits within this
+/// many px of the list's top or bottom edge (or past it, over the
+/// header or player bar) scrolls the list toward that edge, so long
+/// lists reorder without a scroll gesture mid-drag (trackpads).
+pub(crate) const DRAG_EDGE_ZONE_PX: f32 = 56.0;
+/// Edge auto-scroll speed at the very edge and beyond (px per second);
+/// it ramps up from zero across the zone.
+pub(crate) const DRAG_EDGE_MAX_SPEED: f32 = 900.0;
 /// Provider stepper label box: fits "YouTube Music" at 12px with
 /// headroom for wider display fonts, so the `< >` arrows never drift
 /// when the provider changes. Text centers inside.

@@ -14761,3 +14761,132 @@ fn no_widget_swallows_mouse_side_buttons() {
         }
     }
 }
+
+fn edge_view(offset_y: f32, content_h: f32) -> ScrollView {
+    ScrollView {
+        bounds: iced::Rectangle::new(
+            iced::Point::new(100.0, 200.0),
+            iced::Size::new(300.0, 400.0),
+        ),
+        offset_y,
+        content_h,
+    }
+}
+
+#[test]
+fn drag_edge_speed_scrolls_toward_the_edge_under_the_cursor() {
+    let mid = edge_view(500.0, 2000.0);
+    // Middle of the list: still.
+    assert_eq!(drag_edge_speed(mid, iced::Point::new(200.0, 400.0)), 0.0);
+    // Top zone scrolls up, bottom zone down, deeper is faster.
+    let shallow = drag_edge_speed(mid, iced::Point::new(200.0, 250.0));
+    let deep = drag_edge_speed(mid, iced::Point::new(200.0, 205.0));
+    assert!(shallow < 0.0 && deep < shallow);
+    assert!(drag_edge_speed(mid, iced::Point::new(200.0, 590.0)) > 0.0);
+    // Past the edge (over a header or the player bar): full speed.
+    assert_eq!(
+        drag_edge_speed(mid, iced::Point::new(200.0, 120.0)),
+        -DRAG_EDGE_MAX_SPEED
+    );
+    assert_eq!(
+        drag_edge_speed(mid, iced::Point::new(200.0, 700.0)),
+        DRAG_EDGE_MAX_SPEED
+    );
+    // Beside the list (another panel): still.
+    assert_eq!(drag_edge_speed(mid, iced::Point::new(50.0, 205.0)), 0.0);
+    // Nothing left to scroll that way: still.
+    let top = edge_view(0.0, 2000.0);
+    assert_eq!(drag_edge_speed(top, iced::Point::new(200.0, 205.0)), 0.0);
+    let bottom = edge_view(1600.0, 2000.0);
+    assert_eq!(drag_edge_speed(bottom, iced::Point::new(200.0, 595.0)), 0.0);
+    let short = edge_view(0.0, 300.0);
+    assert_eq!(drag_edge_speed(short, iced::Point::new(200.0, 595.0)), 0.0);
+}
+
+#[test]
+fn live_queue_drag_at_the_list_edge_auto_scrolls() {
+    let mut s = test_state();
+    for id in ["m1", "m2", "m3"] {
+        let _ = s.update(Message::EnqueueTrack(id.into()));
+    }
+    let _ = s.update(Message::WindowResized(iced::Size::new(1280.0, 800.0)));
+    assert!(s.queue_list_visible());
+    let _ = s.update(Message::ScrolledView("queue", edge_view(300.0, 2000.0)));
+    let _ = s.update(Message::CursorMoved(iced::Point::new(200.0, 595.0)));
+    // Armed but not live: a held click never scrolls.
+    let _ = s.update(Message::DragStart(0));
+    assert_eq!(s.drag_edge_velocity(), None);
+    let _ = s.update(Message::DragSlot(2));
+    let (key, v) = s.drag_edge_velocity().expect("edge scroll");
+    assert_eq!(key, "queue");
+    assert!(v > 0.0);
+    assert!(s.animating(), "the tick must run while edge scrolling");
+    assert!(s.drag_edge_scroll_task().is_some());
+    // Animations off: the aid still runs.
+    s.animations_enabled = false;
+    assert!(s.drag_edge_scroll_task().is_some());
+    let _ = s.update(Message::DragEnd);
+    assert_eq!(s.drag_edge_velocity(), None);
+}
+
+#[test]
+fn live_playlist_drag_at_the_page_edge_auto_scrolls() {
+    let mut s = test_state();
+    for t in ["t0", "t1", "t2"].iter().map(|id| mk_track(id, id, "A")) {
+        s.catalog.insert(t.id.clone(), t.clone());
+    }
+    let _ = s.update(Message::CreatePlaylist("Gym".into()));
+    let pid = "u1".to_string();
+    for tid in ["t0", "t1", "t2"] {
+        let _ = s.update(Message::AddToPlaylist {
+            playlist_id: pid.clone(),
+            track_id: tid.into(),
+        });
+    }
+    s.route = Route::PlaylistDetail(pid.clone());
+    let _ = s.update(Message::ScrolledView("body", edge_view(300.0, 2000.0)));
+    let _ = s.update(Message::CursorMoved(iced::Point::new(200.0, 205.0)));
+    let _ = s.update(Message::PlDragStart {
+        playlist_id: pid.clone(),
+        index: 0,
+    });
+    assert_eq!(s.drag_edge_velocity(), None);
+    let _ = s.update(Message::PlDragSlot(2));
+    let (key, v) = s.drag_edge_velocity().expect("edge scroll");
+    assert_eq!(key, "body");
+    assert!(v < 0.0);
+    // Another page: the stale drag never scrolls it.
+    s.route = Route::Home;
+    assert_eq!(s.drag_edge_velocity(), None);
+    s.route = Route::PlaylistDetail(pid);
+    let _ = s.update(Message::PlDragEnd);
+    assert_eq!(s.drag_edge_velocity(), None);
+}
+
+#[test]
+fn held_queue_drag_keeps_the_hover_expanded_panel_open() {
+    let mut s = test_state();
+    let _ = s.update(Message::WindowResized(iced::Size::new(1280.0, 800.0)));
+    for id in ["m1", "m2", "m3"] {
+        let _ = s.update(Message::EnqueueTrack(id.into()));
+    }
+    s.right_pinned = false;
+    s.right_latched = false;
+    // Hover expands the unpinned queue panel.
+    let _ = s.update(Message::CursorMoved(iced::Point::new(1270.0, 300.0)));
+    assert!(s.right_latched);
+    let _ = s.update(Message::PanelHover(0));
+    let _ = s.update(Message::DragStart(0));
+    let _ = s.update(Message::DragSlot(2));
+    // Leaving the panel mid-drag never collapses it.
+    let _ = s.update(Message::CursorMoved(iced::Point::new(400.0, 300.0)));
+    assert!(s.right_latched, "the drag holds the panel open");
+    // The release outside collapses it like a normal hover exit.
+    let _ = s.update(Message::DragEnd);
+    assert!(!s.right_latched);
+    // Without a drag, leaving collapses it right away.
+    let _ = s.update(Message::CursorMoved(iced::Point::new(1270.0, 300.0)));
+    assert!(s.right_latched);
+    let _ = s.update(Message::CursorMoved(iced::Point::new(400.0, 300.0)));
+    assert!(!s.right_latched);
+}

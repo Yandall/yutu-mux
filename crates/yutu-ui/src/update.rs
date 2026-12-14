@@ -2143,6 +2143,9 @@ impl AppState {
                 return self.pl_release_task();
             }
             Message::Animate => {
+                // Drag edge auto-scroll runs whatever the animation
+                // setting (an accessibility aid, not decoration).
+                let edge = self.drag_edge_scroll_task();
                 if self.accent_glide.is_some() {
                     self.step_accent_glide();
                 }
@@ -2213,8 +2216,11 @@ impl AppState {
                     let glide = self.lyrics_glide_task();
                     if glide.is_some() || probe.is_some() {
                         self.publish_mpris();
-                        return iced::Task::batch(glide.into_iter().chain(probe));
+                        return iced::Task::batch(glide.into_iter().chain(probe).chain(edge));
                     }
+                }
+                if let Some(edge) = edge {
+                    return edge;
                 }
             }
             Message::ToggleDrawer => {
@@ -2294,6 +2300,10 @@ impl AppState {
                     self.lit_scroll("drawer");
                     self.lyrics_follow = false;
                 }
+            }
+            Message::ScrolledView(key, view) => {
+                self.scroll_views.insert(key, view);
+                return self.update(Message::Scrolled(key, view.offset_y));
             }
             Message::Scrolled(key, y) => {
                 self.lit_scroll(key);
@@ -2541,32 +2551,7 @@ impl AppState {
                         }
                     }
                 }
-                // Modal freeze: hover latch never glides behind menus
-                // or dialogs.
-                let modal = self.modal_freeze();
-                // Latched hover hysteresis: expand on rail/edge entry, stay
-                // open anywhere inside panel + grace, collapse only outside.
-                // Y-gated above the player zone so the bottom strip never
-                // expands the rails.
-                let above_player = !self.in_player_zone(p.y);
-                // Hover expand runs on the rails only: Narrow has no
-                // rail (header buttons open its drawers), and overlay
-                // modes ignore the pin.
-                let mode = self.layout();
-                let hover_mode = mode != LayoutMode::Narrow;
-                // Measured against the width each panel is opening to, so
-                // a fast cursor never outruns the glide; mirrored when the
-                // theme swaps the panels' sides.
-                if (!self.sidebar_pinned || mode.panels_overlay()) && hover_mode && !modal {
-                    if let Some(open) = self.edge_latch(true, p.x, above_player) {
-                        self.sidebar_latched = open;
-                    }
-                }
-                if (!self.right_pinned || mode.panels_overlay()) && hover_mode && !modal {
-                    if let Some(open) = self.edge_latch(false, p.x, above_player) {
-                        self.right_latched = open;
-                    }
-                }
+                self.hover_latch(p);
                 return iced::Task::none();
             }
             Message::HoverLost => {

@@ -61,6 +61,27 @@ pub struct DragState {
     pub(crate) live: bool,
 }
 
+/// Geometry of a scrollable as its last viewport reported it.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct ScrollView {
+    /// Visible area in window coordinates.
+    pub(crate) bounds: iced::Rectangle,
+    /// Scroll y offset (px from the top of the content).
+    pub(crate) offset_y: f32,
+    /// Full content height.
+    pub(crate) content_h: f32,
+}
+
+impl ScrollView {
+    pub(crate) fn from_viewport(v: iced::widget::scrollable::Viewport) -> Self {
+        Self {
+            bounds: v.bounds(),
+            offset_y: v.absolute_offset().y,
+            content_h: v.content_bounds().height,
+        }
+    }
+}
+
 /// Press snapshot for click-vs-drag: a release with no committed move
 /// over the same unmutated row counts as a click (plays it).
 #[derive(Debug, Clone)]
@@ -863,6 +884,10 @@ pub enum Message {
     /// eases out after idle (the key matches a `scroll_hint` entry), and
     /// carries the y offset so art fetches follow the viewport.
     Scrolled(&'static str, f32),
+    /// A drag-target scrollable (queue list, page body) moved or changed
+    /// size: records its geometry for the drag edge auto-scroll, then
+    /// handles the offset like [`Message::Scrolled`].
+    ScrolledView(&'static str, ScrollView),
     DragEnd,
     /// Right-panel row hover: highlight + drag-target tracking.
     PanelHover(usize),
