@@ -927,6 +927,10 @@ pub enum Message {
     /// Hover on the flyout panel itself: feeds the same dismiss grace.
     SubmenuFlyHot(bool),
     CursorMoved(iced::Point),
+    /// The pointer left the main window or the window lost focus:
+    /// hover-expanded rails collapse (no motion event would ever
+    /// tell them the cursor is gone).
+    HoverLost,
     WindowResized(iced::Size),
     /// Context menu: jump to this track's album/artist detail.
     OpenTrackAlbum(String),

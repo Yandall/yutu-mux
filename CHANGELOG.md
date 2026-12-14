@@ -12,6 +12,8 @@
   the same line breaks before, while and after it is highlighted.
 - Mini player: long verses no longer hide the lines around them; the
   previous and next verses peek in, fading toward the edges.
+- Side panels opened by hovering now close when the pointer leaves the
+  window or you switch to another app (#172).
 
 ## 0.3.0 - 2026-12-09
 
