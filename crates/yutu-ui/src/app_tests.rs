@@ -12486,36 +12486,33 @@ fn mini_ticker_long_lines_stay_inside_their_slots() {
                   gray afternoons we spent counting boats beyond the pier";
     let mid = "and every word we never said is drifting down";
     let whole = |text: &str, verse: &str| text.split_whitespace().eq(verse.split_whitespace());
-    // A long current verse is never cut: whole, bold, wrapped, drawn
-    // smaller (same lines) to keep its neighbors, and the layout fits
-    // the ticker.
+    // A long current verse is never cut: whole, bold, wrapped with
+    // its own lines, and it fits the ticker by itself.
     let visible = vec![mid, mid, long, mid, mid];
     let lines = ticker_lines(&visible, &[], Some(2));
     let cur = lines.iter().find(|l| l.2 == 0).unwrap();
     assert!(whole(&cur.0, long), "the verse stays whole");
     assert_eq!(cur.0, ticker_verse(long, None).0, "its own lines");
-    assert!(cur.0.contains('\n') && cur.1 < 21.0);
-    assert!(ticker_content_height(&lines) <= ticker_budget());
-    // Neighbors are whole too, smaller, with the very lines they get
-    // as the current verse.
-    assert_eq!(lines.len(), 3, "the ±1 ring fits");
+    assert!(cur.0.contains('\n'));
+    assert!(ticker_content_height(std::slice::from_ref(cur)) <= ticker_budget());
+    // Neighbors are never dropped: whole, smaller, with the very lines
+    // they get as the current verse.
+    assert_eq!(lines.len(), 5);
     for (text, size, d, _) in lines.iter().filter(|l| l.2 != 0) {
         let i = (2 + d) as usize;
         assert_eq!(*size, ticker_neighbor_size(*d));
         assert!(whole(text, visible[i]), "{d}: {text}");
         assert_eq!(*text, ticker_verse(visible[i], None).0, "{d}");
     }
-    // A much longer verse gets smaller and gives up neighbor lines
-    // instead of words.
+    // A much longer verse gets smaller, still whole, and still has its
+    // neighbors around it.
     let visible = vec![long, long, longer, long, long];
     let lines = ticker_lines(&visible, &[], Some(2));
     let cur = lines.iter().find(|l| l.2 == 0).unwrap();
     assert!(whole(&cur.0, longer), "the verse stays whole");
     assert!(cur.1 < 21.0);
-    assert!(lines.len() < 5, "fewer neighbors make room");
-    assert!(ticker_content_height(&lines) <= ticker_budget());
-    // Neighbors join in rings, so the current verse stays centered.
-    assert!(lines.iter().map(|l| l.2).sum::<i32>() == 0);
+    assert!(ticker_content_height(std::slice::from_ref(cur)) <= ticker_budget());
+    assert_eq!(lines.len(), 5);
     // A short current verse keeps the full size.
     let visible = vec![long, long, long, "short", long];
     let lines = ticker_lines(&visible, &[], Some(3));
@@ -12523,8 +12520,8 @@ fn mini_ticker_long_lines_stay_inside_their_slots() {
     assert_eq!((cur.0.as_str(), cur.1), ("short", 21.0));
     // Before the first verse: upcoming lines only, never panics.
     let before = ticker_lines(&visible, &[], None);
-    assert!(!before.is_empty() && before.iter().all(|l| l.2 > 0));
-    assert!(ticker_content_height(&before) <= ticker_budget());
+    assert_eq!(before.len(), 3);
+    assert!(before.iter().all(|l| l.2 > 0));
     // Rendering long lines never panics (synced and plain).
     let mut s = synced_state(6.0);
     let mut entry = s.lyrics_cache[&("m1".to_string(), LyricsProvider::Lrclib)].clone();
@@ -12772,6 +12769,8 @@ fn mini_player_snapshots() {
         if lyrics != s.mini.unwrap().lyrics {
             let _ = s.update(Message::MiniToggleLyrics);
         }
+        // Stills show the settled wheel, not the glide's first frame.
+        s.verse_glide = None;
         if name == "mini-wheel-glide" {
             s.verse_glide = Some(crate::mini_player::TickerGlide {
                 from: Some(1),
@@ -13065,8 +13064,8 @@ fn mini_ticker_fits_romaji_under_each_verse() {
     let cur = lines.iter().find(|l| l.2 == 0).unwrap();
     assert_eq!(cur.0, "溶けてゆくように", "the verse stays whole");
     assert_eq!(cur.3.as_deref(), Some("toketeyuku you ni"));
-    assert!(ticker_content_height(&lines) <= ticker_budget());
-    assert!(lines.len() <= plain.len(), "romaji takes neighbor room");
+    assert!(ticker_content_height(std::slice::from_ref(cur)) <= ticker_budget());
+    assert_eq!(lines.len(), plain.len(), "every neighbor stays");
     // English neighbors get no second line.
     assert!(lines
         .iter()
@@ -13357,6 +13356,64 @@ fn mini_wheel_verses_keep_their_lines_highlighted_or_not() {
         }
     }
     assert!(ticker_verse(long, None).0.contains('\n'));
+}
+
+#[test]
+fn mini_wheel_long_verses_fade_their_neighbors_at_the_edges() {
+    use crate::mini_player::{wheel_layout, wheel_rows, MINI_LYRICS_H};
+    let long = "I am the bread that feeds a starving man upon the street";
+    let visible = [long, long, long, long, long];
+    let wheel = wheel_layout(&visible, &[], Some(2));
+    let rows = wheel_rows(&wheel);
+    // The verses before and after a long one still peek in.
+    assert!(rows.iter().any(|r| r.index == 1), "previous verse shows");
+    assert!(rows.iter().any(|r| r.index == 3), "next verse shows");
+    // Rows near the edges fade, more the closer they are; the current
+    // verse sits clear of the fade at full opacity.
+    for r in &rows {
+        assert!(r.top < MINI_LYRICS_H && r.top + r.size * 1.3 > 0.0);
+        if r.index == 2 {
+            assert!((r.alpha - 1.0).abs() < 0.01, "{r:?}");
+        }
+    }
+    let edge = rows
+        .iter()
+        .filter(|r| r.index == 1)
+        .min_by(|a, b| a.top.total_cmp(&b.top))
+        .unwrap();
+    let inner = rows
+        .iter()
+        .filter(|r| r.index == 1)
+        .max_by(|a, b| a.top.total_cmp(&b.top))
+        .unwrap();
+    assert!(edge.top < inner.top && edge.alpha < inner.alpha);
+    assert!(rows.iter().all(|r| r.alpha <= 1.0 && r.alpha > 0.0));
+    // At a song's first verse the wheel sits on the top padding (inside
+    // the fade zone): the current verse still shows at full strength.
+    let start = wheel_rows(&wheel_layout(&visible, &[], Some(0)));
+    assert!(start
+        .iter()
+        .filter(|r| r.index == 0)
+        .all(|r| (r.alpha - 1.0).abs() < 0.01));
+    // ...while what spills past the bottom trails off.
+    let last = start.iter().max_by(|a, b| a.top.total_cmp(&b.top)).unwrap();
+    assert!(last.index > 0 && last.alpha < 0.5, "{last:?}");
+    // Before the first verse the next line to sing reads clearly too.
+    let before = wheel_rows(&wheel_layout(&visible, &[], None));
+    let first = before
+        .iter()
+        .min_by(|a, b| a.top.total_cmp(&b.top))
+        .unwrap();
+    assert!(
+        first.index == 0 && (first.alpha - 0.72).abs() < 0.01,
+        "{first:?}"
+    );
+    // Rows are ordered top to bottom and never overlap.
+    let mut sorted = rows.clone();
+    sorted.sort_by(|a, b| a.top.total_cmp(&b.top));
+    assert!(sorted
+        .windows(2)
+        .all(|w| w[0].top + w[0].size * 1.2 <= w[1].top + 0.5));
 }
 
 /// Theme guard: views name colors through `tk()` tokens, never raw

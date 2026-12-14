@@ -189,8 +189,9 @@
   ever cut. Each is broken once at the size it takes as the current
   line (`ticker_verse`, steps down `MINI_TICKER_SIZES` when long, by
   the verse alone) and keeps those lines current or not: no word
-  hops lines. Neighbors join in rings (±1, ±2) while they fit; the
-  current verse may draw smaller (same lines) to keep the ±1 ring.
+  hops lines. Neighbors (±1, ±2) always show; rows fade toward the
+  ticker edges (`wheel_rows`, `MINI_EDGE_FADE`), never the current
+  verse, so long verses still show what is before and after them.
   It renders as a wheel (`wheel_layout`, current line on the center
   band) and glides 450ms between lines (`TickerGlide`, `wheel_frame`).
   `update` calls `verse_sync` after every message (the position

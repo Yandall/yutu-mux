@@ -39,9 +39,10 @@
 //!     at the size it takes as the current line (smaller for a long
 //!     one, `MINI_TICKER_SIZES`), and keeps those lines at every size,
 //!     so no word moves to another line while a verse grows or
-//!     shrinks. Neighbor lines join, nearest first, while they fit.
-//!     Romaji (when on) sits under each verse in the same slot and
-//!     counts toward the fit. Unsynced lyrics show in full instead,
+//!     shrinks. Neighbor verses always show (two above, two below)
+//!     and fade out toward the ticker's top and bottom edges, so a
+//!     long verse still shows what comes before and after it. Romaji
+//!     (when on) sits under each verse in the same slot. Unsynced lyrics show in full instead,
 //!     wrapped and scrollable by hand.
 
 use super::*;
@@ -434,6 +435,7 @@ fn ticker_slot_height(text: &str, size: f32, romaji: Option<&str>) -> f32 {
 
 /// Measured height of drawn ticker lines (see [`ticker_slot_height`])
 /// plus the gaps between them.
+#[cfg(test)]
 pub(crate) fn ticker_content_height(lines: &[TickerLine]) -> f32 {
     let rows: f32 = lines
         .iter()
@@ -474,11 +476,12 @@ pub(crate) fn ticker_verse(verse: &str, romaji: Option<&str>) -> (String, f32, O
 }
 
 /// Synced ticker lines ready to draw: `(text, size, distance,
-/// romaji)`. Every verse is whole and pre-broken by [`ticker_verse`]:
-/// the current one at its own size, neighbors smaller
-/// ([`ticker_neighbor_size`]) with the same lines. Neighbors join in
-/// rings (both ±1, then both ±2) while the ticker has room; the
-/// current verse may draw smaller (same lines) to keep the ±1 ring.
+/// romaji)`, every line of the [`ticker_window`]. Every verse is
+/// whole and pre-broken by [`ticker_verse`]: the current one at its
+/// own size, neighbors smaller ([`ticker_neighbor_size`]) with the
+/// same lines. Neighbors are never dropped: what spills past the
+/// ticker fades out at its edges ([`wheel_rows`]), so a long verse
+/// still shows what comes before and after it.
 ///
 /// `romaji[i]` is the romaji under visible line `i` (missing or
 /// `None`: no second line).
@@ -487,63 +490,19 @@ pub(crate) fn ticker_lines(
     romaji: &[Option<&str>],
     at: Option<usize>,
 ) -> Vec<TickerLine> {
-    let window = ticker_window(visible.len(), at);
-    let line = |i: usize, d: i32| -> TickerLine {
-        let (text, size, roma) = ticker_verse(visible[i], romaji.get(i).copied().flatten());
-        let size = if d == 0 {
-            size
-        } else {
-            ticker_neighbor_size(d)
-        };
-        (text, size, d, roma)
-    };
-    let budget = ticker_budget();
-    let Some(&(cur, _)) = window.iter().find(|(_, d)| *d == 0) else {
-        // Before the first verse: upcoming lines, in order, while
-        // they fit (the first always shows).
-        let mut lines: Vec<TickerLine> = Vec::new();
-        for &(i, d) in &window {
-            lines.push(line(i, d));
-            if lines.len() > 1 && ticker_content_height(&lines) > budget {
-                lines.pop();
-                break;
-            }
-        }
-        return lines;
-    };
-    // Rings of neighbors (±1, then ±2) join whole or not at all, so
-    // the current verse keeps the center band. For the ±1 ring the
-    // current verse may draw smaller (down to the neighbors' size,
-    // same lines); the faint ±2 ring only joins when there is room.
-    let mut lines = vec![line(cur, 0)];
-    for k in 1..=2 {
-        let ring: Vec<TickerLine> = window
-            .iter()
-            .filter(|(_, d)| d.unsigned_abs() == k)
-            .map(|&(i, d)| line(i, d))
-            .collect();
-        let shown = lines[0].1;
-        let floor = if k == 1 {
-            ticker_neighbor_size(1)
-        } else {
-            shown
-        };
-        let fit = MINI_TICKER_SIZES
-            .into_iter()
-            .filter(|&s| s <= shown && s >= floor)
-            .find_map(|size| {
-                let mut next = lines.clone();
-                next[0].1 = size;
-                next.extend(ring.iter().cloned());
-                (ticker_content_height(&next) <= budget).then_some(next)
-            });
-        match fit {
-            Some(next) => lines = next,
-            None => break,
-        }
-    }
-    lines.sort_by_key(|l| l.2);
-    lines
+    ticker_window(visible.len(), at)
+        .into_iter()
+        .map(|(i, d)| {
+            let (text, own, roma) = ticker_verse(visible[i], romaji.get(i).copied().flatten());
+            // Never above its own size: the lines were broken there.
+            let size = if d == 0 {
+                own
+            } else {
+                ticker_neighbor_size(d).min(own)
+            };
+            (text, size, d, roma)
+        })
+        .collect()
 }
 
 /// Synced lyric line look by its (continuous) distance from the
@@ -650,20 +609,97 @@ pub(crate) fn wheel_layout(
     }
     let block = (y - MINI_TICKER_GAP).max(0.0);
     let center = MINI_LYRICS_H / 2.0;
-    let mut offset = match lines.iter().find(|l| l.bold) {
-        Some(cur) => center - (cur.top + cur.height / 2.0),
-        None => center - block / 2.0,
-    };
-    // Lopsided wheels (first lines of a song) stay inside the padding
-    // when the whole block fits.
     let pad = MINI_TICKER_PAD.0;
-    if block <= MINI_LYRICS_H - 2.0 * pad {
-        offset = offset.clamp(pad, MINI_LYRICS_H - pad - block);
-    }
+    // Offsets that put the block's top / bottom on the padding.
+    let (top, bottom) = (pad, MINI_LYRICS_H - pad - block);
+    let offset = match lines.iter().find(|l| l.bold) {
+        // The current verse on the center band, moved only to close
+        // an empty side (first or last lines of a song): a block that
+        // fits stays inside the padding, a taller one never leaves a
+        // gap above or below while lines spill out the other side.
+        Some(cur) => {
+            (center - (cur.top + cur.height / 2.0)).clamp(top.min(bottom), top.max(bottom))
+        }
+        // Upcoming lines: centered, or from the top when they spill,
+        // never so high that the first row (the next to sing) fades.
+        None => {
+            let offset = if bottom >= top {
+                center - block / 2.0
+            } else {
+                top
+            };
+            lines.first().map_or(offset, |l| {
+                offset.max(MINI_EDGE_FADE - line_h(l.size) / 2.0)
+            })
+        }
+    };
     for l in lines.iter_mut() {
         l.top += offset;
     }
     lines
+}
+
+/// How far from the ticker's top and bottom edges lines fade out.
+const MINI_EDGE_FADE: f32 = 44.0;
+
+/// Edge fade at height `y` inside the ticker: 0 on an edge, 1 from
+/// [`MINI_EDGE_FADE`] in.
+fn edge_fade(y: f32) -> f32 {
+    (y.min(MINI_LYRICS_H - y) / MINI_EDGE_FADE).clamp(0.0, 1.0)
+}
+
+/// One drawn row of the synced ticker: a single line of a verse or of
+/// its romaji.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct WheelRow {
+    pub(crate) index: usize,
+    pub(crate) text: String,
+    pub(crate) size: f32,
+    pub(crate) alpha: f32,
+    pub(crate) bold: bool,
+    /// Top edge inside the ticker (0 = its top).
+    pub(crate) top: f32,
+}
+
+/// The wheel's lines split into their pre-broken rows, each faded by
+/// how close it sits to the ticker's top or bottom edge, so verses
+/// that spill past the ticker trail off softly instead of being cut
+/// (or left out). Rows fully faded or outside the ticker are dropped.
+pub(crate) fn wheel_rows(lines: &[WheelLine]) -> Vec<WheelRow> {
+    let mut out = Vec::new();
+    for l in lines {
+        // The current verse never fades (at a song's first or last
+        // lines it sits by an edge); neighbors fade fully, and a line
+        // gliding between the two blends, so nothing pops.
+        let keep = ((l.alpha - 0.72) / (1.0 - 0.72)).clamp(0.0, 1.0);
+        let mut push = |text: &str, size: f32, alpha: f32, bold: bool, y: &mut f32| {
+            let h = line_h(size);
+            let fade = edge_fade(*y + h / 2.0);
+            let alpha = alpha * (fade + (1.0 - fade) * keep);
+            if alpha > 0.01 && *y < MINI_LYRICS_H && *y + h > 0.0 {
+                out.push(WheelRow {
+                    index: l.index,
+                    text: text.to_owned(),
+                    size,
+                    alpha,
+                    bold,
+                    top: *y,
+                });
+            }
+            *y += h;
+        };
+        let mut y = l.top;
+        for row in l.text.lines() {
+            push(row, l.size, l.alpha, l.bold, &mut y);
+        }
+        if let Some(r) = &l.romaji {
+            y += MINI_ROMAJI_GAP;
+            for row in r.lines() {
+                push(row, romaji_size(l.size), l.alpha * 0.75, false, &mut y);
+            }
+        }
+    }
+    out
 }
 
 /// One frame of a glide from wheel `a` to wheel `b` at eased progress
@@ -1137,7 +1173,7 @@ impl AppState {
         romaji: &[Option<&str>],
         at: Option<usize>,
     ) -> iced::Element<'_, Message> {
-        use iced::widget::{column, container, pin, text, text::Wrapping, Stack};
+        use iced::widget::{container, pin, text, text::Wrapping, Stack};
         use iced::Fill;
         let target = wheel_layout(visible, romaji, at);
         let lines = match self.verse_glide.filter(|g| g.running() && g.to == at) {
@@ -1152,42 +1188,25 @@ impl AppState {
         let mut wheel = Stack::new()
             .width(Fill)
             .height(iced::Length::Fixed(MINI_LYRICS_H));
-        for l in lines {
-            let alpha = l.alpha.clamp(0.0, 1.0);
-            let broken = l.text.contains('\n');
-            let mut line = text(l.text)
-                .size(l.size)
-                .color(ART_FG.scale_alpha(l.alpha.clamp(0.0, 1.0)))
+        // One text per pre-broken row (never wrapped again: the rows
+        // were broken at the verse's largest size), each with its own
+        // edge fade.
+        for row in wheel_rows(&lines) {
+            let line = text(row.text)
+                .size(row.size)
+                .color(ART_FG.scale_alpha(row.alpha.clamp(0.0, 1.0)))
                 .align_x(iced::alignment::Horizontal::Center)
+                .wrapping(Wrapping::None)
                 .width(Fill);
-            // Every verse comes pre-broken at its highlighted size,
-            // so it keeps the same lines at every size (wrapping is
-            // only a safety net); a one-line verse never wraps, so a
-            // measuring hair cannot break it either.
-            let wrap = if broken {
-                Wrapping::WordOrGlyph
+            let line = if row.bold {
+                line.font(bold_font())
             } else {
-                Wrapping::None
-            };
-            line = if l.bold { line.font(bold_font()) } else { line }.wrapping(wrap);
-            let slot: iced::Element<'_, Message> = match l.romaji {
-                Some(r) => column![
-                    line,
-                    text(r)
-                        .size(romaji_size(l.size))
-                        .color(ART_FG.scale_alpha(alpha * 0.75))
-                        .align_x(iced::alignment::Horizontal::Center)
-                        .wrapping(wrap)
-                        .width(Fill),
-                ]
-                .spacing(MINI_ROMAJI_GAP)
-                .into(),
-                None => line.into(),
+                line
             };
             wheel = wheel.push(
-                pin(container(slot).width(iced::Length::Fixed(width)))
+                pin(container(line).width(iced::Length::Fixed(width)))
                     .x(MINI_TICKER_PAD.1)
-                    .y(l.top),
+                    .y(row.top),
             );
         }
         container(wheel)
