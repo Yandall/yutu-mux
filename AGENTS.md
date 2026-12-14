@@ -185,9 +185,13 @@
   re-pin the size hints. macOS only: the Metal layers are pinned to
   top-left gravity (no stretched frame on resize). Windows only: the
   window is opaque (iced's DX12 surface cannot be transparent), sized
-  to the capsule, DWM-rounded; Open/Close replace the title on hover. Synced ticker (`ticker_lines`): the current
-  verse is never cut; it steps down `MINI_TICKER_LAYOUTS` (smaller
-  size, then fewer neighbors) until it fits. Neighbors: 1 line each.
+  to the capsule, DWM-rounded; Open/Close replace the title on hover. Synced ticker (`ticker_lines`): no verse is
+  ever cut. Each is broken once at the size it takes as the current
+  line (`ticker_verse`, steps down `MINI_TICKER_SIZES` when long, by
+  the verse alone) and keeps those lines current or not: no word
+  hops lines. Neighbors (±1, ±2) always show; rows fade toward the
+  ticker edges (`wheel_rows`, `MINI_EDGE_FADE`), never the current
+  verse, so long verses still show what is before and after them.
   It renders as a wheel (`wheel_layout`, current line on the center
   band) and glides 450ms between lines (`TickerGlide`, `wheel_frame`).
   `update` calls `verse_sync` after every message (the position

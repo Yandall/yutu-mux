@@ -8,6 +8,10 @@
   adding a second copy.
 - The queue's remove button removes the exact row you clicked, even
   when the same song is queued twice.
+- Mini player lyrics no longer jump while you follow them: a verse keeps
+  the same line breaks before, while and after it is highlighted.
+- Mini player: long verses no longer hide the lines around them; the
+  previous and next verses peek in, fading toward the edges.
 
 ## 0.3.0 - 2026-12-09
 
