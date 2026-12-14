@@ -3,6 +3,7 @@
 pub mod app_log;
 pub mod auth;
 pub mod backend;
+pub mod better_lyrics;
 pub mod control;
 mod cookie_jar;
 pub mod discovery;
@@ -103,6 +104,8 @@ pub use auth::{AuthState, CookieAuth};
 #[cfg(any(test, feature = "test-fixtures"))]
 pub use backend::MockBackend;
 pub use backend::MusicBackend;
+#[cfg(feature = "lyrics")]
+pub use better_lyrics::fetch_better_lyrics;
 pub use discovery::{forgotten_favorites, weekly_mix};
 pub use history::{
     history_date, history_day, history_hhmm, history_section, history_section_label, history_week,

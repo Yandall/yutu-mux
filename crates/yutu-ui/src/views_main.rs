@@ -2142,7 +2142,7 @@ impl AppState {
     }
 
     /// Lyrics provider `< >` stepper (drawer + lyrics page): switches
-    /// the default provider (instant when preloaded: both providers
+    /// the default provider (instant when preloaded: every provider
     /// fetch up front at song start) and pins the viewed track to
     /// strict display (no automatic fallback afterwards). The label
     /// names the provider actually on screen (default while

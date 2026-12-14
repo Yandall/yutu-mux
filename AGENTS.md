@@ -51,7 +51,11 @@
   itag_141_live` (ignored, `YUTU_TEST_COOKIE_FILE` of a Premium account).
   Cookies reach yt-dlp only via `cookie_jar.rs` (private 0700 dir,
   0600 file, `.youtube.com` rows, removed after the run): never argv/env.
-- Lyrics: **LRCLIB** (free, no credentials). No Genius/Musixmatch for MVP.
+- Lyrics: **LRCLIB** (free, no credentials) default, plus **Better
+  Lyrics** via its community service Unison (`better_lyrics.rs`, by
+  video id, no token; TTML/LRC flattened to line timing). The main
+  Better Lyrics API needs a Cloudflare Turnstile token: never solve or
+  proxy it. No Genius/Musixmatch for MVP.
 - No mock data in the app. Real search, real click-to-play, real queue.
   `MockBackend` exists only for tests.
 - Zero emoji in the app. **Lucide SVG icons only** (ISC, pinned 0.469.0,
@@ -508,6 +512,8 @@ cargo test -p yutu-ui --lib layout_snapshots -- --ignored
 - `crates/yutu-core/src/ytdlp.rs`: yt-dlp resolver flags.
 - `crates/yutu-core/src/lyrics_providers.rs`: `parse_lrc`, `line_at`,
   LRCLIB fetch.
+- `crates/yutu-core/src/better_lyrics.rs`: Better Lyrics (Unison) fetch,
+  TTML flattening to line timing.
 - `crates/yutu-core/src/theme.rs`: theme file model (palette keys,
   derivation, contrast, folder scan, art accent picking).
 - `crates/yutu-core/src/theme_style.rs`: the non-color sections

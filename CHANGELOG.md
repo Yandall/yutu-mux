@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Added
+
+- Better Lyrics as a lyrics provider: community synced lyrics, picked in
+  Settings or with the lyrics `< >` switcher.
+
 ## 0.3.0 - 2026-12-09
 
 ### Added

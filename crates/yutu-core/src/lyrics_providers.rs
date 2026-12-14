@@ -12,28 +12,35 @@
 //! YouTube Music lyrics come from the Innertube `get_lyrics_id` + `get_lyrics`
 //! flow (plain lines, no timing). They are the fallback when LRCLIB has
 //! no record, and a selectable provider in the UI.
+//!
+//! Better Lyrics lyrics come from its community service Unison (see
+//! [`crate::better_lyrics`]): keyed by the YouTube video id, no keys.
 
 #[cfg(feature = "lyrics")]
 use serde::Deserialize;
 
 /// Lyrics source selectable in Settings and the Now Playing drawer.
-/// LRCLIB carries synced timing; YouTube Music is plain text only.
+/// LRCLIB and Better Lyrics carry synced timing when the record has it;
+/// YouTube Music is synced when its timed model exists, else plain.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum LyricsProvider {
     Lrclib,
+    BetterLyrics,
     YouTubeMusic,
 }
 
 impl LyricsProvider {
-    /// All providers in cycle order (the drawer `< >` stepper walks this).
-    pub fn all() -> [Self; 2] {
-        [Self::Lrclib, Self::YouTubeMusic]
+    /// All providers in cycle order (the drawer `< >` stepper walks
+    /// this, and automatic fallback tries them in this order).
+    pub fn all() -> [Self; 3] {
+        [Self::Lrclib, Self::BetterLyrics, Self::YouTubeMusic]
     }
 
     /// Human label for pick lists and the drawer stepper.
     pub fn label(&self) -> &'static str {
         match self {
             Self::Lrclib => "LRCLIB",
+            Self::BetterLyrics => "Better Lyrics",
             Self::YouTubeMusic => "YouTube Music",
         }
     }
@@ -42,6 +49,7 @@ impl LyricsProvider {
     pub fn parse(s: &str) -> Self {
         match s.trim().to_lowercase().as_str() {
             "youtubemusic" | "youtube_music" | "youtube music" | "ytm" => Self::YouTubeMusic,
+            "betterlyrics" | "better_lyrics" | "better lyrics" | "unison" => Self::BetterLyrics,
             _ => Self::Lrclib,
         }
     }
@@ -50,21 +58,23 @@ impl LyricsProvider {
     pub fn as_pref(&self) -> &'static str {
         match self {
             Self::Lrclib => "lrclib",
+            Self::BetterLyrics => "betterlyrics",
             Self::YouTubeMusic => "youtubemusic",
         }
     }
 
-    /// Next provider in cycle order (drawer `>` button).
+    /// Next provider in cycle order (drawer `>` button), wrapping.
     pub fn next(self) -> Self {
-        match self {
-            Self::Lrclib => Self::YouTubeMusic,
-            Self::YouTubeMusic => Self::Lrclib,
-        }
+        let all = Self::all();
+        let i = all.iter().position(|p| *p == self).unwrap_or(0);
+        all[(i + 1) % all.len()]
     }
 
-    /// Previous provider in cycle order (drawer `<` button).
+    /// Previous provider in cycle order (drawer `<` button), wrapping.
     pub fn prev(self) -> Self {
-        self.next()
+        let all = Self::all();
+        let i = all.iter().position(|p| *p == self).unwrap_or(0);
+        all[(i + all.len() - 1) % all.len()]
     }
 }
 
@@ -691,6 +701,24 @@ pub(crate) fn lrclib_url(
     }
     url
 }
+
+/// The HTTP client every lyrics provider shares: one per process (was
+/// one per lookup: root-cert parse and a fresh TLS handshake on every
+/// song change), 15 s timeout, the crate User-Agent.
+#[cfg(feature = "lyrics")]
+pub(crate) fn lyrics_client() -> Result<&'static reqwest::Client, String> {
+    static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+    if let Some(c) = CLIENT.get() {
+        return Ok(c);
+    }
+    let built = crate::static_client_builder()
+        .timeout(std::time::Duration::from_secs(15))
+        .user_agent(LYRICS_USER_AGENT)
+        .build()
+        .map_err(|e| format!("client build failed: {e}"))?;
+    Ok(CLIENT.get_or_init(|| built))
+}
+
 ///
 /// Fetch lyrics from LRCLIB (no credentials required).
 ///
@@ -717,20 +745,7 @@ pub async fn fetch_lrclib(
     album: Option<&str>,
     duration_secs: u32,
 ) -> Result<LyricsResult, String> {
-    // One client per process (was one per lookup: root-cert parse and
-    // a fresh TLS handshake on every song change).
-    static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
-    let client = match CLIENT.get() {
-        Some(c) => c,
-        None => {
-            let built = crate::static_client_builder()
-                .timeout(std::time::Duration::from_secs(15))
-                .user_agent(LYRICS_USER_AGENT)
-                .build()
-                .map_err(|e| format!("lrclib client build failed: {e}"))?;
-            CLIENT.get_or_init(|| built)
-        }
-    };
+    let client = lyrics_client().map_err(|e| format!("lrclib {e}"))?;
 
     // Exact match first: correct spellings resolve in one round trip.
     let url = lrclib_url(artist, title, album, duration_secs);

@@ -160,9 +160,26 @@ fn lyrics_provider_labels_and_cycle() {
         LyricsProvider::YouTubeMusic
     );
     assert_eq!(LyricsProvider::parse("bogus"), LyricsProvider::Lrclib);
-    assert_eq!(LyricsProvider::Lrclib.next(), LyricsProvider::YouTubeMusic);
+    assert_eq!(LyricsProvider::BetterLyrics.label(), "Better Lyrics");
+    assert_eq!(
+        LyricsProvider::parse("betterlyrics"),
+        LyricsProvider::BetterLyrics
+    );
+    assert_eq!(LyricsProvider::Lrclib.next(), LyricsProvider::BetterLyrics);
+    assert_eq!(
+        LyricsProvider::BetterLyrics.next(),
+        LyricsProvider::YouTubeMusic
+    );
     assert_eq!(LyricsProvider::YouTubeMusic.next(), LyricsProvider::Lrclib);
     assert_eq!(LyricsProvider::Lrclib.prev(), LyricsProvider::YouTubeMusic);
+    assert_eq!(
+        LyricsProvider::YouTubeMusic.prev(),
+        LyricsProvider::BetterLyrics
+    );
+    for p in LyricsProvider::all() {
+        assert_eq!(p.next().prev(), p);
+        assert_eq!(LyricsProvider::parse(p.as_pref()), p);
+    }
     assert_eq!(LyricsProvider::Lrclib.as_pref(), "lrclib");
     assert_eq!(LyricsProvider::YouTubeMusic.as_pref(), "youtubemusic");
 }
