@@ -15,6 +15,8 @@
   now scrolls the list, so long lists reorder without a scroll gesture.
 - The queue panel stays open while you drag a song, even when it is
   not pinned and the cursor leaves it.
+- Songs you play now land in your YouTube Music history, so
+  recommendations and your recap include them (off in Settings > Sync).
 
 ### Changed
 

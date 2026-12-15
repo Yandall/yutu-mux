@@ -1027,6 +1027,7 @@ impl AppState {
             ]
             .spacing(8)
             .align_y(iced::alignment::Vertical::Center),
+            self.report_plays_setting(),
         ]
         .spacing(4)
         .into()

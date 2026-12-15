@@ -107,6 +107,9 @@ impl AppState {
             lyrics_provider: LyricsProvider::Lrclib,
             lyrics_manual: HashSet::new(),
             lyrics_romaji: false,
+            report_plays: true,
+            report_listened: 0.0,
+            report_sent: false,
             romaji_setup: RomajiSetup::Idle,
             romaji_lines: HashMap::new(),
             #[cfg(feature = "romaji")]
@@ -530,6 +533,8 @@ impl AppState {
             }
             state.lyrics_romaji =
                 store.get_pref("lyrics_romaji").unwrap_or(None).as_deref() == Some("1");
+            state.report_plays =
+                store.get_pref("report_plays").unwrap_or(None).as_deref() != Some("0");
         }
         // Omitted update tag survives restarts: the auto-modal never
         // re-shows a version the user skipped (manual checks still do).

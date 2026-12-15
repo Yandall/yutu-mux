@@ -289,6 +289,7 @@ impl AppState {
         self.prefetch_attempted = None;
         self.resolve_attempts = 0;
         self.heard_audio = false;
+        self.reset_play_report();
         self.stream_opened_at = None;
         self.loading_track = Some(t.id.clone());
         self.end_advanced = false;
@@ -357,6 +358,7 @@ impl AppState {
         self.prefetch_attempted = None;
         self.resolve_attempts = 0;
         self.heard_audio = false;
+        self.reset_play_report();
         self.stream_opened_at = None;
         self.loading_track = Some(t.id.clone());
         self.end_advanced = false;

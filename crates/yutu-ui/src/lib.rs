@@ -64,6 +64,7 @@ mod lifecycle;
 mod macos_nav;
 mod mini_player;
 mod persist;
+mod play_report;
 mod playback;
 mod player_cards;
 mod queue_artwork;
