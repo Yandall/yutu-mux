@@ -1970,7 +1970,7 @@ impl AppState {
                     Ok(()) => self.language.scrobbled_to(&target),
                     Err(e) => {
                         yutu_core::app_log::warn("yutu-scrobble", format!("{target}: {e}"));
-                        Self::failure_status(self.language.fail_scrobble_target(&target), e)
+                        self.failure_line(self.language.fail_scrobble_target(&target), e)
                     }
                 };
                 self.publish_mpris();

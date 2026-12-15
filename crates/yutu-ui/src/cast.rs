@@ -298,12 +298,12 @@ impl AppState {
         if !sink.is_connected() {
             let detail = sink.take_error().unwrap_or_default();
             let task = self.stop_casting(false);
-            self.status = Self::failure_status(self.language.cast_lost(&name), detail);
+            self.status = self.failure_line(self.language.cast_lost(&name), detail);
             return task;
         }
         if let Some(e) = sink.take_error() {
             yutu_core::app_log::warn("yutu-cast", format_args!("{name}: {e}"));
-            self.status = Self::failure_status(self.language.cast_play_failed(&name), e);
+            self.status = self.failure_line(self.language.cast_play_failed(&name), e);
         }
         iced::Task::none()
     }

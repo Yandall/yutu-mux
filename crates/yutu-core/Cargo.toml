@@ -23,7 +23,7 @@ sha1 = { version = "0.10", optional = true }
 # `reqwest` only unlocks `Client::new_from_reqwest_client` (one shared
 # pool instead of a fresh client, and root-cert parse, per connect).
 ytmapi-rs = { version = "=0.3.3", optional = true, features = ["reqwest"] }
-tokio = { version = "1", features = ["rt", "macros"], optional = true }
+tokio = { version = "1", features = ["rt", "macros", "sync"], optional = true }
 futures = { version = "0.3", optional = true }
 reqwest = { version = "0.13", default-features = false, features = [
     "default-tls",

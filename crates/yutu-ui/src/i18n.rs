@@ -1690,6 +1690,17 @@ impl Language {
     pub fn fail_signin(self) -> String {
         self.tr("fail-signin")
     }
+    /// `label` with a hint appended when `detail` is a cause users
+    /// can act on: today YouTube's "unusual traffic" block (wait a few
+    /// minutes). Other failures keep the bare label.
+    pub fn with_failure_hint(self, label: String, detail: &str) -> String {
+        #[cfg(feature = "innertube")]
+        if yutu_core::ytm_token::is_rate_limited(detail) {
+            return format!("{label} · {}", self.tr("fail-hint-rate-limited"));
+        }
+        let _ = detail;
+        label
+    }
     pub fn fail_check(self) -> String {
         self.tr("fail-check")
     }
@@ -1805,6 +1816,25 @@ impl Language {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "innertube")]
+    #[test]
+    fn rate_limit_failures_say_why_in_both_languages() {
+        let detail = format!(
+            "connect failed: {} (HTTP 302)",
+            yutu_core::ytm_token::RATE_LIMITED
+        );
+        for lang in [Language::English, Language::Spanish] {
+            let label = lang.fail_live_top();
+            let line = lang.with_failure_hint(label.clone(), &detail);
+            assert!(line.starts_with(&label), "{line}");
+            assert!(line.len() > label.len() + 3, "{line}");
+            // Still classified as a failure, so release builds show it.
+            assert!(lang.is_failure_line(&line), "{line}");
+            // Other failures keep the bare label.
+            assert_eq!(lang.with_failure_hint(label.clone(), "timed out"), label);
+        }
+    }
 
     /// Message ids declared in a catalog source (top-level `id =` lines).
     fn catalog_ids(src: &str) -> Vec<String> {

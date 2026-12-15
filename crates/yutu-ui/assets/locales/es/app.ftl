@@ -481,6 +481,7 @@ fail-export = Error al exportar { $title }
 fail-export-delete = No se pudo eliminar el archivo exportado
 fail-signin = Error al iniciar sesión
 fail-check = Error de comprobación
+fail-hint-rate-limited = YouTube está limitando esta red, inténtalo de nuevo en unos minutos
 fail-update-check = Falló la búsqueda de actualizaciones
 fail-update-download = Falló la descarga de la actualización
 fail-update-install = Falló la instalación de la actualización
