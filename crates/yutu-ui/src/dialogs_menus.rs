@@ -41,14 +41,16 @@ impl AppState {
         btn.into()
     }
 
-    /// Cookie import panel: normal browser login, no OAuth client needed.
-    /// A saved session stays signed in across restarts (re-import refreshes
-    /// without another export); likes, dislikes, and playlist edits mirror
-    /// to YouTube Music while signed in. Syncing (not a separate import)
-    /// pulls web changes in: the Sync section below holds the action.
+    /// Account panel: "Sign in with Google" (the sign-in window helper,
+    /// shown only when it is installed) on top, cookie-file import below
+    /// as the fallback. No OAuth client needed either way. A saved
+    /// session stays signed in across restarts; likes, dislikes, and
+    /// playlist edits mirror to YouTube Music while signed in. Syncing
+    /// (not a separate import) pulls web changes in: the Sync section
+    /// below holds the action.
     #[cfg(feature = "innertube")]
     pub(crate) fn cookie_section(&self) -> iced::Element<'_, Message> {
-        use iced::widget::{button, column, text, text::Wrapping, Column, Row};
+        use iced::widget::{button, column, text, text::Wrapping, Row};
         use iced::Fill;
         if self.cookie_logged_in {
             return column![
@@ -62,6 +64,24 @@ impl AppState {
                     .on_press(Message::RequestSignOut)
                     .padding([12, 16])
                     .height(iced::Length::Fixed(PILL_H)),
+            ]
+            .spacing(4)
+            .into();
+        }
+        // Sign in with Google is the one login path. The cookies file
+        // import only shows when the helper is missing (Flatpak, no
+        // WebKitGTK), so those builds can still sign in.
+        if self.sign_in_helper.is_some() {
+            let busy = self.pipeline_busy();
+            return column![
+                button(self.busy_content(self.language.sign_in_google(), 12.0))
+                    .style(accent_button)
+                    .on_press_maybe((!busy).then_some(Message::SignInWithGoogle))
+                    .padding([12, 16])
+                    .height(iced::Length::Fixed(PILL_H)),
+                text(self.language.sign_in_explainer())
+                    .size(11)
+                    .color(tk().text_muted),
             ]
             .spacing(4)
             .into();
@@ -128,18 +148,17 @@ impl AppState {
                     .into(),
             );
         }
-        let content: Vec<iced::Element<'_, Message>> = vec![
+        column![
             text(self.language.cookie_explainer())
                 .size(11)
-                .color(tk().text_muted)
-                .into(),
+                .color(tk().text_muted),
             Row::with_children(row_items)
                 .spacing(8)
                 .align_y(iced::alignment::Vertical::Center)
-                .width(Fill)
-                .into(),
-        ];
-        Column::with_children(content).spacing(4).into()
+                .width(Fill),
+        ]
+        .spacing(4)
+        .into()
     }
 
     /// Shared modal frame: dimmed dismiss scrim plus a card that rises

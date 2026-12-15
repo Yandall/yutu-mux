@@ -5,6 +5,8 @@ pub mod auth;
 pub mod backend;
 pub mod control;
 mod cookie_jar;
+#[cfg(feature = "innertube")]
+pub mod cookie_refresh;
 pub mod discovery;
 pub mod history;
 #[cfg(feature = "innertube")]
@@ -38,6 +40,7 @@ pub mod romaji;
 pub mod scrobble;
 pub mod secure_store;
 pub mod security;
+pub mod sign_in_window;
 pub mod song_match;
 pub mod stream;
 #[cfg(all(test, unix))]

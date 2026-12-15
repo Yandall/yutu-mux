@@ -155,6 +155,9 @@ try {
     }
     $bin = Join-Path $root "target\release\yutu-mux.exe"
     if (-not (Test-Path $bin)) { throw "release binary missing at $bin" }
+    # The Sign in with Google window (WebView2), from the same build.
+    $helper = Join-Path $root "target\release\yutu-mux-login.exe"
+    if (-not (Test-Path $helper)) { throw "sign-in helper missing at $helper" }
 
     Write-Host "==> downloading yt-dlp"
     $stage = Join-Path $tmp "stage"
@@ -163,6 +166,7 @@ try {
 
     Write-Host "==> staging package"
     Copy-Item $bin $stage
+    Copy-Item $helper $stage
     Copy-Item $mpvDll.FullName $stage
     $ico = Join-Path $root "packaging\windows\yutu-mux.ico"
     if (Test-Path $ico) { Copy-Item $ico $stage }

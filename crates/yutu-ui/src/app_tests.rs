@@ -55,6 +55,12 @@ fn test_state() -> AppState {
     // completions explicitly, and a perpetually-checking flag would
     // pin `animating()` on for every animation test.
     s.update_checking = false;
+    // The sign-in helper is whatever this machine has on PATH: tests
+    // that need one set it themselves.
+    #[cfg(feature = "innertube")]
+    {
+        s.sign_in_helper = None;
+    }
     // Unit-test scaffolding: seed the catalog so id-based flows resolve.
     // User-visible views never read fixtures.
     for t in yutu_core::MockBackend::fixture_tracks() {
@@ -14849,6 +14855,288 @@ fn no_widget_swallows_mouse_side_buttons() {
             }
         }
     }
+}
+
+/// A state where "Sign in with Google" can run: signed out, a helper
+/// path set (never spawned: tests drive the messages directly).
+#[cfg(feature = "innertube")]
+fn sign_in_ready() -> AppState {
+    let mut s = test_state();
+    s.cookie_logged_in = false;
+    s.logged_in = false;
+    s.sign_in_helper = Some(std::path::PathBuf::from("/nonexistent/yutu-mux-login"));
+    s
+}
+
+#[cfg(feature = "innertube")]
+#[test]
+fn sign_in_window_needs_its_helper_and_a_signed_out_idle_app() {
+    use yutu_core::sign_in_window::Outcome;
+    let mut s = sign_in_ready();
+    s.sign_in_helper = None;
+    let _ = s.update(Message::SignInWithGoogle);
+    assert!(!s.sign_in_open && !s.login_busy, "no helper, no window");
+
+    let mut s = sign_in_ready();
+    s.cookie_logged_in = true;
+    let _ = s.update(Message::SignInWithGoogle);
+    assert!(!s.sign_in_open, "already signed in");
+
+    let mut s = sign_in_ready();
+    s.import_active = true;
+    let _ = s.update(Message::SignInWithGoogle);
+    assert!(!s.sign_in_open, "an import is running");
+
+    let mut s = sign_in_ready();
+    let _ = s.update(Message::SignInWithGoogle);
+    assert!(s.sign_in_open && s.login_busy);
+    // A second press while the window is open opens nothing more.
+    let _ = s.update(Message::SignInWithGoogle);
+    assert!(s.sign_in_open);
+    let _ = s.update(Message::SignInWindowClosed(Outcome::Cancelled));
+    assert!(!s.sign_in_open && !s.login_busy);
+    assert!(!s.import_active, "cancel imports nothing");
+}
+
+#[cfg(feature = "innertube")]
+#[test]
+fn sign_in_window_session_starts_the_import_without_cleanup() {
+    use yutu_core::sign_in_window::Outcome;
+    let mut s = sign_in_ready();
+    s.pending_cookie_source = Some("/tmp/stale-export.txt".into());
+    let _ = s.update(Message::SignInWithGoogle);
+    let _ = s.update(Message::SignInWindowClosed(Outcome::Signed(
+        "SID=a; SAPISID=b".into(),
+    )));
+    assert!(!s.sign_in_open);
+    assert!(s.login_busy && s.import_active, "the import runs");
+    assert_eq!(
+        s.pending_cookie_source, None,
+        "no export file to offer deleting"
+    );
+    // The base stage lands like a cookie import, under its own name,
+    // and never raises the export cleanup dialog.
+    let _ = s.update(Message::ImportStageReady {
+        kind: ImportKind::SignIn,
+        result: Ok(staged(
+            vec![mk_track("g1", "Signed Song", "Someone")],
+            vec!["g1".into()],
+            vec![],
+        )),
+    });
+    assert!(s.liked.contains("g1"));
+    assert!(s.status.contains("Sign-in"), "{}", s.status);
+    assert_eq!(s.pending_cookie_cleanup, None);
+}
+
+#[cfg(feature = "innertube")]
+#[test]
+fn sign_in_window_failures_read_as_sign_in_failures() {
+    use yutu_core::sign_in_window::Outcome;
+    // The window failed (no web engine, a crash).
+    let mut s = sign_in_ready();
+    let _ = s.update(Message::SignInWithGoogle);
+    let _ = s.update(Message::SignInWindowClosed(Outcome::Failed(
+        "could not start the system web view".into(),
+    )));
+    assert!(!s.login_busy && !s.import_active);
+    #[cfg(not(feature = "debug-panel"))]
+    assert_eq!(s.status, "Sign-in failed");
+    #[cfg(feature = "debug-panel")]
+    assert!(s.status.contains("system web view"), "{}", s.status);
+    assert!(s.language.is_failure_line(&s.status));
+
+    // A header the cookie checks refuse never starts an import.
+    let mut s = sign_in_ready();
+    let _ = s.update(Message::SignInWithGoogle);
+    let _ = s.update(Message::SignInWindowClosed(Outcome::Signed("SID=a".into())));
+    assert!(!s.login_busy && !s.import_active);
+    assert!(s.status.starts_with("Sign-in failed"), "{}", s.status);
+
+    // The library pull behind a good session failed.
+    let mut s = sign_in_ready();
+    let _ = s.update(Message::SignInWindowClosed(Outcome::Signed(
+        "SID=a; SAPISID=b".into(),
+    )));
+    let _ = s.update(Message::ImportStageReady {
+        kind: ImportKind::SignIn,
+        result: Err("boom".into()),
+    });
+    assert!(!s.login_busy && !s.import_active);
+    assert!(s.status.starts_with("Sign-in failed"), "{}", s.status);
+}
+
+#[cfg(feature = "innertube")]
+#[test]
+fn sign_in_window_closing_by_itself_refocuses_the_app() {
+    use yutu_core::sign_in_window::Outcome;
+    let main = iced::window::Id::unique();
+    // Failed: the window closed on its own, the app comes back (with
+    // nothing else to run, the focus work is all the task holds).
+    let mut s = sign_in_ready();
+    s.main_window = Some(main);
+    let t = s.update(Message::SignInWindowClosed(Outcome::Failed("x".into())));
+    assert!(t.units() >= 2, "un-minimize + focus");
+    // Signed in: the focus rides along with the library import.
+    let mut s = sign_in_ready();
+    s.main_window = Some(main);
+    let t = s.update(Message::SignInWindowClosed(Outcome::Signed(
+        "SID=a; SAPISID=b".into(),
+    )));
+    let import_only = {
+        let mut s = sign_in_ready();
+        s.update(Message::SignInWindowClosed(Outcome::Signed(
+            "SID=a; SAPISID=b".into(),
+        )))
+        .units()
+    };
+    assert!(t.units() >= import_only + 2, "focus joins the import");
+    // Cancelled: the user closed it themselves, focus stays theirs.
+    let mut s = sign_in_ready();
+    s.main_window = Some(main);
+    let t = s.update(Message::SignInWindowClosed(Outcome::Cancelled));
+    assert_eq!(t.units(), 0);
+}
+
+#[cfg(feature = "innertube")]
+#[test]
+fn settings_offers_google_sign_in_only_with_the_helper() {
+    let size = iced::Size::new(1280.0, 4000.0);
+    let mut s = sign_in_ready();
+    let _ = s.update(Message::WindowResized(size));
+    let _ = s.update(Message::Navigate(Route::Settings));
+    let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), size, s.view());
+    sim.click("Sign in with Google")
+        .expect("the button shows with the helper");
+    let msgs: Vec<Message> = sim.into_messages().collect();
+    assert!(
+        msgs.iter().any(|m| matches!(m, Message::SignInWithGoogle)),
+        "{msgs:?}"
+    );
+    // The Google button is the only login: no cookie file beside it.
+    {
+        let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), size, s.view());
+        assert!(sim.find("Choose cookies.txt file…").is_err());
+    }
+
+    s.sign_in_helper = None;
+    let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), size, s.view());
+    assert!(
+        sim.find("Sign in with Google").is_err(),
+        "no helper, no button"
+    );
+    assert!(
+        sim.find("Choose cookies.txt file…").is_ok(),
+        "no helper: the cookie file is the fallback"
+    );
+}
+
+#[cfg(feature = "innertube")]
+#[test]
+fn control_sign_in_opens_the_window_or_says_why_not() {
+    let mut s = sign_in_ready();
+    s.sign_in_helper = None;
+    let err = control_call(&mut s, "sign-in").unwrap_err();
+    assert!(err.contains("not installed"), "{err}");
+    let st = control_call(&mut s, "state").unwrap();
+    assert_eq!(st["account"]["sign_in_available"], false);
+
+    let mut s = sign_in_ready();
+    control_call(&mut s, "sign-in").unwrap();
+    assert!(s.sign_in_open);
+    let st = control_call(&mut s, "state").unwrap();
+    assert_eq!(st["account"]["sign_in_window"], true);
+    assert_eq!(st["account"]["signed_in"], false);
+    let err = control_call(&mut s, "sign-in").unwrap_err();
+    assert!(err.contains("already running"), "{err}");
+
+    let mut s = sign_in_ready();
+    s.cookie_logged_in = true;
+    let err = control_call(&mut s, "sign-in").unwrap_err();
+    assert!(err.contains("already signed in"), "{err}");
+}
+
+#[cfg(feature = "innertube")]
+#[test]
+fn cookie_refresh_waits_for_the_keychain_and_its_interval() {
+    use std::time::{Duration, Instant};
+    let now = Instant::now();
+    let interval = Duration::from_secs(yutu_core::cookie_refresh::REFRESH_INTERVAL_SECS);
+    // Right away once signed in and the keychain was read this run.
+    assert!(refresh_due(true, true, None, now));
+    // Never the reason for a keychain prompt, never while signed out
+    // or while one is in flight.
+    assert!(!refresh_due(true, false, None, now));
+    assert!(!refresh_due(false, true, None, now));
+    // Then once per interval.
+    let last = now - interval + Duration::from_secs(1);
+    assert!(!refresh_due(true, true, Some(last), now));
+    assert!(refresh_due(true, true, Some(now - interval), now));
+}
+
+#[cfg(feature = "innertube")]
+#[test]
+fn cookie_refresh_answers_belong_to_their_session() {
+    use yutu_core::cookie_refresh::RefreshError;
+    let mut s = test_state();
+    s.cookie_logged_in = true;
+    s.cookie_refresh_busy = true;
+    let gen = s.session_gen;
+
+    // A hiccup keeps the session; the next interval retries.
+    let _ = s.update(Message::CookieRefreshed {
+        gen,
+        result: Err(RefreshError::Failed("offline".into())),
+    });
+    assert!(s.cookie_logged_in && !s.cookie_refresh_busy);
+    assert!(!s.language.is_failure_line(&s.status), "{}", s.status);
+
+    // Nothing replaced: nothing to do.
+    s.cookie_refresh_busy = true;
+    let _ = s.update(Message::CookieRefreshed {
+        gen,
+        result: Ok(None),
+    });
+    assert!(s.cookie_logged_in && !s.cookie_refresh_busy);
+
+    // A sign-out in between: the old session's answer changes nothing,
+    // not even a revocation.
+    let _ = s.update(Message::CookieLogout);
+    assert_ne!(s.session_gen, gen);
+    s.cookie_logged_in = true; // signed in again since
+    let _ = s.update(Message::CookieRefreshed {
+        gen,
+        result: Err(RefreshError::Revoked),
+    });
+    assert!(
+        s.cookie_logged_in,
+        "a stale answer signed the new session out"
+    );
+
+    // Google ended the current session: signed out, and it says so.
+    let gen = s.session_gen;
+    let _ = s.update(Message::CookieRefreshed {
+        gen,
+        result: Err(RefreshError::Revoked),
+    });
+    assert!(!s.cookie_logged_in);
+    assert!(s.language.is_failure_line(&s.status), "{}", s.status);
+    assert_ne!(s.session_gen, gen, "later answers of it are stale too");
+}
+
+#[cfg(feature = "innertube")]
+#[test]
+fn a_new_sign_in_drops_refreshes_of_the_old_session() {
+    use yutu_core::sign_in_window::Outcome;
+    let mut s = sign_in_ready();
+    s.cookie_refresh_busy = true;
+    let gen = s.session_gen;
+    let _ = s.update(Message::SignInWithGoogle);
+    let _ = s.update(Message::SignInWindowClosed(Outcome::Signed(
+        "SID=a; SAPISID=b".into(),
+    )));
+    assert_ne!(s.session_gen, gen);
+    assert!(!s.cookie_refresh_busy);
 }
 
 fn edge_view(offset_y: f32, content_h: f32) -> ScrollView {

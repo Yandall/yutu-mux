@@ -3326,6 +3326,126 @@ impl AppState {
                     }
                 }
             }
+            #[cfg(feature = "innertube")]
+            Message::SignInWithGoogle => {
+                if self.cookie_logged_in || self.login_busy || self.import_active {
+                    return iced::Task::none();
+                }
+                let Some(helper) = self.sign_in_helper.clone() else {
+                    return iced::Task::none();
+                };
+                self.login_busy = true;
+                self.sign_in_open = true;
+                self.status = self.language.sign_in_waiting();
+                self.publish_mpris();
+                return Self::sign_in_window_task(helper, self.language.sign_in_window_title());
+            }
+            #[cfg(feature = "innertube")]
+            Message::SignInWindowClosed(outcome) => {
+                use yutu_core::sign_in_window::Outcome;
+                self.sign_in_open = false;
+                // The window closed by itself (signed in or failed):
+                // bring the app back so the user sees the result. A
+                // cancel was the user's own close, so focus stays theirs.
+                let focus = if matches!(outcome, Outcome::Cancelled) {
+                    iced::Task::none()
+                } else {
+                    self.focus_main_window(crate::mini_player::MiniPlatform::detect().hyprland())
+                };
+                match outcome {
+                    Outcome::Signed(header) => {
+                        match yutu_core::CookieAuth::from_header_str(&header) {
+                            Ok(auth) => {
+                                self.session_gen += 1;
+                                self.cookie_refresh_busy = false;
+                                self.cookie_refresh_at = None;
+                                self.import_active = true;
+                                self.sync_active = false;
+                                // No export file behind this session:
+                                // nothing for the cleanup prompt to name.
+                                self.pending_cookie_source = None;
+                                self.pending_cookie_cleanup = None;
+                                self.status = self.language.importing_library();
+                                self.publish_mpris();
+                                return iced::Task::batch([
+                                    focus,
+                                    Self::signed_in_import_task(auth, self.library_path.clone()),
+                                ]);
+                            }
+                            Err(e) => {
+                                self.login_busy = false;
+                                yutu_core::app_log::warn(
+                                    "yutu-login",
+                                    format!("sign-in window: {e}"),
+                                );
+                                self.status = Self::failure_status(self.language.fail_signin(), &e);
+                            }
+                        }
+                    }
+                    Outcome::Cancelled => {
+                        self.login_busy = false;
+                        self.status.clear();
+                    }
+                    Outcome::Failed(e) => {
+                        self.login_busy = false;
+                        yutu_core::app_log::warn("yutu-login", format!("sign-in window: {e}"));
+                        self.status = Self::failure_status(self.language.fail_signin(), &e);
+                    }
+                }
+                self.publish_mpris();
+                return focus;
+            }
+            #[cfg(feature = "innertube")]
+            Message::CookieRefreshed { gen, result } => {
+                use yutu_core::cookie_refresh::RefreshError;
+                // Signed out or signed in again since: not this session.
+                if gen != self.session_gen {
+                    return iced::Task::none();
+                }
+                self.cookie_refresh_busy = false;
+                if !self.cookie_logged_in {
+                    return iced::Task::none();
+                }
+                match result {
+                    Ok(Some(fresh)) => {
+                        yutu_core::app_log::info("yutu-login", "session cookies refreshed");
+                        return iced::Task::perform(
+                            async move {
+                                tokio::task::spawn_blocking(move || {
+                                    crate::storage::save_cookie_header(fresh.header_value())
+                                })
+                                .await
+                                .map_err(|e| e.to_string())
+                                .and_then(|r| r)
+                            },
+                            |saved| {
+                                if let Err(e) = saved {
+                                    yutu_core::app_log::warn(
+                                        "yutu-login",
+                                        format!("refreshed session not saved: {e}"),
+                                    );
+                                }
+                                Message::NoOp
+                            },
+                        );
+                    }
+                    Ok(None) => {}
+                    Err(RefreshError::Failed(e)) => {
+                        // Offline or a hiccup: the next interval retries.
+                        yutu_core::app_log::info("yutu-login", format!("cookie refresh: {e}"));
+                    }
+                    Err(RefreshError::Revoked) => {
+                        // Google ended the session: stop posing as
+                        // signed in and say so.
+                        yutu_core::app_log::warn("yutu-login", "Google ended the session");
+                        let _ = delete_cookie_session_secure();
+                        self.session_gen += 1;
+                        self.cookie_logged_in = false;
+                        self.status = self.language.session_revoked();
+                        self.publish_mpris();
+                    }
+                }
+            }
             Message::CookieImport => {
                 let path = self.cookie_path.trim().to_string();
                 #[cfg(feature = "innertube")]
@@ -3343,6 +3463,9 @@ impl AppState {
                         // whatever the field holds when stages finish.
                         self.pending_cookie_source = Some(path.clone());
                         self.pending_cookie_cleanup = None;
+                        self.session_gen += 1;
+                        self.cookie_refresh_busy = false;
+                        self.cookie_refresh_at = None;
                         self.publish_mpris();
                         return Self::cookie_import_task(path, self.library_path.clone());
                     }
@@ -3383,6 +3506,7 @@ impl AppState {
                     {
                         let _ = delete_cookie_session_secure();
                         self.cookie_logged_in = false;
+                        self.session_gen += 1;
                     }
                     self.status = if kind == ImportKind::Sync {
                         yutu_core::app_log::warn("yutu-import", format!("sync: {e}"));
@@ -3437,7 +3561,7 @@ impl AppState {
                     s.import_active = false;
                     s.sync_active = false;
                     s.mark_synced();
-                    if kind == ImportKind::Cookie {
+                    if kind.signs_in() {
                         s.cookie_logged_in = cookie_session_exists();
                     }
                 };
@@ -3549,6 +3673,10 @@ impl AppState {
             #[cfg(feature = "innertube")]
             Message::CookieLogout => {
                 self.pending_signout = false;
+                // Any refresh in flight belongs to the old session.
+                self.session_gen += 1;
+                self.cookie_refresh_busy = false;
+                self.cookie_refresh_at = None;
                 // Orphan in-flight playlist arrivals (generation bump).
                 self.import_gen += 1;
                 self.import_done = 0;
@@ -4190,6 +4318,11 @@ impl AppState {
                         && Self::has_session()
                     {
                         tasks.push(self.start_sync(true));
+                    }
+                    // Keep the cookie session fresh, like an open
+                    // YouTube tab does.
+                    if self.cookie_refresh_due(now) {
+                        tasks.push(self.start_cookie_refresh(now));
                     }
                 }
                 self.publish_mpris();

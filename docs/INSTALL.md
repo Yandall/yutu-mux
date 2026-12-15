@@ -67,7 +67,8 @@ Supported package-manager families:
 - openSUSE: `zypper`
 
 The default feature set needs ALSA, X11/Wayland, SQLite, OpenSSL, libmpv,
-and yt-dlp. Package installation uses `sudo` (or runs directly as root).
+and yt-dlp, plus WebKitGTK 4.1 for the Sign in with Google window
+(without it, sign in with a cookie file instead). Package installation uses `sudo` (or runs directly as root).
 On distributions where mpv or yt-dlp is supplied by an additional
 repository, enable that repository first or install the missing packages
 manually and rerun with `--no-deps`.
@@ -76,6 +77,7 @@ Installed files:
 
 ```text
 ~/.local/bin/yutu-mux
+~/.local/bin/yutu-mux-login                         (Sign in with Google window)
 ~/.local/share/applications/yutu-mux.desktop
 ~/.local/share/icons/hicolor/*/apps/yutu-mux.png   (16-256px)
 ~/.local/share/icons/hicolor/scalable/apps/yutu-mux.svg
@@ -139,7 +141,7 @@ no admin rights are needed):
 
 First launch: Windows SmartScreen warns because the binaries are not
 code-signed yet (see `docs/PACKAGING.md`): More info, Run anyway. Launch
-YutuMux and sign in through Settings with a cookies.txt file.
+YutuMux and sign in through Settings (Sign in with Google).
 
 Installed files (paths 1 and 2):
 

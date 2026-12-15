@@ -321,6 +321,16 @@ impl AppState {
             #[cfg(feature = "innertube")]
             login_busy: false,
             #[cfg(feature = "innertube")]
+            sign_in_helper: yutu_core::sign_in_window::find_helper(),
+            #[cfg(feature = "innertube")]
+            sign_in_open: false,
+            #[cfg(feature = "innertube")]
+            cookie_refresh_at: None,
+            #[cfg(feature = "innertube")]
+            cookie_refresh_busy: false,
+            #[cfg(feature = "innertube")]
+            session_gen: 0,
+            #[cfg(feature = "innertube")]
             import_songs: 0,
             #[cfg(feature = "innertube")]
             import_likes: 0,

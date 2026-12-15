@@ -1372,46 +1372,127 @@ impl AppState {
     pub(crate) fn cookie_import_task(path: String, library_path: String) -> iced::Task<Message> {
         iced::Task::perform(
             async move {
-                let backend = yutu_core::InnertubeBackend::connect_with_cookie_file(
-                    std::path::Path::new(&path),
-                )
-                .await?;
-                let base = Self::fetch_base(&backend).await?;
-                if base.tracks.is_empty() && base.headers.is_empty() {
-                    return Err("library is empty: like songs or make a playlist on music.youtube.com, then import again".to_string());
-                }
-                // Stay signed in: stash the normalised header in the OS
-                // keychain (0600 file fallback) only for a validated
-                // import, so failures leave no session.
-                if let Ok(auth) = yutu_core::CookieAuth::from_file(std::path::Path::new(&path)) {
-                    let stash = yutu_core::save_cookie_session(
-                        auth.header_value(),
-                        std::path::Path::new(&cookie_session_path()),
-                        std::path::Path::new(&cookie_keyring_marker_path()),
-                    );
-                    match stash {
-                        Ok(yutu_core::SecureBackend::File) => {
-                            yutu_core::app_log::warn(
-                                "yutu-login",
-                                "keychain unavailable: session saved to file",
-                            );
-                        }
-                        Ok(yutu_core::SecureBackend::Keyring) => {}
-                        Err(e) => {
-                            yutu_core::app_log::error(
-                                "yutu-login",
-                                format_args!("session stash failed: {e}"),
-                            );
-                        }
-                    }
-                }
-                Self::persist_base_pull(&library_path, &base);
-                Ok(Self::staged_of(backend, base))
+                let auth = yutu_core::CookieAuth::from_file(std::path::Path::new(&path))
+                    .map_err(|e| format!("cookie file: {e}"))?;
+                Self::import_cookie_header(auth, library_path).await
             },
             |result| Message::ImportStageReady {
                 kind: ImportKind::Cookie,
                 result,
             },
+        )
+    }
+
+    /// Import with the session a "Sign in with Google" window handed
+    /// back: the same validation, keychain stash and staged pull as a
+    /// cookie file (there is just no export file to clean up after).
+    #[cfg(feature = "innertube")]
+    pub(crate) fn signed_in_import_task(
+        auth: yutu_core::CookieAuth,
+        library_path: String,
+    ) -> iced::Task<Message> {
+        iced::Task::perform(Self::import_cookie_header(auth, library_path), |result| {
+            Message::ImportStageReady {
+                kind: ImportKind::SignIn,
+                result,
+            }
+        })
+    }
+
+    /// Shared fresh-sign-in base stage: connect, pull the library, then
+    /// stash the session in the OS keychain (0600 file fallback) only
+    /// once that worked, so failures leave no session behind.
+    #[cfg(feature = "innertube")]
+    async fn import_cookie_header(
+        auth: yutu_core::CookieAuth,
+        library_path: String,
+    ) -> Result<StagedImport, String> {
+        let backend =
+            yutu_core::InnertubeBackend::connect_with_cookie_str(auth.header_value()).await?;
+        let base = Self::fetch_base(&backend).await?;
+        if base.tracks.is_empty() && base.headers.is_empty() {
+            return Err("library is empty: like songs or make a playlist on music.youtube.com, then import again".to_string());
+        }
+        let stash = yutu_core::save_cookie_session(
+            auth.header_value(),
+            std::path::Path::new(&cookie_session_path()),
+            std::path::Path::new(&cookie_keyring_marker_path()),
+        );
+        match stash {
+            Ok(yutu_core::SecureBackend::File) => {
+                crate::storage::mark_session_unlocked();
+                yutu_core::app_log::warn(
+                    "yutu-login",
+                    "keychain unavailable: session saved to file",
+                );
+            }
+            Ok(yutu_core::SecureBackend::Keyring) => crate::storage::mark_session_unlocked(),
+            Err(e) => {
+                yutu_core::app_log::error("yutu-login", format_args!("session stash failed: {e}"));
+            }
+        }
+        Self::persist_base_pull(&library_path, &base);
+        Ok(Self::staged_of(backend, base))
+    }
+
+    /// A cookie refresh is due: signed in with a cookie session, the
+    /// keychain already read this run (a refresh never causes a password
+    /// prompt), none in flight, and the interval passed since the last.
+    #[cfg(feature = "innertube")]
+    pub(crate) fn cookie_refresh_due(&self, now: std::time::Instant) -> bool {
+        refresh_due(
+            self.cookie_logged_in && !self.cookie_refresh_busy,
+            crate::storage::session_unlocked(),
+            self.cookie_refresh_at,
+            now,
+        )
+    }
+
+    /// Start a cookie refresh (see [`Self::cookie_refresh_due`]).
+    #[cfg(feature = "innertube")]
+    pub(crate) fn start_cookie_refresh(&mut self, now: std::time::Instant) -> iced::Task<Message> {
+        self.cookie_refresh_busy = true;
+        self.cookie_refresh_at = Some(now);
+        Self::cookie_refresh_task(self.session_gen)
+    }
+
+    /// Refresh the saved session's cookies (see
+    /// [`yutu_core::cookie_refresh`]): read it, rotate, hand back the new
+    /// header when Google replaced any (saved by the handler, which
+    /// knows whether the user signed out meanwhile).
+    #[cfg(feature = "innertube")]
+    pub(crate) fn cookie_refresh_task(gen: u64) -> iced::Task<Message> {
+        use yutu_core::cookie_refresh::{refresh, RefreshError};
+        iced::Task::perform(
+            async move {
+                let header = load_cookie_header().map_err(RefreshError::Failed)?;
+                match refresh(&header).await? {
+                    Some(new) => yutu_core::CookieAuth::from_header_str(&new)
+                        .map(Some)
+                        .map_err(RefreshError::Failed),
+                    None => Ok(None),
+                }
+            },
+            move |result| Message::CookieRefreshed { gen, result },
+        )
+    }
+
+    /// Open the "Sign in with Google" window (the `yutu-mux-login`
+    /// helper) and wait for it on a worker thread: the UI keeps running
+    /// while the user signs in.
+    #[cfg(feature = "innertube")]
+    pub(crate) fn sign_in_window_task(
+        helper: std::path::PathBuf,
+        title: String,
+    ) -> iced::Task<Message> {
+        use yutu_core::sign_in_window::{run, Outcome};
+        iced::Task::perform(
+            async move {
+                tokio::task::spawn_blocking(move || run(&helper, &title))
+                    .await
+                    .unwrap_or_else(|e| Outcome::Failed(format!("sign-in window: {e}")))
+            },
+            Message::SignInWindowClosed,
         )
     }
 

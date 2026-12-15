@@ -5,7 +5,56 @@
 Search + browse via unauthenticated Innertube clients. No login, no cookies.
 Some streams/playlists will 403 or be unavailable — expected.
 
-## Cookie login (Phase 4)
+## Sign in with Google
+
+`Settings → Account → Sign in with Google` opens Google's own sign-in
+page in a separate window (`yutu-mux-login`, installed beside the app).
+It runs the system web engine: WebKitGTK 4.1 on Linux, WKWebView on
+macOS, WebView2 on Windows. Passwords, 2-step verification and passkeys
+all happen on Google's page; the app never sees them.
+
+- The window is a separate program, so the app itself links no web
+  engine: when the helper or WebKitGTK is missing the button is
+  replaced by the cookie-file import below (a missing WebKitGTK
+  reports the failure on click).
+- Once it closes by itself (signed in, or failed), the app brings its
+  main window back to the front. A window you close yourself leaves
+  focus alone.
+- The webview is private (incognito): nothing of the sign-in is written
+  to disk by the window.
+- Once the page lands on music.youtube.com with a `SAPISID` cookie, the
+  window reads the cookies that YouTube Music gets (`youtube.com` rows
+  only, HttpOnly included), hands them to the app on a private pipe
+  (never argv, env or a file) and closes. Its stderr is dropped.
+- From there it is the same as a cookie import: the library is pulled,
+  and only then is the session saved in the OS keychain.
+- On Windows, Chromium's device-bound sessions are turned off for the
+  window, otherwise Google ties the session to a key only that window
+  holds and the copy stops working after some hours.
+- `yutu-mux ctl sign-in` opens the same window.
+
+## Keeping the session fresh
+
+A browser tab keeps a Google session alive by taking the cookies Google
+replaces as it is used, and by asking for fresh ones every few minutes.
+A copy that never does ages until Google treats it as stale. So while
+signed in (either way), the app does what the tab does
+(`yutu_core::cookie_refresh`):
+
+- Every 10 minutes it asks `accounts.youtube.com/RotateCookies` for
+  fresh cookies, and it keeps the replaced cookies the connect page
+  load sends back. Only cookies for all of youtube.com are taken, never
+  deletions; the updated session goes back to the keychain.
+- It only starts once the app has already read the session this run
+  (a connect, sync or search), so a refresh is never the reason for a
+  keychain password prompt.
+- If Google answers that the session is gone (HTTP 401), the app signs
+  out and says so; any other failure (offline) just waits for the next
+  refresh. Answers from before a sign-out or a new sign-in are dropped.
+
+## Cookie login (fallback)
+
+Shown only when the sign-in window is not installed (Flatpak builds).
 
 1. Fresh browser private window → log into YouTube Music → export cookies
    (`Get cookies.txt LOCALLY` addon) → save as `cookies.txt`.

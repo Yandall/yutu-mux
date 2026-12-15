@@ -33,7 +33,11 @@ modules:
         path: ../..
     build-commands:
       - mkdir -p .cargo && cp flatpak/vendor-config.toml .cargo/config.toml
-      - cargo --offline build --release --locked
+      # The app binary only: the Sign in with Google window
+      # (yutu-mux-login) needs WebKitGTK 4.1, which this freedesktop
+      # runtime lacks, so Flatpak builds leave it out and sign in with a
+      # cookie file.
+      - cargo --offline build --release --locked --bin yutu-mux
       - install -Dm755 target/release/yutu-mux /app/bin/yutu-mux
       - install -Dm644 flatpak/org.yutu_mux.YutuMux.desktop /app/share/applications/org.yutu_mux.YutuMux.desktop
       # App icon: expected at flatpak/org.yutu_mux.YutuMux.svg (see docs/PACKAGING.md).

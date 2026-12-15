@@ -4,6 +4,13 @@
 
 ### Added
 
+- Sign in with Google: Settings > Account opens Google's sign-in page
+  in its own window, then brings the app back. No cookie file (#167).
+- `ctl sign-in` opens the same sign-in window.
+- Signed-in sessions refresh their cookies in the background, like a
+  browser tab, so you stay signed in longer.
+- If Google ends your session, the app signs you out and says so
+  instead of failing quietly.
 - Dragging a song to the top or bottom edge of the queue or a playlist
   now scrolls the list, so long lists reorder without a scroll gesture.
 - The queue panel stays open while you drag a song, even when it is
@@ -11,6 +18,9 @@
 
 ### Changed
 
+- The Settings "Cookie import" section is now "Account" and offers
+  only Sign in with Google (cookie files remain for Flatpak builds)
+  (#167).
 - Drag the mini player from any empty spot on the pill, not just the
   cover and title (#171).
 - Now Playing shows the art beside the lyrics on any window wide and

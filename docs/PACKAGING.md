@@ -11,12 +11,17 @@ How a `0.1.0` release ships: portable Linux tarball (CI-built on every
 ```sh
 sudo apt-get update
 sudo apt-get install -y libasound2-dev pkg-config libx11-dev \
-  libwayland-dev libxkbcommon-dev libmpv-dev
+  libwayland-dev libxkbcommon-dev libmpv-dev libgtk-3-dev \
+  libwebkit2gtk-4.1-dev
 ```
 
 Same set the release workflow installs (see `.github/workflows/release.yml`),
 plus `libmpv-dev`: the default `mpv` cargo feature links the system library at runtime (see `NOTICE.md`
-for the GPL note). Rust via `mise use -g rust@stable` (rust 1.99+).
+for the GPL note). GTK and WebKitGTK are for the `yutu-mux-login`
+sign-in window, the second binary `cargo build --release` makes
+(only it links WebKitGTK, `tests/link_check.rs`); every package ships
+it beside the app binary; the Flatpak leaves it out (its
+freedesktop runtime has no WebKitGTK). Rust via `mise use -g rust@stable` (rust 1.99+).
 
 ### Flatpak tooling (Linux only)
 
