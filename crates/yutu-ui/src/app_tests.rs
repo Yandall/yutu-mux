@@ -15325,7 +15325,7 @@ fn mini_ring_math_maps_angles_to_song_fractions() {
     assert!(ring_hit(19.0, 0.0));
     assert!(!ring_hit(0.0, 0.0));
     assert!(!ring_hit(10.0, 5.0));
-    assert!(!ring_hit(30.0, 0.0));
+    assert!(!ring_hit(31.0, 0.0));
     // Crossing 12 o'clock pins to the end the drag came from.
     assert_eq!(ring_drag_frac(0.95, 0.02), 1.0);
     assert_eq!(ring_drag_frac(0.03, 0.97), 0.0);
@@ -15352,9 +15352,10 @@ fn mini_ring_drags_to_seek() {
         m.platform = platform;
     }
     let size = crate::mini_player::mini_window_size(false, 1.0, platform);
-    // Ring center: margin + header left pad + half the 52px ring box;
-    // vertically margin + chip row + gap + half the 60px pill.
-    let center = iced::Point::new(10.0 + 4.0 + 26.0, 10.0 + 26.0 + 6.0 + 30.0);
+    // Ring center: margin + half the 60px ring canvas (the header's
+    // left pad is taken by the canvas's knob room); vertically margin
+    // + chip row + gap + half the 60px pill.
+    let center = iced::Point::new(10.0 + 30.0, 10.0 + 26.0 + 6.0 + 30.0);
     let run = |at: iced::Point| {
         let mut sim =
             iced_test::Simulator::with_size(iced::Settings::default(), size, s.mini_view());

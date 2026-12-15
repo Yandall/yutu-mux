@@ -74,6 +74,12 @@ pub(crate) const MINI_MARGIN: f32 = 10.0;
 /// Round art diameter and the progress ring box around it.
 const MINI_ART: f32 = 40.0;
 const MINI_RING: f32 = 52.0;
+/// Room around the ring for its seek knob (which sits on the stroke
+/// and would clip at the ring box edge). The canvas is this much
+/// larger on every side; the header's left pad and the gap to the
+/// title shrink by the same amount, so the ring never moves.
+const MINI_RING_PAD: f32 = 4.0;
+const MINI_RING_BOX: f32 = MINI_RING + 2.0 * MINI_RING_PAD;
 /// Ring stroke width.
 const MINI_RING_W: f32 = 3.0;
 /// Ring cover raster: the 544px hero downscaled once with a Triangle
@@ -842,11 +848,15 @@ struct RingState {
 }
 
 /// Pointer distance band from the ring center that counts as the
-/// ring: a little into the art edge, out to the box edge (the stroke
+/// ring: a little into the art edge, out to the canvas edge (the stroke
 /// alone is 3px, too thin to hit).
-const MINI_RING_HIT: (f32, f32) = (MINI_ART / 2.0 - 2.0, MINI_RING / 2.0 + 1.0);
+const MINI_RING_HIT: (f32, f32) = (MINI_ART / 2.0 - 2.0, MINI_RING_BOX / 2.0);
 /// Knob radius drawn at the arc end on hover and while dragging.
 const MINI_RING_KNOB: f32 = 4.5;
+// The knob must stay inside the canvas (it clipped at the ring box
+// edge), and the canvas inside the pill.
+const _: () = assert!(MINI_RING / 2.0 - MINI_RING_W / 2.0 + MINI_RING_KNOB <= MINI_RING_BOX / 2.0);
+const _: () = assert!(MINI_RING_BOX <= MINI_PILL_H);
 
 /// Whether a point (relative to the ring center) lands on the ring.
 pub(crate) fn ring_hit(dx: f32, dy: f32) -> bool {
@@ -974,7 +984,7 @@ impl iced::widget::canvas::Program<Message> for ProgressRing {
         use iced::widget::canvas::{path::Arc, Frame, LineCap, Path, Stroke};
         let mut frame = Frame::new(renderer, bounds.size());
         let center = frame.center();
-        let radius = bounds.width.min(bounds.height) / 2.0 - MINI_RING_W / 2.0;
+        let radius = MINI_RING / 2.0 - MINI_RING_W / 2.0;
         frame.stroke(
             &Path::circle(center, radius),
             Stroke::default()
@@ -1792,7 +1802,7 @@ impl AppState {
             self.mini_ring_art(frac, max),
             container(info).width(Fill).clip(true),
         ]
-        .spacing(10)
+        .spacing(10.0 - MINI_RING_PAD)
         .align_y(iced::alignment::Vertical::Center);
         let play_icon = if self.paused { "play" } else { "pause" };
         let lyrics_btn: iced::Element<'_, Message> = if lyrics_open {
@@ -1821,7 +1831,7 @@ impl AppState {
                 top: 0.0,
                 right: 10.0,
                 bottom: 0.0,
-                left: 4.0,
+                left: 4.0 - MINI_RING_PAD,
             })
             .height(iced::Length::Fixed(MINI_PILL_H))
             .align_y(iced::alignment::Vertical::Center)
@@ -1919,16 +1929,16 @@ impl AppState {
         };
         Stack::with_children(vec![
             canvas(ProgressRing { frac, max })
-                .width(iced::Length::Fixed(MINI_RING))
-                .height(iced::Length::Fixed(MINI_RING))
+                .width(iced::Length::Fixed(MINI_RING_BOX))
+                .height(iced::Length::Fixed(MINI_RING_BOX))
                 .into(),
             container(art)
-                .center_x(iced::Length::Fixed(MINI_RING))
-                .center_y(iced::Length::Fixed(MINI_RING))
+                .center_x(iced::Length::Fixed(MINI_RING_BOX))
+                .center_y(iced::Length::Fixed(MINI_RING_BOX))
                 .into(),
         ])
-        .width(iced::Length::Fixed(MINI_RING))
-        .height(iced::Length::Fixed(MINI_RING))
+        .width(iced::Length::Fixed(MINI_RING_BOX))
+        .height(iced::Length::Fixed(MINI_RING_BOX))
         .into()
     }
 
