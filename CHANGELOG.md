@@ -21,6 +21,10 @@
   previous and next verses peek in, fading toward the edges.
 - Side panels opened by hovering now close when the pointer leaves the
   window or you switch to another app (#172).
+- Fewer "unusual traffic" blocks from YouTube: the app now reuses its
+  YouTube Music visitor identity instead of fetching a new one each time.
+- When YouTube does rate-limit your network, the error now says so and
+  the app waits a few minutes before trying again.
 
 ## 0.3.0 - 2026-12-09
 
