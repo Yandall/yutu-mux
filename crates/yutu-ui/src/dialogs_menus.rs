@@ -64,17 +64,15 @@ impl AppState {
         .into()
     }
 
-    /// Account panel: "Sign in with Google" (the sign-in window helper,
-    /// shown only when it is installed) on top, cookie-file import below
-    /// as the fallback. No OAuth client needed either way. A saved
-    /// session stays signed in across restarts; likes, dislikes, and
-    /// playlist edits mirror to YouTube Music while signed in. Syncing
-    /// (not a separate import) pulls web changes in: the Sync section
-    /// below holds the action.
+    /// Account panel: "Sign in with Google" (the sign-in window helper),
+    /// or a note when the helper is missing. No OAuth client needed.
+    /// A saved session stays signed in across restarts; likes,
+    /// dislikes, and playlist edits mirror to YouTube Music while
+    /// signed in. Syncing (not a separate import) pulls web changes
+    /// in: the Sync section below holds the action.
     #[cfg(feature = "innertube")]
     pub(crate) fn cookie_section(&self) -> iced::Element<'_, Message> {
-        use iced::widget::{button, column, text, text::Wrapping, Row};
-        use iced::Fill;
+        use iced::widget::{button, column, text};
         if self.cookie_logged_in {
             return column![
                 text(self.language.signed_in_cookies())
@@ -91,94 +89,24 @@ impl AppState {
             .spacing(4)
             .into();
         }
-        // Sign in with Google is the one login path. The cookies file
-        // import only shows when the helper is missing (Flatpak, no
-        // WebKitGTK), so those builds can still sign in.
-        if self.sign_in_helper.is_some() {
-            let busy = self.pipeline_busy();
-            return column![
-                button(self.busy_content(self.language.sign_in_google(), 12.0))
-                    .style(accent_button)
-                    .on_press_maybe((!busy).then_some(Message::SignInWithGoogle))
-                    .padding([12, 16])
-                    .height(iced::Length::Fixed(PILL_H)),
-                text(self.language.sign_in_explainer())
-                    .size(11)
-                    .color(tk().text_muted),
-            ]
-            .spacing(4)
-            .into();
+        // Sign in with Google is the one login path. Without the helper
+        // (a broken install) say so instead of showing a dead button.
+        if self.sign_in_helper.is_none() {
+            return text(self.language.sign_in_unavailable())
+                .size(12)
+                .color(tk().text_muted)
+                .into();
         }
-        // Room check from live geometry: window minus the animated
-        // sidebars, app padding, and row spacing (conservative). Roomy
-        // windows get the fixed field aligned with the other inputs;
-        // narrow ones get a fluid field that shrinks, so Import is always
-        // reachable. The label budget follows the actual field width.
-        let center_w = self.center_width();
-        let roomy = cookie_row_roomy(center_w);
-        let field_w = if roomy {
-            SETTINGS_INPUT_W
-        } else {
-            (center_w - COOKIE_IMPORT_ROOM).max(0.0)
-        };
-        let (pick_label, pick_color) = if self.cookie_path.trim().is_empty() {
-            (
-                self.language.choose_cookies_file().to_string(),
-                tk().text_muted,
-            )
-        } else {
-            (
-                trim_cookie_path(self.cookie_path.trim(), cookie_path_budget(field_w)),
-                tk().text,
-            )
-        };
-        // Fixed field width on roomy windows, aligned with the other
-        // capped inputs (a Row hands Fill children tight limits that no
-        // max_width can shrink, so the cap here is the width itself).
-        // Import sits to its right in leftover space. The trimmed label
-        // can never outgrow the field, so nothing paints past the border.
-        let mut row_items: Vec<iced::Element<'_, Message>> = vec![button(
-            iced::widget::row![
-                btn_icon("folder", 14.0, tk().text_muted),
-                text(pick_label)
-                    .size(12)
-                    .color(pick_color)
-                    .width(Fill)
-                    .wrapping(Wrapping::None),
-            ]
-            .spacing(8)
-            .align_y(iced::alignment::Vertical::Center)
-            .width(Fill),
-        )
-        .style(file_pick)
-        .on_press(Message::CookieBrowse)
-        .padding(10)
-        .width(if roomy {
-            iced::Length::Fixed(SETTINGS_INPUT_W)
-        } else {
-            Fill
-        })
-        .into()];
-        // Import only once a txt file is picked: anything else cannot
-        // import, so the button stays out of the way until it can work.
-        if cookie_pick_valid(&self.cookie_path) {
-            row_items.push(
-                button(self.busy_content(self.language.import_button(), 12.0))
-                    .style(accent_button)
-                    .on_press(Message::CookieImport)
-                    .padding([12, 16])
-                    .height(iced::Length::Fixed(PILL_H))
-                    .into(),
-            );
-        }
+        let busy = self.pipeline_busy();
         column![
-            text(self.language.cookie_explainer())
+            button(self.busy_content(self.language.sign_in_google(), 12.0))
+                .style(accent_button)
+                .on_press_maybe((!busy).then_some(Message::SignInWithGoogle))
+                .padding([12, 16])
+                .height(iced::Length::Fixed(PILL_H)),
+            text(self.language.sign_in_explainer())
                 .size(11)
                 .color(tk().text_muted),
-            Row::with_children(row_items)
-                .spacing(8)
-                .align_y(iced::alignment::Vertical::Center)
-                .width(Fill),
         ]
         .spacing(4)
         .into()
@@ -232,51 +160,6 @@ impl AppState {
         .align_y(iced::alignment::Vertical::Center)
         .into();
         Stack::with_children(vec![scrim, placed]).into()
-    }
-
-    /// Post-import cleanup prompt: the session is already in the OS
-    /// keychain, so the plaintext export can go. Delete is the CTA;
-    /// scrim/Esc keeps the file (safe default). Dimmed backdrop plus a
-    /// card that rises from below, same layer pattern as the menus.
-    #[cfg(feature = "innertube")]
-    pub(crate) fn cookie_cleanup_dialog(&self) -> Option<iced::Element<'_, Message>> {
-        use iced::widget::{button, column, container, text, text::Wrapping};
-        use iced::Fill;
-        let src = self.pending_cookie_cleanup.clone()?;
-        let card: iced::Element<'_, Message> = container(
-            column![
-                text(self.language.cleanup_title()).size(16),
-                text(self.language.cleanup_body())
-                    .size(12)
-                    .color(tk().text_muted),
-                // Glyph wrapping: a long path wraps mid-name and grows
-                // the card instead of painting past its border.
-                text(src)
-                    .size(11)
-                    .color(tk().text_muted)
-                    .width(Fill)
-                    .wrapping(Wrapping::WordOrGlyph),
-                iced::widget::row![
-                    button(btn_text(self.language.delete_export(), 12))
-                        .style(accent_button)
-                        .on_press(Message::CookieCleanupDelete)
-                        .padding([12, 16])
-                        .height(iced::Length::Fixed(PILL_H)),
-                    button(btn_text(self.language.keep_file(), 12))
-                        .style(ghost_button)
-                        .on_press(Message::CookieCleanupKeep)
-                        .padding([12, 16])
-                        .height(iced::Length::Fixed(PILL_H)),
-                ]
-                .spacing(8),
-            ]
-            .spacing(8),
-        )
-        .style(card_bg)
-        .padding(16)
-        .width(400)
-        .into();
-        Some(self.modal_frame(card, Message::CookieCleanupKeep))
     }
 
     /// Sign-out confirm: clearing the session is one tap in Settings,

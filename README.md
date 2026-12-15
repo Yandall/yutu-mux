@@ -54,7 +54,7 @@ Native Rust YouTube Music desktop app. Iced UI (no webview). Linux, macOS, and W
   shuffle/repeat, lyrics (LRCLIB), user playlists, likes/history
 - 10-band graphic EQ (mpv-only, honest fallback message on rodio)
 - Local file scan, scrobble (Last.fm + ListenBrainz), live MPRIS
-- Sign in with Google (or a cookie file) with two-way library sync
+- Sign in with Google with two-way library sync
 - Higher quality audio with YouTube Premium: sign in with a Premium
   account and songs stream at 256 kbps AAC
   instead of the free tier's 128 kbps
@@ -144,10 +144,8 @@ the portable tarball, `docs/TROUBLESHOOTING.md` for common failures.
 Settings > Account > **Sign in with Google** opens Google's sign-in
 page in its own window (the system web engine: WebKitGTK on Linux).
 Your password goes only to Google; the app keeps the YouTube Music
-session in the OS keychain. Builds without the sign-in window
-(Flatpak) import a Netscape `cookies.txt` instead (private window, export via a "Get cookies.txt"
-extension). The app never shows its contents. Never paste cookie
-contents anywhere. With a Premium account, songs stream in 256 kbps
+session in the OS keychain. Never paste cookie contents anywhere.
+With a Premium account, songs stream in 256 kbps
 AAC (needs a JS runtime for yt-dlp, e.g. `deno`). Details and ToS notes
 in `docs/AUTH.md`.
 
@@ -182,8 +180,8 @@ account action, including suspension or termination. Use at your own
 risk: the software is provided as is, without warranty of any kind, and
 the author accepts no liability for account actions, data loss, or any
 other damages. Streaming only: the app keeps no offline copies. Cookie
-sessions are stored locally at `0600`; never share your `cookies.txt`
-or paste its contents anywhere. System package installation via the
+sessions are stored in the OS keychain (or locally at `0600`); never
+share or paste cookie contents anywhere. System package installation via the
 installer script uses `sudo` on Linux and Homebrew on macOS; review
 `packaging/install.sh` (or run with `--dry-run`) before piping it to a
 shell.

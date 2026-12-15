@@ -270,11 +270,6 @@ impl AppState {
             last_frame: None,
             #[cfg(feature = "debug-panel")]
             view_build_ms: std::cell::Cell::new(0.0),
-            cookie_path: String::new(),
-            #[cfg(feature = "innertube")]
-            pending_cookie_cleanup: None,
-            #[cfg(feature = "innertube")]
-            pending_cookie_source: None,
             modal_anim: 0.0,
             pending_playlist_delete: None,
             pending_playlist_rename: None,

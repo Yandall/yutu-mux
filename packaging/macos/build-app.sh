@@ -281,4 +281,4 @@ echo "==> disk image: $DMG"
 echo "==> checksum: $DMG.sha256"
 
 echo "done: $APP"
-echo "first launch: right-click -> Open (unsigned bundle), then sign in via cookies.txt in Settings"
+echo "first launch: right-click -> Open (unsigned bundle), then Settings > Account > Sign in with Google"

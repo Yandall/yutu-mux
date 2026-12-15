@@ -5218,12 +5218,6 @@ impl AppState {
                 }
             }
         }
-        // Cookie cleanup modal: topmost (above menus), centered card over
-        // a dismiss scrim. Esc/scrim keeps the file (safe default).
-        #[cfg(feature = "innertube")]
-        if let Some(dialog) = self.cookie_cleanup_dialog() {
-            layers.push(dialog);
-        }
         // Scrobbling dialog above everything else: same dimmed frame,
         // scrim/Esc closes it with edits kept.
         if let Some(dialog) = self.scrobble_dialog() {

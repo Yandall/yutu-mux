@@ -270,31 +270,9 @@ pub(crate) fn pill_input(
     }
 }
 
-/// File-picker field: looks like a text input (dark fill, soft border)
-/// but opens the system dialog on press. The hover border lightens so it
-/// never reads as static text, and the red Import CTA stays distinct.
-#[cfg(feature = "innertube")]
-pub(crate) fn file_pick(
-    _: &iced::Theme,
-    status: iced::widget::button::Status,
-) -> iced::widget::button::Style {
-    let active = matches!(
-        status,
-        iced::widget::button::Status::Hovered | iced::widget::button::Status::Pressed
-    );
-    let (background, border) = field_look(active);
-    iced::widget::button::Style {
-        background: Some(background),
-        text_color: tk().text,
-        border,
-        ..Default::default()
-    }
-}
-
 /// Selector face: input-like bordered button (dark fill, soft border)
-/// so closed pickers never read as plain text. Same fill and border
-/// as the file picker, always available (unlike the innertube-only
-/// file picker). Hover lightens the border for feedback.
+/// so closed pickers never read as plain text. Hover lightens the
+/// border for feedback.
 pub(crate) fn select_face(
     _: &iced::Theme,
     status: iced::widget::button::Status,

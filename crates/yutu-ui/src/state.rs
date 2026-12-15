@@ -1152,14 +1152,6 @@ pub enum Message {
     PlaylistSearchFocused(bool),
     /// History page: render the next window of older plays.
     HistoryMore,
-    CookiePathChanged(String),
-    CookieImport,
-    /// Open the system file picker for the cookies.txt export.
-    #[cfg(feature = "innertube")]
-    CookieBrowse,
-    /// File picker result (`None` = cancelled, path unchanged).
-    #[cfg(feature = "innertube")]
-    CookieFilePicked(Option<String>),
     /// Open the "Sign in with Google" window (Settings button, `ctl
     /// sign-in`). Ignored while signed in or while a sign-in or an
     /// import is already running.
@@ -1278,12 +1270,6 @@ pub enum Message {
     /// Dismiss the sign-out confirm (scrim/Esc/stay: safe default).
     #[cfg(feature = "innertube")]
     CancelSignOut,
-    /// Delete the just-imported `cookies.txt` export (secure session kept).
-    #[cfg(feature = "innertube")]
-    CookieCleanupDelete,
-    /// Keep the just-imported `cookies.txt` export on disk.
-    #[cfg(feature = "innertube")]
-    CookieCleanupKeep,
     /// Manual refresh from Settings: replays pending pushes, then pulls
     /// web changes (likes, playlist songs/titles, deletions) via the
     /// saved session. Same pipeline as imports, "Sync" wording.

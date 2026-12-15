@@ -107,5 +107,5 @@ try {
 }
 
 Write-Host "Installed YutuMux to $InstallDir"
-Write-Host "Launch YutuMux from the Start Menu and sign in through Settings with a cookies.txt file."
+Write-Host "Launch YutuMux from the Start Menu and sign in through Settings > Account > Sign in with Google."
 Write-Host "User library, artwork/lyrics cache, and login data live under $env:APPDATA\yutu-mux and survive reinstalls."

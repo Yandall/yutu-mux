@@ -501,19 +501,6 @@ pub struct AppState {
     /// Last view() build cost in milliseconds (FPS readout, flag only).
     #[cfg(feature = "debug-panel")]
     pub(crate) view_build_ms: std::cell::Cell<f32>,
-    /// Cookie-file path for import (Settings).
-    pub(crate) cookie_path: String,
-    /// Source export awaiting a delete/keep decision after a successful
-    /// cookie import (modal). The secure session is already stored, so
-    /// this plaintext file can go. `None` hides the modal.
-    #[cfg(feature = "innertube")]
-    pub(crate) pending_cookie_cleanup: Option<String>,
-    /// Fresh-import source captured at dispatch (immune to later edits of
-    /// the path field). Moved into `pending_cookie_cleanup` when the
-    /// import completes; session re-imports and syncs never set it, so
-    /// they never offer to delete a file they did not consume.
-    #[cfg(feature = "innertube")]
-    pub(crate) pending_cookie_source: Option<String>,
     /// Cleanup-modal entrance 0..1 (slides up from below while the
     /// ticker runs, snaps when animations are off). Shared by every
     /// modal dialog.

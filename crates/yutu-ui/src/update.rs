@@ -1540,11 +1540,7 @@ impl AppState {
                 // Restart the entrance only when nothing is open: the
                 // ticker is shared, so resetting under a settled dialog
                 // would make its card jump down and re-rise.
-                #[cfg(feature = "innertube")]
-                let cookie_open = self.pending_cookie_cleanup.is_some();
-                #[cfg(not(feature = "innertube"))]
-                let cookie_open = false;
-                if !self.scrobble_modal_open && !cookie_open {
+                if !self.scrobble_modal_open {
                     self.modal_anim = 0.0;
                 }
                 self.scrobble_modal_open = true;
@@ -2681,18 +2677,6 @@ impl AppState {
                     self.persist_scrobble_secrets();
                     return iced::Task::none();
                 }
-                // Topmost first: cookie cleanup modal, menus, popup,
-                // drag, drawer. Esc keeps the export file (safe default).
-                #[cfg(feature = "innertube")]
-                if self.pending_cookie_cleanup.is_some() {
-                    self.pending_cookie_cleanup = None;
-                    self.cookie_path.clear();
-                    if !self.import_active {
-                        self.status =
-                            "Signed in. Export file kept (delete it manually when ready).".into();
-                    }
-                    return iced::Task::none();
-                }
                 // Topmost first: menus, popup, drag, drawer. Menus sit
                 // above the popup in the layer stack.
                 if self.context_menu.is_some()
@@ -3351,22 +3335,6 @@ impl AppState {
             Message::HistoryMore => {
                 self.history_limit = self.history_limit.saturating_add(HISTORY_PAGE_SIZE);
             }
-            Message::CookiePathChanged(p) => {
-                self.cookie_path = p;
-            }
-            #[cfg(feature = "innertube")]
-            Message::CookieBrowse => {
-                return Self::cookie_browse_task();
-            }
-            #[cfg(feature = "innertube")]
-            Message::CookieFilePicked(picked) => {
-                // Cancelled dialogs leave the previous pick alone.
-                if let Some(p) = picked {
-                    if !p.trim().is_empty() {
-                        self.cookie_path = p;
-                    }
-                }
-            }
             #[cfg(feature = "innertube")]
             Message::SignInWithGoogle => {
                 if self.cookie_logged_in || self.login_busy || self.import_active {
@@ -3402,10 +3370,6 @@ impl AppState {
                                 self.cookie_refresh_at = None;
                                 self.import_active = true;
                                 self.sync_active = false;
-                                // No export file behind this session:
-                                // nothing for the cleanup prompt to name.
-                                self.pending_cookie_source = None;
-                                self.pending_cookie_cleanup = None;
                                 self.status = self.language.importing_library();
                                 self.publish_mpris();
                                 return iced::Task::batch([
@@ -3487,61 +3451,17 @@ impl AppState {
                     }
                 }
             }
-            Message::CookieImport => {
-                let path = self.cookie_path.trim().to_string();
-                #[cfg(feature = "innertube")]
-                {
-                    if path.is_empty() {
-                        self.status =
-                            "Choose your exported cookies file first (see the note below).".into();
-                    } else {
-                        self.login_busy = true;
-                        self.import_active = true;
-                        self.sync_active = false;
-                        self.status = self.language.reading_cookies();
-                        // Capture the source now: the modal decision later
-                        // must name the file actually imported, not
-                        // whatever the field holds when stages finish.
-                        self.pending_cookie_source = Some(path.clone());
-                        self.pending_cookie_cleanup = None;
-                        self.session_gen += 1;
-                        self.cookie_refresh_busy = false;
-                        self.cookie_refresh_at = None;
-                        self.publish_mpris();
-                        return Self::cookie_import_task(path, self.library_path.clone());
-                    }
-                }
-                #[cfg(not(feature = "innertube"))]
-                {
-                    let _ = path;
-                    self.status = self.language.needs_innertube_import_offline();
-                }
-            }
             #[cfg(feature = "innertube")]
             Message::ImportStageReady { kind, result } => match result {
                 Ok(staged) => {
-                    // Connection succeeded and the session is stored:
-                    // offer to delete the plaintext export now, without
-                    // waiting for the playlist stages behind it.
-                    let mut tasks = vec![];
-                    if kind == ImportKind::Cookie && self.arm_cookie_cleanup() {
-                        self.clear_hovers();
-                        tasks.push(Self::unfocus_task());
-                    }
-                    tasks.push(self.begin_playlist_stages(kind, staged));
-                    return iced::Task::batch(tasks);
+                    return self.begin_playlist_stages(kind, staged);
                 }
                 Err(e) => {
                     self.login_busy = false;
                     self.import_active = false;
                     self.sync_active = false;
-                    // A failed fresh import owns no session: drop its
-                    // source so no modal can name it later.
-                    if kind == ImportKind::Cookie {
-                        self.pending_cookie_source = None;
-                    }
                     // A dead saved session must not keep posing as signed
-                    // in: drop it so the panel goes back to the file picker.
+                    // in: drop it so the panel offers sign-in again.
                     if matches!(kind, ImportKind::Cookie | ImportKind::Sync)
                         && e.contains("saved cookie session")
                     {
@@ -3728,8 +3648,6 @@ impl AppState {
                 self.import_shown = 0;
                 self.import_live.clear();
                 self.import_finished.clear();
-                self.pending_cookie_cleanup = None;
-                self.pending_cookie_source = None;
                 if cookie_session_exists() {
                     match delete_cookie_session_secure() {
                         Ok(()) => {
@@ -3744,49 +3662,6 @@ impl AppState {
                 } else {
                     self.cookie_logged_in = false;
                     self.status = self.language.cookie_cleared();
-                }
-            }
-            #[cfg(feature = "innertube")]
-            Message::CookieCleanupDelete => {
-                if let Some(src) = self.pending_cookie_cleanup.take() {
-                    self.cookie_path.clear();
-                    match std::fs::remove_file(&src) {
-                        Ok(()) => {
-                            yutu_core::app_log::info(
-                                "yutu-auth",
-                                format_args!("export file deleted"),
-                            );
-                            // Progress owns the status while playlists
-                            // load; confirm only once idle.
-                            if !self.import_active {
-                                self.status = self.language.export_deleted();
-                            }
-                        }
-                        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                            if !self.import_active {
-                                self.status = self.language.export_already_gone();
-                            }
-                        }
-                        Err(e) => {
-                            yutu_core::app_log::warn(
-                                "yutu-auth",
-                                format!("export delete failed: {e}"),
-                            );
-                            self.status =
-                                Self::failure_status(self.language.fail_export_delete(), e);
-                            // Re-arm so the user can retry (file kept).
-                            self.pending_cookie_cleanup = Some(src);
-                        }
-                    }
-                }
-            }
-            #[cfg(feature = "innertube")]
-            Message::CookieCleanupKeep => {
-                self.pending_cookie_cleanup = None;
-                self.cookie_path.clear();
-                if !self.import_active {
-                    self.status =
-                        "Signed in. Export file kept (delete it manually when ready).".into();
                 }
             }
             #[cfg(feature = "innertube")]
