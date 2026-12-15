@@ -314,42 +314,44 @@ pub struct LyricWord {
 
 impl LyricLine {
     /// How lit each character of `text` is at `position_ms`, from 0
-    /// (not sung yet) to 1 (sung): finished words are 1, upcoming ones 0,
-    /// and the current word carries a soft edge `edge_chars` wide that
-    /// sweeps through its letters with the elapsed time, so the word
-    /// fills like a loading bar instead of jumping letter by letter. The
-    /// edge enters before the first letter and leaves past the last, so
-    /// a word starts fully dim and ends fully lit. Separators stay 0
-    /// until their word ends (they are invisible). One level per char of
-    /// `text`; `None` when the line has no word timing.
-    pub fn sung_levels(&self, position_ms: u64, edge_chars: f32) -> Option<Vec<f32>> {
+    /// (not sung yet) to 1 (sung), for a soft fill that sweeps through
+    /// each word like a loading bar instead of jumping letter by letter.
+    ///
+    /// Rules:
+    /// - Every letter owns an even slice of its word's time and starts
+    ///   brightening when its slice begins (so a word starts fully dim).
+    /// - It takes `max(edge_chars slices, min_fade_ms)` to light fully:
+    ///   long words sweep with an edge `edge_chars` letters wide, and
+    ///   short, fast words never flash on (the fade may run past the
+    ///   word's end, overlapping the next one softly).
+    /// - Separators follow the letter before them (they are invisible).
+    ///
+    /// One level per char of `text`; `None` when the line has no word
+    /// timing.
+    pub fn sung_levels(
+        &self,
+        position_ms: u64,
+        edge_chars: f32,
+        min_fade_ms: f32,
+    ) -> Option<Vec<f32>> {
         if self.words.is_empty() {
             return None;
         }
-        let edge = edge_chars.max(0.01);
+        let pos = position_ms as f32;
         let mut out = Vec::with_capacity(self.text.len());
         for w in &self.words {
             let chars = w.text.chars().count();
-            if position_ms >= w.end_ms {
-                out.extend(std::iter::repeat_n(1.0, chars));
-                continue;
-            }
-            if position_ms < w.start_ms {
-                out.extend(std::iter::repeat_n(0.0, chars));
-                continue;
-            }
-            let letters = w.text.trim_end().chars().count();
-            let span = w.end_ms.saturating_sub(w.start_ms).max(1) as f32;
-            let f = ((position_ms - w.start_ms) as f32 / span).clamp(0.0, 1.0);
-            // Edge center, in letters: -edge/2 at the start, past the
-            // last letter by edge/2 at the end.
-            let center = f * (letters as f32 + edge) - edge / 2.0;
+            let letters = w.text.trim_end().chars().count().max(1);
+            let span = w.end_ms.saturating_sub(w.start_ms) as f32;
+            let slice = span / letters as f32;
+            let fade = (slice * edge_chars).max(min_fade_ms).max(1.0);
+            let mut last = 0.0;
             for i in 0..chars {
-                if i >= letters {
-                    out.push(0.0);
-                    continue;
+                if i < letters {
+                    let begins = w.start_ms as f32 + slice * i as f32;
+                    last = ((pos - begins) / fade).clamp(0.0, 1.0);
                 }
-                out.push(((center - (i as f32 + 0.5)) / edge + 0.5).clamp(0.0, 1.0));
+                out.push(last);
             }
         }
         Some(out)

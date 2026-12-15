@@ -297,7 +297,7 @@ fn sung_levels_sweep_a_soft_edge_through_the_current_word() {
         ],
         romanized: None,
     };
-    let at = |ms| line.sung_levels(ms, 2.0).unwrap();
+    let at = |ms| line.sung_levels(ms, 2.0, 300.0).unwrap();
     assert_eq!(at(500).len(), 10, "one level per char");
     // Before and at the word's start: fully dim.
     assert!(at(500).iter().all(|l| *l == 0.0));
@@ -310,17 +310,36 @@ fn sung_levels_sweep_a_soft_edge_through_the_current_word() {
     assert!(mid.windows(2).take(4).all(|w| w[0] >= w[1]), "monotonic");
     // It moves every millisecond: no steps.
     assert!(at(1_510)[2] > mid[2]);
-    // Word done: every letter (and its space) fully lit; next word dim.
-    let done = at(2_000);
-    assert!(done[..6].iter().all(|l| *l == 1.0));
-    assert!(done[6..].iter().all(|l| *l == 0.0));
+    // The space follows its letter; the next word is still dim.
+    assert_eq!(mid[5], mid[4]);
+    assert!(at(1_900)[6..].iter().all(|l| *l == 0.0));
+    // The last letter finishes softly just after the word; long after,
+    // everything is lit.
+    assert!(at(2_000)[4] < 1.0);
+    assert!(at(2_200)[..6].iter().all(|l| *l == 1.0));
     assert!(at(9_000).iter().all(|l| *l == 1.0));
+    // A short, fast word never flashes on: at its end it is still
+    // fading in, and it takes the minimum fade to light fully.
+    let quick = LyricLine {
+        start_ms: 0,
+        text: "I".into(),
+        words: vec![LyricWord {
+            start_ms: 0,
+            end_ms: 80,
+            text: "I".into(),
+        }],
+        romanized: None,
+    };
+    let lit = |ms| quick.sung_levels(ms, 2.0, 300.0).unwrap()[0];
+    assert!(lit(80) < 0.3, "not lit at the end of an 80ms word");
+    assert!(lit(150) > lit(80) && lit(150) < 1.0);
+    assert_eq!(lit(300), 1.0);
     let untimed = LyricLine {
         start_ms: 0,
         text: "x".into(),
         ..Default::default()
     };
-    assert_eq!(untimed.sung_levels(10, 2.0), None);
+    assert_eq!(untimed.sung_levels(10, 2.0, 300.0), None);
 }
 
 #[test]

@@ -222,8 +222,9 @@
 - **Word-by-word lyrics** (`karaoke.rs`): lines with `words` (their
   texts joined always spell the line) sweep only on the current verse:
   a soft edge `KARAOKE_EDGE_CHARS` wide fills the sung word like a
-  loading bar (`LyricLine::sung_levels`: a word starts fully dim, ends
-  fully lit), glyphs eased between the verse color and
+  loading bar (`LyricLine::sung_levels`: a word starts fully dim, every
+  letter takes at least `KARAOKE_MIN_FADE_MS` to light so fast words
+  never flash), glyphs eased between the verse color and
   `KARAOKE_REST_ALPHA`, equal shades sharing a span, mapped onto the
   pre-broken verse (`karaoke_runs`, never re-wrap). A `KaraokeTick` at
   the animation rate refreshes the position only while word lyrics are

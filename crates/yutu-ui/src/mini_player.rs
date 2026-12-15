@@ -1777,7 +1777,13 @@ impl AppState {
                             .iter()
                             .filter(|l| !l.text.trim().is_empty())
                             .nth(at)
-                            .and_then(|l| l.sung_levels(self.karaoke_pos_ms(), KARAOKE_EDGE_CHARS))
+                            .and_then(|l| {
+                                l.sung_levels(
+                                    self.karaoke_pos_ms(),
+                                    KARAOKE_EDGE_CHARS,
+                                    KARAOKE_MIN_FADE_MS,
+                                )
+                            })
                     });
                     return self.mini_wheel(&visible, &romaji, at, sung.as_deref());
                 }

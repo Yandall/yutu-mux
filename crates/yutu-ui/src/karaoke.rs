@@ -3,8 +3,9 @@
 //!
 //! Rules:
 //! - Only the current verse sweeps: a soft edge `KARAOKE_EDGE_CHARS`
-//!   wide fills the word being sung like a loading bar
-//!   (`LyricLine::sung_levels`), sung text at the verse's own color, the
+//!   wide fills the word being sung like a loading bar, each letter
+//!   taking at least `KARAOKE_MIN_FADE_MS` to light so fast words never
+//!   flash (`LyricLine::sung_levels`), sung text at the verse's own color, the
 //!   rest at `KARAOKE_REST_ALPHA` of it. Every glyph blends smoothly
 //!   (eased, `KARAOKE_SHADES` steps); equal shades share one span.
 //! - The verse keeps its pre-broken text (`verse_breaks`): the levels
@@ -29,7 +30,11 @@ pub(crate) const KARAOKE_TICK_MS: u64 = ANIM_TICK_MS;
 pub(crate) const KARAOKE_REST_ALPHA: f32 = 0.45;
 
 /// Width of the soft edge that sweeps through a word, in characters.
-pub(crate) const KARAOKE_EDGE_CHARS: f32 = 2.5;
+pub(crate) const KARAOKE_EDGE_CHARS: f32 = 3.0;
+
+/// Shortest time a letter takes to light fully, so short, fast words
+/// fade in softly instead of flashing on.
+pub(crate) const KARAOKE_MIN_FADE_MS: f32 = 350.0;
 
 /// Shade steps a glyph blends through (finer than the eye can tell
 /// apart, coarse enough that neighbors share spans).

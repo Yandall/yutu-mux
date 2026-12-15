@@ -2089,7 +2089,11 @@ impl AppState {
                     let broken = Self::lyric_verse_lines(&l.text, col_w);
                     let color = tk().text.scale_alpha(alpha);
                     let levels = if is_current {
-                        l.sung_levels(self.karaoke_pos_ms(), KARAOKE_EDGE_CHARS)
+                        l.sung_levels(
+                            self.karaoke_pos_ms(),
+                            KARAOKE_EDGE_CHARS,
+                            KARAOKE_MIN_FADE_MS,
+                        )
                     } else {
                         None
                     };
