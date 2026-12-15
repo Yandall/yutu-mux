@@ -10,7 +10,7 @@
 //!     player never minimizes or hides it (Wayland cannot restore a
 //!     minimized window from the app, so nothing would bring it back).
 //!   - Close never raises the main window (macOS hands activation
-//!     back first, see [`MiniPlatform::yield_on_close`]); Open does.
+//!     to the app behind it and waits for that first, see [`MiniPlatform::yield_on_close`]); Open does.
 //!   - Window actions (Open, Close) float above the capsule only while
 //!     the pointer is over the mini window. Wayland only: the leave the
 //!     compositor's move grab sends as a drag starts is ignored.
@@ -262,6 +262,28 @@ fn macos_drag(id: iced::window::Id) -> iced::Task<Message> {
     .discard()
 }
 
+/// macOS: how many times Close checks that the app gave up activation
+/// (every [`MINI_YIELD_POLL_MS`]) before closing anyway.
+#[cfg(target_os = "macos")]
+const MINI_YIELD_TRIES: u8 = 15;
+#[cfg(target_os = "macos")]
+const MINI_YIELD_POLL_MS: u64 = 20;
+
+/// macOS: send `MiniCloseYielded` once the app is no longer active
+/// (activation moves asynchronously), or after the last try.
+#[cfg(target_os = "macos")]
+fn wait_until_inactive(id: iced::window::Id, tries: u8) -> iced::Task<Message> {
+    iced::window::run(id, |_| yutu_desktop::macos_window::app_is_active()).then(move |active| {
+        if !active || tries == 0 {
+            return iced::Task::done(Message::MiniCloseYielded(id));
+        }
+        iced::Task::future(tokio::time::sleep(std::time::Duration::from_millis(
+            MINI_YIELD_POLL_MS,
+        )))
+        .then(move |_| wait_until_inactive(id, tries - 1))
+    })
+}
+
 /// Windows only: ask DWM for rounded corners on the opaque capsule
 /// window (Windows 11; older versions keep square corners).
 #[cfg(target_os = "windows")]
@@ -370,8 +392,9 @@ impl MiniPlatform {
 
     /// macOS: closing the key mini window makes AppKit promote the
     /// main window (key and frontmost) while the app stays active, so
-    /// the Close action deactivates the app first: focus returns to
-    /// whatever was active before and the main window stays put.
+    /// the Close action first hands activation to the app whose window
+    /// is right below, waits until ours is inactive, then closes: the
+    /// main window stays put.
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub(crate) fn yield_on_close(self) -> bool {
         self == Self::MacOs
@@ -1069,11 +1092,11 @@ impl AppState {
     pub(crate) fn dismiss_mini_player(&mut self) -> iced::Task<Message> {
         #[cfg(target_os = "macos")]
         if let Some(mini) = self.mini.filter(|m| m.platform.yield_on_close()) {
-            let yield_focus = iced::window::run(mini.id, |_| {
-                yutu_desktop::macos_window::deactivate_app();
-            })
-            .discard();
-            return yield_focus.chain(self.close_mini_player());
+            // The window stays (and keeps drawing the pill) until the
+            // app is really inactive; `MiniCloseYielded` closes it.
+            let id = mini.id;
+            return iced::window::run(id, |_| yutu_desktop::macos_window::yield_activation())
+                .then(move |_| wait_until_inactive(id, MINI_YIELD_TRIES));
         }
         self.close_mini_player()
     }

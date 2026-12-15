@@ -858,6 +858,8 @@ pub enum Message {
     ToggleMiniPlayer,
     /// Close the mini player window (playback continues).
     MiniClose,
+    /// macOS: the app gave up activation, now close the mini window.
+    MiniCloseYielded(iced::window::Id),
     /// Close the mini player and bring the main window forward.
     MiniRestore,
     /// Grow/shrink the mini player's lyrics ticker.
