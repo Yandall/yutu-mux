@@ -848,9 +848,10 @@ struct RingState {
 }
 
 /// Pointer distance band from the ring center that counts as the
-/// ring: a little into the art edge, out to the canvas edge (the stroke
-/// alone is 3px, too thin to hit).
-const MINI_RING_HIT: (f32, f32) = (MINI_ART / 2.0 - 2.0, MINI_RING_BOX / 2.0);
+/// ring: a little into the art edge, 1px past the ring box (the stroke
+/// alone is 3px, too thin to hit). The knob room beyond stays the
+/// pill's drag space.
+const MINI_RING_HIT: (f32, f32) = (MINI_ART / 2.0 - 2.0, MINI_RING / 2.0 + 1.0);
 /// Knob radius drawn at the arc end on hover and while dragging.
 const MINI_RING_KNOB: f32 = 4.5;
 // The knob must stay inside the canvas (it clipped at the ring box
@@ -1610,9 +1611,9 @@ impl AppState {
         } else {
             MINI_PILL_H
         };
-        // The whole capsule is the drag handle: buttons capture their
-        // own presses first, so only empty space (art, title, gaps,
-        // lyrics) starts a move.
+        // The whole capsule is the drag handle: buttons and the seek
+        // ring capture their own presses first, so only empty space
+        // (art, title, gaps, lyrics) starts a move.
         let capsule: iced::Element<'_, Message> =
             mouse_area(self.mini_capsule(body.into(), radius, body_h, !opaque))
                 .on_press(Message::MiniDrag)

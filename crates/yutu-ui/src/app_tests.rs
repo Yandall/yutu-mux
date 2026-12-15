@@ -12219,13 +12219,21 @@ fn mini_pill_drags_from_any_empty_space() {
         let mut x = MINI_MARGIN + 2.0;
         while x < MINI_MARGIN + MINI_W - 2.0 {
             let got = click(x, y);
-            assert_eq!(got.len(), 1, "({x}, {y}) sent {got:?}");
-            seen.insert(got[0].clone());
+            // The progress ring seeks: a click is one preview + release.
+            let is_seek =
+                got.len() == 2 && got[0].starts_with("SeekPreview(") && got[1] == "SeekRelease";
+            if is_seek {
+                seen.insert("Seek".to_string());
+            } else {
+                assert_eq!(got.len(), 1, "({x}, {y}) sent {got:?}");
+                seen.insert(got[0].clone());
+            }
             x += 4.0;
         }
     }
     for want in [
         "MiniDrag",
+        "Seek",
         "Prev",
         "TogglePause",
         "Next",
@@ -15312,6 +15320,8 @@ fn report_plays_switch_persists_and_defaults_on() {
     let _ = s.update(Message::SetReportPlays(true));
     let (reloaded, _) = AppState::with_library_path(s.library_path.clone());
     assert!(reloaded.report_plays);
+}
+
 #[test]
 fn mini_ring_math_maps_angles_to_song_fractions() {
     use crate::mini_player::{ring_drag_frac, ring_frac, ring_hit, ring_secs};
