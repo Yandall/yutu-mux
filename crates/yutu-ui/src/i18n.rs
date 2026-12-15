@@ -506,6 +506,12 @@ impl Language {
     pub fn save_queue_empty(self) -> String {
         self.tr("save-queue-empty")
     }
+    pub fn save_queue_include_autoplay(self) -> String {
+        self.tr("save-queue-include-autoplay")
+    }
+    pub fn save_queue_is_playlist(self) -> String {
+        self.tr("save-queue-is-playlist")
+    }
     pub fn nothing_playing(self) -> String {
         self.tr("nothing-playing")
     }

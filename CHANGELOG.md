@@ -19,7 +19,7 @@
   recommendations and your recap include them (off in Settings > Sync).
 - Mini player: drag the progress ring around the cover to seek (#166).
 - Save as playlist button in the queue panel: keep a mix or radio as
-  one of your playlists (also `ctl save-queue`).
+  one of your playlists, with or without autoplay (`ctl save-queue`).
 
 ### Changed
 

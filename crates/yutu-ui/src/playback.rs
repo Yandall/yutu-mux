@@ -607,6 +607,7 @@ impl AppState {
     pub(crate) fn clear_queue(&mut self) {
         self.queue.clear();
         self.playing_from = None;
+        self.playing_from_playlist = false;
         // A newer fresh play wins over a deferred album action.
         self.pending_album = None;
         self.mix_gen = self.mix_gen.wrapping_add(1);
@@ -690,7 +691,43 @@ impl AppState {
             None => self.play_fresh(seq, &label, false),
         };
         self.playing_from = Some(label);
+        self.playing_from_playlist = false;
         self.publish_mpris();
+        task
+    }
+
+    /// Tag the queue as a playlist played as-is when `label` (a
+    /// `playlist_queue_label`) is what it now plays from: called after
+    /// a playlist play path, so a refused play (nothing playable) never
+    /// tags the old queue.
+    pub(crate) fn mark_playlist_source(&mut self, label: &str) {
+        if self.playing_from.as_deref() == Some(label) {
+            self.playing_from_playlist = true;
+        }
+    }
+
+    /// [`Self::play_fresh`] for a playlist played as-is (tagged, so the
+    /// queue panel offers no "Save as playlist").
+    pub(crate) fn play_fresh_playlist(
+        &mut self,
+        tracks: Vec<Track>,
+        label: &str,
+        shuffle: bool,
+    ) -> iced::Task<Message> {
+        let task = self.play_fresh(tracks, label, shuffle);
+        self.mark_playlist_source(label);
+        task
+    }
+
+    /// [`Self::queue_many_at`] for a playlist played as-is (tagged).
+    pub(crate) fn queue_playlist_at(
+        &mut self,
+        tracks: Vec<Track>,
+        label: &str,
+        start: usize,
+    ) -> iced::Task<Message> {
+        let task = self.queue_many_at(tracks, label, start);
+        self.mark_playlist_source(label);
         task
     }
 

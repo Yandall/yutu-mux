@@ -68,6 +68,7 @@ impl AppState {
         self.queue.jump_to(first_new + start);
         // Playback jumps into this list: it is the new "Playing from".
         self.playing_from = Some(label.clone());
+        self.playing_from_playlist = false;
         self.status = self.language.queued_tracks(&label, n);
         self.apply_volume();
         let mut tasks = art_tasks;
@@ -97,6 +98,7 @@ impl AppState {
         if was_empty {
             // An add into an empty queue starts this list: label it.
             self.playing_from = Some(label.to_string());
+            self.playing_from_playlist = false;
             self.queue.jump_to(0);
             self.apply_volume();
             return self.play_current_task();
@@ -108,6 +110,10 @@ impl AppState {
     /// radio/discovery/search). With `shuffle`, the fresh queue plays in
     /// fully shuffled order (random first track, always reshuffled).
     pub(crate) fn play_all_tracks(&mut self, shuffle: bool) -> iced::Task<Message> {
+        let playlist = matches!(
+            self.route,
+            Route::PlaylistDetail(_) | Route::RemotePlaylist(_)
+        );
         let (tracks, label) = match &self.route {
             Route::Artist(id) => {
                 let name = self.resolve_artist_name(id);
@@ -151,7 +157,11 @@ impl AppState {
         // Fresh context (like PlayNow): the old queue and tail go away,
         // then the list plays (shuffled first when asked, so the first
         // fetch already targets the random head).
-        self.play_fresh(tracks, &label, shuffle)
+        if playlist {
+            self.play_fresh_playlist(tracks, &label, shuffle)
+        } else {
+            self.play_fresh(tracks, &label, shuffle)
+        }
     }
 
     /// Shuffle-play a known track list (search hero actions): same fresh

@@ -891,7 +891,7 @@ impl AppState {
                         .size(13)
                         .color(tk().text_muted)
                         .width(Fill),
-                    self.save_queue_button(),
+                    self.queue_saveable().then(|| self.save_queue_button()),
                     button(btn_text(self.language.clear_queue(self.queue.len()), 12))
                         .style(ghost_button)
                         .on_press(Message::QueueClear)

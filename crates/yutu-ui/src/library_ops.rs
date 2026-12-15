@@ -72,16 +72,20 @@ impl AppState {
         (Some(id), task)
     }
 
-    /// Songs a queue save keeps: the manual queue in its shown order,
-    /// then the autoplay tail (a song radio lives there). Repeats are
-    /// dropped by [`Self::create_playlist`].
-    pub(crate) fn queue_save_tracks(&self) -> Vec<Track> {
-        self.queue
-            .items()
-            .iter()
-            .chain(self.autoplay.iter())
-            .cloned()
-            .collect()
+    /// Whether the queue can be saved as a playlist: something is
+    /// queued and it is not a playlist played as-is (saving one would
+    /// only copy it).
+    pub(crate) fn queue_saveable(&self) -> bool {
+        !self.playing_from_playlist && !(self.queue.is_empty() && self.autoplay.is_empty())
+    }
+
+    /// Why a queue save was refused (status line).
+    pub(crate) fn save_queue_refusal(&self) -> String {
+        if self.playing_from_playlist {
+            self.language.save_queue_is_playlist()
+        } else {
+            self.language.save_queue_empty()
+        }
     }
 
     /// New-playlist dialog CTA. Create mode makes the list right away;
@@ -103,13 +107,14 @@ impl AppState {
                     return iced::Task::none();
                 }
                 self.new_playlist = None;
+                let seed = form.seed_tracks();
                 let spec = NewPlaylistSpec {
                     title: form.title,
                     description: Some(form.description),
                     privacy: form.privacy,
                     video_ids: Vec::new(),
                 };
-                let (id, sync) = self.create_playlist(spec, form.seed);
+                let (id, sync) = self.create_playlist(spec, seed);
                 let open = id
                     .map(|id| self.update_sync(Message::OpenPlaylist(id)))
                     .unwrap_or_else(iced::Task::none);
@@ -698,7 +703,7 @@ impl AppState {
         self.autoplay.clear();
         self.autoplay_for = None;
         self.drag = None;
-        self.queue_many_at(display, &label, start)
+        self.queue_playlist_at(display, &label, start)
     }
 
     /// Fold the current search results into the page entity sets
@@ -1872,7 +1877,8 @@ impl AppState {
         let cached = self.remote_playlist_tracks(&id);
         if !cached.is_empty() {
             let label = self.search_playlist_label(&id);
-            return self.play_fresh(cached, &self.language.playlist_queue_label(&label), shuffle);
+            let label = self.language.playlist_queue_label(&label);
+            return self.play_fresh_playlist(cached, &label, shuffle);
         }
         #[cfg(feature = "innertube")]
         {

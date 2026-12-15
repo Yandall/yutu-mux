@@ -448,7 +448,7 @@ impl AppState {
         let form = self.new_playlist.as_ref()?;
         let import = form.mode == NewPlaylistMode::Import;
         // Queue save: same form, Create only, with the song count.
-        let saving_queue = !form.seed.is_empty();
+        let saving_queue = form.saving_queue;
         let label = |s: String| text(s).size(12).color(tk().text_muted);
         let field = |placeholder: String, value: &str| {
             text_input(&placeholder, value)
@@ -506,7 +506,20 @@ impl AppState {
         ];
         let mut fields = column![].spacing(14);
         if saving_queue {
-            fields = fields.push(label(self.language.save_queue_songs(form.seed.len())));
+            fields = fields.push(label(
+                self.language.save_queue_songs(form.seed_tracks().len()),
+            ));
+            // Only when there is a tail to leave out (a song radio's
+            // songs all live there).
+            if !form.seed_autoplay.is_empty() {
+                fields = fields.push(
+                    iced::widget::toggler(form.include_autoplay)
+                        .label(self.language.save_queue_include_autoplay())
+                        .on_toggle(Message::SaveQueueIncludeAutoplay)
+                        .text_size(13)
+                        .style(red_toggle),
+                );
+            }
         }
         if import {
             // Which links work lives in the tooltip, keeping the form

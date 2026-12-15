@@ -3906,6 +3906,7 @@ fn queue_restore_drops_unknown_ids() {
             volume: 0.8,
             muted: false,
             playing_from: None,
+            playing_from_playlist: false,
         })
         .unwrap();
     let (s, _) = AppState::with_library_path(path);
@@ -11463,7 +11464,8 @@ fn save_queue_dialog_saves_the_mix_with_its_autoplay_tail() {
     let _ = s.update(Message::OpenSaveQueue);
     let form = s.new_playlist.as_ref().unwrap();
     assert_eq!(form.title, "Mix of A");
-    assert_eq!(form.seed.len(), 4);
+    assert!(form.include_autoplay);
+    assert_eq!(form.seed_tracks().len(), 3);
     // Create only: the Import tab cannot be picked.
     let _ = s.update(Message::NewPlaylistModeChanged(NewPlaylistMode::Import));
     assert_eq!(
@@ -11480,6 +11482,52 @@ fn save_queue_dialog_saves_the_mix_with_its_autoplay_tail() {
     // Saving never touches playback.
     assert_eq!(s.queue.len(), 2);
     assert_eq!(s.autoplay.len(), 2);
+}
+
+#[test]
+fn save_queue_can_leave_the_autoplay_tail_out() {
+    let mut s = test_state();
+    s.queue.push(mk_track("aaaaaaaaaaa", "A", "X"));
+    s.queue.jump_to(0);
+    s.autoplay = vec![mk_track("ccccccccccc", "C", "Y")];
+    let _ = s.update(Message::OpenSaveQueue);
+    let _ = s.update(Message::NewPlaylistTitleChanged("Just A".into()));
+    let _ = s.update(Message::SaveQueueIncludeAutoplay(false));
+    assert_eq!(s.new_playlist.as_ref().unwrap().seed_tracks().len(), 1);
+    let _ = s.update(Message::SubmitNewPlaylist);
+    let ids: Vec<&str> = s.user_playlists[0]
+        .tracks
+        .iter()
+        .map(|t| t.id.as_str())
+        .collect();
+    assert_eq!(ids, ["aaaaaaaaaaa"]);
+}
+
+#[test]
+fn save_queue_is_not_offered_for_a_playlist_queue() {
+    let mut s = test_state();
+    let _ = s.update(Message::CreatePlaylist("Gym".into()));
+    let pid = s.user_playlists[0].id.clone();
+    s.user_playlists[0]
+        .tracks
+        .push(mk_track("aaaaaaaaaaa", "A", "X"));
+    let _ = s.update(Message::PlayPlaylist(pid));
+    assert!(!s.queue.is_empty());
+    assert!(s.playing_from_playlist);
+    assert!(!s.queue_saveable());
+    // Neither the dialog nor the ctl path copies it.
+    let _ = s.update(Message::OpenSaveQueue);
+    assert!(s.new_playlist.is_none());
+    let _ = s.update(Message::SaveQueueAsPlaylist("Copy".into()));
+    assert_eq!(s.user_playlists.len(), 1);
+    // The tag survives a restart.
+    assert!(s.queue_snapshot().playing_from_playlist);
+    // Replacing the queue drops the tag: a mix played next can be saved.
+    let _ = s.update(Message::QueueClear);
+    assert!(!s.playing_from_playlist);
+    s.queue.push(mk_track("bbbbbbbbbbb", "B", "X"));
+    s.queue.jump_to(0);
+    assert!(s.queue_saveable());
 }
 
 #[test]

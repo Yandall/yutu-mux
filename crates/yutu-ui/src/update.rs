@@ -1086,7 +1086,7 @@ impl AppState {
                 self.clear_queue();
                 self.autoplay.clear();
                 self.autoplay_for = None;
-                return self.queue_many_at(display, &label, start);
+                return self.queue_playlist_at(display, &label, start);
             }
             Message::PlaySearchPlaylist(id) => {
                 return self.play_search_playlist(id, false);
@@ -1106,11 +1106,8 @@ impl AppState {
                         self.status = self.language.playlist_nothing_playable(&label);
                         return iced::Task::none();
                     }
-                    return self.play_fresh(
-                        tracks,
-                        &self.language.playlist_queue_label(&label),
-                        shuffle,
-                    );
+                    let label = self.language.playlist_queue_label(&label);
+                    return self.play_fresh_playlist(tracks, &label, shuffle);
                 }
                 Err(e) => {
                     self.status = self.language.playlist_detail_error(&label, &id, &e);
@@ -1134,9 +1131,8 @@ impl AppState {
             }
             Message::OpenSaveQueue => {
                 self.close_menu();
-                let seed = self.queue_save_tracks();
-                if seed.is_empty() {
-                    self.status = self.language.save_queue_empty();
+                if !self.queue_saveable() {
+                    self.status = self.save_queue_refusal();
                     self.publish_mpris();
                     return iced::Task::none();
                 }
@@ -1145,20 +1141,34 @@ impl AppState {
                 }
                 self.new_playlist = Some(NewPlaylistForm {
                     title: self.playing_from.clone().unwrap_or_default(),
-                    seed,
+                    saving_queue: true,
+                    seed: self.queue.items().to_vec(),
+                    seed_autoplay: self.autoplay.clone(),
+                    include_autoplay: true,
                     ..NewPlaylistForm::default()
                 });
                 self.clear_hovers();
                 return Self::unfocus_task();
             }
             Message::SaveQueueAsPlaylist(title) => {
-                let seed = self.queue_save_tracks();
-                if seed.is_empty() {
-                    self.status = self.language.save_queue_empty();
+                if !self.queue_saveable() {
+                    self.status = self.save_queue_refusal();
                     self.publish_mpris();
                     return iced::Task::none();
                 }
+                let seed: Vec<Track> = self
+                    .queue
+                    .items()
+                    .iter()
+                    .chain(&self.autoplay)
+                    .cloned()
+                    .collect();
                 return self.create_playlist(NewPlaylistSpec::titled(title), seed).1;
+            }
+            Message::SaveQueueIncludeAutoplay(on) => {
+                if let Some(f) = self.new_playlist.as_mut() {
+                    f.include_autoplay = on;
+                }
             }
             Message::CloseNewPlaylist => {
                 self.new_playlist = None;
@@ -1167,7 +1177,7 @@ impl AppState {
             Message::NewPlaylistModeChanged(mode) => {
                 if let Some(f) = self.new_playlist.as_mut() {
                     // A queue save is Create only.
-                    if !f.busy && f.seed.is_empty() {
+                    if !f.busy && !f.saving_queue {
                         f.mode = mode;
                         f.error = None;
                     }
@@ -2485,7 +2495,8 @@ impl AppState {
                 let title = p.title.clone();
                 let ordered = self.playlist_ordered_tracks(&p);
                 // queue_many resolves each row against the catalog itself.
-                let task = self.queue_many(ordered, self.language.playlist_queue_label(&title));
+                let label = self.language.playlist_queue_label(&title);
+                let task = self.queue_playlist_at(ordered, &label, 0);
                 self.publish_mpris();
                 return task;
             }
@@ -2520,6 +2531,8 @@ impl AppState {
                 self.status = self.language.playlist_queued(&title, n);
                 self.publish_mpris();
                 if was_empty {
+                    // The queue is just this playlist.
+                    self.playing_from_playlist = true;
                     self.queue.jump_to(0);
                     self.apply_volume();
                     return self.play_current_task();
@@ -2543,11 +2556,8 @@ impl AppState {
                 self.cancel_drag();
                 self.cancel_pl_drag();
                 // Shuffle ignores display order (always reshuffled).
-                return self.play_fresh(
-                    p.tracks.clone(),
-                    &self.language.playlist_queue_label(&title),
-                    true,
-                );
+                let label = self.language.playlist_queue_label(&title);
+                return self.play_fresh_playlist(p.tracks.clone(), &label, true);
             }
             Message::CursorMoved(p) => {
                 self.cursor = Some(p);

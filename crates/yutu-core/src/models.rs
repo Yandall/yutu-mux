@@ -320,6 +320,8 @@ pub struct QueueSnapshot {
     pub muted: bool,
     /// "Playing from" context label (e.g. a started mix), if any.
     pub playing_from: Option<String>,
+    /// The queue is a playlist played as-is (no "Save as playlist").
+    pub playing_from_playlist: bool,
 }
 
 impl Default for QueueSnapshot {
@@ -333,6 +335,7 @@ impl Default for QueueSnapshot {
             volume: 0.8,
             muted: false,
             playing_from: None,
+            playing_from_playlist: false,
         }
     }
 }
