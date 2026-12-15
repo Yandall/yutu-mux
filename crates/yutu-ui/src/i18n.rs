@@ -859,6 +859,12 @@ impl Language {
     pub fn lyrics_romaji_failed(self) -> String {
         self.tr("lyrics-romaji-failed")
     }
+    pub fn report_plays_label(self) -> String {
+        self.tr("report-plays-label")
+    }
+    pub fn report_plays_hint(self) -> String {
+        self.tr("report-plays-hint")
+    }
     pub fn appearance_section(self) -> String {
         self.tr("appearance-section")
     }
