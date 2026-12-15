@@ -332,6 +332,24 @@ pub(crate) fn cookie_session_exists() -> bool {
     )
 }
 
+/// Set once this run has read or written the saved session: from then
+/// on the keychain is unlocked, so background work (the cookie refresh)
+/// may read it without ever being the reason for an OS password prompt.
+#[cfg(feature = "innertube")]
+static SESSION_UNLOCKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The saved session was read or written this run (see
+/// [`SESSION_UNLOCKED`]).
+#[cfg(feature = "innertube")]
+pub(crate) fn session_unlocked() -> bool {
+    SESSION_UNLOCKED.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+#[cfg(feature = "innertube")]
+pub(crate) fn mark_session_unlocked() {
+    SESSION_UNLOCKED.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// Load the saved header from the keychain (migrating the legacy file).
 /// Hermetic under test (see [`load_scrobble_secret`]): unit builds fail
 /// fast without touching the keychain, so logout/sync paths can never
@@ -344,10 +362,32 @@ pub(crate) fn load_cookie_header() -> Result<String, String> {
     }
     #[cfg(not(test))]
     {
-        yutu_core::load_cookie_session(
+        let header = yutu_core::load_cookie_session(
+            std::path::Path::new(&cookie_session_path()),
+            std::path::Path::new(&cookie_keyring_marker_path()),
+        )?;
+        mark_session_unlocked();
+        Ok(header)
+    }
+}
+
+/// Save a refreshed session header over the stored one (keychain, 0600
+/// file fallback). Hermetic under test like [`load_cookie_header`].
+#[cfg(feature = "innertube")]
+pub(crate) fn save_cookie_header(header: &str) -> Result<(), String> {
+    #[cfg(test)]
+    {
+        let _ = header;
+        Ok(())
+    }
+    #[cfg(not(test))]
+    {
+        yutu_core::save_cookie_session(
+            header,
             std::path::Path::new(&cookie_session_path()),
             std::path::Path::new(&cookie_keyring_marker_path()),
         )
+        .map(|_| ())
     }
 }
 

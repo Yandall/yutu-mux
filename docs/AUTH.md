@@ -29,6 +29,25 @@ all happen on Google's page; the app never sees them.
   holds and the copy stops working after some hours.
 - `yutu-mux ctl sign-in` opens the same window.
 
+## Keeping the session fresh
+
+A browser tab keeps a Google session alive by taking the cookies Google
+replaces as it is used, and by asking for fresh ones every few minutes.
+A copy that never does ages until Google treats it as stale. So while
+signed in (either way), the app does what the tab does
+(`yutu_core::cookie_refresh`):
+
+- Every 10 minutes it asks `accounts.youtube.com/RotateCookies` for
+  fresh cookies, and it keeps the replaced cookies the connect page
+  load sends back. Only cookies for all of youtube.com are taken, never
+  deletions; the updated session goes back to the keychain.
+- It only starts once the app has already read the session this run
+  (a connect, sync or search), so a refresh is never the reason for a
+  keychain password prompt.
+- If Google answers that the session is gone (HTTP 401), the app signs
+  out and says so; any other failure (offline) just waits for the next
+  refresh. Answers from before a sign-out or a new sign-in are dropped.
+
 ## Cookie login (fallback)
 
 1. Fresh browser private window → log into YouTube Music → export cookies

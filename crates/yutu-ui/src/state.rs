@@ -1090,6 +1090,15 @@ pub enum Message {
     /// The sign-in window closed: signed in, cancelled or failed.
     #[cfg(feature = "innertube")]
     SignInWindowClosed(yutu_core::sign_in_window::Outcome),
+    /// A cookie refresh finished: `Some` carries the session with
+    /// Google's replaced cookies (redacted `Debug`), `None` means
+    /// nothing changed. `gen` drops answers from before a sign-out or
+    /// a new sign-in.
+    #[cfg(feature = "innertube")]
+    CookieRefreshed {
+        gen: u64,
+        result: Result<Option<yutu_core::CookieAuth>, yutu_core::cookie_refresh::RefreshError>,
+    },
     /// First import stage done (songs + liked + playlist headers).
     #[cfg(feature = "innertube")]
     ImportStageReady {

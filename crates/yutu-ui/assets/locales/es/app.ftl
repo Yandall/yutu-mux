@@ -306,6 +306,7 @@ sign-in-explainer = Abre la página de inicio de sesión de Google en su propia 
 cookie-file-alternative = O importa un archivo de cookies: inicia sesión en music.youtube.com en tu navegador, exporta tus cookies con la extensión Get cookies.txt, luego elige el archivo y pulsa Importar.
 sign-in-window-title = Inicia sesión en YouTube Music
 sign-in-waiting = Termina de iniciar sesión en la ventana de Google…
+session-revoked = Falló la comprobación de sesión: Google cerró tu sesión. Vuelve a iniciar sesión en Ajustes.
 import-button = Importar
 sync-section-title = Sincronizar cambios web
 sync-now = Sincronizar ahora

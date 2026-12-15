@@ -139,6 +139,11 @@ async fn fetch_login_page(cookies: Option<&str>) -> Result<String, String> {
         .await
         .map_err(|e| format!("login page request failed: {e}"))?;
     let status = resp.status();
+    // Google replaces session cookies on signed-in page loads: keep
+    // them for the next refresh of this session.
+    if let Some(cookies) = cookies {
+        crate::cookie_refresh::note_response(cookies, resp.headers());
+    }
     if !status.is_success() {
         return Err(format!("login page returned HTTP {status}"));
     }

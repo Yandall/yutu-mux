@@ -616,6 +616,15 @@ pub struct AppState {
     /// The sign-in window is open (its button shows the spinner).
     #[cfg(feature = "innertube")]
     pub(crate) sign_in_open: bool,
+    /// Cookie refresh: when the last one started, whether one is in
+    /// flight, and the session generation (bumped on every sign-in and
+    /// sign-out, so a late answer never saves over another session).
+    #[cfg(feature = "innertube")]
+    pub(crate) cookie_refresh_at: Option<std::time::Instant>,
+    #[cfg(feature = "innertube")]
+    pub(crate) cookie_refresh_busy: bool,
+    #[cfg(feature = "innertube")]
+    pub(crate) session_gen: u64,
     /// Staged import progress: songs (liked) in the base stage, playlists
     /// done/total, plus the run generation (stale playlist arrivals from
     /// an older run are ignored). Powers the per-playlist status line.

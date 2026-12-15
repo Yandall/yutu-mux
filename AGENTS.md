@@ -99,7 +99,13 @@
   (the UI stays pure Iced), hides the button without it and keeps
   cookie-file import below as the fallback. Both feed the same import
   (`ImportKind::SignIn` vs `Cookie`: only a file import offers the
-  export cleanup). Never paste cookie contents; secrets only via env
+  export cleanup). The session stays fresh like a browser tab's
+  (`yutu_core::cookie_refresh`): `RotateCookies` every 10 min plus the
+  connect page's `Set-Cookie` (youtube.com-wide only, no deletions,
+  tagged by `SAPISID`), saved back to the keychain; it starts only
+  once this run read the keychain (`session_unlocked`, no prompts) and
+  a 401 signs out with a failure line (`session_gen` drops stale
+  answers). Never paste cookie contents; secrets only via env
   vars at test time. Signed-in cookie rows carry no import button:
   Sync now (Sync section) is the one refresh.
 

@@ -1420,18 +1420,61 @@ impl AppState {
         );
         match stash {
             Ok(yutu_core::SecureBackend::File) => {
+                crate::storage::mark_session_unlocked();
                 yutu_core::app_log::warn(
                     "yutu-login",
                     "keychain unavailable: session saved to file",
                 );
             }
-            Ok(yutu_core::SecureBackend::Keyring) => {}
+            Ok(yutu_core::SecureBackend::Keyring) => crate::storage::mark_session_unlocked(),
             Err(e) => {
                 yutu_core::app_log::error("yutu-login", format_args!("session stash failed: {e}"));
             }
         }
         Self::persist_base_pull(&library_path, &base);
         Ok(Self::staged_of(backend, base))
+    }
+
+    /// A cookie refresh is due: signed in with a cookie session, the
+    /// keychain already read this run (a refresh never causes a password
+    /// prompt), none in flight, and the interval passed since the last.
+    #[cfg(feature = "innertube")]
+    pub(crate) fn cookie_refresh_due(&self, now: std::time::Instant) -> bool {
+        refresh_due(
+            self.cookie_logged_in && !self.cookie_refresh_busy,
+            crate::storage::session_unlocked(),
+            self.cookie_refresh_at,
+            now,
+        )
+    }
+
+    /// Start a cookie refresh (see [`Self::cookie_refresh_due`]).
+    #[cfg(feature = "innertube")]
+    pub(crate) fn start_cookie_refresh(&mut self, now: std::time::Instant) -> iced::Task<Message> {
+        self.cookie_refresh_busy = true;
+        self.cookie_refresh_at = Some(now);
+        Self::cookie_refresh_task(self.session_gen)
+    }
+
+    /// Refresh the saved session's cookies (see
+    /// [`yutu_core::cookie_refresh`]): read it, rotate, hand back the new
+    /// header when Google replaced any (saved by the handler, which
+    /// knows whether the user signed out meanwhile).
+    #[cfg(feature = "innertube")]
+    pub(crate) fn cookie_refresh_task(gen: u64) -> iced::Task<Message> {
+        use yutu_core::cookie_refresh::{refresh, RefreshError};
+        iced::Task::perform(
+            async move {
+                let header = load_cookie_header().map_err(RefreshError::Failed)?;
+                match refresh(&header).await? {
+                    Some(new) => yutu_core::CookieAuth::from_header_str(&new)
+                        .map(Some)
+                        .map_err(RefreshError::Failed),
+                    None => Ok(None),
+                }
+            },
+            move |result| Message::CookieRefreshed { gen, result },
+        )
     }
 
     /// Open the "Sign in with Google" window (the `yutu-mux-login`

@@ -14773,3 +14773,86 @@ fn control_sign_in_opens_the_window_or_says_why_not() {
     let err = control_call(&mut s, "sign-in").unwrap_err();
     assert!(err.contains("already signed in"), "{err}");
 }
+
+#[cfg(feature = "innertube")]
+#[test]
+fn cookie_refresh_waits_for_the_keychain_and_its_interval() {
+    use std::time::{Duration, Instant};
+    let now = Instant::now();
+    let interval = Duration::from_secs(yutu_core::cookie_refresh::REFRESH_INTERVAL_SECS);
+    // Right away once signed in and the keychain was read this run.
+    assert!(refresh_due(true, true, None, now));
+    // Never the reason for a keychain prompt, never while signed out
+    // or while one is in flight.
+    assert!(!refresh_due(true, false, None, now));
+    assert!(!refresh_due(false, true, None, now));
+    // Then once per interval.
+    let last = now - interval + Duration::from_secs(1);
+    assert!(!refresh_due(true, true, Some(last), now));
+    assert!(refresh_due(true, true, Some(now - interval), now));
+}
+
+#[cfg(feature = "innertube")]
+#[test]
+fn cookie_refresh_answers_belong_to_their_session() {
+    use yutu_core::cookie_refresh::RefreshError;
+    let mut s = test_state();
+    s.cookie_logged_in = true;
+    s.cookie_refresh_busy = true;
+    let gen = s.session_gen;
+
+    // A hiccup keeps the session; the next interval retries.
+    let _ = s.update(Message::CookieRefreshed {
+        gen,
+        result: Err(RefreshError::Failed("offline".into())),
+    });
+    assert!(s.cookie_logged_in && !s.cookie_refresh_busy);
+    assert!(!s.language.is_failure_line(&s.status), "{}", s.status);
+
+    // Nothing replaced: nothing to do.
+    s.cookie_refresh_busy = true;
+    let _ = s.update(Message::CookieRefreshed {
+        gen,
+        result: Ok(None),
+    });
+    assert!(s.cookie_logged_in && !s.cookie_refresh_busy);
+
+    // A sign-out in between: the old session's answer changes nothing,
+    // not even a revocation.
+    let _ = s.update(Message::CookieLogout);
+    assert_ne!(s.session_gen, gen);
+    s.cookie_logged_in = true; // signed in again since
+    let _ = s.update(Message::CookieRefreshed {
+        gen,
+        result: Err(RefreshError::Revoked),
+    });
+    assert!(
+        s.cookie_logged_in,
+        "a stale answer signed the new session out"
+    );
+
+    // Google ended the current session: signed out, and it says so.
+    let gen = s.session_gen;
+    let _ = s.update(Message::CookieRefreshed {
+        gen,
+        result: Err(RefreshError::Revoked),
+    });
+    assert!(!s.cookie_logged_in);
+    assert!(s.language.is_failure_line(&s.status), "{}", s.status);
+    assert_ne!(s.session_gen, gen, "later answers of it are stale too");
+}
+
+#[cfg(feature = "innertube")]
+#[test]
+fn a_new_sign_in_drops_refreshes_of_the_old_session() {
+    use yutu_core::sign_in_window::Outcome;
+    let mut s = sign_in_ready();
+    s.cookie_refresh_busy = true;
+    let gen = s.session_gen;
+    let _ = s.update(Message::SignInWithGoogle);
+    let _ = s.update(Message::SignInWindowClosed(Outcome::Signed(
+        "SID=a; SAPISID=b".into(),
+    )));
+    assert_ne!(s.session_gen, gen);
+    assert!(!s.cookie_refresh_busy);
+}

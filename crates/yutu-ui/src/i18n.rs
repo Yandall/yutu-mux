@@ -1000,6 +1000,9 @@ impl Language {
     pub fn sign_in_waiting(self) -> String {
         self.tr("sign-in-waiting")
     }
+    pub fn session_revoked(self) -> String {
+        self.tr("session-revoked")
+    }
     pub fn choose_cookies_file(self) -> String {
         self.tr("choose-cookies-file")
     }

@@ -7,6 +7,10 @@
 - Sign in with Google: Settings > Account opens Google's sign-in page
   in its own window, no cookie file export needed.
 - `ctl sign-in` opens the same sign-in window.
+- Signed-in sessions refresh their cookies in the background, like a
+  browser tab, so you stay signed in longer.
+- If Google ends your session, the app signs you out and says so
+  instead of failing quietly.
 
 ### Changed
 
