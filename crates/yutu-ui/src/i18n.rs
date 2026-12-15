@@ -515,9 +515,6 @@ impl Language {
     pub fn nothing_playing(self) -> String {
         self.tr("nothing-playing")
     }
-    pub fn loading_ellipsis(self) -> String {
-        self.tr("loading-ellipsis")
-    }
     // Home shelves.
     pub fn quick_picks(self) -> String {
         self.tr("quick-picks")

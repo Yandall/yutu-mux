@@ -1757,12 +1757,7 @@ impl AppState {
         use iced::widget::{button, column, container, row, text, text::Wrapping};
         use iced::Fill;
         let current = self.queue.current();
-        let loading = self.loading_track.is_some();
-        let title = if loading {
-            self.language.loading_ellipsis()
-        } else {
-            current.map(|t| t.title.clone()).unwrap_or_default()
-        };
+        let title = current.map(|t| t.title.clone()).unwrap_or_default();
         let artist = current.map(|t| t.artist.clone()).unwrap_or_default();
         let duration = self.audio_duration();
         let frac = if duration > 0.0 {
@@ -1805,7 +1800,6 @@ impl AppState {
         ]
         .spacing(10.0 - MINI_RING_PAD)
         .align_y(iced::alignment::Vertical::Center);
-        let play_icon = if self.paused { "play" } else { "pause" };
         let lyrics_btn: iced::Element<'_, Message> = if lyrics_open {
             button(ctrl_box(btn_icon("mic-vocal", 14.0, ART_FG)))
                 .style(accent_button)
@@ -1818,7 +1812,7 @@ impl AppState {
         let controls = row![
             handle,
             mini_icon_button("skip-back", Message::Prev),
-            button(ctrl_box(btn_icon(play_icon, 16.0, MINI_PLAY_GLYPH)))
+            button(ctrl_box(self.play_glyph(16.0, MINI_PLAY_GLYPH)))
                 .style(mini_play_button)
                 .on_press(Message::TogglePause)
                 .padding(9),

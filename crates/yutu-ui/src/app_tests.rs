@@ -6447,6 +6447,29 @@ fn new_load_resets_position_and_marks_loading() {
 }
 
 #[test]
+fn loading_song_keeps_its_title_and_spins_the_play_button() {
+    let mut s = test_state();
+    let _ = s.update(Message::PlayNow("m1".into()));
+    assert!(s.loading_track.is_some());
+    // The bar names the loading song: no "Loading…" stand-in title.
+    let title = s.queue.current().map(|t| t.title.clone()).unwrap();
+    let size = iced::Size::new(1280.0, 800.0);
+    {
+        let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), size, s.view());
+        assert!(sim.find(title.as_str()).is_ok(), "{title}");
+        assert!(sim.find("Loading…").is_err());
+    }
+    // The play button's loader turns on Animate ticks, one step each.
+    assert!(s.spinner_running() && s.animating());
+    let f0 = s.spin_frame;
+    let _ = s.update(Message::Animate);
+    assert_eq!(s.spin_frame, f0 + 1);
+    // Loaded: the spinner stops (play/pause glyph is back).
+    s.loading_track = None;
+    assert!(!s.spinner_running());
+}
+
+#[test]
 fn play_next_inserts_after_current() {
     let mut s = test_state();
     // Empty queue: behaves like enqueue-and-play.

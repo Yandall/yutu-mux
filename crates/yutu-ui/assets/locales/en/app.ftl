@@ -236,7 +236,6 @@ save-queue-empty = Nothing in the queue to save.
 save-queue-include-autoplay = Include autoplay
 save-queue-is-playlist = This queue is already a playlist.
 nothing-playing = Nothing playing
-loading-ellipsis = Loading…
 volume = Volume { $pct }%
 volume-muted = Volume { $pct }% (muted)
 repeat-off = off

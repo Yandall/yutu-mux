@@ -236,7 +236,6 @@ save-queue-empty = No hay nada en la fila para guardar.
 save-queue-include-autoplay = Incluir reproducción automática
 save-queue-is-playlist = Esta fila ya es una lista.
 nothing-playing = Nada en reproducción
-loading-ellipsis = Cargando…
 volume = Volumen { $pct }%
 volume-muted = Volumen { $pct }% (silenciado)
 repeat-off = no

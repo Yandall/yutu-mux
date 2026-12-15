@@ -1095,26 +1095,35 @@ impl AppState {
         }
     }
 
+    /// Play button glyph: the spinning loader while a song loads (the
+    /// title keeps the song's name), else play or pause. Shared by the
+    /// player bar and the mini player.
+    pub(crate) fn play_glyph(
+        &self,
+        size: f32,
+        color: iced::Color,
+    ) -> iced::Element<'static, Message> {
+        if self.loading_track.is_some() {
+            Self::spinner_frame(self.spin_frame, size, color)
+        } else {
+            btn_icon(if self.paused { "play" } else { "pause" }, size, color)
+        }
+    }
+
     pub(crate) fn player_view(&self) -> iced::Element<'_, Message> {
         use iced::widget::{button, column, container, mouse_area, row, text, text::Wrapping};
         use iced::Fill;
         let ww = self.window.map(|s| s.width).unwrap_or(1280.0);
         let mode = player_layout_mode(ww);
         let current = self.queue.current().cloned();
-        let loading = self.loading_track.is_some();
-        let title: String = if loading {
-            self.language.loading_ellipsis()
-        } else {
-            current
-                .as_ref()
-                .map(|t| t.title.clone())
-                .unwrap_or_default()
-        };
+        let title: String = current
+            .as_ref()
+            .map(|t| t.title.clone())
+            .unwrap_or_default();
         let artist: String = current
             .as_ref()
             .map(|t| t.artist.clone())
             .unwrap_or_default();
-        let play_icon = if self.paused { "play" } else { "pause" };
         let duration = self.audio_duration();
         let slider_max = duration.max(1.0);
         let shown_pos = self
@@ -1273,7 +1282,7 @@ impl AppState {
                         .padding(6)
                         .into()
                 ),
-                button(ctrl_box(btn_icon(play_icon, 18.0, tk().on_play_button)))
+                button(ctrl_box(self.play_glyph(18.0, tk().on_play_button)))
                     .style(play_button_style)
                     .on_press(Message::TogglePause)
                     .padding(8),
@@ -1429,7 +1438,7 @@ impl AppState {
                     .on_press(Message::Prev)
                     .padding(pad_side)
                     .into(),
-                BarItem::Play => button(ctrl_box(btn_icon(play_icon, 18.0, tk().on_play_button)))
+                BarItem::Play => button(ctrl_box(self.play_glyph(18.0, tk().on_play_button)))
                     .style(play_button_style)
                     .on_press(Message::TogglePause)
                     .padding(pad_play)

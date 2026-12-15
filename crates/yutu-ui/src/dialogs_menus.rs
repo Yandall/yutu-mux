@@ -1337,16 +1337,24 @@ impl AppState {
             || self.pl_search_expand != self.pl_search_expand_target()
             || self.drag_gap != self.drag_gap_target()
             || self.scroll_fading()
-            || self.pipeline_busy()
-            || self.artist_full_loading.is_some()
+            || self.spinner_running()
             || self.lyrics_gliding()
             || self.verse_gliding()
             || self.modal_animating()
+            || self.accent_glide.is_some()
+            || self.drag_edge_velocity().is_some()
+    }
+
+    /// Any loader glyph turning: the shared `spin_frame` advances one
+    /// step per `Animate` tick while this holds (never more, so two
+    /// spinners at once keep the same speed).
+    pub(crate) fn spinner_running(&self) -> bool {
+        self.pipeline_busy()
+            || self.artist_full_loading.is_some()
             || self.update_checking
             || self.update_phase != UpdatePhase::Idle
-            || self.accent_glide.is_some()
             || self.cast_spinning()
-            || self.drag_edge_velocity().is_some()
+            || self.loading_track.is_some()
     }
 
     /// The live row drag's list and its edge auto-scroll speed (px per

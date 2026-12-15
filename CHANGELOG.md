@@ -27,6 +27,8 @@
   Sign in with Google (#167).
 - The Flatpak build includes the Sign in with Google window (it now
   uses the GNOME runtime).
+- A loading song keeps its title in the player bar and mini player;
+  the play button spins until it starts.
 - Drag the mini player from any empty spot on the pill, not just the
   cover and title (#171).
 - Now Playing shows the art beside the lyrics on any window wide and

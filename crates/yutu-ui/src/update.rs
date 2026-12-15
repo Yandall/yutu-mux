@@ -2228,19 +2228,12 @@ impl AppState {
                             *o = (*o - SCROLL_FADE_STEP).max(0.0);
                         }
                     }
-                    // Spinners advance while the pipeline runs or the
-                    // artist full shelf loads (the frame drives the
-                    // rotated glyphs; nothing else moves). Update probes
-                    // and downloads turn their own spinners the same way
-                    // on every build config.
-                    #[cfg(feature = "innertube")]
-                    if self.pipeline_busy() || self.artist_full_loading.is_some() {
-                        self.spin_frame = self.spin_frame.wrapping_add(1);
-                    }
-                    if self.update_checking || self.update_phase != UpdatePhase::Idle {
-                        self.spin_frame = self.spin_frame.wrapping_add(1);
-                    }
-                    if self.cast_spinning() {
+                    // Spinners advance one step per tick while anything
+                    // spins (the frame drives the rotated glyphs; nothing
+                    // else moves): the pipeline, the artist full shelf,
+                    // update probes and downloads, the cast picker, and
+                    // the play button while a song loads.
+                    if self.spinner_running() {
                         self.spin_frame = self.spin_frame.wrapping_add(1);
                     }
                     // While lines resize after a verse change, re-measure
