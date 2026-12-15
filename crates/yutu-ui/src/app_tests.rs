@@ -5503,10 +5503,11 @@ fn save_artwork_replaces_sibling_extensions() {
 
 /// Synced fixture: two verses, a stanza gap, then a third verse.
 /// `position_secs` picks the highlight; geometry is hand-checked
-/// below (window 1280x800, default sidebars).
+/// below (window 1230x800, default sidebars: the stacked Now Playing,
+/// just under the two-column width, with the full 560px lyrics column).
 fn synced_state(pos_secs: f64) -> AppState {
     let mut s = test_state();
-    let _ = s.update(Message::WindowResized(iced::Size::new(1280.0, 800.0)));
+    let _ = s.update(Message::WindowResized(iced::Size::new(1230.0, 800.0)));
     s.queue.push(mk_track("m1", "T", "A"));
     s.lyrics_cache.insert(
         ("m1".into(), LyricsProvider::Lrclib),
@@ -8635,7 +8636,8 @@ fn center_width_is_window_minus_panels_and_gaps() {
     assert!((s.center_width() - 728.0).abs() < 0.01);
     // Body: capped center minus 2 x 20 padding.
     assert!((s.content_width() - 688.0).abs() < 0.01);
-    assert!((s.lyrics_col_w() - 560.0).abs() < 0.01);
+    // Two-column Now Playing: content minus hero column and gap.
+    assert!((s.lyrics_col_w() - 328.0).abs() < 0.01);
 }
 
 fn settle(s: &mut AppState) {
@@ -8797,9 +8799,15 @@ fn content_adapts_to_width() {
     assert_eq!(s.quick_picks_cols(), 2);
     assert!(s.rows_show_heart());
     assert!(!s.hero_stacked());
-    assert!(!s.np_two_col());
+    // Art and lyrics already fit side by side here.
+    assert!(s.np_two_col());
+    assert!(s.lyrics_col_w() >= NP_LYRICS_MIN_W);
     assert_eq!(row_title_budget(s.content_width()), 45);
     assert_eq!(s.content_cap(), CENTER_MAX_W);
+    // Too short for the fixed hero: stacked again.
+    let _ = s.update(Message::WindowResized(iced::Size::new(1280.0, 560.0)));
+    settle(&mut s);
+    assert!(!s.np_two_col());
     // Wide: raised cap, side-by-side Now Playing.
     let _ = s.update(Message::WindowResized(iced::Size::new(1920.0, 1000.0)));
     settle(&mut s);

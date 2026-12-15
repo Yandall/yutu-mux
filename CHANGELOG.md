@@ -13,6 +13,8 @@
 
 - Drag the mini player from any empty spot on the pill, not just the
   cover and title (#171).
+- Now Playing shows the art beside the lyrics on any window wide and
+  tall enough for both, not only on very wide ones (#170).
 
 ### Fixed
 
