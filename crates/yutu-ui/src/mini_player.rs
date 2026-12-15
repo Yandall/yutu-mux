@@ -9,6 +9,8 @@
 //!   - The main window keeps running untouched: opening the mini
 //!     player never minimizes or hides it (Wayland cannot restore a
 //!     minimized window from the app, so nothing would bring it back).
+//!   - Close never raises the main window (macOS hands activation
+//!     to the app behind it and waits for that first, see [`MiniPlatform::yield_on_close`]); Open does.
 //!   - Window actions (Open, Close) float above the capsule only while
 //!     the pointer is over the mini window. Wayland only: the leave the
 //!     compositor's move grab sends as a drag starts is ignored.
@@ -17,7 +19,8 @@
 //!     focus, Wayland size-hint re-pin and grab leave, client positions
 //!     on X11, macOS and Windows, macOS layer gravity (no stretched
 //!     frame while the lyrics toggle resizes the window).
-//!   - The art and title are the drag handle (no title bar). macOS:
+//!   - The whole capsule is the drag handle (no title bar): any press
+//!     outside a button moves the window. macOS:
 //!     the drag starts from the held press, so a click that focuses
 //!     the window never grabs it by its top-left corner.
 //!   - Sizes are logical units times the UI scale, so the window always
@@ -259,6 +262,28 @@ fn macos_drag(id: iced::window::Id) -> iced::Task<Message> {
     .discard()
 }
 
+/// macOS: how many times Close checks that the app gave up activation
+/// (every [`MINI_YIELD_POLL_MS`]) before closing anyway.
+#[cfg(target_os = "macos")]
+const MINI_YIELD_TRIES: u8 = 15;
+#[cfg(target_os = "macos")]
+const MINI_YIELD_POLL_MS: u64 = 20;
+
+/// macOS: send `MiniCloseYielded` once the app is no longer active
+/// (activation moves asynchronously), or after the last try.
+#[cfg(target_os = "macos")]
+fn wait_until_inactive(id: iced::window::Id, tries: u8) -> iced::Task<Message> {
+    iced::window::run(id, |_| yutu_desktop::macos_window::app_is_active()).then(move |active| {
+        if !active || tries == 0 {
+            return iced::Task::done(Message::MiniCloseYielded(id));
+        }
+        iced::Task::future(tokio::time::sleep(std::time::Duration::from_millis(
+            MINI_YIELD_POLL_MS,
+        )))
+        .then(move |_| wait_until_inactive(id, tries - 1))
+    })
+}
+
 /// Windows only: ask DWM for rounded corners on the opaque capsule
 /// window (Windows 11; older versions keep square corners).
 #[cfg(target_os = "windows")]
@@ -362,6 +387,16 @@ impl MiniPlatform {
     /// window would otherwise grab it by its top-left corner).
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub(crate) fn appkit_drag(self) -> bool {
+        self == Self::MacOs
+    }
+
+    /// macOS: closing the key mini window makes AppKit promote the
+    /// main window (key and frontmost) while the app stays active, so
+    /// the Close action first hands activation to the app whose window
+    /// is right below, waits until ours is inactive, then closes: the
+    /// main window stays put.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub(crate) fn yield_on_close(self) -> bool {
         self == Self::MacOs
     }
 
@@ -1052,6 +1087,20 @@ impl AppState {
         close
     }
 
+    /// The mini player's own Close action: close it without bringing
+    /// the main window forward (Open is `restore_from_mini`).
+    pub(crate) fn dismiss_mini_player(&mut self) -> iced::Task<Message> {
+        #[cfg(target_os = "macos")]
+        if let Some(mini) = self.mini.filter(|m| m.platform.yield_on_close()) {
+            // The window stays (and keeps drawing the pill) until the
+            // app is really inactive; `MiniCloseYielded` closes it.
+            let id = mini.id;
+            return iced::window::run(id, |_| yutu_desktop::macos_window::yield_activation())
+                .then(move |_| wait_until_inactive(id, MINI_YIELD_TRIES));
+        }
+        self.close_mini_player()
+    }
+
     /// The mini window moved (or Hyprland reported where it is).
     pub(crate) fn mini_moved(&mut self, at: iced::Point) {
         self.mini_pos = Some(at);
@@ -1402,7 +1451,14 @@ impl AppState {
         } else {
             MINI_PILL_H
         };
-        let capsule = self.mini_capsule(body.into(), radius, body_h, !opaque);
+        // The whole capsule is the drag handle: buttons capture their
+        // own presses first, so only empty space (art, title, gaps,
+        // lyrics) starts a move.
+        let capsule: iced::Element<'_, Message> =
+            mouse_area(self.mini_capsule(body.into(), radius, body_h, !opaque))
+                .on_press(Message::MiniDrag)
+                .interaction(iced::mouse::Interaction::Grab)
+                .into();
         // Opaque window (Windows): the window is the capsule itself, no
         // chip row or shadow margin (they would paint black).
         let content: iced::Element<'_, Message> = if opaque {
@@ -1534,11 +1590,11 @@ impl AppState {
             .into()
     }
 
-    /// Header row: ring art and title (the drag handle), transport,
+    /// Header row: ring art and title, transport,
     /// lyrics toggle; with `inline_chips` (opaque window, hovered) the
     /// Open/Close actions as icon buttons in place of the title.
     fn mini_header_row(&self, lyrics_open: bool, inline_chips: bool) -> iced::Element<'_, Message> {
-        use iced::widget::{button, column, container, mouse_area, row, text, text::Wrapping};
+        use iced::widget::{button, column, container, row, text, text::Wrapping};
         use iced::Fill;
         let current = self.queue.current();
         let loading = self.loading_track.is_some();
@@ -1599,9 +1655,7 @@ impl AppState {
             mini_icon_button("mic-vocal", Message::MiniToggleLyrics).into()
         };
         let controls = row![
-            mouse_area(handle)
-                .on_press(Message::MiniDrag)
-                .interaction(iced::mouse::Interaction::Grab),
+            handle,
             mini_icon_button("skip-back", Message::Prev),
             button(ctrl_box(btn_icon(play_icon, 16.0, MINI_PLAY_GLYPH)))
                 .style(mini_play_button)

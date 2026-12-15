@@ -12177,6 +12177,56 @@ fn mini_player_opens_once_toggles_lyrics_and_closes() {
     assert!(s.mini.is_none());
 }
 
+/// Any press on the pill outside a button drags the window (not just
+/// the art and title); presses on buttons only send their action.
+#[test]
+fn mini_pill_drags_from_any_empty_space() {
+    use crate::mini_player::{
+        MiniPlatform, MINI_CHIPS_GAP, MINI_CHIPS_H, MINI_MARGIN, MINI_PILL_H, MINI_W,
+    };
+    let mut s = test_state();
+    s.queue.push(mk_track("m1", "T", "A"));
+    let _ = s.update(Message::OpenMiniPlayer);
+    s.mini.as_mut().unwrap().platform = MiniPlatform::X11;
+    let size = crate::mini_player::mini_content_size(false, MiniPlatform::X11);
+    let top = MINI_MARGIN + MINI_CHIPS_H + MINI_CHIPS_GAP;
+    let click = |x: f32, y: f32| -> Vec<String> {
+        let mut sim =
+            iced_test::Simulator::with_size(iced::Settings::default(), size, s.mini_view());
+        sim.point_at(iced::Point::new(x, y));
+        let _ = sim.simulate(iced_test::simulator::click());
+        sim.into_messages()
+            .map(|m| format!("{m:?}"))
+            .filter(|m| !m.starts_with("MiniHover"))
+            .collect()
+    };
+    let mut seen = std::collections::BTreeSet::new();
+    for y in [top + MINI_PILL_H / 2.0] {
+        let mut x = MINI_MARGIN + 2.0;
+        while x < MINI_MARGIN + MINI_W - 2.0 {
+            let got = click(x, y);
+            assert_eq!(got.len(), 1, "({x}, {y}) sent {got:?}");
+            seen.insert(got[0].clone());
+            x += 4.0;
+        }
+    }
+    for want in [
+        "MiniDrag",
+        "Prev",
+        "TogglePause",
+        "Next",
+        "MiniToggleLyrics",
+    ] {
+        assert!(seen.contains(want), "{want} never sent: {seen:?}");
+    }
+    // The top and bottom rims of the pill drag too.
+    assert_eq!(click(MINI_MARGIN + MINI_W - 40.0, top + 2.0), ["MiniDrag"]);
+    assert_eq!(
+        click(MINI_MARGIN + 150.0, top + MINI_PILL_H - 2.0),
+        ["MiniDrag"]
+    );
+}
+
 #[test]
 fn mini_window_closed_from_outside_is_forgotten() {
     let mut s = test_state();

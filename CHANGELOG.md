@@ -9,8 +9,15 @@
 - The queue panel stays open while you drag a song, even when it is
   not pinned and the cursor leaves it.
 
+### Changed
+
+- Drag the mini player from any empty spot on the pill, not just the
+  cover and title (#171).
+
 ### Fixed
 
+- macOS: closing the mini player no longer brings the main window to
+  the front (#171).
 - Play next on a song already in the queue moves it up instead of
   adding a second copy.
 - The queue's remove button removes the exact row you clicked, even
