@@ -1190,25 +1190,34 @@ impl AppState {
     /// `misc:focus_on_activate` is set, so there the app asks the
     /// compositor to focus its main window (switching workspace too).
     pub(crate) fn restore_from_mini(&mut self) -> iced::Task<Message> {
-        #[cfg_attr(not(target_os = "linux"), allow(unused_variables))]
         let platform = self.mini.map(|m| m.platform);
         let close = self.close_mini_player();
+        let focus = self.focus_main_window(platform.is_some_and(MiniPlatform::hyprland));
+        iced::Task::batch([close, focus])
+    }
+
+    /// Bring the main window forward: un-minimize, then ask for focus.
+    /// `hyprland` adds the compositor dispatch (Hyprland ignores a
+    /// client's own request unless `misc:focus_on_activate` is set).
+    /// Nothing before the main window exists.
+    pub(crate) fn focus_main_window(&self, hyprland: bool) -> iced::Task<Message> {
         let Some(main) = self.main_window else {
-            return close;
+            return iced::Task::none();
         };
         #[cfg_attr(not(target_os = "linux"), allow(unused_mut))]
         let mut tasks = vec![
-            close,
             iced::window::minimize(main, false),
             iced::window::gain_focus(main),
         ];
         #[cfg(target_os = "linux")]
-        if platform.is_some_and(MiniPlatform::hyprland) {
+        if hyprland {
             tasks.push(iced::Task::perform(
                 blocking(yutu_desktop::hyprland::focus_main),
                 |_| Message::NoOp,
             ));
         }
+        #[cfg(not(target_os = "linux"))]
+        let _ = hyprland;
         iced::Task::batch(tasks)
     }
 

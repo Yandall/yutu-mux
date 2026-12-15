@@ -17,6 +17,9 @@ all happen on Google's page; the app never sees them.
   engine: when the helper or WebKitGTK is missing the button is
   replaced by the cookie-file import below (a missing WebKitGTK
   reports the failure on click).
+- Once it closes by itself (signed in, or failed), the app brings its
+  main window back to the front. A window you close yourself leaves
+  focus alone.
 - The webview is private (incognito): nothing of the sign-in is written
   to disk by the window.
 - Once the page lands on music.youtube.com with a `SAPISID` cookie, the

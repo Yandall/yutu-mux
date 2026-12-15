@@ -3356,6 +3356,14 @@ impl AppState {
             Message::SignInWindowClosed(outcome) => {
                 use yutu_core::sign_in_window::Outcome;
                 self.sign_in_open = false;
+                // The window closed by itself (signed in or failed):
+                // bring the app back so the user sees the result. A
+                // cancel was the user's own close, so focus stays theirs.
+                let focus = if matches!(outcome, Outcome::Cancelled) {
+                    iced::Task::none()
+                } else {
+                    self.focus_main_window(crate::mini_player::MiniPlatform::detect().hyprland())
+                };
                 match outcome {
                     Outcome::Signed(header) => {
                         match yutu_core::CookieAuth::from_header_str(&header) {
@@ -3371,10 +3379,10 @@ impl AppState {
                                 self.pending_cookie_cleanup = None;
                                 self.status = self.language.importing_library();
                                 self.publish_mpris();
-                                return Self::signed_in_import_task(
-                                    auth,
-                                    self.library_path.clone(),
-                                );
+                                return iced::Task::batch([
+                                    focus,
+                                    Self::signed_in_import_task(auth, self.library_path.clone()),
+                                ]);
                             }
                             Err(e) => {
                                 self.login_busy = false;
@@ -3397,6 +3405,7 @@ impl AppState {
                     }
                 }
                 self.publish_mpris();
+                return focus;
             }
             #[cfg(feature = "innertube")]
             Message::CookieRefreshed { gen, result } => {

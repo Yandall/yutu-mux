@@ -14721,6 +14721,38 @@ fn sign_in_window_failures_read_as_sign_in_failures() {
 
 #[cfg(feature = "innertube")]
 #[test]
+fn sign_in_window_closing_by_itself_refocuses_the_app() {
+    use yutu_core::sign_in_window::Outcome;
+    let main = iced::window::Id::unique();
+    // Failed: the window closed on its own, the app comes back (with
+    // nothing else to run, the focus work is all the task holds).
+    let mut s = sign_in_ready();
+    s.main_window = Some(main);
+    let t = s.update(Message::SignInWindowClosed(Outcome::Failed("x".into())));
+    assert!(t.units() >= 2, "un-minimize + focus");
+    // Signed in: the focus rides along with the library import.
+    let mut s = sign_in_ready();
+    s.main_window = Some(main);
+    let t = s.update(Message::SignInWindowClosed(Outcome::Signed(
+        "SID=a; SAPISID=b".into(),
+    )));
+    let import_only = {
+        let mut s = sign_in_ready();
+        s.update(Message::SignInWindowClosed(Outcome::Signed(
+            "SID=a; SAPISID=b".into(),
+        )))
+        .units()
+    };
+    assert!(t.units() >= import_only + 2, "focus joins the import");
+    // Cancelled: the user closed it themselves, focus stays theirs.
+    let mut s = sign_in_ready();
+    s.main_window = Some(main);
+    let t = s.update(Message::SignInWindowClosed(Outcome::Cancelled));
+    assert_eq!(t.units(), 0);
+}
+
+#[cfg(feature = "innertube")]
+#[test]
 fn settings_offers_google_sign_in_only_with_the_helper() {
     let size = iced::Size::new(1280.0, 4000.0);
     let mut s = sign_in_ready();
