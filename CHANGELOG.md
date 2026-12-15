@@ -16,6 +16,8 @@
 
 ### Fixed
 
+- Dialogs keep a margin from the window edges on small windows instead
+  of touching the frame.
 - macOS: closing the mini player no longer brings the main window to
   the front (#171).
 - Play next on a song already in the queue moves it up instead of

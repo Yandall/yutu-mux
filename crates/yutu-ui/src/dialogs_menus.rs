@@ -155,6 +155,10 @@ impl AppState {
         use iced::Fill;
         /// Card travel below center at entrance start, in px.
         const MODAL_RISE_PX: f32 = 48.0;
+        /// Minimum gap between the card and the window edges: fixed
+        /// card widths clamp to what is left, so narrow windows shrink
+        /// the card instead of letting it touch the frame.
+        const MODAL_MARGIN: f32 = 16.0;
         let scrim: iced::Element<'_, Message> = mouse_area(
             container(text("").size(1))
                 .style(modal_dim)
@@ -186,6 +190,7 @@ impl AppState {
         )
         .width(Fill)
         .height(Fill)
+        .padding(MODAL_MARGIN)
         .align_x(iced::alignment::Horizontal::Center)
         .align_y(iced::alignment::Vertical::Center)
         .into();
