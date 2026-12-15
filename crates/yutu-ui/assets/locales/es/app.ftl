@@ -295,6 +295,7 @@ scrobbling-section = Scrobble
 setup-scrobbling = Configurar scrobbling
 lyrics-section = Letra
 default-lyrics-provider = Proveedor de letras predeterminado
+lyrics-back-to-autoscroll = Volver al desplazamiento automático
 lyrics-romaji = Mostrar romaji bajo las letras en japonés
 lyrics-romaji-tooltip = El romaji se genera automáticamente, así que puede contener errores.
 lyrics-romaji-hint = Descarga un diccionario japonés una sola vez (unos 46 MB).

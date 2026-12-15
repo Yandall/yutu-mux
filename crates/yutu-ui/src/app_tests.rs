@@ -5978,6 +5978,52 @@ fn lyric_follow_snaps_takeover_and_resumes() {
 }
 
 #[test]
+fn back_to_autoscroll_shows_after_a_manual_scroll_and_resumes() {
+    let mut s = synced_state(6.0);
+    // Let the drawer slide finish (it renders off-screen until then).
+    for _ in 0..80 {
+        let _ = s.update(Message::Animate);
+    }
+    let _ = s.lyric_follow_task();
+    assert!(s.lyrics_follow);
+    assert!(!s.resume_follow_shown("m1"), "hidden while following");
+    let size = iced::Size::new(1230.0, 800.0);
+    {
+        let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), size, s.view());
+        assert!(sim.find("Back to autoscroll").is_err());
+    }
+    // A manual scroll away takes over: the pill shows up.
+    let _ = s.update(Message::DrawerScrolled(900.0, 0.0, 0.0));
+    assert!(!s.lyrics_follow);
+    assert!(s.resume_follow_shown("m1"));
+    let msgs: Vec<Message> = {
+        let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), size, s.view());
+        sim.click("Back to autoscroll")
+            .expect("the pill is on screen");
+        sim.into_messages().collect()
+    };
+    assert!(
+        msgs.iter()
+            .any(|m| matches!(m, Message::LyricsResumeFollow)),
+        "pill sent {msgs:?}"
+    );
+    // Pressing it re-engages follow and retargets the live verse.
+    let _ = s.update(Message::LyricsResumeFollow);
+    assert!(s.lyrics_follow);
+    let live = s.lyric_cursor_at("m1").expect("synced verse");
+    assert_eq!(s.lyrics_follow_at, Some(("m1".into(), live)));
+    assert!(!s.resume_follow_shown("m1"));
+    // Plain (unsynced) lyrics have nothing to follow: never shown.
+    s.lyrics_follow = false;
+    s.lyrics_cache
+        .get_mut(&("m1".to_string(), LyricsProvider::Lrclib))
+        .unwrap()
+        .synced
+        .clear();
+    assert!(!s.resume_follow_shown("m1"));
+}
+
+#[test]
 fn lyric_follow_snaps_instantly_without_animations() {
     let mut s = synced_state(1.0);
     s.animations_enabled = false;

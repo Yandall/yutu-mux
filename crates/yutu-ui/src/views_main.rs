@@ -2209,6 +2209,56 @@ impl AppState {
     /// Now Playing drawer content: big art,
     /// centered song info, then the synced lyrics home. No queue lists
     /// (the sidebar owns those), no Lyrics/Radio buttons, no timings.
+    /// "Back to autoscroll" shows once a manual scroll took over from
+    /// lyrics follow, and only for synced lyrics (nothing to follow
+    /// otherwise). Proximity, seeks and track changes re-engage too.
+    pub(crate) fn resume_follow_shown(&self, id: &str) -> bool {
+        self.drawer_open && !self.lyrics_follow && self.lyric_cursor_at(id).is_some()
+    }
+
+    /// Floats the "Back to autoscroll" pill over the bottom of the
+    /// lyrics scroller while follow is off. The arrow points toward
+    /// the live verse. The overlay layer is empty outside the pill,
+    /// so wheel and drag scrolling still reach the lyrics.
+    fn with_resume_follow<'a>(
+        &self,
+        scroller: iced::Element<'a, Message>,
+        id: &str,
+    ) -> iced::Element<'a, Message> {
+        use iced::widget::{button, container, row, stack};
+        if !self.resume_follow_shown(id) {
+            return scroller;
+        }
+        let above = self
+            .lyric_cursor_at(id)
+            .and_then(|at| self.lyric_follow_y(id, at))
+            .is_some_and(|y| self.clamp_follow(y) < self.drawer_scroll);
+        let arrow = if above { "arrow-up" } else { "arrow-down" };
+        let pill = button(
+            row![
+                btn_icon(arrow, ICON_PILL_ICON, tk().on_accent),
+                btn_text(self.language.lyrics_back_to_autoscroll(), ICON_PILL_TEXT),
+            ]
+            .spacing(ICON_PILL_GAP)
+            .align_y(iced::alignment::Vertical::Center),
+        )
+        .style(accent_button)
+        .padding([8.0, 14.0])
+        .on_press(Message::LyricsResumeFollow);
+        let overlay = container(pill)
+            .width(iced::Fill)
+            .height(iced::Fill)
+            .align_x(iced::alignment::Horizontal::Center)
+            .align_y(iced::alignment::Vertical::Bottom)
+            .padding(iced::Padding {
+                bottom: 16.0,
+                ..iced::Padding::ZERO
+            });
+        // The stack takes the scroller's size (first layer), so the
+        // column layouts around it are unchanged.
+        stack![scroller, overlay].into()
+    }
+
     pub(crate) fn drawer_view(&self) -> iced::Element<'_, Message> {
         use iced::widget::{button, column, container, mouse_area, row, scrollable, text};
         use iced::Fill;
@@ -2296,6 +2346,7 @@ impl AppState {
                     v.content_bounds().height,
                 )
             });
+            let lyrics_col = self.with_resume_follow(lyrics_col.into(), &t.id);
             let body: iced::Element<'_, Message> = container(
                 row![
                     container(hero).width(iced::Length::Fixed(NP_HERO_COL_W)),
@@ -2317,43 +2368,43 @@ impl AppState {
                 .on_right_press(Message::OpenContext(track_id))
                 .into();
         }
-        let body: iced::Element<'_, Message> = column![
-            sticky,
-            scrollable(
-                column![
-                    container(hero)
-                        .width(Fill)
-                        .align_x(iced::alignment::Horizontal::Center),
-                    container(stepper)
-                        .width(Fill)
-                        .align_x(iced::alignment::Horizontal::Center),
-                    // Narrow centered lyrics column that never overflows
-                    // the available center space (window minus sidebars).
-                    container(self.lyrics_content(&t.id, self.lyrics_col_w()))
-                        .width(iced::Length::Fixed(self.lyrics_col_w())),
-                ]
-                .spacing(16)
-                .width(Fill)
-                .align_x(iced::alignment::Horizontal::Center)
-                .padding(iced::Padding {
-                    bottom: 40.0,
-                    ..iced::Padding::ZERO
-                })
-            )
-            .height(Fill)
-            .direction(iced::widget::scrollable::Direction::Vertical(slim_bar()))
-            .style(move |t, s| slim_scroll_alpha(t, s, self.scroll_opacity("drawer")))
-            .id(iced::widget::Id::new(LYRICS_SCROLL_ID))
-            .on_scroll(|v| {
-                Message::DrawerScrolled(
-                    v.absolute_offset().y,
-                    v.bounds().height,
-                    v.content_bounds().height,
-                )
+        let scroller: iced::Element<'_, Message> = scrollable(
+            column![
+                container(hero)
+                    .width(Fill)
+                    .align_x(iced::alignment::Horizontal::Center),
+                container(stepper)
+                    .width(Fill)
+                    .align_x(iced::alignment::Horizontal::Center),
+                // Narrow centered lyrics column that never overflows
+                // the available center space (window minus sidebars).
+                container(self.lyrics_content(&t.id, self.lyrics_col_w()))
+                    .width(iced::Length::Fixed(self.lyrics_col_w())),
+            ]
+            .spacing(16)
+            .width(Fill)
+            .align_x(iced::alignment::Horizontal::Center)
+            .padding(iced::Padding {
+                bottom: 40.0,
+                ..iced::Padding::ZERO
             }),
-        ]
-        .spacing(8)
+        )
+        .height(Fill)
+        .direction(iced::widget::scrollable::Direction::Vertical(slim_bar()))
+        .style(move |t, s| slim_scroll_alpha(t, s, self.scroll_opacity("drawer")))
+        .id(iced::widget::Id::new(LYRICS_SCROLL_ID))
+        .on_scroll(|v| {
+            Message::DrawerScrolled(
+                v.absolute_offset().y,
+                v.bounds().height,
+                v.content_bounds().height,
+            )
+        })
         .into();
+        let body: iced::Element<'_, Message> =
+            column![sticky, self.with_resume_follow(scroller, &t.id)]
+                .spacing(8)
+                .into();
         // Right-click anywhere opens this song's menu.
         let track_id = t.id.clone();
         mouse_area(body)

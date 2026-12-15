@@ -433,7 +433,9 @@
   (`lyric_center_y`) and scrolls on the verse glide's clock; probes are
   ignored mid-resize (one confirms after). Only real user scrolls (not
   command echoes, clamped echoes or relayouts) light the scrollbar or
-  take over. `lyric_follow_never_bounces_on_verse_change` (ignored,
+  take over; a takeover floats the "Back to autoscroll" pill
+  (`with_resume_follow`, `LyricsResumeFollow`, `ctl lyrics follow`)
+  over the scroller. `lyric_follow_never_bounces_on_verse_change` (ignored,
   needs the renderer) checks the path frame by frame.
 
 ## 6. Features & build matrix

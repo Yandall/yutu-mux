@@ -689,6 +689,7 @@ impl AppState {
                     want.unwrap_or(!self.lyrics_romaji),
                 )]
             }
+            Command::LyricsFollow => vec![Message::LyricsResumeFollow],
             Command::ReportPlays(want) => {
                 vec![Message::SetReportPlays(want.unwrap_or(!self.report_plays))]
             }

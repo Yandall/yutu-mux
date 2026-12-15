@@ -987,6 +987,9 @@ pub enum Message {
     /// viewport height it was measured in and the content height
     /// (0 = unknown, for both).
     DrawerScrolled(f32, f32, f32),
+    /// "Back to autoscroll": re-engage lyrics follow after a manual
+    /// scroll and glide back to the current verse.
+    LyricsResumeFollow,
     /// Live layout of the followed lyric row (see [`LyricRowProbe`]):
     /// replaces the estimated follow target with the exact center.
     LyricRowMeasured(LyricRowGeom),

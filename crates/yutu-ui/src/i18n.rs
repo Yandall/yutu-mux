@@ -856,6 +856,9 @@ impl Language {
     pub fn default_lyrics_provider(self) -> String {
         self.tr("default-lyrics-provider")
     }
+    pub fn lyrics_back_to_autoscroll(self) -> String {
+        self.tr("lyrics-back-to-autoscroll")
+    }
     pub fn lyrics_romaji(self) -> String {
         self.tr("lyrics-romaji")
     }

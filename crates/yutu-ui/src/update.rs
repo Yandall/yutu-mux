@@ -2324,6 +2324,13 @@ impl AppState {
                 self.mini_window_closed(id);
             }
             Message::LyricRowMeasured(g) => return self.apply_lyric_row(g),
+            Message::LyricsResumeFollow => {
+                // Like a verse tap: follow back on, and a cleared verse
+                // record forces the glide to the live verse.
+                self.lyrics_follow = true;
+                self.lyrics_follow_at = None;
+                return self.lyric_follow_task();
+            }
             Message::DrawerScrolled(y, view_h, content_h) => {
                 self.drawer_scroll = y.max(0.0);
                 // Rows resizing (the verse glide grows and shrinks lines

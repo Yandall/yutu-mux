@@ -169,7 +169,7 @@ pub(crate) fn round_button<'a>(
 /// icon edge, icon-to-label gap and label text size.
 pub(crate) const ICON_PILL_PAD_X: f32 = 16.0;
 pub(crate) const ICON_PILL_ICON: f32 = 14.0;
-const ICON_PILL_GAP: f32 = 8.0;
+pub(crate) const ICON_PILL_GAP: f32 = 8.0;
 pub(crate) const ICON_PILL_TEXT: f32 = 13.0;
 
 /// Rendered width of an [`icon_pill_button`] with `label`: what row

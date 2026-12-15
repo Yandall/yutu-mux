@@ -95,6 +95,8 @@ pub enum Command {
     Mini(MiniArg),
     /// Romaji under Japanese lyrics (`None` toggles).
     LyricsRomaji(Option<bool>),
+    /// Lyrics view: back to autoscroll after a manual scroll.
+    LyricsFollow,
     /// Report plays to YouTube Music (`None` toggles).
     ReportPlays(Option<bool>),
     /// Themes: list, pick, reload, art accent.
@@ -208,6 +210,7 @@ UI:
   mini lyrics [on|off]               mini player lyrics ticker
   mini screenshot [path.png]         capture the mini player window
   lyrics romaji [on|off]             romaji under Japanese lyrics
+  lyrics follow                      back to autoscroll after a manual scroll
   report-plays [on|off]              add plays to the YouTube Music history
   theme [list]                       themes and the current pick
   theme set <id|system>              pick a theme (system: follow the OS)
@@ -344,8 +347,9 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
         ),
         "lyrics" => match args.get(1).map(|s| s.to_ascii_lowercase()).as_deref() {
             Some("romaji") => Command::LyricsRomaji(on_off(args.get(2))?),
-            Some(other) => return Err(format!("unknown lyrics action `{other}` (romaji)")),
-            None => return Err("missing lyrics action (romaji)".into()),
+            Some("follow") => Command::LyricsFollow,
+            Some(other) => return Err(format!("unknown lyrics action `{other}` (romaji|follow)")),
+            None => return Err("missing lyrics action (romaji|follow)".into()),
         },
         "report-plays" => Command::ReportPlays(on_off(args.get(1))?),
         "theme" => Command::Theme(
@@ -642,6 +646,10 @@ mod tests {
             Ok(Command::LyricsRomaji(None))
         );
         assert_eq!(
+            parse_command(&words("lyrics follow")),
+            Ok(Command::LyricsFollow)
+        );
+        assert_eq!(
             parse_command(&words("report-plays off")),
             Ok(Command::ReportPlays(Some(false)))
         );
@@ -763,6 +771,7 @@ mod tests {
             "float",
             "mini",
             "lyrics romaji",
+            "lyrics follow",
             "report-plays",
             "quit",
             "sign-in",
