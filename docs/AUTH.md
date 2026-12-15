@@ -14,9 +14,9 @@ macOS, WebView2 on Windows. Passwords, 2-step verification and passkeys
 all happen on Google's page; the app never sees them.
 
 - The window is a separate program, so the app itself links no web
-  engine: when the helper or WebKitGTK is missing the button is
-  replaced by the cookie-file import below (a missing WebKitGTK
-  reports the failure on click).
+  engine. Every package ships it (the Flatpak through the GNOME
+  runtime's WebKitGTK); when it is missing, Settings says so, and a
+  missing WebKitGTK reports the failure on click.
 - Once it closes by itself (signed in, or failed), the app brings its
   main window back to the front. A window you close yourself leaves
   focus alone.
@@ -26,8 +26,13 @@ all happen on Google's page; the app never sees them.
   window reads the cookies that YouTube Music gets (`youtube.com` rows
   only, HttpOnly included), hands them to the app on a private pipe
   (never argv, env or a file) and closes. Its stderr is dropped.
-- From there it is the same as a cookie import: the library is pulled,
-  and only then is the session saved in the OS keychain.
+- From there the library is pulled, and only then is the session
+  saved in the OS keychain (`yutu-mux` / `cookie-session`, stable
+  across releases), with a 0600 file fallback when the keychain is
+  unreachable. Opening the app never unlocks the keychain; the first
+  connect, sync, or search after launch does (silent while the login
+  keychain is unlocked, so no OS password on every launch). Sign out
+  clears the keychain entry and every fallback file.
 - On Windows, Chromium's device-bound sessions are turned off for the
   window, otherwise Google ties the session to a key only that window
   holds and the copy stops working after some hours.
@@ -38,7 +43,7 @@ all happen on Google's page; the app never sees them.
 A browser tab keeps a Google session alive by taking the cookies Google
 replaces as it is used, and by asking for fresh ones every few minutes.
 A copy that never does ages until Google treats it as stale. So while
-signed in (either way), the app does what the tab does
+signed in, the app does what the tab does
 (`yutu_core::cookie_refresh`):
 
 - Every 10 minutes it asks `accounts.youtube.com/RotateCookies` for
@@ -51,27 +56,6 @@ signed in (either way), the app does what the tab does
 - If Google answers that the session is gone (HTTP 401), the app signs
   out and says so; any other failure (offline) just waits for the next
   refresh. Answers from before a sign-out or a new sign-in are dropped.
-
-## Cookie login (fallback)
-
-Shown only when the sign-in window is not installed (Flatpak builds).
-
-1. Fresh browser private window → log into YouTube Music → export cookies
-   (`Get cookies.txt LOCALLY` addon) → save as `cookies.txt`.
-2. `Settings → Choose cookies.txt` opens the system file picker (portal
-   on Linux, native panel on macOS), then `Import`. The session itself
-   is kept in the OS keychain (`yutu-mux` / `cookie-session`, stable
-   across releases), with a 0600 file fallback when the keychain is
-   unreachable.
-3. Close the browser window after export (prevents rotation).
-4. After a successful import the app offers to delete the `cookies.txt`
-   export (Delete is the CTA; Esc keeps it). The session itself is kept
-   in the OS keychain (`yutu-mux` / `cookie-session`, stable across
-   releases), with a 0600 file fallback when the keychain is unreachable.
-   Opening the app never unlocks the keychain; the first connect, sync,
-   or search after launch does (silent while the login keychain is
-   unlocked, so no OS password on every launch). Sign out clears the
-   keychain entry and every fallback file.
 
 ## Premium audio (256 kbps)
 

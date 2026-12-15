@@ -114,7 +114,7 @@ pub fn run(helper: &Path, title: &str) -> Outcome {
         // means the web engine library (WebKitGTK) is not installed.
         None => Outcome::Failed(match status {
             Ok(s) if cfg!(target_os = "linux") && s.code() == Some(127) => {
-                "the sign-in window needs WebKitGTK 4.1 (webkit2gtk-4.1): install it, or import a cookies file".to_owned()
+                "the sign-in window needs WebKitGTK 4.1 (webkit2gtk-4.1): install it, then sign in again".to_owned()
             }
             Ok(s) => format!("the sign-in window closed unexpectedly ({s})"),
             Err(e) => format!("the sign-in window closed unexpectedly ({e})"),

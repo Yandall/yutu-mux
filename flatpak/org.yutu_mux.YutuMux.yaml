@@ -5,9 +5,14 @@
 # committed). Without it, the `cp flatpak/vendor-config.toml` build
 # command below fails loudly — that is intentional.
 app-id: org.yutu_mux.YutuMux
-runtime: org.freedesktop.Platform
-runtime-version: '24.08'
-sdk: org.freedesktop.Sdk
+# GNOME runtime: it ships WebKitGTK 4.1, which the Sign in with Google
+# window (yutu-mux-login) needs. GNOME 51 sits on freedesktop 26.08, so
+# the Rust extension below must be the 26.08 branch too.
+runtime: org.gnome.Platform
+runtime-version: '51'
+sdk: org.gnome.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
 command: yutu-mux
 finish-args:
   - --share=ipc
@@ -23,6 +28,7 @@ modules:
   - name: yutu-mux
     buildsystem: simple
     build-options:
+      append-path: /usr/lib/sdk/rust-stable/bin
       env:
         CARGO_HOME: /run/build/yutu-mux/cargo-home
         CARGO_NET_OFFLINE: 'true'
@@ -30,15 +36,13 @@ modules:
       # Local builds: the whole repo tree. Release/Flathub builds: swap for
       # a `type: git` source pinned to the release tag (see docs/PACKAGING.md).
       - type: dir
-        path: ../..
+        path: ..
     build-commands:
       - mkdir -p .cargo && cp flatpak/vendor-config.toml .cargo/config.toml
-      # The app binary only: the Sign in with Google window
-      # (yutu-mux-login) needs WebKitGTK 4.1, which this freedesktop
-      # runtime lacks, so Flatpak builds leave it out and sign in with a
-      # cookie file.
-      - cargo --offline build --release --locked --bin yutu-mux
+      # Both binaries: the app finds the sign-in window beside itself.
+      - cargo --offline build --release --locked --bins
       - install -Dm755 target/release/yutu-mux /app/bin/yutu-mux
+      - install -Dm755 target/release/yutu-mux-login /app/bin/yutu-mux-login
       - install -Dm644 flatpak/org.yutu_mux.YutuMux.desktop /app/share/applications/org.yutu_mux.YutuMux.desktop
       # App icon: expected at flatpak/org.yutu_mux.YutuMux.svg (see docs/PACKAGING.md).
       # Skipped until real artwork lands; the desktop file already references

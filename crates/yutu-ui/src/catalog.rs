@@ -911,37 +911,11 @@ impl AppState {
                 .sum::<usize>()
     }
 
-    /// Move the captured fresh-import source into the cleanup modal once
-    /// the connection succeeds (base stage). Missing files arm nothing;
-    /// session re-imports and syncs never capture a source, so they
-    /// never prompt. Reports whether the modal armed (the caller drops
-    /// background focus then, like every other modal arming).
-    #[cfg(feature = "innertube")]
-    pub(crate) fn arm_cookie_cleanup(&mut self) -> bool {
-        if let Some(src) = self.pending_cookie_source.take() {
-            if !src.is_empty() && std::path::Path::new(&src).exists() {
-                self.pending_cookie_cleanup = Some(src);
-                // Restart the entrance so the card rises from below
-                // (unless the scrobbling dialog is already settled on
-                // the shared ticker).
-                if !self.scrobble_modal_open {
-                    self.modal_anim = 0.0;
-                }
-                return true;
-            }
-        }
-        false
-    }
-
     /// True while any dialog modal is open (delete/rename/update
-    /// confirms, scrobbling, sign-out, cookie cleanup). Rows behind
+    /// confirms, scrobbling, sign-out). Rows behind
     /// the dialog scrim never highlight or take focus (see
     /// [`Self::modal_freeze`]).
     pub(crate) fn modal_open(&self) -> bool {
-        #[cfg(feature = "innertube")]
-        if self.pending_cookie_cleanup.is_some() {
-            return true;
-        }
         if self.scrobble_modal_open {
             return true;
         }

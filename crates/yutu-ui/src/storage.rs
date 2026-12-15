@@ -529,64 +529,6 @@ pub(crate) fn load_persisted(
     )
 }
 
-/// Width for the Import button plus row spacing, in px (generous
-/// estimate: the button must never be pushed out of view).
-#[cfg(feature = "innertube")]
-pub(crate) const COOKIE_IMPORT_ROOM: f32 = 120.0;
-
-/// Chars of a picked path shown in the fixed-width picker field: `...`
-/// plus the tail. Budget fits the 560px field at 12px (icon, spacing,
-/// and padding discounted, margin to spare at every UI scale, since
-/// field and glyphs scale together). Iced never clips overflowing text,
-/// so an untrimmed label would paint past the field border.
-#[cfg(feature = "innertube")]
-pub(crate) const COOKIE_PATH_SHOWN: usize = 71;
-
-/// Display form of a picked cookies.txt path: the full path when short,
-/// else `...` plus the tail so the filename stays visible.
-/// Char-based, so multi-byte names never split mid-codepoint.
-#[cfg(feature = "innertube")]
-pub(crate) fn trim_cookie_path(path: &str, max: usize) -> String {
-    let chars: Vec<char> = path.chars().collect();
-    if chars.len() <= max || max <= 3 {
-        return path.to_string();
-    }
-    format!(
-        "...{}",
-        chars[chars.len() - (max - 3)..].iter().collect::<String>()
-    )
-}
-
-/// True when a center column of `center_w` px fits the full-width picker
-/// field plus Import beside it. Otherwise the field goes fluid: it
-/// shrinks and Import stays visible instead of being pushed out of view.
-#[cfg(feature = "innertube")]
-pub(crate) fn cookie_row_roomy(center_w: f32) -> bool {
-    center_w >= SETTINGS_INPUT_W + COOKIE_IMPORT_ROOM
-}
-
-/// Label char budget for the picked path: full budget when the field is
-/// full width, fitted to the shrunken field on narrow windows (icon,
-/// spacing, and padding discounted, ~7px a char at 12px). The floor
-/// keeps short names whole; the ceiling is the full-width budget.
-#[cfg(feature = "innertube")]
-pub(crate) fn cookie_path_budget(field_w: f32) -> usize {
-    if field_w >= SETTINGS_INPUT_W {
-        COOKIE_PATH_SHOWN
-    } else {
-        (((field_w - 42.0) / 7.0) as usize).clamp(24, COOKIE_PATH_SHOWN)
-    }
-}
-
-/// True when the picked path is a plausible cookies.txt export: a `.txt`
-/// file. The picker filters for it; the Import button gates on this, so a
-/// stale non-txt pick never offers an import that cannot work.
-#[cfg(feature = "innertube")]
-pub(crate) fn cookie_pick_valid(path: &str) -> bool {
-    let trimmed = path.trim();
-    !trimmed.is_empty() && trimmed.to_lowercase().ends_with(".txt")
-}
-
 /// Load one scrobble secret, hermetic under test: unit builds read
 /// nothing (pre-existing in-memory values stand), so tests never touch
 /// the real keychain (`cfg(test)` does not propagate into dependency

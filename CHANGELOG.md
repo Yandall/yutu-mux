@@ -24,8 +24,9 @@
 ### Changed
 
 - The Settings "Cookie import" section is now "Account" and offers
-  only Sign in with Google (cookie files remain for Flatpak builds)
-  (#167).
+  Sign in with Google (#167).
+- The Flatpak build includes the Sign in with Google window (it now
+  uses the GNOME runtime).
 - Drag the mini player from any empty spot on the pill, not just the
   cover and title (#171).
 - Now Playing shows the art beside the lyrics on any window wide and
@@ -48,6 +49,10 @@
 - Opening a page now starts at the top instead of keeping the last
   page's scroll; Back and Forward return to where you left each page
   (#177).
+
+### Removed
+
+- Importing a cookies.txt file: Sign in with Google replaces it.
 
 ## 0.3.0 - 2026-12-09
 

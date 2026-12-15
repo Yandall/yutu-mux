@@ -67,8 +67,7 @@ Supported package-manager families:
 - openSUSE: `zypper`
 
 The default feature set needs ALSA, X11/Wayland, SQLite, OpenSSL, libmpv,
-and yt-dlp, plus WebKitGTK 4.1 for the Sign in with Google window
-(without it, sign in with a cookie file instead). Package installation uses `sudo` (or runs directly as root).
+and yt-dlp, plus WebKitGTK 4.1 for the Sign in with Google window. Package installation uses `sudo` (or runs directly as root).
 On distributions where mpv or yt-dlp is supplied by an additional
 repository, enable that repository first or install the missing packages
 manually and rerun with `--no-deps`.

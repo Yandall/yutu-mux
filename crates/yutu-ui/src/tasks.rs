@@ -457,9 +457,9 @@ impl AppState {
     }
 
     /// Auth headers for raw search, mirroring [`Self::session_backend`]
-    /// precedence (OAuth file, else cookie file, else anonymous). The
-    /// server personalizes ranking for signed-in sessions, like the
-    /// logged-in web client.
+    /// precedence (OAuth file, else the saved cookie session, else
+    /// anonymous). The server personalizes ranking for signed-in
+    /// sessions, like the logged-in web client.
     #[cfg(feature = "innertube")]
     pub(crate) fn session_search_auth() -> yutu_core::SearchAuth {
         use yutu_core::SearchAuth;
@@ -1302,23 +1302,6 @@ impl AppState {
         )
     }
 
-    /// System file picker for the cookies.txt export (portal on Linux,
-    /// native panel on macOS). Cancellation is `None`, never an error.
-    #[cfg(feature = "innertube")]
-    pub(crate) fn cookie_browse_task() -> iced::Task<Message> {
-        iced::Task::perform(
-            async move {
-                rfd::AsyncFileDialog::new()
-                    .set_title("Choose cookies.txt export")
-                    .add_filter("Text", &["txt"])
-                    .pick_file()
-                    .await
-                    .map(|h| h.path().to_string_lossy().into_owned())
-            },
-            Message::CookieFilePicked,
-        )
-    }
-
     /// Save a playlist CSV: the system save dialog (suggesting
     /// `<title>.csv`), then the write. Cancelling is `Ok(None)`.
     #[cfg(feature = "innertube")]
@@ -1363,29 +1346,8 @@ impl AppState {
         )
     }
 
-    /// Cookie import, base stage: connect, stash the session securely,
-    /// fetch songs + liked + playlist headers. The user logs into
-    /// music.youtube.com in their own browser and exports cookies to a
-    /// file (no OAuth client needed). Playlist tracks stream in next, one
-    /// task per list, so progress shows instead of one silent future.
-    #[cfg(feature = "innertube")]
-    pub(crate) fn cookie_import_task(path: String, library_path: String) -> iced::Task<Message> {
-        iced::Task::perform(
-            async move {
-                let auth = yutu_core::CookieAuth::from_file(std::path::Path::new(&path))
-                    .map_err(|e| format!("cookie file: {e}"))?;
-                Self::import_cookie_header(auth, library_path).await
-            },
-            |result| Message::ImportStageReady {
-                kind: ImportKind::Cookie,
-                result,
-            },
-        )
-    }
-
     /// Import with the session a "Sign in with Google" window handed
-    /// back: the same validation, keychain stash and staged pull as a
-    /// cookie file (there is just no export file to clean up after).
+    /// back: validate, stash in the keychain, then the staged pull.
     #[cfg(feature = "innertube")]
     pub(crate) fn signed_in_import_task(
         auth: yutu_core::CookieAuth,
@@ -1503,9 +1465,7 @@ impl AppState {
         let header = load_cookie_header()?;
         yutu_core::InnertubeBackend::connect_with_cookie_str(&header)
             .await
-            .map_err(|e| {
-                format!("saved cookie session failed ({e}): import your cookies file again")
-            })
+            .map_err(|e| format!("saved cookie session failed ({e}): sign in again"))
     }
 
     /// Re-import base stage via the saved cookie session (no file picker

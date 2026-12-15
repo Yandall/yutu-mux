@@ -3722,7 +3722,6 @@ fn failure_filter_matches_in_both_languages() {
             es.fail_kept_locally("add x"),
             false,
         ),
-        (en.fail_export_delete(), es.fail_export_delete(), false),
         (en.queued_tracks("Q", 2), es.queued_tracks("Q", 2), false),
         (
             en.history_section(&S::Older {
@@ -4376,20 +4375,6 @@ fn scrobble_modal_dismissed_by_esc() {
     assert!(s.scrobble_modal_open);
     let _ = s.update(Message::CloseContext);
     assert!(!s.scrobble_modal_open);
-}
-
-#[cfg(feature = "innertube")]
-#[test]
-fn esc_closes_topmost_scrobble_modal_first() {
-    let mut s = test_state();
-    s.pending_cookie_cleanup = Some("/tmp/cookies.txt".into());
-    // Settled cookie entrance survives opening scrobble on top.
-    s.modal_anim = 1.0;
-    let _ = s.update(Message::OpenScrobbleModal);
-    assert_eq!(s.modal_anim, 1.0);
-    let _ = s.update(Message::CloseContext);
-    assert!(!s.scrobble_modal_open);
-    assert!(s.pending_cookie_cleanup.is_some());
 }
 
 #[test]
@@ -6671,8 +6656,6 @@ fn pill_search_button_matches_enter() {
 #[test]
 fn cookie_import_validates_and_merges() {
     let mut s = test_state();
-    let _ = s.update(Message::CookiePathChanged("/tmp/x.txt".into()));
-    assert_eq!(s.cookie_path, "/tmp/x.txt");
     let _ = s.update(Message::ImportStageReady {
         kind: ImportKind::Cookie,
         result: Ok(staged(
@@ -6692,218 +6675,6 @@ fn cookie_import_validates_and_merges() {
     assert!(s.status.contains("Cookie import failed: bad cookies"));
     #[cfg(not(feature = "debug-panel"))]
     assert_eq!(s.status, "Cookie import failed");
-}
-
-#[cfg(feature = "innertube")]
-#[test]
-fn cookie_import_success_arms_cleanup_modal() {
-    let n = TEST_DB_SEQ.fetch_add(1, Ordering::SeqCst);
-    let src =
-        std::env::temp_dir().join(format!("yutu-cleanup-modal-{}-{n}.txt", std::process::id()));
-    std::fs::write(&src, "SID=x; SAPISID=y").unwrap();
-    let mut s = test_state();
-    // Simulate the dispatch capture: the modal must name the file
-    // actually imported, not the live path field.
-    s.pending_cookie_source = Some(src.to_string_lossy().into_owned());
-    let _ = s.update(Message::ImportStageReady {
-        kind: ImportKind::Cookie,
-        result: Ok(staged(
-            vec![mk_track("c1", "Cookie Song", "Someone")],
-            vec!["c1".into()],
-            vec![],
-        )),
-    });
-    assert_eq!(
-        s.pending_cookie_cleanup.as_deref(),
-        Some(src.to_string_lossy().as_ref())
-    );
-    // Entrance restarts on arm and eases up on ticks.
-    assert_eq!(s.modal_anim, 0.0);
-    let _ = s.update(Message::Animate);
-    assert!(s.modal_anim > 0.0);
-    let _ = std::fs::remove_file(&src);
-}
-
-#[cfg(feature = "innertube")]
-#[test]
-fn cookie_modal_shows_on_connect_before_playlists_finish() {
-    let n = TEST_DB_SEQ.fetch_add(1, Ordering::SeqCst);
-    let src =
-        std::env::temp_dir().join(format!("yutu-cleanup-early-{}-{n}.txt", std::process::id()));
-    std::fs::write(&src, "SID=x; SAPISID=y").unwrap();
-    let mut s = test_state();
-    s.pending_cookie_source = Some(src.to_string_lossy().into_owned());
-    let _ = s.update(Message::ImportStageReady {
-        kind: ImportKind::Cookie,
-        result: Ok(staged(
-            vec![mk_track("c1", "Cookie Song", "Someone")],
-            vec!["c1".into()],
-            vec![("PLserver1", "Road Trip")],
-        )),
-    });
-    // Playlists still loading, but the modal is already up: the
-    // connection (and the secure stash) succeeded.
-    assert!(s.import_active);
-    assert_eq!(
-        s.pending_cookie_cleanup.as_deref(),
-        Some(src.to_string_lossy().as_ref())
-    );
-    let _ = std::fs::remove_file(&src);
-}
-
-#[cfg(feature = "innertube")]
-#[test]
-fn cookie_session_reimport_never_arms_cleanup() {
-    let mut s = test_state();
-    assert!(s.pending_cookie_source.is_none());
-    let _ = s.update(Message::ImportStageReady {
-        kind: ImportKind::Cookie,
-        result: Ok(staged(
-            vec![mk_track("c1", "Cookie Song", "Someone")],
-            vec!["c1".into()],
-            vec![],
-        )),
-    });
-    assert!(s.pending_cookie_cleanup.is_none());
-}
-
-#[cfg(feature = "innertube")]
-#[test]
-fn cookie_import_dispatch_captures_source() {
-    let n = TEST_DB_SEQ.fetch_add(1, Ordering::SeqCst);
-    let src = std::env::temp_dir().join(format!(
-        "yutu-cleanup-dispatch-{}-{n}.txt",
-        std::process::id()
-    ));
-    std::fs::write(&src, "SID=x; SAPISID=y").unwrap();
-    let mut s = test_state();
-    s.cookie_path = src.to_string_lossy().into_owned();
-    let _ = s.update(Message::CookieImport);
-    assert_eq!(
-        s.pending_cookie_source.as_deref(),
-        Some(src.to_string_lossy().as_ref())
-    );
-    assert!(s.pending_cookie_cleanup.is_none());
-    let _ = std::fs::remove_file(&src);
-}
-
-#[cfg(feature = "innertube")]
-#[test]
-fn cookie_file_picked_sets_path_and_cancel_keeps() {
-    let mut s = test_state();
-    assert!(s.cookie_path.is_empty());
-    let _ = s.update(Message::CookieFilePicked(Some("/tmp/cookies.txt".into())));
-    assert_eq!(s.cookie_path, "/tmp/cookies.txt");
-    let _ = s.update(Message::CookieFilePicked(None));
-    assert_eq!(s.cookie_path, "/tmp/cookies.txt");
-    let _ = s.update(Message::CookieFilePicked(Some("   ".into())));
-    assert_eq!(s.cookie_path, "/tmp/cookies.txt");
-}
-
-#[cfg(feature = "innertube")]
-#[test]
-fn trim_cookie_path_tails_long_paths() {
-    assert_eq!(
-        trim_cookie_path("/a/cookies.txt", COOKIE_PATH_SHOWN),
-        "/a/cookies.txt"
-    );
-    assert_eq!(trim_cookie_path("abc", 0), "abc");
-    let long = "/home/someone/very/long/nested/download/folder/with/extra/dirs/cookies.txt";
-    let shown = trim_cookie_path(long, COOKIE_PATH_SHOWN);
-    assert_eq!(shown.chars().count(), COOKIE_PATH_SHOWN);
-    assert!(shown.starts_with("..."));
-    assert!(shown.ends_with("cookies.txt"));
-    // Multi-byte names never split mid-codepoint.
-    let wide = format!("/h/{}/cookies.txt", "é".repeat(100));
-    let shown_wide = trim_cookie_path(&wide, COOKIE_PATH_SHOWN);
-    assert_eq!(shown_wide.chars().count(), COOKIE_PATH_SHOWN);
-    assert!(shown_wide.ends_with("cookies.txt"));
-}
-
-#[cfg(feature = "innertube")]
-#[test]
-fn cookie_row_roomy_needs_field_plus_import() {
-    assert!(cookie_row_roomy(SETTINGS_INPUT_W + COOKIE_IMPORT_ROOM));
-    assert!(cookie_row_roomy(2000.0));
-    assert!(!cookie_row_roomy(
-        SETTINGS_INPUT_W + COOKIE_IMPORT_ROOM - 1.0
-    ));
-    assert!(!cookie_row_roomy(400.0));
-}
-
-#[cfg(feature = "innertube")]
-#[test]
-fn cookie_path_budget_follows_field_width() {
-    assert_eq!(cookie_path_budget(SETTINGS_INPUT_W), COOKIE_PATH_SHOWN);
-    assert_eq!(cookie_path_budget(2000.0), COOKIE_PATH_SHOWN);
-    // Narrow field: fitted budget, still tail-trimmed by the caller.
-    assert_eq!(cookie_path_budget(400.0), 51);
-    // Tiny field: floor keeps short names whole.
-    assert_eq!(cookie_path_budget(0.0), 24);
-    assert_eq!(cookie_path_budget(100.0), 24);
-}
-
-#[cfg(feature = "innertube")]
-#[test]
-fn cookie_pick_valid_needs_txt() {
-    assert!(cookie_pick_valid("/tmp/cookies.txt"));
-    assert!(cookie_pick_valid("/tmp/COOKIES.TXT"));
-    assert!(!cookie_pick_valid(""));
-    assert!(!cookie_pick_valid("   "));
-    assert!(!cookie_pick_valid("/tmp/cookies.json"));
-    assert!(!cookie_pick_valid("/tmp/txt-backup"));
-}
-
-#[cfg(feature = "innertube")]
-#[test]
-fn cookie_cleanup_delete_removes_export() {
-    let n = TEST_DB_SEQ.fetch_add(1, Ordering::SeqCst);
-    let src = std::env::temp_dir().join(format!(
-        "yutu-cleanup-delete-{}-{n}.txt",
-        std::process::id()
-    ));
-    std::fs::write(&src, "SID=x; SAPISID=y").unwrap();
-    let mut s = test_state();
-    s.cookie_path = src.to_string_lossy().into_owned();
-    s.pending_cookie_cleanup = Some(src.to_string_lossy().into_owned());
-    s.import_active = false;
-    let _ = s.update(Message::CookieCleanupDelete);
-    assert!(s.pending_cookie_cleanup.is_none());
-    assert!(s.cookie_path.is_empty());
-    assert!(!src.exists());
-    assert!(s.status.contains("deleted"));
-}
-
-#[cfg(feature = "innertube")]
-#[test]
-fn cookie_cleanup_keep_preserves_export() {
-    let n = TEST_DB_SEQ.fetch_add(1, Ordering::SeqCst);
-    let src =
-        std::env::temp_dir().join(format!("yutu-cleanup-keep-{}-{n}.txt", std::process::id()));
-    std::fs::write(&src, "SID=x; SAPISID=y").unwrap();
-    let mut s = test_state();
-    s.cookie_path = src.to_string_lossy().into_owned();
-    s.pending_cookie_cleanup = Some(src.to_string_lossy().into_owned());
-    s.import_active = false;
-    let _ = s.update(Message::CookieCleanupKeep);
-    assert!(s.pending_cookie_cleanup.is_none());
-    assert!(src.exists());
-    let _ = std::fs::remove_file(&src);
-}
-
-#[cfg(feature = "innertube")]
-#[test]
-fn cleanup_modal_dismissed_by_esc_as_keep() {
-    let n = TEST_DB_SEQ.fetch_add(1, Ordering::SeqCst);
-    let src = std::env::temp_dir().join(format!("yutu-cleanup-esc-{}-{n}.txt", std::process::id()));
-    std::fs::write(&src, "SID=x; SAPISID=y").unwrap();
-    let mut s = test_state();
-    s.pending_cookie_cleanup = Some(src.to_string_lossy().into_owned());
-    s.import_active = false;
-    let _ = s.update(Message::CloseContext);
-    assert!(s.pending_cookie_cleanup.is_none());
-    assert!(src.exists());
-    let _ = std::fs::remove_file(&src);
 }
 
 #[cfg(feature = "innertube")]
@@ -7178,8 +6949,9 @@ fn import_banner_tracks_active_imports() {
     // Idle: no banner, layout untouched.
     assert!(s.import_banner_view().is_none());
     // Trigger shows the banner in base stage (totals unknown yet).
-    s.cookie_path = "/tmp/x.txt".into();
-    let _ = s.update(Message::CookieImport);
+    let _ = s.update(Message::SignInWindowClosed(
+        yutu_core::sign_in_window::Outcome::Signed("SID=a; SAPISID=b".into()),
+    ));
     assert!(s.import_active);
     assert!(s.import_banner_view().is_some());
     // Base stage with playlists keeps it up with counts.
@@ -15004,22 +14776,16 @@ fn sign_in_window_needs_its_helper_and_a_signed_out_idle_app() {
 
 #[cfg(feature = "innertube")]
 #[test]
-fn sign_in_window_session_starts_the_import_without_cleanup() {
+fn sign_in_window_session_starts_the_import() {
     use yutu_core::sign_in_window::Outcome;
     let mut s = sign_in_ready();
-    s.pending_cookie_source = Some("/tmp/stale-export.txt".into());
     let _ = s.update(Message::SignInWithGoogle);
     let _ = s.update(Message::SignInWindowClosed(Outcome::Signed(
         "SID=a; SAPISID=b".into(),
     )));
     assert!(!s.sign_in_open);
     assert!(s.login_busy && s.import_active, "the import runs");
-    assert_eq!(
-        s.pending_cookie_source, None,
-        "no export file to offer deleting"
-    );
-    // The base stage lands like a cookie import, under its own name,
-    // and never raises the export cleanup dialog.
+    // The base stage lands under the sign-in name.
     let _ = s.update(Message::ImportStageReady {
         kind: ImportKind::SignIn,
         result: Ok(staged(
@@ -15030,7 +14796,6 @@ fn sign_in_window_session_starts_the_import_without_cleanup() {
     });
     assert!(s.liked.contains("g1"));
     assert!(s.status.contains("Sign-in"), "{}", s.status);
-    assert_eq!(s.pending_cookie_cleanup, None);
 }
 
 #[cfg(feature = "innertube")]
@@ -15117,7 +14882,7 @@ fn settings_offers_google_sign_in_only_with_the_helper() {
         msgs.iter().any(|m| matches!(m, Message::SignInWithGoogle)),
         "{msgs:?}"
     );
-    // The Google button is the only login: no cookie file beside it.
+    // The Google button is the only login: no cookie file picker.
     {
         let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), size, s.view());
         assert!(sim.find("Choose cookies.txt file…").is_err());
@@ -15129,9 +14894,10 @@ fn settings_offers_google_sign_in_only_with_the_helper() {
         sim.find("Sign in with Google").is_err(),
         "no helper, no button"
     );
+    assert!(sim.find("Choose cookies.txt file…").is_err());
     assert!(
-        sim.find("Choose cookies.txt file…").is_ok(),
-        "no helper: the cookie file is the fallback"
+        sim.find(s.language.sign_in_unavailable().as_str()).is_ok(),
+        "no helper: say the window is missing"
     );
 }
 

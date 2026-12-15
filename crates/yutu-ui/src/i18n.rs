@@ -834,18 +834,6 @@ impl Language {
     pub fn keep_playlist(self) -> String {
         self.tr("keep-playlist")
     }
-    pub fn cleanup_title(self) -> String {
-        self.tr("cleanup-title")
-    }
-    pub fn cleanup_body(self) -> String {
-        self.tr("cleanup-body")
-    }
-    pub fn delete_export(self) -> String {
-        self.tr("delete-export")
-    }
-    pub fn keep_file(self) -> String {
-        self.tr("keep-file")
-    }
     // Settings sections.
     pub fn playback_section(self) -> String {
         self.tr("playback-section")
@@ -1006,14 +994,14 @@ impl Language {
     pub fn signed_in_cookies(self) -> String {
         self.tr("signed-in-cookies")
     }
-    pub fn cookie_explainer(self) -> String {
-        self.tr("cookie-explainer")
-    }
     pub fn sign_in_google(self) -> String {
         self.tr("sign-in-google")
     }
     pub fn sign_in_explainer(self) -> String {
         self.tr("sign-in-explainer")
+    }
+    pub fn sign_in_unavailable(self) -> String {
+        self.tr("sign-in-unavailable")
     }
     pub fn sign_in_window_title(self) -> String {
         self.tr("sign-in-window-title")
@@ -1023,12 +1011,6 @@ impl Language {
     }
     pub fn session_revoked(self) -> String {
         self.tr("session-revoked")
-    }
-    pub fn choose_cookies_file(self) -> String {
-        self.tr("choose-cookies-file")
-    }
-    pub fn import_button(self) -> String {
-        self.tr("import-button")
     }
     pub fn sync_section_title(self) -> String {
         self.tr("sync-section-title")
@@ -1145,9 +1127,6 @@ impl Language {
     pub fn needs_innertube_import(self) -> String {
         self.tr("needs-innertube-import")
     }
-    pub fn needs_innertube_import_offline(self) -> String {
-        self.tr("needs-innertube-import-offline")
-    }
     pub fn needs_innertube_search_offline(self) -> String {
         self.tr("needs-innertube-search-offline")
     }
@@ -1241,9 +1220,6 @@ impl Language {
                 ("searches", &searches.to_string()),
             ],
         )
-    }
-    pub fn file_picker_title(self) -> String {
-        self.tr("file-picker-title")
     }
     /// Hero start-mix pill.
     pub fn mix_pill_label(self) -> String {
@@ -1638,9 +1614,6 @@ impl Language {
     pub fn relaunch_cancelled(self) -> String {
         self.tr("relaunch-cancelled")
     }
-    pub fn reading_cookies(self) -> String {
-        self.tr("reading-cookies")
-    }
     pub fn cookie_session_lost(self) -> String {
         self.tr("cookie-session-lost")
     }
@@ -1652,12 +1625,6 @@ impl Language {
     }
     pub fn cookie_cleared(self) -> String {
         self.tr("cookie-cleared")
-    }
-    pub fn export_deleted(self) -> String {
-        self.tr("export-deleted")
-    }
-    pub fn export_already_gone(self) -> String {
-        self.tr("export-already-gone")
     }
     pub fn created_on_youtube(self, title: &str, server_id: &str) -> String {
         self.tr_args(
@@ -1815,9 +1782,6 @@ impl Language {
     }
     pub fn fail_playback(self, title: &str) -> String {
         self.tr_args("fail-playback", &[("title", title)])
-    }
-    pub fn fail_export_delete(self) -> String {
-        self.tr("fail-export-delete")
     }
     pub fn fail_playback_tail(self, title: &str) -> String {
         self.tr_args("fail-playback-tail", &[("title", title)])

@@ -20,25 +20,31 @@ plus `libmpv-dev`: the default `mpv` cargo feature links the system library at r
 for the GPL note). GTK and WebKitGTK are for the `yutu-mux-login`
 sign-in window, the second binary `cargo build --release` makes
 (only it links WebKitGTK, `tests/link_check.rs`); every package ships
-it beside the app binary; the Flatpak leaves it out (its
-freedesktop runtime has no WebKitGTK). Rust via `mise use -g rust@stable` (rust 1.99+).
+it beside the app binary (the Flatpak too: the GNOME runtime
+ships WebKitGTK 4.1). Rust via `mise use -g rust@stable` (rust 1.99+).
 
 ### Flatpak tooling (Linux only)
 
 ```sh
 flatpak remote-add --if-not-exists flathub \
   https://dl.flathub.org/repo/flathub.flatpakrepo
-flatpak install flathub org.freedesktop.Platform//24.08 \
-  org.freedesktop.Sdk//24.08
+flatpak install flathub org.gnome.Platform//51 org.gnome.Sdk//51 \
+  org.freedesktop.Sdk.Extension.rust-stable//26.08
 flatpak install flathub org.flatpak.Builder
 ```
 
-Runtime decision: `org.freedesktop.Platform//24.08` + matching SDK.
-`23.08` is older/EOL-track; `24.08` is the current LTS-style target and
-its SDK ships a Rust toolchain, so no `rust-stable` SDK extension is
-needed. (If a newer LTS, e.g. `25.08`, becomes the Flathub default before
-release, bump `runtime-version` in `flatpak/org.yutu_mux.YutuMux.yaml` —
-nothing else changes.)
+Runtime decision: `org.gnome.Platform//51` + matching SDK, because it
+ships WebKitGTK 4.1 for the Sign in with Google window (the freedesktop
+runtime does not). The SDK has no Rust toolchain, so the manifest adds
+the `rust-stable` extension on the runtime's freedesktop base (GNOME 51
+is built on 26.08). When bumping `runtime-version`, check the new GNOME
+release's base in `flatpak remote-info --show-metadata flathub
+runtime/org.gnome.Sdk/x86_64/<version>` (its `org.freedesktop.Platform.GL`
+versions) and install the matching `rust-stable` branch.
+
+Known gaps before the Flatpak is usable: the manifest bundles neither
+`libmpv` (the default `mpv` feature links it; the GNOME runtime does
+not ship it) nor the `yt-dlp` sidecar, so a build fails at the mpv link step.
 
 ### Windows (CI-built, see Section 6)
 
@@ -116,7 +122,8 @@ ships `alsa-plugins-pulse` — there is no separate ALSA flatpak socket);
 `--share=network` is required (streaming + Innertube API);
 `--own-name=org.mpris.MediaPlayer2.yutu_mux` is the only session-bus
 grant (no blanket `--socket=session-bus`). GPU acceleration via
-`--device=dri`.
+`--device=dri`. The sign-in window (`yutu-mux-login`) is installed
+beside the app in `/app/bin`, where the app looks for it.
 
 Desktop file: `flatpak/org.yutu_mux.YutuMux.desktop`
 (`Exec=yutu-mux`, `Icon=org.yutu_mux.YutuMux`) is installed by the
