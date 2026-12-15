@@ -61,6 +61,27 @@ pub struct DragState {
     pub(crate) live: bool,
 }
 
+/// Geometry of a scrollable as its last viewport reported it.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct ScrollView {
+    /// Visible area in window coordinates.
+    pub(crate) bounds: iced::Rectangle,
+    /// Scroll y offset (px from the top of the content).
+    pub(crate) offset_y: f32,
+    /// Full content height.
+    pub(crate) content_h: f32,
+}
+
+impl ScrollView {
+    pub(crate) fn from_viewport(v: iced::widget::scrollable::Viewport) -> Self {
+        Self {
+            bounds: v.bounds(),
+            offset_y: v.absolute_offset().y,
+            content_h: v.content_bounds().height,
+        }
+    }
+}
+
 /// Press snapshot for click-vs-drag: a release with no committed move
 /// over the same unmutated row counts as a click (plays it).
 #[derive(Debug, Clone)]
@@ -759,6 +780,9 @@ pub enum Message {
     },
     /// Remove one occurrence from the manual queue (menu / hover remove).
     RemoveFromQueue(String),
+    /// Remove the manual-queue row at this index (row ×, classic Rem):
+    /// the exact row clicked, even when the song is queued twice.
+    RemoveQueueAt(usize),
     /// Drop an autoplay-tail item by index.
     RemoveAutoplay(usize),
     /// Row-leave: clears the hover only when it still names this row.
@@ -844,6 +868,8 @@ pub enum Message {
     ToggleMiniPlayer,
     /// Close the mini player window (playback continues).
     MiniClose,
+    /// macOS: the app gave up activation, now close the mini window.
+    MiniCloseYielded(iced::window::Id),
     /// Close the mini player and bring the main window forward.
     MiniRestore,
     /// Grow/shrink the mini player's lyrics ticker.
@@ -870,6 +896,10 @@ pub enum Message {
     /// eases out after idle (the key matches a `scroll_hint` entry), and
     /// carries the y offset so art fetches follow the viewport.
     Scrolled(&'static str, f32),
+    /// A drag-target scrollable (queue list, page body) moved or changed
+    /// size: records its geometry for the drag edge auto-scroll, then
+    /// handles the offset like [`Message::Scrolled`].
+    ScrolledView(&'static str, ScrollView),
     DragEnd,
     /// Right-panel row hover: highlight + drag-target tracking.
     PanelHover(usize),
@@ -934,6 +964,10 @@ pub enum Message {
     /// Hover on the flyout panel itself: feeds the same dismiss grace.
     SubmenuFlyHot(bool),
     CursorMoved(iced::Point),
+    /// The pointer left the main window or the window lost focus:
+    /// hover-expanded rails collapse (no motion event would ever
+    /// tell them the cursor is gone).
+    HoverLost,
     WindowResized(iced::Size),
     /// Context menu: jump to this track's album/artist detail.
     OpenTrackAlbum(String),

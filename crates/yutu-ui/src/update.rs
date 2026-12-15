@@ -1721,29 +1721,15 @@ impl AppState {
             Message::RemoveFromQueue(id) => {
                 self.close_menu();
                 self.cancel_drag();
-                let was_current = self.queue.current().is_some_and(|t| t.id == id);
-                if self.queue.remove_id(&id) {
-                    self.status = self.language.removed_from_queue(&id);
-                    if was_current {
-                        // The ghost must not keep playing: move on, or stop.
-                        if self.advance_queue() {
-                            self.apply_volume();
-                            self.publish_mpris();
-                            return self.play_current_task();
-                        }
-                        if let Some(a) = &self.audio {
-                            a.stop();
-                        }
-                        // Stopped, not finished: disarm both idle nets
-                        // (the index fell back to the previous song).
-                        self.heard_audio = false;
-                        self.stream_opened_at = None;
-                        self.position_secs = 0.0;
-                        self.loading_track = None;
-                    }
-                } else {
-                    self.status = self.language.not_in_queue(&id);
+                match self.queue.find_id(&id) {
+                    Some(i) => return self.remove_queue_at(i),
+                    None => self.status = self.language.not_in_queue(&id),
                 }
+            }
+            Message::RemoveQueueAt(i) => {
+                self.close_menu();
+                self.cancel_drag();
+                return self.remove_queue_at(i);
             }
             Message::RemoveAutoplay(i) => {
                 self.close_menu();
@@ -2157,6 +2143,9 @@ impl AppState {
                 return self.pl_release_task();
             }
             Message::Animate => {
+                // Drag edge auto-scroll runs whatever the animation
+                // setting (an accessibility aid, not decoration).
+                let edge = self.drag_edge_scroll_task();
                 if self.accent_glide.is_some() {
                     self.step_accent_glide();
                 }
@@ -2227,8 +2216,11 @@ impl AppState {
                     let glide = self.lyrics_glide_task();
                     if glide.is_some() || probe.is_some() {
                         self.publish_mpris();
-                        return iced::Task::batch(glide.into_iter().chain(probe));
+                        return iced::Task::batch(glide.into_iter().chain(probe).chain(edge));
                     }
+                }
+                if let Some(edge) = edge {
+                    return edge;
                 }
             }
             Message::ToggleDrawer => {
@@ -2255,7 +2247,12 @@ impl AppState {
             }
             Message::OpenMiniPlayer => return self.open_mini_player(),
             Message::ToggleMiniPlayer => return self.toggle_mini_player(),
-            Message::MiniClose => return self.close_mini_player(),
+            Message::MiniClose => return self.dismiss_mini_player(),
+            Message::MiniCloseYielded(id) => {
+                if self.mini.is_some_and(|m| m.id == id) {
+                    return self.close_mini_player();
+                }
+            }
             Message::MiniRestore => return self.restore_from_mini(),
             Message::MiniToggleLyrics => return self.toggle_mini_lyrics(),
             Message::MiniHover(over) => self.mini_hover(over),
@@ -2308,6 +2305,10 @@ impl AppState {
                     self.lit_scroll("drawer");
                     self.lyrics_follow = false;
                 }
+            }
+            Message::ScrolledView(key, view) => {
+                self.scroll_views.insert(key, view);
+                return self.update(Message::Scrolled(key, view.offset_y));
             }
             Message::Scrolled(key, y) => {
                 self.lit_scroll(key);
@@ -2555,31 +2556,18 @@ impl AppState {
                         }
                     }
                 }
-                // Modal freeze: hover latch never glides behind menus
-                // or dialogs.
-                let modal = self.modal_freeze();
-                // Latched hover hysteresis: expand on rail/edge entry, stay
-                // open anywhere inside panel + grace, collapse only outside.
-                // Y-gated above the player zone so the bottom strip never
-                // expands the rails.
-                let above_player = !self.in_player_zone(p.y);
-                // Hover expand runs on the rails only: Narrow has no
-                // rail (header buttons open its drawers), and overlay
-                // modes ignore the pin.
-                let mode = self.layout();
-                let hover_mode = mode != LayoutMode::Narrow;
-                // Measured against the width each panel is opening to, so
-                // a fast cursor never outruns the glide; mirrored when the
-                // theme swaps the panels' sides.
-                if (!self.sidebar_pinned || mode.panels_overlay()) && hover_mode && !modal {
-                    if let Some(open) = self.edge_latch(true, p.x, above_player) {
-                        self.sidebar_latched = open;
-                    }
-                }
-                if (!self.right_pinned || mode.panels_overlay()) && hover_mode && !modal {
-                    if let Some(open) = self.edge_latch(false, p.x, above_player) {
-                        self.right_latched = open;
-                    }
+                self.hover_latch(p);
+                return iced::Task::none();
+            }
+            Message::HoverLost => {
+                // Hover modes only: Narrow drawers open on a click and
+                // stay until dismissed. Menus/dialogs and drags freeze
+                // the latch like `CursorMoved` does (a menu anchored in
+                // an expanded rail must not lose its panel).
+                let frozen = self.modal_freeze() || self.drag.is_some() || self.pl_drag.is_some();
+                if self.layout() != LayoutMode::Narrow && !frozen {
+                    self.sidebar_latched = false;
+                    self.right_latched = false;
                 }
                 return iced::Task::none();
             }

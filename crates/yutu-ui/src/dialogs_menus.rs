@@ -1409,6 +1409,48 @@ impl AppState {
             || self.update_phase != UpdatePhase::Idle
             || self.accent_glide.is_some()
             || self.cast_spinning()
+            || self.drag_edge_velocity().is_some()
+    }
+
+    /// The live row drag's list and its edge auto-scroll speed (px per
+    /// second, negative = up), when the cursor sits in an edge zone and
+    /// the list can still move that way. Armed (not yet live) drags,
+    /// stale playlist drags and hidden lists never scroll.
+    pub(crate) fn drag_edge_velocity(&self) -> Option<(&'static str, f32)> {
+        let key = if self.drag.is_some_and(|d| d.live) && self.queue_list_visible() {
+            "queue"
+        } else if self.pl_drag.is_some_and(|d| d.live)
+            && self
+                .pl_drag_id
+                .as_deref()
+                .is_some_and(|id| matches!(&self.route, Route::PlaylistDetail(open) if open == id))
+        {
+            "body"
+        } else {
+            return None;
+        };
+        let view = self.scroll_views.get(key)?;
+        let v = drag_edge_speed(*view, self.cursor?);
+        (v != 0.0).then_some((key, v))
+    }
+
+    /// One auto-scroll step for the current frame (see
+    /// [`Self::drag_edge_velocity`]). The rows' hover lanes re-evaluate
+    /// as the list slides under the cursor, so the slot follows.
+    pub(crate) fn drag_edge_scroll_task(&self) -> Option<iced::Task<Message>> {
+        let (key, v) = self.drag_edge_velocity()?;
+        let id = if key == "queue" {
+            QUEUE_SCROLL_ID
+        } else {
+            BODY_SCROLL_ID
+        };
+        let dy = v * ANIM_TICK_MS as f32 / 1000.0;
+        Some(iced::advanced::widget::operate(
+            iced::advanced::widget::operation::scrollable::scroll_by::<Message>(
+                iced::widget::Id::new(id),
+                iced::advanced::widget::operation::scrollable::AbsoluteOffset { x: 0.0, y: dy },
+            ),
+        ))
     }
 
     /// Cast picker spinner running: a scan or a connect in flight with

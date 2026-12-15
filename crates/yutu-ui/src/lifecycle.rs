@@ -117,6 +117,9 @@ impl AppState {
             lyrics_cmds: [f32::NAN; 3],
             nav_back: Vec::new(),
             nav_forward: Vec::new(),
+            nav_back_scroll: Vec::new(),
+            nav_forward_scroll: Vec::new(),
+            body_scroll_to: None,
             home_shelves: HomeShelves::default(),
             home_shelves_key: None,
             pre_shuffle: None,
@@ -217,6 +220,7 @@ impl AppState {
             lyrics_target_for: None,
             scroll_hint: HashMap::new(),
             scroll_offsets: HashMap::new(),
+            scroll_views: HashMap::new(),
             queue_list_shown: false,
             art_buckets: HashMap::new(),
             art_sweep_at: HashMap::new(),
@@ -630,12 +634,45 @@ impl AppState {
             self.playlist_filter.clear();
             self.pl_search_focused = false;
             self.nav_back.push(self.route.clone());
+            self.nav_back_scroll.push(self.body_scroll());
             if self.nav_back.len() > 50 {
                 self.nav_back.remove(0);
+                self.nav_back_scroll.remove(0);
             }
             self.nav_forward.clear();
+            self.nav_forward_scroll.clear();
+            // A new page opens at the top (browser-style): the body
+            // scrollable is one widget across routes, so it would keep
+            // the old page's offset otherwise.
+            self.set_body_scroll(0.0);
         }
         self.route = route;
+    }
+
+    /// Current page (body) scroll offset, as last reported.
+    pub(crate) fn body_scroll(&self) -> f32 {
+        self.scroll_offsets.get("body").copied().unwrap_or(0.0)
+    }
+
+    /// Queue a body scroll jump for the page being shown (applied by
+    /// `update`); the art sweep reads the new offset right away.
+    pub(crate) fn set_body_scroll(&mut self, y: f32) {
+        let y = y.max(0.0);
+        self.scroll_offsets.insert("body", y);
+        self.body_scroll_to = Some(y);
+    }
+
+    /// Command the page scrollable to an absolute y.
+    pub(crate) fn body_scroll_task(y: f32) -> iced::Task<Message> {
+        iced::advanced::widget::operate(iced::advanced::widget::operation::scrollable::scroll_to::<
+            Message,
+        >(
+            iced::widget::Id::new(BODY_SCROLL_ID),
+            iced::advanced::widget::operation::scrollable::AbsoluteOffset {
+                x: None,
+                y: Some(y),
+            },
+        ))
     }
 
     pub(crate) fn go_back(&mut self) {
@@ -650,7 +687,10 @@ impl AppState {
             self.playlist_filter.clear();
             self.pl_search_focused = false;
             self.nav_forward.push(self.route.clone());
+            self.nav_forward_scroll.push(self.body_scroll());
             self.route = prev;
+            let y = self.nav_back_scroll.pop().unwrap_or(0.0);
+            self.set_body_scroll(y);
         }
     }
 
@@ -666,7 +706,10 @@ impl AppState {
             self.playlist_filter.clear();
             self.pl_search_focused = false;
             self.nav_back.push(self.route.clone());
+            self.nav_back_scroll.push(self.body_scroll());
             self.route = next;
+            let y = self.nav_forward_scroll.pop().unwrap_or(0.0);
+            self.set_body_scroll(y);
         }
     }
 
@@ -850,6 +893,10 @@ impl AppState {
             iced::Event::Mouse(iced::mouse::Event::CursorMoved { position }) => {
                 Some(Message::CursorMoved(position))
             }
+            // The cursor is gone (left the window, or another window
+            // took focus): hover-expanded rails must not stay open.
+            iced::Event::Mouse(iced::mouse::Event::CursorLeft)
+            | iced::Event::Window(iced::window::Event::Unfocused) => Some(Message::HoverLost),
             iced::Event::Window(iced::window::Event::Resized(size)) => {
                 Some(Message::WindowResized(size))
             }

@@ -5,17 +5,44 @@
 ### Added
 
 - Sign in with Google: Settings > Account opens Google's sign-in page
-  in its own window, then brings the app back. No cookie file needed.
+  in its own window, then brings the app back. No cookie file (#167).
 - `ctl sign-in` opens the same sign-in window.
 - Signed-in sessions refresh their cookies in the background, like a
   browser tab, so you stay signed in longer.
 - If Google ends your session, the app signs you out and says so
   instead of failing quietly.
+- Dragging a song to the top or bottom edge of the queue or a playlist
+  now scrolls the list, so long lists reorder without a scroll gesture.
+- The queue panel stays open while you drag a song, even when it is
+  not pinned and the cursor leaves it.
 
 ### Changed
 
 - The Settings "Cookie import" section is now "Account" and offers
-  only Sign in with Google (cookie files remain for Flatpak builds).
+  only Sign in with Google (cookie files remain for Flatpak builds)
+  (#167).
+- Drag the mini player from any empty spot on the pill, not just the
+  cover and title (#171).
+- Now Playing shows the art beside the lyrics on any window wide and
+  tall enough for both, not only on very wide ones (#170).
+
+### Fixed
+
+- macOS: closing the mini player no longer brings the main window to
+  the front (#171).
+- Play next on a song already in the queue moves it up instead of
+  adding a second copy.
+- The queue's remove button removes the exact row you clicked, even
+  when the same song is queued twice.
+- Mini player lyrics no longer jump while you follow them: a verse keeps
+  the same line breaks before, while and after it is highlighted.
+- Mini player: long verses no longer hide the lines around them; the
+  previous and next verses peek in, fading toward the edges.
+- Side panels opened by hovering now close when the pointer leaves the
+  window or you switch to another app (#172).
+- Opening a page now starts at the top instead of keeping the last
+  page's scroll; Back and Forward return to where you left each page
+  (#177).
 
 ## 0.3.0 - 2026-12-09
 

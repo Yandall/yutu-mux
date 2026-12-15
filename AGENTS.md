@@ -166,7 +166,8 @@
   `sidebar_w` / `right_w`. Minimum window 360 x 480.
   Content follows `content_width()`: rows drop the heart < 480,
   headers stack < 560, quick picks single column < 600, Now Playing
-  two-column >= 900 (hero fixed, lyrics scroll alone; follow math
+  two-column once art + lyrics fit (`NP_TWO_COL_MIN_CONTENT`, body
+  height `NP_TWO_COL_MIN_BODY_H`) (hero fixed, lyrics scroll alone; follow math
   uses `LYRIC_STEPPER_H` there), Wide caps the body at 1400. Row
   titles ellipsize to a per-frame char budget (`row_title_chars`).
 - **Link import prefers songs**: every music video row (OMV/UGC) of an
@@ -206,9 +207,13 @@
   re-pin the size hints. macOS only: the Metal layers are pinned to
   top-left gravity (no stretched frame on resize). Windows only: the
   window is opaque (iced's DX12 surface cannot be transparent), sized
-  to the capsule, DWM-rounded; Open/Close replace the title on hover. Synced ticker (`ticker_lines`): the current
-  verse is never cut; it steps down `MINI_TICKER_LAYOUTS` (smaller
-  size, then fewer neighbors) until it fits. Neighbors: 1 line each.
+  to the capsule, DWM-rounded; Open/Close replace the title on hover. Synced ticker (`ticker_lines`): no verse is
+  ever cut. Each is broken once at the size it takes as the current
+  line (`ticker_verse`, steps down `MINI_TICKER_SIZES` when long, by
+  the verse alone) and keeps those lines current or not: no word
+  hops lines. Neighbors (±1, ±2) always show; rows fade toward the
+  ticker edges (`wheel_rows`, `MINI_EDGE_FADE`), never the current
+  verse, so long verses still show what is before and after them.
   It renders as a wheel (`wheel_layout`, current line on the center
   band) and glides 450ms between lines (`TickerGlide`, `wheel_frame`).
   `update` calls `verse_sync` after every message (the position
@@ -356,6 +361,15 @@
   (every menu row is that fixed height, so the anchor cannot drift).
 - Drag-drop queue: grip press + hover target + release-anywhere; ghost row
   + live preview.
+- Drag edge auto-scroll: a live (not merely armed) queue or playlist
+  drag near the list's top/bottom edge, or past it, scrolls it on the
+  `Animate` tick (`drag_edge_speed`, runs even with animations off).
+  Geometry comes from `ScrolledView` (viewports republish on every
+  redraw); row hover lanes re-fire as the list slides, so the slot
+  follows. New draggable lists use the same path.
+  A held queue drag (armed or live) keeps the hover-expanded queue
+  panel latched open (`hover_latch`); `update` re-latches from the
+  cursor once the drag ends.
 - Animations: `ease_toward` converging on a 33ms `Animate` subscription
   that only runs while `animating()` is true. Sidebars/drawer animate;
   keep steps small or motion feels clunky.

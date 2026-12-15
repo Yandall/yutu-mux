@@ -5509,10 +5509,11 @@ fn save_artwork_replaces_sibling_extensions() {
 
 /// Synced fixture: two verses, a stanza gap, then a third verse.
 /// `position_secs` picks the highlight; geometry is hand-checked
-/// below (window 1280x800, default sidebars).
+/// below (window 1230x800, default sidebars: the stacked Now Playing,
+/// just under the two-column width, with the full 560px lyrics column).
 fn synced_state(pos_secs: f64) -> AppState {
     let mut s = test_state();
-    let _ = s.update(Message::WindowResized(iced::Size::new(1280.0, 800.0)));
+    let _ = s.update(Message::WindowResized(iced::Size::new(1230.0, 800.0)));
     s.queue.push(mk_track("m1", "T", "A"));
     s.lyrics_cache.insert(
         ("m1".into(), LyricsProvider::Lrclib),
@@ -6070,6 +6071,37 @@ fn browser_back_forward_walk_history() {
 }
 
 #[test]
+fn navigation_scroll_is_per_page_like_a_browser() {
+    let mut s = test_state();
+    let _ = s.update(Message::Scrolled("body", 800.0));
+    // A new page opens at the top, never at the old page's offset.
+    let _ = s.update(Message::Navigate(Route::Search));
+    assert_eq!(s.body_scroll(), 0.0);
+    assert!(s.body_scroll_to.is_none(), "update applies the jump");
+    let _ = s.update(Message::Scrolled("body", 300.0));
+    let _ = s.update(Message::Navigate(Route::Discovery));
+    assert_eq!(s.body_scroll(), 0.0);
+    // Back/Forward restore each page's own offset.
+    let _ = s.update(Message::NavBack);
+    assert_eq!(s.route, Route::Search);
+    assert_eq!(s.body_scroll(), 300.0);
+    let _ = s.update(Message::NavBack);
+    assert_eq!(s.route, Route::Home);
+    assert_eq!(s.body_scroll(), 800.0);
+    let _ = s.update(Message::NavForward);
+    assert_eq!(s.body_scroll(), 300.0);
+    let _ = s.update(Message::NavForward);
+    assert_eq!(s.route, Route::Discovery);
+    assert_eq!(s.body_scroll(), 0.0);
+    // Re-selecting the page already shown keeps its scroll.
+    let _ = s.update(Message::Scrolled("body", 120.0));
+    let _ = s.update(Message::Navigate(Route::Discovery));
+    assert_eq!(s.body_scroll(), 120.0);
+    assert_eq!(s.nav_back.len(), s.nav_back_scroll.len());
+    assert_eq!(s.nav_forward.len(), s.nav_forward_scroll.len());
+}
+
+#[test]
 fn home_search_stays_home_until_navigation() {
     let mut s = test_state();
     let _ = s.update(Message::HomeSearchChanged("beatles".into()));
@@ -6442,6 +6474,39 @@ fn play_next_inserts_after_current() {
     assert!(s.status.contains("Queued next"));
     let _ = s.update(Message::PlayNext("ghost".into()));
     assert!(s.status.contains("Fetching info"));
+}
+
+#[test]
+fn play_next_moves_a_queued_song_instead_of_copying() {
+    let mut s = test_state();
+    for id in ["m1", "m2", "m3", "m4"] {
+        let _ = s.update(Message::EnqueueTrack(id.into()));
+    }
+    let _ = s.update(Message::QueueJump(0));
+    let _ = s.update(Message::PlayNext("m4".into()));
+    let ids: Vec<_> = s.queue.items().iter().map(|t| t.id.as_str()).collect();
+    assert_eq!(ids, ["m1", "m4", "m2", "m3"]);
+    assert_eq!(s.queue.position(), Some(0));
+}
+
+#[test]
+fn row_remove_drops_the_clicked_row_not_the_first_match() {
+    let mut s = test_state();
+    // m1 m2 m3 m2, playing m1: the same song queued twice.
+    for id in ["m1", "m2", "m3", "m2"] {
+        let t = s.find_track(id).unwrap();
+        s.queue.push(t);
+    }
+    assert!(s.queue.jump_to(0));
+    let _ = s.update(Message::RemoveQueueAt(3));
+    let ids: Vec<_> = s.queue.items().iter().map(|t| t.id.as_str()).collect();
+    assert_eq!(ids, ["m1", "m2", "m3"]);
+    assert_eq!(s.queue.position(), Some(0));
+    assert!(s.status.contains("Removed m2"));
+    // Out of range: honest error, queue untouched.
+    let _ = s.update(Message::RemoveQueueAt(9));
+    assert_eq!(s.queue.len(), 3);
+    assert!(s.status.contains("Not in queue"));
 }
 
 #[test]
@@ -7643,6 +7708,46 @@ fn sidebars_pin_and_reveal() {
     assert!(s.right_open());
 }
 
+/// A hover-expanded rail collapses once the pointer leaves the window
+/// or another window takes focus (no motion event would close it), in
+/// push and overlay modes alike; pins and Narrow drawers stay put.
+#[test]
+fn hover_rails_collapse_when_the_window_loses_the_pointer() {
+    use iced::mouse::Event as Mouse;
+    use iced::window::Event as Win;
+    for lost in [
+        iced::Event::Mouse(Mouse::CursorLeft),
+        iced::Event::Window(Win::Unfocused),
+    ] {
+        let msg = || AppState::main_event_message(lost.clone()).expect("mapped");
+        assert!(matches!(msg(), Message::HoverLost));
+        for width in [1280.0, 1000.0] {
+            let mut s = test_state();
+            let _ = s.update(Message::ToggleSidebarPin);
+            let _ = s.update(Message::ToggleRightPin);
+            let _ = s.update(Message::WindowResized(iced::Size::new(width, 800.0)));
+            let _ = s.update(Message::CursorMoved(iced::Point::new(10.0, 400.0)));
+            assert!(s.sidebar_open());
+            let _ = s.update(msg());
+            assert!(!s.sidebar_open(), "{width}: {lost:?}");
+            let _ = s.update(Message::CursorMoved(iced::Point::new(width - 10.0, 400.0)));
+            assert!(s.right_open());
+            let _ = s.update(msg());
+            assert!(!s.right_open(), "{width}: {lost:?}");
+        }
+        // Pinned panels ignore it.
+        let mut s = test_state();
+        let _ = s.update(Message::WindowResized(iced::Size::new(1280.0, 800.0)));
+        let _ = s.update(msg());
+        assert!(s.sidebar_open() && s.right_open());
+        // Narrow drawers opened by their button stay open.
+        let _ = s.update(Message::WindowResized(iced::Size::new(600.0, 800.0)));
+        let _ = s.update(Message::ToggleLibraryDrawer);
+        let _ = s.update(msg());
+        assert!(s.sidebar_open());
+    }
+}
+
 #[test]
 fn empty_collapsed_rail_stays_visible() {
     let mut s = test_state();
@@ -8537,7 +8642,8 @@ fn center_width_is_window_minus_panels_and_gaps() {
     assert!((s.center_width() - 728.0).abs() < 0.01);
     // Body: capped center minus 2 x 20 padding.
     assert!((s.content_width() - 688.0).abs() < 0.01);
-    assert!((s.lyrics_col_w() - 560.0).abs() < 0.01);
+    // Two-column Now Playing: content minus hero column and gap.
+    assert!((s.lyrics_col_w() - 328.0).abs() < 0.01);
 }
 
 fn settle(s: &mut AppState) {
@@ -8699,9 +8805,15 @@ fn content_adapts_to_width() {
     assert_eq!(s.quick_picks_cols(), 2);
     assert!(s.rows_show_heart());
     assert!(!s.hero_stacked());
-    assert!(!s.np_two_col());
+    // Art and lyrics already fit side by side here.
+    assert!(s.np_two_col());
+    assert!(s.lyrics_col_w() >= NP_LYRICS_MIN_W);
     assert_eq!(row_title_budget(s.content_width()), 45);
     assert_eq!(s.content_cap(), CENTER_MAX_W);
+    // Too short for the fixed hero: stacked again.
+    let _ = s.update(Message::WindowResized(iced::Size::new(1280.0, 560.0)));
+    settle(&mut s);
+    assert!(!s.np_two_col());
     // Wide: raised cap, side-by-side Now Playing.
     let _ = s.update(Message::WindowResized(iced::Size::new(1920.0, 1000.0)));
     settle(&mut s);
@@ -12079,6 +12191,56 @@ fn mini_player_opens_once_toggles_lyrics_and_closes() {
     assert!(s.mini.is_none());
 }
 
+/// Any press on the pill outside a button drags the window (not just
+/// the art and title); presses on buttons only send their action.
+#[test]
+fn mini_pill_drags_from_any_empty_space() {
+    use crate::mini_player::{
+        MiniPlatform, MINI_CHIPS_GAP, MINI_CHIPS_H, MINI_MARGIN, MINI_PILL_H, MINI_W,
+    };
+    let mut s = test_state();
+    s.queue.push(mk_track("m1", "T", "A"));
+    let _ = s.update(Message::OpenMiniPlayer);
+    s.mini.as_mut().unwrap().platform = MiniPlatform::X11;
+    let size = crate::mini_player::mini_content_size(false, MiniPlatform::X11);
+    let top = MINI_MARGIN + MINI_CHIPS_H + MINI_CHIPS_GAP;
+    let click = |x: f32, y: f32| -> Vec<String> {
+        let mut sim =
+            iced_test::Simulator::with_size(iced::Settings::default(), size, s.mini_view());
+        sim.point_at(iced::Point::new(x, y));
+        let _ = sim.simulate(iced_test::simulator::click());
+        sim.into_messages()
+            .map(|m| format!("{m:?}"))
+            .filter(|m| !m.starts_with("MiniHover"))
+            .collect()
+    };
+    let mut seen = std::collections::BTreeSet::new();
+    for y in [top + MINI_PILL_H / 2.0] {
+        let mut x = MINI_MARGIN + 2.0;
+        while x < MINI_MARGIN + MINI_W - 2.0 {
+            let got = click(x, y);
+            assert_eq!(got.len(), 1, "({x}, {y}) sent {got:?}");
+            seen.insert(got[0].clone());
+            x += 4.0;
+        }
+    }
+    for want in [
+        "MiniDrag",
+        "Prev",
+        "TogglePause",
+        "Next",
+        "MiniToggleLyrics",
+    ] {
+        assert!(seen.contains(want), "{want} never sent: {seen:?}");
+    }
+    // The top and bottom rims of the pill drag too.
+    assert_eq!(click(MINI_MARGIN + MINI_W - 40.0, top + 2.0), ["MiniDrag"]);
+    assert_eq!(
+        click(MINI_MARGIN + 150.0, top + MINI_PILL_H - 2.0),
+        ["MiniDrag"]
+    );
+}
+
 #[test]
 fn mini_window_closed_from_outside_is_forgotten() {
     let mut s = test_state();
@@ -12450,51 +12612,51 @@ fn mini_drag_keeps_the_chips_until_a_real_exit() {
 #[test]
 fn mini_ticker_long_lines_stay_inside_their_slots() {
     use crate::mini_player::{
-        ticker_budget, ticker_content_height, ticker_lines, ticker_neighbor_size, ticker_text_width,
+        ticker_budget, ticker_content_height, ticker_lines, ticker_neighbor_size, ticker_verse,
     };
     let long = "and every word we never said is drifting down the river \
                 past the porch light and the lanterns and the morning";
     let longer = "the kettle sang a tune about the harbor and the gulls, \
                   the ferry bells, the salt upon the window and the long \
                   gray afternoons we spent counting boats beyond the pier";
-    let w = ticker_text_width();
-    // A long current verse is never cut: whole, bold, smaller than
-    // the 21px of a short verse, and the layout fits the ticker.
-    let visible = vec![long, long, long, "short", long];
+    let mid = "and every word we never said is drifting down";
+    let whole = |text: &str, verse: &str| text.split_whitespace().eq(verse.split_whitespace());
+    // A long current verse is never cut: whole, bold, wrapped with
+    // its own lines, and it fits the ticker by itself.
+    let visible = vec![mid, mid, long, mid, mid];
     let lines = ticker_lines(&visible, &[], Some(2));
     let cur = lines.iter().find(|l| l.2 == 0).unwrap();
-    assert!(
-        cur.0.split_whitespace().eq(long.split_whitespace()),
-        "the verse stays whole"
-    );
-    assert!(cur.1 < 21.0);
-    assert!(ticker_content_height(&lines) <= ticker_budget());
-    // Neighbors: one line each, ellipsized when too wide.
+    assert!(whole(&cur.0, long), "the verse stays whole");
+    assert_eq!(cur.0, ticker_verse(long, None).0, "its own lines");
+    assert!(cur.0.contains('\n'));
+    assert!(ticker_content_height(std::slice::from_ref(cur)) <= ticker_budget());
+    // Neighbors are never dropped: whole, smaller, with the very lines
+    // they get as the current verse.
+    assert_eq!(lines.len(), 5);
     for (text, size, d, _) in lines.iter().filter(|l| l.2 != 0) {
+        let i = (2 + d) as usize;
         assert_eq!(*size, ticker_neighbor_size(*d));
-        assert_eq!(fit_lines(text, w, *size, 1), *text, "{d} fits one line");
-        if text != "short" {
-            assert!(text.ends_with('…'), "{d}: {text}");
-        }
+        assert!(whole(text, visible[i]), "{d}: {text}");
+        assert_eq!(*text, ticker_verse(visible[i], None).0, "{d}");
     }
-    // A much longer verse gives up neighbor lines instead of words.
+    // A much longer verse gets smaller, still whole, and still has its
+    // neighbors around it.
     let visible = vec![long, long, longer, long, long];
     let lines = ticker_lines(&visible, &[], Some(2));
     let cur = lines.iter().find(|l| l.2 == 0).unwrap();
-    assert!(
-        cur.0.split_whitespace().eq(longer.split_whitespace()),
-        "the verse stays whole"
-    );
-    assert!(lines.len() < 5, "fewer neighbors make room");
-    assert!(ticker_content_height(&lines) <= ticker_budget());
-    // A short current verse keeps the full size and all five slots.
+    assert!(whole(&cur.0, longer), "the verse stays whole");
+    assert!(cur.1 < 21.0);
+    assert!(ticker_content_height(std::slice::from_ref(cur)) <= ticker_budget());
+    assert_eq!(lines.len(), 5);
+    // A short current verse keeps the full size.
     let visible = vec![long, long, long, "short", long];
     let lines = ticker_lines(&visible, &[], Some(3));
     let cur = lines.iter().find(|l| l.2 == 0).unwrap();
     assert_eq!((cur.0.as_str(), cur.1), ("short", 21.0));
-    assert_eq!(lines.len(), 4, "index 3 of 5: two above, one below");
     // Before the first verse: upcoming lines only, never panics.
-    assert_eq!(ticker_lines(&visible, &[], None).len(), 3);
+    let before = ticker_lines(&visible, &[], None);
+    assert_eq!(before.len(), 3);
+    assert!(before.iter().all(|l| l.2 > 0));
     // Rendering long lines never panics (synced and plain).
     let mut s = synced_state(6.0);
     let mut entry = s.lyrics_cache[&("m1".to_string(), LyricsProvider::Lrclib)].clone();
@@ -12742,6 +12904,8 @@ fn mini_player_snapshots() {
         if lyrics != s.mini.unwrap().lyrics {
             let _ = s.update(Message::MiniToggleLyrics);
         }
+        // Stills show the settled wheel, not the glide's first frame.
+        s.verse_glide = None;
         if name == "mini-wheel-glide" {
             s.verse_glide = Some(crate::mini_player::TickerGlide {
                 from: Some(1),
@@ -13035,8 +13199,8 @@ fn mini_ticker_fits_romaji_under_each_verse() {
     let cur = lines.iter().find(|l| l.2 == 0).unwrap();
     assert_eq!(cur.0, "溶けてゆくように", "the verse stays whole");
     assert_eq!(cur.3.as_deref(), Some("toketeyuku you ni"));
-    assert!(ticker_content_height(&lines) <= ticker_budget());
-    assert!(lines.len() <= plain.len(), "romaji takes neighbor room");
+    assert!(ticker_content_height(std::slice::from_ref(cur)) <= ticker_budget());
+    assert_eq!(lines.len(), plain.len(), "every neighbor stays");
     // English neighbors get no second line.
     assert!(lines
         .iter()
@@ -13302,6 +13466,89 @@ fn mini_wheel_keeps_the_incoming_verse_lines_through_the_glide() {
         let l = f.iter().find(|l| l.index == 1).unwrap();
         assert_eq!(l.text, target, "frame {step}");
     }
+}
+
+#[test]
+fn mini_wheel_verses_keep_their_lines_highlighted_or_not() {
+    use crate::mini_player::{ticker_verse, wheel_frame, wheel_layout};
+    let long = "and every word we never said is drifting down the river";
+    let other = "past the porch light and the lanterns and the morning";
+    let visible = ["first light", long, other, "fourth gate", long];
+    // Each verse is drawn with the lines it gets as the current one,
+    // in every wheel and every glide frame: only its size changes, no
+    // word moves to another line.
+    for at in 0..visible.len() - 1 {
+        let a = wheel_layout(&visible, &[], Some(at));
+        let b = wheel_layout(&visible, &[], Some(at + 1));
+        for step in 0..=10 {
+            for l in wheel_frame(&a, &b, step as f32 / 10.0) {
+                assert_eq!(
+                    l.text,
+                    ticker_verse(visible[l.index], None).0,
+                    "{at} {step}"
+                );
+            }
+        }
+    }
+    assert!(ticker_verse(long, None).0.contains('\n'));
+}
+
+#[test]
+fn mini_wheel_long_verses_fade_their_neighbors_at_the_edges() {
+    use crate::mini_player::{wheel_layout, wheel_rows, MINI_LYRICS_H};
+    let long = "I am the bread that feeds a starving man upon the street";
+    let visible = [long, long, long, long, long];
+    let wheel = wheel_layout(&visible, &[], Some(2));
+    let rows = wheel_rows(&wheel);
+    // The verses before and after a long one still peek in.
+    assert!(rows.iter().any(|r| r.index == 1), "previous verse shows");
+    assert!(rows.iter().any(|r| r.index == 3), "next verse shows");
+    // Rows near the edges fade, more the closer they are; the current
+    // verse sits clear of the fade at full opacity.
+    for r in &rows {
+        assert!(r.top < MINI_LYRICS_H && r.top + r.size * 1.3 > 0.0);
+        if r.index == 2 {
+            assert!((r.alpha - 1.0).abs() < 0.01, "{r:?}");
+        }
+    }
+    let edge = rows
+        .iter()
+        .filter(|r| r.index == 1)
+        .min_by(|a, b| a.top.total_cmp(&b.top))
+        .unwrap();
+    let inner = rows
+        .iter()
+        .filter(|r| r.index == 1)
+        .max_by(|a, b| a.top.total_cmp(&b.top))
+        .unwrap();
+    assert!(edge.top < inner.top && edge.alpha < inner.alpha);
+    assert!(rows.iter().all(|r| r.alpha <= 1.0 && r.alpha > 0.0));
+    // At a song's first verse the wheel sits on the top padding (inside
+    // the fade zone): the current verse still shows at full strength.
+    let start = wheel_rows(&wheel_layout(&visible, &[], Some(0)));
+    assert!(start
+        .iter()
+        .filter(|r| r.index == 0)
+        .all(|r| (r.alpha - 1.0).abs() < 0.01));
+    // ...while what spills past the bottom trails off.
+    let last = start.iter().max_by(|a, b| a.top.total_cmp(&b.top)).unwrap();
+    assert!(last.index > 0 && last.alpha < 0.5, "{last:?}");
+    // Before the first verse the next line to sing reads clearly too.
+    let before = wheel_rows(&wheel_layout(&visible, &[], None));
+    let first = before
+        .iter()
+        .min_by(|a, b| a.top.total_cmp(&b.top))
+        .unwrap();
+    assert!(
+        first.index == 0 && (first.alpha - 0.72).abs() < 0.01,
+        "{first:?}"
+    );
+    // Rows are ordered top to bottom and never overlap.
+    let mut sorted = rows.clone();
+    sorted.sort_by(|a, b| a.top.total_cmp(&b.top));
+    assert!(sorted
+        .windows(2)
+        .all(|w| w[0].top + w[0].size * 1.2 <= w[1].top + 0.5));
 }
 
 /// Theme guard: views name colors through `tk()` tokens, never raw
@@ -14890,4 +15137,133 @@ fn a_new_sign_in_drops_refreshes_of_the_old_session() {
     )));
     assert_ne!(s.session_gen, gen);
     assert!(!s.cookie_refresh_busy);
+}
+
+fn edge_view(offset_y: f32, content_h: f32) -> ScrollView {
+    ScrollView {
+        bounds: iced::Rectangle::new(
+            iced::Point::new(100.0, 200.0),
+            iced::Size::new(300.0, 400.0),
+        ),
+        offset_y,
+        content_h,
+    }
+}
+
+#[test]
+fn drag_edge_speed_scrolls_toward_the_edge_under_the_cursor() {
+    let mid = edge_view(500.0, 2000.0);
+    // Middle of the list: still.
+    assert_eq!(drag_edge_speed(mid, iced::Point::new(200.0, 400.0)), 0.0);
+    // Top zone scrolls up, bottom zone down, deeper is faster.
+    let shallow = drag_edge_speed(mid, iced::Point::new(200.0, 250.0));
+    let deep = drag_edge_speed(mid, iced::Point::new(200.0, 205.0));
+    assert!(shallow < 0.0 && deep < shallow);
+    assert!(drag_edge_speed(mid, iced::Point::new(200.0, 590.0)) > 0.0);
+    // Past the edge (over a header or the player bar): full speed.
+    assert_eq!(
+        drag_edge_speed(mid, iced::Point::new(200.0, 120.0)),
+        -DRAG_EDGE_MAX_SPEED
+    );
+    assert_eq!(
+        drag_edge_speed(mid, iced::Point::new(200.0, 700.0)),
+        DRAG_EDGE_MAX_SPEED
+    );
+    // Beside the list (another panel): still.
+    assert_eq!(drag_edge_speed(mid, iced::Point::new(50.0, 205.0)), 0.0);
+    // Nothing left to scroll that way: still.
+    let top = edge_view(0.0, 2000.0);
+    assert_eq!(drag_edge_speed(top, iced::Point::new(200.0, 205.0)), 0.0);
+    let bottom = edge_view(1600.0, 2000.0);
+    assert_eq!(drag_edge_speed(bottom, iced::Point::new(200.0, 595.0)), 0.0);
+    let short = edge_view(0.0, 300.0);
+    assert_eq!(drag_edge_speed(short, iced::Point::new(200.0, 595.0)), 0.0);
+}
+
+#[test]
+fn live_queue_drag_at_the_list_edge_auto_scrolls() {
+    let mut s = test_state();
+    for id in ["m1", "m2", "m3"] {
+        let _ = s.update(Message::EnqueueTrack(id.into()));
+    }
+    let _ = s.update(Message::WindowResized(iced::Size::new(1280.0, 800.0)));
+    assert!(s.queue_list_visible());
+    let _ = s.update(Message::ScrolledView("queue", edge_view(300.0, 2000.0)));
+    let _ = s.update(Message::CursorMoved(iced::Point::new(200.0, 595.0)));
+    // Armed but not live: a held click never scrolls.
+    let _ = s.update(Message::DragStart(0));
+    assert_eq!(s.drag_edge_velocity(), None);
+    let _ = s.update(Message::DragSlot(2));
+    let (key, v) = s.drag_edge_velocity().expect("edge scroll");
+    assert_eq!(key, "queue");
+    assert!(v > 0.0);
+    assert!(s.animating(), "the tick must run while edge scrolling");
+    assert!(s.drag_edge_scroll_task().is_some());
+    // Animations off: the aid still runs.
+    s.animations_enabled = false;
+    assert!(s.drag_edge_scroll_task().is_some());
+    let _ = s.update(Message::DragEnd);
+    assert_eq!(s.drag_edge_velocity(), None);
+}
+
+#[test]
+fn live_playlist_drag_at_the_page_edge_auto_scrolls() {
+    let mut s = test_state();
+    for t in ["t0", "t1", "t2"].iter().map(|id| mk_track(id, id, "A")) {
+        s.catalog.insert(t.id.clone(), t.clone());
+    }
+    let _ = s.update(Message::CreatePlaylist("Gym".into()));
+    let pid = "u1".to_string();
+    for tid in ["t0", "t1", "t2"] {
+        let _ = s.update(Message::AddToPlaylist {
+            playlist_id: pid.clone(),
+            track_id: tid.into(),
+        });
+    }
+    s.route = Route::PlaylistDetail(pid.clone());
+    let _ = s.update(Message::ScrolledView("body", edge_view(300.0, 2000.0)));
+    let _ = s.update(Message::CursorMoved(iced::Point::new(200.0, 205.0)));
+    let _ = s.update(Message::PlDragStart {
+        playlist_id: pid.clone(),
+        index: 0,
+    });
+    assert_eq!(s.drag_edge_velocity(), None);
+    let _ = s.update(Message::PlDragSlot(2));
+    let (key, v) = s.drag_edge_velocity().expect("edge scroll");
+    assert_eq!(key, "body");
+    assert!(v < 0.0);
+    // Another page: the stale drag never scrolls it.
+    s.route = Route::Home;
+    assert_eq!(s.drag_edge_velocity(), None);
+    s.route = Route::PlaylistDetail(pid);
+    let _ = s.update(Message::PlDragEnd);
+    assert_eq!(s.drag_edge_velocity(), None);
+}
+
+#[test]
+fn held_queue_drag_keeps_the_hover_expanded_panel_open() {
+    let mut s = test_state();
+    let _ = s.update(Message::WindowResized(iced::Size::new(1280.0, 800.0)));
+    for id in ["m1", "m2", "m3"] {
+        let _ = s.update(Message::EnqueueTrack(id.into()));
+    }
+    s.right_pinned = false;
+    s.right_latched = false;
+    // Hover expands the unpinned queue panel.
+    let _ = s.update(Message::CursorMoved(iced::Point::new(1270.0, 300.0)));
+    assert!(s.right_latched);
+    let _ = s.update(Message::PanelHover(0));
+    let _ = s.update(Message::DragStart(0));
+    let _ = s.update(Message::DragSlot(2));
+    // Leaving the panel mid-drag never collapses it.
+    let _ = s.update(Message::CursorMoved(iced::Point::new(400.0, 300.0)));
+    assert!(s.right_latched, "the drag holds the panel open");
+    // The release outside collapses it like a normal hover exit.
+    let _ = s.update(Message::DragEnd);
+    assert!(!s.right_latched);
+    // Without a drag, leaving collapses it right away.
+    let _ = s.update(Message::CursorMoved(iced::Point::new(1270.0, 300.0)));
+    assert!(s.right_latched);
+    let _ = s.update(Message::CursorMoved(iced::Point::new(400.0, 300.0)));
+    assert!(!s.right_latched);
 }

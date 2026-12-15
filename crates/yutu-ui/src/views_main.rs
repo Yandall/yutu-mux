@@ -446,14 +446,12 @@ impl AppState {
         let pos = self.queue.position();
         let is_current = Some(i) == pos;
         let menu_id = t.id.clone();
-        let remove_id = t.id.clone();
         let hovered = self.hovered_queue == Some(i);
         // Width-stable hover reveal (see `hover_remove_slot`): the
         // idle slot is the same × box, transparent and inert, so the
         // press dynamics are unchanged (mouse_area only exists armed).
         let remove_btn: iced::Element<'_, Message> = {
-            let slot =
-                Self::hover_remove_slot(hovered.then_some(Message::RemoveFromQueue(remove_id)));
+            let slot = Self::hover_remove_slot(hovered.then_some(Message::RemoveQueueAt(i)));
             if hovered {
                 mouse_area(slot)
                     .on_enter(Message::RemoveHover(Some(i)))
@@ -922,7 +920,7 @@ impl AppState {
                 )
                 .direction(iced::widget::scrollable::Direction::Vertical(slim_bar()))
                 .style(move |t, s| slim_scroll_alpha(t, s, self.scroll_opacity("queue")))
-                .on_scroll(|v| Message::Scrolled("queue", v.absolute_offset().y))
+                .on_scroll(|v| Message::ScrolledView("queue", ScrollView::from_viewport(v)))
                 .id(iced::widget::Id::new(QUEUE_SCROLL_ID))
                 .height(Fill)
                 .into(),
@@ -4064,14 +4062,16 @@ impl AppState {
             )
             .direction(iced::widget::scrollable::Direction::Vertical(slim_bar()))
             .style(move |t, s| slim_scroll_alpha(t, s, self.scroll_opacity("body")))
-            .on_scroll(|v| Message::Scrolled("body", v.absolute_offset().y))
+            .on_scroll(|v| Message::ScrolledView("body", ScrollView::from_viewport(v)))
+            .id(iced::widget::Id::new(BODY_SCROLL_ID))
             .height(Fill)
             .into()
         } else {
             scrollable(container(body).padding(20).width(Fill))
                 .direction(iced::widget::scrollable::Direction::Vertical(slim_bar()))
                 .style(move |t, s| slim_scroll_alpha(t, s, self.scroll_opacity("body")))
-                .on_scroll(|v| Message::Scrolled("body", v.absolute_offset().y))
+                .on_scroll(|v| Message::ScrolledView("body", ScrollView::from_viewport(v)))
+                .id(iced::widget::Id::new(BODY_SCROLL_ID))
                 .height(Fill)
                 .into()
         };
