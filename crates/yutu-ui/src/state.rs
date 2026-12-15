@@ -453,6 +453,34 @@ pub(crate) struct NewPlaylistForm {
     pub(crate) error: Option<String>,
     /// Import done with notes to show (replaces the form until closed).
     pub(crate) summary: Option<ImportSummary>,
+    /// Save-queue dialog (queue panel "Save as playlist"): Create
+    /// only (no Import tab), the playlist starts with `seed`.
+    pub(crate) saving_queue: bool,
+    /// Save-queue dialog: the manual queue's songs, in order.
+    pub(crate) seed: Vec<Track>,
+    /// Save-queue dialog: the autoplay tail, saved after the queue
+    /// while `include_autoplay` is on.
+    pub(crate) seed_autoplay: Vec<Track>,
+    pub(crate) include_autoplay: bool,
+}
+
+impl NewPlaylistForm {
+    /// Songs a queue save keeps: the queue, then the autoplay tail when
+    /// included, repeats dropped.
+    pub(crate) fn seed_tracks(&self) -> Vec<Track> {
+        let tail: &[Track] = if self.include_autoplay {
+            &self.seed_autoplay
+        } else {
+            &[]
+        };
+        let mut seen = std::collections::HashSet::new();
+        self.seed
+            .iter()
+            .chain(tail)
+            .filter(|t| seen.insert(t.id.as_str()))
+            .cloned()
+            .collect()
+    }
 }
 
 /// What a home album card action does once the album's real
@@ -590,6 +618,14 @@ pub enum Message {
     },
     /// Library "New playlist" button: opens the create/import dialog.
     OpenNewPlaylist,
+    /// Queue panel "Save as playlist": opens the create dialog seeded
+    /// with the queue and autoplay songs, titled after "Playing from".
+    OpenSaveQueue,
+    /// Create a playlist from the queue and autoplay songs right away
+    /// (`ctl save-queue <title>`).
+    SaveQueueAsPlaylist(String),
+    /// Save-queue dialog "Include autoplay" toggle.
+    SaveQueueIncludeAutoplay(bool),
     /// Scrim/Esc/Cancel: closes the dialog (an import in flight is
     /// dropped when it lands).
     CloseNewPlaylist,

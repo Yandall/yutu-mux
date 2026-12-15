@@ -3906,6 +3906,7 @@ fn queue_restore_drops_unknown_ids() {
             volume: 0.8,
             muted: false,
             playing_from: None,
+            playing_from_playlist: false,
         })
         .unwrap();
     let (s, _) = AppState::with_library_path(path);
@@ -11443,6 +11444,101 @@ fn new_playlist_dialog_creates_and_opens_the_list() {
     let id = s.user_playlists[0].id.clone();
     assert_eq!(s.user_playlists[0].title, "Road Trip");
     assert_eq!(s.route, Route::PlaylistDetail(id));
+}
+
+#[test]
+fn save_queue_dialog_saves_the_mix_with_its_autoplay_tail() {
+    let mut s = test_state();
+    // Nothing queued: no dialog, just a failure line.
+    let _ = s.update(Message::OpenSaveQueue);
+    assert!(s.new_playlist.is_none());
+    let a = mk_track("aaaaaaaaaaa", "A", "X");
+    let b = mk_track("bbbbbbbbbbb", "B", "X");
+    let c = mk_track("ccccccccccc", "C", "Y");
+    s.queue.push(a.clone());
+    s.queue.push(b.clone());
+    s.queue.jump_to(0);
+    // A repeat of a queued song in autoplay is saved once.
+    s.autoplay = vec![c.clone(), b.clone()];
+    s.playing_from = Some("Mix of A".into());
+    let _ = s.update(Message::OpenSaveQueue);
+    let form = s.new_playlist.as_ref().unwrap();
+    assert_eq!(form.title, "Mix of A");
+    assert!(form.include_autoplay);
+    assert_eq!(form.seed_tracks().len(), 3);
+    // Create only: the Import tab cannot be picked.
+    let _ = s.update(Message::NewPlaylistModeChanged(NewPlaylistMode::Import));
+    assert_eq!(
+        s.new_playlist.as_ref().unwrap().mode,
+        NewPlaylistMode::Create
+    );
+    let _ = s.update(Message::SubmitNewPlaylist);
+    assert!(s.new_playlist.is_none());
+    assert_eq!(s.user_playlists.len(), 1);
+    let pl = &s.user_playlists[0];
+    assert_eq!(pl.title, "Mix of A");
+    let ids: Vec<&str> = pl.tracks.iter().map(|t| t.id.as_str()).collect();
+    assert_eq!(ids, [a.id.as_str(), b.id.as_str(), c.id.as_str()]);
+    // Saving never touches playback.
+    assert_eq!(s.queue.len(), 2);
+    assert_eq!(s.autoplay.len(), 2);
+}
+
+#[test]
+fn save_queue_can_leave_the_autoplay_tail_out() {
+    let mut s = test_state();
+    s.queue.push(mk_track("aaaaaaaaaaa", "A", "X"));
+    s.queue.jump_to(0);
+    s.autoplay = vec![mk_track("ccccccccccc", "C", "Y")];
+    let _ = s.update(Message::OpenSaveQueue);
+    let _ = s.update(Message::NewPlaylistTitleChanged("Just A".into()));
+    let _ = s.update(Message::SaveQueueIncludeAutoplay(false));
+    assert_eq!(s.new_playlist.as_ref().unwrap().seed_tracks().len(), 1);
+    let _ = s.update(Message::SubmitNewPlaylist);
+    let ids: Vec<&str> = s.user_playlists[0]
+        .tracks
+        .iter()
+        .map(|t| t.id.as_str())
+        .collect();
+    assert_eq!(ids, ["aaaaaaaaaaa"]);
+}
+
+#[test]
+fn save_queue_is_not_offered_for_a_playlist_queue() {
+    let mut s = test_state();
+    let _ = s.update(Message::CreatePlaylist("Gym".into()));
+    let pid = s.user_playlists[0].id.clone();
+    s.user_playlists[0]
+        .tracks
+        .push(mk_track("aaaaaaaaaaa", "A", "X"));
+    let _ = s.update(Message::PlayPlaylist(pid));
+    assert!(!s.queue.is_empty());
+    assert!(s.playing_from_playlist);
+    assert!(!s.queue_saveable());
+    // Neither the dialog nor the ctl path copies it.
+    let _ = s.update(Message::OpenSaveQueue);
+    assert!(s.new_playlist.is_none());
+    let _ = s.update(Message::SaveQueueAsPlaylist("Copy".into()));
+    assert_eq!(s.user_playlists.len(), 1);
+    // The tag survives a restart.
+    assert!(s.queue_snapshot().playing_from_playlist);
+    // Replacing the queue drops the tag: a mix played next can be saved.
+    let _ = s.update(Message::QueueClear);
+    assert!(!s.playing_from_playlist);
+    s.queue.push(mk_track("bbbbbbbbbbb", "B", "X"));
+    s.queue.jump_to(0);
+    assert!(s.queue_saveable());
+}
+
+#[test]
+fn save_queue_with_a_title_creates_right_away() {
+    let mut s = test_state();
+    s.queue.push(mk_track("aaaaaaaaaaa", "A", "X"));
+    s.queue.jump_to(0);
+    let _ = s.update(Message::SaveQueueAsPlaylist("Kept".into()));
+    assert!(s.new_playlist.is_none());
+    assert_eq!(s.user_playlists.len(), 1);
+    assert_eq!(s.user_playlists[0].tracks.len(), 1);
 }
 
 #[test]

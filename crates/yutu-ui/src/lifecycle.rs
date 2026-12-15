@@ -374,6 +374,7 @@ impl AppState {
             search_gen: 0,
             search_filter: SearchFilter::All,
             playing_from: None,
+            playing_from_playlist: false,
             mix_gen: 0,
             mix_from: None,
             mpris: None,

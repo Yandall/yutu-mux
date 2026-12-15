@@ -727,6 +727,10 @@ pub struct AppState {
     /// of Song - Artist"). Set by a started mix, dropped whenever the
     /// queue is replaced or cleared ([`AppState::clear_queue`]).
     pub(crate) playing_from: Option<String>,
+    /// The queue is a playlist played as-is (Favorites, own or
+    /// community playlists): the queue panel hides "Save as playlist".
+    /// Cleared with `playing_from`, set by [`AppState::mark_playlist_source`].
+    pub(crate) playing_from_playlist: bool,
     /// Mix request generation: bumped by every mix start and queue
     /// replacement so only the latest in-flight mix may land.
     pub(crate) mix_gen: u64,

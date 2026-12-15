@@ -1050,6 +1050,10 @@ impl LibraryStore {
                     "playing_from",
                     snap.playing_from.clone().unwrap_or_default(),
                 ),
+                (
+                    "playing_from_playlist",
+                    (snap.playing_from_playlist as u8).to_string(),
+                ),
             ];
             for (k, v) in meta {
                 self.conn
@@ -1113,6 +1117,8 @@ impl LibraryStore {
             muted: meta("muted") == "1",
             // Empty (or missing on older snapshots): no context label.
             playing_from: Some(meta("playing_from")).filter(|s| !s.is_empty()),
+            // Missing on older snapshots: not a playlist.
+            playing_from_playlist: meta("playing_from_playlist") == "1",
         }))
     }
 

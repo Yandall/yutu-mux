@@ -215,6 +215,7 @@ fn queue_snapshot_round_trips() {
         volume: 0.5,
         muted: true,
         playing_from: Some("Mix of Song - Artist".into()),
+        playing_from_playlist: true,
     })
     .unwrap();
     let snap = s.load_queue().unwrap().expect("saved");
@@ -226,6 +227,7 @@ fn queue_snapshot_round_trips() {
     assert!((snap.volume - 0.5).abs() < 1e-6);
     assert!(snap.muted);
     assert_eq!(snap.playing_from.as_deref(), Some("Mix of Song - Artist"));
+    assert!(snap.playing_from_playlist);
     // Overwrite replaces wholesale (no stale ids or meta).
     s.save_queue(&QueueSnapshot {
         ids: vec!["m9".into()],
@@ -236,6 +238,7 @@ fn queue_snapshot_round_trips() {
         volume: 0.8,
         muted: false,
         playing_from: None,
+        playing_from_playlist: false,
     })
     .unwrap();
     let snap = s.load_queue().unwrap().expect("saved");
@@ -259,6 +262,7 @@ fn queue_snapshot_parsing_is_lenient() {
         volume: 99.0,
         muted: false,
         playing_from: None,
+        playing_from_playlist: false,
     })
     .unwrap();
     // NaN parses to 0, unknown repeat falls back to off, volume clamps.
