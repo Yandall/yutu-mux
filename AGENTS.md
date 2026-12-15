@@ -19,9 +19,9 @@
   - `crates/yutu-desktop`: MPRIS2 D-Bus service, tray model, macOS notes.
   - `crates/yutu-cast`: cast to network speakers: discovery (mDNS +
     SSDP), Google Cast (CASTV2) and DLNA/UPnP sessions, local relay.
-  - `crates/yutu-login`: `yutu-mux-login`, the Sign in with Google
-    window (wry + tao on the system webview). Its own binary, shipped
-    beside `yutu-mux`; depends on no workspace crate.
+  - `src/login/`: `yutu-mux-login`, the Sign in with Google window
+    (wry + tao on the system webview). The root package's second
+    `[[bin]]`, shipped beside `yutu-mux`; uses no workspace crate.
   - `packaging/install.sh`: Linux/macOS per-user installer; dependency
     setup plus prebuilt tarball/dmg download only, never compiles,
     desktop launcher or macOS app bundle.
@@ -33,7 +33,8 @@
 - Dependency rule (hard): `yutu-ui -> yutu-player -> yutu-core`.
   `yutu-desktop` and `yutu-cast` depend only on `yutu-core`
   (`yutu-ui` uses `yutu-cast` behind the default `cast` feature).
-  `yutu-login` stands alone: nothing links it, the app spawns it. No cycles.
+  Only `yutu-mux-login` may use wry/tao: the app binary spawns it and
+  must never link a web engine (`tests/link_check.rs`). No cycles.
   UI never touches HTTP or audio directly: it goes through traits/tasks.
 
 ## 2. Locked product decisions (do not relitigate)
@@ -455,9 +456,11 @@ cargo test -p yutu-ui --lib layout_snapshots -- --ignored
   `YUTU_TEST_COOKIE_FILE`, `YUTU_TEST_LYRICS_VIDEO_ID`.
 - System deps: ALSA, X11/Wayland, SQLite, OpenSSL + `libmpv`
   (`sudo pacman -S mpv` / `sudo apt install libmpv-dev` / `brew install mpv`),
-  plus GTK 3 + WebKitGTK 4.1 on Linux for `yutu-login` (`webkit2gtk-4.1`
-  / `libwebkit2gtk-4.1-dev`). `cargo run` builds only the app: run
-  `cargo build -p yutu-login` once to get the sign-in button in dev.
+  plus GTK 3 + WebKitGTK 4.1 on Linux for `yutu-mux-login`
+  (`webkit2gtk-4.1` / `libwebkit2gtk-4.1-dev`). `cargo build` builds
+  both binaries; `cargo run` builds only the one it runs, so the Unix
+  runner (`.cargo/config.toml`, `scripts/cargo-runner.sh`) builds the
+  helper before starting the app (Windows dev: `cargo build` first).
   Packaging (tarball, macOS bundle, Windows zip/Setup, `install.sh`,
   the in-app tarball updater) ships the helper beside the app binary.
 - GUI/audio confirmation needs a display+audio machine; headless env
@@ -522,7 +525,7 @@ cargo test -p yutu-ui --lib layout_snapshots -- --ignored
   cookie auth (redacted Debug).
 - `crates/yutu-core/src/sign_in_window.rs`: finds and runs the
   `yutu-mux-login` helper, parses its answer;
-  `crates/yutu-login/src/`: the sign-in window itself.
+  `src/login/`: the sign-in window itself.
 - `crates/yutu-core/src/app_log.rs`: file logging (`<data>/logs/`,
   7-day retention) + stderr mirror; every prod `eprintln!` routes here.
 - `crates/yutu-core/src/models.rs`: Track/Album/Artist.

@@ -129,7 +129,6 @@ brew install mpv yt-dlp
 Then:
 
 ```sh
-cargo build -p yutu-login   # the Sign in with Google window (once)
 cargo run            # native Iced GUI (needs display + audio)
 cargo run --features debug-panel   # with the debug UI (bug reports)
 cargo test           # headless-safe (audio/D-Bus/network tests skip)

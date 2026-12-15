@@ -17,9 +17,10 @@ sudo apt-get install -y libasound2-dev pkg-config libx11-dev \
 
 Same set the release workflow installs (see `.github/workflows/release.yml`),
 plus `libmpv-dev`: the default `mpv` cargo feature links the system library at runtime (see `NOTICE.md`
-for the GPL note). GTK and WebKitGTK build only the `yutu-mux-login`
-sign-in helper (`cargo build --release -p yutu-login`), which every
-package ships beside the app binary; the Flatpak leaves it out (its
+for the GPL note). GTK and WebKitGTK are for the `yutu-mux-login`
+sign-in window, the second binary `cargo build --release` makes
+(only it links WebKitGTK, `tests/link_check.rs`); every package ships
+it beside the app binary; the Flatpak leaves it out (its
 freedesktop runtime has no WebKitGTK). Rust via `mise use -g rust@stable` (rust 1.99+).
 
 ### Flatpak tooling (Linux only)

@@ -5,9 +5,20 @@ edition = "2021"
 description = "Native Rust YouTube Music desktop app (Iced, Linux + macOS)"
 license = "MIT"
 
+# `cargo run` starts the app; `cargo build`/`cargo run` build both
+# binaries, so the sign-in helper is always beside the app in dev.
+default-run = "yutu-mux"
+
 [[bin]]
 name = "yutu-mux"
 path = "src/main.rs"
+
+# The Sign in with Google window (system webview via wry + tao). Its own
+# program: only it uses wry, so only it links the web engine (WebKitGTK
+# on Linux) and the app starts without it (`tests/link_check.rs`).
+[[bin]]
+name = "yutu-mux-login"
+path = "src/login/main.rs"
 
 [workspace]
 members = [
@@ -16,7 +27,6 @@ members = [
     "crates/yutu-ui",
     "crates/yutu-desktop",
     "crates/yutu-cast",
-    "crates/yutu-login",
 ]
 
 [dependencies]
@@ -34,6 +44,9 @@ mimalloc = "0.1"
 libmimalloc-sys = { version = "0.1.49", features = ["extended"] }
 # `ctl` client output (pretty JSON).
 serde_json = "1"
+# Sign-in window only (`yutu-mux-login`): the app binary never uses them.
+wry = "0.58"
+tao = "0.38"
 
 # `mallopt` arena cap at startup (glibc only, see `cap_malloc_arenas`).
 [target.'cfg(all(target_os = "linux", target_env = "gnu"))'.dependencies]

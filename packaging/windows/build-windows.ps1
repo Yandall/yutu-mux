@@ -150,14 +150,12 @@ try {
         }
         & cargo $cargoArgs
         if ($LASTEXITCODE -ne 0) { throw "cargo build failed" }
-        # The Sign in with Google window (WebView2): its own program.
-        & cargo build --release --locked -p yutu-login
-        if ($LASTEXITCODE -ne 0) { throw "cargo build (sign-in helper) failed" }
     } finally {
         Pop-Location
     }
     $bin = Join-Path $root "target\release\yutu-mux.exe"
     if (-not (Test-Path $bin)) { throw "release binary missing at $bin" }
+    # The Sign in with Google window (WebView2), from the same build.
     $helper = Join-Path $root "target\release\yutu-mux-login.exe"
     if (-not (Test-Path $helper)) { throw "sign-in helper missing at $helper" }
 

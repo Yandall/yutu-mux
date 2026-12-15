@@ -1,5 +1,6 @@
 //! "Sign in with Google": runs the `yutu-mux-login` helper (the
-//! `yutu-login` crate) and reads the session it hands back.
+//! root package's second binary, `src/login/`) and reads the session it
+//! hands back.
 //!
 //! The helper is its own program so the app never links a web engine:
 //! when it (or the system webview it needs) is missing, the app still

@@ -90,9 +90,8 @@ else
 fi
 BIN="$ROOT/target/release/yutu-mux"
 [ -x "$BIN" ] || { echo "error: release binary missing at $BIN" >&2; exit 1; }
-# The Sign in with Google window (WKWebView, system frameworks only).
-# shellcheck disable=SC2086
-(cd "$ROOT" && cargo build --release $LOCK_ARGS -p yutu-login)
+# The Sign in with Google window (WKWebView, system frameworks only),
+# built by the same `cargo build` as the app.
 HELPER="$ROOT/target/release/yutu-mux-login"
 [ -x "$HELPER" ] || { echo "error: sign-in helper missing at $HELPER" >&2; exit 1; }
 

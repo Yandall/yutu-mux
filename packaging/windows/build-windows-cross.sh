@@ -78,10 +78,8 @@ export RUSTFLAGS="${RUSTFLAGS:-} -L $MPV_LIB_DIR"
 (cd "$ROOT" && cargo build --release --locked --target x86_64-pc-windows-gnu \
     --config 'target.x86_64-pc-windows-gnu.linker="x86_64-w64-mingw32-gcc"' \
     ${CARGO_FLAGS:-})
-(cd "$ROOT" && cargo build --release --locked --target x86_64-pc-windows-gnu \
-    --config 'target.x86_64-pc-windows-gnu.linker="x86_64-w64-mingw32-gcc"' \
-    -p yutu-login)
 BIN="$ROOT/target/x86_64-pc-windows-gnu/release/yutu-mux.exe"
+# The Sign in with Google window (WebView2), from the same build.
 HELPER="$ROOT/target/x86_64-pc-windows-gnu/release/yutu-mux-login.exe"
 [ -x "$HELPER" ] || {
     echo "error: sign-in helper missing at $HELPER" >&2

@@ -8697,14 +8697,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "yutu-login"
-version = "0.3.0"
-dependencies = [
- "tao",
- "wry",
-]
-
-[[package]]
 name = "yutu-mux"
 version = "0.3.0"
 dependencies = [
@@ -8713,8 +8705,10 @@ dependencies = [
  "libmimalloc-sys",
  "mimalloc",
  "serde_json",
+ "tao",
  "tokio",
  "winres",
+ "wry",
  "yutu-core",
  "yutu-desktop",
  "yutu-player",
