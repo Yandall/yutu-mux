@@ -14734,10 +14734,10 @@ fn settings_offers_google_sign_in_only_with_the_helper() {
         msgs.iter().any(|m| matches!(m, Message::SignInWithGoogle)),
         "{msgs:?}"
     );
-    // The cookie file stays available under it.
+    // The Google button is the only login: no cookie file beside it.
     {
         let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), size, s.view());
-        assert!(sim.find("Choose cookies.txt file…").is_ok());
+        assert!(sim.find("Choose cookies.txt file…").is_err());
     }
 
     s.sign_in_helper = None;
@@ -14746,7 +14746,10 @@ fn settings_offers_google_sign_in_only_with_the_helper() {
         sim.find("Sign in with Google").is_err(),
         "no helper, no button"
     );
-    assert!(sim.find("Choose cookies.txt file…").is_ok());
+    assert!(
+        sim.find("Choose cookies.txt file…").is_ok(),
+        "no helper: the cookie file is the fallback"
+    );
 }
 
 #[cfg(feature = "innertube")]

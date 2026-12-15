@@ -991,9 +991,6 @@ impl Language {
     pub fn sign_in_explainer(self) -> String {
         self.tr("sign-in-explainer")
     }
-    pub fn cookie_file_alternative(self) -> String {
-        self.tr("cookie-file-alternative")
-    }
     pub fn sign_in_window_title(self) -> String {
         self.tr("sign-in-window-title")
     }

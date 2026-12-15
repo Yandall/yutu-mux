@@ -14,8 +14,9 @@ macOS, WebView2 on Windows. Passwords, 2-step verification and passkeys
 all happen on Google's page; the app never sees them.
 
 - The window is a separate program, so the app itself links no web
-  engine: when the helper or WebKitGTK is missing the button is hidden
-  (or reports the failure) and cookie-file import below still works.
+  engine: when the helper or WebKitGTK is missing the button is
+  replaced by the cookie-file import below (a missing WebKitGTK
+  reports the failure on click).
 - The webview is private (incognito): nothing of the sign-in is written
   to disk by the window.
 - Once the page lands on music.youtube.com with a `SAPISID` cookie, the
@@ -49,6 +50,8 @@ signed in (either way), the app does what the tab does
   refresh. Answers from before a sign-out or a new sign-in are dropped.
 
 ## Cookie login (fallback)
+
+Shown only when the sign-in window is not installed (Flatpak builds).
 
 1. Fresh browser private window → log into YouTube Music → export cookies
    (`Get cookies.txt LOCALLY` addon) → save as `cookies.txt`.

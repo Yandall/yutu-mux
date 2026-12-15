@@ -96,8 +96,9 @@
   `failed <why>`) on stdout, the only channel the session travels on
   (never argv/env/file; helper stderr dropped). The app finds it beside
   its own exe (then absolute `PATH`), never links a web engine itself
-  (the UI stays pure Iced), hides the button without it and keeps
-  cookie-file import below as the fallback. Both feed the same import
+  (the UI stays pure Iced), and shows only the Google button when
+  it exists; cookie-file import shows only without it (Flatpak, no
+  WebKitGTK). Both feed the same import
   (`ImportKind::SignIn` vs `Cookie`: only a file import offers the
   export cleanup). The session stays fresh like a browser tab's
   (`yutu_core::cookie_refresh`): `RotateCookies` every 10 min plus the

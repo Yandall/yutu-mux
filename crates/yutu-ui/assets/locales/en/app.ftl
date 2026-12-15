@@ -303,7 +303,6 @@ signed-in-cookies = Signed in to YouTube Music
 cookie-explainer = Log into music.youtube.com in your browser, export your cookies with the Get cookies.txt extension, then choose the file and press Import.
 sign-in-google = Sign in with Google
 sign-in-explainer = Opens Google's sign-in page in its own window. Your password goes only to Google.
-cookie-file-alternative = Or import a cookies file: log into music.youtube.com in your browser, export your cookies with the Get cookies.txt extension, then choose the file and press Import.
 sign-in-window-title = Sign in to YouTube Music
 sign-in-waiting = Finish signing in in the Google window…
 session-revoked = Session check failed: Google signed you out. Sign in again in Settings.

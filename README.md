@@ -143,8 +143,8 @@ the portable tarball, `docs/TROUBLESHOOTING.md` for common failures.
 Settings > Account > **Sign in with Google** opens Google's sign-in
 page in its own window (the system web engine: WebKitGTK on Linux).
 Your password goes only to Google; the app keeps the YouTube Music
-session in the OS keychain. As a fallback, Settings also imports a
-Netscape `cookies.txt` (private window, export via a "Get cookies.txt"
+session in the OS keychain. Builds without the sign-in window
+(Flatpak) import a Netscape `cookies.txt` instead (private window, export via a "Get cookies.txt"
 extension). The app never shows its contents. Never paste cookie
 contents anywhere. With a Premium account, songs stream in 256 kbps
 AAC (needs a JS runtime for yt-dlp, e.g. `deno`). Details and ToS notes

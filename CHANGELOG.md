@@ -14,8 +14,8 @@
 
 ### Changed
 
-- The Settings "Cookie import" section is now "Account"; importing a
-  cookies file stays available below the new sign-in button.
+- The Settings "Cookie import" section is now "Account" and offers
+  only Sign in with Google (cookie files remain for Flatpak builds).
 
 ## 0.3.0 - 2026-12-09
 
