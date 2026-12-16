@@ -51,6 +51,8 @@
   shadow so it stands out from the page.
 - Clicking blank space in the player bar opens Now Playing (click
   again to close it), like YouTube Music.
+- Now Playing: the cover sits centered beside the lyrics, and verses
+  fade toward the top and bottom so new lines fade in as they scroll.
 - The Settings "Cookie import" section is now "Account" and offers
   Sign in with Google (#167).
 - The Flatpak build includes the Sign in with Google window (it now

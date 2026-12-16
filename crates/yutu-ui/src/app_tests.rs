@@ -5801,6 +5801,29 @@ fn synced_state(pos_secs: f64) -> AppState {
 }
 
 #[test]
+fn now_playing_verses_fade_toward_the_viewport_edges() {
+    let mut s = synced_state(1.0);
+    s.drawer_view_h = Some(400.0);
+    s.drawer_scroll = 100.0;
+    // Viewport center (100 + 200) is full; the edges keep the floor.
+    assert_eq!(s.lyric_edge_fade(300.0, None), 1.0);
+    let edge = s.lyric_edge_fade(100.0, None);
+    assert!((edge - LYRIC_FADE_FLOOR).abs() < 1e-4, "got {edge}");
+    assert_eq!(s.lyric_edge_fade(900.0, None), edge);
+    // Fades steadily on the way out, the same both ways.
+    let near = s.lyric_edge_fade(300.0 + 100.0, None);
+    let far = s.lyric_edge_fade(300.0 + 160.0, None);
+    assert!(1.0 > near && near > far && far > edge);
+    assert_eq!(near, s.lyric_edge_fade(300.0 - 100.0, None));
+    // An anchor (the live verse while follow runs) moves the center:
+    // a verse near the top stays full when it is the live one.
+    assert_eq!(s.lyric_edge_fade(120.0, Some(120.0)), 1.0);
+    // The view builds with the fade on (both layouts).
+    let _ = s.lyrics_content_in("m1", 560.0, Some(LYRIC_HERO_H + LYRIC_LIST_GAP));
+    let _ = s.drawer_view();
+}
+
+#[test]
 fn lyric_follow_centers_each_verse() {
     // col 560, viewport 540, mini player sizes x1.35 at line height
     // 1.3 plus 8px padding: current row 44.86, one away 32.57, two
@@ -9691,6 +9714,9 @@ fn layout_snapshots() {
                         },
                     );
                     s.position_secs = 25.0;
+                    // Opening Now Playing engages follow (the fade
+                    // centers on the live verse).
+                    s.lyrics_follow = true;
                 }
                 "romaji" => {
                     s.drawer_open = true;

@@ -198,6 +198,11 @@ pub(crate) const LYRIC_BTN_PAD: f32 = 8.0;
 /// sizes (`mini_player::verse_style`): same proportions, larger for
 /// the bigger view.
 pub(crate) const LYRICS_VIEW_SCALE: f32 = 1.35;
+/// Now Playing verse fade: full opacity within this fraction of the
+/// half viewport around its center, easing to the floor at the edges.
+pub(crate) const LYRIC_FADE_START: f32 = 0.2;
+/// Opacity factor left at the viewport's top and bottom edges.
+pub(crate) const LYRIC_FADE_FLOOR: f32 = 0.08;
 /// Unsynced lyric text size in the Now Playing / Lyrics page views.
 pub(crate) const PLAIN_LYRIC_SIZE: f32 = 16.0;
 /// Horizontal chrome beside lyric text (8px button padding; lines are

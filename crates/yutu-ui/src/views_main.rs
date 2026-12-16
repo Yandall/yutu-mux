@@ -1663,7 +1663,17 @@ impl AppState {
         distance: usize,
         col_w: f32,
     ) -> f32 {
-        let (size, _, _) = crate::mini_player::verse_style(distance as f32);
+        Self::lyric_row_h_at(text, romaji, distance as f32, col_w)
+    }
+
+    /// [`Self::lyric_row_h`] at a continuous distance (mid-glide sizes).
+    pub(crate) fn lyric_row_h_at(
+        text: &str,
+        romaji: Option<&str>,
+        distance: f32,
+        col_w: f32,
+    ) -> f32 {
+        let (size, _, _) = crate::mini_player::verse_style(distance);
         let size = size * LYRICS_VIEW_SCALE;
         let line_h = |size: f32| {
             iced::widget::text::LineHeight::default()
@@ -2047,6 +2057,37 @@ impl AppState {
     /// keep the two in sync when this layout changes.
     /// `col_w` = the lyrics column width (synced verses break to it).
     pub(crate) fn lyrics_content(&self, id: &str, col_w: f32) -> iced::Element<'_, Message> {
+        self.lyrics_content_in(id, col_w, None)
+    }
+
+    /// Opacity factor for a Now Playing verse whose center sits at
+    /// `row_center` (scroll content y): full around the viewport's
+    /// center (where follow keeps the live verse), easing down toward
+    /// the edges so verses fade in as the lyrics scroll up. `anchor`
+    /// overrides the center: while follow runs it is the live verse,
+    /// which the top of the scroll can keep above the middle.
+    pub(crate) fn lyric_edge_fade(&self, row_center: f32, anchor: Option<f32>) -> f32 {
+        let viewport = self.drawer_view_h.unwrap_or_else(|| {
+            let wh = self.window.map(|s| s.height).unwrap_or(800.0);
+            (wh - LYRIC_VIEWPORT_PAD).max(120.0)
+        });
+        let half = (viewport / 2.0).max(1.0);
+        let center = anchor.unwrap_or(self.drawer_scroll + half);
+        let d = ((row_center - center).abs() / half).min(1.0);
+        let t = ((d - LYRIC_FADE_START) / (1.0 - LYRIC_FADE_START)).clamp(0.0, 1.0);
+        let ease = t * t * (3.0 - 2.0 * t);
+        1.0 - ease * (1.0 - LYRIC_FADE_FLOOR)
+    }
+
+    /// [`Self::lyrics_content`] with an optional edge fade: `fade_top`
+    /// = scroll content y where the first lyric row starts (Now
+    /// Playing only; the Lyrics page passes `None`).
+    pub(crate) fn lyrics_content_in(
+        &self,
+        id: &str,
+        col_w: f32,
+        fade_top: Option<f32>,
+    ) -> iced::Element<'_, Message> {
         use iced::widget::{column, container, text};
         use iced::Fill;
         // The mini player's look (centered lines, white text fading
@@ -2101,8 +2142,43 @@ impl AppState {
                 let focus = self.verse_focus(id, at);
                 let mut rows: Vec<iced::Element<'_, Message>> = Vec::new();
                 let mut vi = 0usize;
+                // Modeled row top (same sums as `lyric_center_y`).
+                let mut y = fade_top.unwrap_or(0.0);
+                // Fade anchor: the live verse's modeled center while
+                // follow runs (blended mid-glide), else the viewport's.
+                let anchor = match fade_top {
+                    Some(top) if self.lyrics_follow && focus >= 0.0 => {
+                        let mut centers = Vec::new();
+                        let mut cy = top;
+                        let mut ci = 0usize;
+                        for l in &cached.synced {
+                            if l.text.trim().is_empty() {
+                                cy += LYRIC_GAP_H + LYRIC_ROW_SPACING;
+                                continue;
+                            }
+                            let h = Self::lyric_row_h_at(
+                                &l.text,
+                                self.romaji_line(&l.text),
+                                ci as f32 - focus,
+                                col_w,
+                            );
+                            centers.push(cy + h / 2.0);
+                            cy += h + LYRIC_ROW_SPACING;
+                            ci += 1;
+                        }
+                        let lo = (focus.floor() as usize).min(centers.len().saturating_sub(1));
+                        let hi = (lo + 1).min(centers.len().saturating_sub(1));
+                        let t = focus - focus.floor();
+                        centers
+                            .get(lo)
+                            .zip(centers.get(hi))
+                            .map(|(a, b)| a + (b - a) * t)
+                    }
+                    _ => None,
+                };
                 for l in &cached.synced {
                     if l.text.trim().is_empty() {
+                        y += LYRIC_GAP_H + LYRIC_ROW_SPACING;
                         rows.push(
                             iced::widget::Space::new()
                                 .height(iced::Length::Fixed(10.0))
@@ -2113,6 +2189,17 @@ impl AppState {
                     }
                     let (size, alpha, bold) = crate::mini_player::verse_style(vi as f32 - focus);
                     let size = size * LYRICS_VIEW_SCALE;
+                    let row_h = Self::lyric_row_h_at(
+                        &l.text,
+                        self.romaji_line(&l.text),
+                        vi as f32 - focus,
+                        col_w,
+                    );
+                    let alpha = match fade_top {
+                        Some(_) => alpha * self.lyric_edge_fade(y + row_h / 2.0, anchor),
+                        None => alpha,
+                    };
+                    y += row_h + LYRIC_ROW_SPACING;
                     let row_id = lyric_row_id(vi);
                     vi += 1;
                     let ms = l.start_ms;
@@ -2351,8 +2438,12 @@ impl AppState {
                     container(stepper)
                         .width(Fill)
                         .align_x(iced::alignment::Horizontal::Center),
-                    container(self.lyrics_content(&t.id, self.lyrics_col_w()))
-                        .width(iced::Length::Fixed(self.lyrics_col_w())),
+                    container(self.lyrics_content_in(
+                        &t.id,
+                        self.lyrics_col_w(),
+                        Some(LYRIC_STEPPER_H + LYRIC_LIST_GAP),
+                    ))
+                    .width(iced::Length::Fixed(self.lyrics_col_w())),
                 ]
                 .spacing(LYRIC_LIST_GAP)
                 .width(iced::Length::Fixed(self.lyrics_col_w()))
@@ -2375,7 +2466,11 @@ impl AppState {
             let lyrics_col = self.with_resume_follow(lyrics_col.into(), &t.id);
             let body: iced::Element<'_, Message> = container(
                 row![
-                    container(hero).width(iced::Length::Fixed(NP_HERO_COL_W)),
+                    // Art and titles centered on the body's height.
+                    container(hero)
+                        .width(iced::Length::Fixed(NP_HERO_COL_W))
+                        .height(Fill)
+                        .align_y(iced::alignment::Vertical::Center),
                     lyrics_col,
                 ]
                 .spacing(NP_COL_GAP)
@@ -2404,8 +2499,12 @@ impl AppState {
                     .align_x(iced::alignment::Horizontal::Center),
                 // Narrow centered lyrics column that never overflows
                 // the available center space (window minus sidebars).
-                container(self.lyrics_content(&t.id, self.lyrics_col_w()))
-                    .width(iced::Length::Fixed(self.lyrics_col_w())),
+                container(self.lyrics_content_in(
+                    &t.id,
+                    self.lyrics_col_w(),
+                    Some(LYRIC_HERO_H + LYRIC_LIST_GAP),
+                ))
+                .width(iced::Length::Fixed(self.lyrics_col_w())),
             ]
             .spacing(16)
             .width(Fill)
