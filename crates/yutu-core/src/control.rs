@@ -93,6 +93,8 @@ pub enum Command {
     Float(Option<bool>),
     /// Mini player window (picture-in-picture).
     Mini(MiniArg),
+    /// Now Playing's song / music video switch and the video windows.
+    Video(VideoArg),
     /// Romaji under Japanese lyrics (`None` toggles).
     LyricsRomaji(Option<bool>),
     /// Report plays to YouTube Music (`None` toggles).
@@ -122,6 +124,18 @@ pub enum MiniArg {
     Lyrics(Option<bool>),
     /// Capture the mini window to a PNG.
     Screenshot(Option<PathBuf>),
+}
+
+/// `video` subcommands.
+#[derive(Debug, Clone, PartialEq)]
+pub enum VideoArg {
+    /// Show the music video (`Some(true)`), the song (`Some(false)`) or
+    /// switch (bare `video`).
+    Show(Option<bool>),
+    /// Video full screen; `None` toggles.
+    Fullscreen(Option<bool>),
+    /// Video picture-in-picture window; `None` toggles.
+    Pip(Option<bool>),
 }
 
 /// `theme` subcommands.
@@ -207,6 +221,9 @@ UI:
   mini [open|close|restore]          mini player (bare: toggle)
   mini lyrics [on|off]               mini player lyrics ticker
   mini screenshot [path.png]         capture the mini player window
+  video [song|video]                 Now Playing: song or music video
+  video fullscreen [on|off]          music video full screen
+  video pip [on|off]                 music video picture in picture
   lyrics romaji [on|off]             romaji under Japanese lyrics
   report-plays [on|off]              add plays to the YouTube Music history
   theme [list]                       themes and the current pick
@@ -338,6 +355,20 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
                 Some(other) => {
                     return Err(format!(
                         "unknown mini action `{other}` (open|close|restore|lyrics|screenshot)"
+                    ))
+                }
+            },
+        ),
+        "video" => Command::Video(
+            match args.get(1).map(|s| s.to_ascii_lowercase()).as_deref() {
+                None | Some("toggle") => VideoArg::Show(None),
+                Some("video" | "on") => VideoArg::Show(Some(true)),
+                Some("song" | "off") => VideoArg::Show(Some(false)),
+                Some("fullscreen" | "full") => VideoArg::Fullscreen(on_off(args.get(2))?),
+                Some("pip") => VideoArg::Pip(on_off(args.get(2))?),
+                Some(other) => {
+                    return Err(format!(
+                        "unknown video action `{other}` (song|video|fullscreen|pip)"
                     ))
                 }
             },
@@ -604,6 +635,23 @@ mod tests {
         );
         assert_eq!(parse_command(&words("like")), Ok(Command::Like(None)));
         assert_eq!(parse_command(&words("quit")), Ok(Command::Quit));
+        assert_eq!(
+            parse_command(&words("video")),
+            Ok(Command::Video(VideoArg::Show(None)))
+        );
+        assert_eq!(
+            parse_command(&words("video song")),
+            Ok(Command::Video(VideoArg::Show(Some(false))))
+        );
+        assert_eq!(
+            parse_command(&words("video fullscreen off")),
+            Ok(Command::Video(VideoArg::Fullscreen(Some(false))))
+        );
+        assert_eq!(
+            parse_command(&words("video pip")),
+            Ok(Command::Video(VideoArg::Pip(None)))
+        );
+        assert!(parse_command(&words("video sideways")).is_err());
         assert_eq!(parse_command(&words("sign-in")), Ok(Command::SignIn));
         assert_eq!(parse_command(&words("float")), Ok(Command::Float(None)));
         assert_eq!(

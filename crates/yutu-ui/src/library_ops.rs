@@ -1946,6 +1946,10 @@ impl AppState {
         let dragging = self.drag.is_some();
         let mut task = self.dispatch(message);
         self.verse_sync();
+        // Follow the current song with its music video (drop a stale
+        // one, look up / buffer the new one while it could be seen).
+        let video = self.video_after_update();
+        task = iced::Task::batch([task, video]);
         // A queue drag held the hover-expanded panel open: once it ends
         // (release, cancel), the panel follows the cursor again.
         if dragging && self.drag.is_none() {
@@ -1978,6 +1982,7 @@ impl AppState {
                 self.publish_mpris();
                 task
             }
+            Message::Video(msg) => self.update_video(msg),
             Message::PlayTrack(i) => {
                 self.show_suggest = false;
                 let task = self.play_index(i);

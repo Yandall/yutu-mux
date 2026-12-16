@@ -29,6 +29,7 @@ impl AppState {
             Message::Control(_) => unreachable!("control calls are dispatched in update()"),
             #[cfg(feature = "cast")]
             Message::Cast(_) => unreachable!("cast messages are dispatched in update()"),
+            Message::Video(_) => unreachable!("video messages are dispatched in update()"),
             Message::PlayTrack(_) | Message::EnqueueTrack(_) => {
                 unreachable!("play actions are dispatched in update()")
             }
@@ -2322,6 +2323,7 @@ impl AppState {
                     return self.close_mini_player().chain(iced::exit());
                 }
                 self.mini_window_closed(id);
+                self.video_window_closed(id);
             }
             Message::LyricRowMeasured(g) => return self.apply_lyric_row(g),
             Message::DrawerScrolled(y, view_h, content_h) => {
@@ -2654,6 +2656,10 @@ impl AppState {
                 return iced::Task::none();
             }
             Message::CloseContext => {
+                // Esc leaves the full screen video first.
+                if self.video.fullscreen {
+                    return self.set_video_fullscreen(false);
+                }
                 // Topmost first: the cast picker renders above every
                 // other dialog.
                 #[cfg(feature = "cast")]
@@ -4000,6 +4006,8 @@ impl AppState {
                 // Desktop transport commands first (widget / media keys).
                 let mut tasks = vec![
                     self.drain_player_commands(),
+                    // Keeps a paused music video on the song's frame.
+                    self.video_sync(),
                     self.art_blur_task(),
                     self.mini_cover_task(),
                     self.art_accent_task(),

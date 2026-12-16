@@ -482,6 +482,27 @@ impl Language {
     pub fn mini_close(self) -> String {
         self.tr("mini-close")
     }
+    pub fn np_song(self) -> String {
+        self.tr("np-song")
+    }
+    pub fn np_video(self) -> String {
+        self.tr("np-video")
+    }
+    pub fn video_fullscreen(self) -> String {
+        self.tr("video-fullscreen")
+    }
+    pub fn video_exit_fullscreen(self) -> String {
+        self.tr("video-exit-fullscreen")
+    }
+    pub fn video_pip(self) -> String {
+        self.tr("video-pip")
+    }
+    pub fn video_pip_back(self) -> String {
+        self.tr("video-pip-back")
+    }
+    pub fn video_pip_title(self) -> String {
+        self.tr("video-pip-title")
+    }
     pub fn nothing_queued(self) -> String {
         self.tr("nothing-queued")
     }

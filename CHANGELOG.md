@@ -4,6 +4,10 @@
 
 ### Added
 
+- Now Playing: Song / Video switch for songs with a music video. The
+  video follows the song instantly, with no break in the sound.
+- Music videos go full screen or into a picture-in-picture window from
+  the buttons that appear when you hover the video (`ctl video`).
 - Sign in with Google: Settings > Account opens Google's sign-in page
   in its own window, then brings the app back. No cookie file (#167).
 - `ctl sign-in` opens the same sign-in window.

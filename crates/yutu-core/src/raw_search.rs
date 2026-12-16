@@ -124,6 +124,8 @@ pub enum SearchFilterKind {
     Albums,
     Artists,
     Playlists,
+    /// Videos tab (the music video lookup).
+    Videos,
 }
 
 impl SearchFilterKind {
@@ -135,6 +137,7 @@ impl SearchFilterKind {
             SearchFilterKind::Albums => "EgWKAQIYAWoMEA4QChADEAQQCRAF",
             SearchFilterKind::Artists => "EgWKAQIgAWoMEA4QChADEAQQCRAF",
             SearchFilterKind::Playlists => "EgeKAQQoAEABagwQDhAKEAMQBBAJEAU%3D",
+            SearchFilterKind::Videos => "EgWKAQIQAWoMEA4QChADEAQQCRAF",
         }
     }
 }

@@ -346,6 +346,22 @@
   until then. EQ is honestly off while casting. AirPlay/Alexa are out
   of scope (no public sender protocol). Cast certs are self-signed:
   not verified, like every open sender.
+- **Music video** (`yutu_core::video_version`, `yutu-player`
+  `video.rs` / `video_stream.rs` / `align.rs`, `yutu-ui/src/video_view.rs`,
+  `mpv` feature): songs with a video version get a Song / Video switch
+  on Now Playing. The song's audio never changes: the video is a
+  second, audio-less libmpv (software render API, frames drawn by
+  `video_surface.rs`) that follows the song clock (`sync_step`: speed
+  nudge, seek past `HARD_SYNC_SECS`), so switching is instant and never
+  cuts the sound. Lookup: the signed-in `next` counterpart (segment
+  map) first, else a Videos-filter search (`best_video_match`) lined
+  up by ear (`align::best_offset`, unsure means offset 0). Looked up
+  and buffered only while Now Playing or a video window shows; a new
+  song drops it. googlevideo trickles open-ended GETs, so mpv reads
+  the stream through `yutuvideo://` from 1 MiB ranged fetches (whole
+  video in memory). Hover shows full screen (main window, Esc leaves)
+  and picture in picture (own frameless on-top window, app id
+  `yutu-mux-video`) buttons, bottom-right.
 - **MPRIS**: `PlayerCommand` inbox drained on Tick (≤0.5s lag) +
   1Hz `PropertiesChanged` watch loop with `Rate`. Must support
   play/pause/next/prev/seek/volume/shuffle/loop and track the timeline.

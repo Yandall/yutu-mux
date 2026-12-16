@@ -15,7 +15,7 @@ use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};
 #[cfg(feature = "cast")]
 use yutu_core::control::CastArg;
-use yutu_core::control::{Command, MiniArg, RepeatArg, ThemeArg};
+use yutu_core::control::{Command, MiniArg, RepeatArg, ThemeArg, VideoArg};
 use yutu_core::Track;
 
 /// What the handler sends back to the socket task.
@@ -207,6 +207,14 @@ impl AppState {
             "theme": self.control_theme(),
             "cast": self.control_cast_state(),
             "account": self.control_account(),
+            "video": {
+                "available": self.current_video().is_some(),
+                "id": self.current_video().map(|v| v.video_id.clone()),
+                "showing": self.video.face == crate::video_view::NpFace::Video,
+                "ready": self.video.ready(),
+                "fullscreen": self.video.fullscreen,
+                "pip": self.video.pip.is_some(),
+            },
             "mini": {
                 "open": self.mini.is_some(),
                 "lyrics": self.mini.map_or(self.mini_lyrics_pref, |m| m.lyrics),
@@ -737,6 +745,29 @@ impl AppState {
                     return control_screenshot(Some(mini.id), path, reply);
                 }
             },
+            Command::Video(arg) => {
+                use crate::video_view::{NpFace, VideoMsg};
+                if self.current_video().is_none()
+                    && !matches!(
+                        arg,
+                        VideoArg::Fullscreen(Some(false)) | VideoArg::Pip(Some(false))
+                    )
+                {
+                    reply.err("this song has no video (open Now Playing to look one up)");
+                    return iced::Task::none();
+                }
+                match arg {
+                    VideoArg::Show(want) => vec![Message::Video(VideoMsg::Show(
+                        want.unwrap_or(self.video.face == NpFace::Song),
+                    ))],
+                    VideoArg::Fullscreen(want) => vec![Message::Video(VideoMsg::Fullscreen(
+                        want.unwrap_or(!self.video.fullscreen),
+                    ))],
+                    VideoArg::Pip(want) => vec![Message::Video(VideoMsg::Pip(
+                        want.unwrap_or(self.video.pip.is_none()),
+                    ))],
+                }
+            }
             Command::Screenshot(path) => {
                 let path = path.unwrap_or_else(yutu_core::control::default_screenshot_path);
                 return self

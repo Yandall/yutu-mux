@@ -553,6 +553,8 @@ pub struct AppState {
     /// Cast picker + session (`cast.rs`).
     #[cfg(feature = "cast")]
     pub(crate) cast: crate::cast::CastUi,
+    /// Song / Video switch, the buffered music video and its windows.
+    pub(crate) video: crate::video_view::VideoUi,
     /// Scrobbling credentials dialog open (Settings button).
     pub(crate) scrobble_modal_open: bool,
     /// Artwork by thumbnail URL (iced image handles) + in-flight set.

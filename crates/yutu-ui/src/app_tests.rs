@@ -9181,6 +9181,8 @@ fn layout_snapshots() {
         "settings",
         "fontmenu",
         "nowplaying",
+        "npswitch",
+        "npvideo",
         "romaji",
         "history",
         "library",
@@ -9349,7 +9351,7 @@ fn layout_snapshots() {
                     s.sort_menu = Some(SelectMenu::FontFamily);
                 }
                 "history" => s.navigate(Route::History),
-                "nowplaying" => {
+                "nowplaying" | "npswitch" | "npvideo" => {
                     s.drawer_open = true;
                     let url = s.queue.current().and_then(|t| s.hero_art_for(t)).unwrap();
                     fake_backdrop(&mut s, url);
@@ -9381,6 +9383,25 @@ fn layout_snapshots() {
                         },
                     );
                     s.position_secs = 25.0;
+                    // The song has a music video: the Song / Video
+                    // switch on top (npvideo: the Video face, still
+                    // buffering).
+                    if name != "nowplaying" {
+                        let song = s.queue.current().unwrap().id.clone();
+                        let _ = s.update(Message::Video(crate::video_view::VideoMsg::Found(
+                            song.clone(),
+                            Some(yutu_core::video_version::VideoVersion {
+                                song_id: song,
+                                video_id: "dQw4w9WgXcQ".into(),
+                                segments: Vec::new(),
+                                source: yutu_core::video_version::VersionSource::Search,
+                            }),
+                        )));
+                        if name == "npvideo" {
+                            let _ =
+                                s.update(Message::Video(crate::video_view::VideoMsg::Show(true)));
+                        }
+                    }
                 }
                 "romaji" => {
                     s.drawer_open = true;

@@ -2218,31 +2218,45 @@ impl AppState {
                 .into();
         };
         let art_url = self.hero_art_for(&t);
-        let hero: iced::Element<'_, Message> = column![
-            self.art_thumb(art_url.as_deref(), 300.0),
-            text(t.title.clone()).size(24),
-            text(t.artist.clone()).size(15).color(tk().text_muted),
-            text(t.album.clone().unwrap_or_else(|| "Single".into()))
-                .size(12)
-                .color(tk().text_muted),
-            row![button(heart_icon(
-                self.liked.contains(&t.id),
-                16.0,
-                if self.liked.contains(&t.id) {
-                    tk().accent
-                } else {
-                    tk().text_muted
-                }
-            ))
-            .style(icon_hover)
-            .on_press(Message::Like(t.id.clone()))
-            .padding(7),]
+        // A song with a music video: Song / Video switch on top, and
+        // the video in place of the cover on the Video face.
+        let face: iced::Element<'_, Message> = if self.showing_video_face() {
+            self.np_video_box()
+        } else {
+            self.art_thumb(art_url.as_deref(), 300.0)
+        };
+        let mut hero = column![];
+        if let Some(switch) = self.np_face_switch() {
+            hero = hero.push(switch);
+        }
+        let hero: iced::Element<'_, Message> = hero
+            .push(face)
+            .push(text(t.title.clone()).size(24))
+            .push(text(t.artist.clone()).size(15).color(tk().text_muted))
+            .push(
+                text(t.album.clone().unwrap_or_else(|| "Single".into()))
+                    .size(12)
+                    .color(tk().text_muted),
+            )
+            .push(
+                row![button(heart_icon(
+                    self.liked.contains(&t.id),
+                    16.0,
+                    if self.liked.contains(&t.id) {
+                        tk().accent
+                    } else {
+                        tk().text_muted
+                    }
+                ))
+                .style(icon_hover)
+                .on_press(Message::Like(t.id.clone()))
+                .padding(7),]
+                .spacing(8)
+                .align_y(iced::alignment::Vertical::Center),
+            )
             .spacing(8)
-            .align_y(iced::alignment::Vertical::Center),
-        ]
-        .spacing(8)
-        .align_x(iced::alignment::Horizontal::Center)
-        .into();
+            .align_x(iced::alignment::Horizontal::Center)
+            .into();
         // Sticky compact header once the lyrics scroll past 200px.
         // Sticky reuses the already-fetched 300px hero key on purpose
         // (zero marginal fetch), even though other 40px rows use raw.

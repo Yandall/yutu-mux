@@ -1356,6 +1356,7 @@ impl AppState {
             || self.update_phase != UpdatePhase::Idle
             || self.cast_spinning()
             || self.loading_track.is_some()
+            || self.video_spinning()
             || self.pending_spinning()
             || self.skeleton_showing()
     }

@@ -1541,6 +1541,12 @@ impl AppState {
     pub fn title_for(&self, window: iced::window::Id) -> String {
         if self.mini.is_some_and(|m| m.id == window) {
             format!("{} · {}", self.language.mini_player(), self.window_title())
+        } else if self.video.pip == Some(window) {
+            format!(
+                "{} · {}",
+                self.language.video_pip_title(),
+                self.window_title()
+            )
         } else {
             self.window_title()
         }
@@ -1560,6 +1566,10 @@ impl AppState {
     pub fn view_for(&self, window: iced::window::Id) -> iced::Element<'_, Message> {
         if self.mini.is_some_and(|m| m.id == window) {
             self.mini_view()
+        } else if self.video.pip == Some(window) {
+            self.video_pip_view()
+        } else if self.video.fullscreen {
+            self.video_fullscreen_view()
         } else {
             self.view()
         }

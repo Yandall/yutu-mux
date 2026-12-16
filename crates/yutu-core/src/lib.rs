@@ -53,6 +53,7 @@ pub mod update;
 mod update_install_tests;
 #[cfg(test)]
 mod update_tests;
+pub mod video_version;
 pub mod winamp;
 pub mod ytdlp;
 

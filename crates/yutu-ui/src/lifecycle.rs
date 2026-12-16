@@ -290,6 +290,7 @@ impl AppState {
             pending_signout: false,
             #[cfg(feature = "cast")]
             cast: Default::default(),
+            video: Default::default(),
             scrobble_modal_open: false,
             artwork: HashMap::new(),
             artwork_loading: HashSet::new(),
@@ -832,7 +833,18 @@ impl AppState {
         let swipe_nav = crate::macos_nav::subscription();
         #[cfg(not(target_os = "macos"))]
         let swipe_nav = iced::Subscription::none();
+        // Music video: the picture follows the song clock, only while
+        // it shows.
+        let video = if self.video_showing() {
+            iced::time::every(std::time::Duration::from_millis(
+                crate::video_view::VIDEO_SYNC_MS,
+            ))
+            .map(|_| Message::Video(crate::video_view::VideoMsg::Sync))
+        } else {
+            iced::Subscription::none()
+        };
         iced::Subscription::batch([
+            video,
             keys,
             swipe_nav,
             suggest_keys,
