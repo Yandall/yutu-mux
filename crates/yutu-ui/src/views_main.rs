@@ -2064,12 +2064,13 @@ impl AppState {
                         } else {
                             self.verse_with_romaji(
                                 text(line.to_string())
-                                    .size(13)
+                                    .size(PLAIN_LYRIC_SIZE)
+                                    .font(medium_font())
                                     .color(tk().text.scale_alpha(0.72))
                                     .align_x(iced::alignment::Horizontal::Center)
                                     .width(Fill),
                                 line,
-                                13.0,
+                                PLAIN_LYRIC_SIZE,
                                 0.72,
                             )
                         }
@@ -2107,9 +2108,9 @@ impl AppState {
                         .color(tk().text.scale_alpha(alpha))
                         .align_x(iced::alignment::Horizontal::Center)
                         .width(Fill);
-                    if bold {
-                        line = line.font(bold_font());
-                    }
+                    // Heavier than body text in this bigger view: the
+                    // current line bold, the rest medium.
+                    line = line.font(if bold { bold_font() } else { medium_font() });
                     let verse = self.verse_with_romaji_broken(line, &l.text, size, alpha, col_w);
                     // Id'd wrapper: the drawer follow measures the live
                     // row through it (exact wrap, no estimate).
@@ -2138,12 +2139,13 @@ impl AppState {
                     .map(|l| {
                         self.verse_with_romaji(
                             text(l.to_string())
-                                .size(13)
+                                .size(PLAIN_LYRIC_SIZE)
+                                .font(medium_font())
                                 .color(tk().text.scale_alpha(0.72))
                                 .align_x(iced::alignment::Horizontal::Center)
                                 .width(Fill),
                             l,
-                            13.0,
+                            PLAIN_LYRIC_SIZE,
                             0.72,
                         )
                     })
@@ -2271,8 +2273,14 @@ impl AppState {
                 .into();
         };
         let art_url = self.hero_art_for(&t);
+        // Shadowed cover (lifted off the page); the top pad keeps the
+        // shadow inside the scroll viewport in the one-column layout.
         let hero: iced::Element<'_, Message> = column![
-            self.art_thumb(art_url.as_deref(), 300.0),
+            container(container(self.art_thumb(art_url.as_deref(), 300.0)).style(hero_art_shadow))
+                .padding(iced::Padding {
+                    top: HERO_ART_SHADOW_PAD,
+                    ..iced::Padding::ZERO
+                }),
             text(t.title.clone()).size(24),
             text(t.artist.clone()).size(15).color(tk().text_muted),
             text(t.album.clone().unwrap_or_else(|| "Single".into()))

@@ -183,7 +183,9 @@ pub(crate) const DRAG_EDGE_MAX_SPEED: f32 = 900.0;
 /// when the provider changes. Text centers inside.
 pub(crate) const LYRICS_PROVIDER_LABEL_W: f32 = 104.0;
 /// Estimated hero block height (see sum above).
-pub(crate) const LYRIC_HERO_H: f32 = 428.0;
+pub(crate) const LYRIC_HERO_H: f32 = 428.0 + HERO_ART_SHADOW_PAD;
+/// Room above the Now Playing cover for its drop shadow.
+pub(crate) const HERO_ART_SHADOW_PAD: f32 = 16.0;
 /// Hero-to-lyrics column spacing.
 pub(crate) const LYRIC_LIST_GAP: f32 = 16.0;
 /// Spacing between lyric rows (and around stanza gaps).
@@ -193,9 +195,11 @@ pub(crate) const LYRIC_GAP_H: f32 = 10.0;
 /// Lyric button vertical padding (4 top + 4 bottom).
 pub(crate) const LYRIC_BTN_PAD: f32 = 8.0;
 /// Now Playing / Lyrics page text scale over the mini player's lyric
-/// sizes (`mini_player::verse_style`): same proportions, a touch larger
-/// for the bigger view.
-pub(crate) const LYRICS_VIEW_SCALE: f32 = 1.12;
+/// sizes (`mini_player::verse_style`): same proportions, larger for
+/// the bigger view.
+pub(crate) const LYRICS_VIEW_SCALE: f32 = 1.35;
+/// Unsynced lyric text size in the Now Playing / Lyrics page views.
+pub(crate) const PLAIN_LYRIC_SIZE: f32 = 16.0;
 /// Horizontal chrome beside lyric text (8px button padding; lines are
 /// centered with no icon rail, in the mini player's style).
 pub(crate) const LYRIC_ROW_CHROME: f32 = 8.0;

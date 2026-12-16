@@ -47,6 +47,8 @@
   with songs, in the order YouTube Music ranks them (45ee893).
 - Artist pages: "Show more" under Popular opens every top song on its
   own page (like a playlist), so the albums below no longer move (#183).
+- Now Playing: bigger, bolder lyrics, and the cover art casts a drop
+  shadow so it stands out from the page.
 - The Settings "Cookie import" section is now "Account" and offers
   Sign in with Google (#167).
 - The Flatpak build includes the Sign in with Google window (it now
