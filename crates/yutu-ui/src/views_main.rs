@@ -1116,7 +1116,22 @@ impl AppState {
         }
     }
 
+    /// The player bar. A press on its blank space (anything no control
+    /// claims: background, gaps, title, art) toggles Now Playing, as on
+    /// YouTube Music; buttons, sliders and the seek bar capture their
+    /// own presses first, so they never reach it.
     pub(crate) fn player_view(&self) -> iced::Element<'_, Message> {
+        let bar = self.player_bar();
+        if self.queue.current().is_none() {
+            return bar;
+        }
+        iced::widget::mouse_area(bar)
+            .on_press(Message::ToggleDrawer)
+            .interaction(iced::mouse::Interaction::Pointer)
+            .into()
+    }
+
+    fn player_bar(&self) -> iced::Element<'_, Message> {
         use iced::widget::{button, column, container, mouse_area, row, text, text::Wrapping};
         use iced::Fill;
         let ww = self.window.map(|s| s.width).unwrap_or(1280.0);

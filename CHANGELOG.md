@@ -49,6 +49,8 @@
   own page (like a playlist), so the albums below no longer move (#183).
 - Now Playing: bigger, bolder lyrics, and the cover art casts a drop
   shadow so it stands out from the page.
+- Clicking blank space in the player bar opens Now Playing (click
+  again to close it), like YouTube Music.
 - The Settings "Cookie import" section is now "Account" and offers
   Sign in with Google (#167).
 - The Flatpak build includes the Sign in with Google window (it now

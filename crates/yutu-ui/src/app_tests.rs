@@ -8909,6 +8909,33 @@ fn click_view(s: &AppState, size: iced::Size, at: iced::Point) -> Vec<Message> {
 }
 
 #[test]
+fn player_bar_blank_space_toggles_now_playing() {
+    let mut s = test_state();
+    let _ = s.update(Message::WindowResized(iced::Size::new(1280.0, 800.0)));
+    let size = iced::Size::new(1280.0, 90.0);
+    let click_bar = |s: &AppState, at: iced::Point| -> Vec<Message> {
+        let mut sim =
+            iced_test::Simulator::with_size(iced::Settings::default(), size, s.player_view());
+        sim.point_at(at);
+        let _ = sim.simulate(iced_test::simulator::click());
+        sim.into_messages().collect()
+    };
+    let toggles = |m: &[Message]| m.iter().any(|m| matches!(m, Message::ToggleDrawer));
+    // Nothing playing: the bar is inert.
+    assert!(!toggles(&click_bar(&s, iced::Point::new(640.0, 3.0))));
+    s.queue.push(mk_track("m1", "T", "A"));
+    // Blank padding at the top of the bar opens Now Playing.
+    let msgs = click_bar(&s, iced::Point::new(640.0, 3.0));
+    assert!(toggles(&msgs), "blank click missed: {msgs:?}");
+    // The play button keeps its own press: pause only, no drawer.
+    let play = (0..90)
+        .map(|y| click_bar(&s, iced::Point::new(640.0, y as f32)))
+        .find(|m| m.iter().any(|m| matches!(m, Message::TogglePause)))
+        .expect("play button found down the bar's center");
+    assert!(!toggles(&play), "play click leaked: {play:?}");
+}
+
+#[test]
 fn narrow_window_stays_clickable_without_a_drawer() {
     let mut s = test_state();
     let size = iced::Size::new(420.0, 800.0);
@@ -14984,8 +15011,9 @@ right = ["queue", "radio", "volume"]
     ] {
         assert!(seen.iter().any(|m| m == want), "{want} missing: {seen:?}");
     }
-    // Left out of the theme: no like, shuffle, repeat, lyrics.
-    for gone in ["Like", "ToggleShuffle", "CycleRepeat", "ToggleDrawer"] {
+    // Left out of the theme: no like, shuffle, repeat. (ToggleDrawer
+    // is not checked: the bar's blank space sends it on purpose.)
+    for gone in ["Like", "ToggleShuffle", "CycleRepeat"] {
         assert!(
             !seen.iter().any(|m| m == gone),
             "{gone} still there: {seen:?}"
