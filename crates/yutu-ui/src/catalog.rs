@@ -560,8 +560,23 @@ impl AppState {
         if !self.suggest_open() {
             return Vec::new();
         }
-        let tracks: Vec<Track> = self.results.tracks.iter().take(5).cloned().collect();
-        self.artwork_tasks(&tracks)
+        let hits: Vec<SearchHit<'_>> = self
+            .link_hits
+            .iter()
+            .map(LinkHit::as_hit)
+            .chain(self.popup_hits())
+            .collect();
+        let tracks: Vec<Track> = hits
+            .iter()
+            .filter_map(|h| match h {
+                SearchHit::Song(t) => Some((*t).clone()),
+                _ => None,
+            })
+            .collect();
+        let urls: Vec<String> = hits.iter().filter_map(|h| self.popup_hit_art(h)).collect();
+        let mut tasks = self.artwork_tasks(&tracks);
+        tasks.extend(self.artwork_tasks_for_urls(&urls));
+        tasks
     }
 
     /// Lazy batch for what is on screen right now: metadata probes for

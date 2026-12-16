@@ -206,6 +206,18 @@ pub struct AppState {
     /// query itself submits on Enter). Indexes text suggestions first,
     /// then the top-track rows; reset on every query change.
     pub(crate) suggest_idx: Option<usize>,
+    /// Pasted link / id / `@name` in the search field: the songs,
+    /// albums, artists or playlists it names (the popup's first rows,
+    /// Enter plays or opens the first), the link still being looked
+    /// up, a lookup that found nothing, and the generation that drops
+    /// answers for an older query.
+    pub(crate) link_hits: Vec<LinkHit>,
+    pub(crate) link_lookup: Option<yutu_core::MusicLink>,
+    pub(crate) link_missing: bool,
+    pub(crate) link_gen: u64,
+    /// Enter pressed while the link was still loading: it plays or
+    /// opens the first row once the lookup lands.
+    pub(crate) link_enter_pending: bool,
     /// Last persisted queue snapshot (changed-identity check for the Tick
     /// saver: queue writes land within one tick, positions within 30s).
     pub(crate) queue_saved: Option<QueueSnapshot>,

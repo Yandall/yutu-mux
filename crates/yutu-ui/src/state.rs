@@ -22,6 +22,60 @@ use yutu_player::MpvBackend;
 #[allow(unused_imports)]
 use yutu_player::{EqPreset, Queue, RodioBackend, BAND_COUNT, MAX_GAIN_DB, MIN_GAIN_DB};
 
+/// What a pasted link in the search field turned out to name: the
+/// popup's first row.
+#[derive(Debug, Clone, PartialEq)]
+pub enum LinkHit {
+    Song(Track),
+    Album(Album),
+    Artist(Artist),
+    Playlist(PlaylistHit),
+}
+
+impl LinkHit {
+    /// Enter / click: a song plays, the rest open their page.
+    pub(crate) fn open_message(&self) -> Message {
+        hit_message(&self.as_hit())
+    }
+
+    /// The same row as a search result (one popup row renderer).
+    pub(crate) fn as_hit(&self) -> SearchHit<'_> {
+        match self {
+            LinkHit::Song(t) => SearchHit::Song(t),
+            LinkHit::Album(a) => SearchHit::Album(a),
+            LinkHit::Artist(a) => SearchHit::Artist(a),
+            LinkHit::Playlist(p) => SearchHit::Playlist(p),
+        }
+    }
+}
+
+/// A pasted album / artist / playlist link's lookup (see
+/// [`Message::LinkCollectionResolved`]).
+#[derive(Debug, Clone)]
+pub enum LinkLanded {
+    Album {
+        id: String,
+        result: Result<Vec<Track>, String>,
+    },
+    Artist {
+        id: String,
+        result: Result<yutu_core::ArtistPage, String>,
+    },
+    Playlist {
+        id: String,
+        title: Option<String>,
+        result: Result<Vec<Track>, String>,
+    },
+    /// `@name` search: artist results, the channel the exact handle
+    /// names (it leads) and that channel's page when the results did
+    /// not bring it.
+    Artists {
+        channel: Option<String>,
+        page: Option<yutu_core::ArtistPage>,
+        artists: Result<Vec<Artist>, String>,
+    },
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum Route {
     #[default]
@@ -959,6 +1013,22 @@ pub enum Message {
     CloseContext,
     /// Dismiss the search popup only (scrim outside the input).
     CloseSuggest,
+    /// Lookup for a pasted song link / video id came back (`gen` drops
+    /// answers for an older query).
+    LinkResolved {
+        gen: u64,
+        id: String,
+        tracks: Vec<Track>,
+    },
+    /// The `@name` typing debounce ran out (stale `gen` drops it).
+    LinkDebounced {
+        gen: u64,
+    },
+    /// Lookup for a pasted album / artist / playlist link came back.
+    LinkCollectionResolved {
+        gen: u64,
+        landed: LinkLanded,
+    },
     /// Clear every row hover (scrims swallow hovers so nothing behind
     /// a popup or menu highlights).
     ClearHovers,

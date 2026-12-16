@@ -4241,14 +4241,47 @@ impl AppState {
     pub(crate) fn suggest_popup(&self) -> Option<iced::Element<'_, Message>> {
         use iced::widget::{column, container, row, text};
         use iced::Fill;
-        let qnow = self.search_query.trim().to_string();
-        if !(self.show_suggest
-            && qnow.len() >= 2
-            && (!self.suggest.is_empty() || !self.results.tracks.is_empty()))
-        {
+        if !self.suggest_open() {
             return None;
         }
         {
+            // Pasted link / id / `@name`: what it names heads the popup
+            // (row 0 highlighted by default since Enter plays or opens
+            // it); skeleton rows hold its place while it loads.
+            let lo = self.link_hits.len();
+            let kind = yutu_core::parse_music_link(&self.search_query).map(|l| l.kind);
+            let hint = match kind {
+                Some(yutu_core::LinkKind::ArtistSearch) => self.language.artist_search_hint(),
+                Some(yutu_core::LinkKind::Video) => self.language.link_hint(),
+                _ => self.language.link_hint_open(),
+            };
+            let hint_line = |hint: String| -> iced::Element<'_, Message> {
+                text(hint).size(11).color(tk().text_muted).into()
+            };
+            let link_rows: Vec<iced::Element<'_, Message>> = if !self.link_hits.is_empty() {
+                let mut rows = vec![hint_line(hint)];
+                for (i, hit) in self.link_hits.iter().enumerate() {
+                    let picked = match self.suggest_idx {
+                        None => i == 0,
+                        Some(k) => k == i,
+                    };
+                    rows.push(self.suggest_hit_row("suggest-link", &hit.as_hit(), picked));
+                }
+                rows
+            } else if self.link_loading() {
+                let n = if kind == Some(yutu_core::LinkKind::ArtistSearch) {
+                    3
+                } else {
+                    1
+                };
+                let mut rows = vec![hint_line(hint)];
+                rows.extend((0..n).map(|i| self.suggest_skeleton_row(i)));
+                rows
+            } else if self.link_missing {
+                vec![hint_line(self.language.link_not_found())]
+            } else {
+                Vec::new()
+            };
             let sug_rows: Vec<iced::Element<'_, Message>> = self
                 .suggest
                 .iter()
@@ -4262,7 +4295,7 @@ impl AppState {
                         .spacing(8)
                         .align_y(iced::alignment::Vertical::Center),
                     )
-                    .style(if self.suggest_idx == Some(i) {
+                    .style(if self.suggest_idx == Some(lo + i) {
                         selected_row
                     } else {
                         hover_row
@@ -4274,38 +4307,52 @@ impl AppState {
                 })
                 .collect();
             let top: Vec<iced::Element<'_, Message>> = self
-                .results
-                .tracks
+                .popup_hits()
                 .iter()
-                .take(5)
                 .enumerate()
-                .map(|(i, t)| {
-                    self.suggest_track_row(t, self.suggest_idx == Some(self.suggest.len() + i))
+                .map(|(i, hit)| {
+                    let k = lo + self.suggest.len() + i;
+                    self.suggest_hit_row("suggest", hit, self.suggest_idx == Some(k))
                 })
                 .collect();
-            let progress: iced::Element<'_, Message> = if self.searching {
-                text(self.language.searching_short())
-                    .size(11)
-                    .color(tk().accent)
-                    .into()
-            } else {
-                text(self.language.suggest_hint())
-                    .size(11)
-                    .color(tk().text_muted)
-                    .into()
-            };
-            Some(
-                container(
-                    column![
-                        column(sug_rows).spacing(0),
-                        progress,
-                        column(top).spacing(2),
-                    ]
-                    .spacing(6),
+            let has_query_rows = !sug_rows.is_empty() || !top.is_empty();
+            let progress: Option<iced::Element<'_, Message>> = if self.searching {
+                Some(
+                    text(self.language.searching_short())
+                        .size(11)
+                        .color(tk().accent)
+                        .into(),
                 )
-                .style(card_bg)
-                .padding(10)
-                .into(),
+            } else if has_query_rows && self.link_hits.is_empty() {
+                // With a link row on top, Enter acts on it: the "Enter
+                // for all results" hint would lie.
+                Some(
+                    text(self.language.suggest_hint())
+                        .size(11)
+                        .color(tk().text_muted)
+                        .into(),
+                )
+            } else {
+                None
+            };
+            let mut parts: Vec<iced::Element<'_, Message>> = Vec::new();
+            if !link_rows.is_empty() {
+                parts.push(column(link_rows).spacing(6).into());
+            }
+            if !sug_rows.is_empty() {
+                parts.push(column(sug_rows).spacing(0).into());
+            }
+            if let Some(p) = progress {
+                parts.push(p);
+            }
+            if !top.is_empty() {
+                parts.push(column(top).spacing(2).into());
+            }
+            Some(
+                container(column(parts).spacing(6))
+                    .style(card_bg)
+                    .padding(10)
+                    .into(),
             )
         }
     }

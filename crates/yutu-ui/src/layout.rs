@@ -58,6 +58,8 @@ pub(crate) const MENU_ROW_H: f32 = 36.0;
 /// overlay past the viewport.
 pub(crate) const SELECT_MENU_MAX_H: f32 = 320.0;
 pub(crate) const SUGGEST_ROW_H: f32 = 44.0;
+/// Result rows in the search popup (link rows, top results).
+pub(crate) const POPUP_HITS: usize = 5;
 /// Queue row height: fits a wrapped 2-line title plus the artist line
 /// with room to spare (2 x 12px x 1.25 + 2px gap + 11px x 1.25 +
 /// 16px row padding = 61.75px, rounded up). Anything shorter clips

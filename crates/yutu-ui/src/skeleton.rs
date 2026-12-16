@@ -63,7 +63,7 @@ impl SkelRow {
 impl AppState {
     /// Something on screen is a skeleton (the pulse needs ticks).
     pub(crate) fn skeleton_showing(&self) -> bool {
-        if self.mix_loading() {
+        if self.mix_loading() || (self.link_loading() && self.suggest_open()) {
             return true;
         }
         match &self.route {
@@ -122,7 +122,12 @@ impl AppState {
     }
 
     /// A text-line placeholder taking `tenths` of the available width.
-    fn skel_line(&self, tenths: u16, h: f32, i: usize) -> iced::Element<'static, Message> {
+    pub(crate) fn skel_line(
+        &self,
+        tenths: u16,
+        h: f32,
+        i: usize,
+    ) -> iced::Element<'static, Message> {
         use iced::widget::{row, Space};
         row![
             self.skel_block(iced::Length::FillPortion(tenths), h, i),
@@ -178,6 +183,32 @@ impl AppState {
                 .into()
             })
             .collect()
+    }
+
+    /// Search popup row placeholder (a pasted link still loading):
+    /// same frame as the popup's compact rows (32px art, two lines).
+    pub(crate) fn suggest_skeleton_row(&self, i: usize) -> iced::Element<'static, Message> {
+        use iced::widget::{column, container, row};
+        use iced::Fill;
+        let w = SKEL_WIDTHS[i % SKEL_WIDTHS.len()];
+        container(
+            row![
+                self.skel_block(iced::Length::Fixed(32.0), 32.0, i),
+                column![
+                    self.skel_line(w, 10.0, i),
+                    self.skel_line((w / 2).max(2), 8.0, i)
+                ]
+                .spacing(6)
+                .width(Fill),
+            ]
+            .spacing(8)
+            .align_y(iced::alignment::Vertical::Center)
+            .padding(4),
+        )
+        .width(Fill)
+        .height(iced::Length::Fixed(SUGGEST_ROW_H))
+        .align_y(iced::alignment::Vertical::Center)
+        .into()
     }
 
     /// A placeholder card (home and artist shelf geometry).

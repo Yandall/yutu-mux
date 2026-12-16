@@ -76,6 +76,199 @@ pub fn parse_playlist_link(input: &str) -> Option<String> {
     (bare && s.len() >= 12 && id_ok(s)).then(|| canonical_playlist_id(s))
 }
 
+/// A song/video named by the search field: a pasted YouTube or YouTube
+/// Music link, or a bare 11-character video id.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VideoRef {
+    /// The 11-character video id.
+    pub id: String,
+    /// True for a link (the text is clearly not a search query); false
+    /// for a bare id, which could also be a word someone searches for.
+    pub link: bool,
+}
+
+/// Video id from a pasted link or bare id, or `None` when the text
+/// names no video.
+///
+/// Links: `watch?v=` (youtube.com, m., music.), `youtu.be/ID`, and the
+/// `/shorts/`, `/embed/`, `/live/`, `/v/` paths. Bare ids are exactly 11
+/// of `[A-Za-z0-9_-]` with at least one uppercase letter, digit, `_` or
+/// `-` (a plain lowercase word is a query, not an id).
+pub fn parse_video_link(input: &str) -> Option<VideoRef> {
+    fn id_ok(id: &str) -> bool {
+        id.len() == 11
+            && id
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    }
+    fn cut(rest: &str) -> &str {
+        let end = rest.find(['&', '#', '?', '/']).unwrap_or(rest.len());
+        &rest[..end]
+    }
+    let s = input.trim();
+    if s.is_empty() || s.contains(char::is_whitespace) {
+        return None;
+    }
+    let lower = s.to_ascii_lowercase();
+    let host_ok = ["youtube.com/", "youtu.be/", "youtube-nocookie.com/"]
+        .iter()
+        .any(|h| lower.contains(h));
+    if host_ok {
+        let link = |id: &str| {
+            id_ok(id).then(|| VideoRef {
+                id: id.to_string(),
+                link: true,
+            })
+        };
+        for key in ["?v=", "&v="] {
+            if let Some(at) = s.find(key) {
+                return link(cut(&s[at + key.len()..]));
+            }
+        }
+        if let Some(at) = lower.find("youtu.be/") {
+            return link(cut(&s[at + "youtu.be/".len()..]));
+        }
+        for key in ["/shorts/", "/embed/", "/live/", "/v/"] {
+            if let Some(at) = s.find(key) {
+                return link(cut(&s[at + key.len()..]));
+            }
+        }
+        return None;
+    }
+    let mixed = s
+        .chars()
+        .any(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_' || c == '-');
+    (id_ok(s) && mixed).then(|| VideoRef {
+        id: s.to_string(),
+        link: false,
+    })
+}
+
+/// What a pasted link (or bare id) in the search field names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LinkKind {
+    /// Song or video (`watch?v=`, `youtu.be`, ...).
+    Video,
+    /// Album page (`MPREb_...` browse id).
+    Album,
+    /// An album's audio playlist (`OLAK5uy_...`): YouTube Music opens
+    /// these as the album page.
+    AlbumPlaylist,
+    /// Artist channel (`UC...`).
+    Artist,
+    /// Any other playlist (canonical id).
+    Playlist,
+    /// Channel handle from a link (`youtube.com/@name`): id is `@name`.
+    Handle,
+    /// Text typed after `@` (`@static x`): an artist search; id is the
+    /// text without the `@`.
+    ArtistSearch,
+}
+
+/// A valid channel handle body (no `@`): 3 to 30 of `[A-Za-z0-9._-]`.
+pub fn is_handle(name: &str) -> bool {
+    (3..=30).contains(&name.len())
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
+}
+
+/// A song, album, artist or playlist named by the search field.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MusicLink {
+    pub kind: LinkKind,
+    pub id: String,
+    /// True for a link (never a useful text query); false for a bare
+    /// id, which could also be a word someone searches for.
+    pub link: bool,
+}
+
+/// Song, album, artist or playlist from a pasted link or bare id, or
+/// `None` when the text names none. A watch link that also carries a
+/// playlist names the song.
+///
+/// Albums: `/browse/MPREb_...`, `list=OLAK5uy_...`. Artists:
+/// `/channel/UC...`, `/browse/UC...`, `/@handle`. Playlists:
+/// everything [`parse_playlist_link`] accepts. Bare ids with those
+/// prefixes count too (as non-links). Text starting with `@` is an
+/// artist search (never a plain query, so it counts as a link).
+pub fn parse_music_link(input: &str) -> Option<MusicLink> {
+    fn id_ok(id: &str) -> bool {
+        !id.is_empty()
+            && id
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    }
+    fn cut(rest: &str) -> &str {
+        let end = rest.find(['&', '#', '?', '/']).unwrap_or(rest.len());
+        &rest[..end]
+    }
+    fn classify(id: &str, link: bool) -> Option<MusicLink> {
+        let kind = if id.starts_with("MPREb_") && id.len() > 8 {
+            LinkKind::Album
+        } else if id.starts_with("UC") && id.len() == 24 {
+            LinkKind::Artist
+        } else {
+            return None;
+        };
+        id_ok(id).then(|| MusicLink {
+            kind,
+            id: id.to_string(),
+            link,
+        })
+    }
+    if let Some(v) = parse_video_link(input) {
+        return Some(MusicLink {
+            kind: LinkKind::Video,
+            id: v.id,
+            link: v.link,
+        });
+    }
+    let s = input.trim();
+    if let Some(name) = s.strip_prefix('@') {
+        let name = name.trim();
+        return (!name.is_empty()).then(|| MusicLink {
+            kind: LinkKind::ArtistSearch,
+            id: name.to_string(),
+            link: true,
+        });
+    }
+    if s.is_empty() || s.contains(char::is_whitespace) {
+        return None;
+    }
+    let link = s.contains('/') || s.contains('?');
+    if link {
+        let lower = s.to_ascii_lowercase();
+        if !lower.contains("youtube.com/") && !lower.contains("youtu.be/") {
+            return None;
+        }
+        if let Some(at) = s.find("/@") {
+            let name = cut(&s[at + 2..]);
+            return is_handle(name).then(|| MusicLink {
+                kind: LinkKind::Handle,
+                id: format!("@{name}"),
+                link: true,
+            });
+        }
+        for key in ["/browse/", "/channel/"] {
+            if let Some(at) = s.find(key) {
+                if let Some(hit) = classify(cut(&s[at + key.len()..]), true) {
+                    return Some(hit);
+                }
+            }
+        }
+    } else if let Some(hit) = classify(s, false) {
+        return Some(hit);
+    }
+    let id = parse_playlist_link(s)?;
+    let kind = if id.starts_with("OLAK5uy_") {
+        LinkKind::AlbumPlaylist
+    } else {
+        LinkKind::Playlist
+    };
+    Some(MusicLink { kind, id, link })
+}
+
 /// One not-yet-confirmed server write, recorded at action time and
 /// cleared when its push succeeds. Sync replays leftovers before
 /// pulling, so web changes reconcile without dropping local intent.

@@ -182,7 +182,7 @@ fn search_preserves_play_counts() {
     let mut wide = mk_track("v9", &long, &long);
     wide.plays = Some("1B plays".into());
     let _ = s.view();
-    let _ = s.suggest_track_row(&wide, false);
+    let _ = s.suggest_track_row_in("suggest", &wide, false);
     let _ = s.track_row("search", &wide);
     let _ = s.queue_row(0);
     // Queue text boxes hold 2 title lines + 1 artist line always.
@@ -9190,6 +9190,8 @@ fn layout_snapshots() {
         "importsummary",
         "favorites",
         "cast",
+        "searchpopup",
+        "linkloading",
         "pending",
         "searchloading",
         "albumloading",
@@ -9252,6 +9254,48 @@ fn layout_snapshots() {
                 "search" => {
                     s.search_query = "song".into();
                     s.navigate(Route::Search);
+                }
+                "searchpopup" => {
+                    // Mixed top results: the artist leads, an album and
+                    // songs follow, under two text suggestions.
+                    let _ = s.update(Message::HomeSearchChanged("queen".into()));
+                    s.suggest = vec![
+                        "queen bohemian rhapsody".into(),
+                        "queen greatest hits".into(),
+                    ];
+                    s.all_results.top = Some(yutu_core::TopHit {
+                        kind: TopKind::Artist,
+                        id: "UCq".into(),
+                        title: "Queen".into(),
+                        artist: String::new(),
+                        thumbnail_url: None,
+                        plays: None,
+                    });
+                    s.all_results.artists = vec![Artist {
+                        id: "UCq".into(),
+                        name: "Queen".into(),
+                        thumbnail_url: None,
+                    }];
+                    s.all_results.albums = vec![Album {
+                        id: "MPREb_q".into(),
+                        title: "A Night at the Opera".into(),
+                        artist: "Queen".into(),
+                        year: Some(1975),
+                        thumbnail_url: None,
+                    }];
+                    s.all_results.tracks = tracks[..3].to_vec();
+                    s.all_results.mixed = [(1, "UCq"), (0, "t0"), (2, "MPREb_q"), (0, "t1")]
+                        .into_iter()
+                        .map(|(kind, id)| yutu_core::MixedRef {
+                            kind,
+                            id: id.into(),
+                        })
+                        .collect();
+                    s.searching = false;
+                }
+                "linkloading" => {
+                    // An `@name` artist search still loading: skeletons.
+                    let _ = s.update(Message::HomeSearchChanged("@queen".into()));
                 }
                 // Pulsing placeholders while each page's data fetches.
                 "searchloading" => {
@@ -15487,4 +15531,468 @@ fn mini_ring_drags_to_seek() {
     assert!((s.position_secs - 50.0).abs() < 1e-6);
     assert!(s.seek_drag.is_none());
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn pasted_link_shows_its_song_and_enter_plays_it() {
+    let mut s = test_state();
+    let id = "dQw4w9WgXcQ";
+    let _ = s.update(Message::HomeSearchChanged(format!(
+        "https://music.youtube.com/watch?v={id}&si=x"
+    )));
+    // A link never searches as text: popup open on a skeleton row.
+    assert!(!s.searching);
+    assert!(s.suggest.is_empty());
+    assert!(s.suggest_open());
+    assert!(s.link_loading());
+    assert!(s.link_lookup.as_ref().is_some_and(|v| v.id == id));
+    let _ = s.view();
+    // Stale answers (older query) are dropped.
+    let gen = s.link_gen;
+    let _ = s.update(Message::LinkResolved {
+        gen: gen.wrapping_sub(1),
+        id: id.into(),
+        tracks: vec![mk_track(id, "Never Gonna Give You Up", "Rick Astley")],
+    });
+    assert!(s.link_hits.is_empty());
+    let _ = s.update(Message::LinkResolved {
+        gen,
+        id: id.into(),
+        tracks: vec![
+            mk_track("other", "Other", "X"),
+            mk_track(id, "Never Gonna Give You Up", "Rick Astley"),
+        ],
+    });
+    assert!(matches!(s.link_hits.first(), Some(LinkHit::Song(t)) if t.id == id));
+    assert_eq!(s.suggest_count(), 1);
+    // The catalog knows it, so the row's right-click menu works.
+    assert!(s.find_track(id).is_some());
+    let _ = s.update(Message::OpenContext(id.into()));
+    assert!(s.context_menu.is_some());
+    let _ = s.update(Message::CloseContext);
+    let _ = s.view();
+    // Enter plays it and closes the popup.
+    let _ = s.update(Message::SuggestPick);
+    assert!(!s.show_suggest);
+    assert_eq!(s.queue.current().map(|t| t.id.as_str()), Some(id));
+}
+
+#[test]
+fn bare_video_id_searches_and_adds_its_song_on_top() {
+    let mut s = test_state();
+    let id = "JWW8KK8kd1I";
+    let _ = s.update(Message::HomeSearchChanged(id.into()));
+    // A bare id could be a word: it still searches as text.
+    #[cfg(feature = "innertube")]
+    assert!(s.searching);
+    assert!(s
+        .link_lookup
+        .as_ref()
+        .is_some_and(|v| v.id == id && !v.link));
+    let _ = s.update(Message::SuggestCompleted {
+        gen: s.suggest_gen,
+        result: Ok(vec!["some text".into()]),
+    });
+    let _ = s.update(Message::LinkResolved {
+        gen: s.link_gen,
+        id: id.into(),
+        tracks: vec![mk_track(id, "Song", "Artist")],
+    });
+    assert_eq!(s.suggest_count(), 2);
+    // Arrows walk the song row first, then the text suggestion.
+    let _ = s.update(Message::SuggestMoveDown);
+    assert_eq!(s.suggest_idx, Some(0));
+    let _ = s.update(Message::SuggestMoveDown);
+    assert_eq!(s.suggest_idx, Some(1));
+    let _ = s.view();
+    // Enter on the text suggestion searches it (link row skipped).
+    let _ = s.update(Message::SuggestPick);
+    assert_eq!(s.search_query, "some text");
+    assert!(s.link_hits.is_empty());
+    assert!(s.queue.current().is_none());
+    // Back to the id: no highlight, Enter plays its song.
+    let _ = s.update(Message::HomeSearchChanged(id.into()));
+    let _ = s.update(Message::LinkResolved {
+        gen: s.link_gen,
+        id: id.into(),
+        tracks: vec![mk_track(id, "Song", "Artist")],
+    });
+    let _ = s.update(Message::SuggestPick);
+    assert_eq!(s.queue.current().map(|t| t.id.as_str()), Some(id));
+}
+
+#[test]
+fn bare_id_that_is_no_video_stays_a_query() {
+    let mut s = test_state();
+    let _ = s.update(Message::HomeSearchChanged("Beethoven-9".into()));
+    let gen = s.link_gen;
+    let _ = s.update(Message::LinkResolved {
+        gen,
+        id: "Beethoven-9".into(),
+        tracks: Vec::new(),
+    });
+    assert!(s.link_hits.is_empty());
+    assert!(!s.link_missing);
+    // Enter submits the text search like any query.
+    let _ = s.update(Message::SuggestPick);
+    assert_eq!(s.route, Route::Search);
+}
+
+#[test]
+fn link_that_names_nothing_says_so() {
+    let mut s = test_state();
+    let _ = s.update(Message::HomeSearchChanged(
+        "https://youtu.be/AAAAAAAAAAA".into(),
+    ));
+    let _ = s.update(Message::LinkResolved {
+        gen: s.link_gen,
+        id: "AAAAAAAAAAA".into(),
+        tracks: Vec::new(),
+    });
+    assert!(s.link_missing);
+    assert!(s.suggest_open());
+    let _ = s.view();
+    let _ = s.update(Message::SuggestPick);
+    assert!(s.queue.current().is_none());
+    // Clearing the field drops it.
+    let _ = s.update(Message::HomeSearchChanged(String::new()));
+    assert!(!s.link_missing);
+    assert!(!s.suggest_open());
+}
+
+// Offline builds browse nothing (the link says so at once).
+#[cfg(feature = "innertube")]
+#[test]
+fn pasted_album_link_shows_the_album_and_enter_opens_it() {
+    let mut s = test_state();
+    let id = "MPREb_LQwx7Jq6u9H";
+    let _ = s.update(Message::HomeSearchChanged(format!(
+        "https://music.youtube.com/browse/{id}"
+    )));
+    assert!(!s.searching);
+    assert!(s.suggest_open());
+    let mut t1 = mk_track("a1", "Come Together", "The Beatles");
+    t1.album = Some("Abbey Road".into());
+    let mut t2 = mk_track("a2", "Something", "The Beatles");
+    t2.album = Some("Abbey Road".into());
+    let _ = s.update(Message::LinkCollectionResolved {
+        gen: s.link_gen,
+        landed: LinkLanded::Album {
+            id: id.into(),
+            result: Ok(vec![t1, t2]),
+        },
+    });
+    let Some(LinkHit::Album(a)) = s.link_hits.first() else {
+        panic!("no album card: {:?}", s.link_hits);
+    };
+    assert_eq!(
+        (a.title.as_str(), a.artist.as_str()),
+        ("Abbey Road", "The Beatles")
+    );
+    // The tracklist already sits in the album cache (no refetch on open).
+    assert!(s.album_live.contains_key(id));
+    let _ = s.view();
+    // Right-click opens the album menu.
+    let _ = s.update(Message::OpenAlbumMenu(id.into()));
+    assert!(s.coll_menu.is_some());
+    let _ = s.update(Message::CloseContext);
+    // Enter opens the album page (no playback).
+    let _ = s.update(Message::SuggestPick);
+    assert_eq!(s.route, Route::Album(id.into()));
+    assert!(!s.show_suggest);
+    assert!(s.queue.current().is_none());
+}
+
+// Offline builds browse nothing (the link says so at once).
+#[cfg(feature = "innertube")]
+#[test]
+fn pasted_artist_and_playlist_links_open_their_pages() {
+    let mut s = test_state();
+    let channel = "UCc4K7bAqpdBP8jh1j9XZAww";
+    let _ = s.update(Message::HomeSearchChanged(format!(
+        "https://music.youtube.com/channel/{channel}"
+    )));
+    let _ = s.update(Message::LinkCollectionResolved {
+        gen: s.link_gen,
+        landed: LinkLanded::Artist {
+            id: channel.into(),
+            result: Ok(yutu_core::ArtistPage {
+                name: "The Beatles".into(),
+                thumbnail_url: None,
+                shelves: Vec::new(),
+            }),
+        },
+    });
+    assert!(matches!(s.link_hits.first(), Some(LinkHit::Artist(a)) if a.name == "The Beatles"));
+    let _ = s.view();
+    let _ = s.update(Message::OpenArtistMenu(channel.into()));
+    assert!(s.coll_menu.is_some());
+    let _ = s.update(Message::CloseContext);
+    let _ = s.update(Message::SuggestPick);
+    assert_eq!(s.route, Route::Artist(channel.into()));
+
+    let pl = "PLabcdefghijkl";
+    let _ = s.update(Message::HomeSearchChanged(format!(
+        "https://music.youtube.com/playlist?list={pl}"
+    )));
+    assert!(s.suggest_open());
+    let _ = s.update(Message::LinkCollectionResolved {
+        gen: s.link_gen,
+        landed: LinkLanded::Playlist {
+            id: pl.into(),
+            title: Some("Road trip".into()),
+            result: Ok(vec![mk_track("p1", "One", "A"), mk_track("p2", "Two", "B")]),
+        },
+    });
+    assert!(matches!(s.link_hits.first(), Some(LinkHit::Playlist(p)) if p.title == "Road trip"));
+    assert!(s.remote_playlist_live.contains_key(pl));
+    let _ = s.view();
+    let _ = s.update(Message::OpenSearchPlaylistMenu(pl.into()));
+    assert!(s.coll_menu.is_some());
+    let _ = s.update(Message::CloseContext);
+    let _ = s.update(Message::SuggestPick);
+    assert_eq!(s.route, Route::RemotePlaylist(pl.into()));
+    assert!(s.queue.current().is_none());
+}
+
+#[test]
+fn collection_link_that_names_nothing_says_so() {
+    let mut s = test_state();
+    let _ = s.update(Message::HomeSearchChanged(
+        "https://music.youtube.com/playlist?list=PLnothinghere1".into(),
+    ));
+    let gen = s.link_gen;
+    // An older answer is dropped.
+    let _ = s.update(Message::LinkCollectionResolved {
+        gen: gen.wrapping_sub(1),
+        landed: LinkLanded::Playlist {
+            id: "PLnothinghere1".into(),
+            title: Some("Old".into()),
+            result: Ok(vec![mk_track("p1", "One", "A")]),
+        },
+    });
+    assert!(s.link_hits.is_empty());
+    let _ = s.update(Message::LinkCollectionResolved {
+        gen,
+        landed: LinkLanded::Playlist {
+            id: "PLnothinghere1".into(),
+            title: None,
+            result: Err("gone".into()),
+        },
+    });
+    assert!(s.link_hits.is_empty());
+    assert!(s.link_missing);
+    let _ = s.update(Message::SuggestPick);
+    assert_ne!(s.route, Route::Search);
+}
+
+#[test]
+fn enter_while_a_link_loads_acts_once_it_lands() {
+    // Song: Enter early, then it plays when the lookup lands.
+    let mut s = test_state();
+    let id = "dQw4w9WgXcQ";
+    let _ = s.update(Message::HomeSearchChanged(format!("https://youtu.be/{id}")));
+    let _ = s.update(Message::SuggestPick);
+    assert!(s.link_enter_pending);
+    assert!(s.queue.current().is_none());
+    assert_ne!(s.route, Route::Search);
+    let _ = s.update(Message::LinkResolved {
+        gen: s.link_gen,
+        id: id.into(),
+        tracks: vec![mk_track(id, "Song", "Artist")],
+    });
+    assert!(!s.link_enter_pending);
+    assert!(!s.show_suggest);
+    assert_eq!(s.queue.current().map(|t| t.id.as_str()), Some(id));
+
+    // Typing again drops a pending Enter.
+    let _ = s.update(Message::HomeSearchChanged(
+        "https://youtu.be/AAAAAAAAAAA".into(),
+    ));
+    let _ = s.update(Message::SuggestPick);
+    assert!(s.link_enter_pending);
+    let _ = s.update(Message::HomeSearchChanged(
+        "https://youtu.be/BBBBBBBBBBB".into(),
+    ));
+    assert!(!s.link_enter_pending);
+
+    // A link that names nothing: the early Enter does nothing.
+    let _ = s.update(Message::SuggestPick);
+    let _ = s.update(Message::LinkResolved {
+        gen: s.link_gen,
+        id: "BBBBBBBBBBB".into(),
+        tracks: Vec::new(),
+    });
+    assert!(s.link_missing);
+    assert_eq!(s.queue.current().map(|t| t.id.as_str()), Some(id));
+    assert_ne!(s.route, Route::Search);
+
+    // A bare id that names nothing: the early Enter searches it.
+    let _ = s.update(Message::HomeSearchChanged("Beethoven-9".into()));
+    let _ = s.update(Message::SuggestPick);
+    assert!(s.link_enter_pending);
+    let _ = s.update(Message::LinkResolved {
+        gen: s.link_gen,
+        id: "Beethoven-9".into(),
+        tracks: Vec::new(),
+    });
+    assert_eq!(s.route, Route::Search);
+}
+
+#[cfg(feature = "innertube")]
+#[test]
+fn enter_while_an_artist_link_loads_opens_the_page() {
+    let mut s = test_state();
+    let _ = s.update(Message::HomeSearchChanged(
+        "https://music.youtube.com/@staticx".into(),
+    ));
+    assert!(s.link_loading());
+    let _ = s.view();
+    let _ = s.update(Message::SuggestPick);
+    assert!(s.link_enter_pending);
+    let channel = "UC78hVSliukmLMdERG-FvwCw";
+    let _ = s.update(Message::LinkCollectionResolved {
+        gen: s.link_gen,
+        landed: LinkLanded::Artist {
+            id: channel.into(),
+            result: Ok(yutu_core::ArtistPage {
+                name: "Static-X".into(),
+                thumbnail_url: None,
+                shelves: Vec::new(),
+            }),
+        },
+    });
+    assert_eq!(s.route, Route::Artist(channel.into()));
+    assert!(!s.show_suggest);
+}
+
+#[cfg(feature = "innertube")]
+#[test]
+fn at_name_searches_artists_with_the_handle_first() {
+    let mut s = test_state();
+    let _ = s.update(Message::HomeSearchChanged("@staticx".into()));
+    // Never a text search: artist skeletons until the debounce runs.
+    assert!(!s.searching);
+    assert!(s.link_loading());
+    assert!(s.suggest_open());
+    let _ = s.view();
+    // A stale debounce (older keystroke) fetches nothing.
+    let gen = s.link_gen;
+    let _ = s.update(Message::LinkDebounced {
+        gen: gen.wrapping_sub(1),
+    });
+    let artist = |id: &str, name: &str| Artist {
+        id: id.into(),
+        name: name.into(),
+        thumbnail_url: None,
+    };
+    let _ = s.update(Message::LinkCollectionResolved {
+        gen,
+        landed: LinkLanded::Artists {
+            channel: Some("UC78hVSliukmLMdERG-FvwCw".into()),
+            page: None,
+            artists: Ok(vec![
+                artist("UCaaaaaaaaaaaaaaaaaaaaaa", "Static Major"),
+                artist("UC78hVSliukmLMdERG-FvwCw", "Static-X"),
+            ]),
+        },
+    });
+    // The exact handle leads.
+    let names: Vec<&str> = s
+        .link_hits
+        .iter()
+        .map(|h| match h {
+            LinkHit::Artist(a) => a.name.as_str(),
+            _ => "",
+        })
+        .collect();
+    assert_eq!(names, ["Static-X", "Static Major"]);
+    assert_eq!(s.suggest_count(), 2);
+    let _ = s.view();
+    // Arrows reach the second row; Enter opens it.
+    let _ = s.update(Message::SuggestMoveDown);
+    let _ = s.update(Message::SuggestMoveDown);
+    let _ = s.update(Message::SuggestPick);
+    assert_eq!(s.route, Route::Artist("UCaaaaaaaaaaaaaaaaaaaaaa".into()));
+    // The rows' artists are known, so their right-click menu works.
+    let _ = s.update(Message::OpenArtistMenu("UC78hVSliukmLMdERG-FvwCw".into()));
+    assert!(s.coll_menu.is_some());
+}
+
+#[cfg(feature = "innertube")]
+#[test]
+fn at_name_handle_missing_from_results_is_fetched_and_leads() {
+    let mut s = test_state();
+    let _ = s.update(Message::HomeSearchChanged("@staticx".into()));
+    let _ = s.update(Message::LinkCollectionResolved {
+        gen: s.link_gen,
+        landed: LinkLanded::Artists {
+            channel: Some("UC78hVSliukmLMdERG-FvwCw".into()),
+            page: Some(yutu_core::ArtistPage {
+                name: "Static-X".into(),
+                thumbnail_url: None,
+                shelves: Vec::new(),
+            }),
+            artists: Err("search failed".into()),
+        },
+    });
+    assert!(matches!(s.link_hits.first(), Some(LinkHit::Artist(a)) if a.name == "Static-X"));
+    let _ = s.update(Message::SuggestPick);
+    assert_eq!(s.route, Route::Artist("UC78hVSliukmLMdERG-FvwCw".into()));
+}
+
+#[test]
+fn popup_top_results_mix_artists_with_songs() {
+    let mut s = test_state();
+    let _ = s.update(Message::HomeSearchChanged("queen".into()));
+    let tracks = vec![
+        mk_track("q1", "Bohemian Rhapsody", "Queen"),
+        mk_track("q2", "Don't Stop Me Now", "Queen"),
+    ];
+    let artists = vec![Artist {
+        id: "UCqueen".into(),
+        name: "Queen".into(),
+        thumbnail_url: None,
+    }];
+    let mixed = |kind: u8, id: &str| yutu_core::MixedRef {
+        kind,
+        id: id.into(),
+    };
+    // The server ranks the artist first, then the songs.
+    let all = SearchBundle {
+        all: SearchAll {
+            top: Some(yutu_core::TopHit {
+                kind: TopKind::Artist,
+                id: "UCqueen".into(),
+                title: "Queen".into(),
+                artist: String::new(),
+                thumbnail_url: None,
+                plays: None,
+            }),
+            tracks: tracks.clone(),
+            artists: artists.clone(),
+            albums: Vec::new(),
+            playlists: Vec::new(),
+            mixed: vec![mixed(1, "UCqueen"), mixed(0, "q1"), mixed(0, "q2")],
+        },
+        filtered: SearchResults {
+            tracks,
+            albums: Vec::new(),
+            artists,
+            playlists: Vec::new(),
+        },
+    };
+    let _ = s.update(Message::SearchCompleted {
+        query: "queen".into(),
+        result: Ok(Box::new(all)),
+    });
+    assert!(s.suggest_open());
+    let hits = s.popup_hits();
+    assert!(matches!(hits.first(), Some(SearchHit::Artist(a)) if a.name == "Queen"));
+    assert!(hits.iter().any(|h| matches!(h, SearchHit::Song(_))));
+    let _ = s.view();
+    // Arrow onto the artist row and Enter opens the artist page.
+    let _ = s.update(Message::SuggestMoveDown);
+    let _ = s.update(Message::SuggestPick);
+    assert_eq!(s.route, Route::Artist("UCqueen".into()));
 }

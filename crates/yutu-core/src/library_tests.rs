@@ -619,3 +619,149 @@ fn non_playlist_links_are_rejected() {
         assert_eq!(parse_playlist_link(bad), None, "{bad:?}");
     }
 }
+
+#[test]
+fn parse_video_link_reads_links_and_bare_ids() {
+    let id = "dQw4w9WgXcQ";
+    for link in [
+        format!("https://www.youtube.com/watch?v={id}"),
+        format!("https://music.youtube.com/watch?v={id}&si=abc"),
+        format!("https://www.youtube.com/watch?feature=share&v={id}"),
+        format!("https://www.youtube.com/watch?v={id}&list=PLabcdefghijkl&index=3"),
+        format!("https://m.youtube.com/watch?v={id}#t=30"),
+        format!("https://youtu.be/{id}?si=xyz"),
+        format!("youtu.be/{id}"),
+        format!("https://www.youtube.com/shorts/{id}"),
+        format!("https://www.youtube.com/embed/{id}?start=4"),
+        format!("https://www.youtube.com/live/{id}"),
+        format!("  https://YOUTU.BE/{id}  "),
+    ] {
+        let got = parse_video_link(&link).unwrap_or_else(|| panic!("{link}"));
+        assert_eq!(got.id, id, "{link}");
+        assert!(got.link, "{link}");
+    }
+    let bare = parse_video_link(id).expect("bare id");
+    assert_eq!(bare.id, id);
+    assert!(!bare.link);
+    assert_eq!(
+        parse_video_link("JWW8KK8kd1I").map(|v| v.id).as_deref(),
+        Some("JWW8KK8kd1I")
+    );
+}
+
+#[test]
+fn parse_video_link_ignores_queries_and_other_links() {
+    for bad in [
+        "",
+        "radiohead",
+        "abcdefghijk",
+        "dQw4w9WgXcQ extra",
+        "dQw4w9WgXc",
+        "dQw4w9WgXcQQ",
+        "https://music.youtube.com/playlist?list=PLabcdefghijkl",
+        "https://www.youtube.com/watch?v=short",
+        "https://example.com/watch?v=dQw4w9WgXcQ",
+        "https://www.youtube.com/channel/UCabcdefghijk",
+    ] {
+        assert_eq!(parse_video_link(bad), None, "{bad:?}");
+    }
+}
+
+#[test]
+fn parse_music_link_reads_albums_artists_and_playlists() {
+    let check = |input: &str, kind: LinkKind, id: &str, link: bool| {
+        let got = parse_music_link(input).unwrap_or_else(|| panic!("{input}"));
+        assert_eq!(
+            (got.kind, got.id.as_str(), got.link),
+            (kind, id, link),
+            "{input}"
+        );
+    };
+    let album = "MPREb_LQwx7Jq6u9H";
+    let artist = "UCc4K7bAqpdBP8jh1j9XZAww";
+    let olak = "OLAK5uy_l4Z8njnOK_Q-MOVqKoq9tU98JqO20Mvnw";
+    check(
+        &format!("https://music.youtube.com/browse/{album}"),
+        LinkKind::Album,
+        album,
+        true,
+    );
+    check(album, LinkKind::Album, album, false);
+    check(
+        &format!("https://music.youtube.com/channel/{artist}?si=x"),
+        LinkKind::Artist,
+        artist,
+        true,
+    );
+    check(
+        &format!("https://www.youtube.com/channel/{artist}/videos"),
+        LinkKind::Artist,
+        artist,
+        true,
+    );
+    check(
+        &format!("https://music.youtube.com/browse/{artist}"),
+        LinkKind::Artist,
+        artist,
+        true,
+    );
+    check(artist, LinkKind::Artist, artist, false);
+    check(
+        &format!("https://music.youtube.com/playlist?list={olak}"),
+        LinkKind::AlbumPlaylist,
+        olak,
+        true,
+    );
+    check(
+        "https://music.youtube.com/playlist?list=PLabcdefghijkl&si=x",
+        LinkKind::Playlist,
+        "PLabcdefghijkl",
+        true,
+    );
+    check(
+        "https://music.youtube.com/browse/VLPLabcdefghijkl",
+        LinkKind::Playlist,
+        "PLabcdefghijkl",
+        true,
+    );
+    check(
+        "PLabcdefghijkl",
+        LinkKind::Playlist,
+        "PLabcdefghijkl",
+        false,
+    );
+    // A watch link that carries a playlist names the song.
+    check(
+        "https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PLabcdefghijkl",
+        LinkKind::Video,
+        "dQw4w9WgXcQ",
+        true,
+    );
+    check(
+        "https://music.youtube.com/@staticx",
+        LinkKind::Handle,
+        "@staticx",
+        true,
+    );
+    check(
+        "https://www.youtube.com/@staticx/videos",
+        LinkKind::Handle,
+        "@staticx",
+        true,
+    );
+    check("@staticx", LinkKind::ArtistSearch, "staticx", true);
+    check("@ static x ", LinkKind::ArtistSearch, "static x", true);
+    for bad in [
+        "@",
+        "@  ",
+        "https://www.youtube.com/@x",
+        "beatles",
+        "https://example.com/playlist?list=PLabcdefghijkl",
+        "https://music.youtube.com/browse/FEmusic_home",
+        "https://music.youtube.com/channel/UCshort",
+        "UCshort",
+        "MPREb_",
+    ] {
+        assert_eq!(parse_music_link(bad), None, "{bad:?}");
+    }
+}

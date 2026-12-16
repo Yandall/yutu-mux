@@ -2722,6 +2722,15 @@ impl AppState {
                 self.show_suggest = false;
                 self.suggest_idx = None;
             }
+            Message::LinkResolved { gen, id, tracks } => {
+                return self.link_resolved(gen, id, tracks);
+            }
+            Message::LinkDebounced { gen } => {
+                return self.link_fetch(gen);
+            }
+            Message::LinkCollectionResolved { gen, landed } => {
+                return self.link_collection_resolved(gen, landed);
+            }
             Message::OpenTrackAlbum(id) => {
                 self.close_menu();
                 match self.find_track(&id) {

@@ -571,6 +571,24 @@ impl Language {
     pub fn suggest_hint(self) -> String {
         self.tr("suggest-hint")
     }
+    pub fn link_hint(self) -> String {
+        self.tr("link-hint")
+    }
+    pub fn link_hint_open(self) -> String {
+        self.tr("link-hint-open")
+    }
+    pub fn song_count(self, n: usize) -> String {
+        self.tr_args("link-songs", &[("n", &n.to_string())])
+    }
+    pub fn playlist_sub_detail(self, detail: &str) -> String {
+        self.tr_args("playlist-sub-detail", &[("detail", detail)])
+    }
+    pub fn artist_search_hint(self) -> String {
+        self.tr("artist-search-hint")
+    }
+    pub fn link_not_found(self) -> String {
+        self.tr("link-not-found")
+    }
     pub fn searching_for(self, q: &str) -> String {
         self.tr_args("searching-for", &[("q", q)])
     }

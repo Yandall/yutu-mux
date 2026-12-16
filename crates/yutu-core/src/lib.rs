@@ -122,7 +122,8 @@ pub use innertube::ResolvedStream;
 pub use innertube::ServerPlaylist;
 pub use library::LibraryStore;
 pub use library::{
-    browse_playlist_id, canonical_playlist_id, edit_playlist_id, parse_playlist_link, PendingOp,
+    browse_playlist_id, canonical_playlist_id, edit_playlist_id, is_handle, parse_music_link,
+    parse_playlist_link, parse_video_link, LinkKind, MusicLink, PendingOp, VideoRef,
 };
 #[cfg(feature = "lyrics")]
 pub use lyrics_providers::fetch_lrclib;

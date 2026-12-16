@@ -105,6 +105,16 @@ pub(crate) fn fold_diacritics(s: &str) -> String {
     out
 }
 
+/// What picking a search row does: songs play, the rest open.
+pub(crate) fn hit_message(hit: &SearchHit) -> Message {
+    match hit {
+        SearchHit::Song(t) => Message::PlayNow(t.id.clone()),
+        SearchHit::Album(a) => Message::OpenAlbum(a.id.clone()),
+        SearchHit::Artist(a) => Message::OpenArtist(a.id.clone()),
+        SearchHit::Playlist(p) => Message::OpenSearchPlaylist(p.id.clone()),
+    }
+}
+
 /// Hero for the unified search list: the server's top hit resolved by
 /// id into the shelves (the card tap target is directly actionable),
 /// falling back to a title match and then the first row. The shelves
