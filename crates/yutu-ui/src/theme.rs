@@ -200,6 +200,14 @@ pub(crate) fn soft_shadow(alpha: f32, blur: f32) -> iced::Shadow {
 /// player's art glow): always white, whatever the theme, because the
 /// art underneath is not a theme surface.
 pub(crate) const ART_FG: iced::Color = iced::Color::WHITE;
+/// Veil over art that shows a pending spinner: thicker than the hover
+/// dim, so the cover (or note placeholder) never competes with it.
+pub(crate) const PENDING_VEIL: iced::Color = iced::Color {
+    r: 0.0,
+    g: 0.0,
+    b: 0.0,
+    a: 0.72,
+};
 
 pub(crate) fn app_bg(_: &iced::Theme) -> iced::widget::container::Style {
     iced::widget::container::Style {

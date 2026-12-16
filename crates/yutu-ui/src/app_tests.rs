@@ -603,6 +603,130 @@ fn mix_ready_queues_youtube_mix_without_navigating() {
     assert_eq!(s.queue.len(), 3);
 }
 
+/// Move the pending action's clocks `ms` into the past, then tick.
+fn age_pending(s: &mut AppState, ms: u64) {
+    let back = std::time::Duration::from_millis(ms);
+    if let Some(p) = s.pending.as_mut() {
+        p.since -= back;
+        if let Some(at) = p.shown_at.as_mut() {
+            *at -= back;
+        }
+        if let Some((at, _)) = p.outcome.as_mut() {
+            *at -= back;
+        }
+    }
+    s.tick_pending(std::time::Instant::now());
+}
+
+#[test]
+fn pending_feedback_waits_lingers_and_flashes_failures() {
+    let mut s = test_state();
+    s.begin_pending(PendingKind::Playlist, "PL1", true);
+    // Fast actions never flash: nothing shows before the delay.
+    assert!(s.animating(), "the delay needs ticks");
+    s.tick_pending(std::time::Instant::now());
+    assert_eq!(s.pending_look(PendingKind::Playlist, "PL1"), None);
+    assert!(!s.pending_plays());
+    s.finish_pending(PendingKind::Playlist, "PL1", true);
+    assert!(s.pending.is_none(), "an unseen success just drops");
+    // Shown: the pill and play button spin, other targets stay calm.
+    s.begin_pending(PendingKind::Playlist, "PL1", true);
+    age_pending(&mut s, PENDING_SHOW_DELAY_MS);
+    let msg = Message::PlaySearchPlaylist("PL1".into());
+    assert_eq!(s.pending_look_for(&msg), Some(PendingLook::Spin));
+    assert_eq!(
+        s.pending_look_for(&Message::PlaySearchPlaylist("PL2".into())),
+        None
+    );
+    assert_eq!(
+        s.pending_look_for(&Message::PlaySearchPlaylistShuffled("PL1".into())),
+        None
+    );
+    assert!(s.pending_plays() && s.spinner_running());
+    // A success right after showing lingers up to the minimum.
+    s.finish_pending(PendingKind::Playlist, "PL1", true);
+    s.tick_pending(std::time::Instant::now());
+    assert_eq!(s.pending_look_for(&msg), Some(PendingLook::Spin));
+    age_pending(&mut s, PENDING_MIN_SHOWN_MS);
+    assert!(s.pending.is_none());
+    // A failure flashes a cross even when it never showed, then goes.
+    s.begin_pending(PendingKind::Playlist, "PL1", true);
+    s.finish_pending(PendingKind::Playlist, "PL1", false);
+    assert_eq!(s.pending_look_for(&msg), Some(PendingLook::Failed));
+    assert!(!s.pending_plays(), "a failed action never spins play");
+    age_pending(&mut s, PENDING_FAIL_MS);
+    assert!(s.pending.is_none());
+    assert!(!s.animating());
+}
+
+#[cfg(feature = "innertube")]
+#[test]
+fn starting_a_mix_spins_its_source_and_fills_autoplay_placeholders() {
+    let mut s = test_state();
+    let _ = s.update(Message::StartRadio("m1".into()));
+    age_pending(&mut s, PENDING_SHOW_DELAY_MS);
+    let msg = Message::StartRadio("m1".into());
+    assert_eq!(s.pending_look_for(&msg), Some(PendingLook::Spin));
+    assert!(s.mix_loading());
+    assert!(s.pending_plays(), "nothing plays m1 yet: the mix starts it");
+    // The queue panel shows the Autoplay heading over placeholders.
+    {
+        let size = iced::Size::new(1280.0, 800.0);
+        let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), size, s.view());
+        assert!(sim.find("Autoplay").is_ok());
+    }
+    let gen = s.mix_gen;
+    let _ = s.update(Message::MixReady {
+        gen,
+        seed: "m1".into(),
+        result: Ok(vec![mk_track("v9", "Come Together", "The Beatles")]),
+    });
+    assert!(!s.mix_loading(), "real rows replace the placeholders");
+    age_pending(&mut s, PENDING_MIN_SHOWN_MS);
+    assert!(s.pending.is_none());
+    // A mix for the live song only refills the queue: play stays put.
+    let _ = s.update(Message::StartRadio("m1".into()));
+    age_pending(&mut s, PENDING_SHOW_DELAY_MS);
+    assert!(s.mix_loading());
+    assert!(!s.pending_plays());
+    // A failed mix flashes the cross on its source.
+    let gen = s.mix_gen;
+    let _ = s.update(Message::MixReady {
+        gen,
+        seed: "m1".into(),
+        result: Err("offline".into()),
+    });
+    assert_eq!(s.pending_look_for(&msg), Some(PendingLook::Failed));
+}
+
+#[cfg(feature = "innertube")]
+#[test]
+fn replacing_the_queue_drops_a_loading_mix_spinner() {
+    let mut s = test_state();
+    let _ = s.update(Message::StartRadio("m1".into()));
+    age_pending(&mut s, PENDING_SHOW_DELAY_MS);
+    assert!(s.mix_loading());
+    let _ = s.update(Message::PlayNow("m2".into()));
+    assert!(s.pending.is_none(), "the mix will never land");
+}
+
+#[cfg(feature = "innertube")]
+#[test]
+fn search_playlist_play_spins_until_its_songs_land() {
+    let mut s = test_state();
+    let _ = s.update(Message::PlaySearchPlaylistShuffled("PLx".into()));
+    age_pending(&mut s, PENDING_SHOW_DELAY_MS);
+    assert_eq!(s.pending_playlist_look("PLx"), Some(PendingLook::Spin));
+    assert!(s.pending_plays());
+    let _ = s.update(Message::SearchPlaylistReady {
+        id: "PLx".into(),
+        label: "Mixtape".into(),
+        shuffle: true,
+        result: Err("offline".into()),
+    });
+    assert_eq!(s.pending_playlist_look("PLx"), Some(PendingLook::Failed));
+}
+
 // Offline builds never start a mix (StartRadio only reports).
 #[cfg(feature = "innertube")]
 #[test]
@@ -9022,6 +9146,7 @@ fn layout_snapshots() {
         "importsummary",
         "favorites",
         "cast",
+        "pending",
     ];
     for (w, h) in sizes {
         for name in names {
@@ -9079,6 +9204,19 @@ fn layout_snapshots() {
                 "search" => {
                     s.search_query = "song".into();
                     s.navigate(Route::Search);
+                }
+                "pending" => {
+                    // A mix loading from a search row: its art, the
+                    // play button and Autoplay placeholders.
+                    s.user_playlists[1].tracks = tracks.clone();
+                    let pid = s.user_playlists[1].id.clone();
+                    let _ = s.update(Message::OpenPlaylist(pid));
+                    while s.queue.len() > 3 {
+                        s.queue.remove_id(&format!("t{}", s.queue.len() - 1));
+                    }
+                    s.begin_pending(PendingKind::Mix, "t3", true);
+                    s.spin_frame = 3;
+                    age_pending(&mut s, PENDING_SHOW_DELAY_MS);
                 }
                 "playlist" => {
                     s.user_playlists[1].tracks = tracks.clone();

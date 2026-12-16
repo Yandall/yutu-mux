@@ -540,7 +540,7 @@ impl AppState {
                         .size(13)
                         .color(tk().text_muted),
                         row![
-                            Self::play_pill(Message::PlayNow(t.id.clone())),
+                            self.play_pill(Message::PlayNow(t.id.clone())),
                             button(heart_icon(self.liked.contains(&t.id), 15.0, heart_color))
                                 .style(icon_hover)
                                 .on_press(Message::Like(t.id.clone()))
@@ -587,14 +587,11 @@ impl AppState {
                 .into();
         let mut pills: Vec<iced::Element<'_, Message>> = Vec::new();
         if let Some(seed) = tracks.first().map(|t| t.id.clone()) {
-            pills.push(Self::shuffle_pill(
+            pills.push(self.shuffle_pill(
                 self.language.shuffle_label(),
                 Message::PlayAlbumShuffled(a.id.clone()),
             ));
-            pills.push(Self::mix_pill(
-                self.language.mix_pill_label(),
-                Message::StartRadio(seed),
-            ));
+            pills.push(self.mix_pill(self.language.mix_pill_label(), Message::StartRadio(seed)));
         }
         pills.push(more);
         let actions: iced::Element<'_, Message> = row(pills)
@@ -647,11 +644,11 @@ impl AppState {
         } else {
             let seed = tracks.first().map(|t| t.id.clone()).unwrap_or_default();
             row![
-                Self::shuffle_pill(
+                self.shuffle_pill(
                     self.language.shuffle_label(),
                     Message::PlayArtistShuffled(a.name.clone())
                 ),
-                Self::mix_pill(self.language.mix_pill_label(), Message::StartRadio(seed)),
+                self.mix_pill(self.language.mix_pill_label(), Message::StartRadio(seed)),
             ]
             .spacing(8)
             .align_y(iced::alignment::Vertical::Center)
@@ -890,8 +887,8 @@ impl AppState {
                         .width(Fill),
                     text(sub).size(13).color(tk().text_muted),
                     row![
-                        Self::play_pill(Message::PlaySearchPlaylist(p.id.clone())),
-                        Self::shuffle_pill(
+                        self.play_pill(Message::PlaySearchPlaylist(p.id.clone())),
+                        self.shuffle_pill(
                             self.language.shuffle_label(),
                             Message::PlaySearchPlaylistShuffled(p.id.clone())
                         ),

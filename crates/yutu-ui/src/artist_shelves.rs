@@ -48,8 +48,17 @@ impl AppState {
                 )
             }
         };
+        let busy = match item.kind {
+            ShelfItemKind::Playlist => self.pending_playlist_look(&item.id),
+            _ => None,
+        };
         self.home_card(
-            self.art_thumb(art.as_deref(), HOME_PICK_ART),
+            self.pending_art(
+                self.art_thumb(art.as_deref(), HOME_PICK_ART),
+                busy,
+                HOME_PICK_ART,
+                24.0,
+            ),
             item.title.clone(),
             item.subtitle.clone(),
             press,

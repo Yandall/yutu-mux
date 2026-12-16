@@ -125,18 +125,42 @@ impl AppState {
     }
 
     /// Hero play control: the app-wide round red play button.
-    pub(crate) fn play_pill(msg: Message) -> iced::Element<'static, Message> {
-        round_button(btn_icon("play", 18.0, tk().on_accent), accent_button, msg)
+    /// Spins while the action it sends is pending.
+    pub(crate) fn play_pill(&self, msg: Message) -> iced::Element<'static, Message> {
+        let glyph = match self.pending_look_for(&msg) {
+            Some(look) => self.pending_glyph(look, 18.0, tk().on_accent),
+            None => btn_icon("play", 18.0, tk().on_accent),
+        };
+        round_button(glyph, accent_button, msg)
     }
 
     /// Hero shuffle control: grey pill with the shuffle glyph.
-    pub(crate) fn shuffle_pill(label: String, msg: Message) -> iced::Element<'static, Message> {
-        icon_pill_button("shuffle", label, msg)
+    pub(crate) fn shuffle_pill(
+        &self,
+        label: String,
+        msg: Message,
+    ) -> iced::Element<'static, Message> {
+        self.busy_icon_pill("shuffle", label, msg)
     }
 
     /// Hero start-mix control: grey pill with the radio glyph.
-    pub(crate) fn mix_pill(label: String, msg: Message) -> iced::Element<'static, Message> {
-        icon_pill_button("radio", label, msg)
+    pub(crate) fn mix_pill(&self, label: String, msg: Message) -> iced::Element<'static, Message> {
+        self.busy_icon_pill("radio", label, msg)
+    }
+
+    /// Icon pill whose glyph turns into the pending spinner (or cross)
+    /// while the action it sends is pending.
+    fn busy_icon_pill(
+        &self,
+        icon: &str,
+        label: String,
+        msg: Message,
+    ) -> iced::Element<'static, Message> {
+        let glyph = match self.pending_look_for(&msg) {
+            Some(look) => self.pending_glyph(look, ICON_PILL_ICON, tk().text),
+            None => btn_icon(icon, ICON_PILL_ICON, tk().text),
+        };
+        icon_pill_button_with(glyph, label, msg)
     }
 
     /// Spotify-style numbered row: rank + art + play + title + time + actions.
@@ -149,7 +173,10 @@ impl AppState {
         play: Message,
     ) -> iced::Element<'_, Message> {
         use iced::widget::{container, stack};
-        let art: iced::Element<'_, Message> = if hovered {
+        // A loading mix keeps its spinner on the art (`thumb`), so the
+        // hover play overlay never stacks over it.
+        let busy = self.pending_look(PendingKind::Mix, &t.id).is_some();
+        let art: iced::Element<'_, Message> = if hovered && !busy {
             stack![
                 self.thumb(t),
                 container(

@@ -841,6 +841,11 @@ impl AppState {
                     // metadata, so unknown seeds need no hydration first.
                     self.mix_gen = self.mix_gen.wrapping_add(1);
                     self.mix_from = self.queue.current().map(|t| t.id.clone());
+                    // A mix for the live song only refills the queue
+                    // around it (`play_mix`); any other seed starts it.
+                    let keeps_live =
+                        self.mix_from.as_deref() == Some(seed.as_str()) && self.playback_alive();
+                    self.begin_pending(PendingKind::Mix, &seed, !keeps_live);
                     self.status = match self.find_track(&seed) {
                         Some(t) => self.language.starting_mix(&t.title, &t.artist),
                         None => self.language.fetching_info(&seed),
@@ -858,9 +863,14 @@ impl AppState {
                 // Superseded mix, the queue was replaced meanwhile, or
                 // the user moved to another song while it loaded.
                 let cur = self.queue.current().map(|t| t.id.clone());
-                if gen != self.mix_gen || cur != self.mix_from {
+                if gen != self.mix_gen {
                     return iced::Task::none();
                 }
+                if cur != self.mix_from {
+                    self.cancel_pending(&[PendingKind::Mix]);
+                    return iced::Task::none();
+                }
+                self.finish_pending(PendingKind::Mix, &seed, result.is_ok());
                 match result {
                     Ok(tracks) => return self.play_mix(&seed, tracks),
                     Err(e) => {
@@ -1102,6 +1112,12 @@ impl AppState {
             } => match result {
                 Ok(tracks) => {
                     let tracks = self.register_tracks(tracks);
+                    let kind = if shuffle {
+                        PendingKind::PlaylistShuffled
+                    } else {
+                        PendingKind::Playlist
+                    };
+                    self.finish_pending(kind, &id, !tracks.is_empty());
                     if tracks.is_empty() {
                         self.status = self.language.playlist_nothing_playable(&label);
                         return iced::Task::none();
@@ -1110,6 +1126,12 @@ impl AppState {
                     return self.play_fresh_playlist(tracks, &label, shuffle);
                 }
                 Err(e) => {
+                    let kind = if shuffle {
+                        PendingKind::PlaylistShuffled
+                    } else {
+                        PendingKind::Playlist
+                    };
+                    self.finish_pending(kind, &id, false);
                     self.status = self.language.playlist_detail_error(&label, &id, &e);
                 }
             },
@@ -2183,6 +2205,7 @@ impl AppState {
                 // Drag edge auto-scroll runs whatever the animation
                 // setting (an accessibility aid, not decoration).
                 let edge = self.drag_edge_scroll_task();
+                self.tick_pending(std::time::Instant::now());
                 if self.accent_glide.is_some() {
                     self.step_accent_glide();
                 }

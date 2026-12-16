@@ -168,7 +168,7 @@ pub(crate) fn round_button<'a>(
 /// Icon pill geometry (see [`icon_pill_button`]): horizontal padding,
 /// icon edge, icon-to-label gap and label text size.
 pub(crate) const ICON_PILL_PAD_X: f32 = 16.0;
-const ICON_PILL_ICON: f32 = 14.0;
+pub(crate) const ICON_PILL_ICON: f32 = 14.0;
 const ICON_PILL_GAP: f32 = 8.0;
 pub(crate) const ICON_PILL_TEXT: f32 = 13.0;
 
@@ -187,14 +187,21 @@ pub(crate) fn icon_pill_button<'a>(
     label: String,
     on_press: Message,
 ) -> iced::Element<'a, Message> {
+    icon_pill_button_with(btn_icon(icon, ICON_PILL_ICON, tk().text), label, on_press)
+}
+
+/// [`icon_pill_button`] with any glyph of `ICON_PILL_ICON` size (the
+/// pending spinner swaps in for the icon, the width never changes).
+pub(crate) fn icon_pill_button_with<'a>(
+    glyph: iced::Element<'a, Message>,
+    label: String,
+    on_press: Message,
+) -> iced::Element<'a, Message> {
     iced::widget::button(
         iced::widget::container(
-            iced::widget::row![
-                btn_icon(icon, ICON_PILL_ICON, tk().text),
-                btn_text(label, ICON_PILL_TEXT)
-            ]
-            .spacing(ICON_PILL_GAP)
-            .align_y(iced::alignment::Vertical::Center),
+            iced::widget::row![glyph, btn_text(label, ICON_PILL_TEXT)]
+                .spacing(ICON_PILL_GAP)
+                .align_y(iced::alignment::Vertical::Center),
         )
         .height(iced::Fill)
         .align_y(iced::alignment::Vertical::Center),

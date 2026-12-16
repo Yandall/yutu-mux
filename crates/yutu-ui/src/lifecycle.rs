@@ -207,6 +207,7 @@ impl AppState {
             artist_resolving: None,
             album_resolving: None,
             pending_album: None,
+            pending: None,
             artist_expanded: false,
             artist_pages: HashMap::new(),
             artist_pages_order: Vec::new(),

@@ -593,6 +593,7 @@ impl AppState {
         if self.album_live_tracks(&route).is_none() {
             let tasks = self.album_fetch_tasks(&route);
             if self.album_list_pending(&route) {
+                self.begin_pending(PendingKind::Album, &route, intent != AlbumIntent::Queue);
                 self.pending_album = Some(PendingAlbum {
                     route,
                     album,
@@ -642,6 +643,7 @@ impl AppState {
             return None;
         }
         let p = self.pending_album.take()?;
+        self.finish_pending(PendingKind::Album, &p.route, true);
         Some(self.run_home_album(p.album, p.artist, p.intent))
     }
 
@@ -1107,8 +1109,11 @@ impl AppState {
     }
 
     /// 40px artwork for rows/panel, music-note placeholder until loaded.
+    /// A mix loading from this song spins on its art in every row that
+    /// shows it (the menu that started it is gone).
     pub(crate) fn thumb(&self, track: &Track) -> iced::Element<'_, Message> {
-        self.thumb_sized(track, 40.0)
+        let busy = self.pending_look(PendingKind::Mix, &track.id);
+        self.pending_art(self.thumb_sized(track, ROW_ART), busy, ROW_ART, 14.0)
     }
 
     /// Two-line song label for the narrow queue sidebar: the title

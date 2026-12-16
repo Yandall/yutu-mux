@@ -20,6 +20,9 @@
 - Mini player: drag the progress ring around the cover to seek (#166).
 - Save as playlist button in the queue panel: keep a mix or radio as
   one of your playlists, with or without autoplay (`ctl save-queue`).
+- Starting a mix or playing a playlist or album that is still loading
+  shows a spinner where you clicked, and in the play button.
+- A loading mix shows placeholder rows in the queue's Autoplay list.
 
 ### Changed
 

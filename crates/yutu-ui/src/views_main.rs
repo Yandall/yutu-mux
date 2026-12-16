@@ -842,6 +842,12 @@ impl AppState {
                 .into()
             })
             .collect();
+        // A loading mix shows placeholder rows where its songs will land.
+        let auto_mini = if self.mix_loading() {
+            self.mix_skeleton_rows()
+        } else {
+            auto_mini
+        };
         let auto_block: iced::Element<'_, Message> = if auto_mini.is_empty() {
             text("").size(1).into()
         } else {
@@ -1103,7 +1109,7 @@ impl AppState {
         size: f32,
         color: iced::Color,
     ) -> iced::Element<'static, Message> {
-        if self.loading_track.is_some() {
+        if self.loading_track.is_some() || self.pending_plays() {
             Self::spinner_frame(self.spin_frame, size, color)
         } else {
             btn_icon(if self.paused { "play" } else { "pause" }, size, color)
@@ -1516,11 +1522,14 @@ impl AppState {
                         .into()
                 }
                 BarItem::Radio => {
-                    let mut b = button(ctrl_box(btn_icon("radio", 14.0, tk().text_muted)))
-                        .style(icon_hover)
-                        .padding(7);
-                    if let Some(t) = &current {
-                        b = b.on_press(Message::StartRadio(t.id.clone()));
+                    let msg = current.as_ref().map(|t| Message::StartRadio(t.id.clone()));
+                    let glyph = match msg.as_ref().and_then(|m| self.pending_look_for(m)) {
+                        Some(look) => self.pending_glyph(look, 14.0, tk().text_muted),
+                        None => btn_icon("radio", 14.0, tk().text_muted),
+                    };
+                    let mut b = button(ctrl_box(glyph)).style(icon_hover).padding(7);
+                    if let Some(msg) = msg {
+                        b = b.on_press(msg);
                     }
                     b.into()
                 }
@@ -2860,7 +2869,7 @@ impl AppState {
                     column![
                         row![
                             text(self.language.quick_picks()).size(19).width(Fill),
-                            Self::play_pill(Message::PlayQuickPicks),
+                            self.play_pill(Message::PlayQuickPicks),
                         ]
                         .align_y(iced::alignment::Vertical::Center),
                         if right.is_empty() {
@@ -2922,11 +2931,17 @@ impl AppState {
                     .albums
                     .iter()
                     .map(|g| {
+                        let route = Self::album_route(&g.title, &g.artist);
                         self.home_card(
-                            self.thumb_hero(&g.tracks[0], HOME_PICK_ART),
+                            self.pending_art(
+                                self.thumb_hero(&g.tracks[0], HOME_PICK_ART),
+                                self.pending_look(PendingKind::Album, &route),
+                                HOME_PICK_ART,
+                                24.0,
+                            ),
                             g.title.clone(),
                             g.artist.clone(),
-                            Message::OpenAlbum(Self::album_route(&g.title, &g.artist)),
+                            Message::OpenAlbum(route),
                             Message::OpenHomeAlbumMenu {
                                 album: g.title.clone(),
                                 artist: g.artist.clone(),
@@ -3181,13 +3196,13 @@ impl AppState {
                     text(self.language.made_for_you()).size(22),
                     row![
                         text(self.language.weekly_mix()).size(17).width(Fill),
-                        Self::play_pill(Message::PlayWeeklyMix),
+                        self.play_pill(Message::PlayWeeklyMix),
                     ]
                     .align_y(iced::alignment::Vertical::Center),
                     weekly_section,
                     row![
                         text(self.language.forgotten()).size(17).width(Fill),
-                        Self::play_pill(Message::PlayForgotten),
+                        self.play_pill(Message::PlayForgotten),
                     ]
                     .align_y(iced::alignment::Vertical::Center),
                     forgotten_section,
@@ -3614,7 +3629,7 @@ impl AppState {
                 // fetched); header counts stay library-scoped by design.
                 let radio_btn: iced::Element<'_, Message> = match display.first() {
                     None => text("").size(1).into(),
-                    Some(seed) => Self::mix_pill(
+                    Some(seed) => self.mix_pill(
                         self.language.mix_pill_label(),
                         Message::StartRadio(seed.id.clone()),
                     ),
@@ -3637,8 +3652,8 @@ impl AppState {
                             .size(12)
                             .color(tk().text_muted),
                             row![
-                                Self::play_pill(Message::PlayAll),
-                                Self::shuffle_pill(
+                                self.play_pill(Message::PlayAll),
+                                self.shuffle_pill(
                                     self.language.shuffle_label(),
                                     Message::PlayAllShuffled
                                 ),
@@ -3717,8 +3732,8 @@ impl AppState {
                             text(title.clone()).size(34).font(bold_font()),
                             text(meta).size(12).color(tk().text_muted),
                             row![
-                                Self::play_pill(Message::PlayAll),
-                                Self::shuffle_pill(
+                                self.play_pill(Message::PlayAll),
+                                self.shuffle_pill(
                                     self.language.shuffle_label(),
                                     Message::PlayAllShuffled
                                 ),
@@ -3794,8 +3809,8 @@ impl AppState {
                             text(title).size(34).font(bold_font()),
                             text(meta).size(12).color(tk().text_muted),
                             row![
-                                Self::play_pill(Message::PlaySearchPlaylist(id.clone())),
-                                Self::shuffle_pill(
+                                self.play_pill(Message::PlaySearchPlaylist(id.clone())),
+                                self.shuffle_pill(
                                     self.language.shuffle_label(),
                                     Message::PlaySearchPlaylistShuffled(id.clone())
                                 ),
@@ -4041,8 +4056,8 @@ impl AppState {
                 column![
                     text(title).size(22),
                     row![
-                        Self::play_pill(Message::PlayNow(id.clone())),
-                        Self::mix_pill(
+                        self.play_pill(Message::PlayNow(id.clone())),
+                        self.mix_pill(
                             self.language.mix_pill_label(),
                             Message::StartRadio(id.clone())
                         ),

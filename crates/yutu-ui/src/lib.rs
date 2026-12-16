@@ -42,6 +42,7 @@ pub(crate) use fonts::*;
 pub(crate) use helpers::*;
 pub(crate) use icons::*;
 pub(crate) use layout::*;
+pub(crate) use pending::*;
 pub(crate) use playback_sink::*;
 pub use radio::*;
 pub(crate) use romaji::*;
@@ -63,6 +64,7 @@ mod lifecycle;
 #[cfg(target_os = "macos")]
 mod macos_nav;
 mod mini_player;
+mod pending;
 mod persist;
 mod play_report;
 mod playback;

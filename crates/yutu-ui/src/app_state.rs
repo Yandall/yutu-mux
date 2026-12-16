@@ -389,6 +389,9 @@ pub struct AppState {
     /// Home album action deferred until the album's full tracklist
     /// lands (the catalog may hold only a song or two of it).
     pub(crate) pending_album: Option<PendingAlbum>,
+    /// Slow action in flight (mix, playlist or album fetch): drives the
+    /// spinner where it started and in the play button (`pending.rs`).
+    pub(crate) pending: Option<PendingAction>,
     /// Full top-songs list expanded (artist page "Show all"): reset
     /// on every page open; the collapsed Popular shows the head.
     pub(crate) artist_expanded: bool,

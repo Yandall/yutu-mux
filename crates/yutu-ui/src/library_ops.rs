@@ -1883,6 +1883,12 @@ impl AppState {
         #[cfg(feature = "innertube")]
         {
             let label = self.search_playlist_label(&id);
+            let kind = if shuffle {
+                PendingKind::PlaylistShuffled
+            } else {
+                PendingKind::Playlist
+            };
+            self.begin_pending(kind, &id, true);
             self.status = self.language.loading_playlist(&label);
             self.publish_mpris();
             Self::search_playlist_task(id, label, shuffle)

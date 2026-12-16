@@ -611,6 +611,7 @@ impl AppState {
         // A newer fresh play wins over a deferred album action.
         self.pending_album = None;
         self.mix_gen = self.mix_gen.wrapping_add(1);
+        self.cancel_pending(&[PendingKind::Mix, PendingKind::Album]);
     }
 
     /// Whether the current queue entry holds a live session: loading,

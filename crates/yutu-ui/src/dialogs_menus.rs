@@ -1338,6 +1338,7 @@ impl AppState {
             || self.drag_gap != self.drag_gap_target()
             || self.scroll_fading()
             || self.spinner_running()
+            || self.pending.is_some()
             || self.lyrics_gliding()
             || self.verse_gliding()
             || self.modal_animating()
@@ -1355,6 +1356,7 @@ impl AppState {
             || self.update_phase != UpdatePhase::Idle
             || self.cast_spinning()
             || self.loading_track.is_some()
+            || self.pending_spinning()
     }
 
     /// The live row drag's list and its edge auto-scroll speed (px per
