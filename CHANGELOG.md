@@ -21,10 +21,10 @@
 - Save as playlist button in the queue panel: keep a mix or radio as
   one of your playlists, with or without autoplay (`ctl save-queue`).
 - Starting a mix or playing a playlist or album that is still loading
-  shows a spinner where you clicked, and in the play button.
-- A loading mix shows placeholder rows in the queue's Autoplay list.
+  shows a spinner where you clicked, and in the play button (#181).
+- A loading mix shows placeholder rows in the queue's Autoplay list (#181).
 - Search, album, artist and playlist pages show pulsing placeholders
-  shaped like the content while it loads.
+  shaped like the content while it loads (#181).
 
 ### Changed
 
@@ -33,7 +33,7 @@
 - The Flatpak build includes the Sign in with Google window (it now
   uses the GNOME runtime).
 - A loading song keeps its title in the player bar and mini player;
-  the play button spins until it starts.
+  the play button spins until it starts (#181).
 - Drag the mini player from any empty spot on the pill, not just the
   cover and title (#171).
 - Now Playing shows the art beside the lyrics on any window wide and
