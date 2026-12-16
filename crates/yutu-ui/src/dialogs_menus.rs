@@ -1357,6 +1357,7 @@ impl AppState {
             || self.cast_spinning()
             || self.loading_track.is_some()
             || self.pending_spinning()
+            || self.skeleton_showing()
     }
 
     /// The live row drag's list and its edge auto-scroll speed (px per

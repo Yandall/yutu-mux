@@ -127,7 +127,6 @@ quick-empty = Quick picks: nothing to queue yet.
 search-hint-empty = Write something in the search bar to find music.
 search-hint-short = Write something in the search bar above: results land as you type.
 searching-short = Searching…
-searching = Searching YouTube Music{ $dots }
 searching-for = Searching YouTube Music “{ $q }”…
 suggest-hint = Top tracks: Enter for all results
 no-results = No results found
@@ -159,9 +158,7 @@ result-gone = That result is gone: search again.
 
 popular = Popular
 albums-section = Albums
-loading-top-songs = Loading top songs…
 loading-album-songs = Loading album songs…
-loading-playlist-songs = Loading playlist songs…
 shelf-more = More
 artist-songs-albums = { $songs } songs · { $albums } albums · { $total }
 artist-queue-label = Artist { $name }

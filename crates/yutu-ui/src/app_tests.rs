@@ -699,6 +699,50 @@ fn starting_a_mix_spins_its_source_and_fills_autoplay_placeholders() {
     assert_eq!(s.pending_look_for(&msg), Some(PendingLook::Failed));
 }
 
+#[test]
+fn loading_pages_show_pulsing_skeletons_until_data_lands() {
+    let mut s = test_state();
+    // Search: a query in flight with nothing to show yet.
+    s.search_query = "queen".into();
+    s.navigate(Route::Search);
+    s.results = Default::default();
+    s.all_results = Default::default();
+    s.searching = true;
+    assert!(s.skeleton_showing() && s.animating());
+    let f0 = s.spin_frame;
+    let _ = s.update(Message::Animate);
+    assert_eq!(s.spin_frame, f0 + 1, "the pulse needs the frame");
+    s.searching = false;
+    assert!(!s.skeleton_showing());
+    // Album tracklist resolving.
+    s.navigate(Route::Album("A Night at the Opera".into()));
+    s.album_resolving = Some("A Night at the Opera".into());
+    assert!(s.skeleton_showing());
+    {
+        let size = iced::Size::new(1280.0, 800.0);
+        let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), size, s.view());
+        assert!(
+            sim.find("0 songs").is_err(),
+            "no empty counts while loading"
+        );
+    }
+    s.album_resolving = None;
+    assert!(!s.skeleton_showing());
+    // Remote playlist songs on their way.
+    s.navigate(Route::RemotePlaylist("PLmix".into()));
+    s.remote_playlist_loading = Some("PLmix".into());
+    assert!(s.skeleton_showing());
+    s.remote_playlist_loading = None;
+    assert!(!s.skeleton_showing());
+    // Artist top songs resolving.
+    s.navigate(Route::Artist("Queen".into()));
+    s.artist_resolving = Some("Queen".into());
+    assert!(s.skeleton_showing());
+    // Other pages never pulse.
+    s.navigate(Route::Home);
+    assert!(!s.skeleton_showing());
+}
+
 #[cfg(feature = "innertube")]
 #[test]
 fn replacing_the_queue_drops_a_loading_mix_spinner() {
@@ -9147,6 +9191,10 @@ fn layout_snapshots() {
         "favorites",
         "cast",
         "pending",
+        "searchloading",
+        "albumloading",
+        "artistloading",
+        "playlistloading",
     ];
     for (w, h) in sizes {
         for name in names {
@@ -9204,6 +9252,32 @@ fn layout_snapshots() {
                 "search" => {
                     s.search_query = "song".into();
                     s.navigate(Route::Search);
+                }
+                // Pulsing placeholders while each page's data fetches.
+                "searchloading" => {
+                    s.search_query = "queen".into();
+                    s.navigate(Route::Search);
+                    s.results = Default::default();
+                    s.all_results = Default::default();
+                    s.searching = true;
+                }
+                "albumloading" => {
+                    s.navigate(Route::Album("A Night at the Opera".into()));
+                    s.album_resolving = Some("A Night at the Opera".into());
+                }
+                "artistloading" => {
+                    s.page_artists.push(Artist {
+                        id: "UCqueen".into(),
+                        name: "Queen".into(),
+                        thumbnail_url: None,
+                    });
+                    s.navigate(Route::Artist("UCqueen".into()));
+                    s.artist_resolving = Some("UCqueen".into());
+                    s.artist_page_loading = Some("UCqueen".into());
+                }
+                "playlistloading" => {
+                    s.navigate(Route::RemotePlaylist("PLmix".into()));
+                    s.remote_playlist_loading = Some("PLmix".into());
                 }
                 "pending" => {
                     // A mix loading from a search row: its art, the

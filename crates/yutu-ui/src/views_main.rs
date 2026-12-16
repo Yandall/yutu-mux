@@ -844,7 +844,7 @@ impl AppState {
             .collect();
         // A loading mix shows placeholder rows where its songs will land.
         let auto_mini = if self.mix_loading() {
-            self.mix_skeleton_rows()
+            self.skeleton_rows(MIX_SKELETON_ROWS, SkelRow::PANEL)
         } else {
             auto_mini
         };
@@ -3058,11 +3058,8 @@ impl AppState {
                     column![text(self.language.search_hint_empty()).color(tk().text_muted),]
                         .spacing(10)
                         .into()
-                } else if self.searching
-                    && results_empty(&self.results)
-                    && all_empty(&self.all_results)
-                {
-                    self.search_loading()
+                } else if self.search_skeleton_showing() {
+                    self.search_skeleton()
                 } else if results_empty(&self.results) && all_empty(&self.all_results) {
                     column![text(self.language.no_results()).color(tk().text_muted),]
                         .spacing(10)
@@ -3547,9 +3544,7 @@ impl AppState {
                     iced::Element<'_, Message>,
                 ) = if pending {
                     (
-                        vec![text(self.language.loading_top_songs())
-                            .color(tk().text_muted)
-                            .into()],
+                        self.skeleton_rows(5, SkelRow::SONG),
                         text("").size(1).into(),
                     )
                 } else if let Some(songs) = &live {
@@ -3614,7 +3609,7 @@ impl AppState {
                     albums.iter().take(5).map(|a| self.album_card(a)).collect();
                 let below: iced::Element<'_, Message> = match shelves {
                     Some(view) => view,
-                    None if shelves_pending => text("").size(1).into(),
+                    None if shelves_pending => self.skeleton_shelves(2, 5),
                     None => Self::section(
                         self.language,
                         self.language.albums_section(),
@@ -3644,13 +3639,14 @@ impl AppState {
                                 .size(12)
                                 .color(tk().text_muted),
                             text(name.clone()).size(34).font(bold_font()),
-                            text(self.language.artist_songs_albums(
-                                tracks.len(),
-                                albums.len(),
-                                &fmt_time(total as f64),
-                            ))
-                            .size(12)
-                            .color(tk().text_muted),
+                            self.meta_line(
+                                pending,
+                                self.language.artist_songs_albums(
+                                    tracks.len(),
+                                    albums.len(),
+                                    &fmt_time(total as f64),
+                                ),
+                            ),
                             row![
                                 self.play_pill(Message::PlayAll),
                                 self.shuffle_pill(
@@ -3700,9 +3696,7 @@ impl AppState {
                 let cover = self.album_header_cover(id);
                 let play = RowPlay::AlbumAt(id.to_string());
                 let rows: Vec<iced::Element<'_, Message>> = if pending {
-                    vec![text(self.language.loading_album_songs())
-                        .color(tk().text_muted)
-                        .into()]
+                    self.skeleton_rows(8, SkelRow::ALBUM)
                 } else {
                     tracks
                         .iter()
@@ -3730,7 +3724,7 @@ impl AppState {
                                 .size(12)
                                 .color(tk().text_muted),
                             text(title.clone()).size(34).font(bold_font()),
-                            text(meta).size(12).color(tk().text_muted),
+                            self.meta_line(pending, meta),
                             row![
                                 self.play_pill(Message::PlayAll),
                                 self.shuffle_pill(
@@ -3767,8 +3761,7 @@ impl AppState {
                     .map(|p| p.title.clone())
                     .unwrap_or_else(|| id.clone());
                 let tracks = self.remote_playlist_tracks(id);
-                let pending = tracks.is_empty()
-                    && self.remote_playlist_loading.as_deref() == Some(id.as_str());
+                let pending = self.remote_playlist_pending(id);
                 let total: u32 = tracks.iter().map(|t| self.track_secs(t)).sum();
                 let sub = hit
                     .as_ref()
@@ -3788,9 +3781,7 @@ impl AppState {
                 let cover = self.remote_playlist_cover(id);
                 let play = RowPlay::RemotePlaylistAt(id.to_string());
                 let rows: Vec<iced::Element<'_, Message>> = if pending {
-                    vec![text(self.language.loading_playlist_songs())
-                        .color(tk().text_muted)
-                        .into()]
+                    self.skeleton_rows(8, SkelRow::SONG)
                 } else {
                     tracks
                         .iter()
@@ -3807,7 +3798,7 @@ impl AppState {
                                 .size(12)
                                 .color(tk().text_muted),
                             text(title).size(34).font(bold_font()),
-                            text(meta).size(12).color(tk().text_muted),
+                            self.meta_line(pending, meta),
                             row![
                                 self.play_pill(Message::PlaySearchPlaylist(id.clone())),
                                 self.shuffle_pill(

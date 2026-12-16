@@ -428,24 +428,6 @@ impl AppState {
         .into()
     }
 
-    /// Loading state for the search page: text plus an animated
-    /// ellipsis (the 500ms Tick repaints it, so no extra state).
-    pub(crate) fn search_loading(&self) -> iced::Element<'_, Message> {
-        use iced::widget::{column, text};
-        use iced::Fill;
-        let dots = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| (d.as_millis() / 500 % 4) as usize)
-            .unwrap_or(0);
-        column![text(self.language.searching(dots))
-            .size(15)
-            .color(tk().text_muted),]
-        .spacing(10)
-        .width(Fill)
-        .align_x(iced::alignment::Horizontal::Center)
-        .into()
-    }
-
     /// Top-result hero for the unified search list: the head hit in a
     /// nice card with its type in the subtitle. Songs keep play/like
     /// controls; albums and artists open their detail page.

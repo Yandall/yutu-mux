@@ -568,9 +568,6 @@ impl Language {
     pub fn no_results(self) -> String {
         self.tr("no-results")
     }
-    pub fn searching(self, dots: usize) -> String {
-        self.tr_args("searching", &[("dots", &".".repeat(dots))])
-    }
     pub fn suggest_hint(self) -> String {
         self.tr("suggest-hint")
     }
@@ -653,14 +650,8 @@ impl Language {
     pub fn albums_section(self) -> String {
         self.tr("albums-section")
     }
-    pub fn loading_top_songs(self) -> String {
-        self.tr("loading-top-songs")
-    }
     pub fn loading_album_songs(self) -> String {
         self.tr("loading-album-songs")
-    }
-    pub fn loading_playlist_songs(self) -> String {
-        self.tr("loading-playlist-songs")
     }
     pub fn loading_playlist(self, label: &str) -> String {
         self.tr_args("loading-playlist", &[("label", label)])

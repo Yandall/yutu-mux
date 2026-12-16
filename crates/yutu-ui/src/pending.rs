@@ -11,7 +11,7 @@
 //! - The spinner shows where the action was started (row art, card
 //!   art, the pill or button) and, when music is about to change, in
 //!   the play button. A loading mix fills the queue's Autoplay list
-//!   with placeholder rows.
+//!   with placeholder rows (`skeleton.rs`).
 //! - Visibility moves only on `Animate` ticks (`tick_pending`), so
 //!   views read flags and never the clock.
 
@@ -229,54 +229,5 @@ impl AppState {
                 .height(iced::Length::Fixed(size)),
         ]
         .into()
-    }
-
-    /// Placeholder rows for a loading mix: art square plus two text
-    /// bars, pulsing gently on the spin frame.
-    pub(crate) fn mix_skeleton_rows(&self) -> Vec<iced::Element<'static, Message>> {
-        use iced::widget::{column, container, row, Space};
-        use iced::Fill;
-        let phase = (self.spin_frame as f32) * 0.15;
-        let radius = tk().shape.art;
-        let bar = move |w: iced::Length, h: f32, i: usize| -> iced::Element<'static, Message> {
-            // Each row trails the one above, so the pulse ripples down.
-            let a = 0.55 + 0.25 * (phase - i as f32 * 0.6).sin();
-            let base = tk().surface_hover;
-            container(Space::new().width(w).height(iced::Length::Fixed(h)))
-                .style(move |_: &iced::Theme| iced::widget::container::Style {
-                    background: Some(iced::Background::Color(iced::Color { a, ..base })),
-                    border: iced::Border {
-                        radius: radius.min(h / 2.0).into(),
-                        ..Default::default()
-                    },
-                    ..Default::default()
-                })
-                .into()
-        };
-        (0..MIX_SKELETON_ROWS)
-            .map(|i| {
-                container(
-                    row![
-                        bar(iced::Length::Fixed(ROW_ART), ROW_ART, i),
-                        column![
-                            bar(iced::Length::FillPortion(3), 10.0, i),
-                            row![
-                                bar(iced::Length::FillPortion(2), 8.0, i),
-                                Space::new().width(iced::Length::FillPortion(1)),
-                            ],
-                        ]
-                        .spacing(6)
-                        .width(Fill),
-                    ]
-                    .spacing(9)
-                    .align_y(iced::alignment::Vertical::Center)
-                    .padding(8),
-                )
-                .width(Fill)
-                .height(iced::Length::Fixed(TRACK_ROW_H))
-                .align_y(iced::alignment::Vertical::Center)
-                .into()
-            })
-            .collect()
     }
 }

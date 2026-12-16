@@ -23,6 +23,8 @@
 - Starting a mix or playing a playlist or album that is still loading
   shows a spinner where you clicked, and in the play button.
 - A loading mix shows placeholder rows in the queue's Autoplay list.
+- Search, album, artist and playlist pages show pulsing placeholders
+  shaped like the content while it loads.
 
 ### Changed
 
