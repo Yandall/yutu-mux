@@ -1835,11 +1835,30 @@ impl AppState {
             .map(|u| yutu_core::hires_thumb_url(&u, 544))
     }
 
+    /// Library id of a remote playlist id when it is in the user's
+    /// library (either id form, `VL` or not): `LM` is Favorites.
+    pub(crate) fn library_playlist_id(&self, id: &str) -> Option<String> {
+        let canon = yutu_core::canonical_playlist_id(id);
+        if canon == "LM" {
+            return Some(Self::FAVORITES_ID.to_string());
+        }
+        self.user_playlists
+            .iter()
+            .any(|p| p.id == canon)
+            .then_some(canon)
+    }
+
     /// Open a search-result playlist on its own page: capture the hit
     /// metadata, then fetch the tracklist live (once per session per
     /// id; the cache is capped like album lists).
     pub(crate) fn open_search_playlist(&mut self, id: String) -> iced::Task<Message> {
         self.close_menu();
+        // One of the user's own playlists (found by search, a pasted
+        // link, an artist shelf...) opens its library page, actions
+        // and all, exactly like a sidebar click.
+        if let Some(own) = self.library_playlist_id(&id) {
+            return self.update(Message::OpenPlaylist(own));
+        }
         if let Some(hit) = self.remote_playlist_hit(&id) {
             self.remote_playlist_meta.insert(id.clone(), hit);
         }

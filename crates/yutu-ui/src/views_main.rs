@@ -3772,7 +3772,7 @@ impl AppState {
                 } else {
                     let counts = self
                         .language
-                        .playlist_meta(tracks.len(), &fmt_time(total as f64));
+                        .playlist_meta(tracks.len(), &fmt_total(u64::from(total)));
                     match hit.as_ref().map(|p| p.author.trim()) {
                         Some(author) if !author.is_empty() => format!("{author} · {counts}"),
                         _ => counts,
