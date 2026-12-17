@@ -3685,13 +3685,7 @@ impl AppState {
                         ));
                     }
                 }
-                actions.push(
-                    button(ctrl_box(btn_icon("ellipsis-vertical", 18.0, tk().text)))
-                        .style(icon_hover)
-                        .on_press(Message::OpenArtistMenu(menu_id.clone()))
-                        .padding(11)
-                        .into(),
-                );
+                actions.push(header_menu_button(Message::OpenArtistMenu(menu_id.clone())));
                 // Right-click anywhere on the header opens the same menu.
                 let header = mouse_area(
                     self.hero_header(
@@ -3792,14 +3786,7 @@ impl AppState {
                                     self.language.shuffle_label(),
                                     Message::PlayAllShuffled
                                 ),
-                                iced::widget::button(ctrl_box(btn_icon(
-                                    "ellipsis",
-                                    18.0,
-                                    tk().text
-                                )))
-                                .style(icon_hover)
-                                .on_press(Message::OpenAlbumMenu(id.clone()))
-                                .padding(11),
+                                header_menu_button(Message::OpenAlbumMenu(id.clone())),
                             ]
                             .spacing(8)
                             .align_y(iced::alignment::Vertical::Center)
@@ -4027,11 +4014,8 @@ impl AppState {
                             false,
                         ),
                     ];
-                    let menu_btn: iced::Element<'_, Message> = round_button(
-                        btn_icon("ellipsis", 16.0, tk().text),
-                        ghost_button,
-                        Message::OpenPlaylistMenu(p.id.clone()),
-                    );
+                    let menu_btn: iced::Element<'_, Message> =
+                        header_menu_button(Message::OpenPlaylistMenu(p.id.clone()));
                     // Narrow: the menu gets its own line below the row
                     // (the search keeps its width); wider windows keep
                     // it at the end of the one-line action row.

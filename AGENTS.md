@@ -86,9 +86,13 @@
 - Row click rule (app-wide UI pattern, no exceptions for new lists):
   song rows play on **art click** (hover play overlay via
   `art_play_button`) **and title click** (`row_button` with
-  `Message::PlayNow`), with **no separate play button** and no inline
-  action buttons; extra actions live in the right-click context menu
-  only. Cards behave the same (the whole card is the press target).
+  `Message::PlayNow`), with **no separate play button** and no other
+  inline action buttons than the like heart and a `⋮` menu button,
+  both shown on hover only (a liked heart stays: `song_actions`,
+  `coll_more`); every action lives in the right-click context menu,
+  which the `⋮` opens. Cards behave the same (the whole card is the
+  press target). Page headers (artist, album, playlist) end in one
+  `header_menu_button` (vertical `⋮` in a `PILL_H` outlined circle).
   Exception: album page rows (`album_track_row`) carry no art and no
   artist (the header owns both); the track number turns into the
   hover play button in place of the art. Album cards right-click
