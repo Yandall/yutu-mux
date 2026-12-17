@@ -42,9 +42,9 @@
 ### Fixed
 
 - One of your playlists opened from search or a pasted link now shows
-  its full page (rename, delete, sort, search) like the sidebar does.
+  its full page (rename, delete, sort, search) like the sidebar (#185).
 - Other people's playlists show their length in hours and minutes
-  (like "4 h 53 min") instead of a long minute count.
+  (like "4 h 53 min") instead of a long minute count (#185).
 - macOS: closing the mini player no longer brings the main window to
   the front (#171).
 - Play next on a song already in the queue moves it up instead of
