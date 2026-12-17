@@ -266,7 +266,7 @@ impl AppState {
             Self::action_spacer()
         };
         let more: iced::Element<'_, Message> = if hovered {
-            button(btn_icon("ellipsis", 15.0, tk().text_muted))
+            button(btn_icon("ellipsis-vertical", 15.0, tk().text_muted))
                 .style(icon_hover)
                 .on_press(Message::OpenContext(t.id.clone()))
                 .padding(6)
@@ -282,7 +282,7 @@ impl AppState {
     pub(crate) fn coll_more(hovered: bool, open: Message) -> iced::Element<'static, Message> {
         use iced::widget::button;
         if hovered {
-            button(btn_icon("ellipsis", 15.0, tk().text_muted))
+            button(btn_icon("ellipsis-vertical", 15.0, tk().text_muted))
                 .style(icon_hover)
                 .on_press(open)
                 .padding(6)

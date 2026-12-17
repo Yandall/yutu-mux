@@ -90,10 +90,7 @@ impl AppState {
                     Self::track_text_single(&t.title, &t.artist, 14, tk().text),
                     song_meta_text(self.row_plays(t), self.track_secs(t)),
                     self.row_heart(t),
-                    button(btn_icon("ellipsis", 15.0, tk().text_muted))
-                        .style(icon_hover)
-                        .on_press(Message::OpenContext(t.id.clone()))
-                        .padding(6),
+                    Self::coll_more(hovered, Message::OpenContext(t.id.clone())),
                 ]
                 .spacing(8)
                 .align_y(iced::alignment::Vertical::Center)
@@ -120,7 +117,7 @@ impl AppState {
         t: &Track,
         index: usize,
     ) -> iced::Element<'_, Message> {
-        use iced::widget::{button, container, mouse_area, row, text};
+        use iced::widget::{container, mouse_area, row, text};
         use iced::Fill;
         let hover_id = track_hover_key("playlist", &t.id);
         let hovered = self.hovered_track.as_deref() == Some(hover_id.as_str())
@@ -156,10 +153,7 @@ impl AppState {
                         .size(12)
                         .color(tk().text_muted),
                     self.row_heart(t),
-                    button(btn_icon("ellipsis", 15.0, tk().text_muted))
-                        .style(icon_hover)
-                        .on_press(Message::OpenContext(t.id.clone()))
-                        .padding(6),
+                    Self::coll_more(hovered, Message::OpenContext(t.id.clone())),
                 ]
                 .spacing(8)
                 .align_y(iced::alignment::Vertical::Center)
@@ -195,7 +189,7 @@ impl AppState {
         t: &Track,
         index: usize,
     ) -> iced::Element<'_, Message> {
-        use iced::widget::{button, container, mouse_area, row, text};
+        use iced::widget::{container, mouse_area, row, text};
         use iced::Fill;
         let pid = playlist_id.to_string();
         // No live-origin branch: while live-dragging the origin is held by
@@ -211,12 +205,7 @@ impl AppState {
         // a slot reorders instead. Same one-press-path contract as the
         // queue row.
         let heart_btn: iced::Element<'_, Message> = self.row_heart(t);
-        let more_btn: iced::Element<'_, Message> =
-            button(btn_icon("ellipsis", 15.0, tk().text_muted))
-                .style(icon_hover)
-                .on_press(Message::OpenContext(t.id.clone()))
-                .padding(6)
-                .into();
+        let more_btn = Self::coll_more(hovered, Message::OpenContext(t.id.clone()));
         let heart_cell: iced::Element<'_, Message> = mouse_area(heart_btn)
             .on_enter(Message::PlActionHover(Some(index)))
             .on_exit(Message::PlActionExit(index))
@@ -653,7 +642,7 @@ impl AppState {
                                 .style(icon_hover)
                                 .on_press(Message::Like(t.id.clone()))
                                 .padding(8),
-                            button(btn_icon("ellipsis", 15.0, tk().text_muted))
+                            button(btn_icon("ellipsis-vertical", 15.0, tk().text_muted))
                                 .style(icon_hover)
                                 .on_press(Message::OpenContext(t.id.clone()))
                                 .padding(8),
@@ -687,12 +676,7 @@ impl AppState {
             None => self.language.album_sub(&a.artist),
         };
         let tracks = self.album_display_tracks(&a.id);
-        let more: iced::Element<'_, Message> =
-            iced::widget::button(ctrl_box(btn_icon("ellipsis", 18.0, tk().text)))
-                .style(icon_hover)
-                .on_press(Message::OpenAlbumMenu(a.id.clone()))
-                .padding(11)
-                .into();
+        let more = header_menu_button(Message::OpenAlbumMenu(a.id.clone()));
         let mut pills: Vec<iced::Element<'_, Message>> = Vec::new();
         if let Some(seed) = tracks.first().map(|t| t.id.clone()) {
             pills.push(self.shuffle_pill(

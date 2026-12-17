@@ -163,6 +163,18 @@ pub(crate) fn round_button<'a>(
     .into()
 }
 
+/// The "more" button of a page header (artist, album, playlist): a
+/// vertical ellipsis in a `PILL_H` outlined circle, so it reads as one
+/// more pill beside Shuffle / Start mix / Subscribe. Every header menu
+/// uses it, so the pages never drift apart.
+pub(crate) fn header_menu_button<'a>(on_press: Message) -> iced::Element<'a, Message> {
+    round_button(
+        btn_icon("ellipsis-vertical", 16.0, tk().text),
+        ghost_button,
+        on_press,
+    )
+}
+
 /// Grey pill with a leading glyph (Shuffle, Start mix): same height and
 /// look as `pill_button`.
 /// Icon pill geometry (see [`icon_pill_button`]): horizontal padding,
