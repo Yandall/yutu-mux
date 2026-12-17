@@ -382,6 +382,25 @@ pub async fn warm_stream_url(url: &str, max_wait: std::time::Duration) -> Result
     }
 }
 
+/// True unless googlevideo refuses the byte at `offset` (HTTP 403).
+/// Some networks get a YouTube experiment that cuts the visionOS
+/// client's file URLs off past 1 MiB; asking for a late byte finds it
+/// before mpv plays 1 MiB and stalls. Same barrier and fail-open rule
+/// as [`warm_stream_url`]: only a 403 reads as refused.
+pub async fn stream_serves_byte(url: &str, offset: u64) -> Result<bool, PlayerError> {
+    if !yutu_core::security::is_allowed_stream_url(url) && !is_test_loopback(url) {
+        return Err(PlayerError::Stream("blocked untrusted URL".to_string()));
+    }
+    let response = http_client()
+        .get(url)
+        .header("Range", format!("bytes={offset}-{offset}"))
+        .header("Accept", "*/*")
+        .timeout(WARM_PROBE_TIMEOUT)
+        .send()
+        .await;
+    Ok(!matches!(response, Ok(r) if r.status() == reqwest::StatusCode::FORBIDDEN))
+}
+
 /// Parse `bytes 0-1048575/4172542` into the total length.
 fn parse_content_range_total(header: &str) -> Option<u64> {
     header.rsplit('/').next()?.trim().parse().ok()
@@ -604,6 +623,20 @@ mod tests {
             .unwrap_err();
         assert!(err.to_string().contains("404"), "{err}");
         assert_eq!(served.load(std::sync::atomic::Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn late_byte_probe_reads_only_a_403_as_refused() {
+        let (url, _) = stub_server(usize::MAX, "403 Forbidden");
+        assert!(!stream_serves_byte(&url, 2_000_000).await.unwrap());
+        let (url, _) = stub_server(0, "403 Forbidden");
+        assert!(stream_serves_byte(&url, 2_000_000).await.unwrap());
+        let (url, _) = stub_server(usize::MAX, "404 Not Found");
+        assert!(stream_serves_byte(&url, 2_000_000).await.unwrap());
+        let err = stream_serves_byte("https://evil.com/videoplayback", 1)
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("blocked"), "{err}");
     }
 
     #[tokio::test]

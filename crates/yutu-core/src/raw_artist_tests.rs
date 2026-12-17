@@ -126,3 +126,58 @@ async fn live_queen_page_and_discography() {
         .expect("grid");
     assert!(grid.len() > 10, "{}", grid.len());
 }
+
+/// Header trimmed from a live response: subscribe button plus the
+/// menu's hide-recommendations toggle (the share item is skipped).
+const HEADER_JSON: &str = r#"{"header":{"musicImmersiveHeaderRenderer":{
+  "title":{"runs":[{"text":"Queen"}]},
+  "subscriptionButton":{"subscribeButtonRenderer":{
+    "subscriberCountText":{"runs":[{"text":"19.2M"}]},
+    "shortSubscriberCountText":{"runs":[{"text":"19.2M"}]},
+    "subscribed":false,"channelId":"UCiMhD4jzUqG-IgPzUmmytRQ"}},
+  "menu":{"menuRenderer":{"items":[
+    {"menuNavigationItemRenderer":{"text":{"runs":[{"text":"Share"}]}}},
+    {"toggleMenuServiceItemRenderer":{
+      "defaultText":{"runs":[{"text":"Hide artist recommendations"}]},
+      "defaultServiceEndpoint":{"feedbackEndpoint":{"feedbackToken":"HIDE"}},
+      "toggledServiceEndpoint":{"feedbackEndpoint":{"feedbackToken":"UNHIDE"}}}}
+  ]}}
+}}}"#;
+
+#[test]
+fn header_actions_parse_subscribe_and_hide_toggle() {
+    let page = parse_artist_page_json(HEADER_JSON);
+    assert_eq!(page.name, "Queen");
+    assert_eq!(page.actions.subscribed, Some(false));
+    assert_eq!(page.actions.subscribers.as_deref(), Some("19.2M"));
+    let recs = page.actions.recs.expect("toggle");
+    assert_eq!(recs.hide_token, "HIDE");
+    assert_eq!(recs.unhide_token, "UNHIDE");
+    assert!(!recs.hidden);
+    // A toggled item reads as hidden.
+    let hidden = HEADER_JSON.replace(
+        r#""toggleMenuServiceItemRenderer":{"#,
+        r#""toggleMenuServiceItemRenderer":{"isToggled":true,"#,
+    );
+    assert!(parse_artist_page_json(&hidden).actions.recs.unwrap().hidden);
+}
+
+#[test]
+fn header_without_actions_stays_empty() {
+    let page = parse_artist_page_json(
+        r#"{"header":{"musicImmersiveHeaderRenderer":{"title":{"runs":[{"text":"X"}]}}}}"#,
+    );
+    assert_eq!(page.actions, crate::models::ArtistActions::default());
+}
+
+#[test]
+fn feedback_answers_count_unless_marked_unprocessed() {
+    use serde_json::json;
+    assert!(crate::raw_artist::feedback_processed(
+        &json!({"feedbackResponses":[{"isProcessed":true}]})
+    ));
+    assert!(crate::raw_artist::feedback_processed(&json!({})));
+    assert!(!crate::raw_artist::feedback_processed(
+        &json!({"feedbackResponses":[{"isProcessed":false}]})
+    ));
+}

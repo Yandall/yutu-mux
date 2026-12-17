@@ -4,6 +4,12 @@
 
 ### Added
 
+- Copy link: right-click a song, album, artist or playlist to copy its
+  YouTube Music link (also `ctl link`).
+- Artist pages: Subscribe button with the subscriber count, and a
+  "⋮" menu (also on right-click) with Copy link and Don't recommend.
+- Scrolling the Now Playing lyrics by hand shows a "Back to autoscroll"
+  button that brings the lyrics back to the current line (#180).
 - Sign in with Google: Settings > Account opens Google's sign-in page
   in its own window, then brings the app back. No cookie file (#167).
 - `ctl sign-in` opens the same sign-in window.
@@ -18,6 +24,15 @@
 - Songs you play now land in your YouTube Music history, so
   recommendations and your recap include them (off in Settings > Sync).
 - Mini player: drag the progress ring around the cover to seek (#166).
+- Paste a YouTube or YouTube Music link (or a video id) in search to see
+  that song in the popup; Enter plays it, right-click opens its menu
+  (45ee893).
+- Album, artist and playlist links work too: Enter opens their page
+  (45ee893).
+- Artist handle links (music.youtube.com/@name) open the artist, and
+  typing `@name` in search lists matching artists (45ee893).
+- Pressing Enter while a pasted link is still loading now plays or opens
+  it as soon as it loads (45ee893).
 - Save as playlist button in the queue panel: keep a mix or radio as
   one of your playlists, with or without autoplay (`ctl save-queue`).
 - Starting a mix or playing a playlist or album that is still loading
@@ -28,6 +43,20 @@
 
 ### Changed
 
+- The search popup's top results now mix artists, albums and playlists
+  with songs, in the order YouTube Music ranks them (45ee893).
+- Artist pages: "Show more" under Popular opens every top song on its
+  own page (like a playlist), so the albums below no longer move (#183).
+- Now Playing: bigger, bolder lyrics, and the cover art casts a drop
+  shadow so it stands out from the page (#186).
+- Clicking blank space in the player bar opens Now Playing (click
+  again to close it), like YouTube Music (#186).
+- Now Playing: the cover sits centered beside the lyrics, and verses
+  fade toward the edges so new lines fade in as they scroll (#186).
+- Now Playing grows with big windows: the cover, titles and lyrics
+  scale up to fill the space instead of leaving wide margins (#186).
+- Now Playing: the lyrics source and romaji buttons stay put at the
+  top while the lyrics scroll under them (#186).
 - The Settings "Cookie import" section is now "Account" and offers
   Sign in with Google (#167).
 - The Flatpak build includes the Sign in with Google window (it now
@@ -38,6 +67,12 @@
   cover and title (#171).
 - Now Playing shows the art beside the lyrics on any window wide and
   tall enough for both, not only on very wide ones (#170).
+- Songs start much faster: the audio stream is now found with one quick
+  request, with yt-dlp kept as the fallback.
+- The next song is prepared a few seconds into the current one, so
+  skipping ahead starts at once.
+- Premium accounts: 256 kbps songs also start much faster (about a
+  second instead of several); needs Deno or Node installed.
 
 ### Fixed
 
@@ -45,6 +80,16 @@
   its full page (rename, delete, sort, search) like the sidebar (#185).
 - Other people's playlists show their length in hours and minutes
   (like "4 h 53 min") instead of a long minute count (#185).
+- Album and artist menus show every option at once; picking one before
+  its songs load waits for them instead of the option appearing late.
+- Library albums tagged with a reissue's plain title (e.g. "Hybrid
+  Theory") now find their YouTube Music album.
+- Library EPs (e.g. "yaxzerothree") now find their YouTube Music
+  album; a library album is looked up once, then its link is instant.
+- Album Copy link and album pages open instantly for songs seen in
+  search, home, artist pages or playlists: no lookup by title first.
+- Dialogs keep a margin from the window edges on small windows instead
+  of touching the frame (#179).
 - macOS: closing the mini player no longer brings the main window to
   the front (#171).
 - Play next on a song already in the queue moves it up instead of

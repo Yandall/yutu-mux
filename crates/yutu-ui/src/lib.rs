@@ -64,6 +64,7 @@ mod library_ops;
 mod lifecycle;
 #[cfg(target_os = "macos")]
 mod macos_nav;
+mod menu_actions;
 mod mini_player;
 mod pending;
 mod persist;

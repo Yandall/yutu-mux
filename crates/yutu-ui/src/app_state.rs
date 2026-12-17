@@ -206,6 +206,18 @@ pub struct AppState {
     /// query itself submits on Enter). Indexes text suggestions first,
     /// then the top-track rows; reset on every query change.
     pub(crate) suggest_idx: Option<usize>,
+    /// Pasted link / id / `@name` in the search field: the songs,
+    /// albums, artists or playlists it names (the popup's first rows,
+    /// Enter plays or opens the first), the link still being looked
+    /// up, a lookup that found nothing, and the generation that drops
+    /// answers for an older query.
+    pub(crate) link_hits: Vec<LinkHit>,
+    pub(crate) link_lookup: Option<yutu_core::MusicLink>,
+    pub(crate) link_missing: bool,
+    pub(crate) link_gen: u64,
+    /// Enter pressed while the link was still loading: it plays or
+    /// opens the first row once the lookup lands.
+    pub(crate) link_enter_pending: bool,
     /// Last persisted queue snapshot (changed-identity check for the Tick
     /// saver: queue writes land within one tick, positions within 30s).
     pub(crate) queue_saved: Option<QueueSnapshot>,
@@ -389,12 +401,11 @@ pub struct AppState {
     /// Home album action deferred until the album's full tracklist
     /// lands (the catalog may hold only a song or two of it).
     pub(crate) pending_album: Option<PendingAlbum>,
+    /// Album/artist menu action waiting on its fetch (instant menus).
+    pub(crate) pending_menu: Option<PendingMenu>,
     /// Slow action in flight (mix, playlist or album fetch): drives the
     /// spinner where it started and in the play button (`pending.rs`).
     pub(crate) pending: Option<PendingAction>,
-    /// Full top-songs list expanded (artist page "Show all"): reset
-    /// on every page open; the collapsed Popular shows the head.
-    pub(crate) artist_expanded: bool,
     /// Every shelf of an artist page (Albums, Singles & EPs, Videos,
     /// Featured on, ...) per channel id, server order. Capped like the
     /// live lists (FIFO via `artist_pages_order`).

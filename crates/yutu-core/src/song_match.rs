@@ -478,6 +478,7 @@ mod tests {
             title: title.into(),
             artist: artist.into(),
             album: None,
+            album_id: None,
             duration_secs: secs,
             thumbnail_url: None,
             thumbnail_large_url: None,
