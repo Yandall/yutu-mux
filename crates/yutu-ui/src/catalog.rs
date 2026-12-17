@@ -221,6 +221,10 @@ impl AppState {
                     full.duration_secs = t.duration_secs;
                     healed = true;
                 }
+                if full.album_id.is_none() && t.album_id.is_some() && full.album == t.album {
+                    full.album_id = t.album_id.clone();
+                    healed = true;
+                }
                 if healed {
                     self.catalog.insert(full.id.clone(), full.clone());
                 }
@@ -827,6 +831,9 @@ impl AppState {
                     }
                     if t.thumbnail_large_url.is_none() {
                         t.thumbnail_large_url = known.thumbnail_large_url.clone();
+                    }
+                    if t.album_id.is_none() && (t.album.is_none() || t.album == known.album) {
+                        t.album_id = known.album_id.clone();
                     }
                     if t.album.is_none() {
                         t.album = known.album.clone();

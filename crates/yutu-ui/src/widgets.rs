@@ -546,6 +546,41 @@ pub(crate) fn ghost_button(
     }
 }
 
+/// Subscribe button before subscribing (YouTube Music look): accent
+/// outline and label on the quiet pill fill; once subscribed the
+/// button turns into a plain [`ghost_button`].
+pub(crate) fn subscribe_button(
+    _: &iced::Theme,
+    status: iced::widget::button::Status,
+) -> iced::widget::button::Style {
+    let hovered = matches!(
+        status,
+        iced::widget::button::Status::Hovered | iced::widget::button::Status::Pressed
+    );
+    iced::widget::button::Style {
+        background: Some(iced::Background::Color(if hovered {
+            tk().field_hover
+        } else {
+            tk().field
+        })),
+        text_color: if hovered {
+            tk().accent_hover
+        } else {
+            tk().accent
+        },
+        border: iced::Border {
+            color: if hovered {
+                tk().accent_hover
+            } else {
+                tk().accent
+            },
+            width: 1.0,
+            radius: pill_r().into(),
+        },
+        ..Default::default()
+    }
+}
+
 /// Segmented group box: one bordered shell holding the EQ preset
 /// segments, so the presets read as a single picker.
 pub(crate) fn seg_group(_: &iced::Theme) -> iced::widget::container::Style {

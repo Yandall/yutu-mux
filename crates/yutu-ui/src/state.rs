@@ -560,6 +560,46 @@ pub(crate) struct PendingAlbum {
     pub(crate) intent: AlbumIntent,
 }
 
+/// Album menu action. Every entry shows the moment the menu opens;
+/// one pressed before the tracklist (or the album's browse id, for
+/// Copy link) is known waits for it (see [`PendingMenu`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AlbumMenuAction {
+    Play,
+    Shuffle,
+    Queue,
+    Radio,
+    CopyLink,
+    /// Flyout press: add the whole album to this playlist (the menu
+    /// stays open for more adds).
+    AddToPlaylist(String),
+}
+
+/// Artist menu action, same instant-menu rule: songs (Shuffle, Start
+/// mix) or the page's feedback token (Don't recommend) are waited for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ArtistMenuAction {
+    Shuffle,
+    Radio,
+    Recs,
+}
+
+/// A menu action waiting on the fetch it needs: runs when that fetch
+/// settles (landed or failed), never waits twice. Offline builds
+/// fetch no artist data, so nothing waits on an artist there.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(not(feature = "innertube"), allow(dead_code))]
+pub(crate) enum PendingMenu {
+    Album {
+        route: String,
+        action: AlbumMenuAction,
+    },
+    Artist {
+        id: String,
+        action: ArtistMenuAction,
+    },
+}
+
 /// Collection menu target: which search album/artist hit,
 /// community playlist, or home recommended-album group the open menu
 /// belongs to (track menus and user playlist menus keep their own
@@ -582,6 +622,9 @@ pub enum Message {
     Navigate(Route),
     /// Open a URL in the system browser (About page links).
     OpenUrl(String),
+    /// Context menu "Copy link": put this YouTube Music link on the
+    /// system clipboard and close the menu.
+    CopyLink(String),
     /// Explicit no-op (non-dismissing modal scrims eat clicks with
     /// this instead of a dismiss message).
     NoOp,
@@ -1051,6 +1094,36 @@ pub enum Message {
     /// as the track and playlist menus.
     OpenAlbumMenu(String),
     OpenArtistMenu(String),
+    /// Album menu entry (album route or browse id); see
+    /// [`AlbumMenuAction`].
+    AlbumMenu {
+        album_id: String,
+        action: AlbumMenuAction,
+    },
+    /// Artist menu entry (artist route or channel id); see
+    /// [`ArtistMenuAction`].
+    ArtistMenu {
+        id: String,
+        action: ArtistMenuAction,
+    },
+    /// Artist header Subscribe button (channel id): flips the shown
+    /// state at once, the server call reverts it on failure.
+    ToggleArtistSubscribe(String),
+    /// Server answer for [`Message::ToggleArtistSubscribe`].
+    ArtistSubscribeSynced {
+        channel_id: String,
+        subscribed: bool,
+        result: Result<(), String>,
+    },
+    /// Artist menu "Don't recommend" / "Recommend again" (channel id):
+    /// sends the page's hide/unhide feedback token, same revert rule.
+    ToggleArtistRecs(String),
+    /// Server answer for [`Message::ToggleArtistRecs`].
+    ArtistRecsSynced {
+        channel_id: String,
+        hidden: bool,
+        result: Result<(), String>,
+    },
     OpenSearchPlaylistMenu(String),
     /// Play a playlist from the top (clears the queue first).
     PlayPlaylist(String),

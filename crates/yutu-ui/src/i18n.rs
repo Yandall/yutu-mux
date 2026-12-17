@@ -746,6 +746,30 @@ impl Language {
     pub fn start_mix(self) -> String {
         self.tr("start-mix")
     }
+    pub fn subscribe(self) -> String {
+        self.tr("subscribe")
+    }
+    pub fn subscribed(self) -> String {
+        self.tr("subscribed")
+    }
+    pub fn fail_subscribe(self, name: &str) -> String {
+        self.tr_args("fail-subscribe", &[("name", name)])
+    }
+    pub fn fail_unsubscribe(self, name: &str) -> String {
+        self.tr_args("fail-unsubscribe", &[("name", name)])
+    }
+    pub fn fail_hide_artist(self, name: &str) -> String {
+        self.tr_args("fail-hide-artist", &[("name", name)])
+    }
+    pub fn fail_unhide_artist(self, name: &str) -> String {
+        self.tr_args("fail-unhide-artist", &[("name", name)])
+    }
+    pub fn copy_link(self) -> String {
+        self.tr("copy-link")
+    }
+    pub fn link_copied(self) -> String {
+        self.tr("link-copied")
+    }
     pub fn lyrics_menu(self) -> String {
         self.tr("lyrics-menu")
     }

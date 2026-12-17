@@ -4,6 +4,10 @@
 
 ### Added
 
+- Copy link: right-click a song, album, artist or playlist to copy its
+  YouTube Music link (also `ctl link`).
+- Artist pages: Subscribe button with the subscriber count, and a
+  "⋮" menu (also on right-click) with Copy link and Don't recommend.
 - Scrolling the Now Playing lyrics by hand shows a "Back to autoscroll"
   button that brings the lyrics back to the current line (#180).
 - Sign in with Google: Settings > Account opens Google's sign-in page
@@ -62,6 +66,14 @@
 
 ### Fixed
 
+- Album and artist menus show every option at once; picking one before
+  its songs load waits for them instead of the option appearing late.
+- Library albums tagged with a reissue's plain title (e.g. "Hybrid
+  Theory") now find their YouTube Music album.
+- Library EPs (e.g. "yaxzerothree") now find their YouTube Music
+  album; a library album is looked up once, then its link is instant.
+- Album Copy link and album pages open instantly for songs seen in
+  search, home, artist pages or playlists: no lookup by title first.
 - Dialogs keep a margin from the window edges on small windows instead
   of touching the frame (#179).
 - macOS: closing the mini player no longer brings the main window to

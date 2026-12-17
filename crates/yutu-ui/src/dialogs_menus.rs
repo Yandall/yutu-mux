@@ -1758,9 +1758,13 @@ impl AppState {
             }
             // Search-card menus close once their hit leaves the results
             // (page entities never drop, so they cannot tell).
+            // The artist page's own menu (header button, right-click)
+            // counts while that page is open, by route or channel id.
             CollectionMenu::Artist(id) => {
                 self.results.artists.iter().any(|a| &a.id == id)
                     || self.artist_meta.contains_key(id)
+                    || matches!(&self.route, Route::Artist(r)
+                        if r == id || self.artist_channel_id(r).as_deref() == Some(id.as_str()))
             }
             CollectionMenu::Playlist(id) => self.remote_playlist_hit(id).is_some(),
             CollectionMenu::HomeAlbum { album, artist } => self

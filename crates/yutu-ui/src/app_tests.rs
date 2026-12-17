@@ -27,6 +27,7 @@ fn mk_track(id: &str, title: &str, artist: &str) -> Track {
         title: title.into(),
         artist: artist.into(),
         album: None,
+        album_id: None,
         duration_secs: 200,
         thumbnail_url: None,
         thumbnail_large_url: None,
@@ -2666,6 +2667,47 @@ fn pick_helpers_match_exact_only() {
 }
 
 #[test]
+fn album_resolve_accepts_the_owners_edition() {
+    let album = |id: &str, title: &str, artist: &str| Album {
+        id: id.into(),
+        title: title.into(),
+        artist: artist.into(),
+        year: None,
+        thumbnail_url: None,
+    };
+    // Live shape: the reissue leads, namesakes by others follow.
+    let albums = vec![
+        album(
+            "MPREb_lp20",
+            "Hybrid Theory (20th Anniversary Edition)",
+            "Linkin Park",
+        ),
+        album(
+            "MPREb_live",
+            "Hybrid Theory Live Around the World",
+            "Linkin Park",
+        ),
+        album("MPREb_other", "Hybrid Theory", "Unconscious Selection"),
+    ];
+    assert_eq!(
+        AppState::pick_album_browse(&albums, "Hybrid Theory", Some("linkin park")).as_deref(),
+        Some("MPREb_lp20")
+    );
+    // An exact title by the owner still wins over its edition.
+    let mut with_exact = albums.clone();
+    with_exact.push(album("MPREb_lp", "Hybrid Theory", "Linkin Park"));
+    assert_eq!(
+        AppState::pick_album_browse(&with_exact, "Hybrid Theory", Some("Linkin Park")).as_deref(),
+        Some("MPREb_lp")
+    );
+    // Without an owner only exact titles count (case aside).
+    assert_eq!(
+        AppState::pick_album_browse(&albums, "hybrid theory", None).as_deref(),
+        Some("MPREb_other")
+    );
+}
+
+#[test]
 fn artist_resolve_chains_into_top_fetch() {
     let mut s = test_state();
     s.artist_resolving = Some("Queen".into());
@@ -3518,6 +3560,7 @@ fn shelf_track(id: &str, title: &str, artist: &str, album: Option<&str>) -> Trac
         title: title.into(),
         artist: artist.into(),
         album: album.map(str::to_string),
+        album_id: None,
         duration_secs: 200,
         thumbnail_url: Some(format!("https://example.invalid/{id}.jpg")),
         thumbnail_large_url: None,
@@ -4843,6 +4886,7 @@ fn queue_many_merges_catalog_art() {
             title: "M1".into(),
             artist: "A".into(),
             album: None,
+            album_id: None,
             duration_secs: 1,
             thumbnail_url: Some("https://example.invalid/cover".into()),
             thumbnail_large_url: None,
@@ -4857,6 +4901,7 @@ fn queue_many_merges_catalog_art() {
         title: "M1".into(),
         artist: "A".into(),
         album: None,
+        album_id: None,
         duration_secs: 1,
         thumbnail_url: None,
         thumbnail_large_url: None,
@@ -4915,6 +4960,7 @@ fn favorites_survive_restart_without_search() {
         title: "Stone Cold Crazy".into(),
         artist: "Queen".into(),
         album: Some("Sheer Heart Attack".into()),
+        album_id: None,
         duration_secs: 135,
         thumbnail_url: Some("https://example.invalid/s".into()),
         thumbnail_large_url: Some("https://example.invalid/l".into()),
@@ -4959,6 +5005,7 @@ fn hydrated_tracks_register_cache_and_warm() {
         title: "Hydra Song".into(),
         artist: "Queen".into(),
         album: None,
+        album_id: None,
         duration_secs: 200,
         thumbnail_url: Some("https://example.invalid/s".into()),
         thumbnail_large_url: None,
@@ -5049,6 +5096,7 @@ fn navigation_hydrates_playlist_head_only() {
             title: format!("Song {i}"),
             artist: "Someone".into(),
             album: None,
+            album_id: None,
             duration_secs: 200,
             thumbnail_url: None,
             thumbnail_large_url: None,
@@ -5109,6 +5157,7 @@ fn menu_open_warms_the_hero_header_key() {
         title: "Menu Hero".into(),
         artist: "Someone".into(),
         album: None,
+        album_id: None,
         duration_secs: 200,
         thumbnail_url: Some("https://example.invalid/ms=w60-h60-l90-rj".into()),
         thumbnail_large_url: Some("https://example.invalid/ml=w120-h120-l90-rj".into()),
@@ -5136,6 +5185,7 @@ fn failed_hero_cools_down_like_failed_thumbs() {
         title: "Dead Hero".into(),
         artist: "Someone".into(),
         album: None,
+        album_id: None,
         duration_secs: 200,
         thumbnail_url: Some(url.clone()),
         thumbnail_large_url: None,
@@ -5162,6 +5212,7 @@ fn lazy_warmer_covers_hero_keys_for_home_cards() {
         title: "Hero Card".into(),
         artist: "Someone".into(),
         album: None,
+        album_id: None,
         duration_secs: 200,
         thumbnail_url: Some("https://example.invalid/s=w60-h60-l90-rj".into()),
         thumbnail_large_url: Some("https://example.invalid/l=w120-h120-l90-rj".into()),
@@ -5191,6 +5242,7 @@ fn failed_artwork_cools_down_against_chained_rescans() {
         title: "Dead Art".into(),
         artist: "Someone".into(),
         album: None,
+        album_id: None,
         duration_secs: 200,
         thumbnail_url: Some(url.clone()),
         thumbnail_large_url: None,
@@ -5230,6 +5282,7 @@ fn artwork_ready_chains_the_capped_remainder() {
                 title: format!("Chain {i}"),
                 artist: "Someone".into(),
                 album: None,
+                album_id: None,
                 duration_secs: 200,
                 thumbnail_url: Some(format!("https://example.invalid/c{i}.jpg")),
                 thumbnail_large_url: None,
@@ -5286,6 +5339,7 @@ fn art_track(id: &str) -> Track {
         title: id.into(),
         artist: "A".into(),
         album: None,
+        album_id: None,
         duration_secs: 200,
         thumbnail_url: Some(format!("https://example.invalid/{id}.jpg=w60-h60-l90-rj")),
         thumbnail_large_url: None,
@@ -6262,6 +6316,7 @@ async fn live_click_to_play_real_song() {
             title: "live-proof".into(),
             artist: "yutu".into(),
             album: None,
+            album_id: None,
             duration_secs: 200,
             thumbnail_url: None,
             thumbnail_large_url: None,
@@ -8331,6 +8386,7 @@ fn shuffle_playlist_plays_shuffled_from_top() {
             title: id.into(),
             artist: "A".into(),
             album: None,
+            album_id: None,
             duration_secs: 1,
             thumbnail_url: None,
             thumbnail_large_url: None,
@@ -8481,6 +8537,7 @@ fn album_ax_id_resolves_tracks() {
             title: "One".into(),
             artist: "A".into(),
             album: Some("Test Album XYZ".into()),
+            album_id: None,
             duration_secs: 1,
             thumbnail_url: None,
             thumbnail_large_url: None,
@@ -8495,6 +8552,7 @@ fn album_ax_id_resolves_tracks() {
             title: "Two".into(),
             artist: "A".into(),
             album: Some("Test Album XYZ".into()),
+            album_id: None,
             duration_secs: 1,
             thumbnail_url: None,
             thumbnail_large_url: None,
@@ -8516,6 +8574,7 @@ fn hero_uses_catalog_art_when_row_is_stale() {
             title: "M1".into(),
             artist: "A".into(),
             album: None,
+            album_id: None,
             duration_secs: 1,
             thumbnail_url: Some("https://example.invalid/s".into()),
             thumbnail_large_url: None,
@@ -8528,6 +8587,7 @@ fn hero_uses_catalog_art_when_row_is_stale() {
         title: "M1".into(),
         artist: "A".into(),
         album: None,
+        album_id: None,
         duration_secs: 1,
         thumbnail_url: None,
         thumbnail_large_url: None,
@@ -9252,6 +9312,7 @@ fn snapshot_artist_page() -> yutu_core::ArtistPage {
             .collect()
     };
     yutu_core::ArtistPage {
+        actions: Default::default(),
         name: "Queen".into(),
         thumbnail_url: None,
         shelves: vec![
@@ -9340,6 +9401,7 @@ fn layout_snapshots() {
         "album",
         "artist",
         "artistmore",
+        "artistmenu",
         "settings",
         "fontmenu",
         "nowplaying",
@@ -9513,7 +9575,7 @@ fn layout_snapshots() {
                     s.album_resolving = None;
                     s.hovered_track = Some(track_hover_key("album", "t4"));
                 }
-                "artist" | "artistmore" => {
+                "artist" | "artistmore" | "artistmenu" => {
                     // Live top songs plus every server shelf (offline:
                     // the page lands by hand).
                     let ids: Vec<String> = tracks.iter().map(|t| t.id.clone()).collect();
@@ -9527,6 +9589,21 @@ fn layout_snapshots() {
                         channel_id: "UCq".into(),
                         result: Ok(snapshot_artist_page()),
                     });
+                    // Signed in: Subscribe pill plus the header menu
+                    // (Copy link, Don't recommend) open.
+                    #[cfg(feature = "innertube")]
+                    if name == "artistmenu" {
+                        s.cookie_logged_in = true;
+                        if let Some(page) = s.artist_pages.get_mut("UCq") {
+                            page.actions = yutu_core::ArtistActions {
+                                subscribed: Some(false),
+                                subscribers: Some("19.2M".into()),
+                                recs: Some(yutu_core::ArtistRecs::default()),
+                            };
+                        }
+                        s.cursor = Some(iced::Point::new(w * 0.45, 260.0));
+                        let _ = s.update(Message::OpenArtistMenu("UCq".into()));
+                    }
                     if name == "artistmore" {
                         let _ = s.update(Message::OpenArtistShelfMore {
                             channel: "UCq".into(),
@@ -9853,6 +9930,7 @@ fn art_url_threshold_picks_hero_above_64() {
         title: "M1".into(),
         artist: "A".into(),
         album: None,
+        album_id: None,
         duration_secs: 1,
         thumbnail_url: Some("https://example.invalid/s".into()),
         thumbnail_large_url: None,
@@ -9884,6 +9962,7 @@ fn hero_url_derives_hires() {
         title: "T".into(),
         artist: "A".into(),
         album: None,
+        album_id: None,
         duration_secs: 1,
         thumbnail_url: Some("https://yt3.googleusercontent.com/x=w60-h60-l90-rj".into()),
         thumbnail_large_url: Some("https://yt3.googleusercontent.com/x=w120-h120-l90-rj".into()),
@@ -15919,6 +15998,7 @@ fn pasted_artist_and_playlist_links_open_their_pages() {
         landed: LinkLanded::Artist {
             id: channel.into(),
             result: Ok(yutu_core::ArtistPage {
+                actions: Default::default(),
                 name: "The Beatles".into(),
                 thumbnail_url: None,
                 shelves: Vec::new(),
@@ -16058,6 +16138,7 @@ fn enter_while_an_artist_link_loads_opens_the_page() {
         landed: LinkLanded::Artist {
             id: channel.into(),
             result: Ok(yutu_core::ArtistPage {
+                actions: Default::default(),
                 name: "Static-X".into(),
                 thumbnail_url: None,
                 shelves: Vec::new(),
@@ -16131,6 +16212,7 @@ fn at_name_handle_missing_from_results_is_fetched_and_leads() {
         landed: LinkLanded::Artists {
             channel: Some("UC78hVSliukmLMdERG-FvwCw".into()),
             page: Some(yutu_core::ArtistPage {
+                actions: Default::default(),
                 name: "Static-X".into(),
                 thumbnail_url: None,
                 shelves: Vec::new(),
@@ -16197,4 +16279,331 @@ fn popup_top_results_mix_artists_with_songs() {
     let _ = s.update(Message::SuggestMoveDown);
     let _ = s.update(Message::SuggestPick);
     assert_eq!(s.route, Route::Artist("UCqueen".into()));
+}
+
+#[test]
+fn copy_link_closes_menus_and_resolves_share_ids() {
+    let mut s = test_state();
+    s.context_menu = Some("v1".into());
+    s.coll_menu = Some(CollectionMenu::Album("MPREb_x".into()));
+    let _ = s.update(Message::CopyLink(
+        "https://music.youtube.com/watch?v=dQw4w9WgXcQ".into(),
+    ));
+    assert!(s.context_menu.is_none() && s.coll_menu.is_none());
+    // Real ids pass straight through.
+    assert_eq!(
+        s.album_share_link("MPREb_tox").as_deref(),
+        Some("https://music.youtube.com/browse/MPREb_tox")
+    );
+    assert_eq!(
+        s.artist_share_link("UCqueen1").as_deref(),
+        Some("https://music.youtube.com/channel/UCqueen1")
+    );
+    // Synthetic routes stay hidden until an alias names the real id.
+    let route = AppState::album_route("Toxicity", "System of a Down");
+    assert_eq!(s.album_share_link(&route), None);
+    s.album_alias.insert(route.clone(), "MPREb_tox".into());
+    assert_eq!(
+        s.album_share_link(&route).as_deref(),
+        Some("https://music.youtube.com/browse/MPREb_tox")
+    );
+    assert_eq!(s.artist_share_link("Queen"), None);
+    s.artist_alias.insert("Queen".into(), "UCqueen1".into());
+    assert_eq!(
+        s.artist_share_link("Queen").as_deref(),
+        Some("https://music.youtube.com/channel/UCqueen1")
+    );
+}
+
+/// Signed-in artist page with the header actions the server offers.
+#[cfg(feature = "innertube")]
+fn artist_page_with_actions() -> AppState {
+    let mut s = test_state();
+    s.cookie_logged_in = true;
+    s.artist_alias.insert("Queen".into(), "UCq".into());
+    let _ = s.update(Message::OpenArtist("Queen".into()));
+    s.artist_loading = None;
+    s.artist_page_loading = None;
+    let mut page = snapshot_artist_page();
+    page.actions = yutu_core::ArtistActions {
+        subscribed: Some(false),
+        subscribers: Some("19.2M".into()),
+        recs: Some(yutu_core::ArtistRecs {
+            hide_token: "HIDE".into(),
+            unhide_token: "UNHIDE".into(),
+            hidden: false,
+        }),
+    };
+    let _ = s.update(Message::ArtistPageLoaded {
+        channel_id: "UCq".into(),
+        result: Ok(page),
+    });
+    s
+}
+
+#[test]
+#[cfg(feature = "innertube")]
+fn artist_subscribe_flips_at_once_and_reverts_on_failure() {
+    let mut s = artist_page_with_actions();
+    let _ = s.view();
+    let _ = s.update(Message::ToggleArtistSubscribe("UCq".into()));
+    assert_eq!(s.artist_pages["UCq"].actions.subscribed, Some(true));
+    let _ = s.view();
+    let _ = s.update(Message::ArtistSubscribeSynced {
+        channel_id: "UCq".into(),
+        subscribed: true,
+        result: Err("boom".into()),
+    });
+    assert_eq!(s.artist_pages["UCq"].actions.subscribed, Some(false));
+    assert!(s.language.is_failure_line(&s.status));
+    // Signed out: the button is gone and the message does nothing.
+    s.cookie_logged_in = false;
+    s.logged_in = false;
+    let _ = s.update(Message::ToggleArtistSubscribe("UCq".into()));
+    assert_eq!(s.artist_pages["UCq"].actions.subscribed, Some(false));
+}
+
+#[test]
+#[cfg(feature = "innertube")]
+fn artist_menu_opens_from_its_page_and_hides_recommendations() {
+    let mut s = artist_page_with_actions();
+    // Header button / right-click send the channel id.
+    let _ = s.update(Message::OpenArtistMenu("UCq".into()));
+    assert_eq!(s.coll_menu, Some(CollectionMenu::Artist("UCq".into())));
+    let _ = s.view();
+    let _ = s.update(Message::ToggleArtistRecs("UCq".into()));
+    assert!(s.coll_menu.is_none());
+    assert!(s.artist_pages["UCq"].actions.recs.as_ref().unwrap().hidden);
+    let _ = s.update(Message::ArtistRecsSynced {
+        channel_id: "UCq".into(),
+        hidden: true,
+        result: Err("boom".into()),
+    });
+    assert!(!s.artist_pages["UCq"].actions.recs.as_ref().unwrap().hidden);
+    assert!(s.language.is_failure_line(&s.status));
+    // A name route with no channel still opens its own menu.
+    let mut s = test_state();
+    s.navigate(Route::Artist("Nobody Known".into()));
+    let _ = s.update(Message::OpenArtistMenu("Nobody Known".into()));
+    assert_eq!(
+        s.coll_menu,
+        Some(CollectionMenu::Artist("Nobody Known".into()))
+    );
+    let _ = s.view();
+}
+
+/// Search album whose tracklist is not fetched yet.
+#[cfg(feature = "innertube")]
+fn album_menu_without_tracks() -> AppState {
+    let mut s = test_state();
+    s.album_meta.insert(
+        "MPREb_new".into(),
+        Album {
+            id: "MPREb_new".into(),
+            title: "Fresh".into(),
+            artist: "Band".into(),
+            year: None,
+            thumbnail_url: None,
+        },
+    );
+    let _ = s.update(Message::OpenAlbumMenu("MPREb_new".into()));
+    assert!(s.coll_menu.is_some());
+    // The menu opened the tracklist fetch.
+    assert_eq!(s.album_loading.as_deref(), Some("MPREb_new"));
+    s
+}
+
+#[test]
+#[cfg(feature = "innertube")]
+fn album_menu_entries_wait_for_the_tracklist_then_run() {
+    let mut s = album_menu_without_tracks();
+    let _ = s.view();
+    let _ = s.update(Message::AlbumMenu {
+        album_id: "MPREb_new".into(),
+        action: AlbumMenuAction::Queue,
+    });
+    assert!(s.coll_menu.is_none());
+    assert!(s.pending_menu.is_some());
+    let before = s.queue.len();
+    let mut a = mk_track("a1", "One", "Band");
+    a.album = Some("Fresh".into());
+    let mut b = mk_track("a2", "Two", "Band");
+    b.album = Some("Fresh".into());
+    let _ = s.update(Message::AlbumLiveLoaded {
+        album_id: "MPREb_new".into(),
+        result: Ok(vec![a, b]),
+    });
+    assert!(s.pending_menu.is_none());
+    assert_eq!(s.queue.len(), before + 2);
+    // A failed fetch settles once, with a status (never a retry loop).
+    let mut s = album_menu_without_tracks();
+    let _ = s.update(Message::AlbumMenu {
+        album_id: "MPREb_new".into(),
+        action: AlbumMenuAction::Play,
+    });
+    let _ = s.update(Message::AlbumLiveLoaded {
+        album_id: "MPREb_new".into(),
+        result: Err("boom".into()),
+    });
+    assert!(s.pending_menu.is_none());
+    assert!(s.album_loading.is_none());
+}
+
+#[test]
+#[cfg(feature = "innertube")]
+fn album_copy_link_waits_for_the_resolve() {
+    let mut s = test_state();
+    let mut t = mk_track("h1", "Papercut", "Linkin Park");
+    t.album = Some("Hybrid Theory".into());
+    s.merge_live_tracks(vec![t]);
+    let route = AppState::album_route("Hybrid Theory", "Linkin Park");
+    let _ = s.update(Message::OpenAlbumMenu(route.clone()));
+    assert!(s.coll_menu.is_some());
+    assert_eq!(s.album_resolving.as_deref(), Some(route.as_str()));
+    let _ = s.update(Message::AlbumMenu {
+        album_id: route.clone(),
+        action: AlbumMenuAction::CopyLink,
+    });
+    assert!(s.pending_menu.is_some());
+    let _ = s.update(Message::AlbumBrowseResolved {
+        route_id: route.clone(),
+        title: "Hybrid Theory".into(),
+        result: Ok("MPREb_lp20".into()),
+    });
+    // Copied as soon as the browse id is known (tracklist still loading).
+    assert!(s.pending_menu.is_none());
+    assert_eq!(s.status, s.language.link_copied());
+    // No album on YouTube Music: a failure line instead of a link.
+    let mut s = test_state();
+    let mut t = mk_track("y1", "Song", "Juna Field");
+    t.album = Some("Lost".into());
+    s.merge_live_tracks(vec![t]);
+    let route = AppState::album_route("Lost", "Juna Field");
+    let _ = s.update(Message::OpenAlbumMenu(route.clone()));
+    let _ = s.update(Message::AlbumMenu {
+        album_id: route.clone(),
+        action: AlbumMenuAction::CopyLink,
+    });
+    let _ = s.update(Message::AlbumBrowseResolved {
+        route_id: route,
+        title: "Lost".into(),
+        result: Err("no album titled Lost".into()),
+    });
+    assert!(s.pending_menu.is_none());
+    assert!(s.language.is_failure_line(&s.status));
+}
+
+#[test]
+fn album_ids_on_songs_make_album_menus_instant() {
+    let mut s = test_state();
+    let mut t = mk_track("h1", "Papercut", "Linkin Park");
+    t.album = Some("Hybrid Theory".into());
+    t.album_id = Some("MPREb_lp20".into());
+    s.merge_live_tracks(vec![t.clone()]);
+    let route = AppState::album_route("Hybrid Theory", "Linkin Park");
+    // The id came with the song: no title lookup, the link is ready.
+    assert_eq!(s.album_browse_id(&route).as_deref(), Some("MPREb_lp20"));
+    assert_eq!(
+        s.album_share_link(&route).as_deref(),
+        Some("https://music.youtube.com/browse/MPREb_lp20")
+    );
+    let _ = s.update(Message::OpenAlbumMenu(route.clone()));
+    assert!(s.album_resolving.is_none());
+    let _ = s.update(Message::AlbumMenu {
+        album_id: route.clone(),
+        action: AlbumMenuAction::CopyLink,
+    });
+    assert!(s.pending_menu.is_none());
+    assert_eq!(s.status, s.language.link_copied());
+    // A later row without the id never forgets it.
+    let mut bare = t;
+    bare.album_id = None;
+    s.merge_live_tracks(vec![bare.clone()]);
+    let _ = s.resolve_for_play_mem(&bare);
+    assert_eq!(s.album_browse_id(&route).as_deref(), Some("MPREb_lp20"));
+    // Another artist's same-titled album never borrows it.
+    let other = AppState::album_route("Hybrid Theory", "Someone Else");
+    assert_ne!(s.album_browse_id(&other).as_deref(), Some("MPREb_lp20"));
+}
+
+#[test]
+#[cfg(feature = "innertube")]
+fn artist_menu_dont_recommend_waits_for_the_page() {
+    let mut s = test_state();
+    s.cookie_logged_in = true;
+    s.artist_meta.insert(
+        "UCnew".into(),
+        Artist {
+            id: "UCnew".into(),
+            name: "Band".into(),
+            thumbnail_url: None,
+        },
+    );
+    let _ = s.update(Message::OpenArtistMenu("UCnew".into()));
+    assert!(s.coll_menu.is_some());
+    // Opening the menu warmed the songs and the page.
+    assert_eq!(s.artist_loading.as_deref(), Some("UCnew"));
+    assert_eq!(s.artist_page_loading.as_deref(), Some("UCnew"));
+    let _ = s.view();
+    let _ = s.update(Message::ArtistMenu {
+        id: "UCnew".into(),
+        action: ArtistMenuAction::Recs,
+    });
+    assert!(s.pending_menu.is_some());
+    let mut page = snapshot_artist_page();
+    page.actions.recs = Some(yutu_core::ArtistRecs {
+        hide_token: "HIDE".into(),
+        unhide_token: "UNHIDE".into(),
+        hidden: false,
+    });
+    let _ = s.update(Message::ArtistPageLoaded {
+        channel_id: "UCnew".into(),
+        result: Ok(page),
+    });
+    assert!(s.pending_menu.is_none());
+    assert!(
+        s.artist_pages["UCnew"]
+            .actions
+            .recs
+            .as_ref()
+            .unwrap()
+            .hidden
+    );
+}
+
+#[test]
+fn library_album_ids_are_saved_once_found() {
+    let mut s = test_state();
+    let route = AppState::album_route("yaxzerothree", "Juna Field");
+    s.album_resolving = Some(route.clone());
+    let _ = s.update(Message::AlbumBrowseResolved {
+        route_id: route.clone(),
+        title: "yaxzerothree".into(),
+        result: Ok("MPREb_HL2QTRAh5qM".into()),
+    });
+    let store = yutu_core::LibraryStore::open(&s.library_path).unwrap();
+    let raw = store.get_pref(ALBUM_LINKS_PREF).unwrap().unwrap();
+    assert_eq!(
+        AppState::parse_album_links(&raw),
+        vec![(route.clone(), "MPREb_HL2QTRAh5qM".to_string())]
+    );
+    // Saving again replaces, never duplicates.
+    s.remember_album_link(&route, "MPREb_other");
+    let raw = store.get_pref(ALBUM_LINKS_PREF).unwrap().unwrap();
+    assert_eq!(AppState::parse_album_links(&raw).len(), 1);
+    // A fresh start knows it: the link is instant, no lookup.
+    let (fresh, _) = AppState::with_library_path(s.library_path.clone());
+    assert_eq!(
+        fresh.album_share_link(&route).as_deref(),
+        Some("https://music.youtube.com/browse/MPREb_other")
+    );
+    // Only library routes with a real album id are kept.
+    let parsed = AppState::parse_album_links(
+        r#"[["ax-A\u001fB","MPREb_ok"],["MPREb_x","MPREb_y"],["ax-C","not an id"]]"#,
+    );
+    assert_eq!(
+        parsed,
+        vec![("ax-A\u{1f}B".to_string(), "MPREb_ok".to_string())]
+    );
+    assert!(AppState::parse_album_links("garbage").is_empty());
 }

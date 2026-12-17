@@ -127,7 +127,7 @@ pub(crate) enum BrowseFail {
 }
 
 impl BrowseFail {
-    fn message(self) -> String {
+    pub(crate) fn message(self) -> String {
         match self {
             BrowseFail::Auth => "browse: session rejected".into(),
             BrowseFail::Other(m) => m,
@@ -143,9 +143,9 @@ async fn post_browse_as(
     post_json_as(BROWSE_URL, body, auth, timeout_secs).await
 }
 
-/// One Innertube JSON POST (browse, resolve_url) with the web client's
-/// headers.
-async fn post_json_as(
+/// One Innertube JSON POST (browse, resolve_url, feedback) with the
+/// web client's headers.
+pub(crate) async fn post_json_as(
     url: &str,
     body: &Value,
     auth: &SearchAuth,
@@ -236,6 +236,7 @@ fn parse_shelf_row(row: &Value) -> Option<Track> {
     let mut video_id: Option<&str> = None;
     let mut artist: Option<&str> = None;
     let mut album: Option<&str> = None;
+    let mut album_id: Option<String> = None;
     let mut plays: Option<&str> = None;
     for column in columns {
         let renderer = column.get("musicResponsiveListItemFlexColumnRenderer")?;
@@ -254,6 +255,10 @@ fn parse_shelf_row(row: &Value) -> Option<Track> {
                 artist = Some(text);
             } else if page.contains("ALBUM") {
                 album = Some(text);
+                album_id = browse
+                    .get("browseId")
+                    .and_then(Value::as_str)
+                    .and_then(crate::share::album_browse_id);
             }
         } else if is_play_count(text) && text.bytes().any(|b| b.is_ascii_digit()) {
             // Bare-text plays column. The digit gate keeps "Coldplay"
@@ -283,6 +288,7 @@ fn parse_shelf_row(row: &Value) -> Option<Track> {
         title: title?.to_string(),
         artist: artist.unwrap_or("").to_string(),
         album: album.map(str::to_string).filter(|name| !name.is_empty()),
+        album_id,
         duration_secs: parse_duration_secs(duration),
         thumbnail_url: thumb,
         thumbnail_large_url: large,
@@ -331,6 +337,9 @@ mod tests {
         assert_eq!(tracks[0].artist, "Queen");
         assert_eq!(tracks[0].plays.as_deref(), Some("2.7B plays"));
         assert_eq!(tracks[0].album.as_deref(), Some("A Night At The Opera"));
+        // The album run's browse id rides along (no title lookup later).
+        assert_eq!(tracks[0].album_id.as_deref(), Some("MPREb_opera0001"));
+        assert_eq!(tracks[1].album_id, None);
         assert_eq!(tracks[0].duration_secs, 355);
         assert!(tracks[0].thumbnail_url.is_some());
         assert!(tracks[0].thumbnail_large_url.is_some());

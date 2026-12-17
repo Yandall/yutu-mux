@@ -353,6 +353,7 @@ impl LibraryStore {
                      title TEXT NOT NULL,
                      artist TEXT NOT NULL,
                      album TEXT,
+                     album_id TEXT,
                      duration_secs INTEGER NOT NULL,
                      thumbnail_url TEXT,
                      thumbnail_large_url TEXT,
@@ -365,6 +366,7 @@ impl LibraryStore {
                      title TEXT NOT NULL,
                      artist TEXT NOT NULL,
                      album TEXT,
+                     album_id TEXT,
                      duration_secs INTEGER NOT NULL,
                      thumbnail_url TEXT,
                      thumbnail_large_url TEXT,
@@ -407,6 +409,24 @@ impl LibraryStore {
                     .execute_batch(&format!(
                         "ALTER TABLE playlist_tracks ADD COLUMN {col} TEXT"
                     ))
+                    .map_err(|e| e.to_string())?;
+            }
+        }
+        // Album id migration: old rows have none (the UI falls back to a
+        // title lookup for those until the song is seen again).
+        for table in ["tracks", "playlist_tracks"] {
+            let mut pragma = self
+                .conn
+                .prepare(&format!("PRAGMA table_info({table})"))
+                .map_err(|e| e.to_string())?;
+            let has = pragma
+                .query_map([], |r| r.get::<_, String>(1))
+                .map_err(|e| e.to_string())?
+                .flatten()
+                .any(|name| name == "album_id");
+            if !has {
+                self.conn
+                    .execute_batch(&format!("ALTER TABLE {table} ADD COLUMN album_id TEXT"))
                     .map_err(|e| e.to_string())?;
             }
         }
@@ -1096,8 +1116,8 @@ impl LibraryStore {
                 self.conn
                     .execute(
                         "INSERT OR IGNORE INTO playlist_tracks
-                         (playlist_id, position, track_id, title, artist, album, duration_secs, thumbnail_url, thumbnail_large_url, is_video, added_at)
-                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                         (playlist_id, position, track_id, title, artist, album, duration_secs, thumbnail_url, thumbnail_large_url, is_video, added_at, album_id)
+                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
                         params![
                             id,
                             i as i64,
@@ -1109,7 +1129,8 @@ impl LibraryStore {
                             t.thumbnail_url,
                             t.thumbnail_large_url,
                             i64::from(t.is_video),
-                            added
+                            added,
+                            t.album_id
                         ],
                     )
                     .map_err(|e| e.to_string())?;
@@ -1352,7 +1373,7 @@ impl LibraryStore {
         let mut stmt = self
             .conn
             .prepare(
-                "SELECT track_id, title, artist, album, duration_secs, thumbnail_url, thumbnail_large_url, is_video
+                "SELECT track_id, title, artist, album, duration_secs, thumbnail_url, thumbnail_large_url, is_video, album_id
                  FROM playlist_tracks WHERE playlist_id = ?1 ORDER BY position",
             )
             .map_err(|e| e.to_string())?;
@@ -1363,6 +1384,7 @@ impl LibraryStore {
                     title: r.get(1)?,
                     artist: r.get(2)?,
                     album: r.get(3)?,
+                    album_id: r.get(8).unwrap_or(None),
                     duration_secs: r.get::<_, i64>(4)? as u32,
                     thumbnail_url: r.get(5).unwrap_or(None),
                     thumbnail_large_url: r.get(6).unwrap_or(None),
@@ -1413,8 +1435,8 @@ impl LibraryStore {
             self.conn
                 .execute(
                     "INSERT OR IGNORE INTO playlist_tracks
-                     (playlist_id, position, track_id, title, artist, album, duration_secs, thumbnail_url, thumbnail_large_url, is_video, added_at)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                     (playlist_id, position, track_id, title, artist, album, duration_secs, thumbnail_url, thumbnail_large_url, is_video, added_at, album_id)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
                     params![
                         playlist_id,
                         pos,
@@ -1426,7 +1448,8 @@ impl LibraryStore {
                         track.thumbnail_url,
                         track.thumbnail_large_url,
                         i64::from(track.is_video),
-                        added
+                        added,
+                        track.album_id
                     ],
                 )
                 .map(|_| ())
@@ -1487,7 +1510,7 @@ impl LibraryStore {
                 .unwrap_or(0);
             for t in tracks {
             let cached = self.cached_track(&t.id).unwrap_or(None);
-            let (title, artist, album, duration_secs, thumb, large, is_video) = match cached {
+            let (title, artist, album, album_id, duration_secs, thumb, large, is_video) = match cached {
                 Some(c) => {
                     let title = if t.title.is_empty() {
                         c.title
@@ -1499,6 +1522,13 @@ impl LibraryStore {
                     } else {
                         t.artist.clone()
                     };
+                    // A known album id survives sources without one,
+                    // unless the album itself changed under it.
+                    let album_id = t.album_id.clone().or_else(|| {
+                        (t.album.is_none() || t.album == c.album)
+                            .then_some(c.album_id)
+                            .flatten()
+                    });
                     let album = t.album.clone().or(c.album);
                     let duration_secs = if t.duration_secs == 0 {
                         c.duration_secs
@@ -1508,12 +1538,13 @@ impl LibraryStore {
                     let thumb = t.thumbnail_url.clone().or(c.thumbnail_url);
                     let large = t.thumbnail_large_url.clone().or(c.thumbnail_large_url);
                     let is_video = t.is_video || c.is_video;
-                    (title, artist, album, duration_secs, thumb, large, is_video)
+                    (title, artist, album, album_id, duration_secs, thumb, large, is_video)
                 }
                 None => (
                     t.title.clone(),
                     t.artist.clone(),
                     t.album.clone(),
+                    t.album_id.clone(),
                     t.duration_secs,
                     t.thumbnail_url.clone(),
                     t.thumbnail_large_url.clone(),
@@ -1528,8 +1559,8 @@ impl LibraryStore {
             self.conn
                 .execute(
                     "INSERT INTO tracks
-                     (track_id, title, artist, album, duration_secs, thumbnail_url, thumbnail_large_url, is_video, updated_at)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+                     (track_id, title, artist, album, duration_secs, thumbnail_url, thumbnail_large_url, is_video, updated_at, album_id)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
                      ON CONFLICT(track_id) DO UPDATE SET
                        title = excluded.title,
                        artist = excluded.artist,
@@ -1538,7 +1569,8 @@ impl LibraryStore {
                        thumbnail_url = excluded.thumbnail_url,
                        thumbnail_large_url = excluded.thumbnail_large_url,
                        is_video = excluded.is_video,
-                       updated_at = excluded.updated_at",
+                       updated_at = excluded.updated_at,
+                       album_id = excluded.album_id",
                     params![
                         t.id,
                         title,
@@ -1548,7 +1580,8 @@ impl LibraryStore {
                         thumb,
                         large,
                         i64::from(is_video),
-                        now
+                        now,
+                        album_id
                     ],
                 )
                 .map_err(|e| e.to_string())?;
@@ -1573,7 +1606,7 @@ impl LibraryStore {
         let mut stmt = self
             .conn
             .prepare(
-                "SELECT track_id, title, artist, album, duration_secs, thumbnail_url, thumbnail_large_url, is_video
+                "SELECT track_id, title, artist, album, duration_secs, thumbnail_url, thumbnail_large_url, is_video, album_id
                  FROM tracks WHERE track_id = ?1",
             )
             .map_err(|e| e.to_string())?;
@@ -1584,6 +1617,7 @@ impl LibraryStore {
                     title: r.get(1)?,
                     artist: r.get(2)?,
                     album: r.get(3)?,
+                    album_id: r.get(8).unwrap_or(None),
                     duration_secs: r.get::<_, i64>(4)? as u32,
                     thumbnail_url: r.get(5).unwrap_or(None),
                     thumbnail_large_url: r.get(6).unwrap_or(None),
@@ -1615,7 +1649,7 @@ impl LibraryStore {
         let mut stmt = self
             .conn
             .prepare(
-                "SELECT track_id, title, artist, album, duration_secs, thumbnail_url, thumbnail_large_url, is_video
+                "SELECT track_id, title, artist, album, duration_secs, thumbnail_url, thumbnail_large_url, is_video, album_id
                  FROM tracks",
             )
             .map_err(|e| e.to_string())?;
@@ -1626,6 +1660,7 @@ impl LibraryStore {
                     title: r.get(1)?,
                     artist: r.get(2)?,
                     album: r.get(3)?,
+                    album_id: r.get(8).unwrap_or(None),
                     duration_secs: r.get::<_, i64>(4)? as u32,
                     thumbnail_url: r.get(5).unwrap_or(None),
                     thumbnail_large_url: r.get(6).unwrap_or(None),
@@ -1639,11 +1674,22 @@ impl LibraryStore {
             .map_err(|e| e.to_string())
     }
 
-    /// Fill `NULL` art columns on stored playlist rows from fresh tracks.
+    /// Fill `NULL` art columns (and album ids) on stored playlist rows
+    /// from fresh tracks.
     /// Only touches rows that lack art the fresh row provides; titles and
     /// durations are left alone (playlist rows are already authoritative).
     fn heal_playlist_art(&self, tracks: &[Track]) -> Result<(), String> {
         for t in tracks {
+            // Album ids heal the same way, on rows naming the same album.
+            if let (Some(album_id), Some(album)) = (t.album_id.as_deref(), t.album.as_deref()) {
+                self.conn
+                    .execute(
+                        "UPDATE playlist_tracks SET album_id = ?1
+                         WHERE track_id = ?2 AND album_id IS NULL AND album = ?3",
+                        params![album_id, t.id, album],
+                    )
+                    .map_err(|e| e.to_string())?;
+            }
             if t.thumbnail_url.is_none() && t.thumbnail_large_url.is_none() {
                 continue;
             }

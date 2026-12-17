@@ -72,6 +72,15 @@ pub enum Command {
     SaveQueue(Option<String>),
     /// Toggle like on a track id (the current track when omitted).
     Like(Option<String>),
+    /// Copy a track's YouTube Music link to the clipboard (the current
+    /// track when omitted), like the context menu's "Copy link".
+    Link(Option<String>),
+    /// Subscribe to an artist channel (`None` toggles); signed in, with
+    /// the artist page loaded.
+    Subscribe(String, Option<bool>),
+    /// Hide an artist from recommendations (`None` toggles); signed in,
+    /// with the artist page loaded.
+    HideArtist(String, Option<bool>),
     /// Go to a page: `home`, `search`, `history`, `discovery`,
     /// `settings`, `back`, `forward`, `artist:<id>`, `album:<id>`,
     /// `playlist:<id>`, `lyrics:<id>`, `artist-more:<channel>:<shelf>`,
@@ -195,6 +204,9 @@ Playback:
   save-queue [title]       save the queue as a playlist (no title: dialog)
   like [track-id]          toggle like (current track by default)
   sign-in                  open the Sign in with Google window
+  link [track-id]          copy the song link (current track by default)
+  subscribe <channel> [on|off]       subscribe to an artist (toggle or set)
+  hide-artist <channel> [on|off]     hide an artist from recommendations
 
 UI:
   nav <page>               home|search|history|discovery|settings|back|forward
@@ -316,6 +328,15 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
             Command::SaveQueue((!t.is_empty()).then(|| t.to_string()))
         }
         "like" => Command::Like(args.get(1).cloned()),
+        "link" | "copy-link" => Command::Link(args.get(1).cloned()),
+        "subscribe" => Command::Subscribe(
+            need(args, 1, "artist channel id")?.into(),
+            on_off(args.get(2))?,
+        ),
+        "hide-artist" => Command::HideArtist(
+            need(args, 1, "artist channel id")?.into(),
+            on_off(args.get(2))?,
+        ),
         "nav" | "go" => Command::Nav(need(args, 1, "page")?.into()),
         "now-playing" => Command::NowPlaying(on_off(args.get(1))?),
         "library" => Command::Library(on_off(args.get(1))?),
@@ -609,6 +630,20 @@ mod tests {
             Ok(Command::Resize(800.0, 600.0))
         );
         assert_eq!(parse_command(&words("like")), Ok(Command::Like(None)));
+        assert_eq!(parse_command(&words("link")), Ok(Command::Link(None)));
+        assert_eq!(
+            parse_command(&words("subscribe UCx on")),
+            Ok(Command::Subscribe("UCx".into(), Some(true)))
+        );
+        assert_eq!(
+            parse_command(&words("hide-artist UCx")),
+            Ok(Command::HideArtist("UCx".into(), None))
+        );
+        assert!(parse_command(&words("subscribe")).is_err());
+        assert_eq!(
+            parse_command(&words("link dQw4w9WgXcQ")),
+            Ok(Command::Link(Some("dQw4w9WgXcQ".into())))
+        );
         assert_eq!(parse_command(&words("quit")), Ok(Command::Quit));
         assert_eq!(parse_command(&words("sign-in")), Ok(Command::SignIn));
         assert_eq!(parse_command(&words("float")), Ok(Command::Float(None)));
@@ -763,6 +798,9 @@ mod tests {
             "save-queue",
             "level",
             "like",
+            "link",
+            "subscribe",
+            "hide-artist",
             "nav",
             "now-playing",
             "library",

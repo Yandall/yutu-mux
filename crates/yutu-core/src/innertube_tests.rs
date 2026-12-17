@@ -223,6 +223,7 @@ fn library_songs_fixture_parses_to_tracks() {
             title: "A Day In The Life".into(),
             artist: "The Beatles".into(),
             album: Some("The Beatles 1967 - 1970 (Remastered 2009)".into()),
+            album_id: Some("MPREb_LAgCGKzQToD".into()),
             duration_secs: 308,
             thumbnail_url: None,
             thumbnail_large_url: None,
@@ -251,6 +252,7 @@ fn watch_playlist_fixture_parses_to_tracks() {
             title: "Come Together (Remastered 2009)".into(),
             artist: "The Beatles".into(),
             album: None,
+            album_id: None,
             duration_secs: 260,
             thumbnail_url: None,
             thumbnail_large_url: None,
@@ -267,7 +269,7 @@ fn playlist_items_map_songs_videos_and_skip_episodes() {
         "Song": {
             "video_id": "vid1",
             "track_no": 1,
-            "album": {"name": "Album One", "id": "MPRE1"},
+            "album": {"name": "Album One", "id": "MPREb_album1"},
             "duration": "2:30",
             "title": "Song One",
             "artists": [{"name": "Somebody"}],
@@ -320,7 +322,9 @@ fn playlist_items_map_songs_videos_and_skip_episodes() {
     );
     assert_eq!(tracks[0].artist, "Somebody");
     assert_eq!(tracks[0].album.as_deref(), Some("Album One"));
+    assert_eq!(tracks[0].album_id.as_deref(), Some("MPREb_album1"));
     assert_eq!(tracks[1].artist, "A Channel");
+    assert_eq!(tracks[1].album_id, None);
     assert_eq!(tracks[1].album, None);
 }
 

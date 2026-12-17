@@ -437,6 +437,10 @@
   `innertube.rs` (all song/video arms), `backend.rs`, `discovery.rs`,
   `library.rs`, plus UI test fixtures: or `E0063/E0560` will list them.
   `Album`/`Artist` do NOT share `Track` fields; don't blanket-apply.
+- `Track.album_id` = the album's browse id (`MPRE...`) from the source
+  row (never a second fetch): `ax-` album routes resolve through it
+  (`catalog_album_id`) before any title search. Merges never drop a
+  known id unless the album name changed; SQLite stores it too.
 - `thumbnail_large_url` needs `pick_large_thumb_url` (max width);
   `pick_thumb_url` stays min-width. Both return `None` on empty input.
 - Lyrics cache keyed by track id; `lyrics_content(id)` helper is shared by

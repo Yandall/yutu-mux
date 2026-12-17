@@ -109,6 +109,7 @@ fn rename_playlist_updates_title_only() {
         title: "Song".into(),
         artist: "Someone".into(),
         album: None,
+        album_id: None,
         duration_secs: 200,
         thumbnail_url: None,
         thumbnail_large_url: None,
@@ -294,6 +295,7 @@ fn playlists_crud_persists() {
         title: "Come Together".into(),
         artist: "The Beatles".into(),
         album: Some("Abbey Road".into()),
+        album_id: None,
         duration_secs: 259,
         thumbnail_url: None,
         thumbnail_large_url: None,
@@ -321,6 +323,7 @@ fn server_playlist_sync_refreshes_title_and_tracks() {
         title: format!("Song {id}"),
         artist: "Someone".into(),
         album: None,
+        album_id: None,
         duration_secs: 200,
         thumbnail_url: None,
         thumbnail_large_url: None,
@@ -348,6 +351,7 @@ fn remove_from_middle_keeps_order() {
         title: format!("Song {id}"),
         artist: "Someone".into(),
         album: None,
+        album_id: None,
         duration_secs: 200,
         thumbnail_url: None,
         thumbnail_large_url: None,
@@ -394,6 +398,7 @@ fn big_playlist_sync_and_remove_round_trips() {
             title: format!("Song {i}"),
             artist: "Someone".into(),
             album: None,
+            album_id: None,
             duration_secs: 200,
             thumbnail_url: None,
             thumbnail_large_url: None,
@@ -420,6 +425,7 @@ fn playlist_art_round_trips() {
         title: "Come Together".into(),
         artist: "The Beatles".into(),
         album: Some("Abbey Road".into()),
+        album_id: None,
         duration_secs: 259,
         thumbnail_url: Some("https://example.invalid/s".into()),
         thumbnail_large_url: Some("https://example.invalid/l".into()),
@@ -482,6 +488,7 @@ fn cached_fixture(id: &str) -> Track {
         title: format!("title-{id}"),
         artist: "Someone".into(),
         album: None,
+        album_id: None,
         duration_secs: 200,
         thumbnail_url: Some("https://example.invalid/s".into()),
         thumbnail_large_url: Some("https://example.invalid/l".into()),
@@ -534,6 +541,7 @@ fn bare_id_rows_never_poison_cache() {
         title: String::new(),
         artist: String::new(),
         album: None,
+        album_id: None,
         duration_secs: 0,
         thumbnail_url: None,
         thumbnail_large_url: None,
@@ -566,6 +574,7 @@ fn upsert_heals_pre_art_playlist_rows() {
         title: "Come Together".into(),
         artist: "The Beatles".into(),
         album: Some("Abbey Road".into()),
+        album_id: None,
         duration_secs: 259,
         thumbnail_url: None,
         thumbnail_large_url: None,
@@ -764,4 +773,50 @@ fn parse_music_link_reads_albums_artists_and_playlists() {
     ] {
         assert_eq!(parse_music_link(bad), None, "{bad:?}");
     }
+}
+
+#[test]
+fn album_ids_persist_and_survive_sources_without_one() {
+    let s = LibraryStore::in_memory().unwrap();
+    let mut t = cached_fixture("a1");
+    t.album = Some("Hybrid Theory".into());
+    t.album_id = Some("MPREb_hybrid".into());
+    s.upsert_track(&t).unwrap();
+    assert_eq!(
+        s.cached_track("a1").unwrap().unwrap().album_id.as_deref(),
+        Some("MPREb_hybrid")
+    );
+    // A source that names the album but not its id keeps the id.
+    let mut bare = t.clone();
+    bare.album_id = None;
+    s.upsert_track(&bare).unwrap();
+    assert_eq!(
+        s.all_cached_tracks().unwrap()[0].album_id.as_deref(),
+        Some("MPREb_hybrid")
+    );
+    // A different album drops the stale id instead of mislinking it.
+    bare.album = Some("Meteora".into());
+    s.upsert_track(&bare).unwrap();
+    assert_eq!(s.cached_track("a1").unwrap().unwrap().album_id, None);
+}
+
+#[test]
+fn playlist_rows_store_and_heal_album_ids() {
+    let s = LibraryStore::in_memory().unwrap();
+    s.create_playlist("u1", "Gym").unwrap();
+    let mut with_id = cached_fixture("p1");
+    with_id.album = Some("A".into());
+    with_id.album_id = Some("MPREb_aaaa".into());
+    let mut without = cached_fixture("p2");
+    without.album = Some("B".into());
+    s.add_to_playlist("u1", &with_id).unwrap();
+    s.add_to_playlist("u1", &without).unwrap();
+    let rows = &s.user_playlists().unwrap()[0].tracks;
+    assert_eq!(rows[0].album_id.as_deref(), Some("MPREb_aaaa"));
+    assert_eq!(rows[1].album_id, None);
+    // Seeing the song again with its id heals the stored row.
+    without.album_id = Some("MPREb_bbbb".into());
+    s.upsert_track(&without).unwrap();
+    let rows = &s.user_playlists().unwrap()[0].tracks;
+    assert_eq!(rows[1].album_id.as_deref(), Some("MPREb_bbbb"));
 }

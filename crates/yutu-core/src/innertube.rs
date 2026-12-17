@@ -413,6 +413,7 @@ impl InnertubeBackend {
             .iter()
             .map(|t| {
                 let mut track = album_song_to_track(t, &artist, &album.title);
+                track.album_id = crate::share::album_browse_id(album_id);
                 track.thumbnail_url = small.clone();
                 track.thumbnail_large_url = large.clone();
                 track
@@ -2114,6 +2115,10 @@ pub(crate) fn song_to_track(song: &SearchResultSong) -> Track {
         title: song.title.clone(),
         artist: song.artist.clone(),
         album: song.album.as_ref().map(|a| a.name.clone()),
+        album_id: song
+            .album
+            .as_ref()
+            .and_then(|a| crate::share::album_browse_id(a.id.get_raw())),
         duration_secs: parse_duration_secs(&song.duration),
         thumbnail_url: pick_thumb_url(&song.thumbnails),
         thumbnail_large_url: pick_large_thumb_url(&song.thumbnails),
@@ -2193,6 +2198,7 @@ pub(crate) fn artist_song_to_track(song: &ArtistSong) -> Track {
         title: song.title.clone(),
         artist: join_names(song.artists.iter().map(|a| a.name.as_str())),
         album: Some(song.album.name.clone()).filter(|name| !name.is_empty()),
+        album_id: crate::share::album_browse_id(song.album.id.get_raw()),
         duration_secs: 0,
         thumbnail_url: None,
         thumbnail_large_url: None,
@@ -2211,6 +2217,7 @@ pub(crate) fn album_song_to_track(song: &AlbumSong, artist: &str, album: &str) -
         title: song.title.clone(),
         artist: artist.to_string(),
         album: Some(album.to_string()).filter(|name| !name.is_empty()),
+        album_id: None,
         duration_secs: parse_duration_secs(&song.duration),
         thumbnail_url: None,
         thumbnail_large_url: None,
@@ -2228,6 +2235,7 @@ pub(crate) fn table_song_to_track(song: &TableListSong) -> Track {
         title: song.title.clone(),
         artist: join_names(song.artists.iter().map(|a| a.name.as_str())),
         album: Some(song.album.name.clone()).filter(|name| !name.is_empty()),
+        album_id: crate::share::album_browse_id(song.album.id.get_raw()),
         duration_secs: parse_duration_secs(&song.duration),
         thumbnail_url: pick_thumb_url(&song.thumbnails),
         thumbnail_large_url: pick_large_thumb_url(&song.thumbnails),
@@ -2246,6 +2254,7 @@ pub(crate) fn playlist_item_to_track(item: &PlaylistItem) -> Option<Track> {
             title: song.title.clone(),
             artist: join_names(song.artists.iter().map(|a| a.name.as_str())),
             album: Some(song.album.name.clone()).filter(|name| !name.is_empty()),
+            album_id: crate::share::album_browse_id(song.album.id.get_raw()),
             duration_secs: parse_duration_secs(&song.duration),
             thumbnail_url: pick_thumb_url(&song.thumbnails),
             thumbnail_large_url: pick_large_thumb_url(&song.thumbnails),
@@ -2257,6 +2266,7 @@ pub(crate) fn playlist_item_to_track(item: &PlaylistItem) -> Option<Track> {
             title: video.title.clone(),
             artist: video.channel_name.clone(),
             album: None,
+            album_id: None,
             duration_secs: parse_duration_secs(&video.duration),
             thumbnail_url: pick_thumb_url(&video.thumbnails),
             thumbnail_large_url: pick_large_thumb_url(&video.thumbnails),
@@ -2272,6 +2282,7 @@ pub(crate) fn playlist_item_to_track(item: &PlaylistItem) -> Option<Track> {
                 .as_ref()
                 .map(|a| a.name.clone())
                 .filter(|name| !name.is_empty()),
+            album_id: None,
             duration_secs: parse_duration_secs(&song.duration),
             thumbnail_url: None,
             thumbnail_large_url: None,
@@ -2290,6 +2301,7 @@ pub(crate) fn watch_track_to_track(track: &WatchPlaylistTrack) -> Track {
         title: track.title.clone(),
         artist: track.author.clone(),
         album: None,
+        album_id: None,
         duration_secs: parse_duration_secs(&track.duration),
         thumbnail_url: pick_thumb_url(&track.thumbnails),
         thumbnail_large_url: pick_large_thumb_url(&track.thumbnails),
@@ -2384,6 +2396,7 @@ pub(crate) fn tolerant_row_to_track(item: &serde_json::Value) -> Option<Track> {
         (col2, col3.filter(|d| looks_like_duration(d)))
     };
     let album = album.filter(|a| !a.is_empty() && !looks_like_duration(a));
+    let album_id = album.as_ref().and_then(|_| row_album_id(r));
     let duration = fixed_text(r)
         .or(flex_duration)
         .map(|d| parse_duration_secs(&d))
@@ -2395,6 +2408,7 @@ pub(crate) fn tolerant_row_to_track(item: &serde_json::Value) -> Option<Track> {
         title,
         artist,
         album,
+        album_id,
         duration_secs: duration,
         thumbnail_url: small,
         thumbnail_large_url: large,
@@ -2404,6 +2418,24 @@ pub(crate) fn tolerant_row_to_track(item: &serde_json::Value) -> Option<Track> {
 }
 
 /// All run texts of flex column `col` (empty when absent).
+/// The album browse id a song row's flex column runs link to (the album
+/// run's `browseEndpoint`), so the album needs no title lookup later.
+pub(crate) fn row_album_id(r: &serde_json::Value) -> Option<String> {
+    r.get("flexColumns")?
+        .as_array()?
+        .iter()
+        .filter_map(|c| {
+            c.pointer("/musicResponsiveListItemFlexColumnRenderer/text/runs")
+                .and_then(serde_json::Value::as_array)
+        })
+        .flatten()
+        .filter_map(|run| {
+            run.pointer("/navigationEndpoint/browseEndpoint/browseId")
+                .and_then(serde_json::Value::as_str)
+        })
+        .find_map(crate::share::album_browse_id)
+}
+
 pub(crate) fn flex_runs(r: &serde_json::Value, col: usize) -> Vec<String> {
     let pointer = format!("/flexColumns/{col}/musicResponsiveListItemFlexColumnRenderer/text/runs");
     r.pointer(&pointer)

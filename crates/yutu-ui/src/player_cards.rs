@@ -143,6 +143,43 @@ impl AppState {
         self.busy_icon_pill("shuffle", label, msg)
     }
 
+    /// Artist header Subscribe / Subscribed pill (YTM style): label
+    /// plus the short subscriber count, accent outline until
+    /// subscribed. The label inherits the button's text color.
+    pub(crate) fn subscribe_pill(
+        &self,
+        channel: &str,
+        subscribed: bool,
+        count: Option<&str>,
+    ) -> iced::Element<'static, Message> {
+        use iced::widget::{button, container, row, text};
+        let label = if subscribed {
+            self.language.subscribed()
+        } else {
+            self.language.subscribe()
+        };
+        let mut content = row![text(label).size(ICON_PILL_TEXT).font(bold_font())]
+            .spacing(ICON_PILL_GAP)
+            .align_y(iced::alignment::Vertical::Center);
+        if let Some(count) = count {
+            content = content.push(text(count.to_string()).size(ICON_PILL_TEXT));
+        }
+        button(
+            container(content)
+                .height(iced::Fill)
+                .align_y(iced::alignment::Vertical::Center),
+        )
+        .style(if subscribed {
+            ghost_button
+        } else {
+            subscribe_button
+        })
+        .on_press(Message::ToggleArtistSubscribe(channel.to_string()))
+        .padding([0.0, ICON_PILL_PAD_X])
+        .height(iced::Length::Fixed(PILL_H))
+        .into()
+    }
+
     /// Hero start-mix control: grey pill with the radio glyph.
     pub(crate) fn mix_pill(&self, label: String, msg: Message) -> iced::Element<'static, Message> {
         self.busy_icon_pill("radio", label, msg)

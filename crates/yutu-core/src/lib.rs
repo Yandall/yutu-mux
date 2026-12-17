@@ -45,6 +45,7 @@ pub mod romaji;
 pub mod scrobble;
 pub mod secure_store;
 pub mod security;
+pub mod share;
 pub mod sign_in_window;
 pub mod song_match;
 pub mod stream;
@@ -136,9 +137,10 @@ pub use lyrics_providers::{
     ytm_timed_to_result, LyricLine, LyricsProvider, LyricsResult, MatchCandidate, MatchQuery,
 };
 pub use models::{
-    hires_thumb_url, Album, Artist, ArtistPage, ArtistShelf, HistoryEntry, Lyrics, LyricsLine,
-    MixedRef, NewPlaylistSpec, Playlist, PlaylistHit, PlaylistPrivacy, QueueSnapshot, SearchAll,
-    SearchResults, ShelfItem, ShelfItemKind, ShelfMore, TopHit, TopKind, Track,
+    hires_thumb_url, Album, Artist, ArtistActions, ArtistPage, ArtistRecs, ArtistShelf,
+    HistoryEntry, Lyrics, LyricsLine, MixedRef, NewPlaylistSpec, Playlist, PlaylistHit,
+    PlaylistPrivacy, QueueSnapshot, SearchAll, SearchResults, ShelfItem, ShelfItemKind, ShelfMore,
+    TopHit, TopKind, Track,
 };
 #[cfg(feature = "innertube")]
 pub use play_report::report_play;
