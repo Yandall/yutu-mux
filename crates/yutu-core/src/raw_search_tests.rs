@@ -650,3 +650,25 @@ async fn live_filtered_artist_search_finds_queen() {
         "Queen missing from filtered artists"
     );
 }
+
+#[test]
+fn ep_rows_keep_their_artist() {
+    let item: Value = serde_json::from_str(
+        r#"{
+          "flexColumns": [
+            {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": "yaxzerothree"}]}}},
+            {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [
+              {"text": "EP"}, {"text": " • "}, {"text": "Juna Field"}, {"text": " • "}, {"text": "2026"}
+            ]}}}
+          ],
+          "navigationEndpoint": {"browseEndpoint": {"browseId": "MPREb_HL2QTRAh5qM"}}
+        }"#,
+    )
+    .unwrap();
+    let mut out = SearchAll::default();
+    let mut rows = Vec::new();
+    push_item(&mut out, &mut rows, &item, None);
+    assert_eq!(out.albums.len(), 1);
+    assert_eq!(out.albums[0].artist, "Juna Field");
+    assert_eq!(out.albums[0].year, Some(2026));
+}

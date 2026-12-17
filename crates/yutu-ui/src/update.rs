@@ -3362,6 +3362,7 @@ impl AppState {
                         if self.album_owner(&route_id).is_none() {
                             Self::alias_insert(&mut self.album_alias, title, browse.clone());
                         }
+                        self.remember_album_link(&route_id, &browse);
                         Self::alias_insert(&mut self.album_alias, route_id, browse.clone());
                         if !self.album_live.contains_key(&browse) {
                             self.album_loading = Some(browse.clone());

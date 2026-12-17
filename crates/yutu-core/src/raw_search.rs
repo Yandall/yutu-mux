@@ -432,7 +432,9 @@ pub(crate) fn token_kind(token: &str) -> Option<u8> {
         }
         "video" | "vídeo" | "vidéo" => Some(1),
         "artist" | "artista" | "artiste" | "künstler" | "kunstler" => Some(2),
-        "album" | "álbum" | "single" | "sencillo" | "singolo" => Some(3),
+        // EPs are albums too ("EP • Artist • 2026"): without the token
+        // the artist slot would read "EP".
+        "album" | "álbum" | "single" | "sencillo" | "singolo" | "ep" => Some(3),
         "playlist" | "lista" | "liste" => Some(4),
         _ => None,
     }

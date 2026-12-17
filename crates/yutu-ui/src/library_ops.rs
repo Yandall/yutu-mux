@@ -1611,6 +1611,41 @@ impl AppState {
     /// poison lookups for the page being viewed. Plain `HashMap`
     /// insert: aliases are tiny strings, capped only by distinct
     /// pages visited.
+    /// Parse the saved library album ids (see [`ALBUM_LINKS_PREF`]):
+    /// only synthetic routes with a shareable album id survive, so a
+    /// corrupt or foreign entry never feeds a bad link.
+    pub(crate) fn parse_album_links(raw: &str) -> Vec<(String, String)> {
+        serde_json::from_str::<Vec<(String, String)>>(raw)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|(route, id)| {
+                route.starts_with("ax-") && yutu_core::share::album_link(id).is_some()
+            })
+            .collect()
+    }
+
+    /// Save a library album's looked-up id (newest last, capped).
+    pub(crate) fn remember_album_link(&self, route: &str, browse: &str) {
+        if !route.starts_with("ax-") || yutu_core::share::album_link(browse).is_none() {
+            return;
+        }
+        let Ok(store) = yutu_core::LibraryStore::open(&self.library_path) else {
+            return;
+        };
+        let mut links = store
+            .get_pref(ALBUM_LINKS_PREF)
+            .unwrap_or(None)
+            .map(|raw| Self::parse_album_links(&raw))
+            .unwrap_or_default();
+        links.retain(|(r, _)| r != route);
+        links.push((route.to_string(), browse.to_string()));
+        let excess = links.len().saturating_sub(ALBUM_LINKS_CAP);
+        links.drain(..excess);
+        if let Ok(raw) = serde_json::to_string(&links) {
+            let _ = store.set_pref(ALBUM_LINKS_PREF, &raw);
+        }
+    }
+
     pub(crate) fn alias_insert(map: &mut HashMap<String, String>, key: String, value: String) {
         if !key.trim().is_empty() && !value.trim().is_empty() {
             map.insert(key, value);

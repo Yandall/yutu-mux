@@ -389,6 +389,12 @@ impl AppState {
         }
         // Favorites' manual order survives restarts.
         if let Ok(store) = LibraryStore::open(&state.library_path) {
+            // Library albums looked up before: their links are instant.
+            if let Some(raw) = store.get_pref(ALBUM_LINKS_PREF).unwrap_or(None) {
+                for (route, browse) in Self::parse_album_links(&raw) {
+                    state.album_alias.insert(route, browse);
+                }
+            }
             if let Some(raw) = store.get_pref(FAVORITES_ORDER_PREF).unwrap_or(None) {
                 state.favorites_order = raw
                     .lines()

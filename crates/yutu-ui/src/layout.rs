@@ -732,6 +732,12 @@ pub(crate) const SEARCH_PILL_CHROME: f32 = 8.0 + 4.0 + 14.0 + 20.0 + 12.0 + 1.0 
 /// Playlist input chrome: padding (2 x 10), border, breathing room.
 /// Pref holding Favorites' manual order (one track id per line).
 pub(crate) const FAVORITES_ORDER_PREF: &str = "favorites_manual_order";
+/// Library albums' YouTube Music ids found by lookup (JSON pairs of
+/// `ax-` route and browse id, newest last), so each album is looked
+/// up once and its Copy link is instant afterwards, across restarts.
+pub(crate) const ALBUM_LINKS_PREF: &str = "album_links";
+/// Most album ids kept (oldest dropped first).
+pub(crate) const ALBUM_LINKS_CAP: usize = 3000;
 pub(crate) const PL_SEARCH_CHROME: f32 = 20.0 + 2.0 + 16.0;
 
 /// Search field grow/shrink duration: fixed (not the Settings speed,

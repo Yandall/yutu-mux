@@ -16516,3 +16516,40 @@ fn artist_menu_dont_recommend_waits_for_the_page() {
             .hidden
     );
 }
+
+#[test]
+fn library_album_ids_are_saved_once_found() {
+    let mut s = test_state();
+    let route = AppState::album_route("yaxzerothree", "Juna Field");
+    s.album_resolving = Some(route.clone());
+    let _ = s.update(Message::AlbumBrowseResolved {
+        route_id: route.clone(),
+        title: "yaxzerothree".into(),
+        result: Ok("MPREb_HL2QTRAh5qM".into()),
+    });
+    let store = yutu_core::LibraryStore::open(&s.library_path).unwrap();
+    let raw = store.get_pref(ALBUM_LINKS_PREF).unwrap().unwrap();
+    assert_eq!(
+        AppState::parse_album_links(&raw),
+        vec![(route.clone(), "MPREb_HL2QTRAh5qM".to_string())]
+    );
+    // Saving again replaces, never duplicates.
+    s.remember_album_link(&route, "MPREb_other");
+    let raw = store.get_pref(ALBUM_LINKS_PREF).unwrap().unwrap();
+    assert_eq!(AppState::parse_album_links(&raw).len(), 1);
+    // A fresh start knows it: the link is instant, no lookup.
+    let (fresh, _) = AppState::with_library_path(s.library_path.clone());
+    assert_eq!(
+        fresh.album_share_link(&route).as_deref(),
+        Some("https://music.youtube.com/browse/MPREb_other")
+    );
+    // Only library routes with a real album id are kept.
+    let parsed = AppState::parse_album_links(
+        r#"[["ax-A\u001fB","MPREb_ok"],["MPREb_x","MPREb_y"],["ax-C","not an id"]]"#,
+    );
+    assert_eq!(
+        parsed,
+        vec![("ax-A\u{1f}B".to_string(), "MPREb_ok".to_string())]
+    );
+    assert!(AppState::parse_album_links("garbage").is_empty());
+}
