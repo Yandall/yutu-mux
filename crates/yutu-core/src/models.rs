@@ -247,6 +247,31 @@ pub struct ArtistPage {
     pub name: String,
     pub thumbnail_url: Option<String>,
     pub shelves: Vec<ArtistShelf>,
+    /// Header actions (subscribe button, hide-recommendations toggle):
+    /// empty on old caches and pages that offer none.
+    #[serde(default)]
+    pub actions: ArtistActions,
+}
+
+/// Artist header actions as the server offers them to this session.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArtistActions {
+    /// Subscription state; `None` when the page has no subscribe button.
+    pub subscribed: Option<bool>,
+    /// Short subscriber count shown on the button (e.g. `"19.2M"`).
+    pub subscribers: Option<String>,
+    /// "Hide artist recommendations" toggle, when offered.
+    pub recs: Option<ArtistRecs>,
+}
+
+/// Feedback tokens of the header's hide-recommendations toggle: each
+/// is sent once to `youtubei/v1/feedback` to flip the state.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArtistRecs {
+    pub hide_token: String,
+    pub unhide_token: String,
+    /// True while the artist is hidden from recommendations.
+    pub hidden: bool,
 }
 
 /// Server-ranked top result kind (the web's "Top result" hero).

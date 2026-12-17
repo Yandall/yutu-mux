@@ -3663,7 +3663,37 @@ impl AppState {
                     ),
                 };
                 let photo = self.artist_photo(&name);
-                column![
+                // The menu keys on the channel once known (its actions
+                // read the channel's page), else on the route itself.
+                let menu_id = channel.clone().unwrap_or_else(|| id.clone());
+                let mut actions: Vec<iced::Element<'_, Message>> = vec![
+                    self.play_pill(Message::PlayAll),
+                    self.shuffle_pill(self.language.shuffle_label(), Message::PlayAllShuffled),
+                    radio_btn,
+                ];
+                // Subscribe (signed in, once the page says where the
+                // account stands), then the vertical-dots menu button.
+                if let (Some(c), Some(page)) = (
+                    channel.as_deref(),
+                    self.artist_page(id).filter(|_| self.signed_in()),
+                ) {
+                    if let Some(subscribed) = page.actions.subscribed {
+                        actions.push(self.subscribe_pill(
+                            c,
+                            subscribed,
+                            page.actions.subscribers.as_deref(),
+                        ));
+                    }
+                }
+                actions.push(
+                    button(ctrl_box(btn_icon("ellipsis-vertical", 18.0, tk().text)))
+                        .style(icon_hover)
+                        .on_press(Message::OpenArtistMenu(menu_id.clone()))
+                        .padding(11)
+                        .into(),
+                );
+                // Right-click anywhere on the header opens the same menu.
+                let header = mouse_area(
                     self.hero_header(
                         photo.as_deref(),
                         160.0,
@@ -3680,23 +3710,20 @@ impl AppState {
                                     &fmt_time(total as f64),
                                 ),
                             ),
-                            row![
-                                self.play_pill(Message::PlayAll),
-                                self.shuffle_pill(
-                                    self.language.shuffle_label(),
-                                    Message::PlayAllShuffled
-                                ),
-                                radio_btn,
-                            ]
-                            .spacing(8)
-                            .align_y(iced::alignment::Vertical::Center)
-                            .wrap()
-                            .vertical_spacing(8),
+                            iced::widget::Row::with_children(actions)
+                                .spacing(8)
+                                .align_y(iced::alignment::Vertical::Center)
+                                .wrap()
+                                .vertical_spacing(8),
                         ]
                         .spacing(6)
                         .width(Fill)
                         .into(),
                     ),
+                )
+                .on_right_press(Message::OpenArtistMenu(menu_id));
+                column![
+                    header,
                     Self::section(self.language, self.language.popular(), popular),
                     show_all,
                     below,
@@ -5093,17 +5120,30 @@ impl AppState {
                         sub,
                     ))
                 }
-                CollectionMenu::Artist(id) => self.artist_hit(id).map(|a| {
-                    let photo = a
-                        .thumbnail_url
-                        .as_deref()
-                        .map(|u| yutu_core::hires_thumb_url(u, 544));
-                    (
-                        self.art_thumb(photo.as_deref(), 56.0),
-                        a.name.clone(),
-                        "Artist".to_string(),
-                    )
-                }),
+                // Search/shelf hits carry their photo; the artist page's
+                // own menu falls back to the page's name and photo.
+                CollectionMenu::Artist(id) => {
+                    let (name, photo) = match self.artist_hit(id) {
+                        Some(a) => (
+                            a.name.clone(),
+                            a.thumbnail_url
+                                .as_deref()
+                                .map(|u| yutu_core::hires_thumb_url(u, 544)),
+                        ),
+                        None => {
+                            let name = self.resolve_artist_name(id);
+                            let photo = self.artist_photo(&name);
+                            (name, photo)
+                        }
+                    };
+                    (!name.is_empty()).then(|| {
+                        (
+                            self.art_thumb(photo.as_deref(), 56.0),
+                            name,
+                            self.language.artist_label(),
+                        )
+                    })
+                }
                 CollectionMenu::Playlist(id) => self.remote_playlist_hit(id).map(|p| {
                     (
                         self.playlist_art(&p, 56.0),
@@ -5143,6 +5183,8 @@ impl AppState {
                 _ => Vec::new(),
             };
             let mut album_toggle_idx: Option<usize> = None;
+            // Artist menus end with Don't recommend (after Copy link).
+            let mut recs_item: Option<iced::Element<'_, Message>> = None;
             if let Some((art, title, sub)) = hit {
                 let mut items: Vec<iced::Element<'_, Message>> = Vec::new();
                 match menu.clone() {
@@ -5193,7 +5235,38 @@ impl AppState {
                         let name = self
                             .artist_hit(&id)
                             .map(|a| a.name.clone())
-                            .unwrap_or_default();
+                            .unwrap_or_else(|| self.resolve_artist_name(&id));
+                        // Signed-in only: the page's hide-recommendations
+                        // toggle (thumbs-down filled while hidden).
+                        if let Some(recs) = self
+                            .signed_in()
+                            .then(|| self.artist_page(&id))
+                            .flatten()
+                            .and_then(|p| p.actions.recs.as_ref())
+                        {
+                            let (color, label) = if recs.hidden {
+                                (tk().accent, self.language.recommend_again())
+                            } else {
+                                (tk().text, self.language.dont_recommend())
+                            };
+                            let channel = self.artist_channel_id(&id).unwrap_or_else(|| id.clone());
+                            recs_item = Some(
+                                row_button(
+                                    row![
+                                        thumbs_down_icon(recs.hidden, 14.0, color),
+                                        btn_text(label, 14),
+                                    ]
+                                    .spacing(8)
+                                    .align_y(iced::alignment::Vertical::Center)
+                                    .width(Fill),
+                                )
+                                .style(hover_row)
+                                .on_press(Message::ToggleArtistRecs(channel))
+                                .padding(8)
+                                .width(Fill)
+                                .into(),
+                            );
+                        }
                         let tracks = self.artist_tracks(&name);
                         if let Some(seed) = tracks.first().map(|t| t.id.clone()) {
                             items.push(menu_item(
@@ -5283,6 +5356,7 @@ impl AppState {
                         Message::CopyLink(url),
                     ));
                 }
+                items.extend(recs_item);
                 let coll_menu = container(
                     column![
                         row![

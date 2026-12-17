@@ -2478,6 +2478,13 @@ impl AppState {
             }
             Message::OpenArtistMenu(id) => {
                 self.open_coll_for(CollectionMenu::Artist(id.clone()));
+                let mut tasks = Vec::new();
+                // Signed in: the menu's Don't recommend reads its token
+                // from the artist page, so a card menu warms it.
+                #[cfg(feature = "innertube")]
+                if self.coll_menu.is_some() && self.signed_in() && id.starts_with("UC") {
+                    tasks.extend(self.artist_page_fetch(&id));
+                }
                 // Same contract (the menu reads the hit thumb at 544).
                 if let Some(url) = self
                     .artist_hit(&id)
@@ -2485,7 +2492,84 @@ impl AppState {
                     .map(|u| yutu_core::hires_thumb_url(&u, 544))
                 {
                     self.publish_mpris();
-                    return iced::Task::batch(self.artwork_tasks_for_urls(&[url]));
+                    tasks.extend(self.artwork_tasks_for_urls(&[url]));
+                }
+                return iced::Task::batch(tasks);
+            }
+            Message::ToggleArtistSubscribe(channel_id) => {
+                let Some(now) = self
+                    .artist_pages
+                    .get(&channel_id)
+                    .and_then(|p| p.actions.subscribed)
+                else {
+                    return iced::Task::none();
+                };
+                if !self.signed_in() {
+                    return iced::Task::none();
+                }
+                let want = !now;
+                self.set_artist_subscribed(&channel_id, want);
+                return Self::artist_subscribe_task(channel_id, want);
+            }
+            Message::ArtistSubscribeSynced {
+                channel_id,
+                subscribed,
+                result,
+            } => {
+                if let Err(e) = result {
+                    yutu_core::app_log::warn(
+                        "yutu-sync",
+                        format!("subscribe={subscribed} {channel_id}: {e}"),
+                    );
+                    self.set_artist_subscribed(&channel_id, !subscribed);
+                    let name = self.resolve_artist_name(&channel_id);
+                    let label = if subscribed {
+                        self.language.fail_subscribe(&name)
+                    } else {
+                        self.language.fail_unsubscribe(&name)
+                    };
+                    self.status = Self::failure_status(label, &e);
+                }
+            }
+            Message::ToggleArtistRecs(channel_id) => {
+                self.close_menu();
+                let Some(recs) = self
+                    .artist_pages
+                    .get(&channel_id)
+                    .and_then(|p| p.actions.recs.clone())
+                else {
+                    return iced::Task::none();
+                };
+                if !self.signed_in() {
+                    return iced::Task::none();
+                }
+                let hide = !recs.hidden;
+                let token = if hide {
+                    recs.hide_token
+                } else {
+                    recs.unhide_token
+                };
+                self.set_artist_recs_hidden(&channel_id, hide);
+                return Self::artist_recs_task(channel_id, hide, token);
+            }
+            Message::ArtistRecsSynced {
+                channel_id,
+                hidden,
+                result,
+            } => {
+                if let Err(e) = result {
+                    yutu_core::app_log::warn(
+                        "yutu-sync",
+                        format!("hide-recs={hidden} {channel_id}: {e}"),
+                    );
+                    self.set_artist_recs_hidden(&channel_id, !hidden);
+                    let name = self.resolve_artist_name(&channel_id);
+                    let label = if hidden {
+                        self.language.fail_hide_artist(&name)
+                    } else {
+                        self.language.fail_unhide_artist(&name)
+                    };
+                    self.status = Self::failure_status(label, &e);
                 }
             }
             Message::OpenSearchPlaylistMenu(id) => {

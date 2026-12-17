@@ -6,6 +6,8 @@
 
 - Copy link: right-click a song, album, artist or playlist to copy its
   YouTube Music link (also `ctl link`).
+- Artist pages: Subscribe button with the subscriber count, and a
+  "⋮" menu (also on right-click) with Copy link and Don't recommend.
 - Scrolling the Now Playing lyrics by hand shows a "Back to autoscroll"
   button that brings the lyrics back to the current line (#180).
 - Sign in with Google: Settings > Account opens Google's sign-in page

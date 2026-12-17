@@ -1054,6 +1054,24 @@ pub enum Message {
     /// as the track and playlist menus.
     OpenAlbumMenu(String),
     OpenArtistMenu(String),
+    /// Artist header Subscribe button (channel id): flips the shown
+    /// state at once, the server call reverts it on failure.
+    ToggleArtistSubscribe(String),
+    /// Server answer for [`Message::ToggleArtistSubscribe`].
+    ArtistSubscribeSynced {
+        channel_id: String,
+        subscribed: bool,
+        result: Result<(), String>,
+    },
+    /// Artist menu "Don't recommend" / "Recommend again" (channel id):
+    /// sends the page's hide/unhide feedback token, same revert rule.
+    ToggleArtistRecs(String),
+    /// Server answer for [`Message::ToggleArtistRecs`].
+    ArtistRecsSynced {
+        channel_id: String,
+        hidden: bool,
+        result: Result<(), String>,
+    },
     OpenSearchPlaylistMenu(String),
     /// Play a playlist from the top (clears the queue first).
     PlayPlaylist(String),

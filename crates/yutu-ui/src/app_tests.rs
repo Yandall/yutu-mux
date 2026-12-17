@@ -9252,6 +9252,7 @@ fn snapshot_artist_page() -> yutu_core::ArtistPage {
             .collect()
     };
     yutu_core::ArtistPage {
+        actions: Default::default(),
         name: "Queen".into(),
         thumbnail_url: None,
         shelves: vec![
@@ -9340,6 +9341,7 @@ fn layout_snapshots() {
         "album",
         "artist",
         "artistmore",
+        "artistmenu",
         "settings",
         "fontmenu",
         "nowplaying",
@@ -9513,7 +9515,7 @@ fn layout_snapshots() {
                     s.album_resolving = None;
                     s.hovered_track = Some(track_hover_key("album", "t4"));
                 }
-                "artist" | "artistmore" => {
+                "artist" | "artistmore" | "artistmenu" => {
                     // Live top songs plus every server shelf (offline:
                     // the page lands by hand).
                     let ids: Vec<String> = tracks.iter().map(|t| t.id.clone()).collect();
@@ -9527,6 +9529,21 @@ fn layout_snapshots() {
                         channel_id: "UCq".into(),
                         result: Ok(snapshot_artist_page()),
                     });
+                    // Signed in: Subscribe pill plus the header menu
+                    // (Copy link, Don't recommend) open.
+                    #[cfg(feature = "innertube")]
+                    if name == "artistmenu" {
+                        s.cookie_logged_in = true;
+                        if let Some(page) = s.artist_pages.get_mut("UCq") {
+                            page.actions = yutu_core::ArtistActions {
+                                subscribed: Some(false),
+                                subscribers: Some("19.2M".into()),
+                                recs: Some(yutu_core::ArtistRecs::default()),
+                            };
+                        }
+                        s.cursor = Some(iced::Point::new(w * 0.45, 260.0));
+                        let _ = s.update(Message::OpenArtistMenu("UCq".into()));
+                    }
                     if name == "artistmore" {
                         let _ = s.update(Message::OpenArtistShelfMore {
                             channel: "UCq".into(),
@@ -15919,6 +15936,7 @@ fn pasted_artist_and_playlist_links_open_their_pages() {
         landed: LinkLanded::Artist {
             id: channel.into(),
             result: Ok(yutu_core::ArtistPage {
+                actions: Default::default(),
                 name: "The Beatles".into(),
                 thumbnail_url: None,
                 shelves: Vec::new(),
@@ -16058,6 +16076,7 @@ fn enter_while_an_artist_link_loads_opens_the_page() {
         landed: LinkLanded::Artist {
             id: channel.into(),
             result: Ok(yutu_core::ArtistPage {
+                actions: Default::default(),
                 name: "Static-X".into(),
                 thumbnail_url: None,
                 shelves: Vec::new(),
@@ -16131,6 +16150,7 @@ fn at_name_handle_missing_from_results_is_fetched_and_leads() {
         landed: LinkLanded::Artists {
             channel: Some("UC78hVSliukmLMdERG-FvwCw".into()),
             page: Some(yutu_core::ArtistPage {
+                actions: Default::default(),
                 name: "Static-X".into(),
                 thumbnail_url: None,
                 shelves: Vec::new(),
@@ -16231,4 +16251,81 @@ fn copy_link_closes_menus_and_resolves_share_ids() {
         s.artist_share_link("Queen").as_deref(),
         Some("https://music.youtube.com/channel/UCqueen1")
     );
+}
+
+/// Signed-in artist page with the header actions the server offers.
+#[cfg(feature = "innertube")]
+fn artist_page_with_actions() -> AppState {
+    let mut s = test_state();
+    s.cookie_logged_in = true;
+    s.artist_alias.insert("Queen".into(), "UCq".into());
+    let _ = s.update(Message::OpenArtist("Queen".into()));
+    s.artist_loading = None;
+    s.artist_page_loading = None;
+    let mut page = snapshot_artist_page();
+    page.actions = yutu_core::ArtistActions {
+        subscribed: Some(false),
+        subscribers: Some("19.2M".into()),
+        recs: Some(yutu_core::ArtistRecs {
+            hide_token: "HIDE".into(),
+            unhide_token: "UNHIDE".into(),
+            hidden: false,
+        }),
+    };
+    let _ = s.update(Message::ArtistPageLoaded {
+        channel_id: "UCq".into(),
+        result: Ok(page),
+    });
+    s
+}
+
+#[test]
+#[cfg(feature = "innertube")]
+fn artist_subscribe_flips_at_once_and_reverts_on_failure() {
+    let mut s = artist_page_with_actions();
+    let _ = s.view();
+    let _ = s.update(Message::ToggleArtistSubscribe("UCq".into()));
+    assert_eq!(s.artist_pages["UCq"].actions.subscribed, Some(true));
+    let _ = s.view();
+    let _ = s.update(Message::ArtistSubscribeSynced {
+        channel_id: "UCq".into(),
+        subscribed: true,
+        result: Err("boom".into()),
+    });
+    assert_eq!(s.artist_pages["UCq"].actions.subscribed, Some(false));
+    assert!(s.language.is_failure_line(&s.status));
+    // Signed out: the button is gone and the message does nothing.
+    s.cookie_logged_in = false;
+    s.logged_in = false;
+    let _ = s.update(Message::ToggleArtistSubscribe("UCq".into()));
+    assert_eq!(s.artist_pages["UCq"].actions.subscribed, Some(false));
+}
+
+#[test]
+#[cfg(feature = "innertube")]
+fn artist_menu_opens_from_its_page_and_hides_recommendations() {
+    let mut s = artist_page_with_actions();
+    // Header button / right-click send the channel id.
+    let _ = s.update(Message::OpenArtistMenu("UCq".into()));
+    assert_eq!(s.coll_menu, Some(CollectionMenu::Artist("UCq".into())));
+    let _ = s.view();
+    let _ = s.update(Message::ToggleArtistRecs("UCq".into()));
+    assert!(s.coll_menu.is_none());
+    assert!(s.artist_pages["UCq"].actions.recs.as_ref().unwrap().hidden);
+    let _ = s.update(Message::ArtistRecsSynced {
+        channel_id: "UCq".into(),
+        hidden: true,
+        result: Err("boom".into()),
+    });
+    assert!(!s.artist_pages["UCq"].actions.recs.as_ref().unwrap().hidden);
+    assert!(s.language.is_failure_line(&s.status));
+    // A name route with no channel still opens its own menu.
+    let mut s = test_state();
+    s.navigate(Route::Artist("Nobody Known".into()));
+    let _ = s.update(Message::OpenArtistMenu("Nobody Known".into()));
+    assert_eq!(
+        s.coll_menu,
+        Some(CollectionMenu::Artist("Nobody Known".into()))
+    );
+    let _ = s.view();
 }

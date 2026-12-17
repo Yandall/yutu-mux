@@ -545,6 +545,47 @@ impl AppState {
                     }
                 }
             }
+            Command::Subscribe(channel, want) => {
+                let now = self
+                    .artist_pages
+                    .get(&channel)
+                    .and_then(|p| p.actions.subscribed);
+                match now {
+                    _ if !self.signed_in() => {
+                        reply.err("subscribing needs a signed-in session");
+                        return iced::Task::none();
+                    }
+                    None => {
+                        reply.err(format!(
+                            "open the artist page first (`nav artist:{channel}`)"
+                        ));
+                        return iced::Task::none();
+                    }
+                    Some(now) if want == Some(now) => vec![],
+                    Some(_) => vec![Message::ToggleArtistSubscribe(channel)],
+                }
+            }
+            Command::HideArtist(channel, want) => {
+                let now = self
+                    .artist_pages
+                    .get(&channel)
+                    .and_then(|p| p.actions.recs.as_ref())
+                    .map(|r| r.hidden);
+                match now {
+                    _ if !self.signed_in() => {
+                        reply.err("hiding an artist needs a signed-in session");
+                        return iced::Task::none();
+                    }
+                    None => {
+                        reply.err(format!(
+                            "open the artist page first (`nav artist:{channel}`)"
+                        ));
+                        return iced::Task::none();
+                    }
+                    Some(now) if want == Some(now) => vec![],
+                    Some(_) => vec![Message::ToggleArtistRecs(channel)],
+                }
+            }
             Command::Nav(page) => match self.control_nav(&page) {
                 Ok(m) => m,
                 Err(e) => {

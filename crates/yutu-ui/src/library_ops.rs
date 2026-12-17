@@ -866,6 +866,24 @@ impl AppState {
     /// Store a landed shelf page: capped cache, plus the metadata that
     /// lets its cards open like search hits (albums, artists,
     /// playlists) and the channel's own name and photo.
+    /// Shown subscription state of a loaded artist page.
+    pub(crate) fn set_artist_subscribed(&mut self, channel: &str, subscribed: bool) {
+        if let Some(page) = self.artist_pages.get_mut(channel) {
+            page.actions.subscribed = Some(subscribed);
+        }
+    }
+
+    /// Shown hide-recommendations state of a loaded artist page.
+    pub(crate) fn set_artist_recs_hidden(&mut self, channel: &str, hidden: bool) {
+        if let Some(recs) = self
+            .artist_pages
+            .get_mut(channel)
+            .and_then(|p| p.actions.recs.as_mut())
+        {
+            recs.hidden = hidden;
+        }
+    }
+
     pub(crate) fn store_artist_page(&mut self, channel: String, page: yutu_core::ArtistPage) {
         if !page.name.is_empty() {
             // The channel's own header is the newest word on its name

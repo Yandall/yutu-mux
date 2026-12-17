@@ -127,7 +127,7 @@ pub(crate) enum BrowseFail {
 }
 
 impl BrowseFail {
-    fn message(self) -> String {
+    pub(crate) fn message(self) -> String {
         match self {
             BrowseFail::Auth => "browse: session rejected".into(),
             BrowseFail::Other(m) => m,
@@ -143,9 +143,9 @@ async fn post_browse_as(
     post_json_as(BROWSE_URL, body, auth, timeout_secs).await
 }
 
-/// One Innertube JSON POST (browse, resolve_url) with the web client's
-/// headers.
-async fn post_json_as(
+/// One Innertube JSON POST (browse, resolve_url, feedback) with the
+/// web client's headers.
+pub(crate) async fn post_json_as(
     url: &str,
     body: &Value,
     auth: &SearchAuth,

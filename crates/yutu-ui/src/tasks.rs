@@ -583,6 +583,54 @@ impl AppState {
         )
     }
 
+    /// Subscribe to (or unsubscribe from) an artist channel as the
+    /// session; the answer may revert the optimistic button state.
+    #[cfg(feature = "innertube")]
+    pub(crate) fn artist_subscribe_task(
+        channel_id: String,
+        subscribe: bool,
+    ) -> iced::Task<Message> {
+        iced::Task::perform(
+            async move {
+                let result = match Self::session_backend().await {
+                    Ok(b) if subscribe => b.subscribe_artist(&channel_id).await,
+                    Ok(b) => {
+                        b.unsubscribe_artists(std::slice::from_ref(&channel_id))
+                            .await
+                    }
+                    Err(e) => Err(e),
+                };
+                (channel_id, subscribe, result)
+            },
+            |(channel_id, subscribed, result)| Message::ArtistSubscribeSynced {
+                channel_id,
+                subscribed,
+                result,
+            },
+        )
+    }
+
+    /// Send the artist page's hide/unhide recommendations token.
+    #[cfg(feature = "innertube")]
+    pub(crate) fn artist_recs_task(
+        channel_id: String,
+        hidden: bool,
+        token: String,
+    ) -> iced::Task<Message> {
+        iced::Task::perform(
+            async move {
+                let auth = Self::session_search_auth();
+                let result = yutu_core::raw_artist::raw_feedback(&token, &auth).await;
+                (channel_id, hidden, result)
+            },
+            |(channel_id, hidden, result)| Message::ArtistRecsSynced {
+                channel_id,
+                hidden,
+                result,
+            },
+        )
+    }
+
     /// Create the playlist on YouTube Music (best effort): success
     /// migrates the local `u{seq}` shell to the real server id. The
     /// create carries the spec's songs; the ones that landed come back
@@ -823,6 +871,25 @@ impl AppState {
     /// Offline builds: server sync is a no-op (local state is the truth).
     #[cfg(not(feature = "innertube"))]
     pub(crate) fn like_sync_task(_track_id: String, _liked: bool) -> iced::Task<Message> {
+        iced::Task::none()
+    }
+
+    /// Offline builds: no session, nothing to send.
+    #[cfg(not(feature = "innertube"))]
+    pub(crate) fn artist_subscribe_task(
+        _channel_id: String,
+        _subscribe: bool,
+    ) -> iced::Task<Message> {
+        iced::Task::none()
+    }
+
+    /// Offline builds: no session, nothing to send.
+    #[cfg(not(feature = "innertube"))]
+    pub(crate) fn artist_recs_task(
+        _channel_id: String,
+        _hidden: bool,
+        _token: String,
+    ) -> iced::Task<Message> {
         iced::Task::none()
     }
 
