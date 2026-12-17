@@ -1758,8 +1758,10 @@ impl AppState {
         });
         // Two-column Now Playing: only the provider stepper sits above
         // the lyrics inside the scroll (the hero lives beside it).
+        // Two-column Now Playing: the provider stepper sits above the
+        // scroll (it never scrolls), so the lyrics start at its top.
         let mut y = if self.np_two_col() {
-            LYRIC_STEPPER_H + LYRIC_LIST_GAP
+            0.0
         } else {
             LYRIC_HERO_H + LYRIC_LIST_GAP
         };
@@ -2446,24 +2448,15 @@ impl AppState {
         // Wide content: art and titles stay put on the left while only
         // the lyrics column scrolls (no sticky header needed).
         if self.np_two_col() {
-            let lyrics_col = scrollable(
-                column![
-                    container(stepper)
-                        .width(Fill)
-                        .align_x(iced::alignment::Horizontal::Center),
-                    container(self.lyrics_content_in(
-                        &t.id,
-                        self.lyrics_col_w(),
-                        Some(LYRIC_STEPPER_H + LYRIC_LIST_GAP),
-                    ))
-                    .width(iced::Length::Fixed(self.lyrics_col_w())),
-                ]
-                .spacing(LYRIC_LIST_GAP)
-                .width(iced::Length::Fixed(self.lyrics_col_w()))
-                .padding(iced::Padding {
-                    bottom: 40.0,
-                    ..iced::Padding::ZERO
-                }),
+            // The provider stepper (and its romaji toggle) stays put
+            // above the column: only the lyrics scroll.
+            let lyrics_scroll = scrollable(
+                container(self.lyrics_content_in(&t.id, self.lyrics_col_w(), Some(0.0)))
+                    .width(iced::Length::Fixed(self.lyrics_col_w()))
+                    .padding(iced::Padding {
+                        bottom: 40.0,
+                        ..iced::Padding::ZERO
+                    }),
             )
             .height(Fill)
             .direction(iced::widget::scrollable::Direction::Vertical(slim_bar()))
@@ -2476,7 +2469,18 @@ impl AppState {
                     v.content_bounds().height,
                 )
             });
-            let lyrics_col = self.with_resume_follow(lyrics_col.into(), &t.id);
+            // Back to autoscroll pill over the scroll only (the
+            // stepper above never scrolls).
+            let lyrics_scroll = self.with_resume_follow(lyrics_scroll.into(), &t.id);
+            let lyrics_col = column![
+                container(stepper)
+                    .width(Fill)
+                    .align_x(iced::alignment::Horizontal::Center),
+                lyrics_scroll,
+            ]
+            .spacing(LYRIC_LIST_GAP)
+            .width(iced::Length::Fixed(self.lyrics_col_w()))
+            .height(Fill);
             let body: iced::Element<'_, Message> = container(
                 row![
                     // Art and titles centered on the body's height.

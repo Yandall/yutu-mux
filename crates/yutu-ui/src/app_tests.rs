@@ -5824,6 +5824,21 @@ fn now_playing_verses_fade_toward_the_viewport_edges() {
 }
 
 #[test]
+fn two_column_lyrics_scroll_under_a_fixed_stepper() {
+    // Wide enough for art beside lyrics: the provider stepper sits
+    // above the scroll, so the first verse starts at the scroll's top.
+    let mut s = synced_state(1.0);
+    let _ = s.update(Message::WindowResized(iced::Size::new(1600.0, 900.0)));
+    assert!(s.np_two_col());
+    s.drawer_view_h = Some(500.0);
+    let col_w = s.lyrics_col_w();
+    let h0 = s.lyric_row_h("aaa", None, 0, col_w);
+    let y0 = s.lyric_center_y("m1", 0).expect("verse 0 targets");
+    assert!((y0 - (h0 / 2.0 - 250.0)).abs() < 0.5, "got {y0}");
+    let _ = s.drawer_view();
+}
+
+#[test]
 fn lyric_follow_centers_each_verse() {
     // col 560, viewport 540, mini player sizes x1.35 at line height
     // 1.3 plus 8px padding: current row 44.86, one away 32.57, two

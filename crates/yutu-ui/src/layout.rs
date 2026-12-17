@@ -350,8 +350,6 @@ pub(crate) const NP_SCALE_BASE_H: f32 = 640.0;
 pub(crate) const NP_SCALE_MAX: f32 = 1.7;
 /// Share of the Now Playing scale the lyric text follows.
 pub(crate) const NP_TEXT_GROWTH: f32 = 0.6;
-/// Provider stepper height above the lyrics (two-column follow math).
-pub(crate) const LYRIC_STEPPER_H: f32 = 30.0;
 /// Now Playing backdrop: downscale edge (pixels) and cache size.
 pub(crate) const ART_BLUR_PX: u32 = 8;
 pub(crate) const ART_BLUR_CAP: usize = 256;

@@ -55,6 +55,8 @@
   fade toward the top and bottom so new lines fade in as they scroll.
 - Now Playing grows with big windows: the cover, titles and lyrics
   scale up to fill the space instead of leaving wide margins.
+- Now Playing: the lyrics source and romaji buttons stay put at the
+  top while the lyrics scroll under them.
 - The Settings "Cookie import" section is now "Account" and offers
   Sign in with Google (#167).
 - The Flatpak build includes the Sign in with Google window (it now
