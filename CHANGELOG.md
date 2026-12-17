@@ -66,6 +66,10 @@
 
 ### Fixed
 
+- Album and artist menus show every option at once; picking one before
+  its songs load waits for them instead of the option appearing late.
+- Library albums tagged with a reissue's plain title (e.g. "Hybrid
+  Theory") now find their YouTube Music album.
 - Dialogs keep a margin from the window edges on small windows instead
   of touching the frame (#179).
 - macOS: closing the mini player no longer brings the main window to

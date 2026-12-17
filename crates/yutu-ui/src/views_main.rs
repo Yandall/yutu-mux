@@ -5189,40 +5189,40 @@ impl AppState {
                 let mut items: Vec<iced::Element<'_, Message>> = Vec::new();
                 match menu.clone() {
                     CollectionMenu::Album(id) => {
+                        // Every entry from the first frame: one pressed
+                        // before the tracklist lands waits for it
+                        // (`menu_actions.rs`), never pops in later.
                         let (_, artist, _) = self.album_menu_info(&id);
-                        let tracks = album_menu_tracks.clone();
-                        if let Some(seed) = tracks.first().map(|t| t.id.clone()) {
-                            items.push(menu_item(
-                                "play",
-                                self.language.play_label(),
-                                Message::PlayAlbumAt {
-                                    album_id: id.clone(),
-                                    index: 0,
-                                    track_id: seed.clone(),
-                                },
-                            ));
-                            items.push(menu_item(
-                                "shuffle",
-                                self.language.shuffle_play(),
-                                Message::PlayAlbumShuffled(id.clone()),
-                            ));
-                            items.push(menu_item(
-                                "plus",
-                                self.language.add_to_queue(),
-                                Message::QueueAlbum(id.clone()),
-                            ));
-                            album_toggle_idx = Some(items.len());
-                            items.push(self.playlist_flyout_toggle(
-                                "list-plus",
-                                Self::album_submenu_key(&id),
-                                self.language.add_to_playlist(),
-                            ));
-                            items.push(menu_item(
-                                "radio",
-                                self.language.start_mix(),
-                                Message::StartRadio(seed),
-                            ));
-                        }
+                        let entry = |action| Message::AlbumMenu {
+                            album_id: id.clone(),
+                            action,
+                        };
+                        items.push(menu_item(
+                            "play",
+                            self.language.play_label(),
+                            entry(AlbumMenuAction::Play),
+                        ));
+                        items.push(menu_item(
+                            "shuffle",
+                            self.language.shuffle_play(),
+                            entry(AlbumMenuAction::Shuffle),
+                        ));
+                        items.push(menu_item(
+                            "plus",
+                            self.language.add_to_queue(),
+                            entry(AlbumMenuAction::Queue),
+                        ));
+                        album_toggle_idx = Some(items.len());
+                        items.push(self.playlist_flyout_toggle(
+                            "list-plus",
+                            Self::album_submenu_key(&id),
+                            self.language.add_to_playlist(),
+                        ));
+                        items.push(menu_item(
+                            "radio",
+                            self.language.start_mix(),
+                            entry(AlbumMenuAction::Radio),
+                        ));
                         if !artist.is_empty() {
                             items.push(menu_item(
                                 "user-round",
@@ -5232,28 +5232,24 @@ impl AppState {
                         }
                     }
                     CollectionMenu::Artist(id) => {
-                        let name = self
-                            .artist_hit(&id)
-                            .map(|a| a.name.clone())
-                            .unwrap_or_else(|| self.resolve_artist_name(&id));
-                        // Signed-in only: the page's hide-recommendations
-                        // toggle (thumbs-down filled while hidden).
-                        if let Some(recs) = self
-                            .signed_in()
-                            .then(|| self.artist_page(&id))
-                            .flatten()
-                            .and_then(|p| p.actions.recs.as_ref())
-                        {
-                            let (color, label) = if recs.hidden {
+                        // Signed in: the page's hide-recommendations
+                        // toggle, shown at once (a press before the page
+                        // lands waits for its token; thumbs-down filled
+                        // while hidden).
+                        if self.signed_in() {
+                            let hidden = self
+                                .artist_page(&id)
+                                .and_then(|p| p.actions.recs.as_ref())
+                                .is_some_and(|r| r.hidden);
+                            let (color, label) = if hidden {
                                 (tk().accent, self.language.recommend_again())
                             } else {
                                 (tk().text, self.language.dont_recommend())
                             };
-                            let channel = self.artist_channel_id(&id).unwrap_or_else(|| id.clone());
                             recs_item = Some(
                                 row_button(
                                     row![
-                                        thumbs_down_icon(recs.hidden, 14.0, color),
+                                        thumbs_down_icon(hidden, 14.0, color),
                                         btn_text(label, 14),
                                     ]
                                     .spacing(8)
@@ -5261,25 +5257,33 @@ impl AppState {
                                     .width(Fill),
                                 )
                                 .style(hover_row)
-                                .on_press(Message::ToggleArtistRecs(channel))
+                                .on_press(Message::ArtistMenu {
+                                    id: id.clone(),
+                                    action: ArtistMenuAction::Recs,
+                                })
                                 .padding(8)
                                 .width(Fill)
                                 .into(),
                             );
                         }
-                        let tracks = self.artist_tracks(&name);
-                        if let Some(seed) = tracks.first().map(|t| t.id.clone()) {
-                            items.push(menu_item(
-                                "shuffle",
-                                self.language.shuffle_play(),
-                                Message::PlayArtistShuffled(name),
-                            ));
-                            items.push(menu_item(
-                                "radio",
-                                self.language.start_mix(),
-                                Message::StartRadio(seed),
-                            ));
-                        }
+                        // Songs may still be on their way: the press
+                        // waits for them (never a late entry).
+                        items.push(menu_item(
+                            "shuffle",
+                            self.language.shuffle_play(),
+                            Message::ArtistMenu {
+                                id: id.clone(),
+                                action: ArtistMenuAction::Shuffle,
+                            },
+                        ));
+                        items.push(menu_item(
+                            "radio",
+                            self.language.start_mix(),
+                            Message::ArtistMenu {
+                                id: id.clone(),
+                                action: ArtistMenuAction::Radio,
+                            },
+                        ));
                     }
                     CollectionMenu::Playlist(id) => {
                         items.push(menu_item(
@@ -5341,8 +5345,10 @@ impl AppState {
                         }
                     }
                 }
+                // Albums always offer it: a route without a known
+                // browse id resolves on press (`menu_actions.rs`).
                 let link = match &menu {
-                    CollectionMenu::Album(id) => self.album_share_link(id),
+                    CollectionMenu::Album(id) => (!id.is_empty()).then(String::new),
                     CollectionMenu::Artist(id) => self.artist_share_link(id),
                     CollectionMenu::Playlist(id) => yutu_core::share::playlist_link(id),
                     CollectionMenu::HomeAlbum { album, artist } => {
@@ -5350,11 +5356,14 @@ impl AppState {
                     }
                 };
                 if let Some(url) = link {
-                    items.push(menu_item(
-                        "link",
-                        self.language.copy_link(),
-                        Message::CopyLink(url),
-                    ));
+                    let msg = match &menu {
+                        CollectionMenu::Album(id) => Message::AlbumMenu {
+                            album_id: id.clone(),
+                            action: AlbumMenuAction::CopyLink,
+                        },
+                        _ => Message::CopyLink(url),
+                    };
+                    items.push(menu_item("link", self.language.copy_link(), msg));
                 }
                 items.extend(recs_item);
                 let coll_menu = container(

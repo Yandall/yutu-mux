@@ -2666,6 +2666,47 @@ fn pick_helpers_match_exact_only() {
 }
 
 #[test]
+fn album_resolve_accepts_the_owners_edition() {
+    let album = |id: &str, title: &str, artist: &str| Album {
+        id: id.into(),
+        title: title.into(),
+        artist: artist.into(),
+        year: None,
+        thumbnail_url: None,
+    };
+    // Live shape: the reissue leads, namesakes by others follow.
+    let albums = vec![
+        album(
+            "MPREb_lp20",
+            "Hybrid Theory (20th Anniversary Edition)",
+            "Linkin Park",
+        ),
+        album(
+            "MPREb_live",
+            "Hybrid Theory Live Around the World",
+            "Linkin Park",
+        ),
+        album("MPREb_other", "Hybrid Theory", "Unconscious Selection"),
+    ];
+    assert_eq!(
+        AppState::pick_album_browse(&albums, "Hybrid Theory", Some("linkin park")).as_deref(),
+        Some("MPREb_lp20")
+    );
+    // An exact title by the owner still wins over its edition.
+    let mut with_exact = albums.clone();
+    with_exact.push(album("MPREb_lp", "Hybrid Theory", "Linkin Park"));
+    assert_eq!(
+        AppState::pick_album_browse(&with_exact, "Hybrid Theory", Some("Linkin Park")).as_deref(),
+        Some("MPREb_lp")
+    );
+    // Without an owner only exact titles count (case aside).
+    assert_eq!(
+        AppState::pick_album_browse(&albums, "hybrid theory", None).as_deref(),
+        Some("MPREb_other")
+    );
+}
+
+#[test]
 fn artist_resolve_chains_into_top_fetch() {
     let mut s = test_state();
     s.artist_resolving = Some("Queen".into());
@@ -16328,4 +16369,150 @@ fn artist_menu_opens_from_its_page_and_hides_recommendations() {
         Some(CollectionMenu::Artist("Nobody Known".into()))
     );
     let _ = s.view();
+}
+
+/// Search album whose tracklist is not fetched yet.
+#[cfg(feature = "innertube")]
+fn album_menu_without_tracks() -> AppState {
+    let mut s = test_state();
+    s.album_meta.insert(
+        "MPREb_new".into(),
+        Album {
+            id: "MPREb_new".into(),
+            title: "Fresh".into(),
+            artist: "Band".into(),
+            year: None,
+            thumbnail_url: None,
+        },
+    );
+    let _ = s.update(Message::OpenAlbumMenu("MPREb_new".into()));
+    assert!(s.coll_menu.is_some());
+    // The menu opened the tracklist fetch.
+    assert_eq!(s.album_loading.as_deref(), Some("MPREb_new"));
+    s
+}
+
+#[test]
+#[cfg(feature = "innertube")]
+fn album_menu_entries_wait_for_the_tracklist_then_run() {
+    let mut s = album_menu_without_tracks();
+    let _ = s.view();
+    let _ = s.update(Message::AlbumMenu {
+        album_id: "MPREb_new".into(),
+        action: AlbumMenuAction::Queue,
+    });
+    assert!(s.coll_menu.is_none());
+    assert!(s.pending_menu.is_some());
+    let before = s.queue.len();
+    let mut a = mk_track("a1", "One", "Band");
+    a.album = Some("Fresh".into());
+    let mut b = mk_track("a2", "Two", "Band");
+    b.album = Some("Fresh".into());
+    let _ = s.update(Message::AlbumLiveLoaded {
+        album_id: "MPREb_new".into(),
+        result: Ok(vec![a, b]),
+    });
+    assert!(s.pending_menu.is_none());
+    assert_eq!(s.queue.len(), before + 2);
+    // A failed fetch settles once, with a status (never a retry loop).
+    let mut s = album_menu_without_tracks();
+    let _ = s.update(Message::AlbumMenu {
+        album_id: "MPREb_new".into(),
+        action: AlbumMenuAction::Play,
+    });
+    let _ = s.update(Message::AlbumLiveLoaded {
+        album_id: "MPREb_new".into(),
+        result: Err("boom".into()),
+    });
+    assert!(s.pending_menu.is_none());
+    assert!(s.album_loading.is_none());
+}
+
+#[test]
+#[cfg(feature = "innertube")]
+fn album_copy_link_waits_for_the_resolve() {
+    let mut s = test_state();
+    let mut t = mk_track("h1", "Papercut", "Linkin Park");
+    t.album = Some("Hybrid Theory".into());
+    s.merge_live_tracks(vec![t]);
+    let route = AppState::album_route("Hybrid Theory", "Linkin Park");
+    let _ = s.update(Message::OpenAlbumMenu(route.clone()));
+    assert!(s.coll_menu.is_some());
+    assert_eq!(s.album_resolving.as_deref(), Some(route.as_str()));
+    let _ = s.update(Message::AlbumMenu {
+        album_id: route.clone(),
+        action: AlbumMenuAction::CopyLink,
+    });
+    assert!(s.pending_menu.is_some());
+    let _ = s.update(Message::AlbumBrowseResolved {
+        route_id: route.clone(),
+        title: "Hybrid Theory".into(),
+        result: Ok("MPREb_lp20".into()),
+    });
+    // Copied as soon as the browse id is known (tracklist still loading).
+    assert!(s.pending_menu.is_none());
+    assert_eq!(s.status, s.language.link_copied());
+    // No album on YouTube Music: a failure line instead of a link.
+    let mut s = test_state();
+    let mut t = mk_track("y1", "Song", "Juna Field");
+    t.album = Some("Lost".into());
+    s.merge_live_tracks(vec![t]);
+    let route = AppState::album_route("Lost", "Juna Field");
+    let _ = s.update(Message::OpenAlbumMenu(route.clone()));
+    let _ = s.update(Message::AlbumMenu {
+        album_id: route.clone(),
+        action: AlbumMenuAction::CopyLink,
+    });
+    let _ = s.update(Message::AlbumBrowseResolved {
+        route_id: route,
+        title: "Lost".into(),
+        result: Err("no album titled Lost".into()),
+    });
+    assert!(s.pending_menu.is_none());
+    assert!(s.language.is_failure_line(&s.status));
+}
+
+#[test]
+#[cfg(feature = "innertube")]
+fn artist_menu_dont_recommend_waits_for_the_page() {
+    let mut s = test_state();
+    s.cookie_logged_in = true;
+    s.artist_meta.insert(
+        "UCnew".into(),
+        Artist {
+            id: "UCnew".into(),
+            name: "Band".into(),
+            thumbnail_url: None,
+        },
+    );
+    let _ = s.update(Message::OpenArtistMenu("UCnew".into()));
+    assert!(s.coll_menu.is_some());
+    // Opening the menu warmed the songs and the page.
+    assert_eq!(s.artist_loading.as_deref(), Some("UCnew"));
+    assert_eq!(s.artist_page_loading.as_deref(), Some("UCnew"));
+    let _ = s.view();
+    let _ = s.update(Message::ArtistMenu {
+        id: "UCnew".into(),
+        action: ArtistMenuAction::Recs,
+    });
+    assert!(s.pending_menu.is_some());
+    let mut page = snapshot_artist_page();
+    page.actions.recs = Some(yutu_core::ArtistRecs {
+        hide_token: "HIDE".into(),
+        unhide_token: "UNHIDE".into(),
+        hidden: false,
+    });
+    let _ = s.update(Message::ArtistPageLoaded {
+        channel_id: "UCnew".into(),
+        result: Ok(page),
+    });
+    assert!(s.pending_menu.is_none());
+    assert!(
+        s.artist_pages["UCnew"]
+            .actions
+            .recs
+            .as_ref()
+            .unwrap()
+            .hidden
+    );
 }

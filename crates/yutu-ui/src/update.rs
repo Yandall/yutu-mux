@@ -2481,9 +2481,16 @@ impl AppState {
                 let mut tasks = Vec::new();
                 // Signed in: the menu's Don't recommend reads its token
                 // from the artist page, so a card menu warms it.
+                // Its songs warm too (Shuffle play, Start mix), so the
+                // entries usually run at once.
                 #[cfg(feature = "innertube")]
-                if self.coll_menu.is_some() && self.signed_in() && id.starts_with("UC") {
-                    tasks.extend(self.artist_page_fetch(&id));
+                if self.coll_menu.is_some() {
+                    if let Some(channel) = self.artist_channel_id(&id) {
+                        tasks.extend(self.artist_top_fetch(&channel));
+                        if self.signed_in() {
+                            tasks.extend(self.artist_page_fetch(&channel));
+                        }
+                    }
                 }
                 // Same contract (the menu reads the hit thumb at 544).
                 if let Some(url) = self
@@ -2495,6 +2502,12 @@ impl AppState {
                     tasks.extend(self.artwork_tasks_for_urls(&[url]));
                 }
                 return iced::Task::batch(tasks);
+            }
+            Message::AlbumMenu { album_id, action } => {
+                return self.album_menu_action(album_id, action, true);
+            }
+            Message::ArtistMenu { id, action } => {
+                return self.artist_menu_action(id, action, true);
             }
             Message::ToggleArtistSubscribe(channel_id) => {
                 let Some(now) = self
@@ -3066,7 +3079,7 @@ impl AppState {
                             if let Some(evicted) = Self::capped_detail_insert(
                                 &mut self.artist_top,
                                 &mut self.artist_top_order,
-                                channel_id,
+                                channel_id.clone(),
                                 ids,
                             ) {
                                 self.artist_full.remove(&evicted);
@@ -3086,6 +3099,9 @@ impl AppState {
                             self.status = Self::failure_status(self.language.fail_live_top(), &e);
                         }
                     }
+                }
+                if let Some(task) = self.settle_pending_artist_menu(&channel_id) {
+                    return task;
                 }
             }
             Message::ArtistPageLoaded { channel_id, result } => {
@@ -3107,7 +3123,9 @@ impl AppState {
                         if !page.shelves.is_empty() {
                             self.store_artist_page(channel_id.clone(), page);
                             if self.route_shows_browse(&channel_id, true) {
-                                return self.ensure_visible_tasks();
+                                let mut tasks = vec![self.ensure_visible_tasks()];
+                                tasks.extend(self.settle_pending_artist_menu(&channel_id));
+                                return iced::Task::batch(tasks);
                             }
                         }
                     }
@@ -3123,6 +3141,9 @@ impl AppState {
                                 Self::failure_status(self.language.fail_artist_shelves(), &e);
                         }
                     }
+                }
+                if let Some(task) = self.settle_pending_artist_menu(&channel_id) {
+                    return task;
                 }
             }
             Message::ArtistGridLoaded { key, result } => {
@@ -3270,6 +3291,7 @@ impl AppState {
                 // A home album action waiting on this list runs now
                 // (the cached songs stand in when the fetch failed).
                 tasks.extend(self.settle_pending_album(&key));
+                tasks.extend(self.settle_pending_album_menu(&key));
                 if !tasks.is_empty() {
                     return iced::Task::batch(tasks);
                 }
@@ -3343,9 +3365,18 @@ impl AppState {
                         Self::alias_insert(&mut self.album_alias, route_id, browse.clone());
                         if !self.album_live.contains_key(&browse) {
                             self.album_loading = Some(browse.clone());
+                            // A waiting Copy link runs now (it only
+                            // needed the browse id).
+                            let copy = self.settle_pending_album_menu(&key);
                             #[cfg(feature = "innertube")]
                             {
-                                return Self::album_live_task(browse);
+                                let mut tasks = vec![Self::album_live_task(browse)];
+                                tasks.extend(copy);
+                                return iced::Task::batch(tasks);
+                            }
+                            #[cfg(not(feature = "innertube"))]
+                            if let Some(task) = copy {
+                                return task;
                             }
                         }
                     }
@@ -3362,8 +3393,11 @@ impl AppState {
                 }
                 // Failed (or already cached) lists settle a waiting home
                 // album action; a launched fetch settles on arrival.
-                if let Some(task) = self.settle_pending_album(&key) {
-                    return task;
+                let mut tasks: Vec<iced::Task<Message>> = Vec::new();
+                tasks.extend(self.settle_pending_album(&key));
+                tasks.extend(self.settle_pending_album_menu(&key));
+                if !tasks.is_empty() {
+                    return iced::Task::batch(tasks);
                 }
             }
             Message::OpenArtistSongs(route_id) => {

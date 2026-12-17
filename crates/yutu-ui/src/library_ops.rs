@@ -794,16 +794,7 @@ impl AppState {
         {
             let mut tasks = vec![self.ensure_visible_tasks()];
             if let Some(channel) = self.artist_channel_id(&route_id) {
-                if !self.artist_top.contains_key(&channel)
-                    && self.artist_loading.as_deref() != Some(channel.as_str())
-                {
-                    self.artist_loading = Some(channel.clone());
-                    yutu_core::app_log::info(
-                        "live-detail",
-                        format_args!("artist top fetch: {channel}"),
-                    );
-                    tasks.push(Self::artist_top_task(channel.clone()));
-                }
+                tasks.extend(self.artist_top_fetch(&channel));
                 tasks.extend(self.artist_page_fetch(&channel));
             } else {
                 yutu_core::app_log::info(
@@ -824,6 +815,19 @@ impl AppState {
         {
             self.ensure_visible_tasks()
         }
+    }
+
+    /// Top songs fetch for a channel (once per id: cached lists and
+    /// in-flight fetches skip). Offline builds fetch nothing.
+    #[cfg(feature = "innertube")]
+    pub(crate) fn artist_top_fetch(&mut self, channel: &str) -> Option<iced::Task<Message>> {
+        if self.artist_top.contains_key(channel) || self.artist_loading.as_deref() == Some(channel)
+        {
+            return None;
+        }
+        self.artist_loading = Some(channel.to_string());
+        yutu_core::app_log::info("live-detail", format_args!("artist top fetch: {channel}"));
+        Some(Self::artist_top_task(channel.to_string()))
     }
 
     /// Shelf page fetch for a channel (once per id: cached pages and
@@ -1201,28 +1205,42 @@ impl AppState {
             .map(|a| a.id.clone())
     }
 
-    /// Album browse match for the resolve fallback: exact title first,
-    /// disambiguated by the catalog owner when titles collide.
-    /// Pure helper (offline tests cover it); only the task needs the
-    /// network feature.
+    /// Album browse match for the resolve fallback: exact title first
+    /// (case aside), disambiguated by the catalog owner when titles
+    /// collide. With an owner, that artist's edition of the title also
+    /// counts ("Hybrid Theory (20th Anniversary Edition)" for a library
+    /// song tagged "Hybrid Theory"): YouTube Music often lists only the
+    /// reissue. Pure helper (offline tests cover it); only the task
+    /// needs the network feature.
     #[cfg_attr(not(feature = "innertube"), allow(dead_code))]
     pub(crate) fn pick_album_browse(
         albums: &[Album],
         title: &str,
         owner: Option<&str>,
     ) -> Option<String> {
-        let mut candidates = albums.iter().filter(|a| a.title == title);
-        let first = candidates.next()?;
-        if let Some(owner) = owner {
-            if let Some(hit) = std::iter::once(first)
-                .chain(candidates)
-                .find(|a| a.artist == owner)
-            {
-                return Some(hit.id.clone());
+        let want = title.trim().to_lowercase();
+        let exact = |a: &&Album| a.title.trim().to_lowercase() == want;
+        let edition = |a: &&Album| {
+            a.title
+                .trim()
+                .to_lowercase()
+                .strip_prefix(&want)
+                .is_some_and(|rest| [" (", " [", " - "].iter().any(|s| rest.starts_with(s)))
+        };
+        match owner {
+            Some(owner) => {
+                let mine: Vec<&Album> = albums
+                    .iter()
+                    .filter(|a| a.artist.trim().eq_ignore_ascii_case(owner.trim()))
+                    .collect();
+                mine.iter()
+                    .copied()
+                    .find(|a| exact(a))
+                    .or_else(|| mine.iter().copied().find(|a| edition(a)))
+                    .map(|a| a.id.clone())
             }
-            return None;
+            None => albums.iter().find(|a| exact(a)).map(|a| a.id.clone()),
         }
-        Some(first.id.clone())
     }
 
     /// "artist · album" subtitle for top-song rows (either side may
@@ -1698,10 +1716,13 @@ impl AppState {
             .map(|t| self.resolve_for_play_mem(t))
             .collect();
         if tracks.is_empty() {
-            self.status = self
-                .language
-                .nothing_to_queue(&self.language.album_queue_label(&title));
-            return iced::Task::none();
+            // Tracklist still on its way (instant menus): the add waits
+            // for it, or says why it cannot run.
+            return self.album_menu_action(
+                album_id.to_string(),
+                AlbumMenuAction::AddToPlaylist(playlist_id.to_string()),
+                true,
+            );
         }
         let playlist_id = yutu_core::canonical_playlist_id(playlist_id);
         let mut syncs: Vec<iced::Task<Message>> = Vec::new();

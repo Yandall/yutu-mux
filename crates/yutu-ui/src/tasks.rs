@@ -199,8 +199,14 @@ impl AppState {
         iced::Task::perform(
             async move {
                 let result = async {
+                    // The owner narrows the search to that artist's
+                    // albums (a bare title is crowded by namesakes).
+                    let query = match owner.as_deref() {
+                        Some(o) if !o.trim().is_empty() => format!("{title} {o}"),
+                        _ => title.clone(),
+                    };
                     let bundle = raw_search_filtered(
-                        &title,
+                        &query,
                         &SearchAuth::anonymous(),
                         SearchFilterKind::Albums,
                     )
