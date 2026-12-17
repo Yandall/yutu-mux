@@ -340,6 +340,16 @@ pub(crate) const NP_COL_GAP: f32 = 40.0;
 pub(crate) const NP_LYRICS_MIN_W: f32 = 300.0;
 pub(crate) const NP_TWO_COL_MIN_CONTENT: f32 = NP_HERO_COL_W + NP_COL_GAP + NP_LYRICS_MIN_W;
 pub(crate) const NP_TWO_COL_MIN_BODY_H: f32 = 540.0;
+/// Now Playing cover size at scale 1.
+pub(crate) const NP_ART: f32 = 300.0;
+/// Two-column Now Playing grows past this content size (hero + gap +
+/// full 640px lyrics column wide, art + titles + room tall) ...
+pub(crate) const NP_SCALE_BASE_W: f32 = 1000.0;
+pub(crate) const NP_SCALE_BASE_H: f32 = 640.0;
+/// ... up to this factor (art 300 -> 510).
+pub(crate) const NP_SCALE_MAX: f32 = 1.7;
+/// Share of the Now Playing scale the lyric text follows.
+pub(crate) const NP_TEXT_GROWTH: f32 = 0.6;
 /// Provider stepper height above the lyrics (two-column follow math).
 pub(crate) const LYRIC_STEPPER_H: f32 = 30.0;
 /// Now Playing backdrop: downscale edge (pixels) and cache size.
@@ -603,7 +613,9 @@ impl AppState {
     /// held between a readable floor and a comfortable line length.
     pub(crate) fn lyrics_col_w(&self) -> f32 {
         if self.np_two_col() {
-            (self.content_width() - NP_HERO_COL_W - NP_COL_GAP).clamp(NP_LYRICS_MIN_W, 640.0)
+            let k = self.np_scale();
+            (self.content_width() - (NP_HERO_COL_W + NP_COL_GAP) * k)
+                .clamp(NP_LYRICS_MIN_W, 640.0 * k)
         } else {
             (self.center_width() - 64.0).clamp(280.0, 560.0)
         }
@@ -613,10 +625,27 @@ impl AppState {
     /// the lyrics column keeps a readable width and the body is tall
     /// enough for the fixed hero.
     pub(crate) fn np_two_col(&self) -> bool {
+        self.content_width() >= NP_TWO_COL_MIN_CONTENT && self.np_body_h() >= NP_TWO_COL_MIN_BODY_H
+    }
+
+    /// Height of the center body under the header, above the player.
+    fn np_body_h(&self) -> f32 {
         let wh = self.window.map(|s| s.height).unwrap_or(800.0);
         let (side, top, gap) = density_pads();
-        let body_h = wh - top - side - gap - self.player_zone_h();
-        self.content_width() >= NP_TWO_COL_MIN_CONTENT && body_h >= NP_TWO_COL_MIN_BODY_H
+        wh - top - side - gap - self.player_zone_h()
+    }
+
+    /// Two-column Now Playing size factor: 1 up to the base content
+    /// size, then growing with whichever of width and height is
+    /// tighter (cover, titles, column gap, lyrics column and text all
+    /// follow), capped at [`NP_SCALE_MAX`]. 1 in the stacked layout.
+    pub(crate) fn np_scale(&self) -> f32 {
+        if !self.np_two_col() {
+            return 1.0;
+        }
+        (self.content_width() / NP_SCALE_BASE_W)
+            .min(self.np_body_h() / NP_SCALE_BASE_H)
+            .clamp(1.0, NP_SCALE_MAX)
     }
 
     /// Usable body width inside the center padding, capped.

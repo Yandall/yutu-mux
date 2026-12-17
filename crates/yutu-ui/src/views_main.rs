@@ -1658,32 +1658,34 @@ impl AppState {
     /// `romaji` = the romaji line under the verse (2px gap plus its own
     /// pre-broken lines at the smaller size).
     pub(crate) fn lyric_row_h(
+        &self,
         text: &str,
         romaji: Option<&str>,
         distance: usize,
         col_w: f32,
     ) -> f32 {
-        Self::lyric_row_h_at(text, romaji, distance as f32, col_w)
+        self.lyric_row_h_at(text, romaji, distance as f32, col_w)
     }
 
     /// [`Self::lyric_row_h`] at a continuous distance (mid-glide sizes).
     pub(crate) fn lyric_row_h_at(
+        &self,
         text: &str,
         romaji: Option<&str>,
         distance: f32,
         col_w: f32,
     ) -> f32 {
         let (size, _, _) = crate::mini_player::verse_style(distance);
-        let size = size * LYRICS_VIEW_SCALE;
+        let size = size * self.lyric_text_scale();
         let line_h = |size: f32| {
             iced::widget::text::LineHeight::default()
                 .to_absolute(iced::Pixels(size))
                 .0
         };
         let rows = |s: String| s.lines().count().max(1) as f32;
-        let verse = rows(Self::lyric_verse_lines(text, col_w)) * line_h(size);
+        let verse = rows(self.lyric_verse_lines(text, col_w)) * line_h(size);
         let roma = romaji.map_or(0.0, |r| {
-            2.0 + rows(Self::lyric_romaji_lines(r, col_w)) * line_h(romaji_size(size))
+            2.0 + rows(self.lyric_romaji_lines(r, col_w)) * line_h(romaji_size(size))
         });
         verse + roma + LYRIC_BTN_PAD
     }
@@ -1695,28 +1697,35 @@ impl AppState {
     }
 
     /// Size of the current (largest) synced verse in the lyrics views.
-    fn lyric_top_size() -> f32 {
-        crate::mini_player::verse_style(0.0).0 * LYRICS_VIEW_SCALE
+    fn lyric_top_size(&self) -> f32 {
+        crate::mini_player::verse_style(0.0).0 * self.lyric_text_scale()
+    }
+
+    /// Lyric text scale over the mini player sizes: the base view
+    /// scale, grown with the Now Playing scale (slower than the art,
+    /// so big windows get bigger verses without shouting).
+    pub(crate) fn lyric_text_scale(&self) -> f32 {
+        LYRICS_VIEW_SCALE * (1.0 + (self.np_scale() - 1.0) * NP_TEXT_GROWTH)
     }
 
     /// A synced verse broken once at the current line's style (bold,
     /// largest size): drawn this way at every distance, so its words
     /// never hop between lines while it grows or shrinks.
-    pub(crate) fn lyric_verse_lines(text: &str, col_w: f32) -> String {
+    pub(crate) fn lyric_verse_lines(&self, text: &str, col_w: f32) -> String {
         verse_breaks(
             text,
             Self::lyric_text_w(col_w),
-            Self::lyric_top_size(),
+            self.lyric_top_size(),
             bold_font(),
         )
     }
 
     /// Romaji counterpart of [`Self::lyric_verse_lines`].
-    pub(crate) fn lyric_romaji_lines(romaji: &str, col_w: f32) -> String {
+    pub(crate) fn lyric_romaji_lines(&self, romaji: &str, col_w: f32) -> String {
         verse_breaks(
             romaji,
             Self::lyric_text_w(col_w),
-            romaji_size(Self::lyric_top_size()),
+            romaji_size(self.lyric_top_size()),
             body_font(),
         )
     }
@@ -1763,7 +1772,7 @@ impl AppState {
             }
             let current = vi == at;
             let romaji = self.romaji_line(&l.text);
-            let h = Self::lyric_row_h(&l.text, romaji, vi.abs_diff(at), col_w);
+            let h = self.lyric_row_h(&l.text, romaji, vi.abs_diff(at), col_w);
             if current {
                 target = Some(y + h / 2.0 - viewport / 2.0);
             }
@@ -2156,7 +2165,7 @@ impl AppState {
                                 cy += LYRIC_GAP_H + LYRIC_ROW_SPACING;
                                 continue;
                             }
-                            let h = Self::lyric_row_h_at(
+                            let h = self.lyric_row_h_at(
                                 &l.text,
                                 self.romaji_line(&l.text),
                                 ci as f32 - focus,
@@ -2188,8 +2197,8 @@ impl AppState {
                         continue;
                     }
                     let (size, alpha, bold) = crate::mini_player::verse_style(vi as f32 - focus);
-                    let size = size * LYRICS_VIEW_SCALE;
-                    let row_h = Self::lyric_row_h_at(
+                    let size = size * self.lyric_text_scale();
+                    let row_h = self.lyric_row_h_at(
                         &l.text,
                         self.romaji_line(&l.text),
                         vi as f32 - focus,
@@ -2205,7 +2214,7 @@ impl AppState {
                     let ms = l.start_ms;
                     // Broken once at the highlighted style: the line
                     // keeps its words per row while it grows or shrinks.
-                    let mut line = text(Self::lyric_verse_lines(&l.text, col_w))
+                    let mut line = text(self.lyric_verse_lines(&l.text, col_w))
                         .size(size)
                         .color(tk().text.scale_alpha(alpha))
                         .align_x(iced::alignment::Horizontal::Center)
@@ -2375,22 +2384,26 @@ impl AppState {
                 .into();
         };
         let art_url = self.hero_art_for(&t);
+        // Two-column Now Playing grows with the window (`np_scale`).
+        let k = self.np_scale();
         // Shadowed cover (lifted off the page); the top pad keeps the
         // shadow inside the scroll viewport in the one-column layout.
         let hero: iced::Element<'_, Message> = column![
-            container(container(self.art_thumb(art_url.as_deref(), 300.0)).style(hero_art_shadow))
-                .padding(iced::Padding {
-                    top: HERO_ART_SHADOW_PAD,
-                    ..iced::Padding::ZERO
-                }),
-            text(t.title.clone()).size(24),
-            text(t.artist.clone()).size(15).color(tk().text_muted),
+            container(
+                container(self.art_thumb(art_url.as_deref(), NP_ART * k)).style(hero_art_shadow)
+            )
+            .padding(iced::Padding {
+                top: HERO_ART_SHADOW_PAD,
+                ..iced::Padding::ZERO
+            }),
+            text(t.title.clone()).size(24.0 * k),
+            text(t.artist.clone()).size(15.0 * k).color(tk().text_muted),
             text(t.album.clone().unwrap_or_else(|| "Single".into()))
-                .size(12)
+                .size(12.0 * k)
                 .color(tk().text_muted),
             row![button(heart_icon(
                 self.liked.contains(&t.id),
-                16.0,
+                16.0 * k,
                 if self.liked.contains(&t.id) {
                     tk().accent
                 } else {
@@ -2468,12 +2481,12 @@ impl AppState {
                 row![
                     // Art and titles centered on the body's height.
                     container(hero)
-                        .width(iced::Length::Fixed(NP_HERO_COL_W))
+                        .width(iced::Length::Fixed(NP_HERO_COL_W * k))
                         .height(Fill)
                         .align_y(iced::alignment::Vertical::Center),
                     lyrics_col,
                 ]
-                .spacing(NP_COL_GAP)
+                .spacing(NP_COL_GAP * k)
                 .height(Fill),
             )
             .width(Fill)

@@ -9055,10 +9055,27 @@ fn content_adapts_to_width() {
     settle(&mut s);
     assert_eq!(s.content_cap(), CENTER_MAX_W_WIDE);
     assert!(s.np_two_col());
-    assert!(s.lyrics_col_w() <= 640.0 && s.lyrics_col_w() >= 280.0);
+    // Now Playing grows to fill the room: cover, gap and lyrics
+    // column scale together, and the three always fit the content.
+    let k = s.np_scale();
+    assert!((1.0..=NP_SCALE_MAX).contains(&k));
+    assert!(s.lyrics_col_w() <= 640.0 * k && s.lyrics_col_w() >= 280.0);
+    assert!((NP_HERO_COL_W + NP_COL_GAP) * k + s.lyrics_col_w() <= s.content_width() + 0.5);
     let _ = s.update(Message::WindowResized(iced::Size::new(2560.0, 1080.0)));
     settle(&mut s);
     assert!((s.content_width() - (CENTER_MAX_W_WIDE - 2.0 * BODY_PAD_X)).abs() < 0.01);
+    let wide = s.np_scale();
+    assert!(wide > 1.0 && wide >= k, "{wide} vs {k}");
+    assert!((NP_HERO_COL_W + NP_COL_GAP) * wide + s.lyrics_col_w() <= s.content_width() + 0.5);
+    // Taller windows grow it further (height was the limit), capped.
+    let _ = s.update(Message::WindowResized(iced::Size::new(2560.0, 1600.0)));
+    settle(&mut s);
+    assert!(s.np_scale() >= wide && s.np_scale() <= NP_SCALE_MAX);
+    // The base size keeps the old look exactly.
+    let _ = s.update(Message::WindowResized(iced::Size::new(1280.0, 800.0)));
+    settle(&mut s);
+    assert_eq!(s.np_scale(), 1.0);
+    assert_eq!(s.lyric_text_scale(), LYRICS_VIEW_SCALE);
 }
 
 #[test]
@@ -13636,8 +13653,9 @@ fn non_japanese_lyrics_have_no_romaji_toggle() {
 
 #[test]
 fn romaji_rows_estimate_taller() {
-    let plain = AppState::lyric_row_h("abcdefghij", None, 0, 600.0);
-    let with = AppState::lyric_row_h("abcdefghij", Some("abcdefghijkl"), 0, 600.0);
+    let s0 = test_state();
+    let plain = s0.lyric_row_h("abcdefghij", None, 0, 600.0);
+    let with = s0.lyric_row_h("abcdefghij", Some("abcdefghijkl"), 0, 600.0);
     assert!(with > plain + 10.0, "{with} vs {plain}");
     // The follow math reads romaji only while the option is on.
     let mut s = japanese_lyrics_state();
@@ -13925,13 +13943,14 @@ fn lyric_rows_keep_their_line_breaks_at_every_distance() {
     let long = "and every word we never said is drifting down the river \
                 past the porch light and the lanterns and the morning";
     let col_w = 360.0;
-    let broken = AppState::lyric_verse_lines(long, col_w);
+    let s = test_state();
+    let broken = s.lyric_verse_lines(long, col_w);
     let rows = broken.lines().count();
     assert!(rows > 1);
     // Row height counts the same rows at every distance: only the
     // line height scales, so heights shrink monotonically.
     let h: Vec<f32> = (0..4)
-        .map(|d| AppState::lyric_row_h(long, None, d, col_w))
+        .map(|d| s.lyric_row_h(long, None, d, col_w))
         .collect();
     assert!(h.windows(2).all(|w| w[0] >= w[1]), "{h:?}");
     let pad = LYRIC_BTN_PAD;
