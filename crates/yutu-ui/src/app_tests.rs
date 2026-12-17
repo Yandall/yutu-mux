@@ -6013,6 +6013,25 @@ fn back_to_autoscroll_shows_after_a_manual_scroll_and_resumes() {
     let live = s.lyric_cursor_at("m1").expect("synced verse");
     assert_eq!(s.lyrics_follow_at, Some(("m1".into(), live)));
     assert!(!s.resume_follow_shown("m1"));
+    // It glides from where the user left it (no jump to the top or
+    // to the verse), and its own echoes never take over again.
+    let target = s.clamp_follow(s.lyrics_target);
+    assert!(target < 900.0 && s.lyrics_gliding());
+    let mut last = 900.0;
+    for _ in 0..80 {
+        let _ = s.update(Message::Animate);
+        let cmd = s.lyrics_cmds[0];
+        assert!(cmd <= last && cmd >= target - 0.5, "{cmd} after {last}");
+        assert!(last - cmd < 900.0 - target || last == 900.0 && cmd > target);
+        last = cmd;
+        let _ = s.update(Message::DrawerScrolled(cmd, 0.0, 0.0));
+        assert!(s.lyrics_follow, "own glide echo took over");
+        if !s.lyrics_gliding() {
+            break;
+        }
+    }
+    assert!((s.drawer_scroll - target).abs() <= 1.5);
+    assert!(!s.resume_follow_shown("m1"));
     // Plain (unsynced) lyrics have nothing to follow: never shown.
     s.lyrics_follow = false;
     s.lyrics_cache
@@ -6021,6 +6040,56 @@ fn back_to_autoscroll_shows_after_a_manual_scroll_and_resumes() {
         .synced
         .clear();
     assert!(!s.resume_follow_shown("m1"));
+}
+
+/// Tree paths of every scrollable in a view: iced keeps widget state
+/// (the scroll offset) by tree position, so these must not move.
+fn scrollable_paths(view: &iced::Element<'_, Message>) -> Vec<Vec<usize>> {
+    use iced::advanced::widget::Tree;
+    fn walk(
+        t: &Tree,
+        tag: iced::advanced::widget::tree::Tag,
+        at: &mut Vec<usize>,
+        out: &mut Vec<Vec<usize>>,
+    ) {
+        if t.tag == tag {
+            out.push(at.clone());
+        }
+        for (i, c) in t.children.iter().enumerate() {
+            at.push(i);
+            walk(c, tag, at, out);
+            at.pop();
+        }
+    }
+    let probe: iced::Element<'_, Message> =
+        iced::widget::scrollable(iced::widget::Space::new()).into();
+    let tag = Tree::new(probe.as_widget()).tag;
+    let mut out = Vec::new();
+    walk(&Tree::new(view.as_widget()), tag, &mut Vec::new(), &mut out);
+    out
+}
+
+#[test]
+fn back_to_autoscroll_keeps_the_lyrics_scroll_position() {
+    // Showing or hiding the pill must not move the lyrics scrollable
+    // in the widget tree: that reset the offset to the top on every
+    // manual scroll and on every press.
+    for size in [
+        iced::Size::new(1230.0, 800.0),
+        iced::Size::new(600.0, 800.0),
+    ] {
+        let mut s = synced_state(6.0);
+        let _ = s.update(Message::WindowResized(size));
+        for _ in 0..80 {
+            let _ = s.update(Message::Animate);
+        }
+        let following = scrollable_paths(&s.view());
+        s.lyrics_follow = false;
+        assert!(s.resume_follow_shown("m1"));
+        let shown = scrollable_paths(&s.view());
+        assert!(!following.is_empty());
+        assert_eq!(following, shown, "at {size:?}");
+    }
 }
 
 #[test]

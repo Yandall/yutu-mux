@@ -2220,14 +2220,17 @@ impl AppState {
     /// lyrics scroller while follow is off. The arrow points toward
     /// the live verse. The overlay layer is empty outside the pill,
     /// so wheel and drag scrolling still reach the lyrics.
+    /// The stack is always there, shown or not: iced keys widget
+    /// state by tree position, so wrapping the scroller only while
+    /// the pill shows reset its offset to the top on every toggle.
     fn with_resume_follow<'a>(
         &self,
         scroller: iced::Element<'a, Message>,
         id: &str,
     ) -> iced::Element<'a, Message> {
-        use iced::widget::{button, container, row, stack};
+        use iced::widget::{button, container, row, stack, Space};
         if !self.resume_follow_shown(id) {
-            return scroller;
+            return stack![scroller, Space::new()].into();
         }
         let above = self
             .lyric_cursor_at(id)
