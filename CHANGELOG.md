@@ -47,6 +47,16 @@
   with songs, in the order YouTube Music ranks them (45ee893).
 - Artist pages: "Show more" under Popular opens every top song on its
   own page (like a playlist), so the albums below no longer move (#183).
+- Now Playing: bigger, bolder lyrics, and the cover art casts a drop
+  shadow so it stands out from the page (#186).
+- Clicking blank space in the player bar opens Now Playing (click
+  again to close it), like YouTube Music (#186).
+- Now Playing: the cover sits centered beside the lyrics, and verses
+  fade toward the edges so new lines fade in as they scroll (#186).
+- Now Playing grows with big windows: the cover, titles and lyrics
+  scale up to fill the space instead of leaving wide margins (#186).
+- Now Playing: the lyrics source and romaji buttons stay put at the
+  top while the lyrics scroll under them (#186).
 - The Settings "Cookie import" section is now "Account" and offers
   Sign in with Google (#167).
 - The Flatpak build includes the Sign in with Google window (it now

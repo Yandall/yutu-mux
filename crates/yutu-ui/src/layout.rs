@@ -183,7 +183,9 @@ pub(crate) const DRAG_EDGE_MAX_SPEED: f32 = 900.0;
 /// when the provider changes. Text centers inside.
 pub(crate) const LYRICS_PROVIDER_LABEL_W: f32 = 104.0;
 /// Estimated hero block height (see sum above).
-pub(crate) const LYRIC_HERO_H: f32 = 428.0;
+pub(crate) const LYRIC_HERO_H: f32 = 428.0 + HERO_ART_SHADOW_PAD;
+/// Room above the Now Playing cover for its drop shadow.
+pub(crate) const HERO_ART_SHADOW_PAD: f32 = 16.0;
 /// Hero-to-lyrics column spacing.
 pub(crate) const LYRIC_LIST_GAP: f32 = 16.0;
 /// Spacing between lyric rows (and around stanza gaps).
@@ -193,9 +195,16 @@ pub(crate) const LYRIC_GAP_H: f32 = 10.0;
 /// Lyric button vertical padding (4 top + 4 bottom).
 pub(crate) const LYRIC_BTN_PAD: f32 = 8.0;
 /// Now Playing / Lyrics page text scale over the mini player's lyric
-/// sizes (`mini_player::verse_style`): same proportions, a touch larger
-/// for the bigger view.
-pub(crate) const LYRICS_VIEW_SCALE: f32 = 1.12;
+/// sizes (`mini_player::verse_style`): same proportions, larger for
+/// the bigger view.
+pub(crate) const LYRICS_VIEW_SCALE: f32 = 1.35;
+/// Now Playing verse fade: full opacity within this fraction of the
+/// half viewport around its center, easing to the floor at the edges.
+pub(crate) const LYRIC_FADE_START: f32 = 0.2;
+/// Opacity factor left at the viewport's top and bottom edges.
+pub(crate) const LYRIC_FADE_FLOOR: f32 = 0.08;
+/// Unsynced lyric text size in the Now Playing / Lyrics page views.
+pub(crate) const PLAIN_LYRIC_SIZE: f32 = 16.0;
 /// Horizontal chrome beside lyric text (8px button padding; lines are
 /// centered with no icon rail, in the mini player's style).
 pub(crate) const LYRIC_ROW_CHROME: f32 = 8.0;
@@ -331,8 +340,16 @@ pub(crate) const NP_COL_GAP: f32 = 40.0;
 pub(crate) const NP_LYRICS_MIN_W: f32 = 300.0;
 pub(crate) const NP_TWO_COL_MIN_CONTENT: f32 = NP_HERO_COL_W + NP_COL_GAP + NP_LYRICS_MIN_W;
 pub(crate) const NP_TWO_COL_MIN_BODY_H: f32 = 540.0;
-/// Provider stepper height above the lyrics (two-column follow math).
-pub(crate) const LYRIC_STEPPER_H: f32 = 30.0;
+/// Now Playing cover size at scale 1.
+pub(crate) const NP_ART: f32 = 300.0;
+/// Two-column Now Playing grows past this content size (hero + gap +
+/// full 640px lyrics column wide, art + titles + room tall) ...
+pub(crate) const NP_SCALE_BASE_W: f32 = 1000.0;
+pub(crate) const NP_SCALE_BASE_H: f32 = 640.0;
+/// ... up to this factor (art 300 -> 510).
+pub(crate) const NP_SCALE_MAX: f32 = 1.7;
+/// Share of the Now Playing scale the lyric text follows.
+pub(crate) const NP_TEXT_GROWTH: f32 = 0.6;
 /// Now Playing backdrop: downscale edge (pixels) and cache size.
 pub(crate) const ART_BLUR_PX: u32 = 8;
 pub(crate) const ART_BLUR_CAP: usize = 256;
@@ -594,7 +611,9 @@ impl AppState {
     /// held between a readable floor and a comfortable line length.
     pub(crate) fn lyrics_col_w(&self) -> f32 {
         if self.np_two_col() {
-            (self.content_width() - NP_HERO_COL_W - NP_COL_GAP).clamp(NP_LYRICS_MIN_W, 640.0)
+            let k = self.np_scale();
+            (self.content_width() - (NP_HERO_COL_W + NP_COL_GAP) * k)
+                .clamp(NP_LYRICS_MIN_W, 640.0 * k)
         } else {
             (self.center_width() - 64.0).clamp(280.0, 560.0)
         }
@@ -604,10 +623,27 @@ impl AppState {
     /// the lyrics column keeps a readable width and the body is tall
     /// enough for the fixed hero.
     pub(crate) fn np_two_col(&self) -> bool {
+        self.content_width() >= NP_TWO_COL_MIN_CONTENT && self.np_body_h() >= NP_TWO_COL_MIN_BODY_H
+    }
+
+    /// Height of the center body under the header, above the player.
+    fn np_body_h(&self) -> f32 {
         let wh = self.window.map(|s| s.height).unwrap_or(800.0);
         let (side, top, gap) = density_pads();
-        let body_h = wh - top - side - gap - self.player_zone_h();
-        self.content_width() >= NP_TWO_COL_MIN_CONTENT && body_h >= NP_TWO_COL_MIN_BODY_H
+        wh - top - side - gap - self.player_zone_h()
+    }
+
+    /// Two-column Now Playing size factor: 1 up to the base content
+    /// size, then growing with whichever of width and height is
+    /// tighter (cover, titles, column gap, lyrics column and text all
+    /// follow), capped at [`NP_SCALE_MAX`]. 1 in the stacked layout.
+    pub(crate) fn np_scale(&self) -> f32 {
+        if !self.np_two_col() {
+            return 1.0;
+        }
+        (self.content_width() / NP_SCALE_BASE_W)
+            .min(self.np_body_h() / NP_SCALE_BASE_H)
+            .clamp(1.0, NP_SCALE_MAX)
     }
 
     /// Usable body width inside the center padding, capped.

@@ -5801,25 +5801,63 @@ fn synced_state(pos_secs: f64) -> AppState {
 }
 
 #[test]
+fn now_playing_verses_fade_toward_the_viewport_edges() {
+    let mut s = synced_state(1.0);
+    s.drawer_view_h = Some(400.0);
+    s.drawer_scroll = 100.0;
+    // Viewport center (100 + 200) is full; the edges keep the floor.
+    assert_eq!(s.lyric_edge_fade(300.0, None), 1.0);
+    let edge = s.lyric_edge_fade(100.0, None);
+    assert!((edge - LYRIC_FADE_FLOOR).abs() < 1e-4, "got {edge}");
+    assert_eq!(s.lyric_edge_fade(900.0, None), edge);
+    // Fades steadily on the way out, the same both ways.
+    let near = s.lyric_edge_fade(300.0 + 100.0, None);
+    let far = s.lyric_edge_fade(300.0 + 160.0, None);
+    assert!(1.0 > near && near > far && far > edge);
+    assert_eq!(near, s.lyric_edge_fade(300.0 - 100.0, None));
+    // An anchor (the live verse while follow runs) moves the center:
+    // a verse near the top stays full when it is the live one.
+    assert_eq!(s.lyric_edge_fade(120.0, Some(120.0)), 1.0);
+    // The view builds with the fade on (both layouts).
+    let _ = s.lyrics_content_in("m1", 560.0, Some(LYRIC_HERO_H + LYRIC_LIST_GAP));
+    let _ = s.drawer_view();
+}
+
+#[test]
+fn two_column_lyrics_scroll_under_a_fixed_stepper() {
+    // Wide enough for art beside lyrics: the provider stepper sits
+    // above the scroll, so the first verse starts at the scroll's top.
+    let mut s = synced_state(1.0);
+    let _ = s.update(Message::WindowResized(iced::Size::new(1600.0, 900.0)));
+    assert!(s.np_two_col());
+    s.drawer_view_h = Some(500.0);
+    let col_w = s.lyrics_col_w();
+    let h0 = s.lyric_row_h("aaa", None, 0, col_w);
+    let y0 = s.lyric_center_y("m1", 0).expect("verse 0 targets");
+    assert!((y0 - (h0 / 2.0 - 250.0)).abs() < 0.5, "got {y0}");
+    let _ = s.drawer_view();
+}
+
+#[test]
 fn lyric_follow_centers_each_verse() {
-    // col 560, viewport 540, mini player sizes x1.12 at line height
-    // 1.3 plus 8px padding: current row 38.58, one away 28.38, two
-    // away 25.47; rows 6 apart; stanza gap 16.
+    // col 560, viewport 540, mini player sizes x1.35 at line height
+    // 1.3 plus 8px padding: current row 44.86, one away 32.57, two
+    // away 29.06; rows 6 apart; stanza gap 16.
     let s = synced_state(1.0);
     assert_eq!(s.lyric_cursor_at("m1"), Some(0));
-    // Verse 0 top 444, center 444 + 19.29 - 270.
+    // Verse 0 top 460, center 460 + 22.43 - 270.
     let y0 = s.lyric_follow_y("m1", 0).expect("verse 0 targets");
-    assert!((y0 - 193.29).abs() < 1.0, "got {y0}");
-    // Verse 1 sits past a stanza gap: top 494.4, taller current row.
+    assert!((y0 - 212.43).abs() < 1.0, "got {y0}");
+    // Verse 1 sits past a stanza gap: top 514.57, taller current row.
     let s = synced_state(6.0);
     assert_eq!(s.lyric_cursor_at("m1"), Some(1));
     let y1 = s.lyric_follow_y("m1", 1).expect("verse 1 targets");
-    assert!((y1 - 243.67).abs() < 1.0, "got {y1}");
+    assert!((y1 - 267.0).abs() < 1.0, "got {y1}");
     assert!(y1 > y0);
     // Verse 2 advances again (rows above shrink with distance).
     let s = synced_state(11.0);
     let y2 = s.lyric_follow_y("m1", 2).expect("verse 2 targets");
-    assert!((y2 - 275.14).abs() < 1.0, "got {y2}");
+    assert!((y2 - 302.06).abs() < 1.0, "got {y2}");
     assert!(y2 > y1);
     // No highlight (position before the first timestamp): no target.
     let mut s = synced_state(0.0);
@@ -8909,6 +8947,33 @@ fn click_view(s: &AppState, size: iced::Size, at: iced::Point) -> Vec<Message> {
 }
 
 #[test]
+fn player_bar_blank_space_toggles_now_playing() {
+    let mut s = test_state();
+    let _ = s.update(Message::WindowResized(iced::Size::new(1280.0, 800.0)));
+    let size = iced::Size::new(1280.0, 90.0);
+    let click_bar = |s: &AppState, at: iced::Point| -> Vec<Message> {
+        let mut sim =
+            iced_test::Simulator::with_size(iced::Settings::default(), size, s.player_view());
+        sim.point_at(at);
+        let _ = sim.simulate(iced_test::simulator::click());
+        sim.into_messages().collect()
+    };
+    let toggles = |m: &[Message]| m.iter().any(|m| matches!(m, Message::ToggleDrawer));
+    // Nothing playing: the bar is inert.
+    assert!(!toggles(&click_bar(&s, iced::Point::new(640.0, 3.0))));
+    s.queue.push(mk_track("m1", "T", "A"));
+    // Blank padding at the top of the bar opens Now Playing.
+    let msgs = click_bar(&s, iced::Point::new(640.0, 3.0));
+    assert!(toggles(&msgs), "blank click missed: {msgs:?}");
+    // The play button keeps its own press: pause only, no drawer.
+    let play = (0..90)
+        .map(|y| click_bar(&s, iced::Point::new(640.0, y as f32)))
+        .find(|m| m.iter().any(|m| matches!(m, Message::TogglePause)))
+        .expect("play button found down the bar's center");
+    assert!(!toggles(&play), "play click leaked: {play:?}");
+}
+
+#[test]
 fn narrow_window_stays_clickable_without_a_drawer() {
     let mut s = test_state();
     let size = iced::Size::new(420.0, 800.0);
@@ -9005,10 +9070,27 @@ fn content_adapts_to_width() {
     settle(&mut s);
     assert_eq!(s.content_cap(), CENTER_MAX_W_WIDE);
     assert!(s.np_two_col());
-    assert!(s.lyrics_col_w() <= 640.0 && s.lyrics_col_w() >= 280.0);
+    // Now Playing grows to fill the room: cover, gap and lyrics
+    // column scale together, and the three always fit the content.
+    let k = s.np_scale();
+    assert!((1.0..=NP_SCALE_MAX).contains(&k));
+    assert!(s.lyrics_col_w() <= 640.0 * k && s.lyrics_col_w() >= 280.0);
+    assert!((NP_HERO_COL_W + NP_COL_GAP) * k + s.lyrics_col_w() <= s.content_width() + 0.5);
     let _ = s.update(Message::WindowResized(iced::Size::new(2560.0, 1080.0)));
     settle(&mut s);
     assert!((s.content_width() - (CENTER_MAX_W_WIDE - 2.0 * BODY_PAD_X)).abs() < 0.01);
+    let wide = s.np_scale();
+    assert!(wide > 1.0 && wide >= k, "{wide} vs {k}");
+    assert!((NP_HERO_COL_W + NP_COL_GAP) * wide + s.lyrics_col_w() <= s.content_width() + 0.5);
+    // Taller windows grow it further (height was the limit), capped.
+    let _ = s.update(Message::WindowResized(iced::Size::new(2560.0, 1600.0)));
+    settle(&mut s);
+    assert!(s.np_scale() >= wide && s.np_scale() <= NP_SCALE_MAX);
+    // The base size keeps the old look exactly.
+    let _ = s.update(Message::WindowResized(iced::Size::new(1280.0, 800.0)));
+    settle(&mut s);
+    assert_eq!(s.np_scale(), 1.0);
+    assert_eq!(s.lyric_text_scale(), LYRICS_VIEW_SCALE);
 }
 
 #[test]
@@ -9664,6 +9746,9 @@ fn layout_snapshots() {
                         },
                     );
                     s.position_secs = 25.0;
+                    // Opening Now Playing engages follow (the fade
+                    // centers on the live verse).
+                    s.lyrics_follow = true;
                 }
                 "romaji" => {
                     s.drawer_open = true;
@@ -13583,8 +13668,9 @@ fn non_japanese_lyrics_have_no_romaji_toggle() {
 
 #[test]
 fn romaji_rows_estimate_taller() {
-    let plain = AppState::lyric_row_h("abcdefghij", None, 0, 600.0);
-    let with = AppState::lyric_row_h("abcdefghij", Some("abcdefghijkl"), 0, 600.0);
+    let s0 = test_state();
+    let plain = s0.lyric_row_h("abcdefghij", None, 0, 600.0);
+    let with = s0.lyric_row_h("abcdefghij", Some("abcdefghijkl"), 0, 600.0);
     assert!(with > plain + 10.0, "{with} vs {plain}");
     // The follow math reads romaji only while the option is on.
     let mut s = japanese_lyrics_state();
@@ -13872,13 +13958,14 @@ fn lyric_rows_keep_their_line_breaks_at_every_distance() {
     let long = "and every word we never said is drifting down the river \
                 past the porch light and the lanterns and the morning";
     let col_w = 360.0;
-    let broken = AppState::lyric_verse_lines(long, col_w);
+    let s = test_state();
+    let broken = s.lyric_verse_lines(long, col_w);
     let rows = broken.lines().count();
     assert!(rows > 1);
     // Row height counts the same rows at every distance: only the
     // line height scales, so heights shrink monotonically.
     let h: Vec<f32> = (0..4)
-        .map(|d| AppState::lyric_row_h(long, None, d, col_w))
+        .map(|d| s.lyric_row_h(long, None, d, col_w))
         .collect();
     assert!(h.windows(2).all(|w| w[0] >= w[1]), "{h:?}");
     let pad = LYRIC_BTN_PAD;
@@ -14984,8 +15071,9 @@ right = ["queue", "radio", "volume"]
     ] {
         assert!(seen.iter().any(|m| m == want), "{want} missing: {seen:?}");
     }
-    // Left out of the theme: no like, shuffle, repeat, lyrics.
-    for gone in ["Like", "ToggleShuffle", "CycleRepeat", "ToggleDrawer"] {
+    // Left out of the theme: no like, shuffle, repeat. (ToggleDrawer
+    // is not checked: the bar's blank space sends it on purpose.)
+    for gone in ["Like", "ToggleShuffle", "CycleRepeat"] {
         assert!(
             !seen.iter().any(|m| m == gone),
             "{gone} still there: {seen:?}"

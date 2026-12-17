@@ -186,8 +186,8 @@
   Content follows `content_width()`: rows drop the heart < 480,
   headers stack < 560, quick picks single column < 600, Now Playing
   two-column once art + lyrics fit (`NP_TWO_COL_MIN_CONTENT`, body
-  height `NP_TWO_COL_MIN_BODY_H`) (hero fixed, lyrics scroll alone; follow math
-  uses `LYRIC_STEPPER_H` there), Wide caps the body at 1400. Row
+  height `NP_TWO_COL_MIN_BODY_H`) (hero and provider stepper fixed, only
+  the lyrics scroll; grows with `np_scale`), Wide caps the body at 1400. Row
   titles ellipsize to a per-frame char budget (`row_title_chars`).
 - **Link import prefers songs**: every music video row (OMV/UGC) of an
   imported playlist is swapped for its song version via one filtered
