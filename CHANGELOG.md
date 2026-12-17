@@ -21,12 +21,14 @@
   recommendations and your recap include them (off in Settings > Sync).
 - Mini player: drag the progress ring around the cover to seek (#166).
 - Paste a YouTube or YouTube Music link (or a video id) in search to see
-  that song in the popup; Enter plays it, right-click opens its menu.
-- Album, artist and playlist links work too: Enter opens their page.
+  that song in the popup; Enter plays it, right-click opens its menu
+  (45ee893).
+- Album, artist and playlist links work too: Enter opens their page
+  (45ee893).
 - Artist handle links (music.youtube.com/@name) open the artist, and
-  typing `@name` in search lists matching artists.
+  typing `@name` in search lists matching artists (45ee893).
 - Pressing Enter while a pasted link is still loading now plays or opens
-  it as soon as it loads.
+  it as soon as it loads (45ee893).
 - Save as playlist button in the queue panel: keep a mix or radio as
   one of your playlists, with or without autoplay (`ctl save-queue`).
 - Starting a mix or playing a playlist or album that is still loading
@@ -38,7 +40,7 @@
 ### Changed
 
 - The search popup's top results now mix artists, albums and playlists
-  with songs, in the order YouTube Music ranks them.
+  with songs, in the order YouTube Music ranks them (45ee893).
 - The Settings "Cookie import" section is now "Account" and offers
   Sign in with Google (#167).
 - The Flatpak build includes the Sign in with Google window (it now
