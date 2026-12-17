@@ -5,7 +5,7 @@
 ### Added
 
 - Scrolling the Now Playing lyrics by hand shows a "Back to autoscroll"
-  button that brings the lyrics back to the current line.
+  button that brings the lyrics back to the current line (#180).
 - Sign in with Google: Settings > Account opens Google's sign-in page
   in its own window, then brings the app back. No cookie file (#167).
 - `ctl sign-in` opens the same sign-in window.
