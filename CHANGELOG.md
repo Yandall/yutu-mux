@@ -107,6 +107,8 @@
 
 ### Changed
 
+- Menu buttons look the same everywhere: a "⋮" in a round outline on
+  artist, album and playlist headers, and only on hover in song rows.
 - Unsynced lyrics now look like synced ones (same size, spacing and
   stanza gaps), just without a highlighted line or edge fade.
 - Playlist covers show a grid of four album covers, like YouTube Music,
