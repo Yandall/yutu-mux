@@ -72,6 +72,8 @@
   Theory") now find their YouTube Music album.
 - Library EPs (e.g. "yaxzerothree") now find their YouTube Music
   album; a library album is looked up once, then its link is instant.
+- Album Copy link and album pages open instantly for songs seen in
+  search, home, artist pages or playlists: no lookup by title first.
 - Dialogs keep a margin from the window edges on small windows instead
   of touching the frame (#179).
 - macOS: closing the mini player no longer brings the main window to

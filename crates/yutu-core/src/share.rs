@@ -33,6 +33,14 @@ pub fn album_link(id: &str) -> Option<String> {
     }
 }
 
+/// `id` when it is a real album browse id (`MPRE...`): the only kind
+/// that opens an album page and links it. Uploads, synthetic routes and
+/// empty ids give `None`.
+#[must_use]
+pub fn album_browse_id(id: &str) -> Option<String> {
+    (is_safe_server_id(id) && id.starts_with("MPRE") && id.len() > 6).then(|| id.to_string())
+}
+
 /// Artist by channel id (`UC...`).
 #[must_use]
 pub fn artist_link(channel_id: &str) -> Option<String> {

@@ -27,6 +27,7 @@ fn mk_track(id: &str, title: &str, artist: &str) -> Track {
         title: title.into(),
         artist: artist.into(),
         album: None,
+        album_id: None,
         duration_secs: 200,
         thumbnail_url: None,
         thumbnail_large_url: None,
@@ -3559,6 +3560,7 @@ fn shelf_track(id: &str, title: &str, artist: &str, album: Option<&str>) -> Trac
         title: title.into(),
         artist: artist.into(),
         album: album.map(str::to_string),
+        album_id: None,
         duration_secs: 200,
         thumbnail_url: Some(format!("https://example.invalid/{id}.jpg")),
         thumbnail_large_url: None,
@@ -4884,6 +4886,7 @@ fn queue_many_merges_catalog_art() {
             title: "M1".into(),
             artist: "A".into(),
             album: None,
+            album_id: None,
             duration_secs: 1,
             thumbnail_url: Some("https://example.invalid/cover".into()),
             thumbnail_large_url: None,
@@ -4898,6 +4901,7 @@ fn queue_many_merges_catalog_art() {
         title: "M1".into(),
         artist: "A".into(),
         album: None,
+        album_id: None,
         duration_secs: 1,
         thumbnail_url: None,
         thumbnail_large_url: None,
@@ -4956,6 +4960,7 @@ fn favorites_survive_restart_without_search() {
         title: "Stone Cold Crazy".into(),
         artist: "Queen".into(),
         album: Some("Sheer Heart Attack".into()),
+        album_id: None,
         duration_secs: 135,
         thumbnail_url: Some("https://example.invalid/s".into()),
         thumbnail_large_url: Some("https://example.invalid/l".into()),
@@ -5000,6 +5005,7 @@ fn hydrated_tracks_register_cache_and_warm() {
         title: "Hydra Song".into(),
         artist: "Queen".into(),
         album: None,
+        album_id: None,
         duration_secs: 200,
         thumbnail_url: Some("https://example.invalid/s".into()),
         thumbnail_large_url: None,
@@ -5090,6 +5096,7 @@ fn navigation_hydrates_playlist_head_only() {
             title: format!("Song {i}"),
             artist: "Someone".into(),
             album: None,
+            album_id: None,
             duration_secs: 200,
             thumbnail_url: None,
             thumbnail_large_url: None,
@@ -5150,6 +5157,7 @@ fn menu_open_warms_the_hero_header_key() {
         title: "Menu Hero".into(),
         artist: "Someone".into(),
         album: None,
+        album_id: None,
         duration_secs: 200,
         thumbnail_url: Some("https://example.invalid/ms=w60-h60-l90-rj".into()),
         thumbnail_large_url: Some("https://example.invalid/ml=w120-h120-l90-rj".into()),
@@ -5177,6 +5185,7 @@ fn failed_hero_cools_down_like_failed_thumbs() {
         title: "Dead Hero".into(),
         artist: "Someone".into(),
         album: None,
+        album_id: None,
         duration_secs: 200,
         thumbnail_url: Some(url.clone()),
         thumbnail_large_url: None,
@@ -5203,6 +5212,7 @@ fn lazy_warmer_covers_hero_keys_for_home_cards() {
         title: "Hero Card".into(),
         artist: "Someone".into(),
         album: None,
+        album_id: None,
         duration_secs: 200,
         thumbnail_url: Some("https://example.invalid/s=w60-h60-l90-rj".into()),
         thumbnail_large_url: Some("https://example.invalid/l=w120-h120-l90-rj".into()),
@@ -5232,6 +5242,7 @@ fn failed_artwork_cools_down_against_chained_rescans() {
         title: "Dead Art".into(),
         artist: "Someone".into(),
         album: None,
+        album_id: None,
         duration_secs: 200,
         thumbnail_url: Some(url.clone()),
         thumbnail_large_url: None,
@@ -5271,6 +5282,7 @@ fn artwork_ready_chains_the_capped_remainder() {
                 title: format!("Chain {i}"),
                 artist: "Someone".into(),
                 album: None,
+                album_id: None,
                 duration_secs: 200,
                 thumbnail_url: Some(format!("https://example.invalid/c{i}.jpg")),
                 thumbnail_large_url: None,
@@ -5327,6 +5339,7 @@ fn art_track(id: &str) -> Track {
         title: id.into(),
         artist: "A".into(),
         album: None,
+        album_id: None,
         duration_secs: 200,
         thumbnail_url: Some(format!("https://example.invalid/{id}.jpg=w60-h60-l90-rj")),
         thumbnail_large_url: None,
@@ -6303,6 +6316,7 @@ async fn live_click_to_play_real_song() {
             title: "live-proof".into(),
             artist: "yutu".into(),
             album: None,
+            album_id: None,
             duration_secs: 200,
             thumbnail_url: None,
             thumbnail_large_url: None,
@@ -8372,6 +8386,7 @@ fn shuffle_playlist_plays_shuffled_from_top() {
             title: id.into(),
             artist: "A".into(),
             album: None,
+            album_id: None,
             duration_secs: 1,
             thumbnail_url: None,
             thumbnail_large_url: None,
@@ -8522,6 +8537,7 @@ fn album_ax_id_resolves_tracks() {
             title: "One".into(),
             artist: "A".into(),
             album: Some("Test Album XYZ".into()),
+            album_id: None,
             duration_secs: 1,
             thumbnail_url: None,
             thumbnail_large_url: None,
@@ -8536,6 +8552,7 @@ fn album_ax_id_resolves_tracks() {
             title: "Two".into(),
             artist: "A".into(),
             album: Some("Test Album XYZ".into()),
+            album_id: None,
             duration_secs: 1,
             thumbnail_url: None,
             thumbnail_large_url: None,
@@ -8557,6 +8574,7 @@ fn hero_uses_catalog_art_when_row_is_stale() {
             title: "M1".into(),
             artist: "A".into(),
             album: None,
+            album_id: None,
             duration_secs: 1,
             thumbnail_url: Some("https://example.invalid/s".into()),
             thumbnail_large_url: None,
@@ -8569,6 +8587,7 @@ fn hero_uses_catalog_art_when_row_is_stale() {
         title: "M1".into(),
         artist: "A".into(),
         album: None,
+        album_id: None,
         duration_secs: 1,
         thumbnail_url: None,
         thumbnail_large_url: None,
@@ -9911,6 +9930,7 @@ fn art_url_threshold_picks_hero_above_64() {
         title: "M1".into(),
         artist: "A".into(),
         album: None,
+        album_id: None,
         duration_secs: 1,
         thumbnail_url: Some("https://example.invalid/s".into()),
         thumbnail_large_url: None,
@@ -9942,6 +9962,7 @@ fn hero_url_derives_hires() {
         title: "T".into(),
         artist: "A".into(),
         album: None,
+        album_id: None,
         duration_secs: 1,
         thumbnail_url: Some("https://yt3.googleusercontent.com/x=w60-h60-l90-rj".into()),
         thumbnail_large_url: Some("https://yt3.googleusercontent.com/x=w120-h120-l90-rj".into()),
@@ -16470,6 +16491,39 @@ fn album_copy_link_waits_for_the_resolve() {
     });
     assert!(s.pending_menu.is_none());
     assert!(s.language.is_failure_line(&s.status));
+}
+
+#[test]
+fn album_ids_on_songs_make_album_menus_instant() {
+    let mut s = test_state();
+    let mut t = mk_track("h1", "Papercut", "Linkin Park");
+    t.album = Some("Hybrid Theory".into());
+    t.album_id = Some("MPREb_lp20".into());
+    s.merge_live_tracks(vec![t.clone()]);
+    let route = AppState::album_route("Hybrid Theory", "Linkin Park");
+    // The id came with the song: no title lookup, the link is ready.
+    assert_eq!(s.album_browse_id(&route).as_deref(), Some("MPREb_lp20"));
+    assert_eq!(
+        s.album_share_link(&route).as_deref(),
+        Some("https://music.youtube.com/browse/MPREb_lp20")
+    );
+    let _ = s.update(Message::OpenAlbumMenu(route.clone()));
+    assert!(s.album_resolving.is_none());
+    let _ = s.update(Message::AlbumMenu {
+        album_id: route.clone(),
+        action: AlbumMenuAction::CopyLink,
+    });
+    assert!(s.pending_menu.is_none());
+    assert_eq!(s.status, s.language.link_copied());
+    // A later row without the id never forgets it.
+    let mut bare = t;
+    bare.album_id = None;
+    s.merge_live_tracks(vec![bare.clone()]);
+    let _ = s.resolve_for_play_mem(&bare);
+    assert_eq!(s.album_browse_id(&route).as_deref(), Some("MPREb_lp20"));
+    // Another artist's same-titled album never borrows it.
+    let other = AppState::album_route("Hybrid Theory", "Someone Else");
+    assert_ne!(s.album_browse_id(&other).as_deref(), Some("MPREb_lp20"));
 }
 
 #[test]

@@ -969,6 +969,7 @@ impl AppState {
             title: item.title.clone(),
             artist: owner.to_string(),
             album: None,
+            album_id: None,
             duration_secs: 0,
             thumbnail_url: item.thumbnail_url.clone(),
             thumbnail_large_url: item.thumbnail_url.clone(),
@@ -1518,7 +1519,9 @@ impl AppState {
             {
                 return Some(hit.id.clone());
             }
-            return self.album_alias.get(route_id).cloned();
+            return self
+                .catalog_album_id(&title, Some(owner))
+                .or_else(|| self.album_alias.get(route_id).cloned());
         }
         let mut candidates = self.page_albums.iter().filter(|a| a.title == title);
         if let Some(first) = candidates.next() {
@@ -1539,6 +1542,9 @@ impl AppState {
             }
             return Some(first.id.clone());
         }
+        if let Some(id) = self.catalog_album_id(&title, None) {
+            return Some(id);
+        }
         if let Some(hit) = self
             .album_alias
             .get(route_id)
@@ -1551,6 +1557,17 @@ impl AppState {
             return Some(route_id.to_string());
         }
         None
+    }
+
+    /// Album browse id the catalog's own songs carry for `title` (by
+    /// `owner` when known): the id came with the song from search, home,
+    /// artist or album pages, so no title lookup is needed.
+    pub(crate) fn catalog_album_id(&self, title: &str, owner: Option<&str>) -> Option<String> {
+        self.catalog
+            .values()
+            .filter(|t| t.album.as_deref() == Some(title))
+            .filter(|t| owner.is_none_or(|o| Self::artist_matches_owner(&t.artist, o)))
+            .find_map(|t| t.album_id.clone())
     }
 
     /// Live `track_no`-ordered tracklist when fetched (None when
@@ -1714,6 +1731,11 @@ impl AppState {
                     }
                     if existing.plays.is_none() {
                         existing.plays = t.plays.clone();
+                    }
+                    if existing.album_id.is_none()
+                        && (existing.album.is_none() || existing.album == t.album)
+                    {
+                        existing.album_id = t.album_id.clone();
                     }
                     if existing.album.is_none() {
                         existing.album = t.album.clone();

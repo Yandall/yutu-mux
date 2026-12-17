@@ -8,6 +8,11 @@ pub struct Track {
     pub title: String,
     pub artist: String,
     pub album: Option<String>,
+    /// The album's browse id (`MPRE...`) when the source named it, so
+    /// album links, menus and pages need no title lookup. Missing on
+    /// old rows and on sources without one: always `#[serde(default)]`.
+    #[serde(default)]
+    pub album_id: Option<String>,
     pub duration_secs: u32,
     /// Small artwork URL (YTM thumbnail) if the source provided one.
     /// Missing on old rows: always `#[serde(default)]`.

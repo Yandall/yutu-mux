@@ -319,6 +319,7 @@ pub(crate) fn synthesize_top_hit(
                     title: top.title.clone(),
                     artist: top.artist.clone(),
                     album: None,
+                    album_id: None,
                     duration_secs: 0,
                     thumbnail_url: small,
                     thumbnail_large_url: large,
@@ -460,7 +461,7 @@ pub(crate) fn segments(runs: &[String]) -> Vec<String> {
 /// preference needs both to drop dup videos cleanly).
 pub(crate) struct TrackRow {
     song: bool,
-    track: Track,
+    pub(crate) track: Track,
     mixed_pos: usize,
 }
 
@@ -694,6 +695,9 @@ pub(crate) fn push_item(
             id: video_id.clone(),
             title: title.clone(),
             artist: b.first().cloned().unwrap_or_default(),
+            album_id: album
+                .as_ref()
+                .and_then(|_| crate::innertube::row_album_id(item)),
             album,
             duration_secs: duration,
             thumbnail_url: art.0,
@@ -707,6 +711,7 @@ pub(crate) fn push_item(
             title: title.clone(),
             artist: b.first().cloned().unwrap_or_default(),
             album: None,
+            album_id: None,
             duration_secs: b.get(2).map(|d| parse_duration_secs(d)).unwrap_or(0),
             thumbnail_url: art.0,
             thumbnail_large_url: art.1,
