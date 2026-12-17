@@ -199,7 +199,8 @@ mod tests {
         let song = std::env::var("YUTU_TEST_SONG_ID").unwrap_or_else(|_| "lYBUbBu4W08".into());
         let video = std::env::var("YUTU_TEST_VIDEO_ID").unwrap_or_else(|_| "dQw4w9WgXcQ".into());
         let song_url = yutu_core::ytdlp::resolve_audio_url(&bin, &song).expect("song url");
-        let (_, video_audio) = yutu_core::ytdlp::resolve_video_urls(&bin, &video).expect("video");
+        let (_, video_audio) =
+            yutu_core::ytdlp::resolve_video_urls(&bin, &video, 720).expect("video");
         let t = std::time::Instant::now();
         let wait = std::time::Duration::from_secs(5);
         let _ = crate::warm_stream_url(&song_url, wait).await;

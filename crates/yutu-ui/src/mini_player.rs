@@ -1126,6 +1126,9 @@ impl AppState {
         if let Some(mini) = self.mini {
             return iced::window::gain_focus(mini.id);
         }
+        // One floating window at a time: the mini player replaces the
+        // video's picture-in-picture window.
+        let close_pip = self.set_video_pip(false);
         let lyrics = self.mini_lyrics_pref;
         let platform = MiniPlatform::detect();
         // Only client positions go to the window settings (Hyprland's
@@ -1198,7 +1201,7 @@ impl AppState {
                 },
             ));
         }
-        let mut tasks = vec![open];
+        let mut tasks = vec![close_pip, open];
         // The ring shows the hero cover (sharp at any scale): warm it
         // when a restored session never started the track.
         if let Some(t) = self.queue.current().cloned() {

@@ -8,6 +8,10 @@
   video follows the song instantly, with no break in the sound.
 - Music videos go full screen or into a picture-in-picture window from
   the buttons that appear when you hover the video (`ctl video`).
+- Full screen and picture-in-picture videos have their own player
+  controls; full screen also picks the video quality (360p to 1080p).
+- The picture-in-picture window keeps the video's shape when resized,
+  and replaces the mini player (only one of the two is open at a time).
 - Sign in with Google: Settings > Account opens Google's sign-in page
   in its own window, then brings the app back. No cookie file (#167).
 - `ctl sign-in` opens the same sign-in window.

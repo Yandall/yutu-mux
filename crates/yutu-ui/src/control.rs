@@ -214,6 +214,7 @@ impl AppState {
                 "ready": self.video.ready(),
                 "fullscreen": self.video.fullscreen,
                 "pip": self.video.pip.is_some(),
+                "quality": self.video.quality(),
             },
             "mini": {
                 "open": self.mini.is_some(),
@@ -750,7 +751,9 @@ impl AppState {
                 if self.current_video().is_none()
                     && !matches!(
                         arg,
-                        VideoArg::Fullscreen(Some(false)) | VideoArg::Pip(Some(false))
+                        VideoArg::Fullscreen(Some(false))
+                            | VideoArg::Pip(Some(false))
+                            | VideoArg::Quality(_)
                     )
                 {
                     reply.err("this song has no video (open Now Playing to look one up)");
@@ -766,6 +769,7 @@ impl AppState {
                     VideoArg::Pip(want) => vec![Message::Video(VideoMsg::Pip(
                         want.unwrap_or(self.video.pip.is_none()),
                     ))],
+                    VideoArg::Quality(h) => vec![Message::Video(VideoMsg::Quality(h))],
                 }
             }
             Command::Screenshot(path) => {

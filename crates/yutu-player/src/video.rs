@@ -19,10 +19,10 @@ use std::ffi::{c_void, CStr, CString};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 
-/// Largest frame handed to the UI (720p class): bigger sources are
-/// scaled down by mpv while rendering.
-pub const MAX_FRAME_W: u32 = 1280;
-pub const MAX_FRAME_H: u32 = 720;
+/// Largest frame handed to the UI (1080p class, the top quality the
+/// view offers): bigger sources are scaled down by mpv while rendering.
+pub const MAX_FRAME_W: u32 = 1920;
+pub const MAX_FRAME_H: u32 = 1080;
 
 /// Drift (seconds) past which the picture jumps to the audio instead
 /// of catching up by speed.
@@ -557,9 +557,10 @@ mod tests {
 
     #[test]
     fn frames_fit_720p_keeping_aspect_with_even_sides() {
-        assert_eq!(frame_size(1920, 1080), (1280, 720));
+        assert_eq!(frame_size(3840, 2160), (1920, 1080));
+        assert_eq!(frame_size(1280, 720), (1280, 720));
         assert_eq!(frame_size(640, 360), (640, 360));
-        assert_eq!(frame_size(1440, 1080), (960, 720));
+        assert_eq!(frame_size(1920, 1440), (1440, 1080));
         assert_eq!(frame_size(641, 361), (640, 360));
         assert_eq!(frame_size(0, 720), (0, 0));
     }
@@ -585,7 +586,7 @@ mod tests {
     fn renders_frames_of_a_real_video() {
         let bin = std::env::var("YUTU_YTDLP_BIN").unwrap_or_else(|_| "yt-dlp".into());
         let id = std::env::var("YUTU_TEST_VIDEO_ID").unwrap_or_else(|_| "dQw4w9WgXcQ".into());
-        let (url, _) = yutu_core::ytdlp::resolve_video_urls(&bin, &id).expect("resolve");
+        let (url, _) = yutu_core::ytdlp::resolve_video_urls(&bin, &id, 720).expect("resolve");
         let video = MpvVideo::new().expect("mpv video");
         video.load_url(&url).expect("load");
         let start = std::time::Instant::now();

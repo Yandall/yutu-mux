@@ -9183,6 +9183,9 @@ fn layout_snapshots() {
         "nowplaying",
         "npswitch",
         "npvideo",
+        "npinpip",
+        "videofull",
+        "videopip",
         "romaji",
         "history",
         "library",
@@ -9351,7 +9354,7 @@ fn layout_snapshots() {
                     s.sort_menu = Some(SelectMenu::FontFamily);
                 }
                 "history" => s.navigate(Route::History),
-                "nowplaying" | "npswitch" | "npvideo" => {
+                "nowplaying" | "npswitch" | "npvideo" | "npinpip" | "videofull" | "videopip" => {
                     s.drawer_open = true;
                     let url = s.queue.current().and_then(|t| s.hero_art_for(t)).unwrap();
                     fake_backdrop(&mut s, url);
@@ -9400,6 +9403,23 @@ fn layout_snapshots() {
                         if name == "npvideo" {
                             let _ =
                                 s.update(Message::Video(crate::video_view::VideoMsg::Show(true)));
+                        }
+                        // The video in the PiP window (npinpip: Now
+                        // Playing's note; videopip: the window, hovered).
+                        if name == "npinpip" || name == "videopip" {
+                            let _ =
+                                s.update(Message::Video(crate::video_view::VideoMsg::Pip(true)));
+                            s.video.pip_hovered = true;
+                        }
+                        // Full screen with its controls and quality list.
+                        if name == "videofull" {
+                            let _ = s.update(Message::Video(
+                                crate::video_view::VideoMsg::Fullscreen(true),
+                            ));
+                            let _ = s.update(Message::Video(crate::video_view::VideoMsg::Motion));
+                            let _ = s.update(Message::Video(
+                                crate::video_view::VideoMsg::QualityMenu(true),
+                            ));
                         }
                     }
                 }
@@ -9547,8 +9567,20 @@ fn layout_snapshots() {
                 ..iced::Settings::default()
             };
             let theme = s.theme();
-            let mut sim =
-                iced_test::Simulator::with_size(settings, iced::Size::new(w, h), s.view());
+            let root = match name {
+                "videofull" => s.video_fullscreen_view(),
+                "videopip" => s.video_pip_view(),
+                _ => s.view(),
+            };
+            let (w, h) = if name == "videopip" {
+                (
+                    crate::video_view::PIP_SIZE.width,
+                    crate::video_view::PIP_SIZE.height,
+                )
+            } else {
+                (w, h)
+            };
+            let mut sim = iced_test::Simulator::with_size(settings, iced::Size::new(w, h), root);
             let snap = sim.snapshot(&theme).unwrap();
             // The renderer suffixes the file name (e.g. `-wgpu`), and an
             // existing file is compared instead of rewritten: clear both.

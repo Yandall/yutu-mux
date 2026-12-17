@@ -398,6 +398,11 @@ impl AppState {
                 .get_pref(crate::mini_player::MINI_LYRICS_PREF)
                 .unwrap_or(None)
                 .is_some_and(|v| v == "1");
+            state.video.quality = store
+                .get_pref(crate::video_view::VIDEO_QUALITY_PREF)
+                .unwrap_or(None)
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(0);
             state.mini_pos = store
                 .get_pref(crate::mini_player::MINI_POS_PREF)
                 .unwrap_or(None)
@@ -843,8 +848,23 @@ impl AppState {
         } else {
             iced::Subscription::none()
         };
+        // Picture-in-picture resizes (snapped to the video's shape).
+        let pip_resized = match self.video.pip {
+            Some(pip) => iced::event::listen_with(|event, _status, window| match event {
+                iced::Event::Window(iced::window::Event::Resized(size)) => Some((window, size)),
+                _ => None,
+            })
+            .with(pip)
+            .filter_map(|(id, (window, size))| {
+                (id == window).then_some(Message::Video(crate::video_view::VideoMsg::PipResized(
+                    size,
+                )))
+            }),
+            None => iced::Subscription::none(),
+        };
         iced::Subscription::batch([
             video,
+            pip_resized,
             keys,
             swipe_nav,
             suggest_keys,

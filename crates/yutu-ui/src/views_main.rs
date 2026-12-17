@@ -1052,7 +1052,12 @@ impl AppState {
     /// `Fill` row child min = max = the leftover space, and
     /// `Limits::max_width` never drops below that min, so a cap set
     /// directly on the row child is silently ignored.
-    fn volume_group(&self, slider_w: f32, spacing: f32, tip: bool) -> iced::Element<'_, Message> {
+    pub(crate) fn volume_group(
+        &self,
+        slider_w: f32,
+        spacing: f32,
+        tip: bool,
+    ) -> iced::Element<'_, Message> {
         use iced::widget::{container, row, text, tooltip};
         use iced::Fill;
         let slider = pointing_slider(0.0..=1.0, self.volume, Message::SetVolume)

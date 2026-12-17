@@ -2656,7 +2656,12 @@ impl AppState {
                 return iced::Task::none();
             }
             Message::CloseContext => {
-                // Esc leaves the full screen video first.
+                // Esc closes the video quality list, then leaves the
+                // full screen video.
+                if self.video.quality_open {
+                    self.video.quality_open = false;
+                    return iced::Task::none();
+                }
                 if self.video.fullscreen {
                     return self.set_video_fullscreen(false);
                 }

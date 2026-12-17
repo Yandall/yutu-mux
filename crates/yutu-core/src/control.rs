@@ -136,6 +136,8 @@ pub enum VideoArg {
     Fullscreen(Option<bool>),
     /// Video picture-in-picture window; `None` toggles.
     Pip(Option<bool>),
+    /// Video quality (stream height: 1080, 720, 480 or 360).
+    Quality(u32),
 }
 
 /// `theme` subcommands.
@@ -224,6 +226,7 @@ UI:
   video [song|video]                 Now Playing: song or music video
   video fullscreen [on|off]          music video full screen
   video pip [on|off]                 music video picture in picture
+  video quality <1080|720|480|360>   music video quality
   lyrics romaji [on|off]             romaji under Japanese lyrics
   report-plays [on|off]              add plays to the YouTube Music history
   theme [list]                       themes and the current pick
@@ -366,9 +369,19 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
                 Some("song" | "off") => VideoArg::Show(Some(false)),
                 Some("fullscreen" | "full") => VideoArg::Fullscreen(on_off(args.get(2))?),
                 Some("pip") => VideoArg::Pip(on_off(args.get(2))?),
+                Some("quality") => {
+                    let raw = args.get(2).map(|s| s.to_ascii_lowercase());
+                    let height = raw
+                        .as_deref()
+                        .map(|s| s.trim_end_matches('p'))
+                        .and_then(|s| s.parse::<u32>().ok())
+                        .filter(|h| crate::ytdlp::VIDEO_HEIGHTS.contains(h))
+                        .ok_or_else(|| "video quality needs 1080, 720, 480 or 360".to_string())?;
+                    VideoArg::Quality(height)
+                }
                 Some(other) => {
                     return Err(format!(
-                        "unknown video action `{other}` (song|video|fullscreen|pip)"
+                        "unknown video action `{other}` (song|video|fullscreen|pip|quality)"
                     ))
                 }
             },
@@ -651,6 +664,12 @@ mod tests {
             parse_command(&words("video pip")),
             Ok(Command::Video(VideoArg::Pip(None)))
         );
+        assert_eq!(
+            parse_command(&words("video quality 1080p")),
+            Ok(Command::Video(VideoArg::Quality(1080)))
+        );
+        assert!(parse_command(&words("video quality 999")).is_err());
+        assert!(parse_command(&words("video quality")).is_err());
         assert!(parse_command(&words("video sideways")).is_err());
         assert_eq!(parse_command(&words("sign-in")), Ok(Command::SignIn));
         assert_eq!(parse_command(&words("float")), Ok(Command::Float(None)));

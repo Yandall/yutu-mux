@@ -361,7 +361,14 @@
   the stream through `yutuvideo://` from 1 MiB ranged fetches (whole
   video in memory). Hover shows full screen (main window, Esc leaves)
   and picture in picture (own frameless on-top window, app id
-  `yutu-mux-video`) buttons, bottom-right.
+  `yutu-mux-video`) buttons, bottom-right. One picture at a time: the
+  PiP shows a note in Now Playing, full screen closes the PiP, and the
+  PiP and the mini player replace each other. Both windows carry
+  player controls (existing messages; full screen's bar hides after
+  `FS_IDLE` unless paused); PiP resizes settle, then snap to the
+  video aspect (`pip_snap`, never re-asked when the compositor
+  refuses). Quality (`video_quality` pref, `VIDEO_HEIGHTS`) reloads
+  the stream at the song time; the alignment offset is kept.
 - **MPRIS**: `PlayerCommand` inbox drained on Tick (≤0.5s lag) +
   1Hz `PropertiesChanged` watch loop with `Rate`. Must support
   play/pause/next/prev/seek/volume/shuffle/loop and track the timeline.
