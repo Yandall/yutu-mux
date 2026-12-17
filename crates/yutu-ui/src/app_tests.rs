@@ -2459,15 +2459,57 @@ fn artist_album_sub_skips_empty_parts() {
 }
 
 #[test]
-fn artist_top_expand_and_reset() {
+fn artist_show_more_opens_own_page_and_back_returns() {
     let mut s = test_state();
-    assert!(!s.artist_expanded);
-    let _ = s.update(Message::ArtistTopExpand);
-    assert!(s.artist_expanded);
-    // Every page open collapses (cached list keeps the expand free).
     let _ = s.update(Message::OpenArtist("UCx".into()));
-    assert!(!s.artist_expanded);
-    assert!(matches!(s.route, Route::Artist(_)));
+    // "Show more" opens a separate page (the artist page never grows,
+    // so its shelves stay put); back returns to the artist.
+    let _ = s.update(Message::OpenArtistSongs("UCx".into()));
+    assert_eq!(s.route, Route::ArtistSongs("UCx".into()));
+    assert_eq!(
+        control::route_word(&s.route),
+        "artist-songs:UCx".to_string()
+    );
+    let _ = s.view();
+    let _ = s.update(Message::NavBack);
+    assert_eq!(s.route, Route::Artist("UCx".into()));
+}
+
+#[test]
+fn artist_page_popular_stays_at_five_rows() {
+    let mut s = test_state();
+    s.page_artists.push(Artist {
+        id: "UCq".into(),
+        name: "Queen".into(),
+        thumbnail_url: None,
+    });
+    let full: Vec<Track> = (0..9)
+        .map(|i| mk_track(&format!("v{i}"), &format!("Song {i}"), "Queen"))
+        .collect();
+    s.artist_full_loading = Some("UCq".into());
+    let _ = s.update(Message::ArtistFullLoaded {
+        channel_id: "UCq".into(),
+        result: Ok(full),
+    });
+    let _ = s.update(Message::OpenArtist("UCq".into()));
+    let size = iced::Size::new(1280.0, 800.0);
+    {
+        // The artist page renders the head only, never all 9 rows.
+        let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), size, s.view());
+        assert!(sim.find("Song 4").is_ok());
+        assert!(sim.find("Song 5").is_err());
+        let _ = sim.click("Show more");
+        let msgs: Vec<Message> = sim.into_messages().collect();
+        assert!(
+            msgs.iter()
+                .any(|m| matches!(m, Message::OpenArtistSongs(id) if id == "UCq")),
+            "{msgs:?}"
+        );
+    }
+    // The songs page lists every song.
+    let _ = s.update(Message::OpenArtistSongs("UCq".into()));
+    let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), size, s.view());
+    assert!(sim.find("Song 8").is_ok());
 }
 
 #[test]
@@ -2720,10 +2762,15 @@ fn artist_full_arrival_replaces_head_and_marks_full() {
     });
     assert!(!s.artist_full.contains("UCq"));
     assert_eq!(s.artist_display_tracks("UCq").len(), 1);
-    // Loading state renders the button with a spinner beside it
-    // (no text row, no panic) before the full shelf lands.
-    s.route = Route::Artist("Queen".into());
-    s.artist_expanded = true;
+    // Loading state renders the songs page with skeleton rows below
+    // the head (no panic) before the full shelf lands.
+    let _ = s.update(Message::OpenArtist("Queen".into()));
+    let _ = s.update(Message::OpenArtistSongs("Queen".into()));
+    assert_eq!(s.route, Route::ArtistSongs("Queen".into()));
+    #[cfg(feature = "innertube")]
+    assert_eq!(s.artist_full_loading.as_deref(), Some("UCq"));
+    #[cfg(feature = "innertube")]
+    assert!(s.skeleton_showing());
     s.artist_full_loading = Some("UCq".into());
     let _ = s.view();
     // The ticker runs for the fetch: the spinner turns one frame

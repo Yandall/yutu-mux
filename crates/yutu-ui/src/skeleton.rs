@@ -72,6 +72,9 @@ impl AppState {
                 self.artist_list_pending(id)
                     || (self.artist_page(id).is_none() && self.artist_page_pending(id))
             }
+            Route::ArtistSongs(id) => {
+                self.artist_songs_fetching(id) || self.artist_list_pending(id)
+            }
             Route::Album(id) => self.album_list_pending(id),
             Route::RemotePlaylist(id) => self.remote_playlist_pending(id),
             _ => false,

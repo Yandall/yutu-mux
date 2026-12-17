@@ -3277,18 +3277,22 @@ impl AppState {
                     return task;
                 }
             }
-            Message::ArtistTopExpand => {
-                self.artist_expanded = true;
+            Message::OpenArtistSongs(route_id) => {
+                self.close_menu();
+                // Own page (playlist layout), so the artist page keeps
+                // its shelves in place below the Popular head.
+                let channel = self.artist_channel_id(&route_id);
+                self.go(Route::ArtistSongs(route_id));
+                self.publish_mpris();
+                #[allow(unused_mut)]
+                let mut tasks = vec![self.ensure_visible_tasks()];
+                #[cfg(not(feature = "innertube"))]
+                let _ = channel;
                 #[cfg(feature = "innertube")]
                 {
-                    // Full shelf on demand (head already paints):
-                    // cached full lists expand instantly, otherwise the
-                    // raw shelf fetches behind a spinner beside Show
-                    // more.
-                    let channel = match &self.route {
-                        Route::Artist(rid) => self.artist_channel_id(rid),
-                        _ => None,
-                    };
+                    // Full shelf on demand: cached full lists show
+                    // instantly, otherwise the head paints and the raw
+                    // shelf fetches behind skeleton rows.
                     if let Some(channel) = channel {
                         if !self.artist_full.contains(&channel)
                             && self.artist_full_loading.as_deref() != Some(channel.as_str())
@@ -3298,10 +3302,11 @@ impl AppState {
                                 "live-detail",
                                 format_args!("artist full fetch: {channel}"),
                             );
-                            return Self::artist_full_task(channel);
+                            tasks.push(Self::artist_full_task(channel));
                         }
                     }
                 }
+                return iced::Task::batch(tasks);
             }
             Message::RelaunchNow => {
                 // One-click restart for the pending font pick: the font
