@@ -41,6 +41,8 @@
 
 - The search popup's top results now mix artists, albums and playlists
   with songs, in the order YouTube Music ranks them (45ee893).
+- Artist pages: "Show more" under Popular opens every top song on its
+  own page (like a playlist), so the albums below no longer move (#183).
 - The Settings "Cookie import" section is now "Account" and offers
   Sign in with Google (#167).
 - The Flatpak build includes the Sign in with Google window (it now

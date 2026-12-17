@@ -783,9 +783,6 @@ impl AppState {
     pub(crate) fn open_artist(&mut self, route_id: String) -> iced::Task<Message> {
         self.go(Route::Artist(route_id.clone()));
         self.publish_mpris();
-        // Fresh page: Popular collapses to the head (the cached list
-        // stays, so expanding again costs no fetch).
-        self.artist_expanded = false;
         // Aliases record unconditionally (pure, offline-safe): later
         // searches replacing `results` must keep resolving.
         if let Some(channel) = self.artist_channel_id(&route_id) {
@@ -1596,7 +1593,9 @@ impl AppState {
     /// ids): arrival statuses must not leak onto pages already left.
     pub(crate) fn route_shows_browse(&self, browse: &str, artist: bool) -> bool {
         match &self.route {
-            Route::Artist(rid) if artist => self.artist_channel_id(rid).as_deref() == Some(browse),
+            Route::Artist(rid) | Route::ArtistSongs(rid) if artist => {
+                self.artist_channel_id(rid).as_deref() == Some(browse)
+            }
             Route::Album(rid) if !artist => self.album_browse_id(rid).as_deref() == Some(browse),
             _ => false,
         }

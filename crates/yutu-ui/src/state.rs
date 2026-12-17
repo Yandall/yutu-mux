@@ -96,6 +96,9 @@ pub enum Route {
         channel: String,
         shelf: usize,
     },
+    /// Every top song of an artist (Popular's "Show more"), laid out
+    /// like a playlist page: artist route id.
+    ArtistSongs(String),
     Lyrics(String),
 }
 
@@ -1207,9 +1210,9 @@ pub enum Message {
         title: String,
         result: Result<String, String>,
     },
-    /// Artist page "Show all": expand Popular to the full server-ranked
-    /// list (one-way; navigating away and back collapses).
-    ArtistTopExpand,
+    /// Artist page "Show more": open the full server-ranked top songs
+    /// on their own page (artist route id), fetching the shelf once.
+    OpenArtistSongs(String),
     HistoryFilterChanged(String),
     /// Playlist detail search text (filters rows only; a click still
     /// queues the whole playlist from that song on).

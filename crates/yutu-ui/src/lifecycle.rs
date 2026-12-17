@@ -213,7 +213,6 @@ impl AppState {
             album_resolving: None,
             pending_album: None,
             pending: None,
-            artist_expanded: false,
             artist_pages: HashMap::new(),
             artist_pages_order: Vec::new(),
             artist_page_loading: None,

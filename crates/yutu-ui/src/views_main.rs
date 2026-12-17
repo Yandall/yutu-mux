@@ -3576,18 +3576,14 @@ impl AppState {
                 // A pending fetch with nothing cached yet shows the
                 // loading row, so the page never flashes the stale
                 // list before the live one lands. Live shows the head
-                // plus a "Show more" expander for the full ranked
-                // shelf (album column included, like YTM).
+                // plus a "Show more" button that opens the full ranked
+                // shelf on its own page (album column included, like
+                // YTM), so the shelves below never move.
                 let live = self.artist_live_tracks(id);
                 let channel = self.artist_channel_id(id);
                 let full = channel
                     .as_ref()
                     .is_some_and(|c| self.artist_full.contains(c.as_str()));
-                let fetching_full = channel.as_ref().is_some_and(|c| {
-                    self.artist_expanded
-                        && !full
-                        && self.artist_full_loading.as_deref() == Some(c.as_str())
-                });
                 let pending = self.artist_list_pending(id);
                 let display: &[Track] = match &live {
                     Some(songs) => songs,
@@ -3602,42 +3598,25 @@ impl AppState {
                         text("").size(1).into(),
                     )
                 } else if let Some(songs) = &live {
-                    // Collapsed shows the head (YTM shows 5); expanded
-                    // shows the full shelf, with a spinner beside the
-                    // button while the shelf fetch is in flight (extra
-                    // presses are no-ops). The button shows whenever
-                    // expanding would change something: collapsed, or
-                    // expanded-but-still-fetching-failed (then it
-                    // retries), or expanded-and-loading.
-                    let expanded = self.artist_expanded || songs.len() <= 5;
-                    let more = if !expanded || (!full && !fetching_full) {
+                    // The head (YTM shows 5). The button shows whenever
+                    // the full page could hold more: more than 5 known
+                    // songs, or a full shelf not fetched yet.
+                    let more: iced::Element<'_, Message> = if songs.len() > 5 || !full {
                         button(btn_text(self.language.show_more(), 12))
                             .style(ghost_button)
-                            .on_press(Message::ArtistTopExpand)
+                            .on_press(Message::OpenArtistSongs(id.clone()))
                             .padding([12, 16])
                             .height(iced::Length::Fixed(PILL_H))
                             .into()
-                    } else if fetching_full {
-                        row![
-                            button(btn_text(self.language.show_more(), 12))
-                                .style(ghost_button)
-                                .on_press(Message::ArtistTopExpand)
-                                .padding([12, 16])
-                                .height(iced::Length::Fixed(PILL_H)),
-                            Self::spinner_frame(self.spin_frame, 12.0, tk().text_muted),
-                        ]
-                        .spacing(6)
-                        .align_y(iced::alignment::Vertical::Center)
-                        .into()
                     } else {
                         text("").size(1).into()
                     };
-                    let rows: Vec<iced::Element<'_, Message>> =
-                        (if expanded { &songs[..] } else { &songs[..5] })
-                            .iter()
-                            .enumerate()
-                            .map(|(i, t)| self.artist_top_row(t, i + 1, id))
-                            .collect();
+                    let rows: Vec<iced::Element<'_, Message>> = songs
+                        .iter()
+                        .take(5)
+                        .enumerate()
+                        .map(|(i, t)| self.artist_top_row(t, i + 1, id))
+                        .collect();
                     (rows, more)
                 } else {
                     // Catalog fallback: same suffix rule, alphabetical.
@@ -3726,6 +3705,7 @@ impl AppState {
                 .into()
             }
             Route::ArtistShelf { channel, shelf } => self.artist_shelf_view(channel, *shelf),
+            Route::ArtistSongs(id) => self.artist_songs_view(id),
             Route::Album(id) => {
                 let title = self.resolve_album_title(id);
                 // Live `track_no`-ordered tracklist when fetched, else

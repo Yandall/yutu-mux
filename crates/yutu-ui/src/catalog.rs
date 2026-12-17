@@ -283,7 +283,7 @@ impl AppState {
             Route::PlaylistDetail(id) => {
                 self.find_playlist(id).map(|p| p.tracks).unwrap_or_default()
             }
-            Route::Artist(id) => self.artist_display_tracks(id),
+            Route::Artist(id) | Route::ArtistSongs(id) => self.artist_display_tracks(id),
             Route::Album(id) => self.album_display_tracks(id),
             Route::RemotePlaylist(id) => self
                 .remote_playlist_live
@@ -465,7 +465,7 @@ impl AppState {
                 .find_playlist(id)
                 .map(|p| p.tracks.iter().take(15).map(|t| t.id.clone()).collect())
                 .unwrap_or_default(),
-            Route::Artist(id) => self
+            Route::Artist(id) | Route::ArtistSongs(id) => self
                 .artist_display_tracks(id)
                 .into_iter()
                 .take(CAP)
