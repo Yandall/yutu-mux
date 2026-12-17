@@ -53,6 +53,12 @@
   cover and title (#171).
 - Now Playing shows the art beside the lyrics on any window wide and
   tall enough for both, not only on very wide ones (#170).
+- Songs start much faster: the audio stream is now found with one quick
+  request, with yt-dlp kept as the fallback.
+- The next song is prepared a few seconds into the current one, so
+  skipping ahead starts at once.
+- Premium accounts: 256 kbps songs also start much faster (about a
+  second instead of several); needs Deno or Node installed.
 
 ### Fixed
 
