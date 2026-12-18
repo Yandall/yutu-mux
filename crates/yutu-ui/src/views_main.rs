@@ -3615,6 +3615,7 @@ impl AppState {
                         dropdown(face, menu).into()
                     }),
                     self.romaji_settings(),
+                    self.better_lyrics_settings(),
                     text(self.language.appearance_section()).size(17),
                     self.theme_settings(),
                     text(self.language.display_font()).size(13),

@@ -578,6 +578,14 @@ pub async fn fetch_better_lyrics(
     album: Option<&str>,
     duration_secs: u32,
 ) -> Result<LyricsResult, String> {
+    // The full catalog first when it has a session (see
+    // `better_lyrics_api`); the open Unison catalog otherwise.
+    if let Some(full) =
+        crate::better_lyrics_api::fetch_full_catalog(video_id, artist, title, album, duration_secs)
+            .await
+    {
+        return Ok(full);
+    }
     let client =
         crate::lyrics_providers::lyrics_client().map_err(|e| format!("better lyrics {e}"))?;
     let url = unison_url(video_id, artist, title, album, duration_secs);

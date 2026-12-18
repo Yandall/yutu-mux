@@ -755,6 +755,7 @@ impl AppState {
                 return self.update(Message::SetLyricsProvider(next));
             }
             Message::SetLyricsRomaji(on) => return self.set_lyrics_romaji(on),
+            Message::SetBetterLyricsFull(on) => return self.set_better_lyrics_full(on),
             Message::SetReportPlays(on) => self.set_report_plays(on),
             Message::PlayReported { id, result } => self.on_play_reported(&id, result),
             #[cfg(feature = "romaji")]
