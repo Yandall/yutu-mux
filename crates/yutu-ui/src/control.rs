@@ -216,6 +216,7 @@ impl AppState {
             },
             "panels": {
                 "now_playing": self.drawer_open,
+                "fullscreen": self.np_fullscreen,
                 "library_pinned": self.sidebar_pinned,
                 "library_open": self.sidebar_latched,
                 "queue_pinned": self.right_pinned,
@@ -678,6 +679,13 @@ impl AppState {
                     vec![]
                 } else {
                     vec![Message::ToggleDrawer]
+                }
+            }
+            Command::Fullscreen(want) => {
+                if want.is_some_and(|w| w == self.np_fullscreen) {
+                    vec![]
+                } else {
+                    vec![Message::ToggleNpFullscreen]
                 }
             }
             Command::Library(want) => {

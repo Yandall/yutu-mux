@@ -163,6 +163,7 @@ impl AppState {
             right_w: 285.0,
             drawer_open: false,
             drawer_anim: 0.0,
+            np_fullscreen: false,
             search_focused: false,
             search_expand: 0.0,
             pl_search_focused: false,
@@ -954,6 +955,7 @@ impl AppState {
             Key::Character("/") => Some(Message::FocusSearch),
             Key::Character("n") => Some(Message::Next),
             Key::Character("p") => Some(Message::Prev),
+            Key::Character("f") | Key::Named(Named::F11) => Some(Message::ToggleNpFullscreen),
             Key::Named(Named::Escape) => Some(Message::CloseContext),
             _ => None,
         }

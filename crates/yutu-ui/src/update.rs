@@ -2320,6 +2320,15 @@ impl AppState {
                     }
                 }
             }
+            Message::ToggleNpFullscreen => {
+                let on = !self.np_fullscreen;
+                let mut tasks = Vec::new();
+                if on && !self.drawer_open {
+                    tasks.push(self.update(Message::ToggleDrawer));
+                }
+                tasks.push(self.set_np_fullscreen(on));
+                return iced::Task::batch(tasks);
+            }
             Message::OpenMiniPlayer => return self.open_mini_player(),
             Message::ToggleMiniPlayer => return self.toggle_mini_player(),
             Message::MiniClose => return self.dismiss_mini_player(),
@@ -2851,6 +2860,10 @@ impl AppState {
                     // Library/queue drawers float above the Now Playing
                     // sheet, so they close first.
                     self.close_drawers();
+                } else if self.np_fullscreen {
+                    // Fullscreen first: Esc steps back to the windowed
+                    // Now Playing, the next one closes it.
+                    return self.set_np_fullscreen(false);
                 } else if self.drawer_open {
                     self.drawer_open = false;
                 }

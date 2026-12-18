@@ -283,6 +283,10 @@ pub struct AppState {
     /// Bottom drawer (Now Playing + lyrics): open flag + slide 0..1.
     pub(crate) drawer_open: bool,
     pub(crate) drawer_anim: f32,
+    /// Now Playing fills the whole window (window fullscreen, no
+    /// panels or header; the player bar shows on hover at the bottom).
+    /// Only while the drawer is open: closing it leaves fullscreen.
+    pub(crate) np_fullscreen: bool,
     /// Search fields grow while focused: focus flags come from the
     /// focus probe (Iced 0.14 text inputs have no focus callbacks),
     /// and the 0..1 expand values ease toward them on `Animate`.
