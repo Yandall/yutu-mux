@@ -837,6 +837,11 @@ pub struct AppState {
     /// events alone drive the app's cursor, layout and drag tracking,
     /// and closing it quits the app.
     pub(crate) main_window: Option<iced::window::Id>,
+    /// The mini player closed the main window (`main_window` is None
+    /// then): no window event drives the app until it reopens.
+    pub(crate) main_closed: bool,
+    /// The main window was maximized when the mini player closed it.
+    pub(crate) main_maximized: bool,
     /// The picture-in-picture mini player window, while open.
     pub(crate) mini: Option<crate::mini_player::MiniPlayer>,
     /// Mini player lyrics ticker open last time (`mini_lyrics` pref).

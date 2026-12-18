@@ -222,10 +222,19 @@
 - **Mini player** (`mini_player.rs`, design "Pill · Glow"): the app is
   an `iced::daemon`; the main window opens at boot and closing it
   quits (`Message::WindowClosed`). The mini player is a second
-  frameless, transparent, always-on-top window and never minimizes
-  or hides the main one (Wayland cannot restore it). Window events
-  are filtered to `main_window`, so the mini window never moves the
-  app's cursor, layout mode or drag arming. Views/titles/themes go
+  frameless, transparent, always-on-top window that stands in for
+  the main one: opening it **closes** the main window
+  (`close_main_for_mini`, `main_closed`; never minimize or hide:
+  Wayland can do neither), all app state stays. Open
+  (`restore_from_mini`) closes the mini and reopens the main window
+  (same size, maximized state, position where clients may place
+  windows); the mini's Close leaves the app windowless and playing.
+  `ShowMainWindow` reopens it: a second launch
+  (`yutu_core::activation`, always-on Unix socket keyed by data
+  dir, the new process exits), MPRIS `Raise`, `ctl show`. Window
+  events are filtered to `main_window` (`event_window`: none while
+  it is closed), so the mini window never moves the app's cursor,
+  layout mode or drag arming. Views/titles/themes go
   through `view_for` / `title_for` / `theme_for`; `view()` stays the
   main window. Lyrics toggle resizes downward, kept in `mini_lyrics`.
   The progress ring seeks (press/drag on the ring band, `ring_hit`;
