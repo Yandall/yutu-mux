@@ -25,6 +25,7 @@ fn item(kind: ShelfItemKind, id: &str, title: &str, subtitle: &str) -> ShelfItem
         subtitle: subtitle.into(),
         year: yutu_core_year(subtitle),
         thumbnail_url: None,
+        artist: None,
     }
 }
 

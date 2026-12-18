@@ -3104,6 +3104,18 @@ impl AppState {
                     return task;
                 }
             }
+            Message::HomeFeedLoaded { gen, more, result } => {
+                return self.on_home_feed_loaded(gen, more, result);
+            }
+            Message::HomeChip(params) => {
+                return self.pick_home_chip(params);
+            }
+            Message::ReloadHome => {
+                return self.home_feed_reload();
+            }
+            Message::PlayHomeShelf(index) => {
+                return self.play_home_shelf(index);
+            }
             Message::ArtistPageLoaded { channel_id, result } => {
                 let watching = self.artist_page_loading.as_deref() == Some(channel_id.as_str());
                 if watching {
@@ -4185,6 +4197,11 @@ impl AppState {
                 // keystrokes stay cheap while data stays fresh.
                 if matches!(self.route, Route::Home | Route::Discovery) {
                     self.refresh_home_shelves_if_stale(now);
+                }
+                // YouTube Music home feed: first sight, aged out, or
+                // another session (see `home_feed.rs`).
+                if self.route == Route::Home {
+                    tasks.push(self.home_feed_tick(now));
                 }
                 // Position clock: manual advance while a user seek settles
                 // (the backend reports the stale pre-seek position for a

@@ -805,6 +805,7 @@ impl AppState {
         const HERO_H: f32 = 124.0;
         const SECTION_H: f32 = 32.0;
         match &self.route {
+            Route::Home if self.home_feed_showing() => self.home_feed_art_slots(BODY_PAD),
             Route::Home => {
                 // Vertical page scrolls under the "body" key (the "home"
                 // key belongs to the horizontal strip, which needs no

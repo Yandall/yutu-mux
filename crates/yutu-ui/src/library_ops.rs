@@ -932,7 +932,11 @@ impl AppState {
                     self.album_meta.entry(item.id.clone()).or_insert(Album {
                         id: item.id.clone(),
                         title: item.title.clone(),
-                        artist: owner.to_string(),
+                        artist: if owner.is_empty() {
+                            item.artist.clone().unwrap_or_default()
+                        } else {
+                            owner.to_string()
+                        },
                         year: item.year,
                         thumbnail_url: item.thumbnail_url.clone(),
                     });
@@ -967,7 +971,12 @@ impl AppState {
         Track {
             id: item.id.clone(),
             title: item.title.clone(),
-            artist: owner.to_string(),
+            // Home cards have no page owner: the subtitle's artist.
+            artist: if owner.is_empty() {
+                item.artist.clone().unwrap_or_default()
+            } else {
+                owner.to_string()
+            },
             album: None,
             album_id: None,
             duration_secs: 0,

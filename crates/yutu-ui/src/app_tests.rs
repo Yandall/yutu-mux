@@ -9390,6 +9390,7 @@ fn snapshot_artist_page() -> yutu_core::ArtistPage {
                 subtitle: sub.to_string(),
                 year: None,
                 thumbnail_url: Some(format!("https://example.invalid/{prefix}{i}.jpg")),
+                artist: None,
             })
             .collect()
     };
@@ -9478,6 +9479,7 @@ fn layout_snapshots() {
     ];
     let names = [
         "home",
+        "homefeed",
         "search",
         "playlist",
         "album",
@@ -9557,6 +9559,81 @@ fn layout_snapshots() {
             }
             let _ = s.update(Message::WindowResized(iced::Size::new(w, h)));
             match name {
+                "homefeed" => {
+                    // The YouTube Music home: chips, a song grid with a
+                    // strapline, and a card strip with header art.
+                    use yutu_core::{HomeChip, HomePage, HomeShelf, ShelfItem, ShelfItemKind};
+                    let card = |kind, id: &str, title: &str, sub: &str| ShelfItem {
+                        kind,
+                        id: id.into(),
+                        title: title.into(),
+                        subtitle: sub.into(),
+                        year: None,
+                        thumbnail_url: Some(format!("https://example.invalid/{id}.jpg")),
+                        artist: None,
+                    };
+                    let shelf = |title: &str, strap: Option<&str>, cards, songs| HomeShelf {
+                        title: title.into(),
+                        strapline: strap.map(str::to_string),
+                        thumbnail_url: None,
+                        cards,
+                        songs,
+                        rows: 4,
+                    };
+                    let albums = (0..8)
+                        .map(|i| {
+                            card(
+                                ShelfItemKind::Album,
+                                &format!("MPRE{i}"),
+                                &format!("Album number {i}"),
+                                "Album \u{b7} Queen",
+                            )
+                        })
+                        .collect();
+                    let mixes = (0..6)
+                        .map(|i| {
+                            card(
+                                ShelfItemKind::Playlist,
+                                &format!("RDTMAK{i}"),
+                                &format!("My Mix {i}"),
+                                "Queen, ABBA, Bee Gees",
+                            )
+                        })
+                        .collect();
+                    let page = HomePage {
+                        chips: ["Relax", "Sleep", "Energize", "Sad", "Romance", "Party"]
+                            .iter()
+                            .map(|t| HomeChip {
+                                title: (*t).into(),
+                                params: format!("p{t}"),
+                            })
+                            .collect(),
+                        shelves: vec![
+                            shelf(
+                                "Quick picks",
+                                Some("START RADIO FROM A SONG"),
+                                Vec::new(),
+                                tracks[..10].to_vec(),
+                            ),
+                            HomeShelf {
+                                thumbnail_url: Some("https://example.invalid/queen.jpg".into()),
+                                ..shelf("Queen", Some("SIMILAR TO"), albums, Vec::new())
+                            },
+                            shelf("Mixed for you", None, mixes, Vec::new()),
+                        ],
+                        continuation: None,
+                        visitor: None,
+                    };
+                    let _ = s.home_feed_reload();
+                    let gen = s.home_feed.gen;
+                    let _ = s.update(Message::HomeFeedLoaded {
+                        gen,
+                        more: false,
+                        result: Ok(page),
+                    });
+                    s.home_feed.chip = Some("pRelax".into());
+                    s.navigate(Route::Home);
+                }
                 "search" => {
                     s.search_query = "song".into();
                     s.navigate(Route::Search);

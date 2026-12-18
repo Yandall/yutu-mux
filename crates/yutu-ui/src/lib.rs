@@ -60,6 +60,9 @@ mod artist_shelves;
 #[cfg(test)]
 mod artist_shelves_tests;
 mod dialogs_menus;
+mod home_feed;
+#[cfg(all(test, feature = "innertube"))]
+mod home_feed_tests;
 mod library_ops;
 mod lifecycle;
 #[cfg(target_os = "macos")]

@@ -1231,6 +1231,20 @@ pub enum Message {
     /// One-click restart for a pending font pick (Appearance shows
     /// the button only while the pick differs from the live font).
     RelaunchNow,
+    /// One page of the YouTube Music home feed arrived (`more`: a
+    /// continuation page; `gen` drops answers of older requests).
+    HomeFeedLoaded {
+        gen: u64,
+        more: bool,
+        result: Result<yutu_core::HomePage, String>,
+    },
+    /// Pick a home mood chip by its params (the selected one again, or
+    /// `None`, goes back to the plain feed).
+    HomeChip(Option<String>),
+    /// Fetch the home feed again now.
+    ReloadHome,
+    /// Play every song of a home song shelf (by shelf index).
+    PlayHomeShelf(usize),
     /// Every shelf of an artist page arrived (raw browse).
     ArtistPageLoaded {
         channel_id: String,

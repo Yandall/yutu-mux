@@ -2955,11 +2955,76 @@ impl AppState {
         }
     }
 
+    /// Local "Made for you" row: the Discovery link plus the Weekly
+    /// mix and Forgotten favorites cards (shared by the local Home and
+    /// the end of the YouTube Music feed).
+    pub(crate) fn made_for_you_section(&self) -> iced::Element<'_, Message> {
+        use iced::widget::{button, column, container, row, text};
+        use iced::Fill;
+        let weekly_n = self.home_shelves.weekly.len();
+        let forgotten_n = self.home_shelves.forgotten.len();
+        column![
+            row![
+                text(self.language.made_for_you()).size(19).width(Fill),
+                button(
+                    row![
+                        btn_text(self.language.discovery_link(), 12),
+                        container(btn_icon("chevron-right", 12.0, tk().text,)).padding(
+                            iced::Padding {
+                                bottom: 2.0,
+                                ..Default::default()
+                            }
+                        ),
+                    ]
+                    .spacing(4)
+                    .align_y(iced::alignment::Vertical::Center),
+                )
+                .style(ghost_button)
+                .on_press(Message::Navigate(Route::Discovery))
+                .padding([12, 16])
+                .height(iced::Length::Fixed(PILL_H)),
+            ]
+            .align_y(iced::alignment::Vertical::Center),
+            row![
+                row_button(
+                    column![
+                        btn_text(self.language.weekly_mix(), 15),
+                        btn_text(self.language.track_count(weekly_n), 12).color(tk().text_muted),
+                    ]
+                    .spacing(2)
+                    .padding(12)
+                    .width(Fill),
+                )
+                .style(card_button)
+                .on_press(Message::PlayWeeklyMix)
+                .padding(0),
+                row_button(
+                    column![
+                        btn_text(self.language.forgotten(), 15),
+                        btn_text(self.language.track_count(forgotten_n), 12).color(tk().text_muted),
+                    ]
+                    .spacing(2)
+                    .padding(12)
+                    .width(Fill),
+                )
+                .style(card_button)
+                .on_press(Message::PlayForgotten)
+                .padding(0),
+            ]
+            .spacing(8),
+        ]
+        .spacing(12)
+        .into()
+    }
+
     pub(crate) fn center_view(&self) -> iced::Element<'_, Message> {
         use iced::widget::text::Wrapping;
         use iced::widget::{button, column, container, mouse_area, row, scrollable, text, toggler};
         use iced::Fill;
         let body: iced::Element<'_, Message> = match &self.route {
+            Route::Home if self.home_feed_showing() => self
+                .home_feed_view()
+                .unwrap_or_else(|| text("").size(1).into()),
             Route::Home => {
                 let picks: Vec<Track> = self.home_pick_tracks();
                 let grid: iced::Element<'_, Message> = if picks.is_empty() {
@@ -3030,8 +3095,6 @@ impl AppState {
                     .into();
                 // Home never shows search results: typing filters the
                 // suggest popup, and results live on the Search page.
-                let weekly_n = self.home_shelves.weekly.len();
-                let forgotten_n = self.home_shelves.forgotten.len();
                 // YouTube-style shelves, all local: heavy rotation, the
                 // user's own playlists, catalog albums by plays, and the
                 // top artist's other songs. Empty shelves hide (a fresh
@@ -3186,56 +3249,7 @@ impl AppState {
                     more_section,
                     text(self.language.jump_back_in()).size(19),
                     grid,
-                    row![
-                        text(self.language.made_for_you()).size(19).width(Fill),
-                        button(
-                            row![
-                                btn_text(self.language.discovery_link(), 12),
-                                container(btn_icon("chevron-right", 12.0, tk().text,)).padding(
-                                    iced::Padding {
-                                        bottom: 2.0,
-                                        ..Default::default()
-                                    }
-                                ),
-                            ]
-                            .spacing(4)
-                            .align_y(iced::alignment::Vertical::Center),
-                        )
-                        .style(ghost_button)
-                        .on_press(Message::Navigate(Route::Discovery))
-                        .padding([12, 16])
-                        .height(iced::Length::Fixed(PILL_H)),
-                    ]
-                    .align_y(iced::alignment::Vertical::Center),
-                    row![
-                        row_button(
-                            column![
-                                btn_text(self.language.weekly_mix(), 15),
-                                btn_text(self.language.track_count(weekly_n), 12)
-                                    .color(tk().text_muted),
-                            ]
-                            .spacing(2)
-                            .padding(12)
-                            .width(Fill),
-                        )
-                        .style(card_button)
-                        .on_press(Message::PlayWeeklyMix)
-                        .padding(0),
-                        row_button(
-                            column![
-                                btn_text(self.language.forgotten(), 15),
-                                btn_text(self.language.track_count(forgotten_n), 12)
-                                    .color(tk().text_muted),
-                            ]
-                            .spacing(2)
-                            .padding(12)
-                            .width(Fill),
-                        )
-                        .style(card_button)
-                        .on_press(Message::PlayForgotten)
-                        .padding(0),
-                    ]
-                    .spacing(8),
+                    self.made_for_you_section(),
                 ]
                 .spacing(12)
                 .into()

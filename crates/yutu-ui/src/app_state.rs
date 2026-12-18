@@ -410,6 +410,8 @@ pub struct AppState {
     /// Featured on, ...) per channel id, server order. Capped like the
     /// live lists (FIFO via `artist_pages_order`).
     pub(crate) artist_pages: HashMap<String, yutu_core::ArtistPage>,
+    /// The YouTube Music home feed (`home_feed.rs`).
+    pub(crate) home_feed: crate::home_feed::HomeFeed,
     pub(crate) artist_pages_order: Vec<String>,
     /// In-flight shelf page fetch (channel id).
     pub(crate) artist_page_loading: Option<String>,
