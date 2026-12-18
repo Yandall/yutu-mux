@@ -16778,3 +16778,44 @@ fn artist_page_reads_the_same_by_song_spelling_or_channel() {
     let album = s.artist_albums("System of A Down").remove(0);
     assert_eq!(s.album_tracks(&album.id).len(), 1);
 }
+
+#[test]
+fn artist_header_never_flashes_a_library_cover_while_loading() {
+    // A name route ("Go to artist") paints before its channel is
+    // known: the header waits for the channel's own photo instead of
+    // showing a library album cover the real photo then replaces.
+    let mut s = test_state();
+    let mut t = mk_track("v1", "Monster", "Skillet");
+    t.thumbnail_url = Some("https://example.com/album.jpg".into());
+    s.catalog.insert("v1".into(), t);
+    s.route = Route::Artist("Skillet".into());
+    // Channel lookup in flight.
+    s.artist_resolving = Some("Skillet".into());
+    assert_eq!(s.artist_header_photo("Skillet"), None);
+    // Channel known, its page still loading.
+    s.artist_resolving = None;
+    s.artist_alias.insert("Skillet".into(), "UCsk".into());
+    s.artist_page_loading = Some("UCsk".into());
+    assert_eq!(s.artist_header_photo("Skillet"), None);
+    // The page lands: the channel's own photo, never the cover.
+    s.artist_page_loading = None;
+    s.store_artist_page(
+        "UCsk".into(),
+        yutu_core::ArtistPage {
+            name: "Skillet".into(),
+            thumbnail_url: Some("https://example.com/band.jpg".into()),
+            ..Default::default()
+        },
+    );
+    assert!(s
+        .artist_header_photo("Skillet")
+        .is_some_and(|u| u.contains("band.jpg")));
+    // Nothing loading and no channel (offline): the fallback fills in.
+    s.artist_alias.clear();
+    s.artist_meta.clear();
+    s.page_artists.clear();
+    s.artist_pages.clear();
+    assert!(s
+        .artist_header_photo("Skillet")
+        .is_some_and(|u| u.contains("album.jpg")));
+}

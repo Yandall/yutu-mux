@@ -3801,7 +3801,7 @@ impl AppState {
                         Message::StartRadio(seed.id.clone()),
                     ),
                 };
-                let photo = self.artist_photo(&name);
+                let photo = self.artist_header_photo(id);
                 // The menu keys on the channel once known (its actions
                 // read the channel's page), else on the route itself.
                 let menu_id = channel.clone().unwrap_or_else(|| id.clone());
@@ -5271,7 +5271,7 @@ impl AppState {
                         ),
                         None => {
                             let name = self.resolve_artist_name(id);
-                            let photo = self.artist_photo(&name);
+                            let photo = self.artist_header_photo(id);
                             (name, photo)
                         }
                     };
