@@ -6,11 +6,13 @@
 //! grows the window downward into a five-line synced ticker.
 //!
 //! Rules:
-//!   - The main window keeps running untouched: opening the mini
-//!     player never minimizes or hides it (Wayland cannot restore a
-//!     minimized window from the app, so nothing would bring it back).
-//!   - Close never raises the main window (macOS hands activation
-//!     to the app behind it and waits for that first, see [`MiniPlatform::yield_on_close`]); Open does.
+//!   - The mini player stands in for the main window: opening it
+//!     closes the main window (never minimize or hide: Wayland can
+//!     restore neither), app state stays. Open and Close both reopen
+//!     it, so the app is never left windowless.
+//!   - Close reopens the main window without raising it (macOS hands
+//!     activation to the app behind it and waits for that first, see
+//!     [`MiniPlatform::yield_on_close`]); Open brings it forward.
 //!   - Window actions (Open, Close) float above the capsule only while
 //!     the pointer is over the mini window. Wayland only: the leave the
 //!     compositor's move grab sends as a drag starts is ignored.
@@ -1243,8 +1245,10 @@ impl AppState {
         close
     }
 
-    /// The mini player's own Close action: close it without bringing
-    /// the main window forward (Open is `restore_from_mini`).
+    /// The mini player's own Close action: close it and put the main
+    /// window back without bringing it forward (Open is
+    /// `restore_from_mini`), so the app is never left windowless (a
+    /// Dock click could not bring it back).
     pub(crate) fn dismiss_mini_player(&mut self) -> iced::Task<Message> {
         #[cfg(target_os = "macos")]
         if let Some(mini) = self.mini.filter(|m| m.platform.yield_on_close()) {
@@ -1254,7 +1258,21 @@ impl AppState {
             return iced::window::run(id, |_| yutu_desktop::macos_window::yield_activation())
                 .then(move |_| wait_until_inactive(id, MINI_YIELD_TRIES));
         }
-        self.close_mini_player()
+        self.close_mini_behind()
+    }
+
+    /// Close the mini player and reopen the main window it closed,
+    /// unfocused where the platform allows it: macOS has already
+    /// handed activation to the app behind (`yield_on_close`), so the
+    /// new window does not take it back; other platforms leave focus
+    /// to the window manager.
+    pub(crate) fn close_mini_behind(&mut self) -> iced::Task<Message> {
+        let close = self.close_mini_player();
+        if self.main_closed {
+            close.chain(self.reopen_main_window())
+        } else {
+            close
+        }
     }
 
     /// The mini window moved (or Hyprland reported where it is).
@@ -1579,11 +1597,17 @@ impl AppState {
 
     /// The mini window was closed from outside (compositor shortcut):
     /// forget it so the bar button opens a fresh one.
-    pub(crate) fn mini_window_closed(&mut self, id: iced::window::Id) {
+    /// A window closed that is not the main one: the mini player closed
+    /// from outside (compositor, Alt+F4) puts the main window back too.
+    pub(crate) fn mini_window_closed(&mut self, id: iced::window::Id) -> iced::Task<Message> {
         if self.mini.is_some_and(|m| m.id == id) {
             self.mini = None;
             self.save_mini_pos();
+            if self.main_closed {
+                return self.reopen_main_window();
+            }
         }
+        iced::Task::none()
     }
 
     /// Window title per window (the mini player names itself so task

@@ -213,8 +213,10 @@
   Wayland can do neither), all app state stays. Open
   (`restore_from_mini`) closes the mini and reopens the main window
   (same size, maximized state, position where clients may place
-  windows); the mini's Close leaves the app windowless and playing.
-  `ShowMainWindow` reopens it: a second launch
+  windows); the mini's Close (`close_mini_behind`, also a mini
+  closed from outside) reopens it unfocused (macOS yields
+  activation first), so the app is never windowless (a Dock click
+  could not bring it back). `ShowMainWindow` shows it too: a second launch
   (`yutu_core::activation`, always-on Unix socket keyed by data
   dir, the new process exits), MPRIS `Raise`, `ctl show`. Window
   events are filtered to `main_window` (`event_window`: none while
