@@ -29,6 +29,8 @@
   fills the screen with art and lyrics; Esc goes back (#196).
 - In fullscreen the player bar slides up when the mouse nears the bottom.
 - `ctl fullscreen` turns Now Playing fullscreen on or off.
+- The library and queue panels open expanded or collapsed as you
+  left them last time.
 - Copy link: right-click a song, album, artist or playlist to copy its
   YouTube Music link (also `ctl link`).
 - Artist pages: Subscribe button with the subscriber count, and a

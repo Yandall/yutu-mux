@@ -146,6 +146,13 @@ impl AppState {
         };
     }
 
+    /// Save a panel pin (`SIDEBAR_PINNED_PREF` / `RIGHT_PINNED_PREF`).
+    pub(crate) fn persist_pin(&self, key: &str, pinned: bool) {
+        if let Ok(store) = LibraryStore::open(&self.library_path) {
+            let _ = store.set_pref(key, if pinned { "1" } else { "0" });
+        }
+    }
+
     pub(crate) fn persist_like(&self, id: &str, liked: bool) {
         let Ok(store) = LibraryStore::open(&self.library_path) else {
             return;
