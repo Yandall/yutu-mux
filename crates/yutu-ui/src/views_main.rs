@@ -2253,8 +2253,12 @@ impl AppState {
                     // Id'd wrapper: the drawer follow measures the live
                     // row through it (exact wrap, no estimate).
                     let row_el: iced::Element<'_, Message> = container(
+                        // No hover fill: the lines stay clean.
                         row_button(verse)
-                            .style(glass_row)
+                            .style(|_, _| iced::widget::button::Style {
+                                text_color: tk().text,
+                                ..Default::default()
+                            })
                             .on_press(Message::SeekToMs(ms))
                             .padding(4)
                             .width(Fill),
@@ -2417,13 +2421,16 @@ impl AppState {
         // shadow inside the scroll viewport in the one-column layout.
         let hero: iced::Element<'_, Message> = column![
             container(
-                container(self.art_thumb(art_url.as_deref(), NP_ART * k)).style(hero_art_shadow)
+                container(self.art_thumb(art_url.as_deref(), self.np_art_size()))
+                    .style(hero_art_shadow)
             )
             .padding(iced::Padding {
                 top: HERO_ART_SHADOW_PAD,
                 ..iced::Padding::ZERO
             }),
-            text(t.title.clone()).size(24.0 * k),
+            text(t.title.clone())
+                .size(24.0 * k)
+                .align_x(iced::alignment::Horizontal::Center),
             text(t.artist.clone()).size(15.0 * k).color(tk().text_muted),
             text(t.album.clone().unwrap_or_else(|| "Single".into()))
                 .size(12.0 * k)
@@ -2507,16 +2514,27 @@ impl AppState {
             .spacing(LYRIC_LIST_GAP)
             .width(iced::Length::Fixed(self.lyrics_col_w()))
             .height(Fill);
+            // 40/60 split: cover column, then the lyrics share with the
+            // column centered in it.
+            let (art_l, art_r) = self.np_art_margins();
             let body: iced::Element<'_, Message> = container(
                 row![
                     // Art and titles centered on the body's height.
                     container(hero)
-                        .width(iced::Length::Fixed(NP_HERO_COL_W * k))
+                        .width(iced::Length::Fixed(self.np_hero_w()))
                         .height(Fill)
+                        .padding(iced::Padding {
+                            left: art_l,
+                            right: art_r,
+                            ..iced::Padding::ZERO
+                        })
+                        .align_x(iced::alignment::Horizontal::Center)
                         .align_y(iced::alignment::Vertical::Center),
-                    lyrics_col,
+                    container(lyrics_col)
+                        .width(iced::Length::Fixed(self.np_lyrics_region_w()))
+                        .height(Fill)
+                        .align_x(iced::alignment::Horizontal::Center),
                 ]
-                .spacing(NP_COL_GAP * k)
                 .height(Fill),
             )
             .width(Fill)

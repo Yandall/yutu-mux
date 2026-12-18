@@ -346,8 +346,18 @@ pub(crate) const NP_COL_GAP: f32 = 40.0;
 pub(crate) const NP_LYRICS_MIN_W: f32 = 300.0;
 pub(crate) const NP_TWO_COL_MIN_CONTENT: f32 = NP_HERO_COL_W + NP_COL_GAP + NP_LYRICS_MIN_W;
 pub(crate) const NP_TWO_COL_MIN_BODY_H: f32 = 540.0;
-/// Now Playing cover size at scale 1.
+/// Now Playing cover size at scale 1 (stacked layout).
 pub(crate) const NP_ART: f32 = 300.0;
+/// Two-column Now Playing split: the cover column takes this share of
+/// the content width, the lyrics the rest.
+pub(crate) const NP_HERO_SHARE: f32 = 0.4;
+/// Cover margins (left edge, gap to the lyrics) as a share of the ones
+/// the earlier centered layout left: the cover fills more of its column.
+pub(crate) const NP_ART_MARGIN_SHARE: f32 = 0.3;
+/// Height under the cover for the top pad, shadow room, titles and
+/// heart at scale 1 (grows with the scale): the cover never pushes
+/// them out of a short body.
+pub(crate) const NP_HERO_TEXT_H: f32 = 200.0;
 /// Two-column Now Playing grows past this content size (hero + gap +
 /// full 640px lyrics column wide, art + titles + room tall) ...
 pub(crate) const NP_SCALE_BASE_W: f32 = 1000.0;
@@ -615,11 +625,14 @@ impl AppState {
 
     /// Now Playing lyrics column: the center minus breathing room,
     /// held between a readable floor and a comfortable line length.
+    /// Two-column: the lyrics share of the content, capped at a
+    /// comfortable line length (centered in its share).
     pub(crate) fn lyrics_col_w(&self) -> f32 {
         if self.np_two_col() {
             let k = self.np_scale();
-            (self.content_width() - (NP_HERO_COL_W + NP_COL_GAP) * k)
-                .clamp(NP_LYRICS_MIN_W, 640.0 * k)
+            self.np_lyrics_region_w()
+                .min(640.0 * k)
+                .max(NP_LYRICS_MIN_W)
         } else {
             (self.center_width() - 64.0).clamp(280.0, 560.0)
         }
@@ -630,6 +643,47 @@ impl AppState {
     /// enough for the fixed hero.
     pub(crate) fn np_two_col(&self) -> bool {
         self.content_width() >= NP_TWO_COL_MIN_CONTENT && self.np_body_h() >= NP_TWO_COL_MIN_BODY_H
+    }
+
+    /// Two-column Now Playing cover column width ([`NP_HERO_SHARE`]).
+    pub(crate) fn np_hero_w(&self) -> f32 {
+        self.content_width() * NP_HERO_SHARE
+    }
+
+    /// Two-column Now Playing lyrics share (the rest of the content).
+    pub(crate) fn np_lyrics_region_w(&self) -> f32 {
+        self.content_width() - self.np_hero_w()
+    }
+
+    /// Cover margins in its column, `(left, right)`: a share
+    /// ([`NP_ART_MARGIN_SHARE`]) of what the earlier centered layout
+    /// left at this size (centering leftover plus the hero column's own
+    /// room on the left, that room plus the column gap on the right).
+    pub(crate) fn np_art_margins(&self) -> (f32, f32) {
+        let k = self.np_scale();
+        let w = self.content_width();
+        let fixed = (NP_HERO_COL_W + NP_COL_GAP) * k;
+        let old_lyrics = (w - fixed).clamp(NP_LYRICS_MIN_W, 640.0 * k);
+        let leftover = ((w - fixed - old_lyrics) / 2.0).max(0.0);
+        let room = (NP_HERO_COL_W - NP_ART) * k / 2.0;
+        (
+            NP_ART_MARGIN_SHARE * (leftover + room),
+            NP_ART_MARGIN_SHARE * (room + NP_COL_GAP * k),
+        )
+    }
+
+    /// Now Playing cover edge: two-column fills its column less the
+    /// margins, held to the height the body leaves above the titles;
+    /// stacked keeps [`NP_ART`].
+    pub(crate) fn np_art_size(&self) -> f32 {
+        if !self.np_two_col() {
+            return NP_ART;
+        }
+        let k = self.np_scale();
+        let (l, r) = self.np_art_margins();
+        let by_w = self.np_hero_w() - l - r;
+        let by_h = self.np_body_h() - NP_HERO_TEXT_H * k;
+        by_w.min(by_h).max(0.0)
     }
 
     /// Height of the center body under the header, above the player.
