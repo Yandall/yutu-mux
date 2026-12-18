@@ -3852,9 +3852,10 @@ impl AppState {
                 // A pending fetch with nothing cached yet shows the
                 // loading row, so the page never flashes the stale
                 // list before the live one lands. Live shows the head
-                // plus a "Show more" button that opens the full ranked
-                // shelf on its own page (album column included, like
-                // YTM), so the shelves below never move.
+                // plus a "Show all" button (right end of the Popular
+                // heading row) that opens the full ranked shelf on its
+                // own page (album column included, like YTM), so the
+                // shelves below never move.
                 let live = self.artist_live_tracks(id);
                 let channel = self.artist_channel_id(id);
                 let full = channel
@@ -3867,26 +3868,20 @@ impl AppState {
                 };
                 let (popular, show_all): (
                     Vec<iced::Element<'_, Message>>,
-                    iced::Element<'_, Message>,
+                    Option<iced::Element<'_, Message>>,
                 ) = if pending {
-                    (
-                        self.skeleton_rows(5, SkelRow::SONG),
-                        text("").size(1).into(),
-                    )
+                    (self.skeleton_rows(5, SkelRow::SONG), None)
                 } else if let Some(songs) = &live {
                     // The head (YTM shows 5). The button shows whenever
                     // the full page could hold more: more than 5 known
                     // songs, or a full shelf not fetched yet.
-                    let more: iced::Element<'_, Message> = if songs.len() > 5 || !full {
-                        button(btn_text(self.language.show_more(), 12))
+                    let more = (songs.len() > 5 || !full).then(|| {
+                        button(btn_text(self.language.show_all(), 12))
                             .style(ghost_button)
                             .on_press(Message::OpenArtistSongs(id.clone()))
-                            .padding([12, 16])
-                            .height(iced::Length::Fixed(PILL_H))
+                            .padding([6, 14])
                             .into()
-                    } else {
-                        text("").size(1).into()
-                    };
+                    });
                     let rows: Vec<iced::Element<'_, Message>> = songs
                         .iter()
                         .filter(|t| !self.hides_track(t))
@@ -3906,7 +3901,7 @@ impl AppState {
                             .enumerate()
                             .map(|(i, t)| self.numbered_track_row("artist", t, i + 1, &play))
                             .collect(),
-                        text("").size(1).into(),
+                        None,
                     )
                 };
                 // Server shelves (Albums, Singles & EPs, Videos, ...)
@@ -4001,14 +3996,9 @@ impl AppState {
                     ),
                 )
                 .on_right_press(Message::OpenArtistMenu(menu_id));
-                column![
-                    header,
-                    Self::section(self.language, self.language.popular(), popular),
-                    show_all,
-                    below,
-                ]
-                .spacing(12)
-                .into()
+                column![header, self.popular_section(popular, show_all), below,]
+                    .spacing(12)
+                    .into()
             }
             Route::ArtistShelf { channel, shelf } => self.artist_shelf_view(channel, *shelf),
             Route::ArtistSongs(id) => self.artist_songs_view(id),

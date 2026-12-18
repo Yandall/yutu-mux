@@ -2594,7 +2594,7 @@ fn artist_album_sub_skips_empty_parts() {
 fn artist_show_more_opens_own_page_and_back_returns() {
     let mut s = test_state();
     let _ = s.update(Message::OpenArtist("UCx".into()));
-    // "Show more" opens a separate page (the artist page never grows,
+    // "Show all" opens a separate page (the artist page never grows,
     // so its shelves stay put); back returns to the artist.
     let _ = s.update(Message::OpenArtistSongs("UCx".into()));
     assert_eq!(s.route, Route::ArtistSongs("UCx".into()));
@@ -2630,7 +2630,7 @@ fn artist_page_popular_stays_at_five_rows() {
         let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), size, s.view());
         assert!(sim.find("Song 4").is_ok());
         assert!(sim.find("Song 5").is_err());
-        let _ = sim.click("Show more");
+        let _ = sim.click("Show all");
         let msgs: Vec<Message> = sim.into_messages().collect();
         assert!(
             msgs.iter()
@@ -2954,7 +2954,7 @@ fn artist_full_arrival_replaces_head_and_marks_full() {
         let _ = s.update(Message::Animate);
         assert_eq!(s.spin_frame, f0 + 1);
     }
-    // "Show more" fetch swaps in the full ranked shelf.
+    // "Show all" fetch swaps in the full ranked shelf.
     let full: Vec<Track> = (0..8)
         .map(|i| {
             let mut t = mk_track(&format!("v{i}"), &format!("Song {i}"), "Queen");
