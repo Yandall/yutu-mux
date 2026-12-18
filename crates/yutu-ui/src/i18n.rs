@@ -678,8 +678,8 @@ impl Language {
     pub fn shelf_more(self) -> String {
         self.tr("shelf-more")
     }
-    pub fn show_more(self) -> String {
-        self.tr("show-more")
+    pub fn show_all(self) -> String {
+        self.tr("show-all")
     }
     pub fn show_more_older(self, n: usize) -> String {
         self.tr_args("show-more-older", &[("n", &n.to_string())])
