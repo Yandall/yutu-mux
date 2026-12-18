@@ -360,7 +360,7 @@ impl AppState {
             .spacing(10)
             .align_y(iced::alignment::Vertical::Center);
         if let Some(url) = &shelf.thumbnail_url {
-            line = line.push(self.art_thumb(Some(url.as_str()), HEADER_ART));
+            line = line.push(self.artist_art(Some(url.as_str()), HEADER_ART));
         }
         line = line.push(titles);
         if !shelf.songs.is_empty() {
@@ -424,8 +424,7 @@ impl AppState {
             .into()
     }
 
-    /// The YouTube Music home: chips, then every shelf in server order,
-    /// then the local "Made for you" row (Discovery lives behind it).
+    /// The YouTube Music home: chips, then every shelf in server order.
     /// `None` while there is no feed, so Home keeps its local view.
     pub(crate) fn home_feed_view(&self) -> Option<iced::Element<'_, Message>> {
         use iced::widget::{column, row, scrollable};
@@ -458,7 +457,6 @@ impl AppState {
                     .into(),
             );
         }
-        sections.push(self.made_for_you_section());
         Some(column(sections).spacing(SHELF_GAP).into())
     }
 

@@ -9619,6 +9619,21 @@ fn layout_snapshots() {
                                 thumbnail_url: Some("https://example.invalid/queen.jpg".into()),
                                 ..shelf("Queen", Some("SIMILAR TO"), albums, Vec::new())
                             },
+                            shelf(
+                                "Artists you might like",
+                                None,
+                                (0..6)
+                                    .map(|i| {
+                                        card(
+                                            ShelfItemKind::Artist,
+                                            &format!("UCart{i}"),
+                                            &format!("Artist {i}"),
+                                            "1.2M subscribers",
+                                        )
+                                    })
+                                    .collect(),
+                                Vec::new(),
+                            ),
                             shelf("Mixed for you", None, mixes, Vec::new()),
                         ],
                         continuation: None,
@@ -9632,6 +9647,26 @@ fn layout_snapshots() {
                         result: Ok(page),
                     });
                     s.home_feed.chip = Some("pRelax".into());
+                    // Solid covers for one artist and one album: the
+                    // artist photo clips to a circle, the album stays
+                    // square.
+                    for id in ["UCart0", "MPRE0"] {
+                        let url = yutu_core::hires_thumb_url(
+                            &format!("https://example.invalid/{id}.jpg"),
+                            544,
+                        );
+                        s.artwork.insert(
+                            url,
+                            (
+                                iced::widget::image::Handle::from_rgba(
+                                    4,
+                                    4,
+                                    [200u8, 60, 60, 255].repeat(16),
+                                ),
+                                std::time::Instant::now(),
+                            ),
+                        );
+                    }
                     s.navigate(Route::Home);
                 }
                 "search" => {

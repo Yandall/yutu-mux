@@ -93,6 +93,10 @@
   artist (the header owns both); the track number turns into the
   hover play button in place of the art. Album cards right-click
   into the album menu (`OpenAlbumMenu`) wherever they render.
+- Artist pictures are circles everywhere (cards, rows, headers,
+  menus, search popup), like YouTube Music: render them with
+  `artist_art` (or `art_or_artist` in shared helpers), never
+  `art_thumb`. Albums, playlists and songs stay square.
 - Never write em dashes (neither in the UI nor in code comments/docs):
   use a hyphen, comma, colon, or the `·` separator instead.
 - Search-only UX: no video-ID paste field. The one paste field is the
@@ -265,8 +269,8 @@
   Fetched from Tick while Home shows (first sight, `HOME_FEED_TTL`,
   `session_gen` change); the plain feed is saved (`home_feed` pref)
   and paints at boot. The local shelves stay as the fallback (offline
-  builds, never fetched), and the local Made for you row closes the
-  feed (Discovery lives behind it).
+  builds, never fetched); the feed has no local rows (Made for you,
+  and its Discovery link, live only in the local Home).
 - **Control socket** (`docs/CONTROL.md`): opt-in only (`--control` /
   `YUTU_CONTROL=1`), Unix socket `0600` in a `0700` dir, no TCP.
   Commands parse in `yutu_core::control` and execute in

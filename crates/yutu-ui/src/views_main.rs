@@ -2940,24 +2940,24 @@ impl AppState {
         &'a self,
         art_url: Option<&str>,
         size: f32,
+        round: bool,
         info: iced::Element<'a, Message>,
     ) -> iced::Element<'a, Message> {
         use iced::widget::{column, row};
         if self.hero_stacked() {
-            column![self.art_thumb(art_url, HERO_STACKED_ART), info]
+            column![self.art_or_artist(art_url, HERO_STACKED_ART, round), info]
                 .spacing(12)
                 .into()
         } else {
-            row![self.art_thumb(art_url, size), info]
+            row![self.art_or_artist(art_url, size, round), info]
                 .spacing(16)
                 .align_y(iced::alignment::Vertical::Center)
                 .into()
         }
     }
 
-    /// Local "Made for you" row: the Discovery link plus the Weekly
-    /// mix and Forgotten favorites cards (shared by the local Home and
-    /// the end of the YouTube Music feed).
+    /// Local "Made for you" row of the local Home: the Discovery link
+    /// plus the Weekly mix and Forgotten favorites cards.
     pub(crate) fn made_for_you_section(&self) -> iced::Element<'_, Message> {
         use iced::widget::{button, column, container, row, text};
         use iced::Fill;
@@ -3850,6 +3850,7 @@ impl AppState {
                     self.hero_header(
                         photo.as_deref(),
                         160.0,
+                        true,
                         column![
                             text(self.language.artist_label())
                                 .size(12)
@@ -3933,6 +3934,7 @@ impl AppState {
                     self.hero_header(
                         cover.as_deref(),
                         180.0,
+                        false,
                         column![
                             text(self.language.album_label())
                                 .size(12)
@@ -4007,6 +4009,7 @@ impl AppState {
                     self.hero_header(
                         cover.as_deref(),
                         180.0,
+                        false,
                         column![
                             text(self.language.playlist_label())
                                 .size(12)
@@ -5291,7 +5294,7 @@ impl AppState {
                     };
                     (!name.is_empty()).then(|| {
                         (
-                            self.art_thumb(photo.as_deref(), 56.0),
+                            self.artist_art(photo.as_deref(), 56.0),
                             name,
                             self.language.artist_label(),
                         )

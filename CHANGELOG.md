@@ -5,7 +5,7 @@
 ### Added
 
 - Home shows the YouTube Music home built for you (Quick picks, Listen
-  again, mixes, new releases...), with the mood chips on top.
+  again, mixes, new releases...), with the mood chips on top (#190).
 - `ctl home reload` and `ctl home chip <name|off>` for the new Home.
 - Copy link: right-click a song, album, artist or playlist to copy its
   YouTube Music link (also `ctl link`).
@@ -46,6 +46,7 @@
 
 ### Changed
 
+- Artist pictures are round everywhere, like on YouTube Music (#190).
 - The search popup's top results now mix artists, albums and playlists
   with songs, in the order YouTube Music ranks them (45ee893).
 - Artist pages: "Show more" under Popular opens every top song on its

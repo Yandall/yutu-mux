@@ -419,6 +419,7 @@ impl AppState {
         self.suggest_entity_row(
             &track_hover_key(scope, &id),
             art,
+            matches!(hit, SearchHit::Artist(_)),
             &title,
             &sub,
             selected,
@@ -435,6 +436,7 @@ impl AppState {
         &self,
         hover_id: &str,
         art: Option<String>,
+        round: bool,
         title: &str,
         sub: &str,
         selected: bool,
@@ -449,7 +451,7 @@ impl AppState {
             container(
                 row_button(
                     row![
-                        self.art_thumb(art.as_deref(), 32.0),
+                        self.art_or_artist(art.as_deref(), 32.0, round),
                         column![
                             btn_text(truncate_title(title, 30), 13)
                                 .color(tk().text)
@@ -766,7 +768,7 @@ impl AppState {
         };
         container(
             self.search_card(
-                row_button(self.art_thumb(photo.as_deref(), 96.0))
+                row_button(self.artist_art(photo.as_deref(), 96.0))
                     .style(row_click)
                     .on_press(Message::OpenArtist(a.id.clone()))
                     .padding(0),
@@ -917,7 +919,7 @@ impl AppState {
         mouse_area(
             container(
                 row![
-                    row_button(self.art_thumb(photo.as_deref(), 40.0))
+                    row_button(self.artist_art(photo.as_deref(), 40.0))
                         .style(row_click)
                         .on_press(Message::OpenArtist(a.id.clone()))
                         .padding(0),

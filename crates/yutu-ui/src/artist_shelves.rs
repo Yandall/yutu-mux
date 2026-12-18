@@ -54,7 +54,11 @@ impl AppState {
         };
         self.home_card(
             self.pending_art(
-                self.art_thumb(art.as_deref(), HOME_PICK_ART),
+                self.art_or_artist(
+                    art.as_deref(),
+                    HOME_PICK_ART,
+                    item.kind == ShelfItemKind::Artist,
+                ),
                 busy,
                 HOME_PICK_ART,
                 24.0,
@@ -211,6 +215,7 @@ impl AppState {
             self.hero_header(
                 photo.as_deref(),
                 160.0,
+                true,
                 column![
                     text(self.language.popular())
                         .size(12)
