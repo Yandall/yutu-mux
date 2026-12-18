@@ -758,6 +758,9 @@ impl Language {
     pub fn fail_unsubscribe(self, name: &str) -> String {
         self.tr_args("fail-unsubscribe", &[("name", name)])
     }
+    pub fn fail_remove_search_history(self, query: &str) -> String {
+        self.tr_args("fail-remove-search-history", &[("query", query)])
+    }
     pub fn fail_hide_artist(self, name: &str) -> String {
         self.tr_args("fail-hide-artist", &[("name", name)])
     }

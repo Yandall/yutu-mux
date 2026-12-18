@@ -7025,6 +7025,112 @@ fn suggestions_store_and_drop_stale() {
     assert_eq!(s.route, Route::Search);
 }
 
+#[cfg(feature = "innertube")]
+fn history_row(text: &str, token: &str) -> yutu_core::Suggestion {
+    yutu_core::Suggestion {
+        text: text.into(),
+        history_token: Some(token.into()),
+    }
+}
+
+#[cfg(feature = "innertube")]
+#[test]
+fn focusing_the_empty_box_lists_and_removes_search_history() {
+    let mut s = test_state();
+    s.logged_in = false;
+    s.cookie_logged_in = false;
+    // Signed out: no synced history, focusing opens nothing.
+    let _ = s.update(Message::SearchFocused(true));
+    assert!(!s.show_suggest);
+    let _ = s.update(Message::SearchFocused(false));
+
+    s.cookie_logged_in = true;
+    let gen0 = s.suggest_gen;
+    let _ = s.update(Message::SearchFocused(true));
+    assert!(s.show_suggest);
+    assert_ne!(s.suggest_gen, gen0);
+    // Re-probing an already focused box never refetches.
+    let gen = s.suggest_gen;
+    let _ = s.update(Message::SearchFocused(true));
+    assert_eq!(s.suggest_gen, gen);
+    assert!(!s.suggest_open(), "nothing to show until history lands");
+
+    let _ = s.update(Message::SuggestCompleted {
+        gen,
+        result: Ok(vec![
+            history_row("old yellow bricks", "t1"),
+            history_row("queen", "t2"),
+            history_row("sugar", "t3"),
+        ]),
+    });
+    assert!(s.suggest_open());
+    assert_eq!(s.suggest, vec!["old yellow bricks", "queen", "sugar"]);
+    assert_eq!(s.suggest_count(), 3);
+    assert!(s.suggest_popup().is_some());
+
+    // Trash: gone at once, token spent, kept out of later answers.
+    let _ = s.update(Message::SuggestMoveDown);
+    let _ = s.update(Message::RemoveSearchHistory("queen".into()));
+    assert_eq!(s.suggest, vec!["old yellow bricks", "sugar"]);
+    assert!(!s.history_tokens.contains_key("queen"));
+    assert!(s.suggest_idx.is_none());
+    let _ = s.update(Message::SuggestCompleted {
+        gen: s.suggest_gen,
+        result: Ok(vec![history_row("queen", "t2"), history_row("sugar", "t3")]),
+    });
+    assert_eq!(s.suggest, vec!["sugar"]);
+
+    // The account refused: the next answer may show it again.
+    let _ = s.update(Message::SearchHistoryRemoved {
+        text: "queen".into(),
+        result: Err("feedback was not processed".into()),
+    });
+    assert!(!s.history_removed.contains("queen"));
+    assert!(s.status.contains("queen"));
+
+    // Picking a recent search searches it, like a suggestion.
+    let _ = s.update(Message::SuggestMoveDown);
+    let _ = s.update(Message::SuggestPick);
+    assert_eq!(s.search_query, "sugar");
+    assert!(!s.show_suggest);
+}
+
+#[cfg(feature = "innertube")]
+#[test]
+fn typed_suggestions_mark_history_rows_and_clearing_shows_history() {
+    let mut s = test_state();
+    s.cookie_logged_in = true;
+    let _ = s.update(Message::HomeSearchChanged("siames".into()));
+    let _ = s.update(Message::SuggestCompleted {
+        gen: s.suggest_gen,
+        result: Ok(vec![
+            history_row("siames", "t1"),
+            "siamese dream".into(),
+            "siames the wolf".into(),
+            "siamese".into(),
+            "siames summer nights".into(),
+            "siames my way".into(),
+            "siames extra".into(),
+        ]),
+    });
+    // Typed queries keep six rows; only history rows are removable.
+    assert_eq!(s.suggest.len(), 6);
+    assert!(s.history_tokens.contains_key("siames"));
+    assert!(!s.history_tokens.contains_key("siamese dream"));
+    // Deleting the query back to empty lists recent searches again.
+    let gen = s.suggest_gen;
+    let _ = s.update(Message::HomeSearchChanged(String::new()));
+    assert!(s.show_suggest);
+    assert_ne!(s.suggest_gen, gen);
+    assert!(s.suggest.is_empty());
+    // Signed out, clearing just closes the popup.
+    s.logged_in = false;
+    s.cookie_logged_in = false;
+    let _ = s.update(Message::HomeSearchChanged("ab".into()));
+    let _ = s.update(Message::HomeSearchChanged(String::new()));
+    assert!(!s.show_suggest);
+}
+
 #[test]
 fn suggest_popup_pick_and_keyboard_flow() {
     let mut s = test_state();
@@ -8737,6 +8843,13 @@ fn search_geometry_tracks_sidebar() {
 #[test]
 fn search_fields_grow_while_focused() {
     let mut s = test_state();
+    // Signed out: focusing an empty box opens no history popup (an
+    // open popup keeps the pill wide).
+    #[cfg(feature = "innertube")]
+    {
+        s.logged_in = false;
+        s.cookie_logged_in = false;
+    }
     let _ = s.update(Message::WindowResized(iced::Size::new(1280.0, 800.0)));
     let settle = |s: &mut AppState| {
         for _ in 0..200 {

@@ -186,6 +186,11 @@ impl AppState {
                 "searching": self.searching,
                 "filter": format!("{:?}", self.search_filter).to_ascii_lowercase(),
                 "tracks": self.control_search_tracks().len(),
+                "popup": self.suggest_open(),
+                "suggestions": self.suggest.iter().map(|s| json!({
+                    "text": s,
+                    "history": self.history_tokens.contains_key(s),
+                })).collect::<Vec<_>>(),
             },
             "panels": {
                 "now_playing": self.drawer_open,
@@ -544,6 +549,26 @@ impl AppState {
                         return iced::Task::none();
                     }
                 }
+            }
+            Command::SearchHistory(None) => {
+                if !self.signed_in() {
+                    reply.err("search history needs a signed-in session");
+                    return iced::Task::none();
+                }
+                // Empty box, focused: recent searches, like a click in it.
+                vec![
+                    Message::HomeSearchChanged(String::new()),
+                    Message::FocusSearch,
+                ]
+            }
+            Command::SearchHistory(Some(query)) => {
+                if !self.history_tokens.contains_key(&query) {
+                    reply.err(format!(
+                        "`{query}` is not a search history row on screen (try `search-history`)"
+                    ));
+                    return iced::Task::none();
+                }
+                vec![Message::RemoveSearchHistory(query)]
             }
             Command::Subscribe(channel, want) => {
                 let now = self

@@ -318,6 +318,18 @@ impl AppState {
             Message::PickSuggestion(q) => {
                 return self.apply_search_input(q, false);
             }
+            Message::RemoveSearchHistory(text) => {
+                return self.remove_search_history(text);
+            }
+            Message::SearchHistoryRemoved { text, result } => {
+                if let Err(e) = result {
+                    yutu_core::app_log::warn("yutu-sync", format!("remove search history: {e}"));
+                    // The next fetch shows it again: the account kept it.
+                    self.history_removed.remove(&text);
+                    let label = self.language.fail_remove_search_history(&text);
+                    self.status = Self::failure_status(label, &e);
+                }
+            }
             Message::SuggestMoveUp => {
                 self.move_suggest(false);
             }
@@ -332,9 +344,7 @@ impl AppState {
                     return iced::Task::none();
                 }
                 match result {
-                    Ok(texts) => {
-                        self.suggest = texts.into_iter().take(6).collect();
-                    }
+                    Ok(rows) => self.store_suggestions(rows),
                     Err(_) => {
                         self.suggest.clear();
                     }
@@ -3479,7 +3489,12 @@ impl AppState {
             Message::FocusProbe => return Self::focus_probe(),
             Message::FocusSearch => return Self::focus_search_select_all(),
             Message::SearchFocused(f) => {
+                let gained = f && !self.search_focused;
                 self.search_focused = f;
+                if gained && !self.show_suggest {
+                    // Empty box just focused: recent searches.
+                    return self.open_search_history();
+                }
             }
             Message::PlaylistSearchFocused(f) => {
                 self.pl_search_focused = f;

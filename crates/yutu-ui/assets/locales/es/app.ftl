@@ -26,6 +26,7 @@ fail-subscribe = Falló la suscripción a { $name }
 fail-unsubscribe = Falló cancelar la suscripción a { $name }
 fail-hide-artist = Falló ocultar a { $name } de las recomendaciones
 fail-unhide-artist = Falló volver a recomendar a { $name }
+fail-remove-search-history = Falló quitar { $query } del historial de búsqueda
 lyrics-menu = Letra
 add-to-favorites = Añadir a favoritos
 remove-from-favorites = Quitar de favoritos

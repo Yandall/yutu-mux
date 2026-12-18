@@ -4,6 +4,10 @@
 
 ### Added
 
+- Search history: focusing the empty search box lists your recent
+  YouTube Music searches, synced with your account (signed in).
+- A trash button removes a search from your YouTube Music search
+  history (also `ctl search-history remove`).
 - Copy link: right-click a song, album, artist or playlist to copy its
   YouTube Music link (also `ctl link`).
 - Artist pages: Subscribe button with the subscriber count, and a

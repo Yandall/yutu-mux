@@ -75,6 +75,10 @@ pub enum Command {
     /// Copy a track's YouTube Music link to the clipboard (the current
     /// track when omitted), like the context menu's "Copy link".
     Link(Option<String>),
+    /// Search history: `None` shows the recent searches under the empty
+    /// search box, `Some(query)` removes that search from the account's
+    /// history (signed in, with the row shown).
+    SearchHistory(Option<String>),
     /// Subscribe to an artist channel (`None` toggles); signed in, with
     /// the artist page loaded.
     Subscribe(String, Option<bool>),
@@ -205,6 +209,8 @@ Playback:
   like [track-id]          toggle like (current track by default)
   sign-in                  open the Sign in with Google window
   link [track-id]          copy the song link (current track by default)
+  search-history           show recent searches (signed in)
+  search-history remove <query...>   remove a search from your history
   subscribe <channel> [on|off]       subscribe to an artist (toggle or set)
   hide-artist <channel> [on|off]     hide an artist from recommendations
 
@@ -329,6 +335,17 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
         }
         "like" => Command::Like(args.get(1).cloned()),
         "link" | "copy-link" => Command::Link(args.get(1).cloned()),
+        "search-history" => match args.get(1).map(String::as_str) {
+            None => Command::SearchHistory(None),
+            Some("remove") => {
+                let q = args[2..].join(" ");
+                if q.trim().is_empty() {
+                    return Err("missing search to remove".into());
+                }
+                Command::SearchHistory(Some(q))
+            }
+            Some(other) => return Err(format!("expected `remove`, got `{other}`")),
+        },
         "subscribe" => Command::Subscribe(
             need(args, 1, "artist channel id")?.into(),
             on_off(args.get(2))?,
@@ -641,6 +658,16 @@ mod tests {
         );
         assert!(parse_command(&words("subscribe")).is_err());
         assert_eq!(
+            parse_command(&words("search-history")),
+            Ok(Command::SearchHistory(None))
+        );
+        assert_eq!(
+            parse_command(&words("search-history remove old yellow bricks")),
+            Ok(Command::SearchHistory(Some("old yellow bricks".into())))
+        );
+        assert!(parse_command(&words("search-history remove")).is_err());
+        assert!(parse_command(&words("search-history clear")).is_err());
+        assert_eq!(
             parse_command(&words("link dQw4w9WgXcQ")),
             Ok(Command::Link(Some("dQw4w9WgXcQ".into())))
         );
@@ -800,6 +827,7 @@ mod tests {
             "like",
             "link",
             "subscribe",
+            "search-history",
             "hide-artist",
             "nav",
             "now-playing",

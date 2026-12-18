@@ -41,6 +41,8 @@ pub mod raw_queue;
 pub mod raw_search;
 #[cfg(all(test, feature = "innertube"))]
 mod raw_search_tests;
+#[cfg(feature = "innertube")]
+pub mod raw_suggest;
 pub mod romaji;
 pub mod scrobble;
 pub mod secure_store;
@@ -140,7 +142,7 @@ pub use models::{
     hires_thumb_url, Album, Artist, ArtistActions, ArtistPage, ArtistRecs, ArtistShelf,
     HistoryEntry, Lyrics, LyricsLine, MixedRef, NewPlaylistSpec, Playlist, PlaylistHit,
     PlaylistPrivacy, QueueSnapshot, SearchAll, SearchResults, ShelfItem, ShelfItemKind, ShelfMore,
-    TopHit, TopKind, Track,
+    Suggestion, TopHit, TopKind, Track,
 };
 #[cfg(feature = "innertube")]
 pub use play_report::report_play;
@@ -150,6 +152,8 @@ pub use pot::{fetch_po_token, find_botguard_bin, parse_po_output, PoToken};
 pub use raw_search::{
     parse_search_all, raw_search_all, raw_search_filtered, SearchAuth, SearchFilterKind,
 };
+#[cfg(feature = "innertube")]
+pub use raw_suggest::{raw_search_suggestions, remove_search_history};
 pub use scrobble::{
     api_sig, build_listen_payload, build_scrobble_params, should_scrobble, Scrobble,
 };

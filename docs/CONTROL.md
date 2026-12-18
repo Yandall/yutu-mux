@@ -50,6 +50,8 @@ yutu-mux ctl eq preamp 3                 # EQ preamp in dB (-12 to 12)
 yutu-mux ctl cast scan --wait            # look for speakers (then `ctl cast` lists them)
 yutu-mux ctl cast "Living Room" --wait   # play on a speaker; `cast off` returns here
 yutu-mux ctl sign-in                     # open the Sign in with Google window
+yutu-mux ctl search-history              # recent searches under the empty box
+yutu-mux ctl search-history remove queen # remove a search from your history
 yutu-mux ctl save-queue "Road trip"      # save the queue as a playlist
 yutu-mux ctl help                        # full command list
 ```
