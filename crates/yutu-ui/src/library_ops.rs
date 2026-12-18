@@ -2084,6 +2084,10 @@ impl AppState {
     /// (latched hysteresis: expand on rail/edge entry, stay open inside
     /// panel + grace, collapse only outside).
     pub(crate) fn hover_latch(&mut self, p: iced::Point) {
+        // Fullscreen Now Playing has no panels to expand.
+        if self.np_fs_anim > 0.0 {
+            return;
+        }
         // Modal freeze: hover latch never glides behind menus
         // or dialogs.
         let modal = self.modal_freeze();
@@ -2129,6 +2133,7 @@ impl AppState {
         if self.np_fullscreen && !self.drawer_open {
             task = iced::Task::batch([task, self.set_np_fullscreen(false)]);
         }
+        task = iced::Task::batch([task, self.sync_np_window()]);
         // A queue drag held the hover-expanded panel open: once it ends
         // (release, cancel), the panel follows the cursor again.
         if dragging && self.drag.is_none() {
