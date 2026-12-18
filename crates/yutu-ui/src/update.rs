@@ -3693,6 +3693,12 @@ impl AppState {
                     Ok(playlist) => {
                         let n = playlist.tracks.len();
                         let pid = playlist.id.clone();
+                        // YouTube Music's count includes private and
+                        // removed videos it sends no row for: remember
+                        // the gap so the header can explain it.
+                        if let Some(server) = count {
+                            self.note_playlist_unavailable(&pid, server, n);
+                        }
                         self.import_songs += n;
                         let tasks = self.merge_imported(Vec::new(), Vec::new(), vec![playlist]);
                         self.refresh_playlist_added(&pid);
