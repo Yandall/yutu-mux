@@ -554,6 +554,10 @@ impl AppState {
     /// and the gap beside each present slot. One formula for every
     /// caller, so geometry never drifts between views.
     pub(crate) fn center_width(&self) -> f32 {
+        // Fullscreen Now Playing has the window to itself.
+        if self.np_fullscreen {
+            return (self.window_w() - window_pad_x()).max(0.0);
+        }
         let gap = |w: f32| if w > 0.0 { w + panel_gap() } else { 0.0 };
         (self.window_w() - window_pad_x() - gap(self.sidebar_slot_w()) - gap(self.right_slot_w()))
             .max(0.0)
@@ -562,6 +566,10 @@ impl AppState {
     /// Body width cap (very wide windows center a capped body). Wide
     /// mode lets the body grow further before the margins start.
     pub(crate) fn content_cap(&self) -> f32 {
+        // Fullscreen Now Playing grows with the screen (np_scale caps it).
+        if self.np_fullscreen {
+            return f32::INFINITY;
+        }
         if self.layout() == LayoutMode::Wide {
             CENTER_MAX_W_WIDE
         } else {
@@ -630,7 +638,29 @@ impl AppState {
     fn np_body_h(&self) -> f32 {
         let wh = self.window.map(|s| s.height).unwrap_or(800.0);
         let (side, top, gap) = density_pads();
+        if self.np_fullscreen {
+            // No header band, and the hover player bar floats over.
+            return wh - 2.0 * side;
+        }
         wh - top - side - gap - self.player_zone_h()
+    }
+
+    /// Enter or leave Now Playing fullscreen: the flag plus the main
+    /// window's mode (no window yet, as in tests: the flag alone).
+    pub(crate) fn set_np_fullscreen(&mut self, on: bool) -> iced::Task<Message> {
+        if self.np_fullscreen == on {
+            return iced::Task::none();
+        }
+        self.np_fullscreen = on;
+        let Some(main) = self.main_window else {
+            return iced::Task::none();
+        };
+        let mode = if on {
+            iced::window::Mode::Fullscreen
+        } else {
+            iced::window::Mode::Windowed
+        };
+        iced::window::set_mode(main, mode)
     }
 
     /// Two-column Now Playing size factor: 1 up to the base content
@@ -752,6 +782,9 @@ pub(crate) fn anim_steps(anim_ms: u64) -> (f32, f32, f32) {
 /// Tied to the header control heights; the fully-open body layer drops
 /// it (real header above) so both states meet with no snap.
 pub(crate) const DRAWER_TOP_RESERVE: f32 = 46.0;
+/// Fullscreen Now Playing: how far above the player bar's band the
+/// cursor already reveals it.
+pub(crate) const NP_FULLSCREEN_BAR_SLACK: f32 = 40.0;
 /// Center content cap on very wide windows (body only, header stays
 /// full bleed so search math never drifts).
 pub(crate) const CENTER_MAX_W: f32 = 1150.0;

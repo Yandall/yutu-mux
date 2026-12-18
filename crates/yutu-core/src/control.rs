@@ -88,6 +88,8 @@ pub enum Command {
     Nav(String),
     /// Now Playing drawer.
     NowPlaying(Option<bool>),
+    /// Now Playing fullscreen (opens the drawer when turned on).
+    Fullscreen(Option<bool>),
     /// Library drawer/rail (Narrow: drawer, else pin).
     Library(Option<bool>),
     /// Queue drawer/rail (Narrow: drawer, else pin).
@@ -214,6 +216,7 @@ UI:
                            artist-more:<channel>:<shelf> (a shelf's More)
                            artist-songs:<id> (all top songs)
   now-playing [on|off]     Now Playing drawer
+  fullscreen [on|off]      Now Playing fullscreen
   library [on|off]         library panel
   queue-panel [on|off]     queue panel
   escape                   close menus, dialogs and drawers
@@ -339,6 +342,7 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
         ),
         "nav" | "go" => Command::Nav(need(args, 1, "page")?.into()),
         "now-playing" => Command::NowPlaying(on_off(args.get(1))?),
+        "fullscreen" => Command::Fullscreen(on_off(args.get(1))?),
         "library" => Command::Library(on_off(args.get(1))?),
         "queue-panel" => Command::QueuePanel(on_off(args.get(1))?),
         "escape" | "esc" => Command::Escape,
@@ -803,6 +807,7 @@ mod tests {
             "hide-artist",
             "nav",
             "now-playing",
+            "fullscreen",
             "library",
             "queue-panel",
             "escape",

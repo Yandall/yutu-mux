@@ -189,6 +189,13 @@
   height `NP_TWO_COL_MIN_BODY_H`) (hero and provider stepper fixed, only
   the lyrics scroll; grows with `np_scale`), Wide caps the body at 1400. Row
   titles ellipsize to a per-frame char budget (`row_title_chars`).
+- **Now Playing fullscreen** (`np_fullscreen`, `ToggleNpFullscreen`,
+  header top-right button, `f` / F11, `ctl fullscreen`): the main
+  window goes fullscreen and the sheet alone fills it (no panels or
+  header, content uncapped, `np_scale` still caps growth); the player
+  bar floats over the bottom only while the cursor is near it (fixed
+  Stack slots). Esc leaves fullscreen before closing the drawer, and
+  anything that closes the drawer leaves fullscreen (`update`).
 - **Link import prefers songs**: every music video row (OMV/UGC) of an
   imported playlist is swapped for its song version via one filtered
   song search (`song_match::best_song_match`, `SWAP_MIN_SCORE`); live,

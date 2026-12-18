@@ -4566,10 +4566,17 @@ impl AppState {
         el
     }
 
-    pub(crate) fn view_inner(&self) -> iced::Element<'_, Message> {
-        use iced::widget::{column, container, mouse_area, row, text, Row, Stack};
+    /// Windowed layout (panels, header, player bar), plus the search
+    /// popup layers when they belong to the whole window.
+    #[allow(clippy::type_complexity)]
+    fn main_base(
+        &self,
+    ) -> (
+        iced::Element<'_, Message>,
+        Option<(iced::Element<'_, Message>, iced::Element<'_, Message>)>,
+    ) {
+        use iced::widget::{column, container, mouse_area, row, Row, Stack};
         use iced::Fill;
-        set_row_title_chars(row_title_budget(self.content_width()));
         // The drawer covers the center body only: header (search) stays
         // visible at all times. Fully open it replaces the body so
         // nothing behind scrolls or clicks.
@@ -4711,6 +4718,56 @@ impl AppState {
             bottom: side,
         })
         .into();
+        (base, window_popup)
+    }
+
+    /// Fullscreen Now Playing: the sheet fills the window and the
+    /// player bar floats over its bottom edge while the cursor is near
+    /// it (fixed slots, so the bar coming and going never resets the
+    /// lyrics scroll).
+    fn np_fullscreen_base(&self) -> iced::Element<'_, Message> {
+        use iced::widget::{container, Stack};
+        use iced::Fill;
+        let (side, _, _) = density_pads();
+        let sheet: iced::Element<'_, Message> = container(self.drawer_sheet())
+            .padding(side)
+            .width(Fill)
+            .height(Fill)
+            .into();
+        let bar: iced::Element<'_, Message> = if self.np_fullscreen_bar_shown() {
+            container(self.player_view())
+                .padding(side)
+                .width(Fill)
+                .height(Fill)
+                .align_y(iced::alignment::Vertical::Bottom)
+                .into()
+        } else {
+            iced::widget::Space::new().into()
+        };
+        Stack::with_children(vec![sheet, bar])
+            .width(Fill)
+            .height(Fill)
+            .into()
+    }
+
+    /// The fullscreen player bar shows while the cursor is in the
+    /// window's bottom band (the bar's height plus some slack).
+    pub(crate) fn np_fullscreen_bar_shown(&self) -> bool {
+        let wh = self.window.map(|s| s.height).unwrap_or(800.0);
+        self.cursor
+            .is_some_and(|p| p.y >= wh - self.player_zone_h() - NP_FULLSCREEN_BAR_SLACK)
+    }
+
+    pub(crate) fn view_inner(&self) -> iced::Element<'_, Message> {
+        use iced::widget::{column, container, mouse_area, row, text, Stack};
+        use iced::Fill;
+        set_row_title_chars(row_title_budget(self.content_width()));
+        // Fullscreen Now Playing: the sheet alone fills the window.
+        let (base, window_popup) = if self.np_fullscreen {
+            (self.np_fullscreen_base(), None)
+        } else {
+            self.main_base()
+        };
         // Background first, then the collection page cover glow (behind
         // every panel: sidebars and the player draw over it), then the
         // app itself.
@@ -5680,6 +5737,18 @@ impl AppState {
                         .size(13)
                         .color(tk().text_muted)
                         .width(Fill),
+                    button(ctrl_box(btn_icon(
+                        if self.np_fullscreen {
+                            "minimize-2"
+                        } else {
+                            "maximize-2"
+                        },
+                        14.0,
+                        tk().text
+                    )))
+                    .style(icon_hover)
+                    .on_press(Message::ToggleNpFullscreen)
+                    .padding(7),
                 ]
                 .align_y(iced::alignment::Vertical::Center),
                 self.drawer_view(),

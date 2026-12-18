@@ -1006,6 +1006,8 @@ pub enum Message {
     Animate,
     /// Bottom drawer open/close.
     ToggleDrawer,
+    /// Now Playing fullscreen on/off (opens the drawer when needed).
+    ToggleNpFullscreen,
     /// Open the picture-in-picture mini player (focus it when open).
     OpenMiniPlayer,
     /// Player bar button: open the mini player, or close it if open.

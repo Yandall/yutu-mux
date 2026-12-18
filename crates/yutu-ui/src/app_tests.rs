@@ -9531,6 +9531,7 @@ fn layout_snapshots() {
         "settings",
         "fontmenu",
         "nowplaying",
+        "npfullscreen",
         "romaji",
         "history",
         "library",
@@ -9758,8 +9759,9 @@ fn layout_snapshots() {
                     s.sort_menu = Some(SelectMenu::FontFamily);
                 }
                 "history" => s.navigate(Route::History),
-                "nowplaying" => {
+                "nowplaying" | "npfullscreen" => {
                     s.drawer_open = true;
+                    s.np_fullscreen = name == "npfullscreen";
                     let url = s.queue.current().and_then(|t| s.hero_art_for(t)).unwrap();
                     fake_backdrop(&mut s, url);
                     // Made-up synced lyrics: the mini player's look in
@@ -16738,4 +16740,59 @@ fn library_album_ids_are_saved_once_found() {
         vec![("ax-A\u{1f}B".to_string(), "MPREb_ok".to_string())]
     );
     assert!(AppState::parse_album_links("garbage").is_empty());
+}
+
+#[test]
+fn now_playing_fullscreen_follows_the_drawer() {
+    let mut s = test_state();
+    let _ = s.update(Message::WindowResized(iced::Size::new(1280.0, 800.0)));
+    let windowed = s.center_width();
+    // Turning it on opens Now Playing and gives it the whole window.
+    let _ = s.update(Message::ToggleNpFullscreen);
+    assert!(s.np_fullscreen && s.drawer_open);
+    assert!(s.center_width() > windowed);
+    assert!(s.np_two_col());
+    // Esc leaves fullscreen first, the next one closes Now Playing.
+    let _ = s.update(Message::CloseContext);
+    assert!(!s.np_fullscreen && s.drawer_open);
+    let _ = s.update(Message::CloseContext);
+    assert!(!s.drawer_open);
+    // Anything that closes the drawer leaves fullscreen too.
+    let _ = s.update(Message::ToggleNpFullscreen);
+    let _ = s.update(Message::ToggleDrawer);
+    assert!(!s.np_fullscreen && !s.drawer_open);
+    let _ = s.update(Message::ToggleNpFullscreen);
+    s.navigate(Route::Settings);
+    let _ = s.update(Message::Animate);
+    assert!(!s.np_fullscreen);
+}
+
+#[test]
+fn now_playing_fullscreen_button_and_hover_bar() {
+    let mut s = test_state();
+    let size = iced::Size::new(1280.0, 800.0);
+    let _ = s.update(Message::WindowResized(size));
+    s.queue.push(mk_track("m1", "T", "A"));
+    let _ = s.update(Message::ToggleDrawer);
+    let _ = iced_test::Simulator::with_size(iced::Settings::default(), size, s.view());
+    let _ = s.update(Message::ToggleNpFullscreen);
+    assert!(s.np_fullscreen);
+    // The player bar hides until the cursor nears the bottom edge.
+    let _ = s.update(Message::CursorMoved(iced::Point::new(640.0, 300.0)));
+    assert!(!s.np_fullscreen_bar_shown());
+    let _ = s.update(Message::CursorMoved(iced::Point::new(640.0, 790.0)));
+    assert!(s.np_fullscreen_bar_shown());
+    // Both layouts render.
+    let _ = iced_test::Simulator::with_size(iced::Settings::default(), size, s.view());
+}
+
+#[test]
+fn fullscreen_keys_toggle() {
+    use iced::keyboard::{key::Named, Key, Modifiers};
+    for key in [Key::Character("f".into()), Key::Named(Named::F11)] {
+        assert!(matches!(
+            AppState::key_message(&key, Modifiers::empty()),
+            Some(Message::ToggleNpFullscreen)
+        ));
+    }
 }
