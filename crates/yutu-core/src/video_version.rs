@@ -321,6 +321,7 @@ mod tests {
             thumbnail_large_url: None,
             plays: None,
             is_video: video,
+            album_id: None,
         }
     }
 

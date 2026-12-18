@@ -22,6 +22,60 @@ use yutu_player::MpvBackend;
 #[allow(unused_imports)]
 use yutu_player::{EqPreset, Queue, RodioBackend, BAND_COUNT, MAX_GAIN_DB, MIN_GAIN_DB};
 
+/// What a pasted link in the search field turned out to name: the
+/// popup's first row.
+#[derive(Debug, Clone, PartialEq)]
+pub enum LinkHit {
+    Song(Track),
+    Album(Album),
+    Artist(Artist),
+    Playlist(PlaylistHit),
+}
+
+impl LinkHit {
+    /// Enter / click: a song plays, the rest open their page.
+    pub(crate) fn open_message(&self) -> Message {
+        hit_message(&self.as_hit())
+    }
+
+    /// The same row as a search result (one popup row renderer).
+    pub(crate) fn as_hit(&self) -> SearchHit<'_> {
+        match self {
+            LinkHit::Song(t) => SearchHit::Song(t),
+            LinkHit::Album(a) => SearchHit::Album(a),
+            LinkHit::Artist(a) => SearchHit::Artist(a),
+            LinkHit::Playlist(p) => SearchHit::Playlist(p),
+        }
+    }
+}
+
+/// A pasted album / artist / playlist link's lookup (see
+/// [`Message::LinkCollectionResolved`]).
+#[derive(Debug, Clone)]
+pub enum LinkLanded {
+    Album {
+        id: String,
+        result: Result<Vec<Track>, String>,
+    },
+    Artist {
+        id: String,
+        result: Result<yutu_core::ArtistPage, String>,
+    },
+    Playlist {
+        id: String,
+        title: Option<String>,
+        result: Result<Vec<Track>, String>,
+    },
+    /// `@name` search: artist results, the channel the exact handle
+    /// names (it leads) and that channel's page when the results did
+    /// not bring it.
+    Artists {
+        channel: Option<String>,
+        page: Option<yutu_core::ArtistPage>,
+        artists: Result<Vec<Artist>, String>,
+    },
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum Route {
     #[default]
@@ -42,6 +96,9 @@ pub enum Route {
         channel: String,
         shelf: usize,
     },
+    /// Every top song of an artist (Popular's "Show more"), laid out
+    /// like a playlist page: artist route id.
+    ArtistSongs(String),
     Lyrics(String),
 }
 
@@ -503,6 +560,46 @@ pub(crate) struct PendingAlbum {
     pub(crate) intent: AlbumIntent,
 }
 
+/// Album menu action. Every entry shows the moment the menu opens;
+/// one pressed before the tracklist (or the album's browse id, for
+/// Copy link) is known waits for it (see [`PendingMenu`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AlbumMenuAction {
+    Play,
+    Shuffle,
+    Queue,
+    Radio,
+    CopyLink,
+    /// Flyout press: add the whole album to this playlist (the menu
+    /// stays open for more adds).
+    AddToPlaylist(String),
+}
+
+/// Artist menu action, same instant-menu rule: songs (Shuffle, Start
+/// mix) or the page's feedback token (Don't recommend) are waited for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ArtistMenuAction {
+    Shuffle,
+    Radio,
+    Recs,
+}
+
+/// A menu action waiting on the fetch it needs: runs when that fetch
+/// settles (landed or failed), never waits twice. Offline builds
+/// fetch no artist data, so nothing waits on an artist there.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(not(feature = "innertube"), allow(dead_code))]
+pub(crate) enum PendingMenu {
+    Album {
+        route: String,
+        action: AlbumMenuAction,
+    },
+    Artist {
+        id: String,
+        action: ArtistMenuAction,
+    },
+}
+
 /// Collection menu target: which search album/artist hit,
 /// community playlist, or home recommended-album group the open menu
 /// belongs to (track menus and user playlist menus keep their own
@@ -528,6 +625,9 @@ pub enum Message {
     Navigate(Route),
     /// Open a URL in the system browser (About page links).
     OpenUrl(String),
+    /// Context menu "Copy link": put this YouTube Music link on the
+    /// system clipboard and close the menu.
+    CopyLink(String),
     /// Explicit no-op (non-dismissing modal scrims eat clicks with
     /// this instead of a dismiss message).
     NoOp,
@@ -936,6 +1036,9 @@ pub enum Message {
     /// viewport height it was measured in and the content height
     /// (0 = unknown, for both).
     DrawerScrolled(f32, f32, f32),
+    /// "Back to autoscroll": re-engage lyrics follow after a manual
+    /// scroll and glide back to the current verse.
+    LyricsResumeFollow,
     /// Live layout of the followed lyric row (see [`LyricRowProbe`]):
     /// replaces the estimated follow target with the exact center.
     LyricRowMeasured(LyricRowGeom),
@@ -962,6 +1065,22 @@ pub enum Message {
     CloseContext,
     /// Dismiss the search popup only (scrim outside the input).
     CloseSuggest,
+    /// Lookup for a pasted song link / video id came back (`gen` drops
+    /// answers for an older query).
+    LinkResolved {
+        gen: u64,
+        id: String,
+        tracks: Vec<Track>,
+    },
+    /// The `@name` typing debounce ran out (stale `gen` drops it).
+    LinkDebounced {
+        gen: u64,
+    },
+    /// Lookup for a pasted album / artist / playlist link came back.
+    LinkCollectionResolved {
+        gen: u64,
+        landed: LinkLanded,
+    },
     /// Clear every row hover (scrims swallow hovers so nothing behind
     /// a popup or menu highlights).
     ClearHovers,
@@ -978,6 +1097,36 @@ pub enum Message {
     /// as the track and playlist menus.
     OpenAlbumMenu(String),
     OpenArtistMenu(String),
+    /// Album menu entry (album route or browse id); see
+    /// [`AlbumMenuAction`].
+    AlbumMenu {
+        album_id: String,
+        action: AlbumMenuAction,
+    },
+    /// Artist menu entry (artist route or channel id); see
+    /// [`ArtistMenuAction`].
+    ArtistMenu {
+        id: String,
+        action: ArtistMenuAction,
+    },
+    /// Artist header Subscribe button (channel id): flips the shown
+    /// state at once, the server call reverts it on failure.
+    ToggleArtistSubscribe(String),
+    /// Server answer for [`Message::ToggleArtistSubscribe`].
+    ArtistSubscribeSynced {
+        channel_id: String,
+        subscribed: bool,
+        result: Result<(), String>,
+    },
+    /// Artist menu "Don't recommend" / "Recommend again" (channel id):
+    /// sends the page's hide/unhide feedback token, same revert rule.
+    ToggleArtistRecs(String),
+    /// Server answer for [`Message::ToggleArtistRecs`].
+    ArtistRecsSynced {
+        channel_id: String,
+        hidden: bool,
+        result: Result<(), String>,
+    },
     OpenSearchPlaylistMenu(String),
     /// Play a playlist from the top (clears the queue first).
     PlayPlaylist(String),
@@ -1137,9 +1286,9 @@ pub enum Message {
         title: String,
         result: Result<String, String>,
     },
-    /// Artist page "Show all": expand Popular to the full server-ranked
-    /// list (one-way; navigating away and back collapses).
-    ArtistTopExpand,
+    /// Artist page "Show more": open the full server-ranked top songs
+    /// on their own page (artist route id), fetching the shelf once.
+    OpenArtistSongs(String),
     HistoryFilterChanged(String),
     /// Playlist detail search text (filters rows only; a click still
     /// queues the whole playlist from that song on).

@@ -15,8 +15,8 @@ pub mod video;
 pub mod video_stream;
 
 pub use backend::{
-    decode_bytes, fetch_bytes, fetch_prefix, warm_stream_url, AudioBackend, PlayerError,
-    RodioBackend, StubBackend,
+    decode_bytes, fetch_bytes, fetch_prefix, stream_serves_byte, warm_stream_url, AudioBackend,
+    PlayerError, RodioBackend, StubBackend,
 };
 pub use controller::{PlaybackState, Player};
 pub use eq::{EqBand, EqError, EqPreset, BAND_COUNT, EQ_FREQUENCIES, MAX_GAIN_DB, MIN_GAIN_DB};

@@ -115,7 +115,7 @@ impl AppState {
             Route::PlaylistDetail(_) | Route::RemotePlaylist(_)
         );
         let (tracks, label) = match &self.route {
-            Route::Artist(id) => {
+            Route::Artist(id) | Route::ArtistSongs(id) => {
                 let name = self.resolve_artist_name(id);
                 (
                     self.artist_display_tracks(id),
@@ -1005,11 +1005,8 @@ impl AppState {
                 if let Some(url) = self.artist_photo(&name) {
                     slots.push((url, BODY_PAD));
                 }
-                let popular: Vec<Track> = self
-                    .artist_display_tracks(id)
-                    .into_iter()
-                    .take(10)
-                    .collect();
+                let popular: Vec<Track> =
+                    self.artist_display_tracks(id).into_iter().take(5).collect();
                 let pop_y0 = BODY_PAD + 160.0 + 12.0 + SECTION_H;
                 slots.extend(Self::track_row_slots(&popular, pop_y0, ROW_PITCH));
                 let below_y0 = pop_y0 + popular.len() as f32 * ROW_PITCH + 12.0;
@@ -1041,6 +1038,10 @@ impl AppState {
                         .map(|u| yutu_core::hires_thumb_url(&u, 544))
                         .collect(),
                 )
+            }
+            Route::ArtistSongs(id) => {
+                let rows = self.artist_display_tracks(id);
+                Self::track_row_slots(&rows, BODY_PAD + 160.0 + 12.0, ROW_PITCH)
             }
             // Album rows carry no art (the header owns the cover,
             // warmed on open and on tracklist arrival).

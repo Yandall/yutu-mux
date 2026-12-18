@@ -46,8 +46,27 @@
   `AudioOut` shields the UI from backend choice. EQ is honestly mpv-only;
   rodio must say so in the UI, never fake it. EQ bands are 1-octave-wide
   (`t=o:w=1`): Hertz widths are inaudible 1 Hz slivers on music.
-- Resolver: **yt-dlp sidecar primary** (`--get-url --quiet --no-warnings`,
-  AAC preferred). Raw rustypipe path removed.
+- Resolver: **direct visionOS `player` request first**
+  (`yutu_core::direct_player`, ~0.3s, one cached `visitorData` token),
+  **yt-dlp sidecar fallback** (`--get-url --quiet --no-warnings`, ~2.5s,
+  AAC preferred), both AAC first. Raw rustypipe path removed. The
+  direct path is anonymous and plain-URL only; any failure falls to
+  yt-dlp, and client-level ones (bot check after a fresh token,
+  ciphered URLs, a stream refused past 1 MiB by the late-byte probe,
+  mpv never opening a stream, its 7s budget) rest it for 10 min.
+  Live check: `direct_resolve_plays_past_one_mib_live` (ignored,
+  network). Signed-in sessions owed a Premium attempt go first through
+  `yutu_core::premium_player`: signed-in `WEB_REMIX` `player` POST
+  (`signatureTimestamp` from the player script), itag 141, `n`/sig
+  solved by the bundled yt-dlp EJS solver (`assets/ejs/`, pinned by
+  hash, update per its README) in Deno or Node 20+ with no permissions
+  (never pass cookies or `--allow-*` to the runtime). Player
+  preprocessed once per version (`<data>/player/`, warmed at boot).
+  ATV song without 141 on a never-Premium session = not Premium
+  (shared 30 min backoff via `ytdlp::record_premium`); engine failures
+  rest it 10 min and fall to yt-dlp's signed-in run below. Live check:
+  `premium_resolves_itag_141_natively_live` (ignored).
+  Next-song prefetch fires 5s into a song (`PREFETCH_AFTER_SECS`).
   Signed-in cookie sessions try `web_music` first for Premium 256 kbps
   AAC (itag 141), player JS variant `tv` pinned first then yt-dlp's
   default (`PREMIUM_JS_VARIANTS`: the challenge solver can break on one
@@ -167,8 +186,8 @@
   Content follows `content_width()`: rows drop the heart < 480,
   headers stack < 560, quick picks single column < 600, Now Playing
   two-column once art + lyrics fit (`NP_TWO_COL_MIN_CONTENT`, body
-  height `NP_TWO_COL_MIN_BODY_H`) (hero fixed, lyrics scroll alone; follow math
-  uses `LYRIC_STEPPER_H` there), Wide caps the body at 1400. Row
+  height `NP_TWO_COL_MIN_BODY_H`) (hero and provider stepper fixed, only
+  the lyrics scroll; grows with `np_scale`), Wide caps the body at 1400. Row
   titles ellipsize to a per-frame char budget (`row_title_chars`).
 - **Link import prefers songs**: every music video row (OMV/UGC) of an
   imported playlist is swapped for its song version via one filtered
@@ -409,7 +428,9 @@
   (`RowButton` votes Pointer when pressable, plain buttons/toggles/
   checkboxes/pick lists already do, `PointingSlider` maps the stock
   grab votes, seek bar and EQ graph vote Pointer, queue sidebar rows
-  vote Pointer via their whole-row `mouse_area` interaction). Text fields keep
+  vote Pointer via their whole-row `mouse_area` interaction). Exception:
+  the player bar's blank space (click toggles Now Playing) keeps the
+  arrow on purpose. Text fields keep
   the I-beam, disabled rows keep the arrow, invisible dismiss scrims
   keep the arrow.
 - `text_input` padding: use the widget's own `.padding(10)` **at the end
@@ -441,6 +462,10 @@
   `innertube.rs` (all song/video arms), `backend.rs`, `discovery.rs`,
   `library.rs`, plus UI test fixtures: or `E0063/E0560` will list them.
   `Album`/`Artist` do NOT share `Track` fields; don't blanket-apply.
+- `Track.album_id` = the album's browse id (`MPRE...`) from the source
+  row (never a second fetch): `ax-` album routes resolve through it
+  (`catalog_album_id`) before any title search. Merges never drop a
+  known id unless the album name changed; SQLite stores it too.
 - `thumbnail_large_url` needs `pick_large_thumb_url` (max width);
   `pick_thumb_url` stays min-width. Both return `None` on empty input.
 - Lyrics cache keyed by track id; `lyrics_content(id)` helper is shared by
@@ -456,7 +481,9 @@
   (`lyric_center_y`) and scrolls on the verse glide's clock; probes are
   ignored mid-resize (one confirms after). Only real user scrolls (not
   command echoes, clamped echoes or relayouts) light the scrollbar or
-  take over. `lyric_follow_never_bounces_on_verse_change` (ignored,
+  take over; a takeover floats the "Back to autoscroll" pill
+  (`with_resume_follow`, `LyricsResumeFollow`, `ctl lyrics follow`)
+  over the scroller. `lyric_follow_never_bounces_on_verse_change` (ignored,
   needs the renderer) checks the path frame by frame.
 
 ## 6. Features & build matrix

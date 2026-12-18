@@ -348,6 +348,25 @@ pub(crate) fn floating_panel_bg(_: &iced::Theme) -> iced::widget::container::Sty
     }
 }
 
+/// Now Playing hero cover: a deep drop shadow (cast downward) so the
+/// art lifts off the page. Rounded like the art; none when the theme
+/// turns shadows off.
+pub(crate) fn hero_art_shadow(_: &iced::Theme) -> iced::widget::container::Style {
+    iced::widget::container::Style {
+        border: iced::Border::default().rounded(tk().shape.art),
+        shadow: if tk().shape.shadows {
+            iced::Shadow {
+                color: tk().shadow.scale_alpha(0.75),
+                offset: iced::Vector::new(0.0, 14.0),
+                blur_radius: 36.0,
+            }
+        } else {
+            iced::Shadow::default()
+        },
+        ..Default::default()
+    }
+}
+
 /// Narrow drawer scrim: the modal dim, rounded like the panels it
 /// covers so its corners never stick out square.
 pub(crate) fn drawer_scrim(_: &iced::Theme) -> iced::widget::container::Style {

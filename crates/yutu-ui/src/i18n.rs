@@ -601,6 +601,24 @@ impl Language {
     pub fn suggest_hint(self) -> String {
         self.tr("suggest-hint")
     }
+    pub fn link_hint(self) -> String {
+        self.tr("link-hint")
+    }
+    pub fn link_hint_open(self) -> String {
+        self.tr("link-hint-open")
+    }
+    pub fn song_count(self, n: usize) -> String {
+        self.tr_args("link-songs", &[("n", &n.to_string())])
+    }
+    pub fn playlist_sub_detail(self, detail: &str) -> String {
+        self.tr_args("playlist-sub-detail", &[("detail", detail)])
+    }
+    pub fn artist_search_hint(self) -> String {
+        self.tr("artist-search-hint")
+    }
+    pub fn link_not_found(self) -> String {
+        self.tr("link-not-found")
+    }
     pub fn searching_for(self, q: &str) -> String {
         self.tr_args("searching-for", &[("q", q)])
     }
@@ -758,6 +776,30 @@ impl Language {
     pub fn start_mix(self) -> String {
         self.tr("start-mix")
     }
+    pub fn subscribe(self) -> String {
+        self.tr("subscribe")
+    }
+    pub fn subscribed(self) -> String {
+        self.tr("subscribed")
+    }
+    pub fn fail_subscribe(self, name: &str) -> String {
+        self.tr_args("fail-subscribe", &[("name", name)])
+    }
+    pub fn fail_unsubscribe(self, name: &str) -> String {
+        self.tr_args("fail-unsubscribe", &[("name", name)])
+    }
+    pub fn fail_hide_artist(self, name: &str) -> String {
+        self.tr_args("fail-hide-artist", &[("name", name)])
+    }
+    pub fn fail_unhide_artist(self, name: &str) -> String {
+        self.tr_args("fail-unhide-artist", &[("name", name)])
+    }
+    pub fn copy_link(self) -> String {
+        self.tr("copy-link")
+    }
+    pub fn link_copied(self) -> String {
+        self.tr("link-copied")
+    }
     pub fn lyrics_menu(self) -> String {
         self.tr("lyrics-menu")
     }
@@ -867,6 +909,9 @@ impl Language {
     }
     pub fn default_lyrics_provider(self) -> String {
         self.tr("default-lyrics-provider")
+    }
+    pub fn lyrics_back_to_autoscroll(self) -> String {
+        self.tr("lyrics-back-to-autoscroll")
     }
     pub fn lyrics_romaji(self) -> String {
         self.tr("lyrics-romaji")

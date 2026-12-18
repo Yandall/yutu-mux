@@ -221,6 +221,10 @@ impl AppState {
                     full.duration_secs = t.duration_secs;
                     healed = true;
                 }
+                if full.album_id.is_none() && t.album_id.is_some() && full.album == t.album {
+                    full.album_id = t.album_id.clone();
+                    healed = true;
+                }
                 if healed {
                     self.catalog.insert(full.id.clone(), full.clone());
                 }
@@ -283,7 +287,7 @@ impl AppState {
             Route::PlaylistDetail(id) => {
                 self.find_playlist(id).map(|p| p.tracks).unwrap_or_default()
             }
-            Route::Artist(id) => self.artist_display_tracks(id),
+            Route::Artist(id) | Route::ArtistSongs(id) => self.artist_display_tracks(id),
             Route::Album(id) => self.album_display_tracks(id),
             Route::RemotePlaylist(id) => self
                 .remote_playlist_live
@@ -465,7 +469,7 @@ impl AppState {
                 .find_playlist(id)
                 .map(|p| p.tracks.iter().take(15).map(|t| t.id.clone()).collect())
                 .unwrap_or_default(),
-            Route::Artist(id) => self
+            Route::Artist(id) | Route::ArtistSongs(id) => self
                 .artist_display_tracks(id)
                 .into_iter()
                 .take(CAP)
@@ -560,8 +564,23 @@ impl AppState {
         if !self.suggest_open() {
             return Vec::new();
         }
-        let tracks: Vec<Track> = self.results.tracks.iter().take(5).cloned().collect();
-        self.artwork_tasks(&tracks)
+        let hits: Vec<SearchHit<'_>> = self
+            .link_hits
+            .iter()
+            .map(LinkHit::as_hit)
+            .chain(self.popup_hits())
+            .collect();
+        let tracks: Vec<Track> = hits
+            .iter()
+            .filter_map(|h| match h {
+                SearchHit::Song(t) => Some((*t).clone()),
+                _ => None,
+            })
+            .collect();
+        let urls: Vec<String> = hits.iter().filter_map(|h| self.popup_hit_art(h)).collect();
+        let mut tasks = self.artwork_tasks(&tracks);
+        tasks.extend(self.artwork_tasks_for_urls(&urls));
+        tasks
     }
 
     /// Lazy batch for what is on screen right now: metadata probes for
@@ -812,6 +831,9 @@ impl AppState {
                     }
                     if t.thumbnail_large_url.is_none() {
                         t.thumbnail_large_url = known.thumbnail_large_url.clone();
+                    }
+                    if t.album_id.is_none() && (t.album.is_none() || t.album == known.album) {
+                        t.album_id = known.album_id.clone();
                     }
                     if t.album.is_none() {
                         t.album = known.album.clone();

@@ -28,8 +28,6 @@ pub(crate) const PIP_SIZE: iced::Size = iced::Size::new(480.0, 270.0);
 pub(crate) const PIP_MIN: iced::Size = iced::Size::new(256.0, 144.0);
 /// App id of the picture-in-picture window (compositor rules).
 pub(crate) const PIP_APP_ID: &str = "yutu-mux-video";
-/// Now Playing cover size (the two-column video box matches it).
-const NP_HERO_ART: f32 = 300.0;
 /// Overlay buttons' corner inset.
 const OVERLAY_PAD: f32 = 10.0;
 /// Full screen controls hide after this long without pointer motion
@@ -631,7 +629,7 @@ impl AppState {
     pub(crate) fn np_video_width(&self) -> f32 {
         if self.np_two_col() {
             // Same width as the cover it replaces.
-            NP_HERO_ART
+            NP_ART * self.np_scale()
         } else {
             (self.content_width() - 16.0).clamp(240.0, 640.0)
         }
@@ -1287,6 +1285,7 @@ mod tests {
             thumbnail_large_url: None,
             plays: None,
             is_video: false,
+            album_id: None,
         }
     }
 

@@ -131,6 +131,11 @@ impl AppState {
             suggest_gen: 0,
             show_suggest: false,
             suggest_idx: None,
+            link_hits: Vec::new(),
+            link_enter_pending: false,
+            link_lookup: None,
+            link_missing: false,
+            link_gen: 0,
             queue_saved: None,
             queue_saved_at: None,
             pending_resume: None,
@@ -207,8 +212,8 @@ impl AppState {
             artist_resolving: None,
             album_resolving: None,
             pending_album: None,
+            pending_menu: None,
             pending: None,
-            artist_expanded: false,
             artist_pages: HashMap::new(),
             artist_pages_order: Vec::new(),
             artist_page_loading: None,
@@ -385,6 +390,12 @@ impl AppState {
         }
         // Favorites' manual order survives restarts.
         if let Ok(store) = LibraryStore::open(&state.library_path) {
+            // Library albums looked up before: their links are instant.
+            if let Some(raw) = store.get_pref(ALBUM_LINKS_PREF).unwrap_or(None) {
+                for (route, browse) in Self::parse_album_links(&raw) {
+                    state.album_alias.insert(route, browse);
+                }
+            }
             if let Some(raw) = store.get_pref(FAVORITES_ORDER_PREF).unwrap_or(None) {
                 state.favorites_order = raw
                     .lines()
@@ -600,9 +611,15 @@ impl AppState {
             system_font_task(),
             iced::system::theme().map(Message::SystemThemeChanged),
         ];
-        if state.audio.is_some() && state.queue.current().is_some() {
+        let autoload = state.audio.is_some() && state.queue.current().is_some();
+        if autoload {
             init.push(state.autoload_current_task());
         }
+        // Fast resolvers' tokens and the Premium player, fetched now so
+        // the first click is one request (an autoload fetches the
+        // anonymous token on its own).
+        #[cfg(feature = "innertube")]
+        init.push(iced::Task::future(crate::search::warm_resolvers(!autoload)).discard());
         // Silent startup probe (best effort, never blocks the window):
         // a newer release surfaces in the status + About section, an
         // up-to-date or failed probe stays quiet (see the handler).

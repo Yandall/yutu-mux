@@ -109,6 +109,7 @@ pub(crate) fn route_word(r: &Route) -> String {
         Route::PlaylistDetail(id) => format!("playlist:{id}"),
         Route::RemotePlaylist(id) => format!("remote-playlist:{id}"),
         Route::ArtistShelf { channel, shelf } => format!("artist-more:{channel}:{shelf}"),
+        Route::ArtistSongs(id) => format!("artist-songs:{id}"),
         Route::Lyrics(id) => format!("lyrics:{id}"),
     }
 }
@@ -261,7 +262,7 @@ impl AppState {
                 .map(|p| self.playlist_ordered_tracks(&p))
                 .unwrap_or_default(),
             Route::RemotePlaylist(id) => self.remote_playlist_tracks(id),
-            Route::Artist(id) => self.artist_display_tracks(id),
+            Route::Artist(id) | Route::ArtistSongs(id) => self.artist_display_tracks(id),
             Route::Album(id) => self.album_display_tracks(id),
             Route::History => self
                 .history_full
@@ -363,6 +364,7 @@ impl AppState {
                     .ok_or_else(|| "usage: nav artist-more:<channel>:<shelf>".to_string())?;
                 vec![Message::OpenArtistShelfMore { channel, shelf }]
             }
+            ("artist-songs", Some(id)) => vec![Message::OpenArtistSongs(id)],
             ("album", Some(id)) => vec![Message::OpenAlbum(id)],
             ("playlist", Some(id)) => {
                 if self.find_playlist(&id).is_some() {
@@ -539,6 +541,60 @@ impl AppState {
                     return iced::Task::none();
                 }
             },
+            Command::Link(id) => {
+                let Some(id) = id.or_else(|| self.queue.current().map(|t| t.id.clone())) else {
+                    reply.err("nothing is playing; pass a track id");
+                    return iced::Task::none();
+                };
+                match yutu_core::share::song_link(&id) {
+                    Some(url) => vec![Message::CopyLink(url)],
+                    None => {
+                        reply.err(format!("`{id}` is not a YouTube video id"));
+                        return iced::Task::none();
+                    }
+                }
+            }
+            Command::Subscribe(channel, want) => {
+                let now = self
+                    .artist_pages
+                    .get(&channel)
+                    .and_then(|p| p.actions.subscribed);
+                match now {
+                    _ if !self.signed_in() => {
+                        reply.err("subscribing needs a signed-in session");
+                        return iced::Task::none();
+                    }
+                    None => {
+                        reply.err(format!(
+                            "open the artist page first (`nav artist:{channel}`)"
+                        ));
+                        return iced::Task::none();
+                    }
+                    Some(now) if want == Some(now) => vec![],
+                    Some(_) => vec![Message::ToggleArtistSubscribe(channel)],
+                }
+            }
+            Command::HideArtist(channel, want) => {
+                let now = self
+                    .artist_pages
+                    .get(&channel)
+                    .and_then(|p| p.actions.recs.as_ref())
+                    .map(|r| r.hidden);
+                match now {
+                    _ if !self.signed_in() => {
+                        reply.err("hiding an artist needs a signed-in session");
+                        return iced::Task::none();
+                    }
+                    None => {
+                        reply.err(format!(
+                            "open the artist page first (`nav artist:{channel}`)"
+                        ));
+                        return iced::Task::none();
+                    }
+                    Some(now) if want == Some(now) => vec![],
+                    Some(_) => vec![Message::ToggleArtistRecs(channel)],
+                }
+            }
             Command::Nav(page) => match self.control_nav(&page) {
                 Ok(m) => m,
                 Err(e) => {
@@ -698,6 +754,7 @@ impl AppState {
                     want.unwrap_or(!self.lyrics_romaji),
                 )]
             }
+            Command::LyricsFollow => vec![Message::LyricsResumeFollow],
             Command::ReportPlays(want) => {
                 vec![Message::SetReportPlays(want.unwrap_or(!self.report_plays))]
             }

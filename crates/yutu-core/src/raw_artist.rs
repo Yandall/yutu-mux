@@ -13,11 +13,16 @@
 
 use serde_json::Value;
 
-use crate::models::{ArtistPage, ArtistShelf, ShelfItem, ShelfItemKind, ShelfMore};
-use crate::raw_browse::post_browse_session;
+use crate::models::{
+    ArtistActions, ArtistPage, ArtistRecs, ArtistShelf, ShelfItem, ShelfItemKind, ShelfMore,
+};
+use crate::raw_browse::{post_browse_session, post_json_as};
 use crate::raw_search::SearchAuth;
 
 const ARTIST_TIMEOUT_SECS: u64 = 25;
+
+const FEEDBACK_URL: &str =
+    "https://music.youtube.com/youtubei/v1/feedback?alt=json&prettyPrint=false&key=AIzaSyC9XL3ZjWddXya6X74dJoCTL-WEYFDNX30";
 
 const SECTIONS: &str =
     "/contents/singleColumnBrowseResultsRenderer/tabs/0/tabRenderer/content/sectionListRenderer/contents";
@@ -45,6 +50,41 @@ pub async fn raw_artist_page(
     let text = post_browse_session(&body, auth, ARTIST_TIMEOUT_SECS).await?;
     let root: Value = serde_json::from_str(&text).map_err(|e| format!("artist page json: {e}"))?;
     Ok(parse_artist_page(&root))
+}
+
+/// Send one feedback token (the artist header's hide or unhide
+/// recommendations toggle) as the signed-in session. Never retried
+/// anonymously: feedback only means something on the account.
+pub async fn raw_feedback(token: &str, auth: &SearchAuth) -> Result<(), String> {
+    if !auth.authed() {
+        return Err("feedback needs a signed-in session".into());
+    }
+    let body = serde_json::json!({
+        "context": crate::innertube::web_context(),
+        "feedbackTokens": [token],
+        "isFeedbackTokenUnencrypted": false,
+        "shouldMerge": false,
+    });
+    let text = post_json_as(FEEDBACK_URL, &body, auth, ARTIST_TIMEOUT_SECS)
+        .await
+        .map_err(|e| e.message())?;
+    let root: Value = serde_json::from_str(&text).map_err(|e| format!("feedback json: {e}"))?;
+    if feedback_processed(&root) {
+        Ok(())
+    } else {
+        Err("feedback was not processed".into())
+    }
+}
+
+/// True unless the server marks a feedback response unprocessed (an
+/// answer without the list still counts: the request was accepted).
+pub(crate) fn feedback_processed(root: &Value) -> bool {
+    root.get("feedbackResponses")
+        .and_then(Value::as_array)
+        .is_none_or(|list| {
+            list.iter()
+                .all(|r| r.get("isProcessed").and_then(Value::as_bool) != Some(false))
+        })
 }
 
 /// A "More" grid (the full discography behind Albums or Singles &
@@ -107,6 +147,51 @@ fn parse_artist_page(root: &Value) -> ArtistPage {
         name,
         thumbnail_url,
         shelves,
+        actions: header.map(parse_actions).unwrap_or_default(),
+    }
+}
+
+/// Subscribe button and hide-recommendations toggle of the header.
+/// Missing pieces stay `None` (anonymous pages carry the button but
+/// the UI only offers it to signed-in users).
+fn parse_actions(header: &Value) -> ArtistActions {
+    let sub = header.pointer("/subscriptionButton/subscribeButtonRenderer");
+    let subscribed = sub
+        .and_then(|b| b.get("subscribed"))
+        .and_then(Value::as_bool);
+    let subscribers = sub
+        .and_then(|b| {
+            b.pointer("/shortSubscriberCountText/runs")
+                .or_else(|| b.pointer("/subscriberCountText/runs"))
+        })
+        .map(runs_text)
+        .filter(|t| !t.is_empty());
+    let recs = header
+        .pointer("/menu/menuRenderer/items")
+        .and_then(Value::as_array)
+        .and_then(|items| {
+            items.iter().find_map(|item| {
+                let toggle = item.get("toggleMenuServiceItemRenderer")?;
+                let token = |key: &str| {
+                    toggle
+                        .pointer(&format!("/{key}/feedbackEndpoint/feedbackToken"))
+                        .and_then(Value::as_str)
+                        .map(str::to_string)
+                };
+                Some(ArtistRecs {
+                    hide_token: token("defaultServiceEndpoint")?,
+                    unhide_token: token("toggledServiceEndpoint")?,
+                    hidden: toggle
+                        .get("isToggled")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false),
+                })
+            })
+        });
+    ArtistActions {
+        subscribed,
+        subscribers,
+        recs,
     }
 }
 
