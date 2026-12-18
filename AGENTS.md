@@ -386,8 +386,15 @@
   player controls (existing messages; full screen's bar hides after
   `FS_IDLE` unless paused); PiP resizes settle, then snap to the
   video aspect (`pip_snap`, never re-asked when the compositor
-  refuses). Quality (`video_quality` pref, `VIDEO_HEIGHTS`) reloads
-  the stream at the song time; the alignment offset is kept.
+  refuses). Quality (`video_quality` pref, `VIDEO_HEIGHTS`): a
+  showing video keeps playing while the new stream opens on a standby
+  engine parked `SWITCH_LEAD_SECS` ahead (`switch_step`), then takes
+  over on the clock; the alignment offset is kept. Controls are
+  drawers (`fs_anim` / `pip_anim` on the Animate tick, slid with
+  `float`). Frames draw through a wgpu shader primitive with one
+  texture per window (`video_surface.rs`), never image handles: a
+  handle per frame churned iced's atlas and flickered at 720p+. The
+  picture pauses whenever nothing shows it (`was_showing`).
 - **MPRIS**: `PlayerCommand` inbox drained on Tick (≤0.5s lag) +
   1Hz `PropertiesChanged` watch loop with `Rate`. Must support
   play/pause/next/prev/seek/volume/shuffle/loop and track the timeline.

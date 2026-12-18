@@ -40,6 +40,87 @@ const PIP_SETTLE_MS: u64 = 300;
 pub(crate) const VIDEO_QUALITY_PREF: &str = "video_quality";
 /// Full screen control bar width cap.
 const FS_BAR_MAX_W: f32 = 1100.0;
+/// A quality pick keeps the old stream playing while the new one
+/// parks at most this far ahead of the clock, then takes over there.
+#[cfg_attr(not(feature = "mpv"), allow(dead_code))]
+pub(crate) const SWITCH_LEAD_SECS: f64 = 3.0;
+/// Controls drawer slide (ms).
+const DRAWER_MS: f32 = 220.0;
+/// Full screen bar: inset from the window edges, inner padding, the
+/// height of its button row, the icon button size and the gap of its
+/// right-hand group (the quality list anchors on these).
+const FS_BAR_INSET: f32 = 24.0;
+const FS_BAR_PAD: f32 = 14.0;
+const FS_BAR_ROW_H: f32 = 40.0;
+const FS_ICON_BTN: f32 = 32.0;
+const FS_RIGHT_GAP: f32 = 6.0;
+/// Quality list width.
+const QUALITY_LIST_W: f32 = 140.0;
+/// How far the drawers travel (past the window edge when hidden).
+const FS_DRAWER_TRAVEL: f32 = 200.0;
+const PIP_DRAWER_TRAVEL: f32 = 110.0;
+const PIP_TOP_TRAVEL: f32 = 60.0;
+
+/// What the standby engine of a quality switch does next.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(not(feature = "mpv"), allow(dead_code))]
+pub(crate) enum SwitchStep {
+    /// Park (paused) at this video time.
+    Park(f64),
+    /// Parked (or still opening): keep the old stream on screen.
+    Wait,
+    /// The clock reached the parked spot and its frame is ready: the
+    /// standby takes over.
+    Swap,
+}
+
+/// Quality switch policy. `parked`: where the standby waits, `target`:
+/// the video time matching the song now, `ready`: the standby shows
+/// its parked frame. Playing, it parks [`SWITCH_LEAD_SECS`] ahead and
+/// swaps when the clock gets there (re-parking ahead if it was not
+/// ready in time); paused, it parks on the clock and swaps at once.
+#[cfg_attr(not(feature = "mpv"), allow(dead_code))]
+pub(crate) fn switch_step(
+    parked: Option<f64>,
+    target: f64,
+    playing: bool,
+    ready: bool,
+) -> SwitchStep {
+    let lead = if playing { SWITCH_LEAD_SECS } else { 0.0 };
+    let Some(at) = parked else {
+        return SwitchStep::Park(target + lead);
+    };
+    if !playing {
+        if (at - target).abs() > 0.05 {
+            return SwitchStep::Park(target);
+        }
+        return if ready {
+            SwitchStep::Swap
+        } else {
+            SwitchStep::Wait
+        };
+    }
+    if target > at + 0.25 || target < at - SWITCH_LEAD_SECS - 0.5 {
+        // Missed it (or the song jumped back): park ahead again.
+        return SwitchStep::Park(target + lead);
+    }
+    if target >= at - 0.02 && ready {
+        SwitchStep::Swap
+    } else {
+        SwitchStep::Wait
+    }
+}
+
+/// A quality switch in progress: the new stream on its own engine.
+#[cfg(feature = "mpv")]
+pub(crate) struct PendingSwitch {
+    pub(crate) player: yutu_player::MpvVideo,
+    pub(crate) height: u32,
+    /// Where it waits (`None`: not parked yet).
+    pub(crate) parked: Option<f64>,
+    /// Frame serial when it was parked (a newer one is the parked frame).
+    pub(crate) park_serial: u64,
+}
 
 /// Which face of the song Now Playing shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -94,6 +175,14 @@ pub(crate) struct VideoUi {
     /// Size the last snap started from: seeing it again means the
     /// compositor refused the snap, so it is not asked twice.
     pub(crate) pip_snapped_from: Option<iced::Size>,
+    /// The picture was on screen at the last update (leaving pauses it).
+    pub(crate) was_showing: bool,
+    /// Full screen / PiP controls drawers, 0 (hidden) to 1 (shown).
+    pub(crate) fs_anim: f32,
+    pub(crate) pip_anim: f32,
+    /// Quality switch in progress (the old stream keeps playing).
+    #[cfg(feature = "mpv")]
+    pub(crate) pending: Option<PendingSwitch>,
 }
 
 #[derive(Debug, Clone)]
@@ -174,6 +263,10 @@ impl VideoUi {
         self.loaded = None;
         self.resolving = None;
         #[cfg(feature = "mpv")]
+        {
+            self.pending = None;
+        }
+        #[cfg(feature = "mpv")]
         if let Some(p) = &self.player {
             p.stop();
         }
@@ -226,6 +319,13 @@ impl AppState {
         if !self.video_engine() {
             return iced::Task::none();
         }
+        // Nothing on screen shows the picture (Now Playing closed, no
+        // PiP, no full screen, or the Song face): stop decoding it.
+        let showing = self.video_showing();
+        if self.video.was_showing && !showing {
+            self.video_hold();
+        }
+        self.video.was_showing = showing;
         let current = self.queue.current().filter(|t| !t.is_video).cloned();
         let id = current.as_ref().map(|t| t.id.clone());
         if self.video.track != id {
@@ -251,7 +351,15 @@ impl AppState {
             .as_ref()
             .is_some_and(|l| l.song_id == song.id && l.height == height);
         let want = (song.id.clone(), height);
-        if buffered || self.video.resolving.as_ref() == Some(&want) {
+        #[cfg(feature = "mpv")]
+        let switching = self
+            .video
+            .pending
+            .as_ref()
+            .is_some_and(|p| p.height == height);
+        #[cfg(not(feature = "mpv"))]
+        let switching = false;
+        if buffered || switching || self.video.resolving.as_ref() == Some(&want) {
             return iced::Task::none();
         }
         self.video.resolving = Some(want);
@@ -375,6 +483,30 @@ impl AppState {
                 return iced::Task::none();
             }
         };
+        // A quality switch on a showing video: the new stream opens on
+        // a standby engine and takes over at a parked spot, so the
+        // picture never stops (`switch_step`).
+        let switch = self.video.ready()
+            && self
+                .video
+                .loaded
+                .as_ref()
+                .is_some_and(|l| l.song_id == id && l.height != height);
+        if switch {
+            match yutu_player::MpvVideo::new().and_then(|p| p.load_url(&video_url).map(|()| p)) {
+                Ok(player) => {
+                    self.video.pending = Some(PendingSwitch {
+                        player,
+                        height,
+                        parked: None,
+                        park_serial: 0,
+                    });
+                }
+                Err(e) => yutu_core::app_log::warn("video", format_args!("switch: {e}")),
+            }
+            return iced::Task::none();
+        }
+        self.video.pending = None;
         if self.video.player.is_none() {
             match yutu_player::MpvVideo::new() {
                 Ok(p) => self.video.player = Some(p),
@@ -447,8 +579,49 @@ impl AppState {
                 && self.loading_track.is_none()
                 && self.seek_drag.is_none();
             player.follow(target, playing);
+            if let Some(target) = target {
+                self.video_switch_step(target, playing);
+            }
         }
         iced::Task::none()
+    }
+
+    /// Move a quality switch along: park the standby, or hand it the
+    /// picture once the clock reaches it.
+    #[cfg(feature = "mpv")]
+    fn video_switch_step(&mut self, target: f64, playing: bool) {
+        let Some(pending) = self.video.pending.as_mut() else {
+            return;
+        };
+        if !pending.player.is_loaded() {
+            return;
+        }
+        let frames = pending.player.frames();
+        let ready = pending.parked.is_some_and(|at| {
+            frames.serial() > pending.park_serial
+                && frames.frame().is_some()
+                && (pending.player.position_secs() - at).abs() < 0.3
+        });
+        match switch_step(pending.parked, target, playing, ready) {
+            SwitchStep::Park(at) => {
+                pending.park_serial = frames.serial();
+                pending.parked = Some(at);
+                pending.player.park(at);
+            }
+            SwitchStep::Wait => {}
+            SwitchStep::Swap => {
+                let Some(pending) = self.video.pending.take() else {
+                    return;
+                };
+                pending.player.follow(Some(target), playing);
+                if let Some(old) = self.video.player.replace(pending.player) {
+                    old.stop();
+                }
+                if let Some(l) = self.video.loaded.as_mut() {
+                    l.height = pending.height;
+                }
+            }
+        }
     }
 
     fn video_hold(&self) {
@@ -496,9 +669,17 @@ impl AppState {
         if let Ok(store) = yutu_core::LibraryStore::open(&self.library_path) {
             let _ = store.set_pref(VIDEO_QUALITY_PREF, &height.to_string());
         }
-        // Lined-up offsets live on the looked-up version, so the reload
-        // needs no new alignment.
-        self.video.drop_loaded();
+        // A showing video keeps playing at the old quality until the
+        // new stream takes over (`video_resolved`, `switch_step`); a
+        // hidden one simply reloads. Lined-up offsets live on the
+        // looked-up version, so neither needs a new alignment.
+        #[cfg(feature = "mpv")]
+        {
+            self.video.pending = None;
+        }
+        if !self.video.ready() {
+            self.video.drop_loaded();
+        }
         iced::Task::none()
     }
 
@@ -759,10 +940,11 @@ impl AppState {
 
     /// The main window while the video is full screen: the picture on
     /// black, and while the pointer moves (or the song is paused) a
-    /// floating player bar: seek, transport, volume, quality, picture
-    /// in picture and leave full screen. Idle, the pointer hides too.
+    /// floating player bar sliding up from the bottom edge: seek,
+    /// transport, volume, quality, picture in picture and leave full
+    /// screen. Idle, the bar slides away and the pointer hides.
     pub(crate) fn video_fullscreen_view(&self) -> iced::Element<'_, Message> {
-        use iced::widget::{container, mouse_area, stack};
+        use iced::widget::{container, float, mouse_area, stack};
         use iced::Fill;
         let picture: iced::Element<'_, Message> = if self.current_video().is_some() {
             self.video_picture(Fill, Fill)
@@ -773,17 +955,20 @@ impl AppState {
                 .center(Fill)
                 .into()
         };
-        let visible = self.fs_controls_visible();
+        let shown = drawer_ease(self.video.fs_anim);
         let mut layers = stack![picture];
-        if visible {
-            layers = layers.push(
-                container(self.fs_control_bar())
-                    .width(Fill)
-                    .height(Fill)
-                    .padding(24)
-                    .align_x(iced::alignment::Horizontal::Center)
-                    .align_y(iced::alignment::Vertical::Bottom),
-            );
+        if shown > 0.0 {
+            let bar = container(self.fs_control_bar())
+                .width(Fill)
+                .height(Fill)
+                .padding(FS_BAR_INSET)
+                .align_x(iced::alignment::Horizontal::Center)
+                .align_y(iced::alignment::Vertical::Bottom);
+            let drop = (1.0 - shown) * FS_DRAWER_TRAVEL;
+            layers = layers.push(float(bar).translate(move |_, _| iced::Vector::new(0.0, drop)));
+            if self.video.quality_open {
+                layers = layers.push(self.quality_popover());
+            }
         }
         let area = mouse_area(container(layers).width(Fill).height(Fill).style(
             |_: &iced::Theme| iced::widget::container::Style {
@@ -794,11 +979,37 @@ impl AppState {
         .on_enter(Message::Video(VideoMsg::Hover(true)))
         .on_move(|_| Message::Video(VideoMsg::Motion))
         .on_exit(Message::Video(VideoMsg::Hover(false)));
-        if visible {
+        if shown > 0.0 || self.fs_controls_visible() {
             area.into()
         } else {
             area.interaction(iced::mouse::Interaction::Hidden).into()
         }
+    }
+
+    /// The quality list, just above the bar and centered on the
+    /// quality button.
+    fn quality_popover(&self) -> iced::Element<'_, Message> {
+        use iced::widget::container;
+        use iced::Fill;
+        let win = self.window.map_or(1280.0, |s| s.width);
+        let pill = icon_pill_width(&quality_label(self.video.quality()));
+        container(self.quality_list())
+            .width(Fill)
+            .height(Fill)
+            .align_x(iced::alignment::Horizontal::Right)
+            .align_y(iced::alignment::Vertical::Bottom)
+            .padding(iced::Padding {
+                right: quality_list_right(win, pill),
+                // Just above the bar, never over its seek row.
+                bottom: FS_BAR_INSET
+                    + 2.0 * FS_BAR_PAD
+                    + seek_bar::SEEK_HEIGHT
+                    + 8.0
+                    + FS_BAR_ROW_H
+                    + 8.0,
+                ..iced::Padding::ZERO
+            })
+            .into()
     }
 
     /// Full screen player bar: the seek row on top, then the song,
@@ -852,7 +1063,7 @@ impl AppState {
             .on_press(Message::Video(VideoMsg::Fullscreen(false)))
             .padding(7);
         let mut right = row![container(self.volume_group(110.0, 6.0, false)).width(150)]
-            .spacing(6)
+            .spacing(FS_RIGHT_GAP)
             .align_y(iced::alignment::Vertical::Center);
         if self.current_video().is_some() {
             right = right.push(quality).push(pip);
@@ -871,13 +1082,10 @@ impl AppState {
             .align_y(iced::alignment::Vertical::Center),
         ]
         .spacing(8);
-        let mut col = column![]
-            .spacing(8)
-            .align_x(iced::alignment::Horizontal::Right);
-        if self.video.quality_open {
-            col = col.push(self.quality_list());
-        }
-        col.push(container(bar).style(player_bg).padding(14).width(Fill))
+        container(bar)
+            .style(player_bg)
+            .padding(FS_BAR_PAD)
+            .width(Fill)
             .max_width(FS_BAR_MAX_W)
             .into()
     }
@@ -920,7 +1128,7 @@ impl AppState {
                 .color(tk().text_muted)]
             .extend(items)
             .spacing(2)
-            .width(iced::Length::Fixed(140.0)),
+            .width(iced::Length::Fixed(QUALITY_LIST_W)),
         )
         .padding(8)
         .style(|_: &iced::Theme| iced::widget::container::Style {
@@ -932,16 +1140,18 @@ impl AppState {
     }
 
     /// The picture-in-picture window: the picture filling it (press to
-    /// move); on hover back-to-the-app and close on top, play controls
-    /// in the middle, the seek row at the bottom and a resize grip in
-    /// the corner (resizes snap to the video's shape).
+    /// move). On hover two drawers slide in: back-to-the-app and close
+    /// from the top edge, play controls and the seek row from the
+    /// bottom edge; the resize grip sits in the corner (resizes snap
+    /// to the video's shape).
     pub(crate) fn video_pip_view(&self) -> iced::Element<'_, Message> {
-        use iced::widget::{button, column, container, mouse_area, row, stack, text, Space};
+        use iced::widget::{button, column, container, float, mouse_area, row, stack, text, Space};
         use iced::Fill;
         let picture =
             mouse_area(self.video_picture(Fill, Fill)).on_press(Message::Video(VideoMsg::PipDrag));
         let mut layers = stack![picture];
-        if self.video.pip_hovered {
+        let shown = drawer_ease(self.video.pip_anim);
+        if shown > 0.0 {
             let top = container(
                 row![
                     overlay_button(
@@ -960,27 +1170,27 @@ impl AppState {
                 .spacing(6),
             )
             .width(Fill)
-            .align_x(iced::alignment::Horizontal::Right);
+            .height(Fill)
+            .padding(8)
+            .align_x(iced::alignment::Horizontal::Right)
+            .align_y(iced::alignment::Vertical::Top);
             let chip = |name: &'static str, size: f32, pad: u16, msg: Message| {
                 button(ctrl_box(btn_icon(name, size, ART_FG)))
                     .style(|_: &iced::Theme, status| chip_style(status))
                     .on_press(msg)
                     .padding(pad)
             };
-            let play = button(ctrl_box(self.play_glyph(20.0, ART_FG)))
+            let play = button(ctrl_box(self.play_glyph(18.0, ART_FG)))
                 .style(|_: &iced::Theme, status| chip_style(status))
                 .on_press(Message::TogglePause)
-                .padding(10);
-            let transport = container(
-                row![
-                    chip("skip-back", 16.0, 8, Message::Prev),
-                    play,
-                    chip("skip-forward", 16.0, 8, Message::Next),
-                ]
-                .spacing(14)
-                .align_y(iced::alignment::Vertical::Center),
-            )
-            .center(Fill);
+                .padding(9);
+            let transport = row![
+                chip("skip-back", 16.0, 7, Message::Prev),
+                play,
+                chip("skip-forward", 16.0, 7, Message::Next),
+            ]
+            .spacing(12)
+            .align_y(iced::alignment::Vertical::Center);
             let duration = self.audio_duration();
             let max = duration.max(1.0);
             let pos = self
@@ -988,35 +1198,41 @@ impl AppState {
                 .map(f64::from)
                 .unwrap_or(self.position_secs)
                 .clamp(0.0, max);
-            let seek = container(
-                row![
-                    text(fmt_time(pos)).size(11).color(ART_FG),
-                    seek_bar::seek_bar(pos as f32, max as f32),
-                    text(fmt_time(duration)).size(11).color(ART_FG),
+            let seek = row![
+                text(fmt_time(pos)).size(11).color(ART_FG),
+                seek_bar::seek_bar(pos as f32, max as f32),
+                text(fmt_time(duration)).size(11).color(ART_FG),
+            ]
+            .spacing(6)
+            .align_y(iced::alignment::Vertical::Center);
+            let drawer = container(
+                column![
+                    container(transport).center_x(Fill),
+                    // Room on the right for the resize grip.
+                    container(seek).padding(iced::Padding {
+                        right: 12.0,
+                        ..iced::Padding::ZERO
+                    }),
                 ]
-                .spacing(6)
-                .align_y(iced::alignment::Vertical::Center),
+                .spacing(4),
             )
-            .padding([2, 8])
+            .width(Fill)
+            .padding([8, 10])
             .style(|_: &iced::Theme| iced::widget::container::Style {
                 background: Some(iced::Background::Color(VIDEO_CHIP)),
-                border: iced::Border::default().rounded(999),
                 ..Default::default()
             });
-            let controls = column![
-                top,
-                transport,
-                // Room on the right for the resize grip.
-                container(seek).padding(iced::Padding {
-                    top: 0.0,
-                    right: 14.0,
-                    bottom: 0.0,
-                    left: 0.0,
-                }),
-            ]
-            .padding(8)
-            .width(Fill)
-            .height(Fill);
+            let bottom = container(drawer)
+                .width(Fill)
+                .height(Fill)
+                .align_y(iced::alignment::Vertical::Bottom);
+            let rise = (1.0 - shown) * PIP_DRAWER_TRAVEL;
+            let fall = (1.0 - shown) * PIP_TOP_TRAVEL;
+            layers = layers
+                .push(float(top).translate(move |_, _| iced::Vector::new(0.0, -fall)))
+                .push(float(bottom).translate(move |_, _| iced::Vector::new(0.0, rise)));
+        }
+        if self.video.pip_hovered {
             let grip = container(
                 mouse_area(Space::new().width(18).height(18))
                     .interaction(iced::mouse::Interaction::ResizingDiagonallyDown)
@@ -1026,22 +1242,64 @@ impl AppState {
             .height(Fill)
             .align_x(iced::alignment::Horizontal::Right)
             .align_y(iced::alignment::Vertical::Bottom);
-            layers = layers.push(controls).push(grip);
+            layers = layers.push(grip);
         }
-        mouse_area(
-            container(layers)
-                .width(Fill)
-                .height(Fill)
-                .style(|_: &iced::Theme| iced::widget::container::Style {
-                    background: Some(iced::Background::Color(VIDEO_BG)),
-                    ..Default::default()
-                }),
-        )
+        mouse_area(container(layers).width(Fill).height(Fill).clip(true).style(
+            |_: &iced::Theme| iced::widget::container::Style {
+                background: Some(iced::Background::Color(VIDEO_BG)),
+                ..Default::default()
+            },
+        ))
         .on_enter(Message::Video(VideoMsg::PipHover(true)))
         .on_move(|_| Message::Video(VideoMsg::PipHover(true)))
         .on_exit(Message::Video(VideoMsg::PipHover(false)))
         .into()
     }
+
+    /// Drawer targets: full screen controls up while visible, PiP
+    /// controls while hovered.
+    fn video_drawer_targets(&self) -> (f32, f32) {
+        let fs = self.video.fullscreen && self.fs_controls_visible();
+        let pip = self.video.pip.is_some() && self.video.pip_hovered;
+        (f32::from(u8::from(fs)), f32::from(u8::from(pip)))
+    }
+
+    /// A drawer is still sliding (keeps the `Animate` tick running).
+    pub(crate) fn video_drawers_moving(&self) -> bool {
+        let (fs, pip) = self.video_drawer_targets();
+        self.video.fs_anim != fs || self.video.pip_anim != pip
+    }
+
+    /// One `Animate` tick of the drawers (`None`: animations off, jump).
+    pub(crate) fn step_video_drawers(&mut self, animate: bool) {
+        let (fs, pip) = self.video_drawer_targets();
+        if animate {
+            let step = ANIM_TICK_MS as f32 / DRAWER_MS;
+            self.video.fs_anim = ease_toward(self.video.fs_anim, fs, step);
+            self.video.pip_anim = ease_toward(self.video.pip_anim, pip, step);
+        } else {
+            self.video.fs_anim = fs;
+            self.video.pip_anim = pip;
+        }
+    }
+}
+
+/// Drawer progress eased out (fast start, soft landing).
+fn drawer_ease(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    1.0 - (1.0 - t).powi(3)
+}
+
+/// Right inset that centers the quality list over the quality button:
+/// the button sits left of picture in picture and leave full screen
+/// (two 32px icon buttons) at the bar's right edge, inside the
+/// centered bar.
+pub(crate) fn quality_list_right(window_w: f32, pill_w: f32) -> f32 {
+    let room = (window_w - 2.0 * FS_BAR_INSET).max(0.0);
+    let bar_w = room.min(FS_BAR_MAX_W);
+    let side = (room - bar_w) / 2.0;
+    let after = 2.0 * (FS_ICON_BTN + FS_RIGHT_GAP);
+    (FS_BAR_INSET + side + FS_BAR_PAD + after + (pill_w - QUALITY_LIST_W) / 2.0).max(0.0)
 }
 
 /// Quality label: the stream height cap ("720p").
@@ -1649,6 +1907,7 @@ mod tests {
         let _ = s.update(Message::Video(VideoMsg::Fullscreen(true)));
         let _ = s.update(Message::Video(VideoMsg::Motion));
         let _ = s.update(Message::Video(VideoMsg::QualityMenu(true)));
+        s.step_video_drawers(false);
         let mut sim = iced_test::Simulator::with_size(
             iced::Settings::default(),
             size,
@@ -1662,6 +1921,141 @@ mod tests {
             msgs.iter()
                 .any(|m| matches!(m, Message::Video(VideoMsg::Quality(480)))),
             "{msgs:?}"
+        );
+    }
+
+    #[test]
+    fn quality_switch_parks_ahead_then_swaps_on_the_clock() {
+        use SwitchStep::*;
+        // Playing: park 3s ahead, wait while the old stream plays on.
+        assert_eq!(switch_step(None, 10.0, true, false), Park(13.0));
+        assert_eq!(switch_step(Some(13.0), 11.0, true, true), Wait);
+        // The clock reaches the spot: swap only once its frame is there.
+        assert_eq!(switch_step(Some(13.0), 13.0, true, true), Swap);
+        assert_eq!(switch_step(Some(13.0), 13.1, true, false), Wait);
+        // Not ready in time: park ahead again (the old one keeps going).
+        assert_eq!(switch_step(Some(13.0), 13.4, true, false), Park(16.4));
+        // A seek back far before the spot parks ahead of the new time.
+        assert_eq!(switch_step(Some(13.0), 2.0, true, false), Park(5.0));
+        // Paused: park on the clock and swap as soon as it shows.
+        assert_eq!(switch_step(Some(13.0), 10.0, false, true), Park(10.0));
+        assert_eq!(switch_step(Some(10.0), 10.0, false, false), Wait);
+        assert_eq!(switch_step(Some(10.0), 10.0, false, true), Swap);
+    }
+
+    #[test]
+    fn quality_list_sits_over_its_button() {
+        let pill = icon_pill_width("720p");
+        // The button's center, measured from the window's right edge:
+        // inset, bar padding, two icon buttons with gaps, half the pill.
+        let button_center = |win: f32| {
+            let room = win - 2.0 * FS_BAR_INSET;
+            let side = (room - room.min(FS_BAR_MAX_W)) / 2.0;
+            FS_BAR_INSET + side + FS_BAR_PAD + 2.0 * (FS_ICON_BTN + FS_RIGHT_GAP) + pill / 2.0
+        };
+        for win in [900.0, 1280.0, 1920.0, 2560.0] {
+            let list_center = quality_list_right(win, pill) + QUALITY_LIST_W / 2.0;
+            assert!(
+                (list_center - button_center(win)).abs() < 0.5,
+                "{win}: {list_center} vs {}",
+                button_center(win)
+            );
+        }
+    }
+
+    #[test]
+    fn controls_slide_in_and_out_as_drawers() {
+        let mut s = state();
+        s.paused = false;
+        let _ = s.update(Message::Video(VideoMsg::Fullscreen(true)));
+        let _ = s.update(Message::Video(VideoMsg::Motion));
+        assert!(s.video_drawers_moving());
+        assert!(s.animating(), "the Animate tick must run");
+        s.step_video_drawers(true);
+        assert!(s.video.fs_anim > 0.0 && s.video.fs_anim < 1.0, "it slides");
+        for _ in 0..40 {
+            s.step_video_drawers(true);
+        }
+        assert_eq!(s.video.fs_anim, 1.0);
+        assert!(!s.video_drawers_moving());
+        // Idle: slides back out.
+        s.video.moved_at = Some(std::time::Instant::now() - FS_IDLE * 2);
+        assert!(s.video_drawers_moving());
+        s.step_video_drawers(false);
+        assert_eq!(s.video.fs_anim, 0.0);
+        // PiP: hover brings both drawers in.
+        let _ = s.update(Message::Video(VideoMsg::Pip(true)));
+        let _ = s.update(Message::Video(VideoMsg::PipHover(true)));
+        s.step_video_drawers(false);
+        assert_eq!(s.video.pip_anim, 1.0);
+        let _ = s.update(Message::Video(VideoMsg::PipHover(false)));
+        s.step_video_drawers(false);
+        assert_eq!(s.video.pip_anim, 0.0);
+        assert!(drawer_ease(0.5) > 0.5, "eased out");
+        assert_eq!((drawer_ease(0.0), drawer_ease(1.0)), (0.0, 1.0));
+    }
+
+    #[cfg(feature = "mpv")]
+    #[test]
+    fn closing_now_playing_stops_showing_the_video() {
+        let mut s = state();
+        s.drawer_open = true;
+        found(&mut s, "song1");
+        let _ = s.update(Message::Video(VideoMsg::Show(true)));
+        // Pretend the picture is on screen.
+        s.video.was_showing = true;
+        s.drawer_open = false;
+        let _ = s.update(Message::NoOp);
+        assert!(!s.video_showing());
+        assert!(!s.video.was_showing, "left the screen: paused");
+    }
+
+    /// The video surface draws a frame through the GPU texture (needs
+    /// a wgpu adapter, like the layout snapshots).
+    #[cfg(feature = "mpv")]
+    #[test]
+    #[ignore = "needs a wgpu adapter"]
+    fn video_surface_draws_the_frame_on_the_gpu() {
+        let slot = std::sync::Arc::new(yutu_player::FrameSlot::default());
+        let (w, h) = (64u32, 36u32);
+        let mut px = Vec::with_capacity((w * h * 4) as usize);
+        for _ in 0..w * h {
+            px.extend_from_slice(&[255, 0, 0, 255]);
+        }
+        slot.publish(yutu_player::VideoFrame {
+            width: w,
+            height: h,
+            pixels: px.into(),
+        });
+        // A square box: the 16:9 frame letterboxes on black.
+        let size = iced::Size::new(200.0, 200.0);
+        let surface: iced::Element<'_, Message> = crate::video_surface::VideoSurface::new(
+            slot,
+            iced::Length::Fill,
+            iced::Length::Fill,
+            0.0,
+        )
+        .into();
+        let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), size, surface);
+        let snap = sim.snapshot(&iced::Theme::Dark).expect("snapshot");
+        let dir = std::env::temp_dir().join(format!("yutu-video-surface-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(snap.matches_image(dir.join("frame")).unwrap());
+        let png = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .find(|e| e.path().extension().is_some_and(|x| x == "png"))
+            .expect("png written")
+            .path();
+        let img = image::open(png).unwrap().to_rgba8();
+        let at = |x: u32, y: u32| img.get_pixel(x, y).0;
+        let (cx, cy) = (img.width() / 2, img.height() / 2);
+        assert_eq!(&at(cx, cy)[..3], &[255, 0, 0], "frame in the middle");
+        assert_eq!(&at(cx, 4)[..3], &[0, 0, 0], "black bar above");
+        assert_eq!(
+            &at(cx, img.height() - 4)[..3],
+            &[0, 0, 0],
+            "black bar below"
         );
     }
 }

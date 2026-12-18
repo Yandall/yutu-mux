@@ -12,6 +12,10 @@
   controls; full screen also picks the quality, 360p to 1080p (#184).
 - The picture-in-picture window keeps the video's shape when resized,
   and replaces the mini player: only one is open at a time (#184).
+- Video controls slide in from the window edge, and changing the video
+  quality switches over smoothly without stopping the picture (#184).
+- Music videos draw without flicker at 720p and 1080p, and pause while
+  nothing on screen shows them (#184).
 - Copy link: right-click a song, album, artist or playlist to copy its
   YouTube Music link (also `ctl link`).
 - Artist pages: Subscribe button with the subscriber count, and a

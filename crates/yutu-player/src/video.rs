@@ -65,7 +65,8 @@ impl FrameSlot {
         self.frame.lock().ok().and_then(|f| f.clone())
     }
 
-    fn publish(&self, frame: VideoFrame) {
+    /// Hand over a new frame (the render thread; tests feed their own).
+    pub fn publish(&self, frame: VideoFrame) {
         if let Ok(mut slot) = self.frame.lock() {
             *slot = Some(frame);
         }
@@ -313,6 +314,22 @@ impl MpvVideo {
                 self.set_speed(speed);
                 let _ = self.mpv.set_property("pause", false);
             }
+        }
+    }
+
+    /// Park the picture paused at `at` (exact seek): a standby engine
+    /// waiting to take over at that video time.
+    pub fn park(&self, at: f64) {
+        if !self.is_loaded() {
+            return;
+        }
+        let _ = self.mpv.set_property("pause", true);
+        self.set_speed(1.0);
+        let at = at.clamp(0.0, (self.duration_secs() - 0.05).max(0.0));
+        let arg = format!("{at:.3}");
+        let _ = self.mpv.command("seek", &[arg.as_str(), "absolute+exact"]);
+        if let Ok(mut t) = self.seeked_at.lock() {
+            *t = Some(std::time::Instant::now());
         }
     }
 
@@ -617,5 +634,76 @@ mod tests {
         );
         // Followed the moving clock (within the soft-sync band).
         assert!((video.position_secs() - (30.0 + t0.elapsed().as_secs_f64())).abs() < 0.3);
+    }
+
+    /// Mean brightness of every frame mpv hands over while playing
+    /// along a clock: a one-frame dip (a dim flash) fails it. Height
+    /// from `YUTU_TEST_VIDEO_HEIGHT` (default 1080).
+    #[test]
+    #[ignore = "network + yt-dlp + libmpv"]
+    fn frames_hold_steady_brightness() {
+        let bin = std::env::var("YUTU_YTDLP_BIN").unwrap_or_else(|_| "yt-dlp".into());
+        let id = std::env::var("YUTU_TEST_VIDEO_ID").unwrap_or_else(|_| "dQw4w9WgXcQ".into());
+        let height = std::env::var("YUTU_TEST_VIDEO_HEIGHT")
+            .ok()
+            .and_then(|h| h.parse().ok())
+            .unwrap_or(1080);
+        let (url, _) = yutu_core::ytdlp::resolve_video_urls(&bin, &id, height).expect("resolve");
+        let video = MpvVideo::new().expect("mpv video");
+        video.load_url(&url).expect("load");
+        let start = std::time::Instant::now();
+        while !video.is_loaded() && start.elapsed().as_secs() < 20 {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        assert!(video.is_loaded(), "video never opened");
+        std::thread::sleep(std::time::Duration::from_secs(2));
+        let mean = |f: &VideoFrame| {
+            let sum: u64 = f
+                .pixels
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .step_by(7)
+                .map(|p| u64::from(p[0]) * 2 + u64::from(p[1]) * 5 + u64::from(p[2]))
+                .sum();
+            sum as f64 / (f.pixels.len() / 28) as f64 / 8.0
+        };
+        let (mut means, mut seen, mut seeks) = (Vec::new(), 0, 0);
+        let t0 = std::time::Instant::now();
+        let mut last_follow = t0;
+        let mut size = (0, 0);
+        while t0.elapsed().as_secs_f64() < 6.0 {
+            if last_follow.elapsed().as_millis() >= 40 {
+                let target = 40.0 + t0.elapsed().as_secs_f64();
+                if (video.position_secs() - target).abs() > HARD_SYNC_SECS {
+                    seeks += 1;
+                }
+                video.follow(Some(target), true);
+                last_follow = std::time::Instant::now();
+            }
+            let serial = video.frames().serial();
+            if serial != seen {
+                seen = serial;
+                if let Some(f) = video.frames().frame() {
+                    size = (f.width, f.height);
+                    means.push(mean(&f));
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(3));
+        }
+        // A dip: a frame much darker than both neighbors.
+        let dips: Vec<(usize, f64)> = means
+            .windows(3)
+            .enumerate()
+            .filter(|(_, w)| w[1] < w[0] * 0.8 && w[1] < w[2] * 0.8)
+            .map(|(i, w)| (i + 1, w[1]))
+            .collect();
+        eprintln!(
+            "{}x{}: {} frames in 6s, {seeks} late follows, dips {dips:?}",
+            size.0,
+            size.1,
+            means.len()
+        );
+        assert!(dips.is_empty(), "dim flashes at {dips:?}");
     }
 }

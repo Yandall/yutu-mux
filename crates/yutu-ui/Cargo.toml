@@ -69,6 +69,8 @@ debug-panel = []
 [dev-dependencies]
 # Headless renderer for the `layout_snapshots` screenshot test.
 iced_test = "0.14"
+# Validates the video surface's WGSL (same naga as iced's wgpu).
+naga = { version = "27", features = ["wgsl-in"] }
 tokio = { version = "1", features = ["rt", "macros"] }
 yutu-core = { path = "../yutu-core", features = ["test-fixtures"] }
 yutu-cast = { path = "../yutu-cast", features = ["test-fixtures"] }

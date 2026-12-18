@@ -1349,6 +1349,7 @@ impl AppState {
             || self.modal_animating()
             || self.accent_glide.is_some()
             || self.drag_edge_velocity().is_some()
+            || self.video_drawers_moving()
     }
 
     /// Any loader glyph turning: the shared `spin_frame` advances one

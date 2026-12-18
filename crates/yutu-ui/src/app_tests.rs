@@ -9833,6 +9833,8 @@ fn layout_snapshots() {
                                 crate::video_view::VideoMsg::QualityMenu(true),
                             ));
                         }
+                        // Drawers fully in.
+                        s.step_video_drawers(false);
                     }
                 }
                 "romaji" => {

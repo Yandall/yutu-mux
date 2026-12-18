@@ -8743,6 +8743,7 @@ dependencies = [
  "iced",
  "iced_test",
  "image",
+ "naga",
  "num-traits",
  "open",
  "rfd",

@@ -2226,6 +2226,7 @@ impl AppState {
                     for (_, o) in self.scroll_hint.values_mut() {
                         *o = 0.0;
                     }
+                    self.step_video_drawers(false);
                 } else {
                     // Duration-based steps with a 1px floor: each glide
                     // finishes near the slider ms, and short nudges still
@@ -2248,6 +2249,7 @@ impl AppState {
                     );
                     self.modal_anim = ease_toward(self.modal_anim, self.modal_target(), unit_step);
                     self.drag_gap = ease_toward(self.drag_gap, self.drag_gap_target(), unit_step);
+                    self.step_video_drawers(true);
                     // Scrollbar fades ease out after their idle delay (a
                     // real transition: bars light on motion, then fade).
                     for (at, o) in self.scroll_hint.values_mut() {
