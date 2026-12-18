@@ -2186,11 +2186,12 @@ impl AppState {
                 let count = backend.playlist_details_count(&header.id).await.ok();
                 let _ = tick_tx.send((0usize, count));
                 let result = backend
-                    .playlist_tracks_live(&header.id, |arrived| {
+                    .playlist_read_live(&header.id, |arrived| {
                         let _ = tick_tx.send((arrived, count));
                     })
                     .await
-                    .map(|tracks| {
+                    .map(|read| {
+                        let yutu_core::PlaylistRead { tracks, added } = read;
                         // Disk first (off the GUI thread): the handler only
                         // touches memory, so arrivals never stall events.
                         // Lists with unpushed edits are not persisted:
@@ -2212,6 +2213,11 @@ impl AppState {
                                 &[],
                                 std::slice::from_ref(&playlist),
                             );
+                            // YouTube Music's add times, so Newest/Oldest
+                            // first match the website.
+                            if let Ok(store) = LibraryStore::open(&library_path) {
+                                let _ = store.apply_server_added_times(&playlist.id, &added);
+                            }
                         }
                         playlist
                     });

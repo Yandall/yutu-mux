@@ -475,6 +475,44 @@ fn tolerant_rows_parse_continuation_pages_and_reject_garbage() {
     assert!(tolerant_playlist_rows("{}").is_empty());
 }
 
+/// YouTube Music's add time rides on each row (`voteSortValue`, Unix
+/// seconds, a string on the wire): first and continuation pages both
+/// yield it, rows without one or with a non-timestamp value are skipped.
+#[test]
+fn playlist_added_times_read_vote_sort_values() {
+    let row = |id: &str, v: serde_json::Value| {
+        serde_json::json!({"musicResponsiveListItemRenderer": {"playlistItemData":
+            {"videoId": id, "playlistSetVideoId": "SET", "voteSortValue": v}}})
+    };
+    let now = 1_800_000_000;
+    let first = serde_json::json!({"contents": {"twoColumnBrowseResultsRenderer": {"secondaryContents":
+    {"sectionListRenderer": {"contents": [{"musicPlaylistShelfRenderer": {"contents": [
+        row("newest00001", serde_json::json!("1797551957")),
+        row("number00002", serde_json::json!(1797451629_i64)),
+        // Vote counts (collaborative "Top voted"), far future, junk.
+        row("votes000003", serde_json::json!("12")),
+        row("future00004", serde_json::json!("1900000000")),
+        row("junk0000005", serde_json::json!("soon")),
+        {"musicResponsiveListItemRenderer": {"playlistItemData": {"videoId": "novalue0006"}}},
+        {"continuationItemRenderer": {}},
+    ]}}]}}}}});
+    assert_eq!(
+        playlist_added_times(&first.to_string(), now),
+        vec![
+            ("newest00001".to_string(), 1797551957),
+            ("number00002".to_string(), 1797451629),
+        ]
+    );
+    let appended = serde_json::json!({"onResponseReceivedActions": [{"appendContinuationItemsAction":
+        {"continuationItems": [row("older000007", serde_json::json!("1702487846"))]}}]});
+    assert_eq!(
+        playlist_added_times(&appended.to_string(), now),
+        vec![("older000007".to_string(), 1702487846)]
+    );
+    assert!(playlist_added_times("not json", now).is_empty());
+    assert!(playlist_added_times("{}", now).is_empty());
+}
+
 /// Raw readers page past 100 rows even when the typed parser rejects a
 /// row: the next-page token comes straight from the page JSON.
 #[test]
@@ -1196,6 +1234,38 @@ async fn live_playlist_tracks_stream_all_pages() {
         "ticks must grow, got {calls:?}"
     );
     assert_eq!(*calls.last().unwrap(), tracks.len());
+}
+
+/// Live: a public playlist reads with the typed parser on every page
+/// and carries YouTube Music's add time for (nearly) every row.
+#[tokio::test]
+#[ignore = "live network: playlist rows carry their add times"]
+async fn live_playlist_read_has_add_times() {
+    let Ok(playlist_id) = std::env::var("YUTU_TEST_BIG_PLAYLIST_ID") else {
+        eprintln!("SKIP: set YUTU_TEST_BIG_PLAYLIST_ID to a public 100+ song playlist id");
+        return;
+    };
+    let backend = InnertubeBackend::connect_anonymous()
+        .await
+        .expect("anonymous connect");
+    let mut calls = Vec::new();
+    let read = backend
+        .playlist_read_live(&playlist_id, |n| calls.push(n))
+        .await
+        .expect("read");
+    assert!(read.tracks.len() > 100, "got {}", read.tracks.len());
+    assert!(calls.len() >= 2, "expected page ticks, got {calls:?}");
+    assert_eq!(*calls.last().unwrap(), read.tracks.len());
+    let dated = read
+        .tracks
+        .iter()
+        .filter(|t| read.added.contains_key(&t.id))
+        .count();
+    assert!(
+        dated * 10 >= read.tracks.len() * 9,
+        "only {dated} of {} rows dated",
+        read.tracks.len()
+    );
 }
 
 #[tokio::test]

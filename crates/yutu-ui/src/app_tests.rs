@@ -1963,6 +1963,42 @@ fn playlist_search_click_queues_the_full_playlist() {
     assert!(s.playlist_filter.is_empty());
 }
 
+/// Songs added in the same second (YouTube Music bulk adds share one
+/// add time) flip together: Oldest first is Newest first reversed.
+#[test]
+fn playlist_sort_oldest_first_reverses_tied_add_times() {
+    let mut s = test_state();
+    let tracks: Vec<Track> = ["a", "b", "c"]
+        .iter()
+        .map(|id| mk_track(id, id, "Someone"))
+        .collect();
+    s.user_playlists.push(Playlist {
+        id: "u1".into(),
+        title: "Bulk".into(),
+        tracks,
+    });
+    s.playlist_added.insert(
+        "u1".into(),
+        [
+            ("a".to_string(), 100),
+            ("b".to_string(), 100),
+            ("c".to_string(), 50),
+        ]
+        .into_iter()
+        .collect(),
+    );
+    let p = s.find_playlist("u1").expect("playlist");
+    let ids = |v: Vec<Track>| v.into_iter().map(|t| t.id).collect::<Vec<_>>();
+    assert_eq!(
+        ids(s.playlist_ordered_tracks_with(&p, PlaylistSort::NewestFirst)),
+        vec!["a", "b", "c"]
+    );
+    assert_eq!(
+        ids(s.playlist_ordered_tracks_with(&p, PlaylistSort::OldestFirst)),
+        vec!["c", "b", "a"]
+    );
+}
+
 #[test]
 fn playlist_sort_orders_tracks_all_picks() {
     let mut s = test_state();

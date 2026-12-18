@@ -518,17 +518,37 @@ impl InnertubeBackend {
     /// Playlist tracks with per-page progress (see
     /// [`Self::playlist_tracks`]): `on_page` runs after each mapped page
     /// with the cumulative track count, so importers can move a progress
-    /// bar song by song instead of jumping 0 to 100 at the end. Typed
-    /// pages first (exact mapping); any typed failure restarts tolerantly
-    /// over raw page JSON, keeping typed-mapped rows and appending only
-    /// new ids. Errors when the list is empty or a page still fails after
-    /// retries: a partial read must never pass for the whole playlist
-    /// (sync would save the shorter list over the stored one).
+    /// bar song by song instead of jumping 0 to 100 at the end. Same read
+    /// as [`Self::playlist_read_live`], add times dropped.
     pub async fn playlist_tracks_live<F>(
         &self,
         playlist_id: &str,
-        mut on_page: F,
+        on_page: F,
     ) -> Result<Vec<Track>, String>
+    where
+        F: FnMut(usize) + Send,
+    {
+        self.playlist_read_live(playlist_id, on_page)
+            .await
+            .map(|read| read.tracks)
+    }
+
+    /// Playlist rows plus the time each was added on YouTube Music (see
+    /// [`PlaylistRead`]), with per-page progress like
+    /// [`Self::playlist_tracks_live`]. Every page is fetched once as raw
+    /// JSON (retried per page, see [`raw_playlist_pages`]) and mapped by
+    /// the typed parser (exact mapping); a page the typed parser rejects
+    /// is mapped tolerantly instead ([`tolerant_playlist_rows`], rows
+    /// already read kept, only new ids appended), so one odd row cannot
+    /// sink the list. Errors when a page still fails after retries, or
+    /// when a tolerant read found nothing: a partial read must never pass
+    /// for the whole playlist (sync would save the shorter list over the
+    /// stored one).
+    pub async fn playlist_read_live<F>(
+        &self,
+        playlist_id: &str,
+        mut on_page: F,
+    ) -> Result<PlaylistRead, String>
     where
         F: FnMut(usize) + Send,
     {
@@ -536,42 +556,22 @@ impl InnertubeBackend {
         // Reads go to `browse`, which wants the `VL`-prefixed browse id.
         let browse = crate::library::browse_playlist_id(playlist_id);
         let query = GetPlaylistTracksQuery::new(PlaylistID::from_raw(browse.as_str()));
-        let mut out: Vec<Track> = Vec::new();
-        // Typed pages first (exact mapping), reporting each page the
-        // moment it arrives: buffering all pages before reporting
-        // bunches every tick microseconds before completion, so the bar
-        // would still teleport 0 to 100%.
-        let failed = match &self.inner {
+        let mut read = PlaylistRead::default();
+        let tolerant = match &self.inner {
             Inner::Anonymous(client) => {
-                stream_typed_tracks(client, &query, &mut on_page, &mut out).await
+                read_playlist_pages(client, &query, &mut on_page, &mut read).await
             }
             Inner::Cookie(client) => {
-                stream_typed_tracks(client, &query, &mut on_page, &mut out).await
+                read_playlist_pages(client, &query, &mut on_page, &mut read).await
             }
             Inner::OAuth(client) => {
-                stream_typed_tracks(client, &query, &mut on_page, &mut out).await
+                read_playlist_pages(client, &query, &mut on_page, &mut read).await
             }
-        };
-        if !failed {
-            return Ok(out);
-        }
-        crate::app_log::warn(
-            "yutu-import",
-            "playlist tracks: typed parse failed, retrying tolerantly",
-        );
-        match &self.inner {
-            Inner::Anonymous(client) => {
-                stream_raw_tracks(client, &query, &mut on_page, &mut out).await
-            }
-            Inner::Cookie(client) => {
-                stream_raw_tracks(client, &query, &mut on_page, &mut out).await
-            }
-            Inner::OAuth(client) => stream_raw_tracks(client, &query, &mut on_page, &mut out).await,
         }?;
-        if out.is_empty() {
+        if tolerant && read.tracks.is_empty() {
             return Err("playlist tracks failed: empty playlist".to_string());
         }
-        Ok(out)
+        Ok(read)
     }
 
     /// Best-effort total track count for progress bars: leading integer
@@ -1448,6 +1448,16 @@ impl InnertubeBackend {
     }
 }
 
+/// One playlist read with add times ([`InnertubeBackend::playlist_read_live`]).
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct PlaylistRead {
+    /// Rows in the order YouTube Music lists them.
+    pub tracks: Vec<Track>,
+    /// When each song was added to the playlist on YouTube Music, Unix
+    /// seconds, by video id. Rows the server sent no time for are absent.
+    pub added: std::collections::HashMap<String, i64>,
+}
+
 /// Resolved audio URL plus an optional session token for `&pot=` retry.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ResolvedStream {
@@ -1455,40 +1465,110 @@ pub struct ResolvedStream {
     pub pot_token: Option<String>,
 }
 
-/// Typed pages mapped + reported as each arrives (see
-/// [`InnertubeBackend::playlist_tracks_live`]). Returns true when a
-/// page failed (upstream stops the stream there).
-async fn stream_typed_tracks<A, F>(
+/// One page read of [`InnertubeBackend::playlist_read_live`]: each raw
+/// page goes through the typed parser, falling back to the tolerant
+/// mapping for that page alone, and its add times are collected. Returns
+/// true when any page needed the tolerant mapping.
+async fn read_playlist_pages<A, F>(
     client: &YtMusic<A>,
     query: &ytmapi_rs::query::GetPlaylistTracksQuery<'_>,
     on_page: &mut F,
-    out: &mut Vec<Track>,
-) -> bool
+    read: &mut PlaylistRead,
+) -> Result<bool, String>
 where
     A: ytmapi_rs::auth::AuthToken,
     F: FnMut(usize) + Send,
 {
-    use futures::StreamExt as _;
-    let stream = client.stream(query);
-    futures::pin_mut!(stream);
-    let mut failed = false;
-    while let Some(page) = stream.next().await {
-        match page {
-            Ok(items) => {
-                out.extend(items.iter().filter_map(playlist_item_to_track));
-                on_page(out.len());
-            }
+    use ytmapi_rs::query::GetContinuationsQuery;
+    use ytmapi_rs::query::GetPlaylistTracksQuery;
+    let mut first = true;
+    let mut tolerant = false;
+    raw_playlist_pages(client, query, "playlist tracks", |json| {
+        // Continuation params only matter for sending: parsing a page we
+        // already hold needs just the query's type.
+        let typed = if first {
+            ytmapi_rs::process_json::<GetPlaylistTracksQuery, A>(json.to_string(), query)
+        } else {
+            ytmapi_rs::process_json::<GetContinuationsQuery<GetPlaylistTracksQuery>, A>(
+                json.to_string(),
+                GetContinuationsQuery::new_mock_unchecked(query),
+            )
+        };
+        first = false;
+        match typed {
+            Ok(items) => read
+                .tracks
+                .extend(items.iter().filter_map(playlist_item_to_track)),
             Err(e) => {
-                failed = true;
+                tolerant = true;
                 crate::app_log::warn(
                     "yutu-import",
-                    format_args!("playlist tracks page failed: {e}"),
+                    format_args!("playlist tracks: typed parse failed ({e}), reading tolerantly"),
                 );
-                break;
+                for t in tolerant_playlist_rows(json) {
+                    if !read.tracks.iter().any(|x| x.id == t.id) {
+                        read.tracks.push(t);
+                    }
+                }
             }
         }
-    }
-    failed
+        for (id, at) in playlist_added_times(json, unix_now()) {
+            // A song listed twice keeps its first row's time, like the
+            // store keeps its first row.
+            read.added.entry(id).or_insert(at);
+        }
+        on_page(read.tracks.len());
+    })
+    .await?;
+    Ok(tolerant)
+}
+
+/// Current Unix time in seconds (0 if the clock reads before 1970).
+fn unix_now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+/// Earliest plausible add time (2005-01-01, before YouTube existed):
+/// anything lower is not a timestamp (collaborative "Top voted" lists
+/// may carry vote counts in the same field).
+const MIN_PLAUSIBLE_ADDED: i64 = 1_104_537_600;
+
+/// `(video_id, added)` for every row of one raw playlist page that
+/// carries its add time: `playlistItemData.voteSortValue`, Unix seconds
+/// (YouTube Music's own Newest/Oldest first sort by it). Values outside
+/// 2005..`now` + 1 day are skipped (see [`MIN_PLAUSIBLE_ADDED`]), as are
+/// rows without it; unparseable JSON yields nothing.
+pub(crate) fn playlist_added_times(raw: &str, now: i64) -> Vec<(String, i64)> {
+    let value: serde_json::Value = match serde_json::from_str(raw) {
+        Ok(v) => v,
+        Err(_) => return Vec::new(),
+    };
+    let rows = value
+        .pointer("/contents/twoColumnBrowseResultsRenderer/secondaryContents/sectionListRenderer/contents/0/musicPlaylistShelfRenderer/contents")
+        .or_else(|| {
+            value.pointer("/onResponseReceivedActions/0/appendContinuationItemsAction/continuationItems")
+        })
+        .and_then(serde_json::Value::as_array);
+    let Some(rows) = rows else {
+        return Vec::new();
+    };
+    rows.iter()
+        .filter_map(|row| {
+            let data = row.pointer("/musicResponsiveListItemRenderer/playlistItemData")?;
+            let id = data.get("videoId")?.as_str().filter(|v| !v.is_empty())?;
+            let at = match data.get("voteSortValue")? {
+                serde_json::Value::String(s) => s.trim().parse::<i64>().ok()?,
+                serde_json::Value::Number(n) => n.as_i64()?,
+                _ => return None,
+            };
+            (MIN_PLAUSIBLE_ADDED..=now + 86_400)
+                .contains(&at)
+                .then(|| (id.to_string(), at))
+        })
+        .collect()
 }
 
 /// First page of a playlist read as raw JSON (see [`raw_playlist_pages`]).
@@ -1749,30 +1829,6 @@ where
         }
     }
     Ok(())
-}
-
-/// Raw pages mapped tolerantly + reported as each arrives, deduping
-/// against typed-mapped rows kept from the failed pass. Errors when a
-/// page cannot be loaded (see [`raw_playlist_pages`]).
-async fn stream_raw_tracks<A, F>(
-    client: &YtMusic<A>,
-    query: &ytmapi_rs::query::GetPlaylistTracksQuery<'_>,
-    on_page: &mut F,
-    out: &mut Vec<Track>,
-) -> Result<(), String>
-where
-    A: ytmapi_rs::auth::AuthToken,
-    F: FnMut(usize) + Send,
-{
-    raw_playlist_pages(client, query, "playlist tracks", |json| {
-        for t in tolerant_playlist_rows(json) {
-            if !out.iter().any(|x| x.id == t.id) {
-                out.push(t);
-            }
-        }
-        on_page(out.len());
-    })
-    .await
 }
 
 /// Raw pages scanned for `(video_id, set_video_id)` pairs (see

@@ -127,6 +127,8 @@
   the artist's own name and photo, and correct song and album counts (#197).
 - Artist pages no longer flash an album cover before the artist's photo
   loads: the photo slot waits for the real picture (#197).
+- Playlists sorted Newest first or Oldest first now use the date each
+  song was added on YouTube Music, so the order matches the website.
 - One of your playlists opened from search or a pasted link now shows
   its full page (rename, delete, sort, search) like the sidebar (#185).
 - Other people's playlists show their length in hours and minutes

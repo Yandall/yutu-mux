@@ -130,6 +130,8 @@ pub use innertube::split_library_status;
 #[cfg(feature = "innertube")]
 pub use innertube::InnertubeBackend;
 #[cfg(feature = "innertube")]
+pub use innertube::PlaylistRead;
+#[cfg(feature = "innertube")]
 pub use innertube::ResolvedStream;
 #[cfg(feature = "innertube")]
 pub use innertube::ServerPlaylist;

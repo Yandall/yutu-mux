@@ -1165,6 +1165,32 @@ impl LibraryStore {
         })
     }
 
+    /// Take YouTube Music's own add times (Unix seconds by track id, see
+    /// `InnertubeBackend::playlist_read_live`) for a synced playlist, so
+    /// Newest/Oldest first match the website instead of the time this
+    /// app first saw each song. Rows without a server time keep theirs;
+    /// ids not on the playlist are ignored. Positions are untouched.
+    pub fn apply_server_added_times(
+        &self,
+        playlist_id: &str,
+        added: &std::collections::HashMap<String, i64>,
+    ) -> Result<(), String> {
+        if added.is_empty() {
+            return Ok(());
+        }
+        self.with_tx(|| {
+            for (track_id, at) in added {
+                self.conn
+                    .execute(
+                        "UPDATE playlist_tracks SET added_at = ?1 WHERE playlist_id = ?2 AND track_id = ?3",
+                        params![at, playlist_id, track_id],
+                    )
+                    .map_err(|e| e.to_string())?;
+            }
+            Ok(())
+        })
+    }
+
     /// Persist a manual reorder: positions follow `ordered_ids` order,
     /// `added_at` untouched so oldest/newest stay on insertion time.
     /// Unknown ids are ignored; missing playlist tracks are left out.
