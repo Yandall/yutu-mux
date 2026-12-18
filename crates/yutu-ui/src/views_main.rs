@@ -1748,6 +1748,25 @@ impl AppState {
         self.lyric_center_y(id, at).map(|t| t.max(0.0))
     }
 
+    /// Height of the drawer lyrics viewport: the scrollable's measured
+    /// height (it shrinks under the sticky header and in short
+    /// windows); before the first report, window minus header/player
+    /// chrome (approximate: only shifts the anchor, never loses the
+    /// verse).
+    pub(crate) fn lyric_viewport_h(&self) -> f32 {
+        self.drawer_view_h.unwrap_or_else(|| {
+            let wh = self.window.map(|s| s.height).unwrap_or(800.0);
+            (wh - LYRIC_VIEWPORT_PAD).max(120.0)
+        })
+    }
+
+    /// Empty room under the Now Playing lyrics: enough for the last
+    /// verse to scroll up to the follow anchor instead of parking at
+    /// the bottom edge.
+    pub(crate) fn lyric_tail_pad(&self) -> f32 {
+        (self.lyric_viewport_h() * (1.0 - LYRIC_ANCHOR_FRAC)).max(40.0)
+    }
+
     /// [`Self::lyric_follow_y`] before the floor at zero: differences
     /// between two verses stay exact near the top.
     pub(crate) fn lyric_center_y(&self, id: &str, at: usize) -> Option<f32> {
@@ -1757,14 +1776,7 @@ impl AppState {
         }
         // Same width formula as the drawer lyrics column.
         let col_w = self.lyrics_col_w();
-        // The scrollable's measured height (it shrinks under the sticky
-        // header and in short windows); before the first report, window
-        // minus header/player chrome (approximate: only shifts the
-        // center, never loses the verse).
-        let viewport = self.drawer_view_h.unwrap_or_else(|| {
-            let wh = self.window.map(|s| s.height).unwrap_or(800.0);
-            (wh - LYRIC_VIEWPORT_PAD).max(120.0)
-        });
+        let viewport = self.lyric_viewport_h();
         // Two-column Now Playing: only the provider stepper sits above
         // the lyrics inside the scroll (the hero lives beside it).
         // Two-column Now Playing: the provider stepper sits above the
@@ -2087,10 +2099,7 @@ impl AppState {
     /// overrides the center: while follow runs it is the live verse,
     /// which the top of the scroll can keep above the middle.
     pub(crate) fn lyric_edge_fade(&self, row_center: f32, anchor: Option<f32>) -> f32 {
-        let viewport = self.drawer_view_h.unwrap_or_else(|| {
-            let wh = self.window.map(|s| s.height).unwrap_or(800.0);
-            (wh - LYRIC_VIEWPORT_PAD).max(120.0)
-        });
+        let viewport = self.lyric_viewport_h();
         let center = anchor.unwrap_or(self.drawer_scroll + viewport * LYRIC_ANCHOR_FRAC);
         // Distances scale by the room toward the edge on that side
         // (the anchor sits above the middle), so both edges reach the
@@ -2470,7 +2479,7 @@ impl AppState {
                 container(self.lyrics_content_in(&t.id, self.lyrics_col_w(), Some(0.0)))
                     .width(iced::Length::Fixed(self.lyrics_col_w()))
                     .padding(iced::Padding {
-                        bottom: 40.0,
+                        bottom: self.lyric_tail_pad(),
                         ..iced::Padding::ZERO
                     }),
             )
@@ -2544,7 +2553,7 @@ impl AppState {
             .width(Fill)
             .align_x(iced::alignment::Horizontal::Center)
             .padding(iced::Padding {
-                bottom: 40.0,
+                bottom: self.lyric_tail_pad(),
                 ..iced::Padding::ZERO
             }),
         )

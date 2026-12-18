@@ -50,8 +50,8 @@
   buttons and sliders show the pointing hand.
 - Lyrics: the current line is closer in size to the lines around it,
   so line changes feel smoother, and verses are spaced further apart.
-- Now Playing lyrics: the current line sits in the upper third, and the
-  scrollbar is gone.
+- Now Playing lyrics: the current line sits in the upper third (the
+  last verse too), and the scrollbar is gone.
 - The search popup's top results now mix artists, albums and playlists
   with songs, in the order YouTube Music ranks them (45ee893).
 - Artist pages: "Show more" under Popular opens every top song on its
