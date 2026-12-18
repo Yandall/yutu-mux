@@ -257,6 +257,16 @@
   Japanese get no romaji. Every lyrics view shows it (page, drawer,
   mini ticker); `lyric_row_h` and the ticker fit
   (`ticker_slot_height`) count the romaji line.
+- **Home feed** (`yutu_core::raw_home`, `yutu-ui/src/home_feed.rs`):
+  Home is YouTube Music's own `FEmusic_home` (raw browse as the
+  session), shelves in server order, mood chips reload it with their
+  params. Continuations need the first page's `visitorData` in the
+  request context; up to `HOME_FEED_MAX_PAGES` follow by themselves.
+  Fetched from Tick while Home shows (first sight, `HOME_FEED_TTL`,
+  `session_gen` change); the plain feed is saved (`home_feed` pref)
+  and paints at boot. The local shelves stay as the fallback (offline
+  builds, never fetched), and the local Made for you row closes the
+  feed (Discovery lives behind it).
 - **Control socket** (`docs/CONTROL.md`): opt-in only (`--control` /
   `YUTU_CONTROL=1`), Unix socket `0600` in a `0700` dir, no TCP.
   Commands parse in `yutu_core::control` and execute in

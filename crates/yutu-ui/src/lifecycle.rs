@@ -215,6 +215,7 @@ impl AppState {
             pending_menu: None,
             pending: None,
             artist_pages: HashMap::new(),
+            home_feed: Default::default(),
             artist_pages_order: Vec::new(),
             artist_page_loading: None,
             artist_grids: HashMap::new(),
@@ -417,6 +418,11 @@ impl AppState {
         // then kept); rendered lazily on first display.
         if let Ok(store) = LibraryStore::open(&state.library_path) {
             state.favorites_spec = Some(crate::favorites_cover::load_or_create(&store));
+        }
+        // Last YouTube Music home feed: Home paints it at once, the
+        // first Tick refreshes it.
+        if let Ok(store) = LibraryStore::open(&state.library_path) {
+            state.load_cached_home_feed(&store);
         }
         // Animation duration survives restarts (garbage falls back to
         // the default; the slider clamps, so stored values are in range).

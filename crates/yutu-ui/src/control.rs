@@ -15,7 +15,7 @@ use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};
 #[cfg(feature = "cast")]
 use yutu_core::control::CastArg;
-use yutu_core::control::{Command, MiniArg, RepeatArg, ThemeArg};
+use yutu_core::control::{Command, HomeArg, MiniArg, RepeatArg, ThemeArg};
 use yutu_core::Track;
 
 /// What the handler sends back to the socket task.
@@ -261,6 +261,7 @@ impl AppState {
                 .filter_map(|e| self.find_track(&e.track_id))
                 .take(self.history_limit)
                 .collect(),
+            Route::Home if self.home_feed_showing() => self.home_feed_tracks(),
             Route::Home => self.home_pick_tracks(),
             _ => Vec::new(),
         };
@@ -746,6 +747,26 @@ impl AppState {
                 )]
             }
             Command::LyricsFollow => vec![Message::LyricsResumeFollow],
+            Command::Home(HomeArg::Reload) => vec![Message::ReloadHome],
+            Command::Home(HomeArg::Chip(None)) => vec![Message::HomeChip(None)],
+            Command::Home(HomeArg::Chip(Some(name))) => {
+                let Some(chip) = self
+                    .home_feed
+                    .page
+                    .chips
+                    .iter()
+                    .find(|c| c.title.eq_ignore_ascii_case(&name))
+                else {
+                    reply.err(format!("no home chip named `{name}`"));
+                    return iced::Task::none();
+                };
+                // Already on: keep it (`HomeChip` would toggle it off).
+                if self.home_feed.chip.as_deref() == Some(chip.params.as_str()) {
+                    vec![Message::ReloadHome]
+                } else {
+                    vec![Message::HomeChip(Some(chip.params.clone()))]
+                }
+            }
             Command::ReportPlays(want) => {
                 vec![Message::SetReportPlays(want.unwrap_or(!self.report_plays))]
             }

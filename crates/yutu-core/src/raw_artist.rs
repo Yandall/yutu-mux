@@ -257,7 +257,7 @@ fn parse_more(endpoint: &Value) -> Option<ShelfMore> {
 /// One card. The navigation endpoint decides the kind: a watch
 /// endpoint is a video, a browse endpoint's page type an album,
 /// playlist or artist. Everything else is skipped.
-fn parse_item(item: &Value) -> Option<ShelfItem> {
+pub(crate) fn parse_item(item: &Value) -> Option<ShelfItem> {
     let title = item.pointer("/title/runs").map(runs_text)?;
     if title.trim().is_empty() {
         return None;
@@ -303,6 +303,7 @@ fn parse_item(item: &Value) -> Option<ShelfItem> {
         ShelfItemKind::Album => year_of(&subtitle),
         _ => None,
     };
+    let artist = item.pointer("/subtitle/runs").and_then(subtitle_artists);
     Some(ShelfItem {
         kind,
         id,
@@ -310,11 +311,33 @@ fn parse_item(item: &Value) -> Option<ShelfItem> {
         subtitle,
         year,
         thumbnail_url,
+        artist,
     })
 }
 
+/// Artist names linked in a subtitle (runs whose browse endpoint is
+/// an artist page), joined like the server lists them. `None` when no
+/// run links an artist.
+fn subtitle_artists(runs: &Value) -> Option<String> {
+    let names: Vec<&str> = runs
+        .as_array()?
+        .iter()
+        .filter(|r| {
+            r.pointer(
+                "/navigationEndpoint/browseEndpoint/browseEndpointContextSupportedConfigs/browseEndpointContextMusicConfig/pageType",
+            )
+            .and_then(Value::as_str)
+                == Some("MUSIC_PAGE_TYPE_ARTIST")
+        })
+        .filter_map(|r| r.get("text").and_then(Value::as_str))
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+        .collect();
+    (!names.is_empty()).then(|| names.join(", "))
+}
+
 /// Concatenated text of a `runs` array.
-fn runs_text(runs: &Value) -> String {
+pub(crate) fn runs_text(runs: &Value) -> String {
     runs.as_array()
         .map(|runs| {
             runs.iter()
@@ -328,7 +351,7 @@ fn runs_text(runs: &Value) -> String {
 }
 
 /// Widest thumbnail URL of a `thumbnails` array.
-fn largest_thumb(thumbs: &Value) -> Option<String> {
+pub(crate) fn largest_thumb(thumbs: &Value) -> Option<String> {
     thumbs
         .as_array()?
         .iter()

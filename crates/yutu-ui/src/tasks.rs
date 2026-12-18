@@ -74,6 +74,49 @@ impl AppState {
         )
     }
 
+    /// First page of the YouTube Music home feed (raw browse as the
+    /// session, in the UI language; `chip` = a mood chip's params).
+    #[cfg(feature = "innertube")]
+    pub(crate) fn home_feed_task(
+        gen: u64,
+        chip: Option<String>,
+        hl: &'static str,
+    ) -> iced::Task<Message> {
+        iced::Task::perform(
+            async move {
+                // Signed-in sessions get their personalized feed.
+                let auth = Self::session_search_auth();
+                yutu_core::raw_home::raw_home(chip.as_deref(), hl, &auth).await
+            },
+            move |result| Message::HomeFeedLoaded {
+                gen,
+                more: false,
+                result,
+            },
+        )
+    }
+
+    /// The next home feed page behind a continuation token.
+    #[cfg(feature = "innertube")]
+    pub(crate) fn home_feed_more_task(
+        gen: u64,
+        token: String,
+        visitor: Option<String>,
+        hl: &'static str,
+    ) -> iced::Task<Message> {
+        iced::Task::perform(
+            async move {
+                let auth = Self::session_search_auth();
+                yutu_core::raw_home::raw_home_more(&token, visitor.as_deref(), hl, &auth).await
+            },
+            move |result| Message::HomeFeedLoaded {
+                gen,
+                more: true,
+                result,
+            },
+        )
+    }
+
     /// Every shelf of an artist page (raw browse as the session, in the
     /// UI language).
     #[cfg(feature = "innertube")]
