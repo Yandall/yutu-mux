@@ -202,6 +202,7 @@ impl AppState {
             remote_playlist_live: HashMap::new(),
             remote_playlist_live_order: Vec::new(),
             remote_playlist_meta: HashMap::new(),
+            playlist_unavailable: HashMap::new(),
             remote_playlist_loading: None,
             artist_alias: HashMap::new(),
             album_alias: HashMap::new(),
@@ -412,6 +413,9 @@ impl AppState {
                 for (route, browse) in Self::parse_album_links(&raw) {
                     state.album_alias.insert(route, browse);
                 }
+            }
+            if let Some(raw) = store.get_pref(PLAYLIST_UNAVAILABLE_PREF).unwrap_or(None) {
+                state.playlist_unavailable = Self::parse_playlist_unavailable(&raw);
             }
             if let Some(raw) = store.get_pref(FAVORITES_ORDER_PREF).unwrap_or(None) {
                 state.favorites_order = raw

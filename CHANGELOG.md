@@ -4,13 +4,14 @@
 
 ### Added
 
+- Playlists show an info icon by the song count when YouTube Music counts
+  songs that are private or removed, saying how many cannot play (#200).
 - Signing in over an existing library now asks first: keep your
   playlists on this device, or start fresh (#146).
 - Playlist pages show whether the list is synced with YouTube Music
   or only on this device (#146).
 - Upload a device-only playlist to YouTube Music, or stop syncing one
   and keep a local copy, from the playlist menu (#146).
-
 - Explicit songs show a small "E" label beside their title (#189).
 - Settings > Playback: "Hide explicit songs" keeps them out of search,
   lists and autoplay (off by default, also `ctl hide-explicit`) (#189).
