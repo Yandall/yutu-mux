@@ -271,6 +271,17 @@ impl Language {
     pub fn nav_search(self) -> String {
         self.tr("nav-search")
     }
+    pub(crate) fn history_header(self, header: &crate::views_search::HistoryHeader) -> String {
+        use crate::views_search::HistoryHeader as H;
+        match header {
+            H::Bucket(s) => self.history_section(s),
+            H::LastWeek => self.tr("history-last-week"),
+            H::Named(name) => name.clone(),
+        }
+    }
+    pub fn history_songs(self, total: usize) -> String {
+        self.tr_args("history-songs", &[("total", &total.to_string())])
+    }
     pub fn nav_history(self) -> String {
         self.tr("nav-history")
     }

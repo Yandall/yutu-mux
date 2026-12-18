@@ -121,6 +121,41 @@ pub fn history_section_label(section: &HistorySection) -> String {
     }
 }
 
+/// One row of the account's YouTube Music history, as the server
+/// sends it: newest first, one row per song (YouTube keeps only each
+/// song's latest play), grouped under the server's own period label.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ServerHistoryEntry {
+    /// The period header the row sits under (`"Today"`, `"Hoy"`, ...).
+    pub period: String,
+    pub track: crate::models::Track,
+}
+
+/// A server period header read back into something the app can label
+/// in its own language: the common ones map to the local buckets, the
+/// rest (month names, mostly) show as the server wrote them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ServerPeriod {
+    Known(HistorySection),
+    LastWeek,
+    Other(String),
+}
+
+/// Read a server period header (English or Spanish account language;
+/// anything else passes through untouched).
+#[must_use]
+pub fn server_period(label: &str) -> ServerPeriod {
+    let key = label.trim().to_lowercase();
+    match key.as_str() {
+        "today" | "hoy" => ServerPeriod::Known(HistorySection::Today),
+        "yesterday" | "ayer" => ServerPeriod::Known(HistorySection::Yesterday),
+        "this week" | "esta semana" => ServerPeriod::Known(HistorySection::ThisWeek),
+        "this month" | "este mes" => ServerPeriod::Known(HistorySection::ThisMonth),
+        "last week" | "la semana pasada" | "semana pasada" => ServerPeriod::LastWeek,
+        _ => ServerPeriod::Other(label.trim().to_string()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -130,6 +165,22 @@ mod tests {
 
     fn days(n: i64) -> i64 {
         NOW - n * 86_400
+    }
+
+    #[test]
+    fn server_periods_read_in_english_and_spanish() {
+        use HistorySection as S;
+        assert_eq!(server_period("Today"), ServerPeriod::Known(S::Today));
+        assert_eq!(server_period(" Hoy "), ServerPeriod::Known(S::Today));
+        assert_eq!(server_period("Ayer"), ServerPeriod::Known(S::Yesterday));
+        assert_eq!(server_period("This week"), ServerPeriod::Known(S::ThisWeek));
+        assert_eq!(server_period("Este mes"), ServerPeriod::Known(S::ThisMonth));
+        assert_eq!(server_period("Last week"), ServerPeriod::LastWeek);
+        assert_eq!(server_period("La semana pasada"), ServerPeriod::LastWeek);
+        assert_eq!(
+            server_period("November 2026"),
+            ServerPeriod::Other("November 2026".into())
+        );
     }
 
     #[test]

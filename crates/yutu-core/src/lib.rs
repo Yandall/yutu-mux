@@ -52,6 +52,8 @@ pub mod romaji;
 pub mod scrobble;
 pub mod secure_store;
 pub mod security;
+#[cfg(feature = "innertube")]
+pub mod server_history;
 pub mod share;
 pub mod sign_in_window;
 pub mod song_match;
@@ -122,7 +124,7 @@ pub use backend::MusicBackend;
 pub use discovery::{forgotten_favorites, weekly_mix};
 pub use history::{
     history_date, history_day, history_hhmm, history_section, history_section_label, history_week,
-    history_ymd, month_name, HistorySection,
+    history_ymd, month_name, server_period, HistorySection, ServerHistoryEntry, ServerPeriod,
 };
 #[cfg(feature = "innertube")]
 pub use innertube::connect_error_is_transient;

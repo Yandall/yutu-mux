@@ -68,10 +68,14 @@ impl AppState {
         let (groups, total) = self.history_groups(now_unix(), self.history_limit);
         let shown: usize = groups.iter().map(|(_, rows)| rows.len()).sum();
         let head: iced::Element<'_, Message> = if self.history_filter.trim().is_empty() {
-            text(self.language.history_plays(total))
-                .size(12)
-                .color(tk().text_muted)
-                .into()
+            text(if self.history_is_synced() {
+                self.language.history_songs(total)
+            } else {
+                self.language.history_plays(total)
+            })
+            .size(12)
+            .color(tk().text_muted)
+            .into()
         } else {
             text(self.language.history_matches(total))
                 .size(12)

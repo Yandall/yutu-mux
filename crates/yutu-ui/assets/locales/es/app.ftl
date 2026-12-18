@@ -200,11 +200,13 @@ no-track-selected = Nada seleccionado: elige una canción para ver su letra.
 
 history-title = Historial
 history-plays = { $total } reproducciones
+history-songs = { $total } canciones · YouTube Music
 history-matches = { $total } coincidencias
 history-today = Hoy
 history-yesterday = Ayer
 history-this-week = Esta semana
 history-this-month = Este mes
+history-last-week = La semana pasada
 history-older = { $month } de { $year }
 
 ## Time & greeting

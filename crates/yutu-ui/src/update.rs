@@ -4244,7 +4244,50 @@ impl AppState {
             }
             #[cfg(feature = "innertube")]
             Message::SyncNow => {
+                // Sync now also re-reads the history (next Tick on the
+                // History page).
+                self.server_history_tried = None;
                 return self.start_sync(false);
+            }
+            #[cfg(feature = "innertube")]
+            Message::ServerHistoryLoaded {
+                gen,
+                fetched_at,
+                result,
+            } => {
+                self.server_history_busy = false;
+                if gen != self.session_gen {
+                    return iced::Task::none();
+                }
+                match result {
+                    Ok(entries) => {
+                        // An empty page next to a non-empty copy reads as a
+                        // layout change, not a wiped history: keep the copy.
+                        if entries.is_empty()
+                            && self
+                                .server_history
+                                .as_ref()
+                                .is_some_and(|s| s.gen == gen && !s.rows.is_empty())
+                        {
+                            return iced::Task::none();
+                        }
+                        let rows: Vec<(yutu_core::ServerPeriod, String)> = entries
+                            .iter()
+                            .map(|e| (yutu_core::server_period(&e.period), e.track.id.clone()))
+                            .collect();
+                        self.merge_live_tracks(entries.into_iter().map(|e| e.track).collect());
+                        self.server_history = Some(ServerHistorySnap {
+                            gen,
+                            fetched_at,
+                            rows,
+                        });
+                        return self.ensure_visible_tasks();
+                    }
+                    Err(e) => {
+                        // The page keeps its last copy (or the local log).
+                        yutu_core::app_log::warn("yutu-ui", format!("history fetch failed: {e}"));
+                    }
+                }
             }
             #[cfg(feature = "innertube")]
             Message::AutoSyncToggled(on) => {
@@ -4298,6 +4341,10 @@ impl AppState {
                     self.lazy_init_done = true;
                     tasks.push(self.ensure_visible_tasks());
                 }
+                // History page open while signed in: keep the account's
+                // YouTube Music history fresh (paced, one at a time).
+                #[cfg(feature = "innertube")]
+                tasks.push(self.server_history_tick(now));
                 // Lengths for rows whose source sent none (search All,
                 // artist top songs, some playlists): batched probes,
                 // throttled since the scan walks whole lists.

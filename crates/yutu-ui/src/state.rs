@@ -1498,6 +1498,14 @@ pub enum Message {
     /// Scheduled-sync master toggle (Settings).
     #[cfg(feature = "innertube")]
     AutoSyncToggled(bool),
+    /// The account's YouTube Music history arrived (History page):
+    /// `gen` is the session it was asked for, `fetched_at` when.
+    #[cfg(feature = "innertube")]
+    ServerHistoryLoaded {
+        gen: u64,
+        fetched_at: i64,
+        result: Result<Vec<yutu_core::ServerHistoryEntry>, String>,
+    },
     /// Best-effort server like/unlike result (local state is already
     /// applied: only failures report, so the row never lies).
     #[cfg(feature = "innertube")]
