@@ -5846,24 +5846,29 @@ fn two_column_lyrics_scroll_under_a_fixed_stepper() {
 fn lyric_follow_centers_each_verse() {
     // col 560, viewport 540 (anchor a third down, 180), mini player
     // sizes x1.35 at line height 1.3 plus 8px padding: current row
-    // 36.96, one away 34.33, two away 32.57; rows 22 apart; stanza
-    // gap 32.
+    // 36.96, one away 34.33, two away 32.57; rows 40 apart; stanza
+    // gap 50.
     let s = synced_state(1.0);
     assert_eq!(s.lyric_cursor_at("m1"), Some(0));
     // Verse 0 top 460, center 460 + 18.48 - 180.
     let y0 = s.lyric_follow_y("m1", 0).expect("verse 0 targets");
     assert!((y0 - 298.48).abs() < 1.0, "got {y0}");
-    // Verse 1 sits past a stanza gap: top 548.33, taller current row.
+    // Verse 1 sits past a stanza gap: top 584.33, taller current row.
     let s = synced_state(6.0);
     assert_eq!(s.lyric_cursor_at("m1"), Some(1));
     let y1 = s.lyric_follow_y("m1", 1).expect("verse 1 targets");
-    assert!((y1 - 386.80).abs() < 1.0, "got {y1}");
+    assert!((y1 - 422.80).abs() < 1.0, "got {y1}");
     assert!(y1 > y0);
     // Verse 2 advances again (rows above shrink with distance).
     let s = synced_state(11.0);
     let y2 = s.lyric_follow_y("m1", 2).expect("verse 2 targets");
-    assert!((y2 - 441.37).abs() < 1.0, "got {y2}");
+    assert!((y2 - 495.37).abs() < 1.0, "got {y2}");
     assert!(y2 > y1);
+    // Room under the lyrics lets the last verse reach the anchor: two
+    // thirds of the viewport.
+    let mut s = synced_state(11.0);
+    s.drawer_view_h = Some(540.0);
+    assert!((s.lyric_tail_pad() - 360.0).abs() < 0.01);
     // No highlight (position before the first timestamp): no target.
     let mut s = synced_state(0.0);
     s.lyrics_cache
