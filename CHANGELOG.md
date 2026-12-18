@@ -4,6 +4,8 @@
 
 ### Added
 
+- The library and queue panels open expanded or collapsed as you
+  left them last time.
 - Copy link: right-click a song, album, artist or playlist to copy its
   YouTube Music link (also `ctl link`).
 - Artist pages: Subscribe button with the subscriber count, and a

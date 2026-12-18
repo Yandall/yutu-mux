@@ -766,6 +766,10 @@ pub(crate) const PL_SEARCH_INPUT_ID: &str = "yutu-pl-search";
 /// room so the placeholder never touches the button.
 pub(crate) const SEARCH_PILL_CHROME: f32 = 8.0 + 4.0 + 14.0 + 20.0 + 12.0 + 1.0 + 26.0 + 16.0;
 /// Playlist input chrome: padding (2 x 10), border, breathing room.
+/// Prefs holding the library / queue panel pins ("1" expanded, "0"
+/// collapsed), restored at launch.
+pub(crate) const SIDEBAR_PINNED_PREF: &str = "library_pinned";
+pub(crate) const RIGHT_PINNED_PREF: &str = "queue_pinned";
 /// Pref holding Favorites' manual order (one track id per line).
 pub(crate) const FAVORITES_ORDER_PREF: &str = "favorites_manual_order";
 /// Library albums' YouTube Music ids found by lookup (JSON pairs of

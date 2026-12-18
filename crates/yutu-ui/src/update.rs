@@ -2882,6 +2882,7 @@ impl AppState {
             }
             Message::ToggleSidebarPin => {
                 self.sidebar_pinned = !self.sidebar_pinned;
+                self.persist_pin(SIDEBAR_PINNED_PREF, self.sidebar_pinned);
                 // Recompute the latch from the current cursor so unpinning
                 // with the cursor far away collapses immediately. Y-gated
                 // like CursorMoved so the player strip never expands.
@@ -2892,6 +2893,7 @@ impl AppState {
             }
             Message::ToggleRightPin => {
                 self.right_pinned = !self.right_pinned;
+                self.persist_pin(RIGHT_PINNED_PREF, self.right_pinned);
                 self.right_latched = self.right_pinned
                     || self.cursor.is_some_and(|p| {
                         self.edge_latch(false, p.x, !self.in_player_zone(p.y)) == Some(true)

@@ -6655,6 +6655,20 @@ fn sidebar_and_right_tabs_switch() {
     assert!(!s.right_pinned);
 }
 
+#[test]
+fn panel_pins_survive_restarts() {
+    let mut s = test_state();
+    let _ = s.update(Message::ToggleSidebarPin);
+    let (reopened, _) = AppState::with_library_path(s.library_path.clone());
+    assert!(!reopened.sidebar_pinned && !reopened.sidebar_latched);
+    assert!(reopened.right_pinned && reopened.right_latched);
+    let _ = s.update(Message::ToggleSidebarPin);
+    let _ = s.update(Message::ToggleRightPin);
+    let (reopened, _) = AppState::with_library_path(s.library_path.clone());
+    assert!(reopened.sidebar_pinned && reopened.sidebar_latched);
+    assert!(!reopened.right_pinned && !reopened.right_latched);
+}
+
 #[cfg(feature = "innertube")]
 #[test]
 fn google_login_flow_reports_honestly() {
