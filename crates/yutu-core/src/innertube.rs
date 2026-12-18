@@ -485,6 +485,34 @@ impl InnertubeBackend {
             .collect())
     }
 
+    /// The account's YouTube Music history (`FEmusic_history`), newest
+    /// first, one row per song under the server's period headers. Read
+    /// raw and tolerantly ([`crate::server_history`]): the typed parser
+    /// drops the whole page over one unknown row. First page only (the
+    /// same couple hundred songs the website shows before scrolling).
+    ///
+    /// Auth: cookie OR Google OAuth; anonymous backends get a local error.
+    pub async fn server_history(&self) -> Result<Vec<crate::history::ServerHistoryEntry>, String> {
+        use ytmapi_rs::query::GetHistoryQuery;
+        let raw = match &self.inner {
+            Inner::Anonymous(_) => {
+                return Err("history requires login (cookie or Google OAuth)".into());
+            }
+            Inner::Cookie(client) => {
+                client
+                    .raw_json_query::<GetHistoryQuery>(GetHistoryQuery)
+                    .await
+            }
+            Inner::OAuth(client) => {
+                client
+                    .raw_json_query::<GetHistoryQuery>(GetHistoryQuery)
+                    .await
+            }
+        }
+        .map_err(|e| format!("history failed: {e}"))?;
+        Ok(crate::server_history::parse_server_history(&raw))
+    }
+
     /// The user's liked-music tracks, via the `VLLM` liked playlist
     /// (see [`Self::playlist_tracks`]: `ytmapi-rs` 0.3 exposes no dedicated
     /// liked-songs query). The browse endpoint wants the `VL`-prefixed

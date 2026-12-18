@@ -26,6 +26,8 @@
   not pinned and the cursor leaves it.
 - Songs you play now land in your YouTube Music history, so
   recommendations and your recap include them (off in Settings > Sync).
+- History shows your YouTube Music history while signed in, so plays
+  from your phone or the website appear here too.
 - Mini player: drag the progress ring around the cover to seek (#166).
 - Paste a YouTube or YouTube Music link (or a video id) in search to see
   that song in the popup; Enter plays it, right-click opens its menu
@@ -82,6 +84,7 @@
 
 ### Fixed
 
+- Songs over an hour long show their length as `1:02:26`, not `62:26`.
 - One of your playlists opened from search or a pasted link now shows
   its full page (rename, delete, sort, search) like the sidebar (#185).
 - Other people's playlists show their length in hours and minutes

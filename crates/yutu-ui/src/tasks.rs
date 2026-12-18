@@ -565,6 +565,54 @@ impl AppState {
         )
     }
 
+    /// The History page shows the account's YouTube Music history while
+    /// signed in: fetch it when the page is open and the copy is from
+    /// another session or older than [`SERVER_HISTORY_REFRESH_SECS`]
+    /// (failures wait the same interval; one fetch at a time).
+    #[cfg(feature = "innertube")]
+    pub(crate) fn server_history_tick(&mut self, now: std::time::Instant) -> iced::Task<Message> {
+        if self.route != Route::History
+            || !(self.logged_in || self.cookie_logged_in)
+            || self.server_history_busy
+        {
+            return iced::Task::none();
+        }
+        let other_session = self
+            .server_history
+            .as_ref()
+            .is_some_and(|s| s.gen != self.session_gen);
+        let stale = self
+            .server_history_tried
+            .is_none_or(|at| now.duration_since(at).as_secs() >= SERVER_HISTORY_REFRESH_SECS);
+        if !other_session && !stale {
+            return iced::Task::none();
+        }
+        self.server_history_busy = true;
+        self.server_history_tried = Some(now);
+        Self::server_history_task(self.session_gen)
+    }
+
+    /// Read the account's YouTube Music history (see
+    /// [`Self::server_history_tick`]).
+    #[cfg(feature = "innertube")]
+    pub(crate) fn server_history_task(gen: u64) -> iced::Task<Message> {
+        iced::Task::perform(
+            async move {
+                let fetched_at = now_unix();
+                let result = match Self::session_backend().await {
+                    Ok(b) => b.server_history().await,
+                    Err(e) => Err(e),
+                };
+                (fetched_at, result)
+            },
+            move |(fetched_at, result)| Message::ServerHistoryLoaded {
+                gen,
+                fetched_at,
+                result,
+            },
+        )
+    }
+
     /// Push one dislike/clear ("don't recommend") to YouTube Music
     /// (best effort, same local-first contract as [`Self::like_sync_task`]).
     /// Sends `like/dislike` vs `like/removelike` with a `videoId` target.

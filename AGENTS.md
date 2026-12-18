@@ -189,6 +189,13 @@
   height `NP_TWO_COL_MIN_BODY_H`) (hero and provider stepper fixed, only
   the lyrics scroll; grows with `np_scale`), Wide caps the body at 1400. Row
   titles ellipsize to a per-frame char budget (`row_title_chars`).
+- **History follows YouTube** (`yutu_core::server_history`,
+  `history_rows`): signed in, the History page shows the account's
+  YouTube Music history (`FEmusic_history`, raw + tolerant rows, one
+  row per song), re-read on Tick every `SERVER_HISTORY_REFRESH_SECS`
+  while the page is open (Sync now forces it), tied to `session_gen`.
+  This app's plays since the fetch sit on top (deduped); signed out
+  or never fetched, the local log as before. The local log is kept.
 - **Link import prefers songs**: every music video row (OMV/UGC) of an
   imported playlist is swapped for its song version via one filtered
   song search (`song_match::best_song_match`, `SWAP_MIN_SCORE`); live,

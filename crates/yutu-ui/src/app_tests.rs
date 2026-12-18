@@ -3416,6 +3416,131 @@ fn history_page_groups_by_recency() {
     assert_eq!(ids, vec!["h1", "h2", "h3", "h4", "h5", "h6", "h7"]);
 }
 
+#[cfg(feature = "innertube")]
+fn server_snap(s: &AppState, fetched_at: i64, rows: &[(&str, &str)]) -> ServerHistorySnap {
+    ServerHistorySnap {
+        gen: s.session_gen,
+        fetched_at,
+        rows: rows
+            .iter()
+            .map(|(period, id)| (yutu_core::server_period(period), (*id).to_string()))
+            .collect(),
+    }
+}
+
+#[cfg(feature = "innertube")]
+#[test]
+fn history_page_shows_the_account_history_when_signed_in() {
+    let mut s = test_state();
+    for id in ["local", "fresh", "phone", "web", "old"] {
+        s.catalog.insert(id.into(), mk_track(id, id, "A"));
+    }
+    let fetched = HIST_NOW - 600;
+    // Local log: one play after the fetch (not on YouTube's list yet),
+    // and an older one YouTube already lists as "phone".
+    s.history_full = vec![
+        hist_entry("fresh", HIST_NOW - 60),
+        hist_entry("local", HIST_NOW - 7_200),
+    ];
+    s.server_history = Some(server_snap(
+        &s,
+        fetched,
+        &[
+            ("Hoy", "phone"),
+            ("Hoy", "fresh"),
+            ("Last week", "web"),
+            ("noviembre de 2026", "old"),
+        ],
+    ));
+    // Signed out: the local log, as before.
+    s.logged_in = false;
+    s.cookie_logged_in = false;
+    let (groups, total) = s.history_groups(HIST_NOW, usize::MAX);
+    assert_eq!(total, 2);
+    assert!(!s.history_is_synced());
+    assert_eq!(groups[0].0, "Today");
+
+    s.cookie_logged_in = true;
+    assert!(s.history_is_synced());
+    let (groups, total) = s.history_groups(HIST_NOW, usize::MAX);
+    let flat: Vec<(&str, Vec<&str>)> = groups
+        .iter()
+        .map(|(h, rows)| (h.as_str(), rows.iter().map(|t| t.id.as_str()).collect()))
+        .collect();
+    // The new play tops the list and is not repeated below; "Hoy"
+    // merges with the local Today; the local-only older play is gone
+    // (YouTube's list is the source); month names pass through.
+    assert_eq!(
+        flat,
+        vec![
+            ("Today", vec!["fresh", "phone"]),
+            ("Last week", vec!["web"]),
+            ("noviembre de 2026", vec!["old"]),
+        ]
+    );
+    assert_eq!(total, 4);
+
+    // A copy from another session never shows.
+    s.session_gen += 1;
+    assert!(!s.history_is_synced());
+    assert_eq!(s.history_groups(HIST_NOW, usize::MAX).1, 2);
+}
+
+#[cfg(feature = "innertube")]
+#[test]
+fn server_history_fetch_is_paced_and_only_on_the_history_page() {
+    let mut s = test_state();
+    s.cookie_logged_in = true;
+    let t0 = std::time::Instant::now();
+    s.route = Route::Home;
+    let _ = s.server_history_tick(t0);
+    assert!(!s.server_history_busy, "other pages never fetch");
+    s.route = Route::History;
+    let _ = s.server_history_tick(t0);
+    assert!(s.server_history_busy);
+    // A stale answer (old session) is dropped; a current one lands.
+    let entry = yutu_core::ServerHistoryEntry {
+        period: "Today".into(),
+        track: mk_track("srv", "Server Song", "A"),
+    };
+    let _ = s.update(Message::ServerHistoryLoaded {
+        gen: s.session_gen + 1,
+        fetched_at: HIST_NOW,
+        result: Ok(vec![entry.clone()]),
+    });
+    assert!(!s.server_history_busy);
+    assert!(s.server_history.is_none());
+    // Within the interval nothing refires.
+    let _ = s.server_history_tick(t0 + std::time::Duration::from_secs(5));
+    assert!(!s.server_history_busy);
+    let _ = s.update(Message::ServerHistoryLoaded {
+        gen: s.session_gen,
+        fetched_at: HIST_NOW,
+        result: Ok(vec![entry]),
+    });
+    assert!(s.catalog.contains_key("srv"));
+    assert_eq!(s.server_history.as_ref().unwrap().rows.len(), 1);
+    // A failure keeps the copy.
+    let _ = s.update(Message::ServerHistoryLoaded {
+        gen: s.session_gen,
+        fetched_at: HIST_NOW,
+        result: Err("offline".into()),
+    });
+    assert_eq!(s.server_history.as_ref().unwrap().rows.len(), 1);
+    // Past the interval it refreshes.
+    let later = t0 + std::time::Duration::from_secs(SERVER_HISTORY_REFRESH_SECS);
+    let _ = s.server_history_tick(later);
+    assert!(s.server_history_busy);
+}
+
+#[test]
+fn times_past_an_hour_show_hours() {
+    assert_eq!(fmt_time(215.0), "3:35");
+    assert_eq!(fmt_time(3_599.0), "59:59");
+    assert_eq!(fmt_time(3_746.0), "1:02:26");
+    assert_eq!(fmt_time(-4.0), "0:00");
+}
+
 #[test]
 fn history_hover_is_per_row_not_per_track() {
     // Repeat plays share a track id: hovering one row must not

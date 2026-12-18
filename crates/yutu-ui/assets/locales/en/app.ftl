@@ -198,11 +198,13 @@ no-track-selected = Nothing selected: pick a song to see its lyrics.
 
 history-title = History
 history-plays = { $total } plays
+history-songs = { $total } songs · YouTube Music
 history-matches = { $total } matches
 history-today = Today
 history-yesterday = Yesterday
 history-this-week = This week
 history-this-month = This month
+history-last-week = Last week
 history-older = { $month } { $year }
 
 ## Time & greeting
