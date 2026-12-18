@@ -1031,6 +1031,12 @@ pub enum Message {
     MainMoved(iced::Point),
     /// A window closed (the main one quits the app).
     WindowClosed(iced::window::Id),
+    /// Whether the main window was maximized when the mini player
+    /// closed it (it reopens the same way).
+    MainMaximized(bool),
+    /// Bring the main window back (reopen it when the mini player
+    /// closed it): a second launch, MPRIS Raise, `ctl show`.
+    ShowMainWindow,
     /// Drawer lyrics scroll offset (sticky header past 200px), the
     /// viewport height it was measured in and the content height
     /// (0 = unknown, for both).

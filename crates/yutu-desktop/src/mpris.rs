@@ -155,6 +155,9 @@ pub enum PlayerCommand {
     SetShuffle(bool),
     /// Absolute loop state (MPRIS `LoopStatus` property set).
     SetLoop(LoopStatus),
+    /// Show the main window (MPRIS `Raise`, a media widget click):
+    /// reopened when the mini player closed it.
+    Raise,
 }
 
 /// Plain playback state mirrored onto D-Bus.
@@ -442,7 +445,7 @@ impl MprisRoot {
 
     #[zbus(property)]
     fn can_raise(&self) -> bool {
-        false
+        true
     }
 
     #[zbus(property)]
@@ -466,8 +469,10 @@ impl MprisRoot {
         self.lock().set_status(PlaybackStatus::Stopped);
     }
 
-    /// Skeleton: window raising is not implemented.
-    fn raise(&self) {}
+    /// Bring the main window forward (the UI drains it on its Tick).
+    fn raise(&self) {
+        self.lock().push_command(PlayerCommand::Raise);
+    }
 }
 
 /// D-Bus service adapting a [`SharedPlayer`] to the player MPRIS interface

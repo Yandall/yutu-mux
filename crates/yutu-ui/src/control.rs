@@ -325,6 +325,8 @@ impl AppState {
     fn control_main_window(&self) -> iced::Task<Option<iced::window::Id>> {
         match self.main_window {
             Some(id) => iced::Task::done(Some(id)),
+            // The mini player closed it: never fall back to the mini.
+            None if self.main_closed => iced::Task::done(None),
             None => iced::window::latest(),
         }
     }
@@ -779,6 +781,7 @@ impl AppState {
                 )],
                 ThemeArg::SkinSize(k) => vec![Message::SkinScaleSelected(k)],
             },
+            Command::Show => vec![Message::ShowMainWindow],
             Command::Mini(arg) => match arg {
                 MiniArg::Toggle => vec![Message::ToggleMiniPlayer],
                 MiniArg::Open => vec![Message::OpenMiniPlayer],

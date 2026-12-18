@@ -13308,15 +13308,63 @@ fn mini_position_is_remembered_across_opens_and_restarts() {
     let _ = s.update(Message::MiniMoved(iced::Point::new(90.0, 60.0)));
     let (again, _) = AppState::with_library_path(s.library_path.clone());
     assert_eq!(again.mini_pos, Some(iced::Point::new(90.0, 60.0)));
-    // Quitting (main window closed) with the mini open keeps its spot.
-    let main = iced::window::Id::unique();
-    s.main_window = Some(main);
+    // Quitting (main window shown again, then closed) with the mini
+    // open keeps its spot.
+    s.main_window = Some(iced::window::Id::unique());
     let _ = s.update(Message::OpenMiniPlayer);
     let _ = s.update(Message::MiniMoved(iced::Point::new(300.0, 20.0)));
+    let _ = s.update(Message::ShowMainWindow);
+    let main = s.main_window.expect("shown again");
     let _ = s.update(Message::WindowClosed(main));
     assert!(s.mini.is_none());
     let (again, _) = AppState::with_library_path(s.library_path.clone());
     assert_eq!(again.mini_pos, Some(iced::Point::new(300.0, 20.0)));
+}
+
+#[test]
+fn mini_player_closes_the_main_window_and_open_brings_it_back() {
+    let mut s = test_state();
+    let main = iced::window::Id::unique();
+    s.main_window = Some(main);
+    s.window = Some(iced::Size::new(1000.0, 700.0));
+    let _ = s.update(Message::OpenMiniPlayer);
+    assert!(s.mini.is_some());
+    assert!(s.main_closed);
+    assert_eq!(s.main_window, None);
+    // The main window's own close event does not quit: the mini player
+    // stays up and the app keeps running.
+    let _ = s.update(Message::MainMaximized(true));
+    let _ = s.update(Message::WindowClosed(main));
+    assert!(s.mini.is_some());
+    // Open: the mini player closes, a new main window opens.
+    let _ = s.update(Message::MiniRestore);
+    assert!(s.mini.is_none());
+    assert!(!s.main_closed);
+    assert!(s.main_window.is_some_and(|id| id != main));
+    assert!(s.main_maximized, "reopens maximized like it was");
+    // Close leaves no window at all; a second launch (or MPRIS Raise,
+    // `ctl show`) reopens the main one.
+    let _ = s.update(Message::OpenMiniPlayer);
+    let _ = s.update(Message::MiniClose);
+    assert!(s.mini.is_none());
+    assert!(s.main_closed && s.main_window.is_none());
+    let _ = s.update(Message::ShowMainWindow);
+    assert!(!s.main_closed && s.main_window.is_some());
+    // Showing a visible main window only focuses it (no new window).
+    let shown = s.main_window;
+    let _ = s.update(Message::ShowMainWindow);
+    assert_eq!(s.main_window, shown);
+}
+
+#[test]
+fn mpris_raise_reopens_the_main_window() {
+    let mut s = test_state();
+    s.main_window = Some(iced::window::Id::unique());
+    let _ = s.update(Message::OpenMiniPlayer);
+    let _ = s.update(Message::MiniClose);
+    assert!(s.main_closed);
+    let _ = s.apply_player_command(yutu_desktop::PlayerCommand::Raise);
+    assert!(!s.main_closed && s.main_window.is_some());
 }
 
 #[test]

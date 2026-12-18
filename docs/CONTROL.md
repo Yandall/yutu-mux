@@ -36,6 +36,7 @@ yutu-mux ctl nav settings
 yutu-mux ctl resize 900 700
 yutu-mux ctl screenshot shot.png         # captures the real (main) window
 yutu-mux ctl mini open                   # mini player: open|close|restore
+yutu-mux ctl show                        # main window back (the mini player closes it)
 yutu-mux ctl mini lyrics on              # its lyrics ticker
 yutu-mux ctl mini screenshot mini.png    # captures the mini window
 yutu-mux ctl lyrics romaji on            # romaji under Japanese lyrics
