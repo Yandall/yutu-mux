@@ -138,6 +138,9 @@ pub struct AppState {
     pub(crate) lyrics_manual: HashSet<String>,
     /// Romaji under Japanese lyrics (persisted `lyrics_romaji` pref).
     pub(crate) lyrics_romaji: bool,
+    /// Better Lyrics' full catalog (persisted `better_lyrics_full`
+    /// pref, on by default; see `better_lyrics.rs`).
+    pub(crate) better_lyrics_full: bool,
     /// Report plays to YouTube Music (persisted `report_plays` pref,
     /// on by default; see `play_report.rs`).
     pub(crate) report_plays: bool,

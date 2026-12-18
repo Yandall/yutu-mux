@@ -10,6 +10,8 @@
   the current line fills smoothly as it is sung.
 - Romanized lyrics from Better Lyrics (Korean, Chinese and more) show
   under each line when the romaji option is on.
+- Better Lyrics full catalog: many more songs with word-by-word timing,
+  set up quietly in the background (switch in Settings > Lyrics).
 - Copy link: right-click a song, album, artist or playlist to copy its
   YouTube Music link (also `ctl link`).
 - Artist pages: Subscribe button with the subscriber count, and a

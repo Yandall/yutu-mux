@@ -693,6 +693,9 @@ pub enum Message {
     /// Romaji under Japanese lyrics on/off (Settings toggle, lyrics
     /// stepper quick toggle, `ctl lyrics romaji`).
     SetLyricsRomaji(bool),
+    /// Better Lyrics' full catalog on/off (Settings toggle,
+    /// `ctl lyrics full-catalog`).
+    SetBetterLyricsFull(bool),
     /// Report plays to YouTube Music on/off (Sync toggle,
     /// `ctl report-plays`).
     SetReportPlays(bool),

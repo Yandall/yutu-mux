@@ -13,6 +13,7 @@ pub use i18n::Language;
 
 mod app;
 mod app_state;
+mod better_lyrics;
 mod catalog;
 mod control;
 pub use control::{ControlCall, ControlReply, ReplySlot};

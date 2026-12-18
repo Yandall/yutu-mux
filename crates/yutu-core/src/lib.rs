@@ -4,6 +4,7 @@ pub mod app_log;
 pub mod auth;
 pub mod backend;
 pub mod better_lyrics;
+pub mod better_lyrics_api;
 pub mod control;
 mod cookie_jar;
 #[cfg(feature = "innertube")]

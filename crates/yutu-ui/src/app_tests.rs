@@ -16954,3 +16954,31 @@ fn karaoke_row_runs_split_at_verse_breaks() {
         [vec![("ab".to_string(), 1.0)]]
     );
 }
+
+#[test]
+fn better_lyrics_full_catalog_is_on_by_default_and_survives_restart() {
+    let s = test_state();
+    assert!(s.better_lyrics_full, "on by default");
+    let path = s.library_path.clone();
+    let mut s = s;
+    let _ = s.update(Message::SetBetterLyricsFull(false));
+    assert!(!s.better_lyrics_full);
+    let (s2, _) = AppState::with_library_path(path.clone());
+    assert!(!s2.better_lyrics_full);
+    let mut s2 = s2;
+    let _ = s2.update(Message::SetBetterLyricsFull(true));
+    let (s3, _) = AppState::with_library_path(path);
+    assert!(s3.better_lyrics_full);
+}
+
+#[test]
+fn ctl_switches_the_better_lyrics_full_catalog() {
+    let mut s = test_state();
+    let st = control_call(&mut s, "state").unwrap();
+    assert_eq!(st["lyrics"]["full_catalog"], true);
+    control_call(&mut s, "lyrics full-catalog off").unwrap();
+    assert!(!s.better_lyrics_full);
+    // Bare toggles.
+    control_call(&mut s, "lyrics full-catalog").unwrap();
+    assert!(s.better_lyrics_full);
+}
