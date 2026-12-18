@@ -874,6 +874,42 @@ impl AppState {
         )
     }
 
+    /// Push a playlist's manual order (best effort): moves planned
+    /// against the server's current order, `browse/edit_playlist` with
+    /// `ACTION_MOVE_VIDEO_BEFORE`.
+    #[cfg(feature = "innertube")]
+    pub(crate) fn playlist_order_sync_task(
+        playlist_id: String,
+        order: Vec<String>,
+    ) -> iced::Task<Message> {
+        if !Self::is_server_playlist(&playlist_id) || !Self::has_session() {
+            return iced::Task::none();
+        }
+        iced::Task::perform(
+            async move {
+                let result = match Self::session_backend().await {
+                    Ok(b) => b.reorder_server_playlist(&playlist_id, &order).await,
+                    Err(e) => Err(e),
+                };
+                (playlist_id, order, result)
+            },
+            |(playlist_id, order, result)| Message::ServerPlaylistSynced {
+                detail: format!("YouTube reorder of {playlist_id} failed"),
+                op: PlaylistSyncOp::Order { playlist_id, order },
+                result,
+            },
+        )
+    }
+
+    /// Offline builds: server sync is a no-op (local state is the truth).
+    #[cfg(not(feature = "innertube"))]
+    pub(crate) fn playlist_order_sync_task(
+        _playlist_id: String,
+        _order: Vec<String>,
+    ) -> iced::Task<Message> {
+        iced::Task::none()
+    }
+
     /// Offline builds: server sync is a no-op (local state is the truth).
     #[cfg(not(feature = "innertube"))]
     pub(crate) fn like_sync_task(_track_id: String, _liked: bool) -> iced::Task<Message> {
@@ -1130,6 +1166,16 @@ impl AppState {
                 "delete" => {
                     if let Some(pid) = op.playlist_id {
                         tasks.push(Self::playlist_delete_sync_task(pid));
+                    }
+                }
+                "order" => {
+                    // The current local order, while the list exists.
+                    if let Some(p) = op
+                        .playlist_id
+                        .and_then(|pid| self.user_playlists.iter().find(|p| p.id == pid))
+                    {
+                        let order = p.tracks.iter().map(|t| t.id.clone()).collect();
+                        tasks.push(Self::playlist_order_sync_task(p.id.clone(), order));
                     }
                 }
                 _ => {}

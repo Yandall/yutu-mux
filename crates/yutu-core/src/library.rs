@@ -275,7 +275,8 @@ pub fn parse_music_link(input: &str) -> Option<MusicLink> {
 /// Op names: `like`, `unlike`, `dislike`, `undislike` (track_id),
 /// `add`, `remove` (playlist_id + track_id), `create` (playlist_id is
 /// the local shell id, title set), `rename` (playlist_id + new title),
-/// `delete` (playlist_id).
+/// `order` (playlist_id: push the local manual order), `delete`
+/// (playlist_id).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PendingOp {
     pub op: String,
@@ -694,19 +695,19 @@ impl LibraryStore {
                         )
                         .map_err(|e| e.to_string())?;
                 }
-                "rename" => {
+                "rename" | "order" => {
                     self.conn
                         .execute(
-                            "DELETE FROM pending_ops WHERE op = 'rename'
+                            "DELETE FROM pending_ops WHERE op = ?2
                              AND IFNULL(playlist_id,'') = IFNULL(?1,'')",
-                            params![playlist_id],
+                            params![playlist_id, op],
                         )
                         .map_err(|e| e.to_string())?;
                 }
                 "delete" => {
                     self.conn
                         .execute(
-                            "DELETE FROM pending_ops WHERE op IN ('add','remove','rename','delete')
+                            "DELETE FROM pending_ops WHERE op IN ('add','remove','rename','order','delete')
                              AND IFNULL(playlist_id,'') = IFNULL(?1,'')",
                             params![playlist_id],
                         )
@@ -795,13 +796,13 @@ impl LibraryStore {
             .map_err(|e| e.to_string())
     }
 
-    /// True when a playlist has pending add/remove rows (sync skips
-    /// replacing its contents until the pushes land).
+    /// True when a playlist has pending add/remove/order rows (sync
+    /// skips replacing its contents until the pushes land).
     pub fn has_playlist_pending(&self, playlist_id: &str) -> Result<bool, String> {
         let n: i64 = self
             .conn
             .query_row(
-                "SELECT COUNT(*) FROM pending_ops WHERE op IN ('add','remove')
+                "SELECT COUNT(*) FROM pending_ops WHERE op IN ('add','remove','order')
                  AND IFNULL(playlist_id,'') = ?1",
                 params![playlist_id],
                 |r| r.get(0),

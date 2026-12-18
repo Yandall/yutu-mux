@@ -3991,6 +3991,19 @@ impl AppState {
                             let _ = store.clear_pending_rename(playlist_id, title);
                         }
                     }
+                    PlaylistSyncOp::Order { playlist_id, order } => {
+                        // Only when nothing moved since this push left.
+                        let current = self
+                            .user_playlists
+                            .iter()
+                            .find(|p| &p.id == playlist_id)
+                            .map(|p| p.tracks.iter().map(|t| &t.id).collect::<Vec<_>>());
+                        if current.is_none_or(|c| c.into_iter().eq(order.iter())) {
+                            if let Ok(store) = LibraryStore::open(&self.library_path) {
+                                let _ = store.clear_pending("order", Some(playlist_id), None);
+                            }
+                        }
+                    }
                 },
                 Err(e) => {
                     yutu_core::app_log::warn("yutu-sync", format!("{detail}: {e}"));
