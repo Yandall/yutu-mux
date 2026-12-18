@@ -2340,7 +2340,7 @@ impl AppState {
             Message::MiniClose => return self.dismiss_mini_player(),
             Message::MiniCloseYielded(id) => {
                 if self.mini.is_some_and(|m| m.id == id) {
-                    return self.close_mini_player();
+                    return self.close_mini_behind();
                 }
             }
             Message::MiniRestore => return self.restore_from_mini(),
@@ -2360,7 +2360,7 @@ impl AppState {
                     // Keep the mini player's spot for the next launch.
                     return self.close_mini_player().chain(iced::exit());
                 }
-                self.mini_window_closed(id);
+                return self.mini_window_closed(id);
             }
             Message::LyricRowMeasured(g) => return self.apply_lyric_row(g),
             Message::LyricsResumeFollow => {

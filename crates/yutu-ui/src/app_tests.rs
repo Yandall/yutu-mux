@@ -13688,13 +13688,23 @@ fn mini_player_closes_the_main_window_and_open_brings_it_back() {
     assert!(!s.main_closed);
     assert!(s.main_window.is_some_and(|id| id != main));
     assert!(s.main_maximized, "reopens maximized like it was");
-    // Close leaves no window at all; a second launch (or MPRIS Raise,
-    // `ctl show`) reopens the main one.
+    // Close puts the main window back too (never windowless: a Dock
+    // click could not bring it back).
     let _ = s.update(Message::OpenMiniPlayer);
+    assert!(s.main_closed);
     let _ = s.update(Message::MiniClose);
     assert!(s.mini.is_none());
-    assert!(s.main_closed && s.main_window.is_none());
+    assert!(!s.main_closed && s.main_window.is_some());
+    // So does the mini window closed from outside (compositor, Alt+F4).
+    let _ = s.update(Message::OpenMiniPlayer);
+    let mini = s.mini.unwrap().id;
+    let _ = s.update(Message::WindowClosed(mini));
+    assert!(s.mini.is_none());
+    assert!(!s.main_closed && s.main_window.is_some());
+    // A second launch (or `ctl show`) shows it with the mini still up.
+    let _ = s.update(Message::OpenMiniPlayer);
     let _ = s.update(Message::ShowMainWindow);
+    assert!(s.mini.is_some());
     assert!(!s.main_closed && s.main_window.is_some());
     // Showing a visible main window only focuses it (no new window).
     let shown = s.main_window;
@@ -13707,7 +13717,6 @@ fn mpris_raise_reopens_the_main_window() {
     let mut s = test_state();
     s.main_window = Some(iced::window::Id::unique());
     let _ = s.update(Message::OpenMiniPlayer);
-    let _ = s.update(Message::MiniClose);
     assert!(s.main_closed);
     let _ = s.apply_player_command(yutu_desktop::PlayerCommand::Raise);
     assert!(!s.main_closed && s.main_window.is_some());
