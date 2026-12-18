@@ -5841,23 +5841,23 @@ fn two_column_lyrics_scroll_under_a_fixed_stepper() {
 #[test]
 fn lyric_follow_centers_each_verse() {
     // col 560, viewport 540, mini player sizes x1.35 at line height
-    // 1.3 plus 8px padding: current row 44.86, one away 32.57, two
-    // away 29.06; rows 6 apart; stanza gap 16.
+    // 1.3 plus 8px padding: current row 39.59, one away 34.33, two
+    // away 30.82; rows 6 apart; stanza gap 16.
     let s = synced_state(1.0);
     assert_eq!(s.lyric_cursor_at("m1"), Some(0));
-    // Verse 0 top 460, center 460 + 22.43 - 270.
+    // Verse 0 top 460, center 460 + 19.80 - 270.
     let y0 = s.lyric_follow_y("m1", 0).expect("verse 0 targets");
-    assert!((y0 - 212.43).abs() < 1.0, "got {y0}");
-    // Verse 1 sits past a stanza gap: top 514.57, taller current row.
+    assert!((y0 - 209.80).abs() < 1.0, "got {y0}");
+    // Verse 1 sits past a stanza gap: top 516.33, taller current row.
     let s = synced_state(6.0);
     assert_eq!(s.lyric_cursor_at("m1"), Some(1));
     let y1 = s.lyric_follow_y("m1", 1).expect("verse 1 targets");
-    assert!((y1 - 267.0).abs() < 1.0, "got {y1}");
+    assert!((y1 - 266.12).abs() < 1.0, "got {y1}");
     assert!(y1 > y0);
     // Verse 2 advances again (rows above shrink with distance).
     let s = synced_state(11.0);
     let y2 = s.lyric_follow_y("m1", 2).expect("verse 2 targets");
-    assert!((y2 - 302.06).abs() < 1.0, "got {y2}");
+    assert!((y2 - 302.94).abs() < 1.0, "got {y2}");
     assert!(y2 > y1);
     // No highlight (position before the first timestamp): no target.
     let mut s = synced_state(0.0);
@@ -12981,14 +12981,14 @@ fn mini_ticker_glides_on_a_line_change_and_jumps_otherwise() {
 #[test]
 fn now_playing_lyrics_share_the_mini_player_look_and_glide() {
     use crate::mini_player::verse_style;
-    // One scale for every lyrics view: current 21 bold white, one away
-    // 14 at 72%, further 12 at 50%, blended in between.
-    assert_eq!(verse_style(0.0), (21.0, 1.0, true));
-    assert_eq!(verse_style(1.0), (14.0, 0.72, false));
-    assert_eq!(verse_style(-2.0), (12.0, 0.5, false));
-    assert_eq!(verse_style(5.0), (12.0, 0.5, false));
+    // One scale for every lyrics view: current 18 bold white, one away
+    // 15 at 72%, further 13 at 50%, blended in between.
+    assert_eq!(verse_style(0.0), (18.0, 1.0, true));
+    assert_eq!(verse_style(1.0), (15.0, 0.72, false));
+    assert_eq!(verse_style(-2.0), (13.0, 0.5, false));
+    assert_eq!(verse_style(5.0), (13.0, 0.5, false));
     let (mid, _, bold) = verse_style(0.5);
-    assert!(mid < 21.0 && mid > 14.0 && !bold);
+    assert!(mid < 18.0 && mid > 15.0 && !bold);
     // The drawer tracks the current line like the mini player does,
     // even with the mini player closed.
     let mut s = synced_state(1.0);
@@ -13970,7 +13970,7 @@ fn lyric_rows_keep_their_line_breaks_at_every_distance() {
     assert!(h.windows(2).all(|w| w[0] >= w[1]), "{h:?}");
     let pad = LYRIC_BTN_PAD;
     let ratio = (h[0] - pad) / (h[2] - pad);
-    assert!((ratio - 21.0 / 12.0).abs() < 0.01, "{ratio}");
+    assert!((ratio - 18.0 / 13.0).abs() < 0.01, "{ratio}");
 }
 
 #[test]
