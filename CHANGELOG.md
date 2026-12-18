@@ -4,6 +4,8 @@
 
 ### Added
 
+- Playlists show an info icon by the song count when YouTube Music counts
+  songs that are private or removed, saying how many cannot play.
 - Explicit songs show a small "E" label beside their title (#189).
 - Settings > Playback: "Hide explicit songs" keeps them out of search,
   lists and autoplay (off by default, also `ctl hide-explicit`) (#189).

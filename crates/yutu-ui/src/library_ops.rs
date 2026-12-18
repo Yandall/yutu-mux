@@ -534,6 +534,40 @@ impl AppState {
         out
     }
 
+    /// Record how many songs of a synced playlist YouTube Music counts
+    /// but sent no playable row for (`server` = header count, `read` =
+    /// rows imported); saved only when it changed.
+    #[cfg(feature = "innertube")]
+    pub(crate) fn note_playlist_unavailable(&mut self, id: &str, server: usize, read: usize) {
+        let missing = server.saturating_sub(read);
+        let changed = if missing > 0 {
+            self.playlist_unavailable.insert(id.to_string(), missing) != Some(missing)
+        } else {
+            self.playlist_unavailable.remove(id).is_some()
+        };
+        if !changed {
+            return;
+        }
+        let mut rows: Vec<_> = self.playlist_unavailable.iter().collect();
+        rows.sort();
+        let raw: Vec<String> = rows.iter().map(|(id, n)| format!("{id}\t{n}")).collect();
+        if let Ok(store) = LibraryStore::open(&self.library_path) {
+            let _ = store.set_pref(PLAYLIST_UNAVAILABLE_PREF, &raw.join("\n"));
+        }
+    }
+
+    /// Parse the `playlist_unavailable` pref (`id<TAB>count` lines);
+    /// malformed or zero rows are skipped.
+    pub(crate) fn parse_playlist_unavailable(raw: &str) -> HashMap<String, usize> {
+        raw.lines()
+            .filter_map(|line| {
+                let (id, n) = line.split_once('\t')?;
+                let n: usize = n.trim().parse().ok()?;
+                (!id.is_empty() && n > 0).then(|| (id.to_string(), n))
+            })
+            .collect()
+    }
+
     /// Save Favorites' manual order (memory + pref).
     pub(crate) fn persist_favorites_order(&mut self, ids: Vec<String>) {
         if let Ok(store) = LibraryStore::open(&self.library_path) {

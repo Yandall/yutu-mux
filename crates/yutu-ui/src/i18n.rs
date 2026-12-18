@@ -611,6 +611,15 @@ impl Language {
     pub fn playlist_meta(self, n: usize, time: &str) -> String {
         self.tr_args("playlist-meta", &[("n", &n.to_string()), ("time", time)])
     }
+    /// Playlist header info tooltip: songs YouTube Music counts but
+    /// cannot play (private or removed videos).
+    pub fn playlist_unavailable(self, n: usize) -> String {
+        if n == 1 {
+            self.tr("playlist-unavailable-one")
+        } else {
+            self.tr_args("playlist-unavailable-other", &[("n", &n.to_string())])
+        }
+    }
     /// Song vs video kind tag for rows (same separator as Playing status).
     pub fn track_kind(self, is_video: bool) -> String {
         if is_video {
