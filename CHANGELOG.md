@@ -76,6 +76,10 @@
 
 ### Fixed
 
+- One of your playlists opened from search or a pasted link now shows
+  its full page (rename, delete, sort, search) like the sidebar (#185).
+- Other people's playlists show their length in hours and minutes
+  (like "4 h 53 min") instead of a long minute count (#185).
 - Album and artist menus show every option at once; picking one before
   its songs load waits for them instead of the option appearing late.
 - Library albums tagged with a reissue's plain title (e.g. "Hybrid

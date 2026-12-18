@@ -2389,6 +2389,50 @@ fn search_playlist_ready_queues_or_reports() {
 }
 
 #[test]
+fn own_playlist_found_elsewhere_opens_its_library_page() {
+    let mut s = test_state();
+    s.user_playlists.push(yutu_core::Playlist {
+        id: "PLmine123".into(),
+        title: "Rocksito".into(),
+        tracks: vec![mk_track("m1", "Song", "Someone")],
+    });
+    // Search hit or pasted link, either id form: the editable page.
+    let _ = s.update(Message::OpenSearchPlaylist("PLmine123".into()));
+    assert_eq!(s.route, Route::PlaylistDetail("PLmine123".into()));
+    s.route = Route::Home;
+    let _ = s.update(Message::OpenSearchPlaylist("VLPLmine123".into()));
+    assert_eq!(s.route, Route::PlaylistDetail("PLmine123".into()));
+    // Liked Music is the Favorites page.
+    let _ = s.update(Message::OpenSearchPlaylist("VLLM".into()));
+    assert_eq!(
+        s.route,
+        Route::PlaylistDetail(AppState::FAVORITES_ID.into())
+    );
+    // Someone else's playlist stays read-only.
+    let _ = s.update(Message::OpenSearchPlaylist("PLtheirs456".into()));
+    assert_eq!(s.route, Route::RemotePlaylist("PLtheirs456".into()));
+}
+
+#[test]
+fn remote_playlist_header_shows_hours_and_minutes() {
+    let mut s = test_state();
+    let _ = s.update(Message::OpenSearchPlaylist("PLlong".into()));
+    let mut long = mk_track("l1", "Long", "Someone");
+    long.duration_secs = 2 * 3600 + 5 * 60;
+    let _ = s.update(Message::RemotePlaylistLoaded {
+        id: "PLlong".into(),
+        result: Ok(vec![long]),
+    });
+    let total: u32 = s
+        .remote_playlist_tracks("PLlong")
+        .iter()
+        .map(|t| s.track_secs(t))
+        .sum();
+    assert_eq!(fmt_total(u64::from(total)), "2 h 5 min");
+    let _ = s.view();
+}
+
+#[test]
 fn search_playlist_opens_its_page_instead_of_playing() {
     let mut s = test_state();
     s.results.playlists.push(PlaylistHit {
