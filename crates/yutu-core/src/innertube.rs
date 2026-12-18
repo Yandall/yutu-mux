@@ -851,6 +851,54 @@ impl InnertubeBackend {
     ///
     /// Auth: all backends attempt it (private lists fail server-side).
     /// Errors only when zero pairs survive.
+    /// Reorder a server playlist to `order` (video ids, the app's manual
+    /// order) with `ACTION_MOVE_VIDEO_BEFORE` moves planned by
+    /// [`playlist_order_moves`] against the server's current manual
+    /// order. Already in order: no request. Requires login.
+    pub async fn reorder_server_playlist(
+        &self,
+        playlist_id: &str,
+        order: &[String],
+    ) -> Result<(), String> {
+        if matches!(self.inner, Inner::Anonymous(_)) {
+            return Err("reorder_server_playlist requires login (cookie or Google OAuth)".into());
+        }
+        let server = self.playlist_set_video_map(playlist_id).await?;
+        let moves = playlist_order_moves(&server, order);
+        let edit = crate::library::edit_playlist_id(playlist_id);
+        for chunk in moves.chunks(MOVES_PER_REQUEST) {
+            let actions = chunk
+                .iter()
+                .map(|(set, successor)| {
+                    let mut action = serde_json::json!({
+                        "action": "ACTION_MOVE_VIDEO_BEFORE",
+                        "setVideoId": set,
+                    });
+                    if let Some(next) = successor {
+                        action["movedSetVideoIdSuccessor"] = next.clone().into();
+                    }
+                    action
+                })
+                .collect();
+            let query = RawEditPlaylistQuery {
+                playlist_id: edit.clone(),
+                actions,
+            };
+            let raw = match &self.inner {
+                Inner::Anonymous(_) => {
+                    return Err("reorder_server_playlist requires login".into());
+                }
+                Inner::Cookie(client) => client.raw_json_query(query).await,
+                Inner::OAuth(client) => client.raw_json_query(query).await,
+            }
+            .map_err(|e| format!("reorder playlist failed: {e}"))?;
+            if !raw.contains("STATUS_SUCCEEDED") {
+                return Err("reorder playlist failed: server returned failure".into());
+            }
+        }
+        Ok(())
+    }
+
     pub async fn playlist_set_video_map(
         &self,
         playlist_id: &str,
@@ -1571,6 +1619,170 @@ pub(crate) fn playlist_added_times(raw: &str, now: i64) -> Vec<(String, i64)> {
         .collect()
 }
 
+/// Browse `params` of a playlist's "Default ordering" (its manual
+/// order), the same for every playlist: read from the sort menu's
+/// `NO_SORT` reload token (field 3 of the browse request).
+pub(crate) const MANUAL_ORDER_PARAMS: &str = "oAYBwgYCIgDaCAA=";
+
+/// True when a first playlist page shows a saved sort other than the
+/// manual order: its sort menu has a selected entry whose command key
+/// does not name `NO_SORT`. Pages without a sort menu (Liked Music,
+/// mixes) and unparseable JSON read as unsorted.
+pub(crate) fn playlist_page_sorted(raw: &str) -> bool {
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(raw) else {
+        return false;
+    };
+    let Some(items) = value
+        .pointer("/contents/twoColumnBrowseResultsRenderer/secondaryContents/sectionListRenderer/contents/0/musicPlaylistShelfRenderer/header/musicSideAlignedItemRenderer/startItems")
+        .and_then(serde_json::Value::as_array)
+    else {
+        return false;
+    };
+    items
+        .iter()
+        .filter_map(|i| i.pointer("/sortFilterSubMenuRenderer/subMenuItems"))
+        .filter_map(serde_json::Value::as_array)
+        .flatten()
+        .filter(|item| item.get("selected").and_then(serde_json::Value::as_bool) == Some(true))
+        .filter_map(|item| {
+            item.pointer("/navigationEndpoint/executeEntityCommand/commandEntityKey")
+                .and_then(serde_json::Value::as_str)
+        })
+        .any(|key| {
+            let key = key.replace("%3D", "=").replace("%3d", "=");
+            let decoded = decode_base64(&key).unwrap_or_default();
+            !String::from_utf8_lossy(&decoded).contains("_NO_SORT")
+        })
+}
+
+/// Lenient base64 (standard or URL-safe alphabet, padding optional).
+/// `None` on any other character.
+pub(crate) fn decode_base64(text: &str) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(text.len() * 3 / 4);
+    let (mut acc, mut bits) = (0u32, 0u32);
+    for c in text.bytes().filter(|c| *c != b'=') {
+        let v = match c {
+            b'A'..=b'Z' => c - b'A',
+            b'a'..=b'z' => c - b'a' + 26,
+            b'0'..=b'9' => c - b'0' + 52,
+            b'+' | b'-' => 62,
+            b'/' | b'_' => 63,
+            _ => return None,
+        };
+        acc = (acc << 6) | u32::from(v);
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((acc >> bits) as u8);
+            acc &= (1 << bits) - 1;
+        }
+    }
+    Some(out)
+}
+
+/// Moves that turn a server playlist into `target` order, for
+/// `ACTION_MOVE_VIDEO_BEFORE`: `(setVideoId, successor setVideoId)`,
+/// `None` = to the end. `server` is the manual order as
+/// `(video_id, set_video_id)` rows; `target` the wanted video order.
+/// Ids on only one side are left alone (a song added here and not yet
+/// pushed, or added elsewhere), and a song listed twice moves its first
+/// row only. Keeps the longest run already in order and moves the rest,
+/// back to front, each right before its wanted successor: one drag is
+/// one move, and replaying a pushed order is no move at all.
+pub(crate) fn playlist_order_moves(
+    server: &[(String, String)],
+    target: &[String],
+) -> Vec<(String, Option<String>)> {
+    let mut first_row: std::collections::HashMap<&str, (usize, &str)> =
+        std::collections::HashMap::new();
+    for (i, (vid, set)) in server.iter().enumerate() {
+        first_row.entry(vid.as_str()).or_insert((i, set.as_str()));
+    }
+    let mut seen = std::collections::HashSet::new();
+    let rows: Vec<(usize, &str)> = target
+        .iter()
+        .filter(|id| seen.insert(id.as_str()))
+        .filter_map(|id| first_row.get(id.as_str()).copied())
+        .collect();
+    let keep = longest_increasing(&rows.iter().map(|r| r.0).collect::<Vec<_>>());
+    let mut moves = Vec::new();
+    for i in (0..rows.len()).rev() {
+        if !keep[i] {
+            let successor = rows.get(i + 1).map(|r| r.1.to_string());
+            moves.push((rows[i].1.to_string(), successor));
+        }
+    }
+    moves
+}
+
+/// Membership mask of one longest strictly increasing subsequence.
+fn longest_increasing(values: &[usize]) -> Vec<bool> {
+    // Patience sorting with back links: `tails[k]` = index of the
+    // smallest tail of an increasing run of length k + 1.
+    let mut tails: Vec<usize> = Vec::new();
+    let mut prev = vec![usize::MAX; values.len()];
+    for (i, &v) in values.iter().enumerate() {
+        let k = tails.partition_point(|&t| values[t] < v);
+        if k > 0 {
+            prev[i] = tails[k - 1];
+        }
+        if k == tails.len() {
+            tails.push(i);
+        } else {
+            tails[k] = i;
+        }
+    }
+    let mut keep = vec![false; values.len()];
+    let mut at = tails.last().copied();
+    while let Some(i) = at {
+        keep[i] = true;
+        at = (prev[i] != usize::MAX).then_some(prev[i]);
+    }
+    keep
+}
+
+/// `browse/edit_playlist` with raw actions (moves have no typed query
+/// upstream). Read with `raw_json_query`; success is checked on the
+/// JSON (`status: STATUS_SUCCEEDED`).
+struct RawEditPlaylistQuery {
+    playlist_id: String,
+    actions: Vec<serde_json::Value>,
+}
+
+/// Output marker for [`RawEditPlaylistQuery`] (never parsed into).
+#[derive(Debug)]
+struct RawEditOutcome;
+
+impl ytmapi_rs::query::PostQuery for RawEditPlaylistQuery {
+    fn header(&self) -> serde_json::Map<String, serde_json::Value> {
+        let mut body = serde_json::Map::new();
+        body.insert("playlistId".into(), self.playlist_id.clone().into());
+        body.insert("actions".into(), self.actions.clone().into());
+        body
+    }
+    fn params(&self) -> Vec<(&str, std::borrow::Cow<'_, str>)> {
+        Vec::new()
+    }
+    fn path(&self) -> &str {
+        "browse/edit_playlist"
+    }
+}
+
+impl<A: ytmapi_rs::auth::AuthToken> ytmapi_rs::query::Query<A> for RawEditPlaylistQuery {
+    type Output = RawEditOutcome;
+    type Method = ytmapi_rs::query::PostMethod;
+}
+
+impl ytmapi_rs::parse::ParseFrom<RawEditPlaylistQuery> for RawEditOutcome {
+    fn parse_from(p: ytmapi_rs::ProcessedResult<RawEditPlaylistQuery>) -> ytmapi_rs::Result<Self> {
+        let _ = p;
+        Ok(RawEditOutcome)
+    }
+}
+
+/// Moves sent per `edit_playlist` request.
+const MOVES_PER_REQUEST: usize = 50;
+
 /// First page of a playlist read as raw JSON (see [`raw_playlist_pages`]).
 ///
 /// Upstream's `raw_json_stream` finds the next page through the typed
@@ -1578,7 +1790,12 @@ pub(crate) fn playlist_added_times(raw: &str, now: i64) -> Vec<(String, i64)> {
 /// continuation token and every raw reader stopped at the first 100
 /// rows. This query wraps the same `browse` request; the token is read
 /// straight from the page JSON ([`playlist_continuation_token`]).
-struct TolerantPlaylistQuery<'q, 'a>(&'q ytmapi_rs::query::GetPlaylistTracksQuery<'a>);
+///
+/// `params` (see [`MANUAL_ORDER_PARAMS`]) picks a sort for the read.
+struct TolerantPlaylistQuery<'q, 'a> {
+    base: &'q ytmapi_rs::query::GetPlaylistTracksQuery<'a>,
+    params: Option<&'static str>,
+}
 
 /// Output marker for the raw playlist queries: pages are read with
 /// `raw_json_query`, so nothing is ever parsed into it.
@@ -1587,13 +1804,17 @@ struct RawPlaylistPage;
 
 impl ytmapi_rs::query::PostQuery for TolerantPlaylistQuery<'_, '_> {
     fn header(&self) -> serde_json::Map<String, serde_json::Value> {
-        self.0.header()
+        let mut body = self.base.header();
+        if let Some(params) = self.params {
+            body.insert("params".into(), params.into());
+        }
+        body
     }
     fn params(&self) -> Vec<(&str, std::borrow::Cow<'_, str>)> {
-        self.0.params()
+        self.base.params()
     }
     fn path(&self) -> &str {
-        self.0.path()
+        self.base.path()
     }
 }
 
@@ -1742,10 +1963,32 @@ where
     // closures defeat the `Send` proof of the iced tasks awaiting this.
     let fetch = |token: Option<String>| async move {
         match token {
-            None => client
-                .raw_json_query::<TolerantPlaylistQuery>(TolerantPlaylistQuery(query))
-                .await
-                .map_err(|e| e.to_string()),
+            None => {
+                let first = |params| {
+                    client.raw_json_query::<TolerantPlaylistQuery>(TolerantPlaylistQuery {
+                        base: query,
+                        params,
+                    })
+                };
+                let page = first(None).await.map_err(|e| e.to_string())?;
+                // The owner's saved sort (Newest first, Title...) applies
+                // to every reader: ask again for the manual order, so the
+                // stored order and the Manual pick match YouTube Music.
+                if !playlist_page_sorted(&page) {
+                    return Ok(page);
+                }
+                match first(Some(MANUAL_ORDER_PARAMS)).await {
+                    Ok(manual) if !playlist_page_sorted(&manual) => Ok(manual),
+                    Ok(_) => {
+                        crate::app_log::warn(
+                            "yutu-import",
+                            "playlist manual order refused, keeping the sorted view",
+                        );
+                        Ok(page)
+                    }
+                    Err(e) => Err(e.to_string()),
+                }
+            }
             Some(token) => client
                 .raw_json_query::<TolerantContinuationQuery>(TolerantContinuationQuery {
                     base: query,

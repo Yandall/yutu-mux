@@ -890,6 +890,52 @@ impl AppState {
         )
     }
 
+    /// Push a playlist's manual order (best effort): moves planned
+    /// against the server's current order, `browse/edit_playlist` with
+    /// `ACTION_MOVE_VIDEO_BEFORE`.
+    #[cfg(feature = "innertube")]
+    pub(crate) fn playlist_order_sync_task(
+        playlist_id: String,
+        order: Vec<String>,
+    ) -> iced::Task<Message> {
+        if !Self::is_server_playlist(&playlist_id) || !Self::has_session() {
+            return iced::Task::none();
+        }
+        iced::Task::perform(
+            async move {
+                let result = match Self::session_backend().await {
+                    Ok(b) => b.reorder_server_playlist(&playlist_id, &order).await,
+                    Err(e) => Err(e),
+                };
+                (playlist_id, order, result)
+            },
+            |(playlist_id, order, result)| Self::ordered_msg(playlist_id, order, result),
+        )
+    }
+
+    /// Result message for one server playlist reorder.
+    #[cfg(feature = "innertube")]
+    pub(crate) fn ordered_msg(
+        playlist_id: String,
+        order: Vec<String>,
+        result: Result<(), String>,
+    ) -> Message {
+        Message::ServerPlaylistSynced {
+            detail: format!("YouTube reorder of {playlist_id} failed"),
+            op: PlaylistSyncOp::Order { playlist_id, order },
+            result,
+        }
+    }
+
+    /// Offline builds: server sync is a no-op (local state is the truth).
+    #[cfg(not(feature = "innertube"))]
+    pub(crate) fn playlist_order_sync_task(
+        _playlist_id: String,
+        _order: Vec<String>,
+    ) -> iced::Task<Message> {
+        iced::Task::none()
+    }
+
     /// Offline builds: server sync is a no-op (local state is the truth).
     #[cfg(not(feature = "innertube"))]
     pub(crate) fn like_sync_task(_track_id: String, _liked: bool) -> iced::Task<Message> {
@@ -1148,6 +1194,10 @@ impl AppState {
                     && pid.is_some_and(|id| Self::is_server_playlist(id) && exists(id))
             }
             "create" => op.title.is_some() && pid.is_some_and(exists),
+            "order" => {
+                op.title.is_some()
+                    && pid.is_some_and(|id| Self::is_server_playlist(id) && exists(id))
+            }
             _ => false,
         }
     }
@@ -1205,6 +1255,13 @@ impl AppState {
                 let (pid, title) = (playlist_id?, title?);
                 let result = backend.rename_server_playlist(&pid, &title).await;
                 Self::renamed_msg(pid, title, result)
+            }
+            "order" => {
+                // The order to push rides in `title`, one id per line.
+                let pid = playlist_id?;
+                let order: Vec<String> = title?.lines().map(str::to_string).collect();
+                let result = backend.reorder_server_playlist(&pid, &order).await;
+                Self::ordered_msg(pid, order, result)
             }
             "create" => {
                 let (local_id, title) = (playlist_id?, title?);

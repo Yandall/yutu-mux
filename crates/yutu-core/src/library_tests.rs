@@ -1009,3 +1009,32 @@ fn server_added_times_replace_sync_stamps() {
         .collect();
     assert_eq!(ids, vec!["a", "b", "c"]);
 }
+
+/// One pending `order` push per playlist (a newer reorder replaces the
+/// older), it holds the list back from sync like add/remove, only a
+/// push of the queued order clears it, and a delete drops it.
+#[test]
+fn pending_order_push_is_one_per_playlist() {
+    let s = LibraryStore::in_memory().unwrap();
+    s.record_pending("order", Some("PL1"), None, Some("a\nb"))
+        .unwrap();
+    s.record_pending("order", Some("PL1"), None, Some("b\na"))
+        .unwrap();
+    s.record_pending("order", Some("PL2"), None, Some("x\ny"))
+        .unwrap();
+    let orders = |s: &LibraryStore| {
+        s.pending_ops()
+            .unwrap()
+            .into_iter()
+            .filter(|o| o.op == "order")
+            .count()
+    };
+    assert_eq!(orders(&s), 2);
+    assert!(s.has_playlist_pending("PL1").unwrap());
+    s.record_pending("delete", Some("PL1"), None, None).unwrap();
+    assert_eq!(orders(&s), 1);
+    s.clear_pending_titled("order", "PL2", "y\nx").unwrap();
+    assert!(s.has_playlist_pending("PL2").unwrap(), "stale push");
+    s.clear_pending_titled("order", "PL2", "x\ny").unwrap();
+    assert!(!s.has_playlist_pending("PL2").unwrap());
+}
