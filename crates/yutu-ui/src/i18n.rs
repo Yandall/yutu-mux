@@ -904,6 +904,12 @@ impl Language {
     pub fn report_plays_hint(self) -> String {
         self.tr("report-plays-hint")
     }
+    pub fn hide_explicit_label(self) -> String {
+        self.tr("hide-explicit-label")
+    }
+    pub fn hide_explicit_hint(self) -> String {
+        self.tr("hide-explicit-hint")
+    }
     pub fn appearance_section(self) -> String {
         self.tr("appearance-section")
     }

@@ -108,7 +108,8 @@ impl AppState {
                         &t.title,
                         &t.artist,
                         12,
-                        tk().text
+                        tk().text,
+                        self.is_explicit(t)
                     ))
                     .style(row_click)
                     .on_press(Message::PlayNow(t.id.clone()))
@@ -468,6 +469,7 @@ impl AppState {
                 &t.artist,
                 12,
                 if is_current { tk().accent } else { tk().text },
+                self.is_explicit(t)
             ))
             .padding(1)
             .width(Fill),
@@ -642,7 +644,7 @@ impl AppState {
                 let ghost: iced::Element<'_, Message> = container(
                     row![
                         self.thumb(&t),
-                        Self::track_text(&t.title, &t.artist, 12, tk().text),
+                        Self::track_text(&t.title, &t.artist, 12, tk().text, self.is_explicit(&t)),
                     ]
                     .spacing(6)
                     .align_y(iced::alignment::Vertical::Center)
@@ -676,9 +678,15 @@ impl AppState {
                 let ghost: iced::Element<'_, Message> = container(
                     row![
                         container(self.thumb(&t)).padding(2),
-                        container(Self::track_text_single(&t.title, &t.artist, 14, tk().text))
-                            .padding(3)
-                            .width(Fill),
+                        container(Self::track_text_single(
+                            &t.title,
+                            &t.artist,
+                            14,
+                            tk().text,
+                            self.is_explicit(&t)
+                        ))
+                        .padding(3)
+                        .width(Fill),
                         text(fmt_len(self.track_secs(&t)))
                             .size(12)
                             .color(tk().text_muted),
@@ -815,7 +823,8 @@ impl AppState {
                                 &t.title,
                                 &t.artist,
                                 12,
-                                tk().text
+                                tk().text,
+                                self.is_explicit(t)
                             ))
                             .style(row_click)
                             .on_press(Message::PlayAutoplay(i))
@@ -2907,7 +2916,8 @@ impl AppState {
                         &t.title,
                         &t.artist,
                         14,
-                        tk().text
+                        tk().text,
+                        self.is_explicit(t)
                     ))
                     .style(row_click)
                     .on_press(Message::PlayNow(t.id.clone()))
@@ -3264,7 +3274,10 @@ impl AppState {
                             // Server relevance order straight from the
                             // unfiltered response: top hit in the hero
                             // card, shelves as type-labelled rows.
-                            let hero_hit = top_hero(&self.all_results);
+                            // Hidden explicit songs drop out of both.
+                            let hero_hit = top_hero(&self.all_results).filter(
+                                |h| !matches!(h, SearchHit::Song(t) if self.hides_track(t)),
+                            );
                             let hero: iced::Element<'_, Message> = match &hero_hit {
                                 Some(h) => self.search_hero(h),
                                 None => text("").size(1).into(),
@@ -3272,6 +3285,9 @@ impl AppState {
                             let rows: Vec<iced::Element<'_, Message>> =
                                 order_all_hits(&self.all_results)
                                     .into_iter()
+                                    .filter(
+                                        |h| !matches!(h, SearchHit::Song(t) if self.hides_track(t)),
+                                    )
                                     .map(|h| self.search_hit_row(&h))
                                     .collect();
                             column![chips, hero, column(rows).spacing(2),]
@@ -3283,6 +3299,7 @@ impl AppState {
                                 .results
                                 .tracks
                                 .iter()
+                                .filter(|t| !self.hides_track(t))
                                 .enumerate()
                                 .map(|(i, t)| {
                                     self.numbered_track_row("search", t, i + 1, &RowPlay::Now)
@@ -3566,6 +3583,7 @@ impl AppState {
                             .color(tk().text_muted),
                     ]
                     .spacing(4),
+                    self.hide_explicit_setting(),
                     settings_input(eq_group),
                     settings_input(eq_warn),
                     settings_input(eq_panel),
@@ -3752,6 +3770,7 @@ impl AppState {
                     };
                     let rows: Vec<iced::Element<'_, Message>> = songs
                         .iter()
+                        .filter(|t| !self.hides_track(t))
                         .take(5)
                         .enumerate()
                         .map(|(i, t)| self.artist_top_row(t, i + 1, id))
@@ -3763,6 +3782,7 @@ impl AppState {
                     (
                         display
                             .iter()
+                            .filter(|t| !self.hides_track(t))
                             .take(10)
                             .enumerate()
                             .map(|(i, t)| self.numbered_track_row("artist", t, i + 1, &play))
@@ -3898,9 +3918,10 @@ impl AppState {
                 let rows: Vec<iced::Element<'_, Message>> = if pending {
                     self.skeleton_rows(8, SkelRow::ALBUM)
                 } else {
-                    tracks
-                        .iter()
-                        .enumerate()
+                    // Hidden songs keep their place: numbers stay the
+                    // album's own track numbers.
+                    self.shown_tracks(&tracks)
+                        .into_iter()
                         .map(|(i, t)| self.album_track_row(t, i + 1, &play))
                         .collect()
                 };
@@ -3985,6 +4006,7 @@ impl AppState {
                 } else {
                     tracks
                         .iter()
+                        .filter(|t| !self.hides_track(t))
                         .enumerate()
                         .map(|(i, t)| self.numbered_track_row("remote-pl", t, i + 1, &play))
                         .collect()
@@ -4068,19 +4090,24 @@ impl AppState {
                     // whole playlist from that song on exactly like the
                     // unfiltered view. Drag reorder pauses while filtered
                     // (a partial list has no honest drop slots).
+                    // Hidden explicit songs filter the same way.
                     let q = self.playlist_filter.trim().to_lowercase();
-                    let filtering = !q.is_empty();
+                    let hiding = self.hide_explicit && ordered.iter().any(|t| self.hides_track(t));
+                    let filtering = !q.is_empty() || hiding;
                     let list: iced::Element<'_, Message> = if filtering {
                         let rows: Vec<iced::Element<'_, Message>> = ordered
                             .iter()
                             .enumerate()
                             .filter(|(_, t)| {
-                                t.title.to_lowercase().contains(&q)
-                                    || t.artist.to_lowercase().contains(&q)
+                                !self.hides_track(t)
+                                    && (t.title.to_lowercase().contains(&q)
+                                        || t.artist.to_lowercase().contains(&q))
                             })
                             .map(|(i, t)| self.playlist_track_row(&pid, t, i))
                             .collect();
-                        if rows.is_empty() {
+                        if rows.is_empty() && q.is_empty() {
+                            text("").size(1).into()
+                        } else if rows.is_empty() {
                             text(self.language.no_songs_for(self.playlist_filter.trim()))
                                 .size(12)
                                 .color(tk().text_muted)

@@ -33,6 +33,11 @@ pub struct Track {
     /// for old caches and non-search sources.
     #[serde(default)]
     pub is_video: bool,
+    /// True when YouTube Music marks the song explicit (the "E" badge).
+    /// Defaults to false for old caches and sources without the badge
+    /// (uploads, plain videos).
+    #[serde(default)]
+    pub explicit: bool,
 }
 
 /// Rewrite a YTM `=wNN-hNN` thumbnail URL to the requested width (same

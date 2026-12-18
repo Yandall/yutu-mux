@@ -36,7 +36,9 @@
 use std::path::Path;
 
 use ytmapi_rs::auth::oauth::OAuthToken;
-use ytmapi_rs::common::{AlbumID, ArtistChannelID, PlaylistID, Thumbnail, VideoID, YoutubeID};
+use ytmapi_rs::common::{
+    AlbumID, ArtistChannelID, Explicit, PlaylistID, Thumbnail, VideoID, YoutubeID,
+};
 use ytmapi_rs::parse::{
     AlbumSong, ArtistSong, PlaylistItem, SearchResultAlbum, SearchResultArtist,
     SearchResultFeaturedPlaylist, SearchResultPlaylist, SearchResultSong, TableListSong,
@@ -1151,22 +1153,15 @@ impl InnertubeBackend {
     ///
     /// Auth: works on ALL backends including anonymous
     /// (`GetWatchPlaylistQuery` is `impl<A: AuthToken>` upstream).
+    ///
+    /// Read raw, then parsed by upstream: the typed rows drop the
+    /// explicit badge, so it is taken from the raw page first.
     pub async fn recommendations_for(&self, video_id: &str) -> Result<Vec<Track>, String> {
-        let tracks = match &self.inner {
-            Inner::Anonymous(client) => client
-                .get_watch_playlist_from_video_id(VideoID::from_raw(video_id))
-                .await
-                .map_err(|e| format!("recommendations failed: {e}"))?,
-            Inner::Cookie(client) => client
-                .get_watch_playlist_from_video_id(VideoID::from_raw(video_id))
-                .await
-                .map_err(|e| format!("recommendations failed: {e}"))?,
-            Inner::OAuth(client) => client
-                .get_watch_playlist_from_video_id(VideoID::from_raw(video_id))
-                .await
-                .map_err(|e| format!("recommendations failed: {e}"))?,
-        };
-        Ok(tracks.iter().map(watch_track_to_track).collect())
+        match &self.inner {
+            Inner::Anonymous(client) => watch_playlist(client, video_id).await,
+            Inner::Cookie(client) => watch_playlist(client, video_id).await,
+            Inner::OAuth(client) => watch_playlist(client, video_id).await,
+        }
     }
 
     /// YouTube Music lyrics for `video_id` as plain text lines.
@@ -1652,6 +1647,31 @@ where
     page_with_retries(fetch, what, 500, on_page).await
 }
 
+/// Watch playlist (radio) for `video_id` with explicit flags (see
+/// [`InnertubeBackend::recommendations_for`]).
+async fn watch_playlist<A>(client: &YtMusic<A>, video_id: &str) -> Result<Vec<Track>, String>
+where
+    A: ytmapi_rs::auth::AuthToken,
+{
+    type Q<'a> = ytmapi_rs::query::GetWatchPlaylistQuery<VideoID<'a>>;
+    let query = Q::new_from_video_id(VideoID::from_raw(video_id));
+    let raw = client
+        .raw_json_query::<Q>(&query)
+        .await
+        .map_err(|e| format!("recommendations failed: {e}"))?;
+    let explicit = explicit_watch_ids(&raw);
+    let tracks = ytmapi_rs::process_json::<Q, A>(raw, &query)
+        .map_err(|e| format!("recommendations failed: {e}"))?;
+    Ok(tracks
+        .iter()
+        .map(|t| {
+            let mut track = watch_track_to_track(t);
+            track.explicit = explicit.contains(&track.id);
+            track
+        })
+        .collect())
+}
+
 /// Paging loop over `fetch` (token `None` = first page): each page goes
 /// to `on_page`, then the next token comes from the page itself
 /// ([`playlist_continuation_token`]). A failed page is asked for again
@@ -2124,6 +2144,7 @@ pub(crate) fn song_to_track(song: &SearchResultSong) -> Track {
         thumbnail_large_url: pick_large_thumb_url(&song.thumbnails),
         plays: is_play_count(&song.plays).then(|| song.plays.clone()),
         is_video: false,
+        explicit: song.explicit == Explicit::IsExplicit,
     }
 }
 
@@ -2204,6 +2225,7 @@ pub(crate) fn artist_song_to_track(song: &ArtistSong) -> Track {
         thumbnail_large_url: None,
         plays: is_play_count(&song.plays).then(|| song.plays.clone()),
         is_video: false,
+        explicit: song.explicit == Explicit::IsExplicit,
     }
 }
 
@@ -2223,6 +2245,7 @@ pub(crate) fn album_song_to_track(song: &AlbumSong, artist: &str, album: &str) -
         thumbnail_large_url: None,
         plays: is_play_count(&song.plays).then(|| song.plays.clone()),
         is_video: false,
+        explicit: song.explicit == Explicit::IsExplicit,
     }
 }
 
@@ -2241,6 +2264,7 @@ pub(crate) fn table_song_to_track(song: &TableListSong) -> Track {
         thumbnail_large_url: pick_large_thumb_url(&song.thumbnails),
         plays: None,
         is_video: false,
+        explicit: song.explicit == Explicit::IsExplicit,
     }
 }
 
@@ -2260,6 +2284,7 @@ pub(crate) fn playlist_item_to_track(item: &PlaylistItem) -> Option<Track> {
             thumbnail_large_url: pick_large_thumb_url(&song.thumbnails),
             plays: None,
             is_video: false,
+            explicit: song.explicit == Explicit::IsExplicit,
         }),
         PlaylistItem::Video(video) => Some(Track {
             id: video.video_id.get_raw().to_string(),
@@ -2272,6 +2297,7 @@ pub(crate) fn playlist_item_to_track(item: &PlaylistItem) -> Option<Track> {
             thumbnail_large_url: pick_large_thumb_url(&video.thumbnails),
             plays: None,
             is_video: true,
+            explicit: false,
         }),
         PlaylistItem::UploadSong(song) => Some(Track {
             id: song.video_id.get_raw().to_string(),
@@ -2288,6 +2314,7 @@ pub(crate) fn playlist_item_to_track(item: &PlaylistItem) -> Option<Track> {
             thumbnail_large_url: None,
             plays: None,
             is_video: false,
+            explicit: false,
         }),
         PlaylistItem::Episode(_) => None,
     }
@@ -2307,6 +2334,7 @@ pub(crate) fn watch_track_to_track(track: &WatchPlaylistTrack) -> Track {
         thumbnail_large_url: pick_large_thumb_url(&track.thumbnails),
         plays: None,
         is_video: false,
+        explicit: false,
     }
 }
 
@@ -2414,7 +2442,51 @@ pub(crate) fn tolerant_row_to_track(item: &serde_json::Value) -> Option<Track> {
         thumbnail_large_url: large,
         plays: None,
         is_video,
+        explicit: has_explicit_badge(r),
     })
+}
+
+/// True when a raw renderer (list row, two-row card, top card, radio
+/// panel row) carries YouTube Music's explicit badge: an inline badge
+/// whose icon is `MUSIC_EXPLICIT_BADGE`, under `badges` or
+/// `subtitleBadges`.
+pub(crate) fn has_explicit_badge(r: &serde_json::Value) -> bool {
+    ["badges", "subtitleBadges"]
+        .iter()
+        .filter_map(|k| r.get(*k).and_then(serde_json::Value::as_array))
+        .flatten()
+        .any(|b| {
+            b.pointer("/musicInlineBadgeRenderer/icon/iconType")
+                .and_then(serde_json::Value::as_str)
+                == Some("MUSIC_EXPLICIT_BADGE")
+        })
+}
+
+/// Video ids of every explicit radio row in a raw watch-playlist
+/// response (`playlistPanelVideoRenderer`, wrapped or not). Upstream's
+/// typed watch rows drop the badge, so this reads it from the raw page.
+pub(crate) fn explicit_watch_ids(raw: &str) -> std::collections::HashSet<String> {
+    fn walk(v: &serde_json::Value, out: &mut std::collections::HashSet<String>) {
+        match v {
+            serde_json::Value::Object(map) => {
+                if let Some(row) = map.get("playlistPanelVideoRenderer") {
+                    if has_explicit_badge(row) {
+                        if let Some(id) = row.get("videoId").and_then(serde_json::Value::as_str) {
+                            out.insert(id.to_string());
+                        }
+                    }
+                }
+                map.values().for_each(|c| walk(c, out));
+            }
+            serde_json::Value::Array(items) => items.iter().for_each(|c| walk(c, out)),
+            _ => {}
+        }
+    }
+    let mut out = std::collections::HashSet::new();
+    if let Ok(v) = serde_json::from_str::<serde_json::Value>(raw) {
+        walk(&v, &mut out);
+    }
+    out
 }
 
 /// All run texts of flex column `col` (empty when absent).

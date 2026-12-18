@@ -696,6 +696,8 @@ pub enum Message {
     /// Report plays to YouTube Music on/off (Sync toggle,
     /// `ctl report-plays`).
     SetReportPlays(bool),
+    /// Hide explicit songs on/off (Settings toggle, `ctl hide-explicit`).
+    SetHideExplicit(bool),
     /// A play report finished (logged only).
     PlayReported {
         id: String,

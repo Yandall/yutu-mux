@@ -87,7 +87,13 @@ impl AppState {
                         .style(accent_button)
                         .on_press(Message::PlayNow(t.id.clone()))
                         .padding(6),
-                    Self::track_text_single(&t.title, &t.artist, 14, tk().text),
+                    Self::track_text_single(
+                        &t.title,
+                        &t.artist,
+                        14,
+                        tk().text,
+                        self.is_explicit(t)
+                    ),
                     song_meta_text(self.row_plays(t), self.track_secs(t)),
                     self.row_heart(t),
                     button(btn_icon("ellipsis", 15.0, tk().text_muted))
@@ -146,7 +152,8 @@ impl AppState {
                         &t.title,
                         &t.artist,
                         14,
-                        tk().text
+                        tk().text,
+                        self.is_explicit(t)
                     ))
                     .style(row_click)
                     .on_press(play_here_text)
@@ -233,7 +240,8 @@ impl AppState {
                         &t.title,
                         &t.artist,
                         14,
-                        tk().text
+                        tk().text,
+                        self.is_explicit(t)
                     ))
                     .padding(3)
                     .width(Fill),
@@ -320,16 +328,28 @@ impl AppState {
         let menu_id = t.id.clone();
         let plays = t.plays.as_deref().map(str::trim).filter(|s| !s.is_empty());
         let meta = song_meta(plays, self.track_secs(t));
+        let explicit = self.is_explicit(t);
+        let title = btn_text(
+            truncate_title(
+                &t.title,
+                if explicit {
+                    30 - EXPLICIT_TITLE_CHARS
+                } else {
+                    30
+                },
+            ),
+            13,
+        )
+        .color(tk().text)
+        .wrapping(Wrapping::None);
+        let title = if explicit { title } else { title.width(Fill) };
         mouse_area(
             container(
                 row_button(
                     row![
                         self.thumb_sized(t, 32.0),
                         column![
-                            btn_text(truncate_title(&t.title, 30), 13)
-                                .color(tk().text)
-                                .width(Fill)
-                                .wrapping(Wrapping::None),
+                            with_explicit_badge(title, explicit),
                             btn_text(truncate_title(&t.artist, 28), 11)
                                 .color(tk().text_muted)
                                 .width(Fill)
@@ -638,7 +658,7 @@ impl AppState {
                         text(self.language.top_result())
                             .size(12)
                             .color(tk().text_muted),
-                        text(t.title.clone()).size(20),
+                        with_explicit_badge(text(t.title.clone()).size(20), self.is_explicit(t)),
                         text(Self::hero_song_subtitle(
                             t.is_video,
                             &t.artist,
@@ -824,7 +844,8 @@ impl AppState {
                         &t.title,
                         &format!("{} · {}", self.language.track_kind(t.is_video), t.artist),
                         14,
-                        tk().text
+                        tk().text,
+                        self.is_explicit(t)
                     ),
                     song_meta_text(self.row_plays(t), self.track_secs(t)),
                     heart,

@@ -4,6 +4,9 @@
 
 ### Added
 
+- Explicit songs show a small "E" label beside their title (#189).
+- Settings > Playback: "Hide explicit songs" keeps them out of search,
+  lists and autoplay (off by default, also `ctl hide-explicit`) (#189).
 - Copy link: right-click a song, album, artist or playlist to copy its
   YouTube Music link (also `ctl link`).
 - Artist pages: Subscribe button with the subscriber count, and a

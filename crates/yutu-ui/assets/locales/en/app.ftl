@@ -374,6 +374,8 @@ eq-off-failed = EQ off (saved; { $e })
 
 volume-leveling = Level volume between songs
 volume-leveling-hint = Plays every song at a similar loudness.
+hide-explicit-label = Hide explicit songs
+hide-explicit-hint = Songs marked E leave search, albums, artists, playlists and autoplay.
 leveling-on = Volume leveling on
 leveling-off = Volume leveling off
 leveling-saved = Volume leveling saved (needs the mpv backend to apply)

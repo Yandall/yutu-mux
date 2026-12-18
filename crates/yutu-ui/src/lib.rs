@@ -60,6 +60,8 @@ mod artist_shelves;
 #[cfg(test)]
 mod artist_shelves_tests;
 mod dialogs_menus;
+mod explicit;
+pub(crate) use explicit::*;
 mod library_ops;
 mod lifecycle;
 #[cfg(target_os = "macos")]

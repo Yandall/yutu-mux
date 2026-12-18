@@ -756,6 +756,7 @@ impl AppState {
             }
             Message::SetLyricsRomaji(on) => return self.set_lyrics_romaji(on),
             Message::SetReportPlays(on) => self.set_report_plays(on),
+            Message::SetHideExplicit(on) => self.set_hide_explicit(on),
             Message::PlayReported { id, result } => self.on_play_reported(&id, result),
             #[cfg(feature = "romaji")]
             Message::RomajiReady(result) => self.romaji_ready(result),
@@ -1730,6 +1731,7 @@ impl AppState {
                                 t.id != seed
                                     && !known.contains(&t.id)
                                     && !self.disliked.contains(&t.id)
+                                    && !self.hides_track(t)
                             })
                             .collect();
                         if fresh.is_empty() {

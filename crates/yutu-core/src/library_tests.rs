@@ -115,6 +115,7 @@ fn rename_playlist_updates_title_only() {
         thumbnail_large_url: None,
         plays: None,
         is_video: false,
+        explicit: false,
     };
     s.add_to_playlist("u1", &t).unwrap();
     s.rename_playlist("u1", "Evening").unwrap();
@@ -301,6 +302,7 @@ fn playlists_crud_persists() {
         thumbnail_large_url: None,
         plays: None,
         is_video: false,
+        explicit: false,
     };
     s.add_to_playlist("u1", &t).unwrap();
     s.add_to_playlist("u1", &t).unwrap(); // deduped
@@ -329,6 +331,7 @@ fn server_playlist_sync_refreshes_title_and_tracks() {
         thumbnail_large_url: None,
         plays: None,
         is_video: false,
+        explicit: false,
     };
     s.sync_server_playlist("PL1", "Road Trip", &[mk("a"), mk("b")])
         .unwrap();
@@ -357,6 +360,7 @@ fn remove_from_middle_keeps_order() {
         thumbnail_large_url: None,
         plays: None,
         is_video: false,
+        explicit: false,
     };
     s.create_playlist("u1", "Gym").unwrap();
     for id in ["a", "b", "c", "d"] {
@@ -404,6 +408,7 @@ fn big_playlist_sync_and_remove_round_trips() {
             thumbnail_large_url: None,
             plays: None,
             is_video: false,
+            explicit: false,
         })
         .collect();
     s.sync_server_playlist("PLbig", "Big", &tracks).unwrap();
@@ -431,6 +436,7 @@ fn playlist_art_round_trips() {
         thumbnail_large_url: Some("https://example.invalid/l".into()),
         plays: None,
         is_video: false,
+        explicit: false,
     };
     s.add_to_playlist("u1", &t).unwrap();
     let lists = s.user_playlists().unwrap();
@@ -494,6 +500,7 @@ fn cached_fixture(id: &str) -> Track {
         thumbnail_large_url: Some("https://example.invalid/l".into()),
         plays: None,
         is_video: false,
+        explicit: false,
     }
 }
 
@@ -547,6 +554,7 @@ fn bare_id_rows_never_poison_cache() {
         thumbnail_large_url: None,
         plays: None,
         is_video: false,
+        explicit: false,
     };
     s.upsert_track(&bare).unwrap();
     assert!(s.cached_track("ghost").unwrap().is_none());
@@ -580,6 +588,7 @@ fn upsert_heals_pre_art_playlist_rows() {
         thumbnail_large_url: None,
         plays: None,
         is_video: false,
+        explicit: false,
     };
     s.add_to_playlist("u1", &bare).unwrap();
     assert!(s.user_playlists().unwrap()[0].tracks[0]
@@ -819,4 +828,43 @@ fn playlist_rows_store_and_heal_album_ids() {
     s.upsert_track(&without).unwrap();
     let rows = &s.user_playlists().unwrap()[0].tracks;
     assert_eq!(rows[1].album_id.as_deref(), Some("MPREb_bbbb"));
+}
+
+#[test]
+fn explicit_flag_persists_and_stays_sticky() {
+    let s = LibraryStore::in_memory().unwrap();
+    let explicit = Track {
+        explicit: true,
+        ..cached_fixture("e1")
+    };
+    s.upsert_track(&explicit).unwrap();
+    assert!(s.cached_track("e1").unwrap().unwrap().explicit);
+    // A source without the badge never clears a known flag.
+    s.upsert_track(&cached_fixture("e1")).unwrap();
+    assert!(s.cached_track("e1").unwrap().unwrap().explicit);
+    assert!(s.all_cached_tracks().unwrap().iter().any(|t| t.explicit));
+    // Playlist rows keep it, and stored rows learn it later.
+    s.create_playlist("u1", "Mix").unwrap();
+    s.add_to_playlist("u1", &explicit).unwrap();
+    s.add_to_playlist("u1", &cached_fixture("e2")).unwrap();
+    let rows = &s.user_playlists().unwrap()[0].tracks;
+    assert!(rows[0].explicit);
+    assert!(!rows[1].explicit);
+    s.upsert_track(&Track {
+        explicit: true,
+        ..cached_fixture("e2")
+    })
+    .unwrap();
+    assert!(s.user_playlists().unwrap()[0].tracks[1].explicit);
+}
+
+#[test]
+fn migration_adds_the_explicit_column_to_old_dbs() {
+    let s = LibraryStore::in_memory().unwrap();
+    s.upsert_track(&cached_fixture("m1")).unwrap();
+    s.conn
+        .execute_batch("ALTER TABLE tracks DROP COLUMN explicit")
+        .unwrap();
+    s.migrate().unwrap();
+    assert!(!s.cached_track("m1").unwrap().unwrap().explicit);
 }

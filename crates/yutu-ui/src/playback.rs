@@ -648,7 +648,8 @@ impl AppState {
             seq.push(t);
         }
         for t in tracks {
-            if !self.disliked.contains(&t.id) && seen.insert(t.id.clone()) {
+            if !self.disliked.contains(&t.id) && !self.hides_track(&t) && seen.insert(t.id.clone())
+            {
                 seq.push(t);
             }
         }
