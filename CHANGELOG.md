@@ -122,6 +122,8 @@
   longer fails on every sync (#146).
 - "Go to artist" from a song now opens the same artist page as search:
   the artist's own name and photo, and correct song and album counts (#197).
+- Artist pages no longer flash an album cover before the artist's photo
+  loads: the photo slot waits for the real picture (#197).
 - One of your playlists opened from search or a pasted link now shows
   its full page (rename, delete, sort, search) like the sidebar (#185).
 - Other people's playlists show their length in hours and minutes
