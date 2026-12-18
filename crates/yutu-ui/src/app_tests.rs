@@ -5778,18 +5778,22 @@ fn synced_state(pos_secs: f64) -> AppState {
                 yutu_core::LyricLine {
                     start_ms: 0,
                     text: "aaa".into(),
+                    ..Default::default()
                 },
                 yutu_core::LyricLine {
                     start_ms: 5000,
                     text: String::new(),
+                    ..Default::default()
                 },
                 yutu_core::LyricLine {
                     start_ms: 5000,
                     text: "bbb".into(),
+                    ..Default::default()
                 },
                 yutu_core::LyricLine {
                     start_ms: 10000,
                     text: "ccc".into(),
+                    ..Default::default()
                 },
             ],
             instrumental: false,
@@ -6391,20 +6395,20 @@ fn lyrics_ready_caches_and_open_lyrics_fetches_once() {
     let _ = s.update(Message::OpenLyrics("ghost".into()));
     assert_eq!(s.route, Route::Lyrics("ghost".into()));
     assert!(s.lyrics_loading.is_empty());
-    // Known track: both providers fetch in parallel (tasks run on
+    // Known track: every provider fetches in parallel (tasks run on
     // the runtime; the test only observes the in-flight markers).
     let _ = s.update(Message::OpenLyrics("m1".into()));
     #[cfg(any(feature = "lyrics", feature = "innertube"))]
     {
         assert!(s.lyrics_fetch_pending("m1"));
-        assert_eq!(s.lyrics_loading.len(), 2);
+        assert_eq!(s.lyrics_loading.len(), 3);
     }
     #[cfg(not(any(feature = "lyrics", feature = "innertube")))]
     assert!(s.lyrics_loading.is_empty());
     // Second open while loading: no duplicate fetch.
     let _ = s.update(Message::OpenLyrics("m1".into()));
     #[cfg(any(feature = "lyrics", feature = "innertube"))]
-    assert_eq!(s.lyrics_loading.len(), 2);
+    assert_eq!(s.lyrics_loading.len(), 3);
     // First arrival caches and displays while the other provider is
     // still in flight.
     let _ = s.update(Message::LyricsReady {
@@ -6415,6 +6419,7 @@ fn lyrics_ready_caches_and_open_lyrics_fetches_once() {
             synced: vec![LyricLine {
                 start_ms: 0,
                 text: "la".into(),
+                ..Default::default()
             }],
             instrumental: false,
         }),
@@ -6429,10 +6434,15 @@ fn lyrics_ready_caches_and_open_lyrics_fetches_once() {
         s.lyrics_display_entry("m1").map(|(p, _)| p),
         Some(LyricsProvider::Lrclib)
     );
-    // Second arrival clears the pending set.
+    // The last arrivals clear the pending set.
     let _ = s.update(Message::LyricsReady {
         track_id: "m1".into(),
         provider: LyricsProvider::YouTubeMusic,
+        result: Err("offline".into()),
+    });
+    let _ = s.update(Message::LyricsReady {
+        track_id: "m1".into(),
+        provider: LyricsProvider::BetterLyrics,
         result: Err("offline".into()),
     });
     assert!(!s.lyrics_fetch_pending("m1"));
@@ -8118,9 +8128,9 @@ fn lyrics_provider_switch_is_instant_when_preloaded() {
     let mut s = test_state();
     let _ = s.update(Message::EnqueueTrack("m1".into()));
     assert_eq!(s.lyrics_provider, LyricsProvider::Lrclib);
-    // Both providers preload at song start: no waiting on switch.
+    // Every provider preloads at song start: no waiting on switch.
     #[cfg(any(feature = "lyrics", feature = "innertube"))]
-    assert_eq!(s.lyrics_loading.len(), 2);
+    assert_eq!(s.lyrics_loading.len(), 3);
     let _ = s.update(Message::LyricsReady {
         track_id: "m1".into(),
         provider: LyricsProvider::YouTubeMusic,
@@ -8144,9 +8154,11 @@ fn lyrics_provider_switch_is_instant_when_preloaded() {
         Some(LyricsProvider::YouTubeMusic)
     );
     // The `< >` stepper cycles back (and persists the default);
-    // LRCLIB may still be in flight, but nothing new is spawned
-    // for it.
+    // the others may still be in flight, but nothing new is
+    // spawned for them.
     let pending_before = s.lyrics_loading.len();
+    let _ = s.update(Message::CycleLyricsProvider(-1));
+    assert_eq!(s.lyrics_provider, LyricsProvider::BetterLyrics);
     let _ = s.update(Message::CycleLyricsProvider(-1));
     assert_eq!(s.lyrics_provider, LyricsProvider::Lrclib);
     assert_eq!(s.lyrics_loading.len(), pending_before);
@@ -8185,6 +8197,20 @@ fn lyrics_fallback_shows_silently_after_default_fails() {
     assert_eq!(
         s.lyrics_display_entry("m1").map(|(p, _)| p),
         Some(LyricsProvider::YouTubeMusic)
+    );
+    // Better Lyrics outranks YouTube Music in the fallback order.
+    let _ = s.update(Message::LyricsReady {
+        track_id: "m1".into(),
+        provider: LyricsProvider::BetterLyrics,
+        result: Ok(LyricsResult {
+            plain: "better".into(),
+            synced: vec![],
+            instrumental: false,
+        }),
+    });
+    assert_eq!(
+        s.lyrics_display_entry("m1").map(|(p, _)| p),
+        Some(LyricsProvider::BetterLyrics)
     );
     assert!(!s.lyrics_fetch_pending("m1"));
 }
@@ -8226,6 +8252,11 @@ fn lyrics_waits_for_default_before_fallback() {
         s.lyrics_display_entry("m1").map(|(p, _)| p),
         Some(LyricsProvider::Lrclib)
     );
+    let _ = s.update(Message::LyricsReady {
+        track_id: "m1".into(),
+        provider: LyricsProvider::BetterLyrics,
+        result: Err("gone".into()),
+    });
     assert!(!s.lyrics_fetch_pending("m1"));
 }
 
@@ -8286,13 +8317,18 @@ fn lyrics_manual_pin_disables_fallback() {
     // Pinning via the stepper disables the fallback: the pinned
     // default has nothing, so the empty state shows even though
     // the other provider has lyrics cached.
-    let _ = s.update(Message::CycleLyricsProvider(1));
-    assert_eq!(s.lyrics_provider, LyricsProvider::YouTubeMusic);
     let _ = s.update(Message::CycleLyricsProvider(-1));
+    assert_eq!(s.lyrics_provider, LyricsProvider::YouTubeMusic);
+    let _ = s.update(Message::CycleLyricsProvider(1));
     assert_eq!(s.lyrics_provider, LyricsProvider::Lrclib);
     let _ = s.update(Message::LyricsReady {
         track_id: "m1".into(),
         provider: LyricsProvider::Lrclib,
+        result: Err("no lyrics found".into()),
+    });
+    let _ = s.update(Message::LyricsReady {
+        track_id: "m1".into(),
+        provider: LyricsProvider::BetterLyrics,
         result: Err("no lyrics found".into()),
     });
     assert_eq!(s.lyrics_display_entry("m1"), None);
@@ -8315,14 +8351,17 @@ fn lyric_click_highlights_exact_verse() {
         LyricLine {
             start_ms: 1000,
             text: "one".into(),
+            ..Default::default()
         },
         LyricLine {
             start_ms: 2345,
             text: "two".into(),
+            ..Default::default()
         },
         LyricLine {
             start_ms: 5000,
             text: "three".into(),
+            ..Default::default()
         },
     ];
     let pos_ms = (pos * 1000.0 + 1.0) as u64;
@@ -9488,6 +9527,7 @@ fn layout_snapshots() {
         "fontmenu",
         "nowplaying",
         "romaji",
+        "karaoke",
         "history",
         "library",
         "queue",
@@ -9740,6 +9780,7 @@ fn layout_snapshots() {
                                 .map(|(i, v)| yutu_core::LyricLine {
                                     start_ms: i as u64 * 8_000,
                                     text: (*v).into(),
+                                    ..Default::default()
                                 })
                                 .collect(),
                             instrumental: false,
@@ -9749,6 +9790,55 @@ fn layout_snapshots() {
                     // Opening Now Playing engages follow (the fade
                     // centers on the live verse).
                     s.lyrics_follow = true;
+                }
+                "karaoke" => {
+                    s.drawer_open = true;
+                    let url = s.queue.current().and_then(|t| s.hero_art_for(t)).unwrap();
+                    fake_backdrop(&mut s, url);
+                    // Word-timed verses (Better Lyrics), the current one
+                    // halfway through its sweep.
+                    let id = s.queue.current().unwrap().id.clone();
+                    let verses = [
+                        "We left the porch light burning",
+                        "for the ones who find their way",
+                        "",
+                        "Paper lanterns on the water",
+                        "carry everything we could not say",
+                        "Hold the river, hold it steady",
+                    ];
+                    let synced = verses
+                        .iter()
+                        .enumerate()
+                        .map(|(i, v)| {
+                            let start = i as u64 * 8_000;
+                            let parts: Vec<&str> = v.split_inclusive(' ').collect();
+                            let step = 8_000 / parts.len().max(1) as u64;
+                            yutu_core::LyricLine {
+                                start_ms: start,
+                                text: (*v).into(),
+                                words: parts
+                                    .iter()
+                                    .enumerate()
+                                    .map(|(k, w)| yutu_core::LyricWord {
+                                        start_ms: start + k as u64 * step,
+                                        end_ms: start + (k as u64 + 1) * step,
+                                        text: (*w).into(),
+                                    })
+                                    .collect(),
+                                romanized: None,
+                            }
+                        })
+                        .collect();
+                    s.lyrics_cache.insert(
+                        (id, LyricsProvider::Lrclib),
+                        yutu_core::LyricsResult {
+                            plain: String::new(),
+                            synced,
+                            instrumental: false,
+                        },
+                    );
+                    // Midway through "lanterns": the soft edge shows.
+                    s.position_secs = 26.4;
                 }
                 "romaji" => {
                     s.drawer_open = true;
@@ -9788,6 +9878,7 @@ fn layout_snapshots() {
                                 .map(|(i, (v, _))| yutu_core::LyricLine {
                                     start_ms: i as u64 * 8_000,
                                     text: (*v).into(),
+                                    ..Default::default()
                                 })
                                 .collect(),
                             instrumental: false,
@@ -11633,6 +11724,7 @@ fn lyric_probe_measures_live_layout_in_short_window() {
             } else {
                 format!("{line} {i}")
             },
+            ..Default::default()
         })
         .collect();
     s.lyrics_cache
@@ -11720,6 +11812,7 @@ fn never_bounces_at(w: f32, h: f32, text: &str, from: u64) {
         .map(|i| yutu_core::LyricLine {
             start_ms: i * 3000,
             text: format!("{text} {i}"),
+            ..Default::default()
         })
         .collect();
     s.lyrics_cache
@@ -13384,6 +13477,7 @@ fn mini_player_snapshots() {
                     .map(|(i, v)| yutu_core::LyricLine {
                         start_ms: 50_000 + i as u64 * 8_000,
                         text: (*v).into(),
+                        ..Default::default()
                     })
                     .collect(),
                 instrumental: false,
@@ -13590,10 +13684,12 @@ fn japanese_lyrics_state() -> AppState {
                 yutu_core::LyricLine {
                     start_ms: 0,
                     text: "君の名は".into(),
+                    ..Default::default()
                 },
                 yutu_core::LyricLine {
                     start_ms: 5000,
                     text: "Oh yeah".into(),
+                    ..Default::default()
                 },
             ],
             instrumental: false,
@@ -16694,4 +16790,167 @@ fn library_album_ids_are_saved_once_found() {
         vec![("ax-A\u{1f}B".to_string(), "MPREb_ok".to_string())]
     );
     assert!(AppState::parse_album_links("garbage").is_empty());
+}
+
+#[test]
+fn karaoke_runs_map_levels_onto_broken_verses() {
+    let joined = |runs: &[(String, f32)]| runs.iter().map(|(t, _)| t.as_str()).collect::<String>();
+    // Spaces turned into breaks keep the mapping; equal shades merge.
+    let lv = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0];
+    let runs = karaoke_runs("Hello\nroad", "Hello road", &lv);
+    assert_eq!(joined(&runs), "Hello\nroad");
+    assert_eq!(
+        runs,
+        [("Hello\n".to_string(), 1.0), ("road".to_string(), 0.0)]
+    );
+    // A break inside a long word takes its neighbor's shade.
+    let runs = karaoke_runs("abc\ndef", "abcdef", &[1.0, 1.0, 1.0, 0.0, 0.0, 0.0]);
+    assert_eq!(runs, [("abc\n".to_string(), 1.0), ("def".to_string(), 0.0)]);
+    // The soft edge: a gradient of eased in-between shades, brightest
+    // first, every one a valid blend.
+    let runs = karaoke_runs("abcd", "abcd", &[1.0, 0.7, 0.3, 0.0]);
+    assert_eq!(joined(&runs), "abcd");
+    assert_eq!(runs.len(), 4);
+    assert!(runs.windows(2).all(|w| w[0].1 > w[1].1));
+    assert!(runs.iter().all(|(_, s)| (0.0..=1.0).contains(s)));
+    // Multibyte text maps per char, never per byte.
+    let runs = karaoke_runs("사랑\n해요", "사랑 해요", &[1.0, 1.0, 1.0, 0.0, 0.0]);
+    assert_eq!(runs[0], ("사랑\n".to_string(), 1.0));
+    // Leading whitespace in the source keeps the indices aligned.
+    let runs = karaoke_runs("ab", " ab", &[0.0, 1.0, 0.0]);
+    assert_eq!(runs, [("a".to_string(), 1.0), ("b".to_string(), 0.0)]);
+}
+
+/// A playing song whose shown lyrics carry word timing.
+fn karaoke_state() -> AppState {
+    let mut s = test_state();
+    s.queue.push(mk_track("m1", "T", "A"));
+    s.lyrics_cache.insert(
+        ("m1".into(), LyricsProvider::Lrclib),
+        yutu_core::LyricsResult {
+            plain: "Hello road".into(),
+            synced: vec![yutu_core::LyricLine {
+                start_ms: 1_000,
+                text: "Hello road".into(),
+                words: vec![
+                    yutu_core::LyricWord {
+                        start_ms: 1_000,
+                        end_ms: 2_000,
+                        text: "Hello ".into(),
+                    },
+                    yutu_core::LyricWord {
+                        start_ms: 2_000,
+                        end_ms: 3_000,
+                        text: "road".into(),
+                    },
+                ],
+                romanized: None,
+            }],
+            instrumental: false,
+        },
+    );
+    s.paused = false;
+    s
+}
+
+#[test]
+fn karaoke_clock_runs_only_with_word_lyrics_on_screen() {
+    let mut s = karaoke_state();
+    // Nothing showing lyrics: no fast clock.
+    s.drawer_open = false;
+    assert!(!s.karaoke_running());
+    s.drawer_open = true;
+    assert!(s.karaoke_running());
+    // Paused: the words stand still, so does the clock.
+    s.paused = true;
+    assert!(!s.karaoke_running());
+    s.paused = false;
+    // Line-timed lyrics never need it.
+    s.lyrics_cache
+        .get_mut(&("m1".to_string(), LyricsProvider::Lrclib))
+        .unwrap()
+        .synced[0]
+        .words
+        .clear();
+    assert!(!s.karaoke_running());
+}
+
+#[test]
+fn karaoke_tick_leaves_held_clocks_alone() {
+    let mut s = karaoke_state();
+    let now = std::time::Instant::now();
+    // A fresh seek holds its manual clock: the word tick never
+    // overwrites it with the (stale) backend position.
+    s.position_secs = 42.0;
+    s.seek_hold_until = Some(now + std::time::Duration::from_secs(1));
+    let _ = s.update(Message::KaraokeTick(now));
+    assert_eq!(s.position_secs, 42.0);
+    s.seek_hold_until = None;
+    s.paused = true;
+    let _ = s.update(Message::KaraokeTick(now));
+    assert_eq!(s.position_secs, 42.0);
+    // Free-running: it reads the backend (none in tests: 0).
+    s.paused = false;
+    let _ = s.update(Message::KaraokeTick(now));
+    assert_eq!(s.position_secs, 0.0);
+}
+
+#[test]
+fn provider_romanization_shows_under_the_romaji_switch() {
+    let mut s = test_state();
+    s.queue.push(mk_track("m1", "T", "A"));
+    let lyrics = yutu_core::LyricsResult {
+        plain: "사랑\nlove".into(),
+        synced: vec![
+            yutu_core::LyricLine {
+                start_ms: 0,
+                text: "사랑".into(),
+                romanized: Some("sarang".into()),
+                ..Default::default()
+            },
+            yutu_core::LyricLine {
+                start_ms: 2_000,
+                text: "love".into(),
+                ..Default::default()
+            },
+        ],
+        instrumental: false,
+    };
+    let _ = s.update(Message::LyricsReady {
+        track_id: "m1".into(),
+        provider: LyricsProvider::Lrclib,
+        result: Ok(lyrics),
+    });
+    // Not Japanese, yet romanizable: the stepper offers the toggle.
+    assert!(!s.lyrics_shown_japanese("m1"));
+    assert!(s.lyrics_shown_romanizable("m1"));
+    assert_eq!(s.romaji_line("사랑"), None, "off by default");
+    s.lyrics_romaji = true;
+    assert_eq!(s.romaji_line("사랑"), Some("sarang"));
+    assert_eq!(s.romaji_line("love"), None);
+    // A rebuild (cap, dictionary ready) keeps provider lines.
+    s.romanize_all();
+    assert_eq!(s.romaji_line("사랑"), Some("sarang"));
+}
+
+#[test]
+fn karaoke_row_runs_split_at_verse_breaks() {
+    let runs = vec![
+        ("Hello\nro".to_string(), 1.0),
+        ("ad".to_string(), 0.5),
+        ("\nnext".to_string(), 0.0),
+    ];
+    let rows = karaoke_row_runs(runs);
+    let texts: Vec<String> = rows
+        .iter()
+        .map(|r| r.iter().map(|(t, _)| t.as_str()).collect())
+        .collect();
+    assert_eq!(texts, ["Hello", "road", "next"]);
+    // Shades survive the cut: the row mid-sweep keeps its gradient.
+    assert_eq!(rows[1], [("ro".to_string(), 1.0), ("ad".to_string(), 0.5)]);
+    // One row in, one row out.
+    assert_eq!(
+        karaoke_row_runs(vec![("ab".to_string(), 1.0)]),
+        [vec![("ab".to_string(), 1.0)]]
+    );
 }

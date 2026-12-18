@@ -75,7 +75,13 @@
   itag_141_live` (ignored, `YUTU_TEST_COOKIE_FILE` of a Premium account).
   Cookies reach yt-dlp only via `cookie_jar.rs` (private 0700 dir,
   0600 file, `.youtube.com` rows, removed after the run): never argv/env.
-- Lyrics: **LRCLIB** (free, no credentials). No Genius/Musixmatch for MVP.
+- Lyrics: **LRCLIB** (free, no credentials) default, plus **Better
+  Lyrics** via its community service Unison (`better_lyrics.rs`, by
+  video id, no token; TTML/LRC flattened to line timing). The main
+  Better Lyrics API needs a Cloudflare Turnstile token: never solve or
+  proxy it; its `/translate` is a Google relay, also unused. TTML word
+  spans become `LyricLine::words`, transliterations `romanized`. No
+  Genius/Musixmatch for MVP.
 - No mock data in the app. Real search, real click-to-play, real queue.
   `MockBackend` exists only for tests.
 - Zero emoji in the app. **Lucide SVG icons only** (ISC, pinned 0.469.0,
@@ -254,9 +260,24 @@
   (`spell_long_vowels`). Artist-chosen readings (運命 "sadame") are
   out of reach by design. Romaji is computed when lyrics land, never
   in `view`. Songs need kana to count as Japanese; lines without
-  Japanese get no romaji. Every lyrics view shows it (page, drawer,
+  Japanese get no romaji. A provider's own romanization
+  (`LyricLine::romanized`, any language, no dictionary) wins for its
+  line under the same switch, and also shows the stepper toggle
+  (`lyrics_shown_romanizable`). Every lyrics view shows it (page, drawer,
   mini ticker); `lyric_row_h` and the ticker fit
   (`ticker_slot_height`) count the romaji line.
+- **Word-by-word lyrics** (`karaoke.rs`): lines with `words` (their
+  texts joined always spell the line) sweep only on the current verse:
+  a soft edge `KARAOKE_EDGE_CHARS` wide fills the sung word like a
+  loading bar (`LyricLine::sung_levels`: a word starts fully dim, every
+  letter takes at least `KARAOKE_MIN_FADE_MS` to light so fast words
+  never flash), glyphs eased between the verse color and
+  `KARAOKE_REST_ALPHA`, equal shades sharing a span, mapped onto the
+  pre-broken verse (`karaoke_runs`, never re-wrap). A `KaraokeTick` at
+  the animation rate refreshes the position only while word lyrics are
+  on screen and playing (`karaoke_running`) and only in the
+  free-running clock state (drag, load, queued seek, seek hold and
+  pause keep their own clocks). Line-timed providers look as before.
 - **Control socket** (`docs/CONTROL.md`): opt-in only (`--control` /
   `YUTU_CONTROL=1`), Unix socket `0600` in a `0700` dir, no TCP.
   Commands parse in `yutu_core::control` and execute in
@@ -580,6 +601,8 @@ cargo test -p yutu-ui --lib layout_snapshots -- --ignored
 - `crates/yutu-core/src/ytdlp.rs`: yt-dlp resolver flags.
 - `crates/yutu-core/src/lyrics_providers.rs`: `parse_lrc`, `line_at`,
   LRCLIB fetch.
+- `crates/yutu-core/src/better_lyrics.rs`: Better Lyrics (Unison) fetch,
+  TTML flattening to line timing.
 - `crates/yutu-core/src/theme.rs`: theme file model (palette keys,
   derivation, contrast, folder scan, art accent picking).
 - `crates/yutu-core/src/theme_style.rs`: the non-color sections

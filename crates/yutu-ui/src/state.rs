@@ -1201,6 +1201,8 @@ pub enum Message {
     ClassicButton(crate::classic::ClassicButton),
     /// Step the classic window's title marquee.
     ClassicMarqueeTick,
+    /// Word clock for word-timed lyrics on screen (see `karaoke.rs`).
+    KaraokeTick(std::time::Instant),
     /// Read the band levels for the classic skin spectrum analyzer.
     ClassicVisTick,
     /// Classic window scale (`ctl theme size`, clutter bar D).

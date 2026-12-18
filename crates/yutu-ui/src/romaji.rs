@@ -10,6 +10,9 @@
 //!   ready), never in `view`: views read `romaji_line` lookups only.
 //! - Only songs whose lyrics contain kana are romanized; lines with no
 //!   Japanese characters get no second line.
+//! - A provider's own romanization (`LyricLine::romanized`, Better
+//!   Lyrics) needs no dictionary, covers any language and wins over the
+//!   generated romaji for its line; the same switch shows it.
 
 #[allow(unused_imports)]
 use super::*;
@@ -20,7 +23,6 @@ use yutu_core::{LibraryStore, LyricsProvider, LyricsResult};
 
 /// Romanized lines kept in memory (line text keyed, shared by every
 /// view). Past the cap the map rebuilds from the cached lyrics.
-#[cfg(feature = "romaji")]
 pub(crate) const ROMAJI_LINES_CAP: usize = 4000;
 
 /// Dictionary setup progress (the Settings row reads it).
@@ -65,6 +67,27 @@ pub(crate) fn romanize_into(
     }
 }
 
+/// The provider's own romanized lines of `lyrics` into `lines` (line
+/// text keyed, overriding generated romaji).
+pub(crate) fn provider_romaji_into(
+    lyrics: &LyricsResult,
+    lines: &mut HashMap<String, Option<String>>,
+) {
+    for l in &lyrics.synced {
+        if let Some(roman) = l.romanized.as_deref().filter(|r| !r.trim().is_empty()) {
+            let key = l.text.trim();
+            if !key.is_empty() {
+                lines.insert(key.to_string(), Some(roman.trim().to_string()));
+            }
+        }
+    }
+}
+
+/// True when the provider shipped a romanization for any line.
+pub(crate) fn lyrics_have_romanization(lyrics: &LyricsResult) -> bool {
+    lyrics.synced.iter().any(|l| l.romanized.is_some())
+}
+
 /// True when the lyrics contain kana anywhere (see
 /// `yutu_core::romaji::is_japanese`).
 pub(crate) fn lyrics_are_japanese(lyrics: &LyricsResult) -> bool {
@@ -92,28 +115,41 @@ impl AppState {
             .is_some_and(|(_, l)| !l.instrumental && lyrics_are_japanese(l))
     }
 
-    /// Romanize one freshly cached entry (no-op without the analyzer).
-    #[allow(unused_variables)]
+    /// True when the lyrics shown for `id` can show a romanized line:
+    /// Japanese (with the `romaji` feature) or carrying the provider's
+    /// own romanization. Gates the stepper's quick toggle.
+    pub(crate) fn lyrics_shown_romanizable(&self, id: &str) -> bool {
+        (cfg!(feature = "romaji") && self.lyrics_shown_japanese(id))
+            || self
+                .lyrics_display_entry(id)
+                .is_some_and(|(_, l)| !l.instrumental && lyrics_have_romanization(l))
+    }
+
+    /// Romanize one freshly cached entry: the provider's own
+    /// romanization always, generated romaji when the analyzer is loaded.
     pub(crate) fn romanize_cached(&mut self, id: &str, provider: LyricsProvider) {
+        if self.romaji_lines.len() > ROMAJI_LINES_CAP {
+            self.romanize_all();
+            return;
+        }
         #[cfg(feature = "romaji")]
-        {
-            let Some(romanizer) = self.romanizer.clone() else {
-                return;
-            };
-            if self.romaji_lines.len() > ROMAJI_LINES_CAP {
-                self.romanize_all();
-                return;
-            }
-            if let Some(lyrics) = self.lyrics_cache.get(&(id.to_string(), provider)) {
+        let romanizer = self.romanizer.clone();
+        if let Some(lyrics) = self.lyrics_cache.get(&(id.to_string(), provider)) {
+            provider_romaji_into(lyrics, &mut self.romaji_lines);
+            #[cfg(feature = "romaji")]
+            if let Some(romanizer) = romanizer {
                 romanize_into(&romanizer, lyrics, &mut self.romaji_lines);
             }
         }
     }
 
     /// Rebuild the romaji map from every cached lyrics entry.
-    #[cfg(feature = "romaji")]
     pub(crate) fn romanize_all(&mut self) {
         self.romaji_lines.clear();
+        for lyrics in self.lyrics_cache.values() {
+            provider_romaji_into(lyrics, &mut self.romaji_lines);
+        }
+        #[cfg(feature = "romaji")]
         if let Some(romanizer) = self.romanizer.clone() {
             for lyrics in self.lyrics_cache.values() {
                 romanize_into(&romanizer, lyrics, &mut self.romaji_lines);
@@ -277,7 +313,7 @@ impl AppState {
     /// `main` is the styled original; the romaji follows its alpha.
     pub(crate) fn verse_with_romaji<'a>(
         &self,
-        main: iced::widget::Text<'a>,
+        main: impl Into<iced::Element<'a, Message>>,
         raw: &str,
         size: f32,
         alpha: f32,
@@ -290,7 +326,7 @@ impl AppState {
     /// (`AppState::lyric_romaji_lines`), so it never reflows mid-glide.
     pub(crate) fn verse_with_romaji_broken<'a>(
         &self,
-        main: iced::widget::Text<'a>,
+        main: impl Into<iced::Element<'a, Message>>,
         raw: &str,
         size: f32,
         alpha: f32,
@@ -301,7 +337,7 @@ impl AppState {
 
     fn verse_with_romaji_in<'a>(
         &self,
-        main: iced::widget::Text<'a>,
+        main: impl Into<iced::Element<'a, Message>>,
         raw: &str,
         size: f32,
         alpha: f32,
@@ -310,7 +346,7 @@ impl AppState {
         use iced::widget::{column, text};
         match self.romaji_line(raw) {
             Some(roma) => column![
-                main,
+                main.into(),
                 text(match col_w {
                     Some(w) => self.lyric_romaji_lines(roma, w),
                     None => roma.to_string(),

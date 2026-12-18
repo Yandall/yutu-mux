@@ -12,28 +12,35 @@
 //! YouTube Music lyrics come from the Innertube `get_lyrics_id` + `get_lyrics`
 //! flow (plain lines, no timing). They are the fallback when LRCLIB has
 //! no record, and a selectable provider in the UI.
+//!
+//! Better Lyrics lyrics come from its community service Unison (see
+//! [`crate::better_lyrics`]): keyed by the YouTube video id, no keys.
 
 #[cfg(feature = "lyrics")]
 use serde::Deserialize;
 
 /// Lyrics source selectable in Settings and the Now Playing drawer.
-/// LRCLIB carries synced timing; YouTube Music is plain text only.
+/// LRCLIB and Better Lyrics carry synced timing when the record has it;
+/// YouTube Music is synced when its timed model exists, else plain.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum LyricsProvider {
     Lrclib,
+    BetterLyrics,
     YouTubeMusic,
 }
 
 impl LyricsProvider {
-    /// All providers in cycle order (the drawer `< >` stepper walks this).
-    pub fn all() -> [Self; 2] {
-        [Self::Lrclib, Self::YouTubeMusic]
+    /// All providers in cycle order (the drawer `< >` stepper walks
+    /// this, and automatic fallback tries them in this order).
+    pub fn all() -> [Self; 3] {
+        [Self::Lrclib, Self::BetterLyrics, Self::YouTubeMusic]
     }
 
     /// Human label for pick lists and the drawer stepper.
     pub fn label(&self) -> &'static str {
         match self {
             Self::Lrclib => "LRCLIB",
+            Self::BetterLyrics => "Better Lyrics",
             Self::YouTubeMusic => "YouTube Music",
         }
     }
@@ -42,6 +49,7 @@ impl LyricsProvider {
     pub fn parse(s: &str) -> Self {
         match s.trim().to_lowercase().as_str() {
             "youtubemusic" | "youtube_music" | "youtube music" | "ytm" => Self::YouTubeMusic,
+            "betterlyrics" | "better_lyrics" | "better lyrics" | "unison" => Self::BetterLyrics,
             _ => Self::Lrclib,
         }
     }
@@ -50,21 +58,23 @@ impl LyricsProvider {
     pub fn as_pref(&self) -> &'static str {
         match self {
             Self::Lrclib => "lrclib",
+            Self::BetterLyrics => "betterlyrics",
             Self::YouTubeMusic => "youtubemusic",
         }
     }
 
-    /// Next provider in cycle order (drawer `>` button).
+    /// Next provider in cycle order (drawer `>` button), wrapping.
     pub fn next(self) -> Self {
-        match self {
-            Self::Lrclib => Self::YouTubeMusic,
-            Self::YouTubeMusic => Self::Lrclib,
-        }
+        let all = Self::all();
+        let i = all.iter().position(|p| *p == self).unwrap_or(0);
+        all[(i + 1) % all.len()]
     }
 
-    /// Previous provider in cycle order (drawer `<` button).
+    /// Previous provider in cycle order (drawer `<` button), wrapping.
     pub fn prev(self) -> Self {
-        self.next()
+        let all = Self::all();
+        let i = all.iter().position(|p| *p == self).unwrap_or(0);
+        all[(i + all.len() - 1) % all.len()]
     }
 }
 
@@ -275,10 +285,77 @@ pub const LRCLIB_API_URL: &str = "https://lrclib.net/api/get";
 pub const LYRICS_USER_AGENT: &str = "yutu-mux/0.2.0 (https://github.com/Yandall/yutu-mux)";
 
 /// One synced lyric line.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+///
+/// `words` and `romanized` are optional extras some providers carry
+/// (Better Lyrics today); both stay empty elsewhere and are skipped in
+/// the serialized form, so older disk entries still load.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct LyricLine {
     pub start_ms: u64,
     pub text: String,
+    /// Word timing (karaoke). When non-empty, the words' texts joined in
+    /// order spell `text` exactly (separators ride on the word before
+    /// them), so a sung prefix maps straight onto the line's characters.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub words: Vec<LyricWord>,
+    /// The provider's own romanization of this line, when it has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub romanized: Option<String>,
+}
+
+/// One timed word (or syllable) of a [`LyricLine`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct LyricWord {
+    pub start_ms: u64,
+    pub end_ms: u64,
+    /// The word as it appears in the line, trailing separator included.
+    pub text: String,
+}
+
+impl LyricLine {
+    /// How lit each character of `text` is at `position_ms`, from 0
+    /// (not sung yet) to 1 (sung), for a soft fill that sweeps through
+    /// each word like a loading bar instead of jumping letter by letter.
+    ///
+    /// Rules:
+    /// - Every letter owns an even slice of its word's time and starts
+    ///   brightening when its slice begins (so a word starts fully dim).
+    /// - It takes `max(edge_chars slices, min_fade_ms)` to light fully:
+    ///   long words sweep with an edge `edge_chars` letters wide, and
+    ///   short, fast words never flash on (the fade may run past the
+    ///   word's end, overlapping the next one softly).
+    /// - Separators follow the letter before them (they are invisible).
+    ///
+    /// One level per char of `text`; `None` when the line has no word
+    /// timing.
+    pub fn sung_levels(
+        &self,
+        position_ms: u64,
+        edge_chars: f32,
+        min_fade_ms: f32,
+    ) -> Option<Vec<f32>> {
+        if self.words.is_empty() {
+            return None;
+        }
+        let pos = position_ms as f32;
+        let mut out = Vec::with_capacity(self.text.len());
+        for w in &self.words {
+            let chars = w.text.chars().count();
+            let letters = w.text.trim_end().chars().count().max(1);
+            let span = w.end_ms.saturating_sub(w.start_ms) as f32;
+            let slice = span / letters as f32;
+            let fade = (slice * edge_chars).max(min_fade_ms).max(1.0);
+            let mut last = 0.0;
+            for i in 0..chars {
+                if i < letters {
+                    let begins = w.start_ms as f32 + slice * i as f32;
+                    last = ((pos - begins) / fade).clamp(0.0, 1.0);
+                }
+                out.push(last);
+            }
+        }
+        Some(out)
+    }
 }
 
 /// Lyrics for one track: plain text plus optional synced lines.
@@ -408,9 +485,14 @@ pub fn parse_lrc(input: &str) -> Vec<LyricLine> {
             out.push(LyricLine {
                 start_ms,
                 text: String::new(),
+                ..Default::default()
             });
         }
-        out.push(LyricLine { start_ms, text });
+        out.push(LyricLine {
+            start_ms,
+            text,
+            ..Default::default()
+        });
     }
     out
 }
@@ -691,6 +773,24 @@ pub(crate) fn lrclib_url(
     }
     url
 }
+
+/// The HTTP client every lyrics provider shares: one per process (was
+/// one per lookup: root-cert parse and a fresh TLS handshake on every
+/// song change), 15 s timeout, the crate User-Agent.
+#[cfg(feature = "lyrics")]
+pub(crate) fn lyrics_client() -> Result<&'static reqwest::Client, String> {
+    static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+    if let Some(c) = CLIENT.get() {
+        return Ok(c);
+    }
+    let built = crate::static_client_builder()
+        .timeout(std::time::Duration::from_secs(15))
+        .user_agent(LYRICS_USER_AGENT)
+        .build()
+        .map_err(|e| format!("client build failed: {e}"))?;
+    Ok(CLIENT.get_or_init(|| built))
+}
+
 ///
 /// Fetch lyrics from LRCLIB (no credentials required).
 ///
@@ -717,20 +817,7 @@ pub async fn fetch_lrclib(
     album: Option<&str>,
     duration_secs: u32,
 ) -> Result<LyricsResult, String> {
-    // One client per process (was one per lookup: root-cert parse and
-    // a fresh TLS handshake on every song change).
-    static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
-    let client = match CLIENT.get() {
-        Some(c) => c,
-        None => {
-            let built = crate::static_client_builder()
-                .timeout(std::time::Duration::from_secs(15))
-                .user_agent(LYRICS_USER_AGENT)
-                .build()
-                .map_err(|e| format!("lrclib client build failed: {e}"))?;
-            CLIENT.get_or_init(|| built)
-        }
-    };
+    let client = lyrics_client().map_err(|e| format!("lrclib {e}"))?;
 
     // Exact match first: correct spellings resolve in one round trip.
     let url = lrclib_url(artist, title, album, duration_secs);

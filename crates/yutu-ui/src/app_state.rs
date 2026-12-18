@@ -120,10 +120,10 @@ pub struct AppState {
     pub(crate) url_cache: HashMap<String, (String, u64)>,
     /// Next song's stream, resolved early (played instantly on advance).
     pub(crate) prefetched: Option<(String, String)>,
-    /// Lyrics by (track id, provider) + in-flight fetches. Both providers
-    /// are fetched up front in parallel when a song starts, so the drawer
+    /// Lyrics by (track id, provider) + in-flight fetches. Every provider
+    /// is fetched up front in parallel when a song starts, so the drawer
     /// `< >` stepper switches instantly with no reload flash; a provider
-    /// that arrives first displays while the other is still in flight.
+    /// that arrives first displays while the others are still in flight.
     pub(crate) lyrics_cache: HashMap<(String, LyricsProvider), LyricsResult>,
     pub(crate) lyrics_loading: HashSet<(String, LyricsProvider)>,
     /// Default lyrics provider (Settings, persisted `lyrics_provider`

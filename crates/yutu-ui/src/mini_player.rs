@@ -1372,6 +1372,7 @@ impl AppState {
         visible: &[&str],
         romaji: &[Option<&str>],
         at: Option<usize>,
+        sung: Option<&[f32]>,
     ) -> iced::Element<'_, Message> {
         use iced::widget::{container, pin, text, text::Wrapping, Stack};
         use iced::Fill;
@@ -1388,20 +1389,47 @@ impl AppState {
         let mut wheel = Stack::new()
             .width(Fill)
             .height(iced::Length::Fixed(MINI_LYRICS_H));
+        // Word timing: the current verse sweeps. Its pre-broken text is
+        // cut into shade runs once, then per row, so each of its rows
+        // (drawn below with their own edge fade) takes its own runs.
+        let mut sweep_rows: Vec<(String, Vec<(String, f32)>)> = sung
+            .zip(at)
+            .and_then(|(levels, at)| {
+                let line = lines.iter().find(|l| l.index == at)?;
+                let orig = visible.get(at)?;
+                Some(karaoke_row_runs(karaoke_runs(&line.text, orig, levels)))
+            })
+            .unwrap_or_default()
+            .into_iter()
+            .map(|runs| (runs.iter().map(|(t, _)| t.as_str()).collect(), runs))
+            .collect();
         // One text per pre-broken row (never wrapped again: the rows
         // were broken at the verse's largest size), each with its own
         // edge fade.
         for row in wheel_rows(&lines) {
-            let line = text(row.text)
-                .size(row.size)
-                .color(ART_FG.scale_alpha(row.alpha.clamp(0.0, 1.0)))
-                .align_x(iced::alignment::Horizontal::Center)
-                .wrapping(Wrapping::None)
-                .width(Fill);
-            let line = if row.bold {
-                line.font(bold_font())
-            } else {
-                line
+            let color = ART_FG.scale_alpha(row.alpha.clamp(0.0, 1.0));
+            let font = row.bold.then(bold_font);
+            // A verse row of the sweeping line (its romaji rows never
+            // match its text, so they stay plain).
+            let runs = (at == Some(row.index))
+                .then(|| sweep_rows.iter().position(|(t, _)| *t == row.text))
+                .flatten()
+                .map(|i| sweep_rows.remove(i).1);
+            let line: iced::Element<'_, Message> = match runs {
+                Some(runs) => karaoke_text(runs, row.size, font, color, Wrapping::None),
+                None => {
+                    let line = text(row.text)
+                        .size(row.size)
+                        .color(color)
+                        .align_x(iced::alignment::Horizontal::Center)
+                        .wrapping(Wrapping::None)
+                        .width(Fill);
+                    match font {
+                        Some(f) => line.font(f),
+                        None => line,
+                    }
+                    .into()
+                }
             };
             wheel = wheel.push(
                 pin(container(line).width(iced::Length::Fixed(width)))
@@ -2004,7 +2032,22 @@ impl AppState {
                     let romaji: Vec<Option<&str>> =
                         visible.iter().map(|l| self.romaji_line(l)).collect();
                     let at = self.lyric_cursor_at(id);
-                    return self.mini_wheel(&visible, &romaji, at);
+                    // Word timing of the current verse (karaoke sweep).
+                    let sung = at.and_then(|at| {
+                        cached
+                            .synced
+                            .iter()
+                            .filter(|l| !l.text.trim().is_empty())
+                            .nth(at)
+                            .and_then(|l| {
+                                l.sung_levels(
+                                    self.karaoke_pos_ms(),
+                                    KARAOKE_EDGE_CHARS,
+                                    KARAOKE_MIN_FADE_MS,
+                                )
+                            })
+                    });
+                    return self.mini_wheel(&visible, &romaji, at, sung.as_deref());
                 }
                 // Plain lyrics carry no timing: the whole text, wrapped,
                 // static and scrollable by hand, so the ticker never

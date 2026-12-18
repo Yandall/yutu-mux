@@ -712,7 +712,7 @@ impl AppState {
                     self.persist_lyrics_provider();
                     self.publish_mpris();
                 }
-                // Both providers preload at song start, so switching is
+                // Every provider preloads at song start, so switching is
                 // instant when cached; fetch here only tops up whatever
                 // is still missing (e.g. an earlier failure).
                 #[cfg(any(feature = "lyrics", feature = "innertube"))]
@@ -2976,6 +2976,7 @@ impl AppState {
             }
             Message::ClassicButton(b) => return self.classic_button(b),
             Message::ClassicVisTick => self.classic_vis_tick(),
+            Message::KaraokeTick(now) => self.karaoke_tick(now),
             Message::ClassicMarqueeTick => {
                 self.classic_marquee = self.classic_marquee.wrapping_add(1);
             }

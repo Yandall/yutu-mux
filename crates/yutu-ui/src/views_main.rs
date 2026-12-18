@@ -2212,18 +2212,42 @@ impl AppState {
                     };
                     y += row_h + LYRIC_ROW_SPACING;
                     let row_id = lyric_row_id(vi);
+                    let is_current = at == Some(vi);
                     vi += 1;
                     let ms = l.start_ms;
                     // Broken once at the highlighted style: the line
                     // keeps its words per row while it grows or shrinks.
-                    let mut line = text(self.lyric_verse_lines(&l.text, col_w))
-                        .size(size)
-                        .color(tk().text.scale_alpha(alpha))
-                        .align_x(iced::alignment::Horizontal::Center)
-                        .width(Fill);
+                    let broken = self.lyric_verse_lines(&l.text, col_w);
+                    let color = tk().text.scale_alpha(alpha);
                     // Heavier than body text in this bigger view: the
                     // current line bold, the rest medium.
-                    line = line.font(if bold { bold_font() } else { medium_font() });
+                    let font = if bold { bold_font() } else { medium_font() };
+                    let levels = if is_current {
+                        l.sung_levels(
+                            self.karaoke_pos_ms(),
+                            KARAOKE_EDGE_CHARS,
+                            KARAOKE_MIN_FADE_MS,
+                        )
+                    } else {
+                        None
+                    };
+                    let line: iced::Element<'_, Message> = match levels {
+                        // Word timing: the current verse sweeps.
+                        Some(levels) => karaoke_text(
+                            karaoke_runs(&broken, &l.text, &levels),
+                            size,
+                            Some(font),
+                            color,
+                            iced::widget::text::Wrapping::default(),
+                        ),
+                        None => text(broken)
+                            .size(size)
+                            .color(color)
+                            .align_x(iced::alignment::Horizontal::Center)
+                            .width(Fill)
+                            .font(font)
+                            .into(),
+                    };
                     let verse = self.verse_with_romaji_broken(line, &l.text, size, alpha, col_w);
                     // Id'd wrapper: the drawer follow measures the live
                     // row through it (exact wrap, no estimate).
@@ -2274,7 +2298,7 @@ impl AppState {
     }
 
     /// Lyrics provider `< >` stepper (drawer + lyrics page): switches
-    /// the default provider (instant when preloaded: both providers
+    /// the default provider (instant when preloaded: every provider
     /// fetch up front at song start) and pins the viewed track to
     /// strict display (no automatic fallback afterwards). The label
     /// names the provider actually on screen (default while
@@ -2283,9 +2307,10 @@ impl AppState {
     pub(crate) fn lyrics_provider_stepper(&self, track_id: &str) -> iced::Element<'_, Message> {
         use iced::widget::{button, row, text};
         let label = self.lyrics_shown_provider(track_id).label();
-        // Japanese lyrics add the romaji quick toggle on the right,
-        // mirrored by a spacer so the provider label stays centered.
-        let romaji = cfg!(feature = "romaji") && self.lyrics_shown_japanese(track_id);
+        // Romanizable lyrics (Japanese, or a provider romanization) add
+        // the romaji quick toggle on the right, mirrored by a spacer so
+        // the provider label stays centered.
+        let romaji = self.lyrics_shown_romanizable(track_id);
         let mut items: Vec<iced::Element<'_, Message>> = Vec::new();
         if romaji {
             items.push(

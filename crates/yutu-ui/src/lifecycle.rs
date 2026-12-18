@@ -815,6 +815,14 @@ impl AppState {
         } else {
             iced::Subscription::none()
         };
+        // Word-by-word lyrics: a fast position clock, only while
+        // word-timed lyrics are on screen and playing.
+        let karaoke = if self.karaoke_running() {
+            iced::time::every(std::time::Duration::from_millis(KARAOKE_TICK_MS))
+                .map(Message::KaraokeTick)
+        } else {
+            iced::Subscription::none()
+        };
         // Classic skin title marquee: only while it scrolls.
         let marquee = if self.classic_marquee_running() {
             iced::time::every(std::time::Duration::from_millis(MARQUEE_STEP_MS))
@@ -864,6 +872,7 @@ impl AppState {
             system_theme,
             marquee,
             vu,
+            karaoke,
         ])
     }
 

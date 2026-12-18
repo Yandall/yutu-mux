@@ -251,7 +251,8 @@ impl AppState {
 
     /// Lyrics fetch for one catalog track from one provider: LRCLIB
     /// retries up to 3 attempts with search fallback, so a transient
-    /// error never loses the chance to show lyrics; YouTube Music
+    /// error never loses the chance to show lyrics; Better Lyrics asks
+    /// Unison once by video id; YouTube Music
     /// prefers its timed model (synced) and falls back to plain lines
     /// when the track has no timed model. Callers spawn one task per
     /// provider up front (see [`Self::start_lyrics_fetch`]) and the view
@@ -266,6 +267,23 @@ impl AppState {
                         #[cfg(feature = "lyrics")]
                         {
                             yutu_core::fetch_lrclib(
+                                &track.artist,
+                                &track.title,
+                                track.album.as_deref(),
+                                track.duration_secs,
+                            )
+                            .await
+                        }
+                        #[cfg(not(feature = "lyrics"))]
+                        {
+                            Err("lyrics unavailable".to_string())
+                        }
+                    }
+                    LyricsProvider::BetterLyrics => {
+                        #[cfg(feature = "lyrics")]
+                        {
+                            yutu_core::fetch_better_lyrics(
+                                &track.id,
                                 &track.artist,
                                 &track.title,
                                 track.album.as_deref(),
