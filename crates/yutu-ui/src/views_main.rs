@@ -1785,7 +1785,7 @@ impl AppState {
             let romaji = self.romaji_line(&l.text);
             let h = self.lyric_row_h(&l.text, romaji, vi.abs_diff(at), col_w);
             if current {
-                target = Some(y + h / 2.0 - viewport / 2.0);
+                target = Some(y + h / 2.0 - viewport * LYRIC_ANCHOR_FRAC);
             }
             y += h + LYRIC_ROW_SPACING;
             vi += 1;
@@ -2091,9 +2091,16 @@ impl AppState {
             let wh = self.window.map(|s| s.height).unwrap_or(800.0);
             (wh - LYRIC_VIEWPORT_PAD).max(120.0)
         });
-        let half = (viewport / 2.0).max(1.0);
-        let center = anchor.unwrap_or(self.drawer_scroll + half);
-        let d = ((row_center - center).abs() / half).min(1.0);
+        let center = anchor.unwrap_or(self.drawer_scroll + viewport * LYRIC_ANCHOR_FRAC);
+        // Distances scale by the room toward the edge on that side
+        // (the anchor sits above the middle), so both edges reach the
+        // floor.
+        let room = if row_center < center {
+            viewport * LYRIC_ANCHOR_FRAC
+        } else {
+            viewport * (1.0 - LYRIC_ANCHOR_FRAC)
+        };
+        let d = ((row_center - center).abs() / room.max(1.0)).min(1.0);
         let t = ((d - LYRIC_FADE_START) / (1.0 - LYRIC_FADE_START)).clamp(0.0, 1.0);
         let ease = t * t * (3.0 - 2.0 * t);
         1.0 - ease * (1.0 - LYRIC_FADE_FLOOR)
@@ -2248,7 +2255,7 @@ impl AppState {
                     .into();
                     rows.push(row_el);
                 }
-                column(rows).spacing(6).into()
+                column(rows).spacing(LYRIC_ROW_SPACING).into()
             }
             // Unsynced: the whole text, centered and quiet (no line is
             // current), as in the mini player.
@@ -2468,8 +2475,9 @@ impl AppState {
                     }),
             )
             .height(Fill)
-            .direction(iced::widget::scrollable::Direction::Vertical(slim_bar()))
-            .style(move |t, s| slim_scroll_alpha(t, s, self.scroll_opacity("drawer")))
+            .direction(iced::widget::scrollable::Direction::Vertical(
+                iced::widget::scrollable::Scrollbar::hidden(),
+            ))
             .id(iced::widget::Id::new(LYRICS_SCROLL_ID))
             .on_scroll(|v| {
                 Message::DrawerScrolled(
@@ -2541,8 +2549,11 @@ impl AppState {
             }),
         )
         .height(Fill)
-        .direction(iced::widget::scrollable::Direction::Vertical(slim_bar()))
-        .style(move |t, s| slim_scroll_alpha(t, s, self.scroll_opacity("drawer")))
+        // No scrollbar: the lyrics follow on their own, and the
+        // wheel still scrolls.
+        .direction(iced::widget::scrollable::Direction::Vertical(
+            iced::widget::scrollable::Scrollbar::hidden(),
+        ))
         .id(iced::widget::Id::new(LYRICS_SCROLL_ID))
         .on_scroll(|v| {
             Message::DrawerScrolled(

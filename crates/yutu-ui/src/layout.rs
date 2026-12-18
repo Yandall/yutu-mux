@@ -188,8 +188,13 @@ pub(crate) const LYRIC_HERO_H: f32 = 428.0 + HERO_ART_SHADOW_PAD;
 pub(crate) const HERO_ART_SHADOW_PAD: f32 = 16.0;
 /// Hero-to-lyrics column spacing.
 pub(crate) const LYRIC_LIST_GAP: f32 = 16.0;
-/// Spacing between lyric rows (and around stanza gaps).
-pub(crate) const LYRIC_ROW_SPACING: f32 = 6.0;
+/// Spacing between synced lyric rows (and around stanza gaps): wide,
+/// so each verse reads on its own.
+pub(crate) const LYRIC_ROW_SPACING: f32 = 22.0;
+/// Where the followed verse settles in the lyrics viewport, as a
+/// fraction of its height from the top (upper third, so more of the
+/// verses to come show below it).
+pub(crate) const LYRIC_ANCHOR_FRAC: f32 = 1.0 / 3.0;
 /// Stanza separator height (plus the row spacing around it).
 pub(crate) const LYRIC_GAP_H: f32 = 10.0;
 /// Lyric button vertical padding (4 top + 4 bottom).
@@ -199,7 +204,8 @@ pub(crate) const LYRIC_BTN_PAD: f32 = 8.0;
 /// the bigger view.
 pub(crate) const LYRICS_VIEW_SCALE: f32 = 1.35;
 /// Now Playing verse fade: full opacity within this fraction of the
-/// half viewport around its center, easing to the floor at the edges.
+/// room between the follow anchor and each edge, easing to the floor
+/// at the edges.
 pub(crate) const LYRIC_FADE_START: f32 = 0.2;
 /// Opacity factor left at the viewport's top and bottom edges.
 pub(crate) const LYRIC_FADE_FLOOR: f32 = 0.08;
@@ -885,7 +891,8 @@ pub struct LyricRowGeom {
 }
 
 impl LyricRowGeom {
-    /// Scroll offset that centers the row, clamped to the content
+    /// Scroll offset that puts the row's center on the follow anchor
+    /// ([`LYRIC_ANCHOR_FRAC`] down the viewport), clamped to the content
     /// (where the drawer settles; the follow itself keeps the raw one).
     #[cfg(test)]
     pub(crate) fn center_y(&self) -> f32 {
@@ -896,7 +903,7 @@ impl LyricRowGeom {
     /// the top (negative). The follow keeps this value so the next
     /// verse's step starts from the true center, not the clamped one.
     pub(crate) fn raw_center_y(&self) -> f32 {
-        self.top + self.h / 2.0 - self.view_h / 2.0
+        self.top + self.h / 2.0 - self.view_h * LYRIC_ANCHOR_FRAC
     }
 }
 

@@ -549,7 +549,7 @@ pub(crate) fn ticker_lines(
 /// Synced lyric line look by its (continuous) distance from the
 /// current line: text size, white opacity, bold. One scale for every
 /// lyrics view (mini player wheel, Now Playing, Lyrics page): the
-/// current line 18px bold, its neighbors 15px at 72%, the rest 13px
+/// current line 16.5px bold, its neighbors 15px at 72%, the rest 14px
 /// at 50%, blended in between while a glide runs. Sizes stay close on
 /// purpose: weight and opacity mark the current line, so a line change
 /// reads as a subtle shift, not a jump.
@@ -557,11 +557,11 @@ pub(crate) fn verse_style(distance: f32) -> (f32, f32, bool) {
     let x = distance.abs();
     let mix = |a: f32, b: f32, t: f32| a + (b - a) * t;
     let (size, alpha) = if x <= 1.0 {
-        (mix(18.0, 15.0, x), mix(1.0, 0.72, x))
+        (mix(16.5, 15.0, x), mix(1.0, 0.72, x))
     } else if x <= 2.0 {
-        (mix(15.0, 13.0, x - 1.0), mix(0.72, 0.5, x - 1.0))
+        (mix(15.0, 14.0, x - 1.0), mix(0.72, 0.5, x - 1.0))
     } else {
-        (13.0, 0.5)
+        (14.0, 0.5)
     };
     (size, alpha, x < 0.5)
 }
