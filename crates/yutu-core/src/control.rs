@@ -103,6 +103,8 @@ pub enum Command {
     Float(Option<bool>),
     /// Mini player window (picture-in-picture).
     Mini(MiniArg),
+    /// Show the main window (reopened when the mini player closed it).
+    Show,
     /// Romaji under Japanese lyrics (`None` toggles).
     LyricsRomaji(Option<bool>),
     /// Lyrics view: back to autoscroll after a manual scroll.
@@ -222,6 +224,7 @@ UI:
   resize <w> <h>           resize the window (logical px; Hyprland: float first)
   float [on|off]           Hyprland: float, tile or toggle the window
   screenshot [path.png]    capture the window (default: temp dir)
+  show                     show the main window (the mini player closes it)
   mini [open|close|restore]          mini player (bare: toggle)
   mini lyrics [on|off]               mini player lyrics ticker
   mini screenshot [path.png]         capture the mini player window
@@ -424,6 +427,7 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
             },
         ),
         "sign-in" | "login" => Command::SignIn,
+        "show" => Command::Show,
         "quit" | "exit" => Command::Quit,
         other => return Err(format!("unknown command `{other}` (try `help`)")),
     };
@@ -448,7 +452,7 @@ pub fn socket_path() -> PathBuf {
     socket_dir().join("control.sock")
 }
 
-fn socket_dir() -> PathBuf {
+pub(crate) fn socket_dir() -> PathBuf {
     if let Some(rt) = std::env::var_os("XDG_RUNTIME_DIR").filter(|p| !p.is_empty()) {
         return PathBuf::from(rt).join("yutu-mux");
     }
@@ -649,6 +653,7 @@ mod tests {
             Ok(Command::Link(Some("dQw4w9WgXcQ".into())))
         );
         assert_eq!(parse_command(&words("quit")), Ok(Command::Quit));
+        assert_eq!(parse_command(&words("show")), Ok(Command::Show));
         assert_eq!(parse_command(&words("sign-in")), Ok(Command::SignIn));
         assert_eq!(parse_command(&words("float")), Ok(Command::Float(None)));
         assert_eq!(
@@ -822,6 +827,7 @@ mod tests {
             "screenshot",
             "float",
             "mini",
+            "show",
             "lyrics romaji",
             "lyrics follow",
             "report-plays",

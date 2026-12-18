@@ -60,6 +60,28 @@ pub(crate) fn window_settings() -> iced::window::Settings {
     }
 }
 
+impl AppState {
+    /// Open the main window (at boot, and again when the mini player
+    /// hands the app back) and track it.
+    pub(crate) fn open_main_window(
+        &mut self,
+        settings: iced::window::Settings,
+    ) -> iced::Task<Message> {
+        let (main, open) = iced::window::open(settings);
+        self.main_window = Some(main);
+        self.main_closed = false;
+        // Its position (where reported) centers the mini player's
+        // first open; later moves arrive as window events.
+        let open = open
+            .then(iced::window::position)
+            .map(|at| at.map_or(Message::NoOp, Message::MainMoved));
+        // macOS: mouse utilities send back/forward as swipes.
+        #[cfg(target_os = "macos")]
+        let open = open.chain(crate::macos_nav::install(main));
+        open
+    }
+}
+
 /// Run the app. `control` opens the local control socket
 /// (`yutu_core::control`) so scripts and agents can drive it.
 pub fn run(mpris: Option<yutu_desktop::SharedPlayer>, control: bool) -> iced::Result {
@@ -92,16 +114,7 @@ pub fn run(mpris: Option<yutu_desktop::SharedPlayer>, control: bool) -> iced::Re
             state.mpris = mpris.clone();
             state.control_enabled = control;
             state.publish_mpris();
-            let (main, open) = iced::window::open(window_settings());
-            state.main_window = Some(main);
-            // Its position (where reported) centers the mini player's
-            // first open; later moves arrive as window events.
-            let open = open
-                .then(iced::window::position)
-                .map(|at| at.map_or(Message::NoOp, Message::MainMoved));
-            // macOS: mouse utilities send back/forward as swipes.
-            #[cfg(target_os = "macos")]
-            let open = open.chain(crate::macos_nav::install(main));
+            let open = state.open_main_window(window_settings());
             (state, iced::Task::batch([open, task]))
         },
         AppState::update,

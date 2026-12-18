@@ -1,5 +1,6 @@
 //! yutu-core: models, backend trait, auth + library store.
 
+pub mod activation;
 pub mod app_log;
 pub mod auth;
 pub mod backend;
