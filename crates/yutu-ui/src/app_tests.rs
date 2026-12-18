@@ -8876,8 +8876,8 @@ fn center_width_is_window_minus_panels_and_gaps() {
     assert!((s.center_width() - 728.0).abs() < 0.01);
     // Body: capped center minus 2 x 20 padding.
     assert!((s.content_width() - 688.0).abs() < 0.01);
-    // Two-column Now Playing: content minus hero column and gap.
-    assert!((s.lyrics_col_w() - 328.0).abs() < 0.01);
+    // Two-column Now Playing: the lyrics take 60% of the content.
+    assert!((s.lyrics_col_w() - 412.8).abs() < 0.01);
 }
 
 fn settle(s: &mut AppState) {
@@ -9085,13 +9085,22 @@ fn content_adapts_to_width() {
     let k = s.np_scale();
     assert!((1.0..=NP_SCALE_MAX).contains(&k));
     assert!(s.lyrics_col_w() <= 640.0 * k && s.lyrics_col_w() >= 280.0);
-    assert!((NP_HERO_COL_W + NP_COL_GAP) * k + s.lyrics_col_w() <= s.content_width() + 0.5);
+    // 40/60 split: the cover column and lyrics share fill the content,
+    // the lyrics column fits its share and the cover its column.
+    assert!((s.np_hero_w() + s.np_lyrics_region_w() - s.content_width()).abs() < 0.01);
+    assert!(s.lyrics_col_w() <= s.np_lyrics_region_w() + 0.5);
+    let (l, r) = s.np_art_margins();
+    assert!(s.np_art_size() + l + r <= s.np_hero_w() + 0.5);
+    assert!(
+        s.np_art_size() > NP_ART * k,
+        "cover grows past the old size"
+    );
     let _ = s.update(Message::WindowResized(iced::Size::new(2560.0, 1080.0)));
     settle(&mut s);
     assert!((s.content_width() - (CENTER_MAX_W_WIDE - 2.0 * BODY_PAD_X)).abs() < 0.01);
     let wide = s.np_scale();
     assert!(wide > 1.0 && wide >= k, "{wide} vs {k}");
-    assert!((NP_HERO_COL_W + NP_COL_GAP) * wide + s.lyrics_col_w() <= s.content_width() + 0.5);
+    assert!(s.lyrics_col_w() <= s.np_lyrics_region_w() + 0.5);
     // Taller windows grow it further (height was the limit), capped.
     let _ = s.update(Message::WindowResized(iced::Size::new(2560.0, 1600.0)));
     settle(&mut s);
