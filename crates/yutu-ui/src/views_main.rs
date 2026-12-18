@@ -2,6 +2,8 @@
 
 #[allow(unused_imports)]
 use super::*;
+use crate::mini_player::ease_out_cubic;
+use crate::reveal::{reveal, Axis, Keep};
 #[allow(unused_imports)]
 use dropdown::dropdown;
 #[allow(unused_imports)]
@@ -4580,10 +4582,17 @@ impl AppState {
         // The drawer covers the center body only: header (search) stays
         // visible at all times. Fully open it replaces the body so
         // nothing behind scrolls or clicks.
+        // Fullscreen Now Playing slides the panels, header and player
+        // bar away (`chrome` 1 -> 0) inside this same tree, so nothing
+        // rebuilds and the lyrics keep their scroll.
+        let chrome = self.np_chrome();
         let center_body: iced::Element<'_, Message> = if self.drawer_anim > 0.98 {
-            iced::widget::column![self.header_view(), self.drawer_body_layer()]
-                .spacing(4)
-                .into()
+            iced::widget::column![
+                reveal(self.header_view(), chrome, Axis::Vertical, Keep::End),
+                self.drawer_body_layer()
+            ]
+            .spacing(4.0 * chrome)
+            .into()
         } else if self.drawer_anim > 0.02 {
             Stack::with_children(vec![self.center_view(), self.drawer_layer()]).into()
         } else {
@@ -4600,19 +4609,35 @@ impl AppState {
         let left_slot = self.sidebar_slot_w();
         let right_slot = self.right_slot_w();
         // The theme may swap the panels' sides (`layout.library`).
+        // Each panel slides out past its own window edge.
+        fn slot(
+            panel: iced::Element<'_, Message>,
+            chrome: f32,
+            keep: Keep,
+        ) -> iced::Element<'_, Message> {
+            reveal(panel, chrome, Axis::Horizontal, keep).into()
+        }
         if swapped && right_slot > 0.0 {
-            main_children.push(self.right_panel_view_at(right_slot));
+            main_children.push(slot(
+                self.right_panel_view_at(right_slot),
+                chrome,
+                Keep::End,
+            ));
         } else if !swapped && left_slot > 0.0 {
-            main_children.push(self.sidebar_view_at(left_slot));
+            main_children.push(slot(self.sidebar_view_at(left_slot), chrome, Keep::End));
         }
         main_children.push(center);
         if swapped && left_slot > 0.0 {
-            main_children.push(self.sidebar_view_at(left_slot));
+            main_children.push(slot(self.sidebar_view_at(left_slot), chrome, Keep::Start));
         } else if !swapped && right_slot > 0.0 {
-            main_children.push(self.right_panel_view_at(right_slot));
+            main_children.push(slot(
+                self.right_panel_view_at(right_slot),
+                chrome,
+                Keep::Start,
+            ));
         }
         let row_layer = Row::with_children(main_children)
-            .spacing(panel_gap())
+            .spacing(panel_gap() * chrome)
             .height(Fill);
         let main = self.with_panel_overlays(row_layer.into());
         // Search popup above everything in the center (including the
@@ -4693,26 +4718,35 @@ impl AppState {
         let banner = self.import_banner_view();
         #[cfg(not(feature = "innertube"))]
         let banner: Option<iced::Element<'_, Message>> = None;
+        // The player bar slides off its window edge in fullscreen Now
+        // Playing (hidden once gone: the hover bar takes over).
+        let player: iced::Element<'_, Message> = if chrome > 0.0 {
+            self.player_view()
+        } else {
+            iced::widget::Space::new().into()
+        };
+        let keep = if on_top { Keep::End } else { Keep::Start };
+        let player: iced::Element<'_, Message> =
+            reveal(player, chrome, Axis::Vertical, keep).into();
         let mut base_children: Vec<iced::Element<'_, Message>> = Vec::new();
+        let mut player = Some(player);
         if on_top {
-            base_children.push(self.player_view());
+            base_children.extend(player.take());
         }
         if let Some(banner) = banner {
             base_children.push(banner);
         }
         base_children.push(main);
-        if !on_top {
-            base_children.push(self.player_view());
-        }
+        base_children.extend(player.take());
         let base: iced::Element<'_, Message> = container(
             iced::widget::Column::with_children(base_children)
-                .spacing(gap)
+                .spacing(gap * chrome)
                 .height(Fill),
         )
         // Roomier top padding so the header never hugs the window
         // edge (sides/bottom stay tight).
         .padding(iced::Padding {
-            top,
+            top: self.np_top_pad(side, top),
             left: side,
             right: side,
             bottom: side,
@@ -4721,53 +4755,40 @@ impl AppState {
         (base, window_popup)
     }
 
-    /// Fullscreen Now Playing: the sheet fills the window and the
-    /// player bar floats over its bottom edge while the cursor is near
-    /// it (fixed slots, so the bar coming and going never resets the
-    /// lyrics scroll).
-    fn np_fullscreen_base(&self) -> iced::Element<'_, Message> {
-        use iced::widget::{container, Stack};
+    /// Fullscreen Now Playing's player bar: slides up from the bottom
+    /// window edge while the cursor is near it, back down after.
+    fn np_fs_bar_layer(&self) -> iced::Element<'_, Message> {
+        use iced::widget::{column, container, Space};
         use iced::Fill;
+        if self.np_fs_bar <= 0.0 {
+            return Space::new().into();
+        }
         let (side, _, _) = density_pads();
-        let sheet: iced::Element<'_, Message> = container(self.drawer_sheet())
-            .padding(side)
-            .width(Fill)
-            .height(Fill)
-            .into();
-        let bar: iced::Element<'_, Message> = if self.np_fullscreen_bar_shown() {
-            container(self.player_view())
-                .padding(side)
-                .width(Fill)
-                .height(Fill)
-                .align_y(iced::alignment::Vertical::Bottom)
-                .into()
-        } else {
-            iced::widget::Space::new().into()
-        };
-        Stack::with_children(vec![sheet, bar])
-            .width(Fill)
-            .height(Fill)
-            .into()
-    }
-
-    /// The fullscreen player bar shows while the cursor is in the
-    /// window's bottom band (the bar's height plus some slack).
-    pub(crate) fn np_fullscreen_bar_shown(&self) -> bool {
-        let wh = self.window.map(|s| s.height).unwrap_or(800.0);
-        self.cursor
-            .is_some_and(|p| p.y >= wh - self.player_zone_h() - NP_FULLSCREEN_BAR_SLACK)
+        let bar = container(self.player_view()).padding(iced::Padding {
+            top: 0.0,
+            left: side,
+            right: side,
+            bottom: side,
+        });
+        column![
+            Space::new().height(Fill),
+            reveal(
+                bar,
+                ease_out_cubic(self.np_fs_bar),
+                Axis::Vertical,
+                Keep::Start
+            ),
+        ]
+        .width(Fill)
+        .height(Fill)
+        .into()
     }
 
     pub(crate) fn view_inner(&self) -> iced::Element<'_, Message> {
         use iced::widget::{column, container, mouse_area, row, text, Stack};
         use iced::Fill;
         set_row_title_chars(row_title_budget(self.content_width()));
-        // Fullscreen Now Playing: the sheet alone fills the window.
-        let (base, window_popup) = if self.np_fullscreen {
-            (self.np_fullscreen_base(), None)
-        } else {
-            self.main_base()
-        };
+        let (base, window_popup) = self.main_base();
         // Background first, then the collection page cover glow (behind
         // every panel: sidebars and the player draw over it), then the
         // app itself.
@@ -4779,6 +4800,9 @@ impl AppState {
                 .unwrap_or_else(|| iced::widget::Space::new().into()),
         );
         layers.push(base);
+        // Fullscreen Now Playing's hover player bar: always one slot, so
+        // the bar sliding in or out never shifts the layers above.
+        layers.push(self.np_fs_bar_layer());
         // Floating drag ghost right above the base (modal layers cover it):
         // `None` unless a drag is live with a known cursor.
         if let Some(ghost) = self.drag_ghost_layer() {

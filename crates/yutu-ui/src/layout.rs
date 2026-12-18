@@ -528,7 +528,9 @@ impl AppState {
     /// Animated left panel width drawn above the content (Medium hover
     /// expand, Narrow drawer); `None` while nothing floats.
     pub(crate) fn sidebar_overlay_w(&self) -> Option<f32> {
-        (self.layout().panels_overlay() && self.sidebar_w > self.sidebar_slot_w() + 0.5)
+        (self.layout().panels_overlay()
+            && self.np_fs_anim <= 0.0
+            && self.sidebar_w > self.sidebar_slot_w() + 0.5)
             .then_some(self.sidebar_w)
     }
 
@@ -546,7 +548,9 @@ impl AppState {
 
     /// Same for the queue panel.
     pub(crate) fn right_overlay_w(&self) -> Option<f32> {
-        (self.layout().panels_overlay() && self.right_w > self.right_slot_w() + 0.5)
+        (self.layout().panels_overlay()
+            && self.np_fs_anim <= 0.0
+            && self.right_w > self.right_slot_w() + 0.5)
             .then_some(self.right_w)
     }
 
@@ -554,21 +558,28 @@ impl AppState {
     /// and the gap beside each present slot. One formula for every
     /// caller, so geometry never drifts between views.
     pub(crate) fn center_width(&self) -> f32 {
-        // Fullscreen Now Playing has the window to itself.
-        if self.np_fullscreen {
-            return (self.window_w() - window_pad_x()).max(0.0);
-        }
         let gap = |w: f32| if w > 0.0 { w + panel_gap() } else { 0.0 };
-        (self.window_w() - window_pad_x() - gap(self.sidebar_slot_w()) - gap(self.right_slot_w()))
+        // Fullscreen Now Playing: the panel slots slide away with it.
+        let k = self.np_chrome();
+        (self.window_w()
+            - window_pad_x()
+            - (gap(self.sidebar_slot_w()) + gap(self.right_slot_w())) * k)
             .max(0.0)
     }
 
     /// Body width cap (very wide windows center a capped body). Wide
     /// mode lets the body grow further before the margins start.
     pub(crate) fn content_cap(&self) -> f32 {
-        // Fullscreen Now Playing grows with the screen (np_scale caps it).
-        if self.np_fullscreen {
-            return f32::INFINITY;
+        // Fullscreen Now Playing grows with the screen (np_scale caps
+        // it), gliding out of the cap as the chrome slides away.
+        let t = 1.0 - self.np_chrome();
+        if t > 0.0 {
+            let cap = if self.layout() == LayoutMode::Wide {
+                CENTER_MAX_W_WIDE
+            } else {
+                CENTER_MAX_W
+            };
+            return cap + (self.window_w() - cap).max(0.0) * t;
         }
         if self.layout() == LayoutMode::Wide {
             CENTER_MAX_W_WIDE
@@ -638,29 +649,80 @@ impl AppState {
     fn np_body_h(&self) -> f32 {
         let wh = self.window.map(|s| s.height).unwrap_or(800.0);
         let (side, top, gap) = density_pads();
-        if self.np_fullscreen {
-            // No header band, and the hover player bar floats over.
-            return wh - 2.0 * side;
-        }
-        wh - top - side - gap - self.player_zone_h()
+        // Fullscreen: no header band, the hover player bar floats over
+        // (both glide away with the chrome).
+        let k = self.np_chrome();
+        wh - self.np_top_pad(side, top) - side - (gap + self.player_zone_h()) * k
     }
 
-    /// Enter or leave Now Playing fullscreen: the flag plus the main
-    /// window's mode (no window yet, as in tests: the flag alone).
+    /// Window top padding: the roomy top in the windowed layout, the
+    /// plain side padding once fullscreen Now Playing hides the header.
+    pub(crate) fn np_top_pad(&self, side: f32, top: f32) -> f32 {
+        side + (top - side) * self.np_chrome()
+    }
+
+    /// How much of the windowed chrome (panels, header, player bar)
+    /// shows: 1 windowed, 0 fullscreen Now Playing, eased in between.
+    pub(crate) fn np_chrome(&self) -> f32 {
+        1.0 - ease_in_out(self.np_fs_anim)
+    }
+
+    /// Fullscreen hover bar target: shown while the cursor is near the
+    /// window's bottom edge, once fullscreen has settled.
+    pub(crate) fn np_fs_bar_target(&self) -> f32 {
+        if self.np_fullscreen && self.np_fs_anim >= 1.0 && self.np_fullscreen_bar_shown() {
+            1.0
+        } else {
+            0.0
+        }
+    }
+
+    /// The cursor is in the band that reveals the fullscreen player bar
+    /// (the bar's height plus some slack above it).
+    pub(crate) fn np_fullscreen_bar_shown(&self) -> bool {
+        let wh = self.window.map(|s| s.height).unwrap_or(800.0);
+        self.cursor
+            .is_some_and(|p| p.y >= wh - self.player_zone_h() - NP_FULLSCREEN_BAR_SLACK)
+    }
+
+    /// Enter or leave Now Playing fullscreen. Entering switches the
+    /// window right away (it grows like a maximize with the layout
+    /// intact), then the chrome slides away; leaving slides the chrome
+    /// back first and `sync_np_window` restores the window after.
     pub(crate) fn set_np_fullscreen(&mut self, on: bool) -> iced::Task<Message> {
         if self.np_fullscreen == on {
             return iced::Task::none();
         }
         self.np_fullscreen = on;
-        let Some(main) = self.main_window else {
+        if !on {
             return iced::Task::none();
-        };
-        let mode = if on {
-            iced::window::Mode::Fullscreen
-        } else {
-            iced::window::Mode::Windowed
-        };
-        iced::window::set_mode(main, mode)
+        }
+        // Floating panels and Narrow drawers have no place over it.
+        self.sidebar_latched = false;
+        self.right_latched = false;
+        if self.np_window_full {
+            return iced::Task::none();
+        }
+        self.np_window_full = true;
+        self.window_mode_task(iced::window::Mode::Fullscreen)
+    }
+
+    /// After fullscreen was left and the chrome is back in place, the
+    /// window leaves fullscreen mode.
+    pub(crate) fn sync_np_window(&mut self) -> iced::Task<Message> {
+        if !self.np_fullscreen && self.np_window_full && self.np_fs_anim <= 0.0 {
+            self.np_window_full = false;
+            return self.window_mode_task(iced::window::Mode::Windowed);
+        }
+        iced::Task::none()
+    }
+
+    /// Main window mode change (no window yet, as in tests: nothing).
+    fn window_mode_task(&self, mode: iced::window::Mode) -> iced::Task<Message> {
+        match self.main_window {
+            Some(main) => iced::window::set_mode(main, mode),
+            None => iced::Task::none(),
+        }
     }
 
     /// Two-column Now Playing size factor: 1 up to the base content
@@ -785,6 +847,8 @@ pub(crate) const DRAWER_TOP_RESERVE: f32 = 46.0;
 /// Fullscreen Now Playing: how far above the player bar's band the
 /// cursor already reveals it.
 pub(crate) const NP_FULLSCREEN_BAR_SLACK: f32 = 40.0;
+/// Fullscreen hover player bar slide duration.
+pub(crate) const NP_FS_BAR_MS: f32 = 220.0;
 /// Center content cap on very wide windows (body only, header stays
 /// full bleed so search math never drifts).
 pub(crate) const CENTER_MAX_W: f32 = 1150.0;

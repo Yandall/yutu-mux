@@ -9532,6 +9532,7 @@ fn layout_snapshots() {
         "fontmenu",
         "nowplaying",
         "npfullscreen",
+        "npfsmid",
         "romaji",
         "history",
         "library",
@@ -9759,9 +9760,15 @@ fn layout_snapshots() {
                     s.sort_menu = Some(SelectMenu::FontFamily);
                 }
                 "history" => s.navigate(Route::History),
-                "nowplaying" | "npfullscreen" => {
+                "nowplaying" | "npfullscreen" | "npfsmid" => {
                     s.drawer_open = true;
-                    s.np_fullscreen = name == "npfullscreen";
+                    // Fullscreen, or halfway there (chrome sliding off).
+                    s.np_fullscreen = name != "nowplaying";
+                    s.np_fs_anim = match name {
+                        "npfullscreen" => 1.0,
+                        "npfsmid" => 0.5,
+                        _ => 0.0,
+                    };
                     let url = s.queue.current().and_then(|t| s.hero_art_for(t)).unwrap();
                     fake_backdrop(&mut s, url);
                     // Made-up synced lyrics: the mini player's look in
@@ -9931,6 +9938,10 @@ fn layout_snapshots() {
             }
             for _ in 0..80 {
                 let _ = s.update(Message::Animate);
+            }
+            // Fullscreen caught halfway (the ticks above settle it).
+            if name == "npfsmid" {
+                s.np_fs_anim = 0.5;
             }
             let settings = iced::Settings {
                 fonts: vec![include_bytes!("../assets/fonts/AdwaitaSans-Regular.ttf")
@@ -16747,14 +16758,30 @@ fn now_playing_fullscreen_follows_the_drawer() {
     let mut s = test_state();
     let _ = s.update(Message::WindowResized(iced::Size::new(1280.0, 800.0)));
     let windowed = s.center_width();
-    // Turning it on opens Now Playing and gives it the whole window.
+    // Turning it on opens Now Playing; the window goes fullscreen right
+    // away, the chrome slides off over a few frames.
     let _ = s.update(Message::ToggleNpFullscreen);
-    assert!(s.np_fullscreen && s.drawer_open);
-    assert!(s.center_width() > windowed);
+    assert!(s.np_fullscreen && s.drawer_open && s.np_window_full);
+    let _ = s.update(Message::Animate);
+    let mid = s.center_width();
+    assert!(mid > windowed && s.np_fs_anim < 1.0);
+    settle(&mut s);
+    assert_eq!(s.np_fs_anim, 1.0);
+    assert!(s.center_width() > mid);
     assert!(s.np_two_col());
-    // Esc leaves fullscreen first, the next one closes Now Playing.
+    // Esc leaves fullscreen first: the chrome slides back before the
+    // window leaves fullscreen mode.
     let _ = s.update(Message::CloseContext);
     assert!(!s.np_fullscreen && s.drawer_open);
+    let _ = s.update(Message::Animate);
+    assert!(
+        s.np_window_full,
+        "window restored before the chrome returned"
+    );
+    settle(&mut s);
+    assert!(!s.np_window_full && s.np_fs_anim == 0.0);
+    assert_eq!(s.center_width(), windowed);
+    // The next Esc closes Now Playing.
     let _ = s.update(Message::CloseContext);
     assert!(!s.drawer_open);
     // Anything that closes the drawer leaves fullscreen too.
@@ -16765,24 +16792,55 @@ fn now_playing_fullscreen_follows_the_drawer() {
     s.navigate(Route::Settings);
     let _ = s.update(Message::Animate);
     assert!(!s.np_fullscreen);
+    settle(&mut s);
+    assert!(!s.np_window_full);
 }
 
 #[test]
-fn now_playing_fullscreen_button_and_hover_bar() {
+fn now_playing_fullscreen_reentry_keeps_the_window() {
+    // Back on before the chrome finished returning: the window never
+    // left fullscreen, the chrome just slides away again.
+    let mut s = test_state();
+    let _ = s.update(Message::WindowResized(iced::Size::new(1280.0, 800.0)));
+    let _ = s.update(Message::ToggleNpFullscreen);
+    settle(&mut s);
+    let _ = s.update(Message::ToggleNpFullscreen);
+    let _ = s.update(Message::Animate);
+    let _ = s.update(Message::ToggleNpFullscreen);
+    assert!(s.np_fullscreen && s.np_window_full);
+    settle(&mut s);
+    assert_eq!(s.np_fs_anim, 1.0);
+}
+
+#[test]
+fn now_playing_fullscreen_bar_slides_on_hover() {
     let mut s = test_state();
     let size = iced::Size::new(1280.0, 800.0);
     let _ = s.update(Message::WindowResized(size));
     s.queue.push(mk_track("m1", "T", "A"));
-    let _ = s.update(Message::ToggleDrawer);
     let _ = iced_test::Simulator::with_size(iced::Settings::default(), size, s.view());
     let _ = s.update(Message::ToggleNpFullscreen);
-    assert!(s.np_fullscreen);
-    // The player bar hides until the cursor nears the bottom edge.
+    settle(&mut s);
+    // Hidden until the cursor nears the bottom edge, then it glides.
     let _ = s.update(Message::CursorMoved(iced::Point::new(640.0, 300.0)));
-    assert!(!s.np_fullscreen_bar_shown());
+    settle(&mut s);
+    assert_eq!(s.np_fs_bar, 0.0);
     let _ = s.update(Message::CursorMoved(iced::Point::new(640.0, 790.0)));
-    assert!(s.np_fullscreen_bar_shown());
-    // Both layouts render.
+    assert!(s.animating());
+    let _ = s.update(Message::Animate);
+    assert!(s.np_fs_bar > 0.0 && s.np_fs_bar < 1.0);
+    let _ = iced_test::Simulator::with_size(iced::Settings::default(), size, s.view());
+    settle(&mut s);
+    assert_eq!(s.np_fs_bar, 1.0);
+    // And back down once the cursor leaves.
+    let _ = s.update(Message::CursorMoved(iced::Point::new(640.0, 300.0)));
+    let _ = s.update(Message::Animate);
+    assert!(s.np_fs_bar > 0.0 && s.np_fs_bar < 1.0);
+    settle(&mut s);
+    assert_eq!(s.np_fs_bar, 0.0);
+    // Mid-transition layouts render too.
+    let _ = s.update(Message::CloseContext);
+    let _ = s.update(Message::Animate);
     let _ = iced_test::Simulator::with_size(iced::Settings::default(), size, s.view());
 }
 

@@ -6,6 +6,7 @@
 
 - Now Playing fullscreen: the button at the top right (or `f` / F11)
   fills the screen with art and lyrics; Esc goes back (`ctl fullscreen`).
+- In fullscreen the player bar slides up when the mouse nears the bottom.
 - Copy link: right-click a song, album, artist or playlist to copy its
   YouTube Music link (also `ctl link`).
 - Artist pages: Subscribe button with the subscriber count, and a
