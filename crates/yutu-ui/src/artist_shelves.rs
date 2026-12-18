@@ -48,8 +48,17 @@ impl AppState {
                 )
             }
         };
+        let busy = match item.kind {
+            ShelfItemKind::Playlist => self.pending_playlist_look(&item.id),
+            _ => None,
+        };
         self.home_card(
-            self.art_thumb(art.as_deref(), HOME_PICK_ART),
+            self.pending_art(
+                self.art_thumb(art.as_deref(), HOME_PICK_ART),
+                busy,
+                HOME_PICK_ART,
+                24.0,
+            ),
             item.title.clone(),
             item.subtitle.clone(),
             press,
@@ -163,6 +172,70 @@ impl AppState {
             Self::card_strip(cards),
         ]
         .spacing(10)
+        .into()
+    }
+
+    /// Full fetch of this artist's ranked shelf still in flight.
+    pub(crate) fn artist_songs_fetching(&self, route_id: &str) -> bool {
+        self.artist_channel_id(route_id).is_some_and(|c| {
+            !self.artist_full.contains(c.as_str())
+                && self.artist_full_loading.as_deref() == Some(c.as_str())
+        })
+    }
+
+    /// Popular's "Show more" page: every ranked top song laid out like
+    /// a playlist page (artist photo header, play/shuffle, numbered
+    /// rows). The head paints at once; skeleton rows stand in below it
+    /// while the full shelf loads.
+    pub(crate) fn artist_songs_view(&self, route_id: &str) -> iced::Element<'_, Message> {
+        use iced::widget::{column, row, text};
+        use iced::Fill;
+        let name = self.resolve_artist_name(route_id);
+        let songs = self.artist_display_tracks(route_id);
+        let fetching = self.artist_songs_fetching(route_id);
+        let pending = songs.is_empty() && (fetching || self.artist_list_pending(route_id));
+        let total: u32 = songs.iter().map(|t| self.track_secs(t)).sum();
+        let mut rows: Vec<iced::Element<'_, Message>> = songs
+            .iter()
+            .enumerate()
+            .map(|(i, t)| self.artist_top_row(t, i + 1, route_id))
+            .collect();
+        if fetching || pending {
+            rows.extend(self.skeleton_rows(5, SkelRow::SONG));
+        }
+        let meta = self
+            .language
+            .playlist_meta(songs.len(), &fmt_time(total as f64));
+        let photo = self.artist_photo(&name);
+        column![
+            self.hero_header(
+                photo.as_deref(),
+                160.0,
+                column![
+                    text(self.language.popular())
+                        .size(12)
+                        .color(tk().text_muted),
+                    iced::widget::button(btn_text(name.clone(), 34).font(bold_font()))
+                        .style(row_click)
+                        .on_press(Message::OpenArtist(route_id.to_string()))
+                        .padding(0),
+                    self.meta_line(pending || fetching, meta),
+                    row![
+                        self.play_pill(Message::PlayAll),
+                        self.shuffle_pill(self.language.shuffle_label(), Message::PlayAllShuffled),
+                    ]
+                    .spacing(8)
+                    .align_y(iced::alignment::Vertical::Center)
+                    .wrap()
+                    .vertical_spacing(8),
+                ]
+                .spacing(6)
+                .width(Fill)
+                .into(),
+            ),
+            column(rows).spacing(2),
+        ]
+        .spacing(12)
         .into()
     }
 

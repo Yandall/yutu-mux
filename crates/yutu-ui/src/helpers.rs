@@ -53,6 +53,21 @@ pub(crate) fn sync_due(
     }
 }
 
+/// True when a cookie refresh is due (pure, unit-tested): `ready` is
+/// signed in with a cookie session and none in flight, `unlocked` the
+/// keychain already read this run; then at once, and every
+/// [`yutu_core::cookie_refresh::REFRESH_INTERVAL_SECS`] after.
+#[cfg(feature = "innertube")]
+pub(crate) fn refresh_due(
+    ready: bool,
+    unlocked: bool,
+    last: Option<std::time::Instant>,
+    now: std::time::Instant,
+) -> bool {
+    let interval = yutu_core::cookie_refresh::REFRESH_INTERVAL_SECS;
+    ready && unlocked && last.is_none_or(|t| now.duration_since(t).as_secs() >= interval)
+}
+
 /// Context-menu origin from the last cursor position, clamped so the
 /// 300px menu never runs off screen. Falls back to a sane default when
 /// the cursor/window are still unknown (e.g. keyboard-opened).
@@ -84,6 +99,34 @@ pub(crate) fn slot_commit(len: usize, from: usize, slot: usize) -> Option<usize>
         None
     } else {
         Some(to)
+    }
+}
+
+/// Drag edge auto-scroll speed (px per second, negative = up) for a
+/// cursor over a list's viewport. Zero outside the list's columns, in
+/// its middle, or when the list cannot move further that way. Inside a
+/// zone the speed eases in with depth; at the edge and past it (over a
+/// header or the player bar) it holds the maximum. Zones shrink on short
+/// lists so top and bottom never overlap.
+pub(crate) fn drag_edge_speed(view: ScrollView, cursor: iced::Point) -> f32 {
+    let b = view.bounds;
+    if b.height <= 0.0 || cursor.x < b.x || cursor.x > b.x + b.width {
+        return 0.0;
+    }
+    let zone = DRAG_EDGE_ZONE_PX.min(b.height / 4.0).max(1.0);
+    let max_y = (view.content_h - b.height).max(0.0);
+    let ramp = |depth: f32| {
+        let t = (depth / zone).clamp(0.0, 1.0);
+        DRAG_EDGE_MAX_SPEED * t * t
+    };
+    let top_depth = b.y + zone - cursor.y;
+    let bottom_depth = cursor.y - (b.y + b.height - zone);
+    if top_depth > 0.0 && view.offset_y > 0.5 {
+        -ramp(top_depth)
+    } else if bottom_depth > 0.0 && view.offset_y < max_y - 0.5 {
+        ramp(bottom_depth)
+    } else {
+        0.0
     }
 }
 
@@ -191,15 +234,15 @@ pub(crate) fn truncate_title(title: &str, max: usize) -> String {
 /// "…" when it would spill onto another line. Measured with the
 /// renderer's own font system, so the cut matches what is drawn.
 /// The last few (text, width, size, lines, font) results are memoized:
-/// the view re-runs on every frame and the inputs rarely change (the
-/// mini player's ticker fits five lines per frame).
+/// the view re-runs on every frame and the inputs rarely change.
 pub(crate) fn fit_lines(s: &str, width: f32, size: f32, max_lines: usize) -> String {
     fit_lines_font(s, width, size, max_lines, crate::fonts::body_font())
 }
 
 /// Height of `s` wrapped (word or glyph) into `width` px at `size` px
 /// in `font`, measured with the renderer's own font system. The last
-/// few results are memoized (the view re-runs on every frame).
+/// few results are memoized. Tests only: views draw pre-broken text.
+#[cfg(test)]
 pub(crate) fn wrapped_height(s: &str, width: f32, size: f32, font: iced::Font) -> f32 {
     use iced::advanced::text::Paragraph as _;
     use std::cell::RefCell;

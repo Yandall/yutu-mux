@@ -67,11 +67,24 @@ pub enum Command {
     /// Remove a track id from the queue.
     Remove(String),
     ClearQueue,
+    /// Save the queue and autoplay songs as a playlist: with a title
+    /// it is created right away, without one the dialog opens.
+    SaveQueue(Option<String>),
     /// Toggle like on a track id (the current track when omitted).
     Like(Option<String>),
+    /// Copy a track's YouTube Music link to the clipboard (the current
+    /// track when omitted), like the context menu's "Copy link".
+    Link(Option<String>),
+    /// Subscribe to an artist channel (`None` toggles); signed in, with
+    /// the artist page loaded.
+    Subscribe(String, Option<bool>),
+    /// Hide an artist from recommendations (`None` toggles); signed in,
+    /// with the artist page loaded.
+    HideArtist(String, Option<bool>),
     /// Go to a page: `home`, `search`, `history`, `discovery`,
     /// `settings`, `back`, `forward`, `artist:<id>`, `album:<id>`,
-    /// `playlist:<id>`, `lyrics:<id>`, `artist-more:<channel>:<shelf>`.
+    /// `playlist:<id>`, `lyrics:<id>`, `artist-more:<channel>:<shelf>`,
+    /// `artist-songs:<id>`.
     Nav(String),
     /// Now Playing drawer.
     NowPlaying(Option<bool>),
@@ -92,12 +105,18 @@ pub enum Command {
     Mini(MiniArg),
     /// Romaji under Japanese lyrics (`None` toggles).
     LyricsRomaji(Option<bool>),
+    /// Lyrics view: back to autoscroll after a manual scroll.
+    LyricsFollow,
+    /// Report plays to YouTube Music (`None` toggles).
+    ReportPlays(Option<bool>),
     /// Themes: list, pick, reload, art accent.
     Theme(ThemeArg),
     /// EQ preamp in dB (-12 to 12).
     EqPreamp(f32),
     /// Cast to a network speaker.
     Cast(CastArg),
+    /// Open the "Sign in with Google" window.
+    SignIn,
     /// Save the session and close the app.
     Quit,
 }
@@ -182,12 +201,18 @@ Playback:
   jump <index>             jump to a queue index (0-based)
   remove <track-id>        remove from the queue
   clear-queue              clear the manual queue
+  save-queue [title]       save the queue as a playlist (no title: dialog)
   like [track-id]          toggle like (current track by default)
+  sign-in                  open the Sign in with Google window
+  link [track-id]          copy the song link (current track by default)
+  subscribe <channel> [on|off]       subscribe to an artist (toggle or set)
+  hide-artist <channel> [on|off]     hide an artist from recommendations
 
 UI:
   nav <page>               home|search|history|discovery|settings|back|forward
                            artist:<id>|album:<id>|playlist:<id>|lyrics:<id>
                            artist-more:<channel>:<shelf> (a shelf's More)
+                           artist-songs:<id> (all top songs)
   now-playing [on|off]     Now Playing drawer
   library [on|off]         library panel
   queue-panel [on|off]     queue panel
@@ -199,6 +224,8 @@ UI:
   mini lyrics [on|off]               mini player lyrics ticker
   mini screenshot [path.png]         capture the mini player window
   lyrics romaji [on|off]             romaji under Japanese lyrics
+  lyrics follow                      back to autoscroll after a manual scroll
+  report-plays [on|off]              add plays to the YouTube Music history
   theme [list]                       themes and the current pick
   theme set <id|system>              pick a theme (system: follow the OS)
   theme reload                       re-read the user themes folder
@@ -295,7 +322,21 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
         "jump" => Command::Jump(num(need(args, 1, "queue index")?, "index")?),
         "remove" => Command::Remove(need(args, 1, "track id")?.into()),
         "clear-queue" => Command::ClearQueue,
+        "save-queue" => {
+            let t = rest();
+            let t = t.trim();
+            Command::SaveQueue((!t.is_empty()).then(|| t.to_string()))
+        }
         "like" => Command::Like(args.get(1).cloned()),
+        "link" | "copy-link" => Command::Link(args.get(1).cloned()),
+        "subscribe" => Command::Subscribe(
+            need(args, 1, "artist channel id")?.into(),
+            on_off(args.get(2))?,
+        ),
+        "hide-artist" => Command::HideArtist(
+            need(args, 1, "artist channel id")?.into(),
+            on_off(args.get(2))?,
+        ),
         "nav" | "go" => Command::Nav(need(args, 1, "page")?.into()),
         "now-playing" => Command::NowPlaying(on_off(args.get(1))?),
         "library" => Command::Library(on_off(args.get(1))?),
@@ -329,9 +370,11 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
         ),
         "lyrics" => match args.get(1).map(|s| s.to_ascii_lowercase()).as_deref() {
             Some("romaji") => Command::LyricsRomaji(on_off(args.get(2))?),
-            Some(other) => return Err(format!("unknown lyrics action `{other}` (romaji)")),
-            None => return Err("missing lyrics action (romaji)".into()),
+            Some("follow") => Command::LyricsFollow,
+            Some(other) => return Err(format!("unknown lyrics action `{other}` (romaji|follow)")),
+            None => return Err("missing lyrics action (romaji|follow)".into()),
         },
+        "report-plays" => Command::ReportPlays(on_off(args.get(1))?),
         "theme" => Command::Theme(
             match args.get(1).map(|s| s.to_ascii_lowercase()).as_deref() {
                 None | Some("list") => ThemeArg::List,
@@ -376,6 +419,7 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
                 Some(_) => CastArg::To(rest().trim().to_string()),
             },
         ),
+        "sign-in" | "login" => Command::SignIn,
         "quit" | "exit" => Command::Quit,
         other => return Err(format!("unknown command `{other}` (try `help`)")),
     };
@@ -554,6 +598,14 @@ mod tests {
             parse_command(&words("search daft punk")),
             Ok(Command::Search("daft punk".into()))
         );
+        assert_eq!(
+            parse_command(&words("save-queue Road trip")),
+            Ok(Command::SaveQueue(Some("Road trip".into())))
+        );
+        assert_eq!(
+            parse_command(&words("save-queue")),
+            Ok(Command::SaveQueue(None))
+        );
         assert_eq!(parse_command(&words("seek 42.5")), Ok(Command::Seek(42.5)));
         assert_eq!(
             parse_command(&words("play-result 3")),
@@ -578,7 +630,22 @@ mod tests {
             Ok(Command::Resize(800.0, 600.0))
         );
         assert_eq!(parse_command(&words("like")), Ok(Command::Like(None)));
+        assert_eq!(parse_command(&words("link")), Ok(Command::Link(None)));
+        assert_eq!(
+            parse_command(&words("subscribe UCx on")),
+            Ok(Command::Subscribe("UCx".into(), Some(true)))
+        );
+        assert_eq!(
+            parse_command(&words("hide-artist UCx")),
+            Ok(Command::HideArtist("UCx".into(), None))
+        );
+        assert!(parse_command(&words("subscribe")).is_err());
+        assert_eq!(
+            parse_command(&words("link dQw4w9WgXcQ")),
+            Ok(Command::Link(Some("dQw4w9WgXcQ".into())))
+        );
         assert_eq!(parse_command(&words("quit")), Ok(Command::Quit));
+        assert_eq!(parse_command(&words("sign-in")), Ok(Command::SignIn));
         assert_eq!(parse_command(&words("float")), Ok(Command::Float(None)));
         assert_eq!(
             parse_command(&words("float on")),
@@ -614,6 +681,18 @@ mod tests {
         assert_eq!(
             parse_command(&words("lyrics romaji")),
             Ok(Command::LyricsRomaji(None))
+        );
+        assert_eq!(
+            parse_command(&words("lyrics follow")),
+            Ok(Command::LyricsFollow)
+        );
+        assert_eq!(
+            parse_command(&words("report-plays off")),
+            Ok(Command::ReportPlays(Some(false)))
+        );
+        assert_eq!(
+            parse_command(&words("report-plays")),
+            Ok(Command::ReportPlays(None))
         );
         assert!(parse_command(&words("lyrics")).is_err());
         assert_eq!(
@@ -716,8 +795,12 @@ mod tests {
             "jump",
             "remove",
             "clear-queue",
+            "save-queue",
             "level",
             "like",
+            "link",
+            "subscribe",
+            "hide-artist",
             "nav",
             "now-playing",
             "library",
@@ -728,7 +811,10 @@ mod tests {
             "float",
             "mini",
             "lyrics romaji",
+            "lyrics follow",
+            "report-plays",
             "quit",
+            "sign-in",
         ] {
             assert!(HELP.contains(w), "help misses {w}");
         }

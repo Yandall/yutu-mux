@@ -22,6 +22,60 @@ use yutu_player::MpvBackend;
 #[allow(unused_imports)]
 use yutu_player::{EqPreset, Queue, RodioBackend, BAND_COUNT, MAX_GAIN_DB, MIN_GAIN_DB};
 
+/// What a pasted link in the search field turned out to name: the
+/// popup's first row.
+#[derive(Debug, Clone, PartialEq)]
+pub enum LinkHit {
+    Song(Track),
+    Album(Album),
+    Artist(Artist),
+    Playlist(PlaylistHit),
+}
+
+impl LinkHit {
+    /// Enter / click: a song plays, the rest open their page.
+    pub(crate) fn open_message(&self) -> Message {
+        hit_message(&self.as_hit())
+    }
+
+    /// The same row as a search result (one popup row renderer).
+    pub(crate) fn as_hit(&self) -> SearchHit<'_> {
+        match self {
+            LinkHit::Song(t) => SearchHit::Song(t),
+            LinkHit::Album(a) => SearchHit::Album(a),
+            LinkHit::Artist(a) => SearchHit::Artist(a),
+            LinkHit::Playlist(p) => SearchHit::Playlist(p),
+        }
+    }
+}
+
+/// A pasted album / artist / playlist link's lookup (see
+/// [`Message::LinkCollectionResolved`]).
+#[derive(Debug, Clone)]
+pub enum LinkLanded {
+    Album {
+        id: String,
+        result: Result<Vec<Track>, String>,
+    },
+    Artist {
+        id: String,
+        result: Result<yutu_core::ArtistPage, String>,
+    },
+    Playlist {
+        id: String,
+        title: Option<String>,
+        result: Result<Vec<Track>, String>,
+    },
+    /// `@name` search: artist results, the channel the exact handle
+    /// names (it leads) and that channel's page when the results did
+    /// not bring it.
+    Artists {
+        channel: Option<String>,
+        page: Option<yutu_core::ArtistPage>,
+        artists: Result<Vec<Artist>, String>,
+    },
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum Route {
     #[default]
@@ -42,6 +96,9 @@ pub enum Route {
         channel: String,
         shelf: usize,
     },
+    /// Every top song of an artist (Popular's "Show more"), laid out
+    /// like a playlist page: artist route id.
+    ArtistSongs(String),
     Lyrics(String),
 }
 
@@ -59,6 +116,27 @@ pub struct DragState {
     pub(crate) slot: Option<usize>,
     /// Armed (press held) vs live (moved past slop, lanes visible).
     pub(crate) live: bool,
+}
+
+/// Geometry of a scrollable as its last viewport reported it.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct ScrollView {
+    /// Visible area in window coordinates.
+    pub(crate) bounds: iced::Rectangle,
+    /// Scroll y offset (px from the top of the content).
+    pub(crate) offset_y: f32,
+    /// Full content height.
+    pub(crate) content_h: f32,
+}
+
+impl ScrollView {
+    pub(crate) fn from_viewport(v: iced::widget::scrollable::Viewport) -> Self {
+        Self {
+            bounds: v.bounds(),
+            offset_y: v.absolute_offset().y,
+            content_h: v.content_bounds().height,
+        }
+    }
 }
 
 /// Press snapshot for click-vs-drag: a release with no committed move
@@ -304,6 +382,9 @@ pub enum SelectMenu {
 #[cfg(feature = "innertube")]
 pub enum ImportKind {
     Cookie,
+    /// "Sign in with Google": a cookie session from the sign-in window
+    /// (no export file, so no cleanup prompt).
+    SignIn,
     Library,
     Sync,
 }
@@ -319,10 +400,17 @@ pub(crate) struct PlaylistLive {
 
 #[cfg(feature = "innertube")]
 impl ImportKind {
+    /// A fresh sign-in (cookie file or the sign-in window): it saves
+    /// the session that marks the app signed in.
+    pub(crate) fn signs_in(self) -> bool {
+        matches!(self, ImportKind::Cookie | ImportKind::SignIn)
+    }
+
     /// Short source name for failure lines ("Cookie import failed").
     pub(crate) fn label(self) -> &'static str {
         match self {
             ImportKind::Cookie => "Cookie",
+            ImportKind::SignIn => "Sign-in",
             ImportKind::Library => "Library",
             ImportKind::Sync => "Sync",
         }
@@ -422,6 +510,34 @@ pub(crate) struct NewPlaylistForm {
     pub(crate) error: Option<String>,
     /// Import done with notes to show (replaces the form until closed).
     pub(crate) summary: Option<ImportSummary>,
+    /// Save-queue dialog (queue panel "Save as playlist"): Create
+    /// only (no Import tab), the playlist starts with `seed`.
+    pub(crate) saving_queue: bool,
+    /// Save-queue dialog: the manual queue's songs, in order.
+    pub(crate) seed: Vec<Track>,
+    /// Save-queue dialog: the autoplay tail, saved after the queue
+    /// while `include_autoplay` is on.
+    pub(crate) seed_autoplay: Vec<Track>,
+    pub(crate) include_autoplay: bool,
+}
+
+impl NewPlaylistForm {
+    /// Songs a queue save keeps: the queue, then the autoplay tail when
+    /// included, repeats dropped.
+    pub(crate) fn seed_tracks(&self) -> Vec<Track> {
+        let tail: &[Track] = if self.include_autoplay {
+            &self.seed_autoplay
+        } else {
+            &[]
+        };
+        let mut seen = std::collections::HashSet::new();
+        self.seed
+            .iter()
+            .chain(tail)
+            .filter(|t| seen.insert(t.id.as_str()))
+            .cloned()
+            .collect()
+    }
 }
 
 /// What a home album card action does once the album's real
@@ -442,6 +558,46 @@ pub(crate) struct PendingAlbum {
     pub(crate) album: String,
     pub(crate) artist: String,
     pub(crate) intent: AlbumIntent,
+}
+
+/// Album menu action. Every entry shows the moment the menu opens;
+/// one pressed before the tracklist (or the album's browse id, for
+/// Copy link) is known waits for it (see [`PendingMenu`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AlbumMenuAction {
+    Play,
+    Shuffle,
+    Queue,
+    Radio,
+    CopyLink,
+    /// Flyout press: add the whole album to this playlist (the menu
+    /// stays open for more adds).
+    AddToPlaylist(String),
+}
+
+/// Artist menu action, same instant-menu rule: songs (Shuffle, Start
+/// mix) or the page's feedback token (Don't recommend) are waited for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ArtistMenuAction {
+    Shuffle,
+    Radio,
+    Recs,
+}
+
+/// A menu action waiting on the fetch it needs: runs when that fetch
+/// settles (landed or failed), never waits twice. Offline builds
+/// fetch no artist data, so nothing waits on an artist there.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(not(feature = "innertube"), allow(dead_code))]
+pub(crate) enum PendingMenu {
+    Album {
+        route: String,
+        action: AlbumMenuAction,
+    },
+    Artist {
+        id: String,
+        action: ArtistMenuAction,
+    },
 }
 
 /// Collection menu target: which search album/artist hit,
@@ -466,6 +622,9 @@ pub enum Message {
     Navigate(Route),
     /// Open a URL in the system browser (About page links).
     OpenUrl(String),
+    /// Context menu "Copy link": put this YouTube Music link on the
+    /// system clipboard and close the menu.
+    CopyLink(String),
     /// Explicit no-op (non-dismissing modal scrims eat clicks with
     /// this instead of a dismiss message).
     NoOp,
@@ -534,6 +693,14 @@ pub enum Message {
     /// Romaji under Japanese lyrics on/off (Settings toggle, lyrics
     /// stepper quick toggle, `ctl lyrics romaji`).
     SetLyricsRomaji(bool),
+    /// Report plays to YouTube Music on/off (Sync toggle,
+    /// `ctl report-plays`).
+    SetReportPlays(bool),
+    /// A play report finished (logged only).
+    PlayReported {
+        id: String,
+        result: Result<(), String>,
+    },
     /// Romaji dictionary setup finished (analyzer or failure text).
     #[cfg(feature = "romaji")]
     RomajiReady(Result<RomanizerHandle, String>),
@@ -551,6 +718,14 @@ pub enum Message {
     },
     /// Library "New playlist" button: opens the create/import dialog.
     OpenNewPlaylist,
+    /// Queue panel "Save as playlist": opens the create dialog seeded
+    /// with the queue and autoplay songs, titled after "Playing from".
+    OpenSaveQueue,
+    /// Create a playlist from the queue and autoplay songs right away
+    /// (`ctl save-queue <title>`).
+    SaveQueueAsPlaylist(String),
+    /// Save-queue dialog "Include autoplay" toggle.
+    SaveQueueIncludeAutoplay(bool),
     /// Scrim/Esc/Cancel: closes the dialog (an import in flight is
     /// dropped when it lands).
     CloseNewPlaylist,
@@ -749,6 +924,9 @@ pub enum Message {
     },
     /// Remove one occurrence from the manual queue (menu / hover remove).
     RemoveFromQueue(String),
+    /// Remove the manual-queue row at this index (row ×, classic Rem):
+    /// the exact row clicked, even when the song is queued twice.
+    RemoveQueueAt(usize),
     /// Drop an autoplay-tail item by index.
     RemoveAutoplay(usize),
     /// Row-leave: clears the hover only when it still names this row.
@@ -834,6 +1012,8 @@ pub enum Message {
     ToggleMiniPlayer,
     /// Close the mini player window (playback continues).
     MiniClose,
+    /// macOS: the app gave up activation, now close the mini window.
+    MiniCloseYielded(iced::window::Id),
     /// Close the mini player and bring the main window forward.
     MiniRestore,
     /// Grow/shrink the mini player's lyrics ticker.
@@ -853,6 +1033,9 @@ pub enum Message {
     /// viewport height it was measured in and the content height
     /// (0 = unknown, for both).
     DrawerScrolled(f32, f32, f32),
+    /// "Back to autoscroll": re-engage lyrics follow after a manual
+    /// scroll and glide back to the current verse.
+    LyricsResumeFollow,
     /// Live layout of the followed lyric row (see [`LyricRowProbe`]):
     /// replaces the estimated follow target with the exact center.
     LyricRowMeasured(LyricRowGeom),
@@ -860,6 +1043,10 @@ pub enum Message {
     /// eases out after idle (the key matches a `scroll_hint` entry), and
     /// carries the y offset so art fetches follow the viewport.
     Scrolled(&'static str, f32),
+    /// A drag-target scrollable (queue list, page body) moved or changed
+    /// size: records its geometry for the drag edge auto-scroll, then
+    /// handles the offset like [`Message::Scrolled`].
+    ScrolledView(&'static str, ScrollView),
     DragEnd,
     /// Right-panel row hover: highlight + drag-target tracking.
     PanelHover(usize),
@@ -875,6 +1062,22 @@ pub enum Message {
     CloseContext,
     /// Dismiss the search popup only (scrim outside the input).
     CloseSuggest,
+    /// Lookup for a pasted song link / video id came back (`gen` drops
+    /// answers for an older query).
+    LinkResolved {
+        gen: u64,
+        id: String,
+        tracks: Vec<Track>,
+    },
+    /// The `@name` typing debounce ran out (stale `gen` drops it).
+    LinkDebounced {
+        gen: u64,
+    },
+    /// Lookup for a pasted album / artist / playlist link came back.
+    LinkCollectionResolved {
+        gen: u64,
+        landed: LinkLanded,
+    },
     /// Clear every row hover (scrims swallow hovers so nothing behind
     /// a popup or menu highlights).
     ClearHovers,
@@ -891,6 +1094,36 @@ pub enum Message {
     /// as the track and playlist menus.
     OpenAlbumMenu(String),
     OpenArtistMenu(String),
+    /// Album menu entry (album route or browse id); see
+    /// [`AlbumMenuAction`].
+    AlbumMenu {
+        album_id: String,
+        action: AlbumMenuAction,
+    },
+    /// Artist menu entry (artist route or channel id); see
+    /// [`ArtistMenuAction`].
+    ArtistMenu {
+        id: String,
+        action: ArtistMenuAction,
+    },
+    /// Artist header Subscribe button (channel id): flips the shown
+    /// state at once, the server call reverts it on failure.
+    ToggleArtistSubscribe(String),
+    /// Server answer for [`Message::ToggleArtistSubscribe`].
+    ArtistSubscribeSynced {
+        channel_id: String,
+        subscribed: bool,
+        result: Result<(), String>,
+    },
+    /// Artist menu "Don't recommend" / "Recommend again" (channel id):
+    /// sends the page's hide/unhide feedback token, same revert rule.
+    ToggleArtistRecs(String),
+    /// Server answer for [`Message::ToggleArtistRecs`].
+    ArtistRecsSynced {
+        channel_id: String,
+        hidden: bool,
+        result: Result<(), String>,
+    },
     OpenSearchPlaylistMenu(String),
     /// Play a playlist from the top (clears the queue first).
     PlayPlaylist(String),
@@ -924,6 +1157,10 @@ pub enum Message {
     /// Hover on the flyout panel itself: feeds the same dismiss grace.
     SubmenuFlyHot(bool),
     CursorMoved(iced::Point),
+    /// The pointer left the main window or the window lost focus:
+    /// hover-expanded rails collapse (no motion event would ever
+    /// tell them the cursor is gone).
+    HoverLost,
     WindowResized(iced::Size),
     /// Context menu: jump to this track's album/artist detail.
     OpenTrackAlbum(String),
@@ -1048,9 +1285,9 @@ pub enum Message {
         title: String,
         result: Result<String, String>,
     },
-    /// Artist page "Show all": expand Popular to the full server-ranked
-    /// list (one-way; navigating away and back collapses).
-    ArtistTopExpand,
+    /// Artist page "Show more": open the full server-ranked top songs
+    /// on their own page (artist route id), fetching the shelf once.
+    OpenArtistSongs(String),
     HistoryFilterChanged(String),
     /// Playlist detail search text (filters rows only; a click still
     /// queues the whole playlist from that song on).
@@ -1066,14 +1303,23 @@ pub enum Message {
     PlaylistSearchFocused(bool),
     /// History page: render the next window of older plays.
     HistoryMore,
-    CookiePathChanged(String),
-    CookieImport,
-    /// Open the system file picker for the cookies.txt export.
+    /// Open the "Sign in with Google" window (Settings button, `ctl
+    /// sign-in`). Ignored while signed in or while a sign-in or an
+    /// import is already running.
     #[cfg(feature = "innertube")]
-    CookieBrowse,
-    /// File picker result (`None` = cancelled, path unchanged).
+    SignInWithGoogle,
+    /// The sign-in window closed: signed in, cancelled or failed.
     #[cfg(feature = "innertube")]
-    CookieFilePicked(Option<String>),
+    SignInWindowClosed(yutu_core::sign_in_window::Outcome),
+    /// A cookie refresh finished: `Some` carries the session with
+    /// Google's replaced cookies (redacted `Debug`), `None` means
+    /// nothing changed. `gen` drops answers from before a sign-out or
+    /// a new sign-in.
+    #[cfg(feature = "innertube")]
+    CookieRefreshed {
+        gen: u64,
+        result: Result<Option<yutu_core::CookieAuth>, yutu_core::cookie_refresh::RefreshError>,
+    },
     /// First import stage done (songs + liked + playlist headers).
     #[cfg(feature = "innertube")]
     ImportStageReady {
@@ -1175,12 +1421,6 @@ pub enum Message {
     /// Dismiss the sign-out confirm (scrim/Esc/stay: safe default).
     #[cfg(feature = "innertube")]
     CancelSignOut,
-    /// Delete the just-imported `cookies.txt` export (secure session kept).
-    #[cfg(feature = "innertube")]
-    CookieCleanupDelete,
-    /// Keep the just-imported `cookies.txt` export on disk.
-    #[cfg(feature = "innertube")]
-    CookieCleanupKeep,
     /// Manual refresh from Settings: replays pending pushes, then pulls
     /// web changes (likes, playlist songs/titles, deletions) via the
     /// saved session. Same pipeline as imports, "Sync" wording.

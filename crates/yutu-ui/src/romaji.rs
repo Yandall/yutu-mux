@@ -348,7 +348,7 @@ impl AppState {
             Some(roma) => column![
                 main.into(),
                 text(match col_w {
-                    Some(w) => Self::lyric_romaji_lines(roma, w),
+                    Some(w) => self.lyric_romaji_lines(roma, w),
                     None => roma.to_string(),
                 })
                 .size(romaji_size(size))

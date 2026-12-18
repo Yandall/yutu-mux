@@ -125,18 +125,79 @@ impl AppState {
     }
 
     /// Hero play control: the app-wide round red play button.
-    pub(crate) fn play_pill(msg: Message) -> iced::Element<'static, Message> {
-        round_button(btn_icon("play", 18.0, tk().on_accent), accent_button, msg)
+    /// Spins while the action it sends is pending.
+    pub(crate) fn play_pill(&self, msg: Message) -> iced::Element<'static, Message> {
+        let glyph = match self.pending_look_for(&msg) {
+            Some(look) => self.pending_glyph(look, 18.0, tk().on_accent),
+            None => btn_icon("play", 18.0, tk().on_accent),
+        };
+        round_button(glyph, accent_button, msg)
     }
 
     /// Hero shuffle control: grey pill with the shuffle glyph.
-    pub(crate) fn shuffle_pill(label: String, msg: Message) -> iced::Element<'static, Message> {
-        icon_pill_button("shuffle", label, msg)
+    pub(crate) fn shuffle_pill(
+        &self,
+        label: String,
+        msg: Message,
+    ) -> iced::Element<'static, Message> {
+        self.busy_icon_pill("shuffle", label, msg)
+    }
+
+    /// Artist header Subscribe / Subscribed pill (YTM style): label
+    /// plus the short subscriber count, accent outline until
+    /// subscribed. The label inherits the button's text color.
+    pub(crate) fn subscribe_pill(
+        &self,
+        channel: &str,
+        subscribed: bool,
+        count: Option<&str>,
+    ) -> iced::Element<'static, Message> {
+        use iced::widget::{button, container, row, text};
+        let label = if subscribed {
+            self.language.subscribed()
+        } else {
+            self.language.subscribe()
+        };
+        let mut content = row![text(label).size(ICON_PILL_TEXT).font(bold_font())]
+            .spacing(ICON_PILL_GAP)
+            .align_y(iced::alignment::Vertical::Center);
+        if let Some(count) = count {
+            content = content.push(text(count.to_string()).size(ICON_PILL_TEXT));
+        }
+        button(
+            container(content)
+                .height(iced::Fill)
+                .align_y(iced::alignment::Vertical::Center),
+        )
+        .style(if subscribed {
+            ghost_button
+        } else {
+            subscribe_button
+        })
+        .on_press(Message::ToggleArtistSubscribe(channel.to_string()))
+        .padding([0.0, ICON_PILL_PAD_X])
+        .height(iced::Length::Fixed(PILL_H))
+        .into()
     }
 
     /// Hero start-mix control: grey pill with the radio glyph.
-    pub(crate) fn mix_pill(label: String, msg: Message) -> iced::Element<'static, Message> {
-        icon_pill_button("radio", label, msg)
+    pub(crate) fn mix_pill(&self, label: String, msg: Message) -> iced::Element<'static, Message> {
+        self.busy_icon_pill("radio", label, msg)
+    }
+
+    /// Icon pill whose glyph turns into the pending spinner (or cross)
+    /// while the action it sends is pending.
+    fn busy_icon_pill(
+        &self,
+        icon: &str,
+        label: String,
+        msg: Message,
+    ) -> iced::Element<'static, Message> {
+        let glyph = match self.pending_look_for(&msg) {
+            Some(look) => self.pending_glyph(look, ICON_PILL_ICON, tk().text),
+            None => btn_icon(icon, ICON_PILL_ICON, tk().text),
+        };
+        icon_pill_button_with(glyph, label, msg)
     }
 
     /// Spotify-style numbered row: rank + art + play + title + time + actions.
@@ -149,7 +210,10 @@ impl AppState {
         play: Message,
     ) -> iced::Element<'_, Message> {
         use iced::widget::{container, stack};
-        let art: iced::Element<'_, Message> = if hovered {
+        // A loading mix keeps its spinner on the art (`thumb`), so the
+        // hover play overlay never stacks over it.
+        let busy = self.pending_look(PendingKind::Mix, &t.id).is_some();
+        let art: iced::Element<'_, Message> = if hovered && !busy {
             stack![
                 self.thumb(t),
                 container(

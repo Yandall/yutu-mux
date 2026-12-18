@@ -88,12 +88,37 @@ pub(crate) fn karaoke_runs(broken: &str, original: &str, levels: &[f32]) -> Vec<
     runs
 }
 
+/// `runs` (from [`karaoke_runs`]) cut at the verse's row breaks: one
+/// run list per pre-broken row, the breaks themselves dropped, so each
+/// row's runs concatenate to exactly that row's text.
+pub(crate) fn karaoke_row_runs(runs: Vec<(String, f32)>) -> Vec<Vec<(String, f32)>> {
+    let mut rows: Vec<Vec<(String, f32)>> = vec![Vec::new()];
+    for (text, shade) in runs {
+        let mut parts = text.split('\n');
+        if let Some(first) = parts.next() {
+            if let (false, Some(row)) = (first.is_empty(), rows.last_mut()) {
+                row.push((first.to_string(), shade));
+            }
+        }
+        for part in parts {
+            rows.push(Vec::new());
+            if !part.is_empty() {
+                if let Some(row) = rows.last_mut() {
+                    row.push((part.to_string(), shade));
+                }
+            }
+        }
+    }
+    rows
+}
+
 /// A verse drawn from its shade runs: each run blends from the dim rest
-/// color to `color` by its level.
+/// color to `color` by its level. `font` is the verse's weight (`None`:
+/// the default font).
 pub(crate) fn karaoke_text<'a>(
     runs: Vec<(String, f32)>,
     size: f32,
-    bold: bool,
+    font: Option<iced::Font>,
     color: iced::Color,
     wrapping: iced::widget::text::Wrapping,
 ) -> iced::Element<'a, Message> {
@@ -110,8 +135,8 @@ pub(crate) fn karaoke_text<'a>(
         .align_x(iced::alignment::Horizontal::Center)
         .wrapping(wrapping)
         .width(iced::Fill);
-    if bold {
-        r = r.font(bold_font());
+    if let Some(font) = font {
+        r = r.font(font);
     }
     r.into()
 }

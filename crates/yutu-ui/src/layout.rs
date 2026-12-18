@@ -58,6 +58,8 @@ pub(crate) const MENU_ROW_H: f32 = 36.0;
 /// overlay past the viewport.
 pub(crate) const SELECT_MENU_MAX_H: f32 = 320.0;
 pub(crate) const SUGGEST_ROW_H: f32 = 44.0;
+/// Result rows in the search popup (link rows, top results).
+pub(crate) const POPUP_HITS: usize = 5;
 /// Queue row height: fits a wrapped 2-line title plus the artist line
 /// with room to spare (2 x 12px x 1.25 + 2px gap + 11px x 1.25 +
 /// 16px row padding = 61.75px, rounded up). Anything shorter clips
@@ -115,6 +117,24 @@ pub(crate) const MAX_RESOLVE_ATTEMPTS: u8 = 3;
 /// loader on a hung yt-dlp. Generous: healthy resolves take seconds
 /// (worst case: pinned client fails, default set, then URL warm-up).
 pub(crate) const RESOLVE_TIMEOUT_SECS: u64 = 20;
+/// Whole budget of the direct resolver (token, `player` request, URL
+/// warm-up, late-byte probe): healthy runs take well under a second,
+/// and a stalled one must leave yt-dlp most of [`RESOLVE_TIMEOUT_SECS`].
+#[cfg(feature = "innertube")]
+pub(crate) const DIRECT_RESOLVE_BUDGET_SECS: u64 = 7;
+/// Whole budget of the native Premium resolver: a song takes about a
+/// second, the first after a new player version a few more (download
+/// and preprocessing); a stalled one still leaves yt-dlp's signed-in
+/// run time inside [`RESOLVE_TIMEOUT_SECS`].
+#[cfg(feature = "innertube")]
+pub(crate) const PREMIUM_RESOLVE_BUDGET_SECS: u64 = 10;
+/// Prefetch the next song once the current one has played this long:
+/// early enough to be warm for any skip, late enough that songs flicked
+/// past never fire one.
+pub(crate) const PREFETCH_AFTER_SECS: f64 = 5.0;
+/// A cached or prefetched URL counts as fresh only with this much life
+/// left (a stale URL fails slow in mpv; re-resolving is fast).
+pub(crate) const URL_FRESH_MARGIN_SECS: u64 = 60;
 /// Longest wait for a fresh stream URL to stop answering 403 (seen:
 /// up to ~3.5s on yt-dlp's `tv_samsung` client URLs).
 pub(crate) const STREAM_WARM_SECS: u64 = 6;
@@ -148,12 +168,24 @@ pub(crate) const LYRICS_SCROLL_ID: &str = "drawer-lyrics";
 /// Below this panel width the queue draws the thumbnail rail.
 pub(crate) const QUEUE_RAIL_CUTOFF_W: f32 = 140.0;
 pub(crate) const QUEUE_SCROLL_ID: &str = "queue-list";
+/// The center page body scrollable (playlist pages, Favorites).
+pub(crate) const BODY_SCROLL_ID: &str = "page-body";
+/// Drag edge auto-scroll: a live row drag whose cursor sits within this
+/// many px of the list's top or bottom edge (or past it, over the
+/// header or player bar) scrolls the list toward that edge, so long
+/// lists reorder without a scroll gesture mid-drag (trackpads).
+pub(crate) const DRAG_EDGE_ZONE_PX: f32 = 56.0;
+/// Edge auto-scroll speed at the very edge and beyond (px per second);
+/// it ramps up from zero across the zone.
+pub(crate) const DRAG_EDGE_MAX_SPEED: f32 = 900.0;
 /// Provider stepper label box: fits "YouTube Music" at 12px with
 /// headroom for wider display fonts, so the `< >` arrows never drift
 /// when the provider changes. Text centers inside.
 pub(crate) const LYRICS_PROVIDER_LABEL_W: f32 = 104.0;
 /// Estimated hero block height (see sum above).
-pub(crate) const LYRIC_HERO_H: f32 = 428.0;
+pub(crate) const LYRIC_HERO_H: f32 = 428.0 + HERO_ART_SHADOW_PAD;
+/// Room above the Now Playing cover for its drop shadow.
+pub(crate) const HERO_ART_SHADOW_PAD: f32 = 16.0;
 /// Hero-to-lyrics column spacing.
 pub(crate) const LYRIC_LIST_GAP: f32 = 16.0;
 /// Spacing between lyric rows (and around stanza gaps).
@@ -163,9 +195,16 @@ pub(crate) const LYRIC_GAP_H: f32 = 10.0;
 /// Lyric button vertical padding (4 top + 4 bottom).
 pub(crate) const LYRIC_BTN_PAD: f32 = 8.0;
 /// Now Playing / Lyrics page text scale over the mini player's lyric
-/// sizes (`mini_player::verse_style`): same proportions, a touch larger
-/// for the bigger view.
-pub(crate) const LYRICS_VIEW_SCALE: f32 = 1.12;
+/// sizes (`mini_player::verse_style`): same proportions, larger for
+/// the bigger view.
+pub(crate) const LYRICS_VIEW_SCALE: f32 = 1.35;
+/// Now Playing verse fade: full opacity within this fraction of the
+/// half viewport around its center, easing to the floor at the edges.
+pub(crate) const LYRIC_FADE_START: f32 = 0.2;
+/// Opacity factor left at the viewport's top and bottom edges.
+pub(crate) const LYRIC_FADE_FLOOR: f32 = 0.08;
+/// Unsynced lyric text size in the Now Playing / Lyrics page views.
+pub(crate) const PLAIN_LYRIC_SIZE: f32 = 16.0;
 /// Horizontal chrome beside lyric text (8px button padding; lines are
 /// centered with no icon rail, in the mini player's style).
 pub(crate) const LYRIC_ROW_CHROME: f32 = 8.0;
@@ -291,13 +330,26 @@ pub(crate) fn panel_gap() -> f32 {
 pub(crate) const HEADER_ARROWS_MIN_CENTER: f32 = 480.0;
 /// Wide-mode body cap (Normal keeps `CENTER_MAX_W`).
 pub(crate) const CENTER_MAX_W_WIDE: f32 = 1400.0;
-/// Now Playing two-column layout: minimum content width, hero column
-/// width (300px art plus breathing room), and the gap to the lyrics.
-pub(crate) const NP_TWO_COL_MIN_CONTENT: f32 = 900.0;
+/// Now Playing two-column layout: hero column width (300px art plus
+/// breathing room), the gap to the lyrics, the narrowest lyrics column
+/// worth putting beside the art, and the body height the fixed hero
+/// (art, titles, heart) needs to stay whole. Below either, the page
+/// stacks the art above the lyrics.
 pub(crate) const NP_HERO_COL_W: f32 = 320.0;
 pub(crate) const NP_COL_GAP: f32 = 40.0;
-/// Provider stepper height above the lyrics (two-column follow math).
-pub(crate) const LYRIC_STEPPER_H: f32 = 30.0;
+pub(crate) const NP_LYRICS_MIN_W: f32 = 300.0;
+pub(crate) const NP_TWO_COL_MIN_CONTENT: f32 = NP_HERO_COL_W + NP_COL_GAP + NP_LYRICS_MIN_W;
+pub(crate) const NP_TWO_COL_MIN_BODY_H: f32 = 540.0;
+/// Now Playing cover size at scale 1.
+pub(crate) const NP_ART: f32 = 300.0;
+/// Two-column Now Playing grows past this content size (hero + gap +
+/// full 640px lyrics column wide, art + titles + room tall) ...
+pub(crate) const NP_SCALE_BASE_W: f32 = 1000.0;
+pub(crate) const NP_SCALE_BASE_H: f32 = 640.0;
+/// ... up to this factor (art 300 -> 510).
+pub(crate) const NP_SCALE_MAX: f32 = 1.7;
+/// Share of the Now Playing scale the lyric text follows.
+pub(crate) const NP_TEXT_GROWTH: f32 = 0.6;
 /// Now Playing backdrop: downscale edge (pixels) and cache size.
 pub(crate) const ART_BLUR_PX: u32 = 8;
 pub(crate) const ART_BLUR_CAP: usize = 256;
@@ -559,15 +611,39 @@ impl AppState {
     /// held between a readable floor and a comfortable line length.
     pub(crate) fn lyrics_col_w(&self) -> f32 {
         if self.np_two_col() {
-            (self.content_width() - NP_HERO_COL_W - NP_COL_GAP).clamp(280.0, 640.0)
+            let k = self.np_scale();
+            (self.content_width() - (NP_HERO_COL_W + NP_COL_GAP) * k)
+                .clamp(NP_LYRICS_MIN_W, 640.0 * k)
         } else {
             (self.center_width() - 64.0).clamp(280.0, 560.0)
         }
     }
 
-    /// Now Playing puts art and lyrics side by side on wide content.
+    /// Now Playing puts art and lyrics side by side whenever both fit:
+    /// the lyrics column keeps a readable width and the body is tall
+    /// enough for the fixed hero.
     pub(crate) fn np_two_col(&self) -> bool {
-        self.content_width() >= NP_TWO_COL_MIN_CONTENT
+        self.content_width() >= NP_TWO_COL_MIN_CONTENT && self.np_body_h() >= NP_TWO_COL_MIN_BODY_H
+    }
+
+    /// Height of the center body under the header, above the player.
+    fn np_body_h(&self) -> f32 {
+        let wh = self.window.map(|s| s.height).unwrap_or(800.0);
+        let (side, top, gap) = density_pads();
+        wh - top - side - gap - self.player_zone_h()
+    }
+
+    /// Two-column Now Playing size factor: 1 up to the base content
+    /// size, then growing with whichever of width and height is
+    /// tighter (cover, titles, column gap, lyrics column and text all
+    /// follow), capped at [`NP_SCALE_MAX`]. 1 in the stacked layout.
+    pub(crate) fn np_scale(&self) -> f32 {
+        if !self.np_two_col() {
+            return 1.0;
+        }
+        (self.content_width() / NP_SCALE_BASE_W)
+            .min(self.np_body_h() / NP_SCALE_BASE_H)
+            .clamp(1.0, NP_SCALE_MAX)
     }
 
     /// Usable body width inside the center padding, capped.
@@ -692,6 +768,12 @@ pub(crate) const SEARCH_PILL_CHROME: f32 = 8.0 + 4.0 + 14.0 + 20.0 + 12.0 + 1.0 
 /// Playlist input chrome: padding (2 x 10), border, breathing room.
 /// Pref holding Favorites' manual order (one track id per line).
 pub(crate) const FAVORITES_ORDER_PREF: &str = "favorites_manual_order";
+/// Library albums' YouTube Music ids found by lookup (JSON pairs of
+/// `ax-` route and browse id, newest last), so each album is looked
+/// up once and its Copy link is instant afterwards, across restarts.
+pub(crate) const ALBUM_LINKS_PREF: &str = "album_links";
+/// Most album ids kept (oldest dropped first).
+pub(crate) const ALBUM_LINKS_CAP: usize = 3000;
 pub(crate) const PL_SEARCH_CHROME: f32 = 20.0 + 2.0 + 16.0;
 
 /// Search field grow/shrink duration: fixed (not the Settings speed,

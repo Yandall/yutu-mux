@@ -67,8 +67,18 @@ impl Queue {
     /// back to the nearest one before it. Returns false when absent.
     /// Index bookkeeping mirrors [`Queue::remove_at`].
     pub fn remove_id(&mut self, track_id: &str) -> bool {
-        let at = self
-            .index
+        match self.find_id(track_id) {
+            Some(i) => self.remove_at(i),
+            None => false,
+        }
+    }
+
+    /// Position of the `track_id` instance [`Queue::remove_id`] would
+    /// pick: at or after the current item first, then the first earlier
+    /// one. Id-only callers (menu, `ctl`) use it; rows that know their
+    /// index remove by index instead ([`Queue::remove_at`]).
+    pub fn find_id(&self, track_id: &str) -> Option<usize> {
+        self.index
             .and_then(|cur| {
                 self.items
                     .iter()
@@ -77,23 +87,46 @@ impl Queue {
                     .find(|(_, t)| t.id == track_id)
                     .map(|(i, _)| i)
             })
-            .or_else(|| self.items.iter().position(|t| t.id == track_id));
-        match at {
-            Some(i) => self.remove_at(i),
-            None => false,
-        }
+            .or_else(|| self.items.iter().position(|t| t.id == track_id))
     }
 
-    /// Insert `track` right after the current item (play-next). Empty queue:
-    /// behaves like [`Queue::push`]. Returns the inserted position.
+    /// Put `track` right after the current item (play-next). A track
+    /// already in the queue (other than the current item) is moved there,
+    /// never copied: the upcoming instance is preferred, then the nearest
+    /// earlier one. Only the current song itself gets a second copy (play
+    /// it again). Empty queue: behaves like [`Queue::push`]. Returns the
+    /// final position.
     pub fn insert_next(&mut self, track: Track) -> usize {
-        let at = match self.index {
-            Some(i) => (i + 1).min(self.items.len()),
-            None => {
-                self.push(track);
-                return 0;
-            }
+        let Some(cur) = self.index else {
+            self.push(track);
+            return 0;
         };
+        let existing = self
+            .items
+            .iter()
+            .enumerate()
+            .skip(cur + 1)
+            .find(|(_, t)| t.id == track.id)
+            .or_else(|| {
+                self.items
+                    .iter()
+                    .enumerate()
+                    .take(cur)
+                    .rev()
+                    .find(|(_, t)| t.id == track.id)
+            })
+            .map(|(i, _)| i);
+        let track = match existing {
+            Some(i) => {
+                let t = self.items.remove(i);
+                if i < cur {
+                    self.index = Some(cur - 1);
+                }
+                t
+            }
+            None => track,
+        };
+        let at = self.index.map_or(0, |i| (i + 1).min(self.items.len()));
         self.items.insert(at, track);
         at
     }
@@ -381,6 +414,34 @@ mod tests {
         // Empty queue: insert acts as push.
         let mut q = Queue::default();
         assert_eq!(q.insert_next(MockBackend::fixture_tracks()[0].clone()), 0);
+        assert_eq!(q.position(), Some(0));
+    }
+
+    #[test]
+    fn insert_next_moves_an_existing_track_instead_of_copying() {
+        // Upcoming instance: moved up, no duplicate.
+        let mut q = queue_of(4);
+        assert!(q.jump_to(0));
+        assert_eq!(q.insert_next(MockBackend::fixture_tracks()[3].clone()), 1);
+        let ids: Vec<_> = q.items().iter().map(|t| t.id.as_str()).collect();
+        assert_eq!(ids, ["m1", "m4", "m2", "m3"]);
+        assert_eq!(q.position(), Some(0));
+        // Earlier (already played) instance: moved after the current.
+        let mut q = queue_of(4);
+        assert!(q.jump_to(2));
+        assert_eq!(q.insert_next(MockBackend::fixture_tracks()[0].clone()), 2);
+        let ids: Vec<_> = q.items().iter().map(|t| t.id.as_str()).collect();
+        assert_eq!(ids, ["m2", "m3", "m1", "m4"]);
+        assert_eq!(q.current().unwrap().id, "m3");
+        // Already next: unchanged.
+        let mut q = queue_of(3);
+        assert_eq!(q.insert_next(MockBackend::fixture_tracks()[1].clone()), 1);
+        assert_eq!(q.len(), 3);
+        // The current song itself: play it again (one extra copy).
+        let mut q = queue_of(3);
+        assert_eq!(q.insert_next(MockBackend::fixture_tracks()[0].clone()), 1);
+        let ids: Vec<_> = q.items().iter().map(|t| t.id.as_str()).collect();
+        assert_eq!(ids, ["m1", "m1", "m2", "m3"]);
         assert_eq!(q.position(), Some(0));
     }
 

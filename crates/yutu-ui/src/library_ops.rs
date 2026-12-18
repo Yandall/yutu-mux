@@ -72,6 +72,22 @@ impl AppState {
         (Some(id), task)
     }
 
+    /// Whether the queue can be saved as a playlist: something is
+    /// queued and it is not a playlist played as-is (saving one would
+    /// only copy it).
+    pub(crate) fn queue_saveable(&self) -> bool {
+        !self.playing_from_playlist && !(self.queue.is_empty() && self.autoplay.is_empty())
+    }
+
+    /// Why a queue save was refused (status line).
+    pub(crate) fn save_queue_refusal(&self) -> String {
+        if self.playing_from_playlist {
+            self.language.save_queue_is_playlist()
+        } else {
+            self.language.save_queue_empty()
+        }
+    }
+
     /// New-playlist dialog CTA. Create mode makes the list right away;
     /// Import mode validates the link and starts the source fetch (the
     /// dialog stays open, busy, until [`Self::finish_playlist_import`]).
@@ -91,13 +107,14 @@ impl AppState {
                     return iced::Task::none();
                 }
                 self.new_playlist = None;
+                let seed = form.seed_tracks();
                 let spec = NewPlaylistSpec {
                     title: form.title,
                     description: Some(form.description),
                     privacy: form.privacy,
                     video_ids: Vec::new(),
                 };
-                let (id, sync) = self.create_playlist(spec, Vec::new());
+                let (id, sync) = self.create_playlist(spec, seed);
                 let open = id
                     .map(|id| self.update_sync(Message::OpenPlaylist(id)))
                     .unwrap_or_else(iced::Task::none);
@@ -686,7 +703,7 @@ impl AppState {
         self.autoplay.clear();
         self.autoplay_for = None;
         self.drag = None;
-        self.queue_many_at(display, &label, start)
+        self.queue_playlist_at(display, &label, start)
     }
 
     /// Fold the current search results into the page entity sets
@@ -766,9 +783,6 @@ impl AppState {
     pub(crate) fn open_artist(&mut self, route_id: String) -> iced::Task<Message> {
         self.go(Route::Artist(route_id.clone()));
         self.publish_mpris();
-        // Fresh page: Popular collapses to the head (the cached list
-        // stays, so expanding again costs no fetch).
-        self.artist_expanded = false;
         // Aliases record unconditionally (pure, offline-safe): later
         // searches replacing `results` must keep resolving.
         if let Some(channel) = self.artist_channel_id(&route_id) {
@@ -780,16 +794,7 @@ impl AppState {
         {
             let mut tasks = vec![self.ensure_visible_tasks()];
             if let Some(channel) = self.artist_channel_id(&route_id) {
-                if !self.artist_top.contains_key(&channel)
-                    && self.artist_loading.as_deref() != Some(channel.as_str())
-                {
-                    self.artist_loading = Some(channel.clone());
-                    yutu_core::app_log::info(
-                        "live-detail",
-                        format_args!("artist top fetch: {channel}"),
-                    );
-                    tasks.push(Self::artist_top_task(channel.clone()));
-                }
+                tasks.extend(self.artist_top_fetch(&channel));
                 tasks.extend(self.artist_page_fetch(&channel));
             } else {
                 yutu_core::app_log::info(
@@ -810,6 +815,19 @@ impl AppState {
         {
             self.ensure_visible_tasks()
         }
+    }
+
+    /// Top songs fetch for a channel (once per id: cached lists and
+    /// in-flight fetches skip). Offline builds fetch nothing.
+    #[cfg(feature = "innertube")]
+    pub(crate) fn artist_top_fetch(&mut self, channel: &str) -> Option<iced::Task<Message>> {
+        if self.artist_top.contains_key(channel) || self.artist_loading.as_deref() == Some(channel)
+        {
+            return None;
+        }
+        self.artist_loading = Some(channel.to_string());
+        yutu_core::app_log::info("live-detail", format_args!("artist top fetch: {channel}"));
+        Some(Self::artist_top_task(channel.to_string()))
     }
 
     /// Shelf page fetch for a channel (once per id: cached pages and
@@ -852,6 +870,24 @@ impl AppState {
     /// Store a landed shelf page: capped cache, plus the metadata that
     /// lets its cards open like search hits (albums, artists,
     /// playlists) and the channel's own name and photo.
+    /// Shown subscription state of a loaded artist page.
+    pub(crate) fn set_artist_subscribed(&mut self, channel: &str, subscribed: bool) {
+        if let Some(page) = self.artist_pages.get_mut(channel) {
+            page.actions.subscribed = Some(subscribed);
+        }
+    }
+
+    /// Shown hide-recommendations state of a loaded artist page.
+    pub(crate) fn set_artist_recs_hidden(&mut self, channel: &str, hidden: bool) {
+        if let Some(recs) = self
+            .artist_pages
+            .get_mut(channel)
+            .and_then(|p| p.actions.recs.as_mut())
+        {
+            recs.hidden = hidden;
+        }
+    }
+
     pub(crate) fn store_artist_page(&mut self, channel: String, page: yutu_core::ArtistPage) {
         if !page.name.is_empty() {
             // The channel's own header is the newest word on its name
@@ -933,6 +969,7 @@ impl AppState {
             title: item.title.clone(),
             artist: owner.to_string(),
             album: None,
+            album_id: None,
             duration_secs: 0,
             thumbnail_url: item.thumbnail_url.clone(),
             thumbnail_large_url: item.thumbnail_url.clone(),
@@ -1169,28 +1206,42 @@ impl AppState {
             .map(|a| a.id.clone())
     }
 
-    /// Album browse match for the resolve fallback: exact title first,
-    /// disambiguated by the catalog owner when titles collide.
-    /// Pure helper (offline tests cover it); only the task needs the
-    /// network feature.
+    /// Album browse match for the resolve fallback: exact title first
+    /// (case aside), disambiguated by the catalog owner when titles
+    /// collide. With an owner, that artist's edition of the title also
+    /// counts ("Hybrid Theory (20th Anniversary Edition)" for a library
+    /// song tagged "Hybrid Theory"): YouTube Music often lists only the
+    /// reissue. Pure helper (offline tests cover it); only the task
+    /// needs the network feature.
     #[cfg_attr(not(feature = "innertube"), allow(dead_code))]
     pub(crate) fn pick_album_browse(
         albums: &[Album],
         title: &str,
         owner: Option<&str>,
     ) -> Option<String> {
-        let mut candidates = albums.iter().filter(|a| a.title == title);
-        let first = candidates.next()?;
-        if let Some(owner) = owner {
-            if let Some(hit) = std::iter::once(first)
-                .chain(candidates)
-                .find(|a| a.artist == owner)
-            {
-                return Some(hit.id.clone());
+        let want = title.trim().to_lowercase();
+        let exact = |a: &&Album| a.title.trim().to_lowercase() == want;
+        let edition = |a: &&Album| {
+            a.title
+                .trim()
+                .to_lowercase()
+                .strip_prefix(&want)
+                .is_some_and(|rest| [" (", " [", " - "].iter().any(|s| rest.starts_with(s)))
+        };
+        match owner {
+            Some(owner) => {
+                let mine: Vec<&Album> = albums
+                    .iter()
+                    .filter(|a| a.artist.trim().eq_ignore_ascii_case(owner.trim()))
+                    .collect();
+                mine.iter()
+                    .copied()
+                    .find(|a| exact(a))
+                    .or_else(|| mine.iter().copied().find(|a| edition(a)))
+                    .map(|a| a.id.clone())
             }
-            return None;
+            None => albums.iter().find(|a| exact(a)).map(|a| a.id.clone()),
         }
-        Some(first.id.clone())
     }
 
     /// "artist · album" subtitle for top-song rows (either side may
@@ -1432,6 +1483,25 @@ impl AppState {
     /// searched albums (disambiguated by the catalog owner when titles
     /// collide across artists), then via recorded aliases and the live
     /// cache itself. Unknown titles mean catalog-only.
+    /// YouTube Music link for an album menu or page id: real browse
+    /// ids pass through, synthetic routes resolve via
+    /// [`Self::album_browse_id`]; `None` hides the menu entry.
+    pub(crate) fn album_share_link(&self, route_id: &str) -> Option<String> {
+        yutu_core::share::album_link(route_id).or_else(|| {
+            self.album_browse_id(route_id)
+                .and_then(|id| yutu_core::share::album_link(&id))
+        })
+    }
+
+    /// YouTube Music link for an artist id or name route (see
+    /// [`Self::artist_channel_id`]); `None` hides the menu entry.
+    pub(crate) fn artist_share_link(&self, route_id: &str) -> Option<String> {
+        yutu_core::share::artist_link(route_id).or_else(|| {
+            self.artist_channel_id(route_id)
+                .and_then(|id| yutu_core::share::artist_link(&id))
+        })
+    }
+
     pub(crate) fn album_browse_id(&self, route_id: &str) -> Option<String> {
         if self.album_hit(route_id).is_some() {
             return Some(route_id.to_string());
@@ -1449,7 +1519,9 @@ impl AppState {
             {
                 return Some(hit.id.clone());
             }
-            return self.album_alias.get(route_id).cloned();
+            return self
+                .catalog_album_id(&title, Some(owner))
+                .or_else(|| self.album_alias.get(route_id).cloned());
         }
         let mut candidates = self.page_albums.iter().filter(|a| a.title == title);
         if let Some(first) = candidates.next() {
@@ -1470,6 +1542,9 @@ impl AppState {
             }
             return Some(first.id.clone());
         }
+        if let Some(id) = self.catalog_album_id(&title, None) {
+            return Some(id);
+        }
         if let Some(hit) = self
             .album_alias
             .get(route_id)
@@ -1482,6 +1557,17 @@ impl AppState {
             return Some(route_id.to_string());
         }
         None
+    }
+
+    /// Album browse id the catalog's own songs carry for `title` (by
+    /// `owner` when known): the id came with the song from search, home,
+    /// artist or album pages, so no title lookup is needed.
+    pub(crate) fn catalog_album_id(&self, title: &str, owner: Option<&str>) -> Option<String> {
+        self.catalog
+            .values()
+            .filter(|t| t.album.as_deref() == Some(title))
+            .filter(|t| owner.is_none_or(|o| Self::artist_matches_owner(&t.artist, o)))
+            .find_map(|t| t.album_id.clone())
     }
 
     /// Live `track_no`-ordered tracklist when fetched (None when
@@ -1542,6 +1628,41 @@ impl AppState {
     /// poison lookups for the page being viewed. Plain `HashMap`
     /// insert: aliases are tiny strings, capped only by distinct
     /// pages visited.
+    /// Parse the saved library album ids (see [`ALBUM_LINKS_PREF`]):
+    /// only synthetic routes with a shareable album id survive, so a
+    /// corrupt or foreign entry never feeds a bad link.
+    pub(crate) fn parse_album_links(raw: &str) -> Vec<(String, String)> {
+        serde_json::from_str::<Vec<(String, String)>>(raw)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|(route, id)| {
+                route.starts_with("ax-") && yutu_core::share::album_link(id).is_some()
+            })
+            .collect()
+    }
+
+    /// Save a library album's looked-up id (newest last, capped).
+    pub(crate) fn remember_album_link(&self, route: &str, browse: &str) {
+        if !route.starts_with("ax-") || yutu_core::share::album_link(browse).is_none() {
+            return;
+        }
+        let Ok(store) = yutu_core::LibraryStore::open(&self.library_path) else {
+            return;
+        };
+        let mut links = store
+            .get_pref(ALBUM_LINKS_PREF)
+            .unwrap_or(None)
+            .map(|raw| Self::parse_album_links(&raw))
+            .unwrap_or_default();
+        links.retain(|(r, _)| r != route);
+        links.push((route.to_string(), browse.to_string()));
+        let excess = links.len().saturating_sub(ALBUM_LINKS_CAP);
+        links.drain(..excess);
+        if let Ok(raw) = serde_json::to_string(&links) {
+            let _ = store.set_pref(ALBUM_LINKS_PREF, &raw);
+        }
+    }
+
     pub(crate) fn alias_insert(map: &mut HashMap<String, String>, key: String, value: String) {
         if !key.trim().is_empty() && !value.trim().is_empty() {
             map.insert(key, value);
@@ -1579,7 +1700,9 @@ impl AppState {
     /// ids): arrival statuses must not leak onto pages already left.
     pub(crate) fn route_shows_browse(&self, browse: &str, artist: bool) -> bool {
         match &self.route {
-            Route::Artist(rid) if artist => self.artist_channel_id(rid).as_deref() == Some(browse),
+            Route::Artist(rid) | Route::ArtistSongs(rid) if artist => {
+                self.artist_channel_id(rid).as_deref() == Some(browse)
+            }
             Route::Album(rid) if !artist => self.album_browse_id(rid).as_deref() == Some(browse),
             _ => false,
         }
@@ -1608,6 +1731,11 @@ impl AppState {
                     }
                     if existing.plays.is_none() {
                         existing.plays = t.plays.clone();
+                    }
+                    if existing.album_id.is_none()
+                        && (existing.album.is_none() || existing.album == t.album)
+                    {
+                        existing.album_id = t.album_id.clone();
                     }
                     if existing.album.is_none() {
                         existing.album = t.album.clone();
@@ -1645,10 +1773,13 @@ impl AppState {
             .map(|t| self.resolve_for_play_mem(t))
             .collect();
         if tracks.is_empty() {
-            self.status = self
-                .language
-                .nothing_to_queue(&self.language.album_queue_label(&title));
-            return iced::Task::none();
+            // Tracklist still on its way (instant menus): the add waits
+            // for it, or says why it cannot run.
+            return self.album_menu_action(
+                album_id.to_string(),
+                AlbumMenuAction::AddToPlaylist(playlist_id.to_string()),
+                true,
+            );
         }
         let playlist_id = yutu_core::canonical_playlist_id(playlist_id);
         let mut syncs: Vec<iced::Task<Message>> = Vec::new();
@@ -1860,11 +1991,18 @@ impl AppState {
         let cached = self.remote_playlist_tracks(&id);
         if !cached.is_empty() {
             let label = self.search_playlist_label(&id);
-            return self.play_fresh(cached, &self.language.playlist_queue_label(&label), shuffle);
+            let label = self.language.playlist_queue_label(&label);
+            return self.play_fresh_playlist(cached, &label, shuffle);
         }
         #[cfg(feature = "innertube")]
         {
             let label = self.search_playlist_label(&id);
+            let kind = if shuffle {
+                PendingKind::PlaylistShuffled
+            } else {
+                PendingKind::Playlist
+            };
+            self.begin_pending(kind, &id, true);
             self.status = self.language.loading_playlist(&label);
             self.publish_mpris();
             Self::search_playlist_task(id, label, shuffle)
@@ -1878,12 +2016,60 @@ impl AppState {
         }
     }
 
+    /// Hover expand/collapse of the side panels for a cursor at `p`
+    /// (latched hysteresis: expand on rail/edge entry, stay open inside
+    /// panel + grace, collapse only outside).
+    pub(crate) fn hover_latch(&mut self, p: iced::Point) {
+        // Modal freeze: hover latch never glides behind menus
+        // or dialogs.
+        let modal = self.modal_freeze();
+        // Latched hover hysteresis: expand on rail/edge entry, stay
+        // open anywhere inside panel + grace, collapse only outside.
+        // Y-gated above the player zone so the bottom strip never
+        // expands the rails.
+        let above_player = !self.in_player_zone(p.y);
+        // Hover expand runs on the rails only: Narrow has no
+        // rail (header buttons open its drawers), and overlay
+        // modes ignore the pin.
+        let mode = self.layout();
+        let hover_mode = mode != LayoutMode::Narrow;
+        // Measured against the width each panel is opening to, so
+        // a fast cursor never outruns the glide; mirrored when the
+        // theme swaps the panels' sides.
+        if (!self.sidebar_pinned || mode.panels_overlay()) && hover_mode && !modal {
+            if let Some(open) = self.edge_latch(true, p.x, above_player) {
+                self.sidebar_latched = open;
+            }
+        }
+        if (!self.right_pinned || mode.panels_overlay()) && hover_mode && !modal {
+            if let Some(open) = self.edge_latch(false, p.x, above_player) {
+                // A held queue drag keeps the panel open wherever the
+                // cursor goes (edge auto-scroll, trackpad slips); the
+                // release re-checks (see `update`).
+                if open || self.drag.is_none() {
+                    self.right_latched = open;
+                }
+            }
+        }
+    }
+
     /// Iced entry point: dispatch the message, then let the mini
     /// player's synced ticker notice a changed current line (the
     /// position moves in many handlers; one place catches them all).
     pub fn update(&mut self, message: Message) -> iced::Task<Message> {
-        let task = self.dispatch(message);
+        let dragging = self.drag.is_some();
+        let mut task = self.dispatch(message);
         self.verse_sync();
+        // A queue drag held the hover-expanded panel open: once it ends
+        // (release, cancel), the panel follows the cursor again.
+        if dragging && self.drag.is_none() {
+            if let Some(p) = self.cursor {
+                self.hover_latch(p);
+            }
+        }
+        if let Some(y) = self.body_scroll_to.take() {
+            task = iced::Task::batch([task, Self::body_scroll_task(y)]);
+        }
         match self.queue_scroll_restore() {
             Some(restore) => iced::Task::batch([task, restore]),
             None => task,

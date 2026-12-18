@@ -107,6 +107,9 @@ impl AppState {
             lyrics_provider: LyricsProvider::Lrclib,
             lyrics_manual: HashSet::new(),
             lyrics_romaji: false,
+            report_plays: true,
+            report_listened: 0.0,
+            report_sent: false,
             romaji_setup: RomajiSetup::Idle,
             romaji_lines: HashMap::new(),
             #[cfg(feature = "romaji")]
@@ -117,6 +120,9 @@ impl AppState {
             lyrics_cmds: [f32::NAN; 3],
             nav_back: Vec::new(),
             nav_forward: Vec::new(),
+            nav_back_scroll: Vec::new(),
+            nav_forward_scroll: Vec::new(),
+            body_scroll_to: None,
             home_shelves: HomeShelves::default(),
             home_shelves_key: None,
             pre_shuffle: None,
@@ -125,6 +131,11 @@ impl AppState {
             suggest_gen: 0,
             show_suggest: false,
             suggest_idx: None,
+            link_hits: Vec::new(),
+            link_enter_pending: false,
+            link_lookup: None,
+            link_missing: false,
+            link_gen: 0,
             queue_saved: None,
             queue_saved_at: None,
             pending_resume: None,
@@ -201,7 +212,8 @@ impl AppState {
             artist_resolving: None,
             album_resolving: None,
             pending_album: None,
-            artist_expanded: false,
+            pending_menu: None,
+            pending: None,
             artist_pages: HashMap::new(),
             artist_pages_order: Vec::new(),
             artist_page_loading: None,
@@ -217,6 +229,7 @@ impl AppState {
             lyrics_target_for: None,
             scroll_hint: HashMap::new(),
             scroll_offsets: HashMap::new(),
+            scroll_views: HashMap::new(),
             queue_list_shown: false,
             art_buckets: HashMap::new(),
             art_sweep_at: HashMap::new(),
@@ -263,11 +276,6 @@ impl AppState {
             last_frame: None,
             #[cfg(feature = "debug-panel")]
             view_build_ms: std::cell::Cell::new(0.0),
-            cookie_path: String::new(),
-            #[cfg(feature = "innertube")]
-            pending_cookie_cleanup: None,
-            #[cfg(feature = "innertube")]
-            pending_cookie_source: None,
             modal_anim: 0.0,
             pending_playlist_delete: None,
             pending_playlist_rename: None,
@@ -317,6 +325,16 @@ impl AppState {
             #[cfg(feature = "innertube")]
             login_busy: false,
             #[cfg(feature = "innertube")]
+            sign_in_helper: yutu_core::sign_in_window::find_helper(),
+            #[cfg(feature = "innertube")]
+            sign_in_open: false,
+            #[cfg(feature = "innertube")]
+            cookie_refresh_at: None,
+            #[cfg(feature = "innertube")]
+            cookie_refresh_busy: false,
+            #[cfg(feature = "innertube")]
+            session_gen: 0,
+            #[cfg(feature = "innertube")]
             import_songs: 0,
             #[cfg(feature = "innertube")]
             import_likes: 0,
@@ -357,6 +375,7 @@ impl AppState {
             search_gen: 0,
             search_filter: SearchFilter::All,
             playing_from: None,
+            playing_from_playlist: false,
             mix_gen: 0,
             mix_from: None,
             mpris: None,
@@ -370,6 +389,12 @@ impl AppState {
         }
         // Favorites' manual order survives restarts.
         if let Ok(store) = LibraryStore::open(&state.library_path) {
+            // Library albums looked up before: their links are instant.
+            if let Some(raw) = store.get_pref(ALBUM_LINKS_PREF).unwrap_or(None) {
+                for (route, browse) in Self::parse_album_links(&raw) {
+                    state.album_alias.insert(route, browse);
+                }
+            }
             if let Some(raw) = store.get_pref(FAVORITES_ORDER_PREF).unwrap_or(None) {
                 state.favorites_order = raw
                     .lines()
@@ -516,6 +541,8 @@ impl AppState {
             }
             state.lyrics_romaji =
                 store.get_pref("lyrics_romaji").unwrap_or(None).as_deref() == Some("1");
+            state.report_plays =
+                store.get_pref("report_plays").unwrap_or(None).as_deref() != Some("0");
         }
         // Omitted update tag survives restarts: the auto-modal never
         // re-shows a version the user skipped (manual checks still do).
@@ -578,9 +605,15 @@ impl AppState {
             system_font_task(),
             iced::system::theme().map(Message::SystemThemeChanged),
         ];
-        if state.audio.is_some() && state.queue.current().is_some() {
+        let autoload = state.audio.is_some() && state.queue.current().is_some();
+        if autoload {
             init.push(state.autoload_current_task());
         }
+        // Fast resolvers' tokens and the Premium player, fetched now so
+        // the first click is one request (an autoload fetches the
+        // anonymous token on its own).
+        #[cfg(feature = "innertube")]
+        init.push(iced::Task::future(crate::search::warm_resolvers(!autoload)).discard());
         // Silent startup probe (best effort, never blocks the window):
         // a newer release surfaces in the status + About section, an
         // up-to-date or failed probe stays quiet (see the handler).
@@ -620,12 +653,45 @@ impl AppState {
             self.playlist_filter.clear();
             self.pl_search_focused = false;
             self.nav_back.push(self.route.clone());
+            self.nav_back_scroll.push(self.body_scroll());
             if self.nav_back.len() > 50 {
                 self.nav_back.remove(0);
+                self.nav_back_scroll.remove(0);
             }
             self.nav_forward.clear();
+            self.nav_forward_scroll.clear();
+            // A new page opens at the top (browser-style): the body
+            // scrollable is one widget across routes, so it would keep
+            // the old page's offset otherwise.
+            self.set_body_scroll(0.0);
         }
         self.route = route;
+    }
+
+    /// Current page (body) scroll offset, as last reported.
+    pub(crate) fn body_scroll(&self) -> f32 {
+        self.scroll_offsets.get("body").copied().unwrap_or(0.0)
+    }
+
+    /// Queue a body scroll jump for the page being shown (applied by
+    /// `update`); the art sweep reads the new offset right away.
+    pub(crate) fn set_body_scroll(&mut self, y: f32) {
+        let y = y.max(0.0);
+        self.scroll_offsets.insert("body", y);
+        self.body_scroll_to = Some(y);
+    }
+
+    /// Command the page scrollable to an absolute y.
+    pub(crate) fn body_scroll_task(y: f32) -> iced::Task<Message> {
+        iced::advanced::widget::operate(iced::advanced::widget::operation::scrollable::scroll_to::<
+            Message,
+        >(
+            iced::widget::Id::new(BODY_SCROLL_ID),
+            iced::advanced::widget::operation::scrollable::AbsoluteOffset {
+                x: None,
+                y: Some(y),
+            },
+        ))
     }
 
     pub(crate) fn go_back(&mut self) {
@@ -640,7 +706,10 @@ impl AppState {
             self.playlist_filter.clear();
             self.pl_search_focused = false;
             self.nav_forward.push(self.route.clone());
+            self.nav_forward_scroll.push(self.body_scroll());
             self.route = prev;
+            let y = self.nav_back_scroll.pop().unwrap_or(0.0);
+            self.set_body_scroll(y);
         }
     }
 
@@ -656,7 +725,10 @@ impl AppState {
             self.playlist_filter.clear();
             self.pl_search_focused = false;
             self.nav_back.push(self.route.clone());
+            self.nav_back_scroll.push(self.body_scroll());
             self.route = next;
+            let y = self.nav_forward_scroll.pop().unwrap_or(0.0);
+            self.set_body_scroll(y);
         }
     }
 
@@ -849,6 +921,10 @@ impl AppState {
             iced::Event::Mouse(iced::mouse::Event::CursorMoved { position }) => {
                 Some(Message::CursorMoved(position))
             }
+            // The cursor is gone (left the window, or another window
+            // took focus): hover-expanded rails must not stay open.
+            iced::Event::Mouse(iced::mouse::Event::CursorLeft)
+            | iced::Event::Window(iced::window::Event::Unfocused) => Some(Message::HoverLost),
             iced::Event::Window(iced::window::Event::Resized(size)) => {
                 Some(Message::WindowResized(size))
             }

@@ -1640,13 +1640,10 @@ impl Program<Message> for ClassicWindow<'_> {
                     }
                     // Remove acts on the selected row (none: nothing).
                     if b == ClassicButton::PlRemove {
-                        let id = state
-                            .selected
-                            .and_then(|i| self.tracks.get(i))
-                            .map(|t| t.id.clone());
+                        let row = state.selected.filter(|&i| i < self.tracks.len());
                         state.selected = None;
-                        return Some(match id {
-                            Some(id) => Action::publish(Message::RemoveFromQueue(id)).and_capture(),
+                        return Some(match row {
+                            Some(i) => Action::publish(Message::RemoveQueueAt(i)).and_capture(),
                             None => Action::request_redraw(),
                         });
                     }

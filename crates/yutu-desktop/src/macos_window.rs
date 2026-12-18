@@ -143,3 +143,97 @@ pub fn begin_drag<W: HasWindowHandle + ?Sized>(window: &W) -> bool {
     }
     true
 }
+
+/// `kCGWindowListOptionOnScreenOnly`.
+const ON_SCREEN_ONLY: u32 = 1 << 0;
+/// `kCGWindowListExcludeDesktopElements`.
+const EXCLUDE_DESKTOP: u32 = 1 << 4;
+
+#[link(name = "CoreGraphics", kind = "framework")]
+extern "C" {
+    /// Returns a +1 `CFArrayRef` of `CFDictionaryRef` (toll-free
+    /// bridged to `NSArray` / `NSDictionary`), front to back.
+    fn CGWindowListCopyWindowInfo(option: u32, relative_to: u32) -> *mut AnyObject;
+}
+
+/// Pid of the app owning the frontmost normal window (layer 0), unless
+/// that window is ours, read front to back from the window server. Owner pid and
+/// layer need no screen recording permission.
+fn front_other_app_pid() -> Option<i32> {
+    use objc2::class;
+    let ours = std::process::id() as i32;
+    // SAFETY: the Copy call returns an owned (+1) array or null, taken
+    // over by `Retained` (CFRelease == release for bridged objects);
+    // every message matches its Foundation signature.
+    unsafe {
+        let raw = CGWindowListCopyWindowInfo(ON_SCREEN_ONLY | EXCLUDE_DESKTOP, 0);
+        let list: Retained<AnyObject> = Retained::from_raw(raw)?;
+        let pid_key: Retained<AnyObject> =
+            msg_send![class!(NSString), stringWithUTF8String: c"kCGWindowOwnerPID".as_ptr()];
+        let layer_key: Retained<AnyObject> =
+            msg_send![class!(NSString), stringWithUTF8String: c"kCGWindowLayer".as_ptr()];
+        let count: usize = msg_send![&*list, count];
+        for i in 0..count {
+            let info: *mut AnyObject = msg_send![&*list, objectAtIndex: i];
+            let pid: *mut AnyObject = msg_send![info, objectForKey: &*pid_key];
+            let layer: *mut AnyObject = msg_send![info, objectForKey: &*layer_key];
+            if pid.is_null() || layer.is_null() {
+                continue;
+            }
+            let pid: i32 = msg_send![pid, intValue];
+            let layer: i64 = msg_send![layer, longLongValue];
+            if layer != 0 {
+                continue;
+            }
+            // Our own (main) window is on top: activating the app
+            // behind it would cover it, plain deactivation is enough.
+            return (pid != ours).then_some(pid);
+        }
+    }
+    None
+}
+
+/// Hand activation to the app whose window is frontmost below ours
+/// (only its own front window comes forward, which is already on top),
+/// or simply deactivate when there is none or our main window is the
+/// front one (it stays where it is, unfocused). Asynchronous: poll
+/// [`app_is_active`] before closing anything, or AppKit still promotes
+/// our next window to key and frontmost. Must run on the main thread.
+pub fn yield_activation() {
+    use objc2::class;
+    // SAFETY: AppKit calls on the main thread; `respondsToSelector:`
+    // guards `yieldActivationToApplication:` (macOS 14+).
+    unsafe {
+        let app: Retained<AnyObject> = msg_send![class!(NSApplication), sharedApplication];
+        let other: Option<Retained<AnyObject>> = front_other_app_pid().and_then(|pid| {
+            msg_send![
+                class!(NSRunningApplication),
+                runningApplicationWithProcessIdentifier: pid
+            ]
+        });
+        let Some(other) = other else {
+            let _: () = msg_send![&*app, deactivate];
+            return;
+        };
+        let can_yield: bool =
+            msg_send![&*app, respondsToSelector: objc2::sel!(yieldActivationToApplication:)];
+        if can_yield {
+            let _: () = msg_send![&*app, yieldActivationToApplication: &*other];
+        }
+        let activated: bool = msg_send![&*other, activateWithOptions: 0usize];
+        if !activated {
+            let _: () = msg_send![&*app, deactivate];
+        }
+    }
+}
+
+/// Whether this app is still the active one (`NSApp.isActive`). Must
+/// run on the main thread.
+pub fn app_is_active() -> bool {
+    use objc2::class;
+    // SAFETY: plain BOOL getter on the shared application, main thread.
+    unsafe {
+        let app: Retained<AnyObject> = msg_send![class!(NSApplication), sharedApplication];
+        msg_send![&*app, isActive]
+    }
+}

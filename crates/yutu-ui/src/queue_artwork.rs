@@ -68,6 +68,7 @@ impl AppState {
         self.queue.jump_to(first_new + start);
         // Playback jumps into this list: it is the new "Playing from".
         self.playing_from = Some(label.clone());
+        self.playing_from_playlist = false;
         self.status = self.language.queued_tracks(&label, n);
         self.apply_volume();
         let mut tasks = art_tasks;
@@ -97,6 +98,7 @@ impl AppState {
         if was_empty {
             // An add into an empty queue starts this list: label it.
             self.playing_from = Some(label.to_string());
+            self.playing_from_playlist = false;
             self.queue.jump_to(0);
             self.apply_volume();
             return self.play_current_task();
@@ -108,8 +110,12 @@ impl AppState {
     /// radio/discovery/search). With `shuffle`, the fresh queue plays in
     /// fully shuffled order (random first track, always reshuffled).
     pub(crate) fn play_all_tracks(&mut self, shuffle: bool) -> iced::Task<Message> {
+        let playlist = matches!(
+            self.route,
+            Route::PlaylistDetail(_) | Route::RemotePlaylist(_)
+        );
         let (tracks, label) = match &self.route {
-            Route::Artist(id) => {
+            Route::Artist(id) | Route::ArtistSongs(id) => {
                 let name = self.resolve_artist_name(id);
                 (
                     self.artist_display_tracks(id),
@@ -151,7 +157,11 @@ impl AppState {
         // Fresh context (like PlayNow): the old queue and tail go away,
         // then the list plays (shuffled first when asked, so the first
         // fetch already targets the random head).
-        self.play_fresh(tracks, &label, shuffle)
+        if playlist {
+            self.play_fresh_playlist(tracks, &label, shuffle)
+        } else {
+            self.play_fresh(tracks, &label, shuffle)
+        }
     }
 
     /// Shuffle-play a known track list (search hero actions): same fresh
@@ -583,6 +593,7 @@ impl AppState {
         if self.album_live_tracks(&route).is_none() {
             let tasks = self.album_fetch_tasks(&route);
             if self.album_list_pending(&route) {
+                self.begin_pending(PendingKind::Album, &route, intent != AlbumIntent::Queue);
                 self.pending_album = Some(PendingAlbum {
                     route,
                     album,
@@ -632,6 +643,7 @@ impl AppState {
             return None;
         }
         let p = self.pending_album.take()?;
+        self.finish_pending(PendingKind::Album, &p.route, true);
         Some(self.run_home_album(p.album, p.artist, p.intent))
     }
 
@@ -993,11 +1005,8 @@ impl AppState {
                 if let Some(url) = self.artist_photo(&name) {
                     slots.push((url, BODY_PAD));
                 }
-                let popular: Vec<Track> = self
-                    .artist_display_tracks(id)
-                    .into_iter()
-                    .take(10)
-                    .collect();
+                let popular: Vec<Track> =
+                    self.artist_display_tracks(id).into_iter().take(5).collect();
                 let pop_y0 = BODY_PAD + 160.0 + 12.0 + SECTION_H;
                 slots.extend(Self::track_row_slots(&popular, pop_y0, ROW_PITCH));
                 let below_y0 = pop_y0 + popular.len() as f32 * ROW_PITCH + 12.0;
@@ -1029,6 +1038,10 @@ impl AppState {
                         .map(|u| yutu_core::hires_thumb_url(&u, 544))
                         .collect(),
                 )
+            }
+            Route::ArtistSongs(id) => {
+                let rows = self.artist_display_tracks(id);
+                Self::track_row_slots(&rows, BODY_PAD + 160.0 + 12.0, ROW_PITCH)
             }
             // Album rows carry no art (the header owns the cover,
             // warmed on open and on tracklist arrival).
@@ -1097,8 +1110,11 @@ impl AppState {
     }
 
     /// 40px artwork for rows/panel, music-note placeholder until loaded.
+    /// A mix loading from this song spins on its art in every row that
+    /// shows it (the menu that started it is gone).
     pub(crate) fn thumb(&self, track: &Track) -> iced::Element<'_, Message> {
-        self.thumb_sized(track, 40.0)
+        let busy = self.pending_look(PendingKind::Mix, &track.id);
+        self.pending_art(self.thumb_sized(track, ROW_ART), busy, ROW_ART, 14.0)
     }
 
     /// Two-line song label for the narrow queue sidebar: the title

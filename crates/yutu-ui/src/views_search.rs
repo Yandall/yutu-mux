@@ -302,15 +302,19 @@ impl AppState {
     /// play; right-click opens the context menu. Fixed height plus a
     /// clipped text column so long names cut instead of painting over
     /// the play count.
-    pub(crate) fn suggest_track_row(
+    ///
+    /// `scope` keys the hover (the link row can show the same song as
+    /// a top-result row below it).
+    pub(crate) fn suggest_track_row_in(
         &self,
+        scope: &str,
         t: &Track,
         selected: bool,
     ) -> iced::Element<'_, Message> {
         use iced::widget::text::Wrapping;
         use iced::widget::{column, container, mouse_area, row};
         use iced::Fill;
-        let hover_id = track_hover_key("suggest", &t.id);
+        let hover_id = track_hover_key(scope, &t.id);
         let hovered = self.hovered_track.as_deref() == Some(hover_id.as_str());
         let play_id = t.id.clone();
         let menu_id = t.id.clone();
@@ -356,6 +360,128 @@ impl AppState {
         .on_right_press(Message::OpenContext(menu_id))
         .on_enter(Message::TrackHover(Some(hover_id.clone())))
         .on_exit(Message::TrackExit(hover_id))
+        .into()
+    }
+
+    /// Playlist subtitle: pasted-link playlists come with no author.
+    pub(crate) fn playlist_sub_for(&self, p: &PlaylistHit) -> String {
+        if p.author.is_empty() {
+            self.language.playlist_sub_detail(&p.detail)
+        } else {
+            self.language.playlist_sub_full(&p.author, &p.detail)
+        }
+    }
+
+    /// Row-size art key for a popup result (songs warm their own).
+    pub(crate) fn popup_hit_art(&self, hit: &SearchHit) -> Option<String> {
+        match hit {
+            SearchHit::Song(_) => None,
+            SearchHit::Album(a) => self.album_row_cover(a),
+            SearchHit::Artist(a) => a.thumbnail_url.as_deref().map(Self::row_art_url),
+            SearchHit::Playlist(p) => Self::playlist_row_art(p),
+        }
+    }
+
+    /// One compact search-popup row for any result: songs play, albums,
+    /// artists and playlists open their page; right-click opens the
+    /// matching menu (row-click rule: no inline buttons).
+    pub(crate) fn suggest_hit_row(
+        &self,
+        scope: &str,
+        hit: &SearchHit,
+        selected: bool,
+    ) -> iced::Element<'_, Message> {
+        let (id, title, sub, menu) = match hit {
+            SearchHit::Song(t) => return self.suggest_track_row_in(scope, t, selected),
+            SearchHit::Album(a) => (
+                a.id.clone(),
+                a.title.clone(),
+                match a.year {
+                    Some(y) => self.language.album_sub_year(&a.artist, y),
+                    None => self.language.album_sub(&a.artist),
+                },
+                Message::OpenAlbumMenu(a.id.clone()),
+            ),
+            SearchHit::Artist(a) => (
+                a.id.clone(),
+                a.name.clone(),
+                self.language.artist_label(),
+                Message::OpenArtistMenu(a.id.clone()),
+            ),
+            SearchHit::Playlist(p) => (
+                p.id.clone(),
+                p.title.clone(),
+                self.playlist_sub_for(p),
+                Message::OpenSearchPlaylistMenu(p.id.clone()),
+            ),
+        };
+        let art = self.popup_hit_art(hit);
+        self.suggest_entity_row(
+            &track_hover_key(scope, &id),
+            art,
+            &title,
+            &sub,
+            selected,
+            hit_message(hit),
+            menu,
+        )
+    }
+
+    /// Compact popup row for an album / artist / playlist: same frame
+    /// as [`Self::suggest_track_row_in`] (32px art, two lines, fixed
+    /// height).
+    #[allow(clippy::too_many_arguments)]
+    fn suggest_entity_row(
+        &self,
+        hover_id: &str,
+        art: Option<String>,
+        title: &str,
+        sub: &str,
+        selected: bool,
+        press: Message,
+        menu: Message,
+    ) -> iced::Element<'_, Message> {
+        use iced::widget::text::Wrapping;
+        use iced::widget::{column, container, mouse_area, row};
+        use iced::Fill;
+        let hovered = self.hovered_track.as_deref() == Some(hover_id);
+        mouse_area(
+            container(
+                row_button(
+                    row![
+                        self.art_thumb(art.as_deref(), 32.0),
+                        column![
+                            btn_text(truncate_title(title, 30), 13)
+                                .color(tk().text)
+                                .width(Fill)
+                                .wrapping(Wrapping::None),
+                            btn_text(truncate_title(sub, 34), 11)
+                                .color(tk().text_muted)
+                                .width(Fill)
+                                .wrapping(Wrapping::None),
+                        ]
+                        .spacing(2)
+                        .width(Fill)
+                        .clip(true),
+                    ]
+                    .spacing(8)
+                    .align_y(iced::alignment::Vertical::Center)
+                    .padding(4),
+                )
+                .style(row_click)
+                .on_press(press)
+                .padding(0)
+                .width(Fill),
+            )
+            .style(row_bg(hovered || selected))
+            .width(Fill)
+            .height(iced::Length::Fixed(SUGGEST_ROW_H))
+            .clip(true)
+            .align_y(iced::alignment::Vertical::Center),
+        )
+        .on_right_press(menu)
+        .on_enter(Message::TrackHover(Some(hover_id.to_string())))
+        .on_exit(Message::TrackExit(hover_id.to_string()))
         .into()
     }
 
@@ -425,24 +551,6 @@ impl AppState {
         .spacing(8)
         .width(Fill)
         .wrap()
-        .into()
-    }
-
-    /// Loading state for the search page: text plus an animated
-    /// ellipsis (the 500ms Tick repaints it, so no extra state).
-    pub(crate) fn search_loading(&self) -> iced::Element<'_, Message> {
-        use iced::widget::{column, text};
-        use iced::Fill;
-        let dots = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| (d.as_millis() / 500 % 4) as usize)
-            .unwrap_or(0);
-        column![text(self.language.searching(dots))
-            .size(15)
-            .color(tk().text_muted),]
-        .spacing(10)
-        .width(Fill)
-        .align_x(iced::alignment::Horizontal::Center)
         .into()
     }
 
@@ -540,7 +648,7 @@ impl AppState {
                         .size(13)
                         .color(tk().text_muted),
                         row![
-                            Self::play_pill(Message::PlayNow(t.id.clone())),
+                            self.play_pill(Message::PlayNow(t.id.clone())),
                             button(heart_icon(self.liked.contains(&t.id), 15.0, heart_color))
                                 .style(icon_hover)
                                 .on_press(Message::Like(t.id.clone()))
@@ -587,14 +695,11 @@ impl AppState {
                 .into();
         let mut pills: Vec<iced::Element<'_, Message>> = Vec::new();
         if let Some(seed) = tracks.first().map(|t| t.id.clone()) {
-            pills.push(Self::shuffle_pill(
+            pills.push(self.shuffle_pill(
                 self.language.shuffle_label(),
                 Message::PlayAlbumShuffled(a.id.clone()),
             ));
-            pills.push(Self::mix_pill(
-                self.language.mix_pill_label(),
-                Message::StartRadio(seed),
-            ));
+            pills.push(self.mix_pill(self.language.mix_pill_label(), Message::StartRadio(seed)));
         }
         pills.push(more);
         let actions: iced::Element<'_, Message> = row(pills)
@@ -647,11 +752,11 @@ impl AppState {
         } else {
             let seed = tracks.first().map(|t| t.id.clone()).unwrap_or_default();
             row![
-                Self::shuffle_pill(
+                self.shuffle_pill(
                     self.language.shuffle_label(),
                     Message::PlayArtistShuffled(a.name.clone())
                 ),
-                Self::mix_pill(self.language.mix_pill_label(), Message::StartRadio(seed)),
+                self.mix_pill(self.language.mix_pill_label(), Message::StartRadio(seed)),
             ]
             .spacing(8)
             .align_y(iced::alignment::Vertical::Center)
@@ -890,8 +995,8 @@ impl AppState {
                         .width(Fill),
                     text(sub).size(13).color(tk().text_muted),
                     row![
-                        Self::play_pill(Message::PlaySearchPlaylist(p.id.clone())),
-                        Self::shuffle_pill(
+                        self.play_pill(Message::PlaySearchPlaylist(p.id.clone())),
+                        self.shuffle_pill(
                             self.language.shuffle_label(),
                             Message::PlaySearchPlaylistShuffled(p.id.clone())
                         ),
@@ -917,7 +1022,7 @@ impl AppState {
         use iced::widget::text::Wrapping;
         use iced::widget::{column, container, mouse_area, row};
         use iced::Fill;
-        let sub = self.language.playlist_sub_full(&p.author, &p.detail);
+        let sub = self.playlist_sub_for(p);
         let hovered = self.hovered_search_playlist.as_deref() == Some(p.id.as_str());
         mouse_area(
             container(

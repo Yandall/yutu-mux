@@ -33,6 +33,7 @@ impl AppState {
             volume: self.volume,
             muted: self.muted,
             playing_from: self.playing_from.clone(),
+            playing_from_playlist: self.playing_from_playlist,
         }
     }
 
@@ -124,6 +125,7 @@ impl AppState {
         self.position_secs = 0.0;
         self.paused = true;
         self.playing_from = snap.playing_from.clone();
+        self.playing_from_playlist = snap.playing_from_playlist;
         self.queue_saved = Some(snap);
         // Mirror the forced shuffle-off so the first Tick does not see
         // a phantom identity change (one redundant rewrite per launch).

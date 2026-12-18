@@ -37,6 +37,7 @@ fn yutu_core_year(subtitle: &str) -> Option<u16> {
 
 fn queen_page() -> ArtistPage {
     ArtistPage {
+        actions: Default::default(),
         name: "Queen".into(),
         thumbnail_url: Some("https://example.invalid/queen.jpg".into()),
         shelves: vec![
@@ -284,6 +285,7 @@ fn art_sweeps_skip_done_art_so_late_strips_load() {
     let _ = s.update(Message::ArtistPageLoaded {
         channel_id: "UCq".into(),
         result: Ok(ArtistPage {
+            actions: Default::default(),
             name: "Queen".into(),
             thumbnail_url: None,
             shelves: vec![ArtistShelf {

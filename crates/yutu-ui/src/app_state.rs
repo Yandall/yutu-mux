@@ -138,6 +138,13 @@ pub struct AppState {
     pub(crate) lyrics_manual: HashSet<String>,
     /// Romaji under Japanese lyrics (persisted `lyrics_romaji` pref).
     pub(crate) lyrics_romaji: bool,
+    /// Report plays to YouTube Music (persisted `report_plays` pref,
+    /// on by default; see `play_report.rs`).
+    pub(crate) report_plays: bool,
+    /// Seconds of real playback heard in the current load.
+    pub(crate) report_listened: f64,
+    /// The current load already reached its report point.
+    pub(crate) report_sent: bool,
     /// Dictionary setup progress for the romaji option.
     pub(crate) romaji_setup: RomajiSetup,
     /// Romanized lyric lines keyed by line text (`None`: nothing to
@@ -167,6 +174,13 @@ pub struct AppState {
     /// Browser-style back/forward stacks (Route history, capped).
     pub(crate) nav_back: Vec<Route>,
     pub(crate) nav_forward: Vec<Route>,
+    /// Page scroll saved with each history entry (parallel to
+    /// `nav_back` / `nav_forward`): Back/Forward bring it back like a
+    /// browser, new pages open at the top.
+    pub(crate) nav_back_scroll: Vec<f32>,
+    pub(crate) nav_forward_scroll: Vec<f32>,
+    /// Body scroll the next `update` commands (set by navigation).
+    pub(crate) body_scroll_to: Option<f32>,
     /// Memoized Home/Discovery shelves (quick picks, albums, more-from,
     /// weekly mix, forgotten): ranking scans the whole catalog plus a
     /// history query, so views read this instead of recomputing per
@@ -192,6 +206,18 @@ pub struct AppState {
     /// query itself submits on Enter). Indexes text suggestions first,
     /// then the top-track rows; reset on every query change.
     pub(crate) suggest_idx: Option<usize>,
+    /// Pasted link / id / `@name` in the search field: the songs,
+    /// albums, artists or playlists it names (the popup's first rows,
+    /// Enter plays or opens the first), the link still being looked
+    /// up, a lookup that found nothing, and the generation that drops
+    /// answers for an older query.
+    pub(crate) link_hits: Vec<LinkHit>,
+    pub(crate) link_lookup: Option<yutu_core::MusicLink>,
+    pub(crate) link_missing: bool,
+    pub(crate) link_gen: u64,
+    /// Enter pressed while the link was still loading: it plays or
+    /// opens the first row once the lookup lands.
+    pub(crate) link_enter_pending: bool,
     /// Last persisted queue snapshot (changed-identity check for the Tick
     /// saver: queue writes land within one tick, positions within 30s).
     pub(crate) queue_saved: Option<QueueSnapshot>,
@@ -375,9 +401,11 @@ pub struct AppState {
     /// Home album action deferred until the album's full tracklist
     /// lands (the catalog may hold only a song or two of it).
     pub(crate) pending_album: Option<PendingAlbum>,
-    /// Full top-songs list expanded (artist page "Show all"): reset
-    /// on every page open; the collapsed Popular shows the head.
-    pub(crate) artist_expanded: bool,
+    /// Album/artist menu action waiting on its fetch (instant menus).
+    pub(crate) pending_menu: Option<PendingMenu>,
+    /// Slow action in flight (mix, playlist or album fetch): drives the
+    /// spinner where it started and in the play button (`pending.rs`).
+    pub(crate) pending: Option<PendingAction>,
     /// Every shelf of an artist page (Albums, Singles & EPs, Videos,
     /// Featured on, ...) per channel id, server order. Capped like the
     /// live lists (FIFO via `artist_pages_order`).
@@ -421,6 +449,11 @@ pub struct AppState {
     /// Scroll y offset per scrollable key: drives lazy art visibility
     /// (the component fetches only what the viewport covers).
     pub(crate) scroll_offsets: HashMap<&'static str, f32>,
+    /// Last viewport per drag-target scrollable (queue list, page body):
+    /// window-space bounds plus offset and content height, republished
+    /// by the widget on every redraw that changes them. Drives the edge
+    /// auto-scroll while a row drag is live.
+    pub(crate) scroll_views: HashMap<&'static str, ScrollView>,
     /// The expanded queue list was on screen after the last update.
     /// The collapsed rail is a different widget tree, so the list's
     /// scrollable is rebuilt (at the top) each time the panel expands:
@@ -482,19 +515,6 @@ pub struct AppState {
     /// Last view() build cost in milliseconds (FPS readout, flag only).
     #[cfg(feature = "debug-panel")]
     pub(crate) view_build_ms: std::cell::Cell<f32>,
-    /// Cookie-file path for import (Settings).
-    pub(crate) cookie_path: String,
-    /// Source export awaiting a delete/keep decision after a successful
-    /// cookie import (modal). The secure session is already stored, so
-    /// this plaintext file can go. `None` hides the modal.
-    #[cfg(feature = "innertube")]
-    pub(crate) pending_cookie_cleanup: Option<String>,
-    /// Fresh-import source captured at dispatch (immune to later edits of
-    /// the path field). Moved into `pending_cookie_cleanup` when the
-    /// import completes; session re-imports and syncs never set it, so
-    /// they never offer to delete a file they did not consume.
-    #[cfg(feature = "innertube")]
-    pub(crate) pending_cookie_source: Option<String>,
     /// Cleanup-modal entrance 0..1 (slides up from below while the
     /// ticker runs, snaps when animations are off). Shared by every
     /// modal dialog.
@@ -608,6 +628,23 @@ pub struct AppState {
     /// A login/library network task is in flight.
     #[cfg(feature = "innertube")]
     pub(crate) login_busy: bool,
+    /// The `yutu-mux-login` helper, found once at startup. `None` (not
+    /// installed, a plain `cargo run`) hides "Sign in with Google" and
+    /// leaves cookie-file import as the way in.
+    #[cfg(feature = "innertube")]
+    pub(crate) sign_in_helper: Option<std::path::PathBuf>,
+    /// The sign-in window is open (its button shows the spinner).
+    #[cfg(feature = "innertube")]
+    pub(crate) sign_in_open: bool,
+    /// Cookie refresh: when the last one started, whether one is in
+    /// flight, and the session generation (bumped on every sign-in and
+    /// sign-out, so a late answer never saves over another session).
+    #[cfg(feature = "innertube")]
+    pub(crate) cookie_refresh_at: Option<std::time::Instant>,
+    #[cfg(feature = "innertube")]
+    pub(crate) cookie_refresh_busy: bool,
+    #[cfg(feature = "innertube")]
+    pub(crate) session_gen: u64,
     /// Staged import progress: songs (liked) in the base stage, playlists
     /// done/total, plus the run generation (stale playlist arrivals from
     /// an older run are ignored). Powers the per-playlist status line.
@@ -691,6 +728,10 @@ pub struct AppState {
     /// of Song - Artist"). Set by a started mix, dropped whenever the
     /// queue is replaced or cleared ([`AppState::clear_queue`]).
     pub(crate) playing_from: Option<String>,
+    /// The queue is a playlist played as-is (Favorites, own or
+    /// community playlists): the queue panel hides "Save as playlist".
+    /// Cleared with `playing_from`, set by [`AppState::mark_playlist_source`].
+    pub(crate) playing_from_playlist: bool,
     /// Mix request generation: bumped by every mix start and queue
     /// replacement so only the latest in-flight mix may land.
     pub(crate) mix_gen: u64,

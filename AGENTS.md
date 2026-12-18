@@ -19,6 +19,9 @@
   - `crates/yutu-desktop`: MPRIS2 D-Bus service, tray model, macOS notes.
   - `crates/yutu-cast`: cast to network speakers: discovery (mDNS +
     SSDP), Google Cast (CASTV2) and DLNA/UPnP sessions, local relay.
+  - `src/login/`: `yutu-mux-login`, the Sign in with Google window
+    (wry + tao on the system webview). The root package's second
+    `[[bin]]`, shipped beside `yutu-mux`; uses no workspace crate.
   - `packaging/install.sh`: Linux/macOS per-user installer; dependency
     setup plus prebuilt tarball/dmg download only, never compiles,
     desktop launcher or macOS app bundle.
@@ -29,7 +32,9 @@
     runs `yutu_ui::run`.
 - Dependency rule (hard): `yutu-ui -> yutu-player -> yutu-core`.
   `yutu-desktop` and `yutu-cast` depend only on `yutu-core`
-  (`yutu-ui` uses `yutu-cast` behind the default `cast` feature). No cycles.
+  (`yutu-ui` uses `yutu-cast` behind the default `cast` feature).
+  Only `yutu-mux-login` may use wry/tao: the app binary spawns it and
+  must never link a web engine (`tests/link_check.rs`). No cycles.
   UI never touches HTTP or audio directly: it goes through traits/tasks.
 
 ## 2. Locked product decisions (do not relitigate)
@@ -41,8 +46,27 @@
   `AudioOut` shields the UI from backend choice. EQ is honestly mpv-only;
   rodio must say so in the UI, never fake it. EQ bands are 1-octave-wide
   (`t=o:w=1`): Hertz widths are inaudible 1 Hz slivers on music.
-- Resolver: **yt-dlp sidecar primary** (`--get-url --quiet --no-warnings`,
-  AAC preferred). Raw rustypipe path removed.
+- Resolver: **direct visionOS `player` request first**
+  (`yutu_core::direct_player`, ~0.3s, one cached `visitorData` token),
+  **yt-dlp sidecar fallback** (`--get-url --quiet --no-warnings`, ~2.5s,
+  AAC preferred), both AAC first. Raw rustypipe path removed. The
+  direct path is anonymous and plain-URL only; any failure falls to
+  yt-dlp, and client-level ones (bot check after a fresh token,
+  ciphered URLs, a stream refused past 1 MiB by the late-byte probe,
+  mpv never opening a stream, its 7s budget) rest it for 10 min.
+  Live check: `direct_resolve_plays_past_one_mib_live` (ignored,
+  network). Signed-in sessions owed a Premium attempt go first through
+  `yutu_core::premium_player`: signed-in `WEB_REMIX` `player` POST
+  (`signatureTimestamp` from the player script), itag 141, `n`/sig
+  solved by the bundled yt-dlp EJS solver (`assets/ejs/`, pinned by
+  hash, update per its README) in Deno or Node 20+ with no permissions
+  (never pass cookies or `--allow-*` to the runtime). Player
+  preprocessed once per version (`<data>/player/`, warmed at boot).
+  ATV song without 141 on a never-Premium session = not Premium
+  (shared 30 min backoff via `ytdlp::record_premium`); engine failures
+  rest it 10 min and fall to yt-dlp's signed-in run below. Live check:
+  `premium_resolves_itag_141_natively_live` (ignored).
+  Next-song prefetch fires 5s into a song (`PREFETCH_AFTER_SECS`).
   Signed-in cookie sessions try `web_music` first for Premium 256 kbps
   AAC (itag 141), player JS variant `tv` pinned first then yt-dlp's
   default (`PREMIUM_JS_VARIANTS`: the challenge solver can break on one
@@ -89,11 +113,27 @@
   through `tk().shape` / `card_r` / `button_r`. Glyphs on
   the accent use `on_accent` (kept readable, never assume white);
   content over cover art uses `ART_FG` (always white).
-- Auth: cookies-only UI (the Google sign-in section was removed; the
-  OAuth device-flow backend stays for legacy saved sessions only).
-  Cookie-file import is the login path. Never paste cookie contents;
-  secrets only via env vars at test time. Signed-in cookie rows carry
-  no import button: Sync now (Sync section) is the one refresh.
+- Auth: cookie sessions only (the OAuth device-flow backend stays for
+  legacy saved sessions only). **Sign in with Google** is the main
+  login path: the `yutu-mux-login` helper opens Google's page in the
+  system webview (incognito), and once music.youtube.com has a
+  `SAPISID` it prints `cookie <header>` (else `cancelled` /
+  `failed <why>`) on stdout, the only channel the session travels on
+  (never argv/env/file; helper stderr dropped). The app finds it beside
+  its own exe (then absolute `PATH`), never links a web engine itself
+  (the UI stays pure Iced) and, without it, says the window is not
+  installed. No cookie-file import in the UI (every package ships the
+  helper; the Flatpak uses the GNOME runtime for WebKitGTK); core's
+  `CookieAuth::from_file` stays for tests (`YUTU_TEST_COOKIE_FILE`).
+  The session stays fresh like a browser tab's
+  (`yutu_core::cookie_refresh`): `RotateCookies` every 10 min plus the
+  connect page's `Set-Cookie` (youtube.com-wide only, no deletions,
+  tagged by `SAPISID`), saved back to the keychain; it starts only
+  once this run read the keychain (`session_unlocked`, no prompts) and
+  a 401 signs out with a failure line (`session_gen` drops stale
+  answers). Never paste cookie contents; secrets only via env
+  vars at test time. Signed-in cookie rows carry no import button:
+  Sync now (Sync section) is the one refresh.
 
 ## 3. Behavioral contracts (regressions live here)
 
@@ -151,8 +191,9 @@
   `sidebar_w` / `right_w`. Minimum window 360 x 480.
   Content follows `content_width()`: rows drop the heart < 480,
   headers stack < 560, quick picks single column < 600, Now Playing
-  two-column >= 900 (hero fixed, lyrics scroll alone; follow math
-  uses `LYRIC_STEPPER_H` there), Wide caps the body at 1400. Row
+  two-column once art + lyrics fit (`NP_TWO_COL_MIN_CONTENT`, body
+  height `NP_TWO_COL_MIN_BODY_H`) (hero and provider stepper fixed, only
+  the lyrics scroll; grows with `np_scale`), Wide caps the body at 1400. Row
   titles ellipsize to a per-frame char budget (`row_title_chars`).
 - **Link import prefers songs**: every music video row (OMV/UGC) of an
   imported playlist is swapped for its song version via one filtered
@@ -178,6 +219,8 @@
   app's cursor, layout mode or drag arming. Views/titles/themes go
   through `view_for` / `title_for` / `theme_for`; `view()` stays the
   main window. Lyrics toggle resizes downward, kept in `mini_lyrics`.
+  The progress ring seeks (press/drag on the ring band, `ring_hit`;
+  the art inside still drags the window) via `SeekPreview`/`SeekRelease`.
   Own app id `yutu-mux-mini` (README has the Hyprland rule). Position
   saved in `mini_pos`: window `Moved` events (X11/macOS/Windows), or
   `hyprctl` under Hyprland (read on close, moved back on open, top
@@ -191,9 +234,13 @@
   re-pin the size hints. macOS only: the Metal layers are pinned to
   top-left gravity (no stretched frame on resize). Windows only: the
   window is opaque (iced's DX12 surface cannot be transparent), sized
-  to the capsule, DWM-rounded; Open/Close replace the title on hover. Synced ticker (`ticker_lines`): the current
-  verse is never cut; it steps down `MINI_TICKER_LAYOUTS` (smaller
-  size, then fewer neighbors) until it fits. Neighbors: 1 line each.
+  to the capsule, DWM-rounded; Open/Close replace the title on hover. Synced ticker (`ticker_lines`): no verse is
+  ever cut. Each is broken once at the size it takes as the current
+  line (`ticker_verse`, steps down `MINI_TICKER_SIZES` when long, by
+  the verse alone) and keeps those lines current or not: no word
+  hops lines. Neighbors (±1, ±2) always show; rows fade toward the
+  ticker edges (`wheel_rows`, `MINI_EDGE_FADE`), never the current
+  verse, so long verses still show what is before and after them.
   It renders as a wheel (`wheel_layout`, current line on the center
   band) and glides 450ms between lines (`TickerGlide`, `wheel_frame`).
   `update` calls `verse_sync` after every message (the position
@@ -356,6 +403,15 @@
   (every menu row is that fixed height, so the anchor cannot drift).
 - Drag-drop queue: grip press + hover target + release-anywhere; ghost row
   + live preview.
+- Drag edge auto-scroll: a live (not merely armed) queue or playlist
+  drag near the list's top/bottom edge, or past it, scrolls it on the
+  `Animate` tick (`drag_edge_speed`, runs even with animations off).
+  Geometry comes from `ScrolledView` (viewports republish on every
+  redraw); row hover lanes re-fire as the list slides, so the slot
+  follows. New draggable lists use the same path.
+  A held queue drag (armed or live) keeps the hover-expanded queue
+  panel latched open (`hover_latch`); `update` re-latches from the
+  cursor once the drag ends.
 - Animations: `ease_toward` converging on a 33ms `Animate` subscription
   that only runs while `animating()` is true. Sidebars/drawer animate;
   keep steps small or motion feels clunky.
@@ -402,6 +458,10 @@
   `innertube.rs` (all song/video arms), `backend.rs`, `discovery.rs`,
   `library.rs`, plus UI test fixtures: or `E0063/E0560` will list them.
   `Album`/`Artist` do NOT share `Track` fields; don't blanket-apply.
+- `Track.album_id` = the album's browse id (`MPRE...`) from the source
+  row (never a second fetch): `ax-` album routes resolve through it
+  (`catalog_album_id`) before any title search. Merges never drop a
+  known id unless the album name changed; SQLite stores it too.
 - `thumbnail_large_url` needs `pick_large_thumb_url` (max width);
   `pick_thumb_url` stays min-width. Both return `None` on empty input.
 - Lyrics cache keyed by track id; `lyrics_content(id)` helper is shared by
@@ -417,7 +477,9 @@
   (`lyric_center_y`) and scrolls on the verse glide's clock; probes are
   ignored mid-resize (one confirms after). Only real user scrolls (not
   command echoes, clamped echoes or relayouts) light the scrollbar or
-  take over. `lyric_follow_never_bounces_on_verse_change` (ignored,
+  take over; a takeover floats the "Back to autoscroll" pill
+  (`with_resume_follow`, `LyricsResumeFollow`, `ctl lyrics follow`)
+  over the scroller. `lyric_follow_never_bounces_on_verse_change` (ignored,
   needs the renderer) checks the path frame by frame.
 
 ## 6. Features & build matrix
@@ -462,7 +524,14 @@ cargo test -p yutu-ui --lib layout_snapshots -- --ignored
   `YUTU_OAUTH_CLIENT_SECRET`, `YUTU_TEST_OAUTH_FILE`,
   `YUTU_TEST_COOKIE_FILE`, `YUTU_TEST_LYRICS_VIDEO_ID`.
 - System deps: ALSA, X11/Wayland, SQLite, OpenSSL + `libmpv`
-  (`sudo pacman -S mpv` / `sudo apt install libmpv-dev` / `brew install mpv`).
+  (`sudo pacman -S mpv` / `sudo apt install libmpv-dev` / `brew install mpv`),
+  plus GTK 3 + WebKitGTK 4.1 on Linux for `yutu-mux-login`
+  (`webkit2gtk-4.1` / `libwebkit2gtk-4.1-dev`). `cargo build` builds
+  both binaries; `cargo run` builds only the one it runs, so the Unix
+  runner (`.cargo/config.toml`, `scripts/cargo-runner.sh`) builds the
+  helper before starting the app (Windows dev: `cargo build` first).
+  Packaging (tarball, macOS bundle, Windows zip/Setup, `install.sh`,
+  the in-app tarball updater) ships the helper beside the app binary.
 - GUI/audio confirmation needs a display+audio machine; headless env
   verifies logic paths only. Never ask the user to paste secrets.
 
@@ -523,6 +592,9 @@ cargo test -p yutu-ui --lib layout_snapshots -- --ignored
   suggestions, recommendations, thumb pickers.
 - `crates/yutu-core/src/auth.rs`: OAuth device flow + `OAuthPersist` +
   cookie auth (redacted Debug).
+- `crates/yutu-core/src/sign_in_window.rs`: finds and runs the
+  `yutu-mux-login` helper, parses its answer;
+  `src/login/`: the sign-in window itself.
 - `crates/yutu-core/src/app_log.rs`: file logging (`<data>/logs/`,
   7-day retention) + stderr mirror; every prod `eprintln!` routes here.
 - `crates/yutu-core/src/models.rs`: Track/Album/Artist.

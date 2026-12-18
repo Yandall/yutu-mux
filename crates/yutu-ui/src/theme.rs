@@ -200,6 +200,14 @@ pub(crate) fn soft_shadow(alpha: f32, blur: f32) -> iced::Shadow {
 /// player's art glow): always white, whatever the theme, because the
 /// art underneath is not a theme surface.
 pub(crate) const ART_FG: iced::Color = iced::Color::WHITE;
+/// Veil over art that shows a pending spinner: thicker than the hover
+/// dim, so the cover (or note placeholder) never competes with it.
+pub(crate) const PENDING_VEIL: iced::Color = iced::Color {
+    r: 0.0,
+    g: 0.0,
+    b: 0.0,
+    a: 0.72,
+};
 
 pub(crate) fn app_bg(_: &iced::Theme) -> iced::widget::container::Style {
     iced::widget::container::Style {
@@ -330,6 +338,25 @@ pub(crate) fn floating_panel_bg(_: &iced::Theme) -> iced::widget::container::Sty
         background: Some(iced::Background::Color(tk().panel)),
         border: outlined(tk().shape.panel),
         shadow: soft_shadow(0.6, 28.0),
+        ..Default::default()
+    }
+}
+
+/// Now Playing hero cover: a deep drop shadow (cast downward) so the
+/// art lifts off the page. Rounded like the art; none when the theme
+/// turns shadows off.
+pub(crate) fn hero_art_shadow(_: &iced::Theme) -> iced::widget::container::Style {
+    iced::widget::container::Style {
+        border: iced::Border::default().rounded(tk().shape.art),
+        shadow: if tk().shape.shadows {
+            iced::Shadow {
+                color: tk().shadow.scale_alpha(0.75),
+                offset: iced::Vector::new(0.0, 14.0),
+                blur_radius: 36.0,
+            }
+        } else {
+            iced::Shadow::default()
+        },
         ..Default::default()
     }
 }
