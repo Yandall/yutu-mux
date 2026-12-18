@@ -46,6 +46,8 @@
 
 ### Changed
 
+- Artist pages: "Show more" is now "Show all", at the right end of
+  the Popular heading, with a little more space around it.
 - The player bar's blank space keeps the normal cursor; only its
   buttons and sliders show the pointing hand.
 

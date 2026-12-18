@@ -361,7 +361,7 @@ pub struct AppState {
     /// Live artist top songs: server-ranked ids per channel id (play
     /// counts included). Merged into the catalog on arrival; views
     /// prefer these over the alphabetical catalog fallback. Holds the
-    /// head 5 until "Show more" swaps in the full shelf.
+    /// head 5 until "Show all" swaps in the full shelf.
     pub(crate) artist_top: HashMap<String, Vec<String>>,
     /// Channels whose full ranked shelf has landed (see
     /// [`Self::artist_full_task`]): the expanded view reads all rows,

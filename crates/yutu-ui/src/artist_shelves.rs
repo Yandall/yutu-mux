@@ -11,6 +11,9 @@ use yutu_core::{ShelfItem, ShelfItemKind};
 /// keeps its own key).
 const STRIP_KEY: &str = "artist-strip";
 
+/// Height of the artist Popular heading row (title + "Show all").
+const POPULAR_HEAD_H: f32 = 32.0;
+
 impl AppState {
     /// One shelf card. Same press rules as every card: the whole card
     /// opens (album, artist, playlist) or plays (video, fresh queue);
@@ -85,6 +88,39 @@ impl AppState {
             .into(),
             None => title.into(),
         }
+    }
+
+    /// Artist page Popular section: the heading row carries "Show all"
+    /// at its far end (when the full list can hold more), and gets a
+    /// little more air above and below than a plain section title. The
+    /// row height is fixed, so the list never shifts when the button
+    /// comes or goes.
+    pub(crate) fn popular_section<'a>(
+        &self,
+        rows: Vec<iced::Element<'a, Message>>,
+        show_all: Option<iced::Element<'a, Message>>,
+    ) -> iced::Element<'a, Message> {
+        use iced::widget::{column, row, text};
+        use iced::Fill;
+        let mut head = row![text(self.language.popular()).size(19).width(Fill)]
+            .align_y(iced::alignment::Vertical::Center)
+            .height(iced::Length::Fixed(POPULAR_HEAD_H))
+            .width(Fill);
+        if let Some(button) = show_all {
+            head = head.push(button);
+        }
+        let list: iced::Element<'a, Message> = if rows.is_empty() {
+            text(self.language.section_empty())
+                .size(12)
+                .color(tk().text_muted)
+                .into()
+        } else {
+            column(rows).spacing(2).into()
+        };
+        column![head, list]
+            .spacing(10)
+            .padding(iced::Padding::ZERO.top(6.0))
+            .into()
     }
 
     /// Every server shelf of the artist page, in server order, each a
@@ -183,7 +219,7 @@ impl AppState {
         })
     }
 
-    /// Popular's "Show more" page: every ranked top song laid out like
+    /// Popular's "Show all" page: every ranked top song laid out like
     /// a playlist page (artist photo header, play/shuffle, numbered
     /// rows). The head paints at once; skeleton rows stand in below it
     /// while the full shelf loads.
