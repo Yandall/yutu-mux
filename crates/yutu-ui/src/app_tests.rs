@@ -16739,3 +16739,42 @@ fn library_album_ids_are_saved_once_found() {
     );
     assert!(AppState::parse_album_links("garbage").is_empty());
 }
+
+#[test]
+fn artist_page_reads_the_same_by_song_spelling_or_channel() {
+    // Song rows capitalize the artist one way, the channel another:
+    // "Go to artist" (song spelling) and a search hit (channel id)
+    // must show the same name, photo and library counts.
+    let mut s = test_state();
+    let mut a = mk_track("v1", "Chop Suey!", "System Of A Down");
+    a.album = Some("Toxicity".into());
+    a.thumbnail_url = Some("https://example.com/album.jpg".into());
+    s.catalog.insert("v1".into(), a);
+    let mut b = mk_track("v2", "B.Y.O.B.", "System Of A Down");
+    b.album = Some("Mezmerize".into());
+    s.catalog.insert("v2".into(), b);
+    s.page_artists.push(Artist {
+        id: "UCsoad".into(),
+        name: "System of A Down".into(),
+        thumbnail_url: Some("https://example.com/band.jpg".into()),
+    });
+    assert_eq!(
+        s.artist_channel_id("System Of A Down").as_deref(),
+        Some("UCsoad")
+    );
+    for route in ["System Of A Down", "UCsoad"] {
+        let name = s.resolve_artist_name(route);
+        assert_eq!(name, "System of A Down", "{route}");
+        assert_eq!(s.artist_tracks(&name).len(), 2, "{route}");
+        assert_eq!(s.artist_albums(&name).len(), 2, "{route}");
+        assert!(
+            s.artist_photo(&name)
+                .is_some_and(|u| u.contains("band.jpg")),
+            "{route}"
+        );
+    }
+    // Synthetic album cards keep the songs' own spelling, so their
+    // album pages still find the tracks.
+    let album = s.artist_albums("System of A Down").remove(0);
+    assert_eq!(s.album_tracks(&album.id).len(), 1);
+}
