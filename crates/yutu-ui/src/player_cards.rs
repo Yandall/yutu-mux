@@ -563,21 +563,28 @@ impl AppState {
     /// Photo source for an artist: page entities first, else
     /// catalog. Shared by the card-size and row-size keys below.
     pub(crate) fn artist_photo_source(&self, name: &str) -> Option<String> {
+        let same = |n: &str| Self::same_artist_name(n, name);
         self.page_artists
             .iter()
             .rev()
-            .find(|a| a.name == name)
+            .find(|a| a.name == name && a.thumbnail_url.is_some())
+            .or_else(|| {
+                self.page_artists
+                    .iter()
+                    .rev()
+                    .find(|a| same(&a.name) && a.thumbnail_url.is_some())
+            })
             .and_then(|a| a.thumbnail_url.clone())
             .or_else(|| {
                 self.artist_meta
                     .values()
-                    .find(|a| a.name == name && a.thumbnail_url.is_some())
+                    .find(|a| same(&a.name) && a.thumbnail_url.is_some())
                     .and_then(|a| a.thumbnail_url.clone())
             })
             .or_else(|| {
                 self.catalog
                     .values()
-                    .find(|t| t.artist == name)
+                    .find(|t| same(&t.artist))
                     .and_then(|t| t.thumbnail_url.clone())
             })
     }

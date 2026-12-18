@@ -120,7 +120,8 @@
   sign-in drops old ones instead of replaying them (#146).
 - Removing a song that's already gone from a YouTube Music playlist no
   longer fails on every sync (#146).
-
+- "Go to artist" from a song now opens the same artist page as search:
+  the artist's own name and photo, and correct song and album counts (#197).
 - One of your playlists opened from search or a pasted link now shows
   its full page (rename, delete, sort, search) like the sidebar (#185).
 - Other people's playlists show their length in hours and minutes

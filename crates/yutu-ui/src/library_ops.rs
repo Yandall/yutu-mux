@@ -784,13 +784,19 @@ impl AppState {
         upsert(&mut self.page_albums, albums, |a: &Album| a.id.as_str());
     }
 
-    /// Accept an artist id, a catalog track id, or a plain name.
+    /// Accept an artist id, a catalog track id, or a plain name. A
+    /// route whose channel is known shows the channel's own spelling
+    /// (a song row may write "System Of A Down" for the channel's
+    /// "System of A Down"), so every entry point names it the same.
     pub(crate) fn resolve_artist_name(&self, id_or_name: &str) -> String {
-        if let Some(a) = self.page_artists.iter().find(|a| a.id == id_or_name) {
-            return a.name.clone();
-        }
-        if let Some(a) = self.artist_meta.get(id_or_name) {
-            return a.name.clone();
+        let channel = self.artist_channel_id(id_or_name);
+        for id in [Some(id_or_name), channel.as_deref()].into_iter().flatten() {
+            if let Some(a) = self.page_artists.iter().rev().find(|a| a.id == id) {
+                return a.name.clone();
+            }
+            if let Some(a) = self.artist_meta.get(id) {
+                return a.name.clone();
+            }
         }
         if let Some(t) = self.catalog.get(id_or_name) {
             return t.artist.clone();
@@ -802,11 +808,17 @@ impl AppState {
         let mut v: Vec<Track> = self
             .catalog
             .values()
-            .filter(|t| t.artist == artist)
+            .filter(|t| Self::same_artist_name(&t.artist, artist))
             .cloned()
             .collect();
         v.sort_by(|a, b| a.title.cmp(&b.title));
         v
+    }
+
+    /// Artist names compare case aside: song rows and the channel
+    /// header can capitalize the same artist differently.
+    pub(crate) fn same_artist_name(a: &str, b: &str) -> bool {
+        a == b || a.to_lowercase() == b.to_lowercase()
     }
 
     /// Open an artist page (every entry point funnels here so the
@@ -1367,6 +1379,12 @@ impl AppState {
             .iter()
             .rev()
             .find(|a| a.name == route_id)
+            .or_else(|| {
+                self.page_artists
+                    .iter()
+                    .rev()
+                    .find(|a| Self::same_artist_name(&a.name, route_id))
+            })
             .map(|a| a.id.clone())
         {
             return Some(hit);
@@ -1410,16 +1428,18 @@ impl AppState {
         let mut albums: Vec<Album> = self
             .page_albums
             .iter()
-            .filter(|a| a.artist == artist)
+            .filter(|a| Self::same_artist_name(&a.artist, artist))
             .cloned()
             .collect();
         for t in self.artist_tracks(artist) {
             if let Some(title) = t.album.clone() {
                 if !albums.iter().any(|a| a.title == title) {
+                    // The song's own spelling: album pages match their
+                    // owner exactly.
                     albums.push(Album {
-                        id: Self::album_route(&title, artist),
+                        id: Self::album_route(&title, &t.artist),
                         title,
-                        artist: artist.into(),
+                        artist: t.artist.clone(),
                         year: None,
                         thumbnail_url: t.thumbnail_url.clone(),
                     });
