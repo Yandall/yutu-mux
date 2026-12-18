@@ -365,6 +365,14 @@
   until then. EQ is honestly off while casting. AirPlay/Alexa are out
   of scope (no public sender protocol). Cast certs are self-signed:
   not verified, like every open sender.
+- **Explicit songs** (`yutu-ui/src/explicit.rs`): `Track.explicit`
+  comes from YouTube Music's `MUSIC_EXPLICIT_BADGE` (typed rows via
+  `Explicit`, raw rows via `has_explicit_badge`, radio via the raw
+  watch page) and is sticky once true (cache, catalog). Rows show the
+  "E" label (`with_explicit_badge`). `hide_explicit` (off by
+  default) filters browse lists, recommendations and bulk plays
+  through `hides_track` / `drop_hidden`; history and the existing
+  queue stay as they are, and hiding never edits a playlist.
 - **MPRIS**: `PlayerCommand` inbox drained on Tick (≤0.5s lag) +
   1Hz `PropertiesChanged` watch loop with `Rate`. Must support
   play/pause/next/prev/seek/volume/shuffle/loop and track the timeline.

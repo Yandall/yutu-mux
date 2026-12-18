@@ -1541,18 +1541,23 @@ impl AppState {
     /// (top hit first, then songs, artists, albums and playlists as
     /// ranked), or the song rows alone before a mixed answer lands.
     pub(crate) fn popup_hits(&self) -> Vec<SearchHit<'_>> {
+        // Hidden explicit songs never surface (one list feeds both the
+        // rows and the keyboard selection, so they stay in step).
+        let shown = |h: &SearchHit<'_>| !matches!(h, SearchHit::Song(t) if self.hides_track(t));
         if all_empty(&self.all_results) {
             return self
                 .results
                 .tracks
                 .iter()
-                .take(POPUP_HITS)
                 .map(SearchHit::Song)
+                .filter(shown)
+                .take(POPUP_HITS)
                 .collect();
         }
         top_hero(&self.all_results)
             .into_iter()
             .chain(order_all_hits(&self.all_results))
+            .filter(shown)
             .take(POPUP_HITS)
             .collect()
     }

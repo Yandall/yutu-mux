@@ -33,6 +33,7 @@ fn mk_track(id: &str, title: &str, artist: &str) -> Track {
         thumbnail_large_url: None,
         plays: None,
         is_video: false,
+        explicit: false,
     }
 }
 
@@ -187,8 +188,10 @@ fn search_preserves_play_counts() {
     let _ = s.track_row("search", &wide);
     let _ = s.queue_row(0);
     // Queue text boxes hold 2 title lines + 1 artist line always.
-    let _ = AppState::track_text(&long, &long, 12, tk().text);
-    let _ = AppState::track_text_single(&long, &long, 14, tk().text);
+    for explicit in [false, true] {
+        let _ = AppState::track_text(&long, &long, 12, tk().text, explicit);
+        let _ = AppState::track_text_single(&long, &long, 14, tk().text, explicit);
+    }
     // Home pick strip renders with real picks (long names truncate).
     s.history.push("m1".into());
     s.history.push("m2".into());
@@ -3566,6 +3569,7 @@ fn shelf_track(id: &str, title: &str, artist: &str, album: Option<&str>) -> Trac
         thumbnail_large_url: None,
         plays: None,
         is_video: false,
+        explicit: false,
     }
 }
 
@@ -4892,6 +4896,7 @@ fn queue_many_merges_catalog_art() {
             thumbnail_large_url: None,
             plays: None,
             is_video: false,
+            explicit: false,
         },
     );
     let _ = s2.update(Message::CreatePlaylist("Gym".into()));
@@ -4907,6 +4912,7 @@ fn queue_many_merges_catalog_art() {
         thumbnail_large_url: None,
         plays: None,
         is_video: false,
+        explicit: false,
     });
     let _ = s2.update(Message::PlayPlaylist(pid));
     assert_eq!(
@@ -4966,6 +4972,7 @@ fn favorites_survive_restart_without_search() {
         thumbnail_large_url: Some("https://example.invalid/l".into()),
         plays: None,
         is_video: false,
+        explicit: false,
     };
     s.catalog.insert(liked.id.clone(), liked.clone());
     let _ = s.update(Message::AddToPlaylist {
@@ -5011,6 +5018,7 @@ fn hydrated_tracks_register_cache_and_warm() {
         thumbnail_large_url: None,
         plays: None,
         is_video: false,
+        explicit: false,
     };
     let _ = s.update(Message::TracksHydrated {
         requested: vec!["hydra".into()],
@@ -5102,6 +5110,7 @@ fn navigation_hydrates_playlist_head_only() {
             thumbnail_large_url: None,
             plays: None,
             is_video: false,
+            explicit: false,
         })
         .collect();
     s.user_playlists.push(Playlist {
@@ -5163,6 +5172,7 @@ fn menu_open_warms_the_hero_header_key() {
         thumbnail_large_url: Some("https://example.invalid/ml=w120-h120-l90-rj".into()),
         plays: None,
         is_video: false,
+        explicit: false,
     };
     let hero = yutu_core::hires_thumb_url(t.thumbnail_large_url.as_deref().unwrap(), 544);
     s.catalog.insert(t.id.clone(), t);
@@ -5191,6 +5201,7 @@ fn failed_hero_cools_down_like_failed_thumbs() {
         thumbnail_large_url: None,
         plays: None,
         is_video: false,
+        explicit: false,
     };
     s.catalog.insert(t.id.clone(), t.clone());
     let hero = yutu_core::hires_thumb_url(&url, 544);
@@ -5218,6 +5229,7 @@ fn lazy_warmer_covers_hero_keys_for_home_cards() {
         thumbnail_large_url: Some("https://example.invalid/l=w120-h120-l90-rj".into()),
         plays: None,
         is_video: false,
+        explicit: false,
     };
     let hero = yutu_core::hires_thumb_url(t.thumbnail_large_url.as_deref().unwrap(), 544);
     s.catalog.insert(t.id.clone(), t);
@@ -5248,6 +5260,7 @@ fn failed_artwork_cools_down_against_chained_rescans() {
         thumbnail_large_url: None,
         plays: None,
         is_video: false,
+        explicit: false,
     };
     s.catalog.insert(t.id.clone(), t);
     s.history.push("dead-art".into());
@@ -5288,6 +5301,7 @@ fn artwork_ready_chains_the_capped_remainder() {
                 thumbnail_large_url: None,
                 plays: None,
                 is_video: false,
+                explicit: false,
             },
         );
         s.history.push(id);
@@ -5345,6 +5359,7 @@ fn art_track(id: &str) -> Track {
         thumbnail_large_url: None,
         plays: None,
         is_video: false,
+        explicit: false,
     }
 }
 
@@ -6360,6 +6375,7 @@ async fn live_click_to_play_real_song() {
             thumbnail_large_url: None,
             plays: None,
             is_video: false,
+            explicit: false,
         },
     );
     let _ = s.update(Message::EnqueueTrack(video.clone()));
@@ -8430,6 +8446,7 @@ fn shuffle_playlist_plays_shuffled_from_top() {
             thumbnail_large_url: None,
             plays: None,
             is_video: false,
+            explicit: false,
         });
     }
     let _ = s.update(Message::ShufflePlaylist(pid.clone()));
@@ -8581,6 +8598,7 @@ fn album_ax_id_resolves_tracks() {
             thumbnail_large_url: None,
             plays: None,
             is_video: false,
+            explicit: false,
         },
     );
     s.catalog.insert(
@@ -8596,6 +8614,7 @@ fn album_ax_id_resolves_tracks() {
             thumbnail_large_url: None,
             plays: None,
             is_video: false,
+            explicit: false,
         },
     );
     assert_eq!(s.resolve_album_title("ax-Test Album XYZ"), "Test Album XYZ");
@@ -8618,6 +8637,7 @@ fn hero_uses_catalog_art_when_row_is_stale() {
             thumbnail_large_url: None,
             plays: None,
             is_video: false,
+            explicit: false,
         },
     );
     let stale = Track {
@@ -8631,6 +8651,7 @@ fn hero_uses_catalog_art_when_row_is_stale() {
         thumbnail_large_url: None,
         plays: None,
         is_video: false,
+        explicit: false,
     };
     assert!(s.hero_art_for(&stale).is_some());
 }
@@ -9537,6 +9558,8 @@ fn layout_snapshots() {
                     t.album = Some("A Rather Long Album Title".into());
                     t.thumbnail_url = Some(format!("https://example.invalid/t{i}.jpg"));
                     t.plays = Some("220K plays".into());
+                    // A few explicit rows show the "E" label.
+                    t.explicit = i % 5 == 1;
                     t
                 })
                 .collect();
@@ -10021,6 +10044,7 @@ fn art_url_threshold_picks_hero_above_64() {
         thumbnail_large_url: None,
         plays: None,
         is_video: false,
+        explicit: false,
     };
     s.catalog.insert("m1".into(), t.clone());
     let small = s.art_url_for(&t, 40.0).expect("small");
@@ -10053,6 +10077,7 @@ fn hero_url_derives_hires() {
         thumbnail_large_url: Some("https://yt3.googleusercontent.com/x=w120-h120-l90-rj".into()),
         plays: None,
         is_video: false,
+        explicit: false,
     };
     let url = AppState::hero_art_url(&t).expect("hero");
     assert!(url.contains("=w544-h544"), "{url}");
@@ -16694,4 +16719,144 @@ fn library_album_ids_are_saved_once_found() {
         vec![("ax-A\u{1f}B".to_string(), "MPREb_ok".to_string())]
     );
     assert!(AppState::parse_album_links("garbage").is_empty());
+}
+
+/// Explicit twin of [`mk_track`].
+fn mk_explicit(id: &str, title: &str, artist: &str) -> Track {
+    Track {
+        explicit: true,
+        ..mk_track(id, title, artist)
+    }
+}
+
+#[test]
+fn hide_explicit_switch_defaults_off_and_persists() {
+    let mut s = test_state();
+    assert!(
+        !s.hide_explicit,
+        "explicit songs show until the user hides them"
+    );
+    let _ = s.update(Message::SetHideExplicit(true));
+    assert!(s.hide_explicit);
+    let (reloaded, _) = AppState::with_library_path(s.library_path.clone());
+    assert!(reloaded.hide_explicit, "the switch survives restarts");
+    let _ = s.update(Message::SetHideExplicit(false));
+    let (reloaded, _) = AppState::with_library_path(s.library_path.clone());
+    assert!(!reloaded.hide_explicit);
+}
+
+#[test]
+fn explicit_flag_is_sticky_in_the_catalog() {
+    let mut s = test_state();
+    s.register_tracks_mem(vec![mk_explicit("e1", "Loud", "A")]);
+    // A source without the badge (radio fallback, old row) keeps it.
+    let back = s.register_tracks_mem(vec![mk_track("e1", "Loud", "A")]);
+    assert!(back[0].explicit);
+    assert!(s.is_explicit(&mk_track("e1", "Loud", "A")));
+    assert!(!s.is_explicit(&mk_track("c1", "Clean", "A")));
+    // Off: nothing hides.
+    assert!(!s.hides_track(&back[0]));
+    s.hide_explicit = true;
+    assert!(s.hides_track(&back[0]));
+}
+
+#[test]
+fn hidden_explicit_songs_stay_out_of_autoplay_and_bulk_plays() {
+    let mut s = test_state();
+    s.audio = None;
+    let _ = s.update(Message::SetHideExplicit(true));
+    s.autoplay_for = Some("seed".into());
+    let _ = s.update(Message::AutoplayReady {
+        seed: "seed".into(),
+        result: Ok(vec![
+            mk_explicit("e1", "Loud", "A"),
+            mk_track("c1", "Clean", "A"),
+        ]),
+    });
+    assert!(!s.autoplay.iter().any(|t| t.id == "e1"));
+    assert!(s.autoplay.iter().any(|t| t.id == "c1"));
+    // Play from the third row: the hidden song between is skipped and
+    // playback starts on the clicked song.
+    let _ = s.queue_many_at(
+        vec![
+            mk_track("c2", "One", "B"),
+            mk_explicit("e2", "Two", "B"),
+            mk_track("c3", "Three", "B"),
+        ],
+        "List",
+        2,
+    );
+    let ids: Vec<&str> = s.queue.items().iter().map(|t| t.id.as_str()).collect();
+    assert_eq!(ids, ["c2", "c3"]);
+    assert_eq!(s.queue.current().map(|t| t.id.as_str()), Some("c3"));
+    // Add to queue drops them too; an all-explicit add queues nothing.
+    let _ = s.append_tracks(vec![mk_explicit("e3", "Three", "C")], "Album");
+    assert!(!s.queue.items().iter().any(|t| t.id == "e3"));
+    // Switch off: explicit songs ride along again.
+    let _ = s.update(Message::SetHideExplicit(false));
+    let _ = s.append_tracks(vec![mk_explicit("e3", "Three", "C")], "Album");
+    assert!(s.queue.items().iter().any(|t| t.id == "e3"));
+}
+
+#[test]
+fn turning_the_switch_on_prunes_the_autoplay_tail() {
+    let mut s = test_state();
+    s.autoplay = vec![mk_explicit("e1", "Loud", "A"), mk_track("c1", "Clean", "A")];
+    let _ = s.update(Message::SetHideExplicit(true));
+    let ids: Vec<&str> = s.autoplay.iter().map(|t| t.id.as_str()).collect();
+    assert_eq!(ids, ["c1"]);
+}
+
+#[test]
+fn explicit_songs_carry_the_label_and_hide_from_lists() {
+    let mut s = test_state();
+    s.page_artists.push(Artist {
+        id: "UCe".into(),
+        name: "Band".into(),
+        thumbnail_url: None,
+    });
+    s.artist_full_loading = Some("UCe".into());
+    let _ = s.update(Message::ArtistFullLoaded {
+        channel_id: "UCe".into(),
+        result: Ok(vec![
+            mk_explicit("e1", "Loud Song", "Band"),
+            mk_track("c1", "Clean Song", "Band"),
+        ]),
+    });
+    let _ = s.update(Message::OpenArtistSongs("UCe".into()));
+    let size = iced::Size::new(1280.0, 800.0);
+    {
+        let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), size, s.view());
+        assert!(sim.find("Loud Song").is_ok());
+        assert!(sim.find("E").is_ok(), "explicit rows show the label");
+    }
+    let _ = s.update(Message::SetHideExplicit(true));
+    let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), size, s.view());
+    assert!(
+        sim.find("Loud Song").is_err(),
+        "hidden while the switch is on"
+    );
+    assert!(sim.find("Clean Song").is_ok());
+    assert!(sim.find("E").is_err(), "no explicit row left to label");
+}
+
+#[test]
+fn hidden_explicit_songs_leave_user_playlists_but_stay_stored() {
+    let mut s = test_state();
+    s.user_playlists.push(Playlist {
+        id: "u1".into(),
+        title: "Mine".into(),
+        tracks: vec![
+            mk_explicit("e1", "Loud Song", "Band"),
+            mk_track("c1", "Clean Song", "Band"),
+        ],
+    });
+    let _ = s.update(Message::SetHideExplicit(true));
+    let _ = s.update(Message::OpenPlaylist("u1".into()));
+    let size = iced::Size::new(1280.0, 800.0);
+    let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), size, s.view());
+    assert!(sim.find("Loud Song").is_err());
+    assert!(sim.find("Clean Song").is_ok());
+    let pl = s.user_playlists.iter().find(|p| p.id == "u1").unwrap();
+    assert_eq!(pl.tracks.len(), 2, "hiding never edits the playlist");
 }

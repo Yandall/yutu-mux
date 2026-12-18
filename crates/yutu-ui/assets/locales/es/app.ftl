@@ -374,6 +374,8 @@ eq-off-failed = EQ desactivado (guardado; { $e })
 
 volume-leveling = Nivelar el volumen entre canciones
 volume-leveling-hint = Reproduce cada canción con un volumen parecido.
+hide-explicit-label = Ocultar canciones explícitas
+hide-explicit-hint = Las canciones marcadas con E no aparecen en búsquedas, álbumes, artistas, listas ni en la reproducción automática.
 leveling-on = Nivelación de volumen activada
 leveling-off = Nivelación de volumen desactivada
 leveling-saved = Nivelación de volumen guardada (necesita el backend mpv para aplicarse)

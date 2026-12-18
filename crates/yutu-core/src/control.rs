@@ -109,6 +109,8 @@ pub enum Command {
     LyricsFollow,
     /// Report plays to YouTube Music (`None` toggles).
     ReportPlays(Option<bool>),
+    /// Hide explicit songs (`None` toggles).
+    HideExplicit(Option<bool>),
     /// Themes: list, pick, reload, art accent.
     Theme(ThemeArg),
     /// EQ preamp in dB (-12 to 12).
@@ -226,6 +228,7 @@ UI:
   lyrics romaji [on|off]             romaji under Japanese lyrics
   lyrics follow                      back to autoscroll after a manual scroll
   report-plays [on|off]              add plays to the YouTube Music history
+  hide-explicit [on|off]             hide songs marked explicit (E)
   theme [list]                       themes and the current pick
   theme set <id|system>              pick a theme (system: follow the OS)
   theme reload                       re-read the user themes folder
@@ -375,6 +378,7 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
             None => return Err("missing lyrics action (romaji|follow)".into()),
         },
         "report-plays" => Command::ReportPlays(on_off(args.get(1))?),
+        "hide-explicit" => Command::HideExplicit(on_off(args.get(1))?),
         "theme" => Command::Theme(
             match args.get(1).map(|s| s.to_ascii_lowercase()).as_deref() {
                 None | Some("list") => ThemeArg::List,
@@ -694,6 +698,14 @@ mod tests {
             parse_command(&words("report-plays")),
             Ok(Command::ReportPlays(None))
         );
+        assert_eq!(
+            parse_command(&words("hide-explicit on")),
+            Ok(Command::HideExplicit(Some(true)))
+        );
+        assert_eq!(
+            parse_command(&words("hide-explicit")),
+            Ok(Command::HideExplicit(None))
+        );
         assert!(parse_command(&words("lyrics")).is_err());
         assert_eq!(
             parse_command(&words("theme")),
@@ -813,6 +825,7 @@ mod tests {
             "lyrics romaji",
             "lyrics follow",
             "report-plays",
+            "hide-explicit",
             "quit",
             "sign-in",
         ] {

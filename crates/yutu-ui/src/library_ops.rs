@@ -266,7 +266,7 @@ impl AppState {
             now_unix(),
         )
         .into_iter()
-        .filter(|t| !self.disliked.contains(&t.id))
+        .filter(|t| !self.disliked.contains(&t.id) && !self.hides_track(t))
         .collect()
     }
 
@@ -280,7 +280,7 @@ impl AppState {
             now_unix(),
         )
         .into_iter()
-        .filter(|t| !self.disliked.contains(&t.id))
+        .filter(|t| !self.disliked.contains(&t.id) && !self.hides_track(t))
         .collect()
     }
 
@@ -975,6 +975,7 @@ impl AppState {
             thumbnail_large_url: item.thumbnail_url.clone(),
             plays: None,
             is_video: true,
+            explicit: false,
         }
     }
 
@@ -1286,7 +1287,8 @@ impl AppState {
                         &t.title,
                         &Self::artist_album_sub(&t.artist, t.album.as_deref()),
                         14,
-                        tk().text
+                        tk().text,
+                        self.is_explicit(t)
                     ),
                     song_meta_text(self.row_plays(t), self.track_secs(t)),
                     heart,

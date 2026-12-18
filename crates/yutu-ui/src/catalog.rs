@@ -838,6 +838,9 @@ impl AppState {
                     if t.album.is_none() {
                         t.album = known.album.clone();
                     }
+                    // Sticky like the cache: sources without the badge
+                    // (radio fallbacks, old rows) never clear it.
+                    t.explicit |= known.explicit;
                 }
                 self.catalog.insert(t.id.clone(), t.clone());
                 t

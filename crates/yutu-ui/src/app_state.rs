@@ -141,6 +141,9 @@ pub struct AppState {
     /// Report plays to YouTube Music (persisted `report_plays` pref,
     /// on by default; see `play_report.rs`).
     pub(crate) report_plays: bool,
+    /// Hide songs YouTube Music marks explicit (persisted
+    /// `hide_explicit` pref, off by default; see `explicit.rs`).
+    pub(crate) hide_explicit: bool,
     /// Seconds of real playback heard in the current load.
     pub(crate) report_listened: f64,
     /// The current load already reached its report point.

@@ -79,6 +79,7 @@ fn track_json(t: &Track) -> Value {
         "album": t.album,
         "duration_secs": t.duration_secs,
         "is_video": t.is_video,
+        "explicit": t.explicit,
     })
 }
 
@@ -205,6 +206,7 @@ impl AppState {
                 "romaji_setup": format!("{:?}", self.romaji_setup).to_ascii_lowercase(),
             },
             "report_plays": self.report_plays,
+            "hide_explicit": self.hide_explicit,
             "theme": self.control_theme(),
             "cast": self.control_cast_state(),
             "account": self.control_account(),
@@ -748,6 +750,11 @@ impl AppState {
             Command::LyricsFollow => vec![Message::LyricsResumeFollow],
             Command::ReportPlays(want) => {
                 vec![Message::SetReportPlays(want.unwrap_or(!self.report_plays))]
+            }
+            Command::HideExplicit(want) => {
+                vec![Message::SetHideExplicit(
+                    want.unwrap_or(!self.hide_explicit),
+                )]
             }
             Command::EqPreamp(db) => vec![Message::SetEqPreamp(db)],
             Command::Theme(arg) => match arg {
