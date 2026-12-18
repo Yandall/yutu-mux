@@ -79,6 +79,8 @@
 
 ### Fixed
 
+- Playlists sorted Newest first or Oldest first now use the date each
+  song was added on YouTube Music, so the order matches the website.
 - One of your playlists opened from search or a pasted link now shows
   its full page (rename, delete, sort, search) like the sidebar (#185).
 - Other people's playlists show their length in hours and minutes

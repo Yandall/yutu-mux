@@ -463,9 +463,15 @@ impl AppState {
             PlaylistSort::Manual => {}
             PlaylistSort::OldestFirst => {
                 // No times cached (tests that bypass the store): stored
-                // order already is insertion order.
+                // order already is insertion order. Otherwise the exact
+                // reverse of Newest first, so songs added in the same
+                // second (bulk adds share YouTube Music's add time) flip
+                // with the rest, like on the website.
                 if self.playlist_added.contains_key(&playlist.id) {
-                    tracks.sort_by_key(|t| self.playlist_added_for(&playlist.id, &t.id));
+                    tracks.sort_by_key(|t| {
+                        std::cmp::Reverse(self.playlist_added_for(&playlist.id, &t.id))
+                    });
+                    tracks.reverse();
                 }
             }
             PlaylistSort::NewestFirst => {
