@@ -2514,8 +2514,8 @@ impl AppState {
             .spacing(LYRIC_LIST_GAP)
             .width(iced::Length::Fixed(self.lyrics_col_w()))
             .height(Fill);
-            // 40/60 split: cover column, then the lyrics share with the
-            // column centered in it.
+            // Cover column (fixed gaps around the cover), then the
+            // lyrics column, the right edge gap left over.
             let (art_l, art_r) = self.np_art_margins();
             let body: iced::Element<'_, Message> = container(
                 row![
@@ -2533,7 +2533,7 @@ impl AppState {
                     container(lyrics_col)
                         .width(iced::Length::Fixed(self.np_lyrics_region_w()))
                         .height(Fill)
-                        .align_x(iced::alignment::Horizontal::Center),
+                        .align_x(iced::alignment::Horizontal::Left),
                 ]
                 .height(Fill),
             )
@@ -5751,7 +5751,7 @@ impl AppState {
             ]
             .spacing(8),
         )
-        .padding(16)
+        .padding(NP_SHEET_PAD)
         .width(Fill)
         .height(Fill);
         let blur = self.queue.current().and_then(|t| self.track_blur(t));

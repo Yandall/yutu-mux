@@ -348,12 +348,15 @@ pub(crate) const NP_TWO_COL_MIN_CONTENT: f32 = NP_HERO_COL_W + NP_COL_GAP + NP_L
 pub(crate) const NP_TWO_COL_MIN_BODY_H: f32 = 540.0;
 /// Now Playing cover size at scale 1 (stacked layout).
 pub(crate) const NP_ART: f32 = 300.0;
-/// Two-column Now Playing split: the cover column takes this share of
-/// the content width, the lyrics the rest.
+/// Two-column Now Playing split: the cover (with its gaps) takes up to
+/// this share of the sheet width, the lyrics the rest.
 pub(crate) const NP_HERO_SHARE: f32 = 0.4;
-/// Cover margins (left edge, gap to the lyrics) as a share of the ones
-/// the earlier centered layout left: the cover fills more of its column.
-pub(crate) const NP_ART_MARGIN_SHARE: f32 = 0.3;
+/// Two-column Now Playing horizontal gaps: sheet edge to cover, cover
+/// to lyrics column, lyrics column to the right edge. Fixed at every
+/// window size.
+pub(crate) const NP_EDGE_GAP: f32 = 64.0;
+/// Now Playing sheet padding around its content (`drawer_sheet`).
+pub(crate) const NP_SHEET_PAD: f32 = 16.0;
 /// Height under the cover for the top pad, shadow room, titles and
 /// heart at scale 1 (grows with the scale): the cover never pushes
 /// them out of a short body.
@@ -625,14 +628,11 @@ impl AppState {
 
     /// Now Playing lyrics column: the center minus breathing room,
     /// held between a readable floor and a comfortable line length.
-    /// Two-column: the lyrics share of the content, capped at a
-    /// comfortable line length (centered in its share).
+    /// Two-column: everything right of the cover gap, less the
+    /// right edge gap.
     pub(crate) fn lyrics_col_w(&self) -> f32 {
         if self.np_two_col() {
-            let k = self.np_scale();
-            self.np_lyrics_region_w()
-                .min(640.0 * k)
-                .max(NP_LYRICS_MIN_W)
+            (self.np_lyrics_region_w() - (NP_EDGE_GAP - NP_SHEET_PAD)).max(NP_LYRICS_MIN_W)
         } else {
             (self.center_width() - 64.0).clamp(280.0, 560.0)
         }
@@ -645,45 +645,44 @@ impl AppState {
         self.content_width() >= NP_TWO_COL_MIN_CONTENT && self.np_body_h() >= NP_TWO_COL_MIN_BODY_H
     }
 
-    /// Two-column Now Playing cover column width ([`NP_HERO_SHARE`]).
-    pub(crate) fn np_hero_w(&self) -> f32 {
-        self.content_width() * NP_HERO_SHARE
+    /// Two-column Now Playing width inside the sheet padding (the
+    /// whole center, no content cap: the gaps are measured from the
+    /// sheet's edges).
+    pub(crate) fn np_width(&self) -> f32 {
+        (self.center_width() - 2.0 * NP_SHEET_PAD).max(0.0)
     }
 
-    /// Two-column Now Playing lyrics share (the rest of the content).
-    pub(crate) fn np_lyrics_region_w(&self) -> f32 {
-        self.content_width() - self.np_hero_w()
-    }
-
-    /// Cover margins in its column, `(left, right)`: a share
-    /// ([`NP_ART_MARGIN_SHARE`]) of what the earlier centered layout
-    /// left at this size (centering leftover plus the hero column's own
-    /// room on the left, that room plus the column gap on the right).
+    /// Cover margins in its column, `(left, right)`: [`NP_EDGE_GAP`]
+    /// from the sheet edge (less the sheet padding) and to the lyrics.
     pub(crate) fn np_art_margins(&self) -> (f32, f32) {
-        let k = self.np_scale();
-        let w = self.content_width();
-        let fixed = (NP_HERO_COL_W + NP_COL_GAP) * k;
-        let old_lyrics = (w - fixed).clamp(NP_LYRICS_MIN_W, 640.0 * k);
-        let leftover = ((w - fixed - old_lyrics) / 2.0).max(0.0);
-        let room = (NP_HERO_COL_W - NP_ART) * k / 2.0;
-        (
-            NP_ART_MARGIN_SHARE * (leftover + room),
-            NP_ART_MARGIN_SHARE * (room + NP_COL_GAP * k),
-        )
+        (NP_EDGE_GAP - NP_SHEET_PAD, NP_EDGE_GAP)
     }
 
-    /// Now Playing cover edge: two-column fills its column less the
-    /// margins, held to the height the body leaves above the titles;
-    /// stacked keeps [`NP_ART`].
+    /// Now Playing cover edge: two-column fills its share
+    /// ([`NP_HERO_SHARE`]) less the gaps, held to the height the body
+    /// leaves above the titles; stacked keeps [`NP_ART`].
     pub(crate) fn np_art_size(&self) -> f32 {
         if !self.np_two_col() {
             return NP_ART;
         }
         let k = self.np_scale();
         let (l, r) = self.np_art_margins();
-        let by_w = self.np_hero_w() - l - r;
+        let by_w = self.np_width() * NP_HERO_SHARE - l - r;
         let by_h = self.np_body_h() - NP_HERO_TEXT_H * k;
         by_w.min(by_h).max(0.0)
+    }
+
+    /// Two-column Now Playing cover column: the cover plus its gaps (a
+    /// height-bound cover hands the spare width to the lyrics, so the
+    /// gaps never grow).
+    pub(crate) fn np_hero_w(&self) -> f32 {
+        let (l, r) = self.np_art_margins();
+        l + self.np_art_size() + r
+    }
+
+    /// Two-column Now Playing lyrics share (the rest of the sheet).
+    pub(crate) fn np_lyrics_region_w(&self) -> f32 {
+        (self.np_width() - self.np_hero_w()).max(0.0)
     }
 
     /// Height of the center body under the header, above the player.

@@ -52,7 +52,7 @@
   so line changes feel smoother, and verses are spaced further apart.
 - Now Playing lyrics: the current line sits in the upper third (the
   last verse too), and the scrollbar is gone.
-- Now Playing: a bigger cover, with the lyrics taking 60% of the width;
+- Now Playing: a bigger cover with even 64px gaps at every window size;
   lyric lines no longer light up on hover.
 - The search popup's top results now mix artists, albums and playlists
   with songs, in the order YouTube Music ranks them (45ee893).
