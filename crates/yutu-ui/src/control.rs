@@ -15,6 +15,8 @@ use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};
 #[cfg(feature = "cast")]
 use yutu_core::control::CastArg;
+#[cfg(feature = "recognize")]
+use yutu_core::control::RecognizeArg;
 use yutu_core::control::{Command, MiniArg, RepeatArg, ThemeArg};
 use yutu_core::Track;
 
@@ -135,6 +137,30 @@ impl AppState {
             || self.album_resolving.is_some()
             || self.remote_playlist_loading.is_some()
             || self.control_cast_busy()
+            || self.control_recognize_busy()
+    }
+
+    /// A recognize run in flight (`--wait` waits for its answer).
+    fn control_recognize_busy(&self) -> bool {
+        #[cfg(feature = "recognize")]
+        {
+            self.recognize.listening()
+        }
+        #[cfg(not(feature = "recognize"))]
+        {
+            false
+        }
+    }
+
+    fn control_recognize_state(&self) -> Value {
+        #[cfg(feature = "recognize")]
+        {
+            self.control_recognize()
+        }
+        #[cfg(not(feature = "recognize"))]
+        {
+            Value::Null
+        }
     }
 
     /// A cast scan or connect in flight (`--wait` waits for it).
@@ -209,6 +235,7 @@ impl AppState {
             "hide_explicit": self.hide_explicit,
             "theme": self.control_theme(),
             "cast": self.control_cast_state(),
+            "recognize": self.control_recognize_state(),
             "account": self.control_account(),
             "mini": {
                 "open": self.mini.is_some(),
@@ -739,6 +766,41 @@ impl AppState {
                 {
                     let _ = arg;
                     reply.err("this build has no cast support");
+                    return iced::Task::none();
+                }
+            }
+            Command::Recognize(arg) => {
+                #[cfg(feature = "recognize")]
+                {
+                    use crate::recognize::RecognizeMsg;
+                    use yutu_player::capture::CaptureSource;
+                    match arg {
+                        RecognizeArg::Show => {
+                            reply.ok(self.control_recognize());
+                            return iced::Task::none();
+                        }
+                        RecognizeArg::Listen(source) => {
+                            let mut msgs = Vec::new();
+                            if let Some(s) = source.and_then(CaptureSource::parse) {
+                                msgs.push(Message::Recognize(RecognizeMsg::SetSource(s)));
+                            }
+                            msgs.push(Message::Recognize(RecognizeMsg::Open));
+                            msgs
+                        }
+                        RecognizeArg::Stop => vec![Message::Recognize(RecognizeMsg::Stop)],
+                        RecognizeArg::Play => match self.recognized_track() {
+                            Some(t) => vec![Message::PlayNow(t.id.clone())],
+                            None => {
+                                reply.err("no recognized song (run `recognize` first)");
+                                return iced::Task::none();
+                            }
+                        },
+                    }
+                }
+                #[cfg(not(feature = "recognize"))]
+                {
+                    let _ = arg;
+                    reply.err("this build has no recognize support");
                     return iced::Task::none();
                 }
             }

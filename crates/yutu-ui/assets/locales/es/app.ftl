@@ -542,3 +542,31 @@ cast-eq-note = El ecualizador se desactiva al transmitir (el altavoz reproduce e
 cast-connect-failed = Falló la conexión con { $name }
 cast-lost = Error de conexión con { $name }: en pausa en este equipo
 cast-play-failed = Error al transmitir: { $name } no pudo reproducir esta canción
+
+## Recognize song (search bar listen button and its dialog)
+
+recognize-song = Reconocer canción
+recognize-this-computer = Este equipo
+recognize-microphone = Micrófono
+recognize-hint-system = Reproduce la canción en otra app (una pestaña del navegador, un vídeo) y déjala sonando.
+recognize-hint-mic = Acerca el micrófono a la música.
+recognize-listen = Escuchar
+recognize-listen-again = Escuchar de nuevo
+recognize-listening = Escuchando… { $secs } s
+recognize-paused-note = Tu música está en pausa mientras escucha.
+recognize-stop = Detener
+recognize-looking-up = { $artist } · buscándola en YouTube Music…
+recognize-heard-as = Reconocida como { $title } · { $artist }
+recognize-search = Buscar en YouTube Music
+recognize-not-on-ytm = No hay una canción igual en YouTube Music. ¿Buscarla?
+recognize-no-match = Sin coincidencias
+recognize-no-match-hint = Vuelve a intentarlo con la canción un poco más alta, o desde otra parte.
+recognize-unsupported-system = Este equipo no puede grabar su propio sonido aquí. En Linux instala pulseaudio-utils (parec) o pipewire, o usa el micrófono.
+recognize-unsupported-mic = No se puede grabar el micrófono aquí. Comprueba que la app tenga permiso para usarlo.
+recognize-no-device = No hay ningún dispositivo de audio para grabar.
+recognize-nothing-playing = No parece sonar nada. Inicia la canción y vuelve a escuchar.
+recognize-nothing-heard = El micrófono no oyó nada. Acércate a la música y vuelve a escuchar.
+recognize-offline = No se pudo conectar con el servicio de reconocimiento. Comprueba la conexión.
+recognize-rate-limited = Demasiados intentos. Espera { $secs } s y vuelve a escuchar.
+recognize-recorder-failed = La grabación se detuvo inesperadamente. Vuelve a escuchar para reintentarlo.
+recognize-privacy = Experimental: usa el servicio de reconocimiento de Shazam. Solo se envía una huella del sonido, nunca la grabación.

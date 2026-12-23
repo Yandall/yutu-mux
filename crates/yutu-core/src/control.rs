@@ -117,6 +117,8 @@ pub enum Command {
     EqPreamp(f32),
     /// Cast to a network speaker.
     Cast(CastArg),
+    /// Recognize song (listen and name what plays).
+    Recognize(RecognizeArg),
     /// Open the "Sign in with Google" window.
     SignIn,
     /// Save the session and close the app.
@@ -164,6 +166,20 @@ pub enum CastArg {
     To(String),
     /// Back to this computer.
     Off,
+}
+
+/// `recognize` subcommands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RecognizeArg {
+    /// Open the dialog and listen; `Some` picks the source first
+    /// (`system` / `mic`, as the app's `CaptureSource` names them).
+    Listen(Option<&'static str>),
+    /// Stop listening (the dialog stays).
+    Stop,
+    /// Play the song the last run found.
+    Play,
+    /// The dialog's state and the last result.
+    Show,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -239,6 +255,8 @@ UI:
   cast scan                look for speakers on the network
   cast <name|index>        play on a speaker from the last scan
   cast off                 back to this computer
+  recognize [system|mic]   listen and name the song playing (Shazam)
+  recognize stop|play|show stop listening, play the found song, state
   quit                     save the session and close the app
 
 Client flags:
@@ -423,6 +441,21 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
                 Some(_) => CastArg::To(rest().trim().to_string()),
             },
         ),
+        "recognize" | "shazam" => Command::Recognize(
+            match args.get(1).map(|s| s.to_ascii_lowercase()).as_deref() {
+                None => RecognizeArg::Listen(None),
+                Some("system" | "computer") => RecognizeArg::Listen(Some("system")),
+                Some("mic" | "microphone") => RecognizeArg::Listen(Some("mic")),
+                Some("stop") => RecognizeArg::Stop,
+                Some("play") => RecognizeArg::Play,
+                Some("show" | "state") => RecognizeArg::Show,
+                Some(other) => {
+                    return Err(format!(
+                        "unknown recognize action `{other}` (system|mic|stop|play|show)"
+                    ))
+                }
+            },
+        ),
         "sign-in" | "login" => Command::SignIn,
         "quit" | "exit" => Command::Quit,
         other => return Err(format!("unknown command `{other}` (try `help`)")),
@@ -597,6 +630,23 @@ mod tests {
             parse_command(&words("cast Living Room")),
             Ok(Command::Cast(CastArg::To("Living Room".into())))
         );
+        assert_eq!(
+            parse_command(&words("recognize")),
+            Ok(Command::Recognize(RecognizeArg::Listen(None)))
+        );
+        assert_eq!(
+            parse_command(&words("recognize Mic")),
+            Ok(Command::Recognize(RecognizeArg::Listen(Some("mic"))))
+        );
+        assert_eq!(
+            parse_command(&words("recognize system")),
+            Ok(Command::Recognize(RecognizeArg::Listen(Some("system"))))
+        );
+        assert_eq!(
+            parse_command(&words("recognize play")),
+            Ok(Command::Recognize(RecognizeArg::Play))
+        );
+        assert!(parse_command(&words("recognize loud")).is_err());
         assert_eq!(parse_command(&words("state")), Ok(Command::State));
         assert_eq!(
             parse_command(&words("search daft punk")),
@@ -826,6 +876,7 @@ mod tests {
             "lyrics follow",
             "report-plays",
             "hide-explicit",
+            "recognize",
             "quit",
             "sign-in",
         ] {

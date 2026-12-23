@@ -29,6 +29,10 @@ impl AppState {
             Message::Control(_) => unreachable!("control calls are dispatched in update()"),
             #[cfg(feature = "cast")]
             Message::Cast(_) => unreachable!("cast messages are dispatched in update()"),
+            #[cfg(feature = "recognize")]
+            Message::Recognize(_) => {
+                unreachable!("recognize messages are dispatched in update()")
+            }
             Message::PlayTrack(_) | Message::EnqueueTrack(_) => {
                 unreachable!("play actions are dispatched in update()")
             }
@@ -1834,7 +1838,9 @@ impl AppState {
                 }
             }
             Message::TrackHover(h) => {
-                if self.modal_freeze() {
+                // The recognize dialog's own song row still hovers.
+                let in_dialog = h.as_deref().is_some_and(|k| k.starts_with("recognize:"));
+                if self.modal_freeze() && !in_dialog {
                     self.hovered_track = None;
                     self.pl_hover = None;
                     self.pl_action_hover = None;
@@ -2771,6 +2777,11 @@ impl AppState {
                 if self.cast.open {
                     self.cast.open = false;
                     return iced::Task::none();
+                }
+                // The recognize dialog sits right under it.
+                #[cfg(feature = "recognize")]
+                if self.recognize.open {
+                    return self.update_recognize(crate::recognize::RecognizeMsg::Close);
                 }
                 // Topmost first: the confirm dialogs render above the
                 // credentials dialog, so Esc dismisses them first.

@@ -567,6 +567,9 @@ pub struct AppState {
     /// Cast picker + session (`cast.rs`).
     #[cfg(feature = "cast")]
     pub(crate) cast: crate::cast::CastUi,
+    /// Recognize song dialog + run (`recognize.rs`).
+    #[cfg(feature = "recognize")]
+    pub(crate) recognize: crate::recognize::RecognizeUi,
     /// Scrobbling credentials dialog open (Settings button).
     pub(crate) scrobble_modal_open: bool,
     /// Artwork by thumbnail URL (iced image handles) + in-flight set.

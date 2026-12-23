@@ -27,6 +27,10 @@ mod playback_sink;
 #[cfg(feature = "cast")]
 pub use cast::CastMsg;
 mod radio;
+#[cfg(feature = "recognize")]
+mod recognize;
+#[cfg(feature = "recognize")]
+pub use recognize::RecognizeMsg;
 mod romaji;
 mod search;
 mod state;

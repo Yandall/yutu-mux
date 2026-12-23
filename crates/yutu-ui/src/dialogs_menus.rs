@@ -1360,6 +1360,7 @@ impl AppState {
             || self.update_checking
             || self.update_phase != UpdatePhase::Idle
             || self.cast_spinning()
+            || self.recognize_spinning()
             || self.loading_track.is_some()
             || self.pending_spinning()
             || self.skeleton_showing()
@@ -1404,6 +1405,19 @@ impl AppState {
                 iced::advanced::widget::operation::scrollable::AbsoluteOffset { x: 0.0, y: dy },
             ),
         ))
+    }
+
+    /// Recognize dialog spinner running (the YouTube Music lookup).
+    pub(crate) fn recognize_spinning(&self) -> bool {
+        #[cfg(feature = "recognize")]
+        {
+            self.recognize.open
+                && matches!(self.recognize.phase, crate::recognize::Phase::LookingUp(_))
+        }
+        #[cfg(not(feature = "recognize"))]
+        {
+            false
+        }
     }
 
     /// Cast picker spinner running: a scan or a connect in flight with

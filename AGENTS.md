@@ -365,6 +365,24 @@
   until then. EQ is honestly off while casting. AirPlay/Alexa are out
   of scope (no public sender protocol). Cast certs are self-signed:
   not verified, like every open sender.
+- **Recognize song** (`yutu_core::recognize`, `yutu_player::capture`,
+  `yutu-ui/src/recognize.rs`, `recognize` feature, default on): the
+  search pill's listen button opens a dialog that records "This
+  computer" (Linux: `parec` on `@DEFAULT_MONITOR@`, else `pw-record`
+  with `stream.capture.sink`; Windows/macOS: cpal loopback) or the
+  microphone (`recognize_source` pref), as a child process or thread,
+  never to disk. The fingerprint is our own code (`signature.rs`: FFT,
+  peak picker, encoder) written to Shazam's signature layout: never
+  copy SongRec or other GPL code into it. `Session` asks at
+  `ASK_AFTER_SECS` (only after 1.5 s of sound, the service's retry
+  hint defers), silence ends as "nothing playing". Only the signature,
+  two random ids and a zero location go to Shazam (unofficial,
+  experimental, rate limits surface as a wait). The name goes through
+  `song_match::resolve_foreign` (songs first); no confident match
+  offers a search. Our own playback pauses while listening and resumes
+  after. Live checks: `recognizes_a_known_clip_live` (core) and
+  `recognizes_a_clip_and_finds_it_on_youtube_music_live` (UI), both
+  ignored, `YUTU_TEST_RECOGNIZE_FILE` = raw 16 kHz mono s16le.
 - **Explicit songs** (`yutu-ui/src/explicit.rs`): `Track.explicit`
   comes from YouTube Music's `MUSIC_EXPLICIT_BADGE` (typed rows via
   `Explicit`, raw rows via `has_explicit_badge`, radio via the raw
@@ -474,8 +492,9 @@
 ## 6. Features & build matrix
 
 - `yutu-ui` default = `["submit", "innertube", "mpv", "lyrics",
-  "update", "romaji", "file-picker"]` (`file-picker`: theme import)
-  (the real app). Opt-in `debug-panel` shows the debug UI (error panel,
+  "update", "romaji", "file-picker", "cast", "recognize"]`
+  (`file-picker`: theme import, `recognize`: Recognize song) (the real
+  app). Opt-in `debug-panel` shows the debug UI (error panel,
   cache census, FPS meter, full status text with failure detail) in any
   build, including dev runs: `cargo run` without it behaves like
   release. Pass the flag for user bug reports.
@@ -484,7 +503,7 @@
   `#[cfg(feature = "innertube")]`.
 - `--all-features` must also stay green.
 - `yutu-core` features: `innertube` (ytmapi-rs+tokio+reqwest), `lyrics`,
-  `submit`. `yutu-player` feature: `mpv` (libmpv2).
+  `submit`, `recognize` (signature + Shazam request). `yutu-player` feature: `mpv` (libmpv2).
 
 ## 7. Verification (run before every commit)
 
@@ -600,6 +619,10 @@ cargo test -p yutu-ui --lib layout_snapshots -- --ignored
 - `crates/yutu-ui/assets/themes/`: built-in themes (user format).
 - `crates/yutu-core/src/winamp.rs` / `crates/yutu-ui/src/classic.rs`:
   Winamp `.wsz` reading, sprites, skin palette / classic mini player.
+- `crates/yutu-core/src/recognize/`: song fingerprint (`signature.rs`),
+  ask schedule (`session.rs`), Shazam request (`shazam.rs`);
+  `crates/yutu-player/src/capture.rs`: system/mic recording;
+  `crates/yutu-ui/src/recognize.rs`: the run and its dialog.
 - `crates/yutu-ui/src/mini_player.rs`: mini player window (settings,
   pill view, progress ring, lyrics ticker, per-window dispatch).
 - `crates/yutu-ui/src/i18n.rs`: app `Language`, Fluent lookup with

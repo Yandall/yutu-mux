@@ -9561,6 +9561,8 @@ fn layout_snapshots() {
         "importsummary",
         "favorites",
         "cast",
+        "recognize",
+        "recognized",
         "searchpopup",
         "linkloading",
         "pending",
@@ -9897,6 +9899,46 @@ fn layout_snapshots() {
                     )));
                     s.cast.open = true;
                     s.modal_anim = 1.0;
+                }
+                // Recognize song: listening (meter mid-run), then a
+                // found song ready to play.
+                #[cfg(feature = "recognize")]
+                "recognize" | "recognized" => {
+                    use crate::recognize::{Outcome, Phase};
+                    s.navigate(Route::Home);
+                    s.recognize.open = true;
+                    s.modal_anim = 1.0;
+                    if name == "recognize" {
+                        s.recognize.phase = Phase::Listening;
+                        s.recognize.secs = 4.0;
+                        s.recognize.paused_playback = true;
+                        s.recognize.levels = (0..24)
+                            .map(|i| 0.35 + 0.3 * ((i as f32) * 0.9).sin().abs())
+                            .collect();
+                    } else {
+                        let t = s.queue.current().cloned().unwrap_or_else(|| Track {
+                            id: "found".into(),
+                            title: "Found song".into(),
+                            artist: "Artist".into(),
+                            album: None,
+                            album_id: None,
+                            duration_secs: 200,
+                            thumbnail_url: None,
+                            thumbnail_large_url: None,
+                            plays: None,
+                            is_video: false,
+                            explicit: false,
+                        });
+                        s.recognize.phase = Phase::Done(Outcome::Found {
+                            heard: yutu_core::recognize::Heard {
+                                title: t.title.clone(),
+                                artist: t.artist.clone(),
+                                album: None,
+                                cover_url: None,
+                            },
+                            track: Some(Box::new(t)),
+                        });
+                    }
                 }
                 "newplaylist" => {
                     s.navigate(Route::Home);

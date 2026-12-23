@@ -964,6 +964,10 @@ impl AppState {
         if self.cast.open {
             return true;
         }
+        #[cfg(feature = "recognize")]
+        if self.recognize.open {
+            return true;
+        }
         false
     }
 

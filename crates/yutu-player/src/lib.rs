@@ -2,6 +2,7 @@
 //! v1: rodio (pure Rust). v2 (Phase 5): mpv backend behind the same trait.
 
 pub mod backend;
+pub mod capture;
 pub mod controller;
 pub mod eq;
 pub mod local;
