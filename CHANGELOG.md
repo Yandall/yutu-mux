@@ -4,6 +4,13 @@
 
 ### Added
 
+- Signing in over an existing library now asks first: keep your
+  playlists on this device, or start fresh (#146).
+- Playlist pages show whether the list is synced with YouTube Music
+  or only on this device (#146).
+- Upload a device-only playlist to YouTube Music, or stop syncing one
+  and keep a local copy, from the playlist menu (#146).
+
 - Explicit songs show a small "E" label beside their title (#189).
 - Settings > Playback: "Hide explicit songs" keeps them out of search,
   lists and autoplay (off by default, also `ctl hide-explicit`) (#189).
@@ -86,6 +93,14 @@
   second instead of several); needs Deno or Node installed.
 
 ### Fixed
+
+- Deleting a playlist also drops its unsent changes, and a list you had
+  stopped syncing comes back from YouTube Music (#146).
+- Sync no longer signs you out when YouTube Music can't be reached (#146).
+- Changes waiting to sync no longer fail all at once, and a fresh
+  sign-in drops old ones instead of replaying them (#146).
+- Removing a song that's already gone from a YouTube Music playlist no
+  longer fails on every sync (#146).
 
 - One of your playlists opened from search or a pasted link now shows
   its full page (rename, delete, sort, search) like the sidebar (#185).

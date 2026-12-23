@@ -288,6 +288,9 @@ pub struct LibraryStore {
     pub(crate) conn: Connection,
 }
 
+/// Pref key behind [`LibraryStore::unsynced_playlists`].
+const UNSYNCED_PLAYLISTS_PREF: &str = "unsynced_playlists";
+
 impl LibraryStore {
     pub fn in_memory() -> Result<Self, String> {
         let conn = Connection::open_in_memory().map_err(|e| e.to_string())?;
@@ -1240,6 +1243,150 @@ impl LibraryStore {
             out.entry(pid).or_default().insert(tid, added);
         }
         Ok(out)
+    }
+
+    /// Clear the account-shaped state before a fresh sign-in import
+    /// (single transaction): favorites, dislikes, the local favorites
+    /// order and every pending push go (stale intent from an older
+    /// session must never replay against the new import). Playlists go
+    /// too unless `keep_playlists`. History, the track cache and the
+    /// saved queue always stay.
+    pub fn reset_library(&self, keep_playlists: bool) -> Result<(), String> {
+        self.with_tx(|| {
+            for sql in [
+                "DELETE FROM likes",
+                "DELETE FROM dislikes",
+                "DELETE FROM pending_ops",
+                "DELETE FROM prefs WHERE key = 'favorites_manual_order'",
+            ] {
+                self.conn.execute(sql, []).map_err(|e| e.to_string())?;
+            }
+            if !keep_playlists {
+                for sql in ["DELETE FROM playlist_tracks", "DELETE FROM playlists"] {
+                    self.conn.execute(sql, []).map_err(|e| e.to_string())?;
+                }
+                // The skip list guards device-only copies against twins;
+                // with the copies gone it would only hide those lists
+                // from the fresh import.
+                self.conn
+                    .execute(
+                        "DELETE FROM prefs WHERE key = ?1",
+                        params![UNSYNCED_PLAYLISTS_PREF],
+                    )
+                    .map_err(|e| e.to_string())?;
+            }
+            Ok(())
+        })
+    }
+
+    /// Turn a synced playlist into a device-only copy under `local_id`
+    /// (single transaction): its rows move to the new id unchanged and
+    /// its pending pushes are dropped (nothing syncs for it anymore).
+    /// The server list itself is untouched.
+    pub fn detach_playlist(&self, server_id: &str, local_id: &str) -> Result<(), String> {
+        self.with_tx(|| {
+            self.conn
+                .execute(
+                    "UPDATE playlists SET id = ?2 WHERE id = ?1",
+                    params![server_id, local_id],
+                )
+                .map_err(|e| e.to_string())?;
+            self.conn
+                .execute(
+                    "UPDATE playlist_tracks SET playlist_id = ?2 WHERE playlist_id = ?1",
+                    params![server_id, local_id],
+                )
+                .map_err(|e| e.to_string())?;
+            self.conn
+                .execute(
+                    "DELETE FROM pending_ops WHERE IFNULL(playlist_id,'') = ?1",
+                    params![server_id],
+                )
+                .map(|_| ())
+                .map_err(|e| e.to_string())
+        })
+    }
+
+    /// Stopped-syncing records, `(server id, local copy id)`, one
+    /// `server\tlocal` line each in the `unsynced_playlists` pref
+    /// (older lines carry no copy id: empty).
+    fn unsynced_links(&self) -> Result<Vec<(String, String)>, String> {
+        Ok(self
+            .get_pref(UNSYNCED_PLAYLISTS_PREF)?
+            .unwrap_or_default()
+            .lines()
+            .filter_map(|l| {
+                let (server, local) = l.split_once('\t').unwrap_or((l, ""));
+                let server = server.trim();
+                (!server.is_empty()).then(|| (server.to_string(), local.trim().to_string()))
+            })
+            .collect())
+    }
+
+    fn set_unsynced_links(&self, links: &[(String, String)]) -> Result<(), String> {
+        let text: Vec<String> = links
+            .iter()
+            .map(|(server, local)| format!("{server}\t{local}"))
+            .collect();
+        self.set_pref(UNSYNCED_PLAYLISTS_PREF, &text.join("\n"))
+    }
+
+    /// Server playlists the user stopped syncing: imports and syncs
+    /// skip them so they never come back as duplicates of the local
+    /// copy. Each is linked to its copy (see [`Self::forget_playlist`]).
+    pub fn unsynced_playlists(&self) -> Result<Vec<String>, String> {
+        Ok(self.unsynced_links()?.into_iter().map(|(s, _)| s).collect())
+    }
+
+    /// Record that `server_id` stopped syncing, its device copy now
+    /// living under `local_id` (idempotent per server id; relinks).
+    pub fn mark_playlist_unsynced(&self, server_id: &str, local_id: &str) -> Result<(), String> {
+        let mut links = self.unsynced_links()?;
+        links.retain(|(s, _)| s != server_id);
+        links.push((server_id.to_string(), local_id.to_string()));
+        self.set_unsynced_links(&links)
+    }
+
+    /// The copy moved from `old_id` to `new_id` (its upload got a server
+    /// id): its stopped-syncing records follow it.
+    pub fn relink_unsynced(&self, old_id: &str, new_id: &str) -> Result<(), String> {
+        let mut links = self.unsynced_links()?;
+        let mut moved = false;
+        for (_, local) in links.iter_mut().filter(|(_, l)| l == old_id) {
+            *local = new_id.to_string();
+            moved = true;
+        }
+        if moved {
+            self.set_unsynced_links(&links)?;
+        }
+        Ok(())
+    }
+
+    /// Drop what a deleted playlist leaves behind: its queued pushes and
+    /// the stopped-syncing records of the server lists it was a copy of
+    /// (those import again). Returns the server ids no longer skipped.
+    pub fn forget_playlist(&self, id: &str) -> Result<Vec<String>, String> {
+        let mut freed = Vec::new();
+        self.with_tx(|| {
+            self.conn
+                .execute(
+                    "DELETE FROM pending_ops WHERE IFNULL(playlist_id,'') = ?1",
+                    params![id],
+                )
+                .map_err(|e| e.to_string())?;
+            let mut links = self.unsynced_links()?;
+            freed = links
+                .iter()
+                .filter(|(_, l)| l == id)
+                .map(|(s, _)| s.clone())
+                .collect();
+            if !freed.is_empty() {
+                links.retain(|(_, l)| l != id);
+                self.set_unsynced_links(&links)?;
+            }
+            Ok(())
+        })?;
+        Ok(freed)
     }
 
     pub fn delete_playlist(&self, id: &str) -> Result<(), String> {

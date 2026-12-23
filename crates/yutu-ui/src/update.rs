@@ -1526,6 +1526,17 @@ impl AppState {
                 self.user_playlists.retain(|p| p.id != id);
                 if self.user_playlists.len() < before {
                     self.persist_playlist_deleted(&id);
+                    // Nothing it queued may replay, and a stopped-syncing
+                    // record pointing at it dies with it.
+                    #[cfg(feature = "innertube")]
+                    {
+                        if let Ok(store) = LibraryStore::open(&self.library_path) {
+                            for server_id in store.forget_playlist(&id).unwrap_or_default() {
+                                self.unsynced_playlists.remove(&server_id);
+                            }
+                        }
+                        self.uploading_playlists.remove(&id);
+                    }
                     self.playlist_sorts.remove(&id);
                     self.playlist_added.remove(&id);
                     if let Ok(store) = LibraryStore::open(&self.library_path) {
@@ -2791,6 +2802,12 @@ impl AppState {
                 }
                 // No update-modal arm here by design: Esc never
                 // dismisses it (an explicit action does).
+                // Library choice: Esc cancels the import (nothing cleared).
+                #[cfg(feature = "innertube")]
+                if self.pending_import_choice.is_some() {
+                    self.pending_import_choice = None;
+                    return iced::Task::none();
+                }
                 #[cfg(feature = "innertube")]
                 if self.pending_signout {
                     self.pending_signout = false;
@@ -3503,14 +3520,17 @@ impl AppState {
                 if self.cookie_logged_in || self.login_busy || self.import_active {
                     return iced::Task::none();
                 }
-                let Some(helper) = self.sign_in_helper.clone() else {
+                if self.sign_in_helper.is_none() {
                     return iced::Task::none();
-                };
-                self.login_busy = true;
-                self.sign_in_open = true;
-                self.status = self.language.sign_in_waiting();
-                self.publish_mpris();
-                return Self::sign_in_window_task(helper, self.language.sign_in_window_title());
+                }
+                // Over a local library, ask what to keep before the
+                // window opens (the dialog's pick opens it).
+                if let Some(prompt) = self.import_choice_prompt() {
+                    self.pending_import_choice = Some(prompt);
+                    return iced::Task::none();
+                }
+                // Nothing local: still drop stale pushes on sign-in.
+                return self.open_sign_in_window(ImportChoice::StartFresh);
             }
             #[cfg(feature = "innertube")]
             Message::SignInWindowClosed(outcome) => {
@@ -3524,10 +3544,16 @@ impl AppState {
                 } else {
                     self.focus_main_window(crate::mini_player::MiniPlatform::detect().hyprland())
                 };
+                let choice = self.sign_in_choice.take();
                 match outcome {
                     Outcome::Signed(header) => {
                         match yutu_core::CookieAuth::from_header_str(&header) {
                             Ok(auth) => {
+                                // The library choice lands only now: a
+                                // cancelled or failed window clears nothing.
+                                if let Some(choice) = choice {
+                                    self.reset_library_for_import(choice);
+                                }
                                 self.session_gen += 1;
                                 self.cookie_refresh_busy = false;
                                 self.cookie_refresh_at = None;
@@ -3623,10 +3649,16 @@ impl AppState {
                     self.login_busy = false;
                     self.import_active = false;
                     self.sync_active = false;
+                    // The keep-playlists pick belongs to this run only.
+                    self.import_keep_local = false;
                     // A dead saved session must not keep posing as signed
                     // in: drop it so the panel offers sign-in again.
+                    // Network trouble proves nothing about the cookies, so
+                    // the session stays (a dropped connection once signed
+                    // the user out mid-sync).
                     if matches!(kind, ImportKind::Cookie | ImportKind::Sync)
                         && e.contains("saved cookie session")
+                        && !yutu_core::connect_error_is_transient(&e)
                     {
                         let _ = delete_cookie_session_secure();
                         self.cookie_logged_in = false;
@@ -3779,6 +3811,27 @@ impl AppState {
                 }
             }
             #[cfg(feature = "innertube")]
+            Message::ImportChoice(choice) => {
+                if self.pending_import_choice.take().is_none() {
+                    return iced::Task::none();
+                }
+                return self.open_sign_in_window(choice);
+            }
+            #[cfg(feature = "innertube")]
+            Message::CancelImportChoice => {
+                self.pending_import_choice = None;
+            }
+            #[cfg(feature = "innertube")]
+            Message::UploadPlaylist(id) => {
+                self.close_menu();
+                return self.upload_playlist(&id);
+            }
+            #[cfg(feature = "innertube")]
+            Message::StopPlaylistSync(id) => {
+                self.close_menu();
+                self.stop_playlist_sync(&id);
+            }
+            #[cfg(feature = "innertube")]
             Message::RequestSignOut => {
                 // Restart the entrance only when nothing is open: the
                 // ticker is shared, so resetting under a settled dialog
@@ -3868,6 +3921,7 @@ impl AppState {
                 result,
             } => match result {
                 Ok(server_id) => {
+                    self.uploading_playlists.remove(&local_id);
                     let seeded: HashSet<&str> = seeded.iter().map(String::as_str).collect();
                     // The create row clears first (by shell id), then any
                     // add/remove rows recorded mid-flight move shell id to
@@ -3875,6 +3929,7 @@ impl AppState {
                     if let Ok(store) = LibraryStore::open(&self.library_path) {
                         let _ = store.clear_pending("create", Some(&local_id), None);
                         let _ = store.repoint_pending(&local_id, &server_id);
+                        let _ = store.relink_unsynced(&local_id, &server_id);
                     }
                     // Migrate the local shell to the real server id, in
                     // memory and in SQLite, so later edits sync. Tracks
@@ -3951,6 +4006,7 @@ impl AppState {
                     );
                 }
                 Err(e) => {
+                    self.uploading_playlists.remove(&local_id);
                     yutu_core::app_log::warn("yutu-sync", format!("create {title}: {e}"));
                     self.status =
                         Self::failure_status(self.language.fail_created_local(&title), &e);
