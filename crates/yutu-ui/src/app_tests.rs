@@ -7939,7 +7939,10 @@ fn hover_rails_collapse_when_the_window_loses_the_pointer() {
         iced::Event::Window(Win::Unfocused),
     ] {
         let msg = || AppState::main_event_message(lost.clone()).expect("mapped");
-        assert!(matches!(msg(), Message::HoverLost));
+        assert!(matches!(
+            msg(),
+            Message::HoverLost | Message::MainFocus(false)
+        ));
         for width in [1280.0, 1000.0] {
             let mut s = test_state();
             let _ = s.update(Message::ToggleSidebarPin);
@@ -9199,6 +9202,39 @@ fn page_backdrop_scrolls_away_with_the_page() {
 }
 
 #[test]
+fn home_glow_moves_only_while_it_can_be_seen() {
+    let mut s = test_state();
+    s.route = Route::Home;
+    assert!(s.lava_running());
+    assert!(s.page_backdrop_layer().is_some());
+    // Clock: real time between ticks, capped so a pause never jumps.
+    let t0 = std::time::Instant::now();
+    s.lava_tick(t0);
+    assert_eq!(s.home_lava_t, 0.0);
+    s.lava_tick(t0 + std::time::Duration::from_millis(40));
+    assert!((s.home_lava_t - 0.04).abs() < 1e-4);
+    s.lava_tick(t0 + std::time::Duration::from_secs(60));
+    assert!(s.home_lava_t < 0.25, "{}", s.home_lava_t);
+    // Window focus pauses it (and still drops the hover latch path).
+    let _ = s.update(Message::MainFocus(false));
+    assert!(!s.lava_running());
+    let _ = s.update(Message::MainFocus(true));
+    assert!(s.lava_running());
+    // Animations off, scrolled away, Now Playing open, other pages.
+    s.animations_enabled = false;
+    assert!(!s.lava_running());
+    s.animations_enabled = true;
+    let _ = s.update(Message::Scrolled("body", PAGE_BACKDROP_H + 1.0));
+    assert!(!s.lava_running());
+    let _ = s.update(Message::Scrolled("body", 0.0));
+    s.drawer_anim = 1.0;
+    assert!(!s.lava_running());
+    s.drawer_anim = 0.0;
+    s.route = Route::Search;
+    assert!(!s.lava_running());
+}
+
+#[test]
 fn playlist_cover_falls_back_to_row_art() {
     let mut s = test_state();
     let _ = s.update(Message::CreatePlaylist("Fallback".into()));
@@ -9533,6 +9569,11 @@ fn layout_snapshots() {
                     .and_then(|v| crate::home_backdrop::parse_override(&v))
                     .unwrap_or_else(|| crate::home_backdrop::HomeGradient::duo(232.0, 0)),
             );
+            // Lava lamp moment in seconds (`YUTU_SNAPSHOT_LAVA_T=12`).
+            s.home_lava_t = std::env::var("YUTU_SNAPSHOT_LAVA_T")
+                .ok()
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(0.0);
             // Theme under test (`YUTU_SNAPSHOT_THEME=light`, any id).
             if let Ok(theme) = std::env::var("YUTU_SNAPSHOT_THEME") {
                 let _ = s.update(Message::ThemeSelected(theme));

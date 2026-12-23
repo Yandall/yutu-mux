@@ -2970,6 +2970,17 @@ impl AppState {
                 self.apply_theme();
                 return self.sync_mini_style(false);
             }
+            Message::MainFocus(focused) => {
+                self.main_focused = focused;
+                return self.update(if focused {
+                    Message::ReloadThemes
+                } else {
+                    Message::HoverLost
+                });
+            }
+            Message::LavaTick => {
+                self.lava_tick(std::time::Instant::now());
+            }
             Message::ReloadThemes => {
                 self.reload_themes();
                 return self.sync_mini_style(false);

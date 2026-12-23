@@ -8,7 +8,8 @@
   again, mixes, new releases...), with the mood chips on top (#190).
 - `ctl home reload` and `ctl home chip <name|off>` for the new Home.
 - Home has a soft color glow at the top, one color or two matching
-  colors, picked fresh at each launch (#190).
+  colors, picked fresh at each launch (#190). It drifts slowly, like a
+  lava lamp, while Home is on screen (off with animations).
 - Copy link: right-click a song, album, artist or playlist to copy its
   YouTube Music link (also `ctl link`).
 - Artist pages: Subscribe button with the subscriber count, and a
@@ -81,6 +82,9 @@
   second instead of several); needs Deno or Node installed.
 
 ### Fixed
+
+- Home: Recap and other "Made for you" playlists open with their songs
+  and show their cover art (#190).
 
 - Album and artist menus show every option at once; picking one before
   its songs load waits for them instead of the option appearing late.

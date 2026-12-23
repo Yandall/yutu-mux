@@ -49,7 +49,7 @@ impl AppState {
                 self.favorites_cover().map(|c| c.glow.clone())
             }
             // Home glows from its generated gradient (`home_backdrop.rs`).
-            Route::Home => Some(self.home_backdrop.clone()),
+            Route::Home => Some(self.home_backdrop.base.clone()),
             Route::PlaylistDetail(id) => self
                 .playlist_cover_track(id)
                 .and_then(|t| self.track_blur(&t)),

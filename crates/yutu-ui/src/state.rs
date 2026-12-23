@@ -1161,6 +1161,11 @@ pub enum Message {
     /// hover-expanded rails collapse (no motion event would ever
     /// tell them the cursor is gone).
     HoverLost,
+    /// Main window gained (true) or lost focus: theme reload on gain,
+    /// hover loss on loss, and the Home glow pauses while unfocused.
+    MainFocus(bool),
+    /// One Home glow lava lamp frame (`home_backdrop.rs`).
+    LavaTick,
     WindowResized(iced::Size),
     /// Context menu: jump to this track's album/artist detail.
     OpenTrackAlbum(String),

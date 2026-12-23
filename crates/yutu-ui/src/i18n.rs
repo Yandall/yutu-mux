@@ -655,7 +655,13 @@ impl Language {
     pub fn album_sub(self, artist: &str) -> String {
         self.tr_args("album-sub", &[("artist", artist)])
     }
+    /// "Playlist · author · detail"; with no author (Home cards, whose
+    /// subtitle already reads "Playlist · Made for you · 100 songs"),
+    /// the detail alone, never an empty " · · " gap.
     pub fn playlist_sub_full(self, author: &str, detail: &str) -> String {
+        if author.trim().is_empty() && !detail.trim().is_empty() {
+            return detail.trim().to_string();
+        }
         self.tr_args(
             "playlist-sub-full",
             &[("author", author), ("detail", detail)],

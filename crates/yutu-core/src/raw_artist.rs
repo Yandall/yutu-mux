@@ -267,9 +267,7 @@ pub(crate) fn parse_item(item: &Value) -> Option<ShelfItem> {
         .map(runs_text)
         .unwrap_or_default()
         .replace('\u{2022}', "\u{b7}");
-    let thumbnail_url = item
-        .pointer("/thumbnailRenderer/musicThumbnailRenderer/thumbnail/thumbnails")
-        .and_then(largest_thumb);
+    let thumbnail_url = item.get("thumbnailRenderer").and_then(card_thumb);
     let nav = item
         .get("navigationEndpoint")
         .or_else(|| item.pointer("/title/runs/0/navigationEndpoint"))?;
@@ -351,6 +349,53 @@ pub(crate) fn runs_text(runs: &Value) -> String {
 }
 
 /// Widest thumbnail URL of a `thumbnails` array.
+/// Card art from a `thumbnailRenderer`: the plain still first, then an
+/// animated card's still backup (Recaps and some "Made for you" cards
+/// use `musicAnimatedThumbnailRenderer`, whose animated frames iced
+/// cannot play), then any thumbnail list inside it (shapes the server
+/// adds later still get art).
+pub(crate) fn card_thumb(renderer: &Value) -> Option<String> {
+    const STILLS: [&str; 3] = [
+        "/musicThumbnailRenderer/thumbnail/thumbnails",
+        "/musicAnimatedThumbnailRenderer/backupRenderer/musicThumbnailRenderer/thumbnail/thumbnails",
+        "/croppedSquareThumbnailRenderer/thumbnail/thumbnails",
+    ];
+    STILLS
+        .iter()
+        .find_map(|p| renderer.pointer(p).and_then(largest_thumb))
+        .or_else(|| any_thumbs(renderer, 0))
+}
+
+/// First `thumbnails` list with a still image anywhere under `v`
+/// (depth capped; animated `.webp` frames skipped when a still exists).
+fn any_thumbs(v: &Value, depth: u8) -> Option<String> {
+    if depth > 6 {
+        return None;
+    }
+    match v {
+        Value::Object(map) => {
+            let mut animated = None;
+            for (key, child) in map {
+                if key == "thumbnails" {
+                    if let Some(url) = largest_thumb(child) {
+                        return Some(url);
+                    }
+                }
+                if key.starts_with("animated") {
+                    animated = animated.or_else(|| any_thumbs(child, depth + 1));
+                    continue;
+                }
+                if let Some(url) = any_thumbs(child, depth + 1) {
+                    return Some(url);
+                }
+            }
+            animated
+        }
+        Value::Array(items) => items.iter().find_map(|c| any_thumbs(c, depth + 1)),
+        _ => None,
+    }
+}
+
 pub(crate) fn largest_thumb(thumbs: &Value) -> Option<String> {
     thumbs
         .as_array()?

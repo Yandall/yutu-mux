@@ -10,6 +10,13 @@
 //! (they turn olive behind a dark veil). The glow reuses the collection
 //! page backdrop layer (opacity, theme veil, scrolls away with the
 //! page), so it reads like every other page glow on any theme.
+//!
+//! Lava lamp: three soft blobs in the gradient's own colors drift over
+//! it on slow, unrelated sine paths (`LAVA_PERIODS`, tens of seconds)
+//! and breathe a little. Each blob is one tiny raster made once and
+//! only moved, so a frame uploads nothing. It runs on `LAVA_TICK_MS`
+//! only while Home shows its glow in a focused window with animations
+//! on (`lava_running`); otherwise the blobs rest where they stopped.
 
 use crate::favorites_cover::{hsl, Rng};
 use iced::widget::image::Handle;
@@ -27,6 +34,24 @@ const DUO_SPREAD: f32 = 40.0;
 /// Raster size: tiny (the layer stretches it with linear filtering).
 const GLOW_W: u32 = 96;
 const GLOW_H: u32 = 48;
+/// Blob raster side (a round alpha falloff, stretched to an ellipse).
+const BLOB_PX: u32 = 64;
+/// Blob center opacity: subtle, the veil and layer opacity come on top.
+const BLOB_ALPHA: f32 = 0.55;
+/// Lava frame interval: slow drifts look smooth at 25 fps.
+pub(crate) const LAVA_TICK_MS: u64 = 40;
+/// Longest step one tick may take (a stalled or resumed clock never
+/// jumps the blobs).
+const LAVA_MAX_STEP: f32 = 0.2;
+/// Seconds per sway, per blob: (x, y, breathe). Unrelated values so
+/// the three never fall into step.
+const LAVA_PERIODS: [(f32, f32, f32); 3] =
+    [(37.0, 29.0, 23.0), (43.0, 31.0, 27.0), (47.0, 41.0, 19.0)];
+/// Sway reach, as a share of the band (x of its width, y of its height).
+const LAVA_REACH_X: f32 = 0.14;
+const LAVA_REACH_Y: f32 = 0.10;
+/// Breathing: blob size swings by this share.
+const LAVA_BREATHE: f32 = 0.08;
 
 /// Which harmony rule built a gradient.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -117,13 +142,138 @@ impl HomeGradient {
     pub(crate) fn handle(self) -> Handle {
         Handle::from_rgba(GLOW_W, GLOW_H, self.render())
     }
+
+    /// The three blob colors: each end, plus their lifted mix (so the
+    /// blobs never bring a color the gradient does not have).
+    pub(crate) fn blob_colors(self) -> [[u8; 3]; 3] {
+        let mix: [u8; 3] = std::array::from_fn(|c| {
+            let m = (f32::from(self.from[c]) + f32::from(self.to[c])) / 2.0;
+            (m + (255.0 - m) * 0.15).round() as u8
+        });
+        [self.from, self.to, mix]
+    }
+
+    /// Whether the gradient starts on the left (its `from` end).
+    fn starts_left(self) -> bool {
+        f32::from(self.angle).to_radians().cos() >= 0.0
+    }
+
+    /// The full glow: base gradient plus its lava blobs.
+    pub(crate) fn glow(self) -> HomeGlow {
+        let colors = self.blob_colors();
+        let (a, b) = if self.starts_left() {
+            (0.22, 0.78)
+        } else {
+            (0.78, 0.22)
+        };
+        let homes = [(a, 0.22), (b, 0.30), (0.5, 0.12)];
+        HomeGlow {
+            base: self.handle(),
+            blobs: std::array::from_fn(|i| Blob {
+                handle: Handle::from_rgba(BLOB_PX, BLOB_PX, blob_raster(colors[i])),
+                home: homes[i],
+                phase: i as f32 * 2.1,
+            }),
+        }
+    }
+}
+
+/// One drifting blob: its raster, resting center (share of the band)
+/// and phase offset.
+#[derive(Debug, Clone)]
+pub(crate) struct Blob {
+    pub(crate) handle: Handle,
+    pub(crate) home: (f32, f32),
+    pub(crate) phase: f32,
+}
+
+/// Home's glow: the gradient and the blobs drifting over it.
+#[derive(Debug, Clone)]
+pub(crate) struct HomeGlow {
+    pub(crate) base: Handle,
+    pub(crate) blobs: [Blob; 3],
+}
+
+/// Where one blob sits at time `t`: top-left corner and size, in band
+/// pixels. Pure (same time, same place), so snapshots stay stable.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct BlobFrame {
+    pub(crate) x: f32,
+    pub(crate) y: f32,
+    pub(crate) w: f32,
+    pub(crate) h: f32,
+}
+
+impl HomeGlow {
+    /// Every blob's frame at `t` seconds in a `w` x `h` band.
+    pub(crate) fn frames(&self, t: f32, w: f32, h: f32) -> [BlobFrame; 3] {
+        let tau = std::f32::consts::TAU;
+        std::array::from_fn(|i| {
+            let blob = &self.blobs[i];
+            let (px, py, pb) = LAVA_PERIODS[i];
+            let cx = w * (blob.home.0 + LAVA_REACH_X * (tau * t / px + blob.phase).sin());
+            let cy = h * (blob.home.1 + LAVA_REACH_Y * (tau * t / py + blob.phase * 1.7).sin());
+            let scale = 1.0 + LAVA_BREATHE * (tau * t / pb + blob.phase).sin();
+            let bw = w.max(480.0) * 0.55 * scale;
+            let bh = h * 0.9 * scale;
+            BlobFrame {
+                x: cx - bw / 2.0,
+                y: cy - bh / 2.0,
+                w: bw,
+                h: bh,
+            }
+        })
+    }
+}
+
+/// A round blob raster in one color: full color, alpha easing from
+/// `BLOB_ALPHA` at the center to zero at the rim (no hard edge).
+fn blob_raster(color: [u8; 3]) -> Vec<u8> {
+    let n = BLOB_PX as usize;
+    let mut out = vec![0u8; n * n * 4];
+    for py in 0..n {
+        for px in 0..n {
+            let x = (px as f32 + 0.5) / n as f32 * 2.0 - 1.0;
+            let y = (py as f32 + 0.5) / n as f32 * 2.0 - 1.0;
+            let fall = (1.0 - (x * x + y * y)).max(0.0);
+            let i = (py * n + px) * 4;
+            out[i..i + 3].copy_from_slice(&color);
+            out[i + 3] = (BLOB_ALPHA * fall * fall * 255.0).round() as u8;
+        }
+    }
+    out
+}
+
+impl crate::AppState {
+    /// The Home glow is moving: Home shows it in a focused main window,
+    /// animations are on, it has not scrolled away and Now Playing does
+    /// not cover it.
+    pub(crate) fn lava_running(&self) -> bool {
+        self.animations_enabled
+            && self.main_focused
+            && self.route == crate::Route::Home
+            && self.drawer_anim < 1.0
+            && self.scroll_offsets.get("body").copied().unwrap_or(0.0)
+                < crate::layout::PAGE_BACKDROP_H
+    }
+
+    /// One lava tick: advance the clock by the real time since the last
+    /// tick, capped (a paused clock resumes where it stopped).
+    pub(crate) fn lava_tick(&mut self, now: std::time::Instant) {
+        let step = self
+            .home_lava_at
+            .map_or(0.0, |at| now.saturating_duration_since(at).as_secs_f32())
+            .min(LAVA_MAX_STEP);
+        self.home_lava_at = Some(now);
+        self.home_lava_t += step;
+    }
 }
 
 #[cfg(test)]
 impl crate::AppState {
     /// Swap Home's gradient (snapshots and tests pick one).
     pub(crate) fn set_home_gradient(&mut self, gradient: HomeGradient) {
-        self.home_backdrop = gradient.handle();
+        self.home_backdrop = gradient.glow();
     }
 }
 
@@ -227,6 +377,54 @@ mod tests {
         assert_eq!(&px[..3], &g.from);
         let last = ((GLOW_W - 1) * 4) as usize;
         assert_eq!(&px[last..last + 3], &g.to);
+    }
+
+    #[test]
+    fn blobs_use_only_the_gradient_colors() {
+        let g = HomeGradient::duo(212.0, 0);
+        let [a, b, mix] = g.blob_colors();
+        assert_eq!((a, b), (g.from, g.to));
+        let (ha, hb, hm) = (hue_of(a).unwrap(), hue_of(b).unwrap(), hue_of(mix).unwrap());
+        assert!(hue_gap(hm, ha) <= hue_gap(ha, hb) && hue_gap(hm, hb) <= hue_gap(ha, hb));
+        let raster = blob_raster(a);
+        let n = BLOB_PX as usize;
+        assert_eq!(raster[3], 0, "corner is transparent");
+        let mid = (n / 2 * n + n / 2) * 4;
+        assert!(raster[mid + 3] > 120, "center glows");
+    }
+
+    #[test]
+    fn blobs_drift_slowly_and_stay_near_home() {
+        let glow = HomeGradient::mono(330.0, 0).glow();
+        let (w, h) = (1280.0, 460.0);
+        let start = glow.frames(0.0, w, h);
+        assert_eq!(start, glow.frames(0.0, w, h), "pure");
+        // One 40ms frame moves a blob by a pixel or two at most.
+        let next = glow.frames(LAVA_TICK_MS as f32 / 1000.0, w, h);
+        for (a, b) in start.iter().zip(&next) {
+            assert!(
+                (a.x - b.x).abs() < 2.0 && (a.y - b.y).abs() < 2.0,
+                "{a:?} {b:?}"
+            );
+        }
+        // Over a minute every blob moves, but stays within its reach.
+        for t in (0..600).map(|s| s as f32 * 0.1) {
+            for (i, f) in glow.frames(t, w, h).iter().enumerate() {
+                let (hx, hy) = glow.blobs[i].home;
+                let cx = f.x + f.w / 2.0;
+                let cy = f.y + f.h / 2.0;
+                assert!((cx - hx * w).abs() <= LAVA_REACH_X * w + 0.5);
+                assert!((cy - hy * h).abs() <= LAVA_REACH_Y * h + 0.5);
+            }
+        }
+        let later = glow.frames(9.0, w, h);
+        assert!(start.iter().zip(&later).all(|(a, b)| a != b));
+    }
+
+    #[test]
+    fn the_from_blob_starts_on_the_gradient_from_side() {
+        assert!(HomeGradient::duo(212.0, 0).glow().blobs[0].home.0 < 0.5);
+        assert!(HomeGradient::duo(212.0, 180).glow().blobs[0].home.0 > 0.5);
     }
 
     #[test]

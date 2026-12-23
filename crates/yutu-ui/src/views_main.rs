@@ -5651,14 +5651,34 @@ impl AppState {
         if scroll >= PAGE_BACKDROP_H {
             return None;
         }
-        let band: iced::Element<'_, Message> = Stack::with_children(vec![
-            image(handle)
-                .content_fit(iced::ContentFit::Cover)
-                .filter_method(image::FilterMethod::Linear)
-                .opacity(PAGE_BACKDROP_OPACITY)
-                .width(Fill)
-                .height(Fill)
-                .into(),
+        let mut layers: Vec<iced::Element<'_, Message>> = vec![image(handle)
+            .content_fit(iced::ContentFit::Cover)
+            .filter_method(image::FilterMethod::Linear)
+            .opacity(PAGE_BACKDROP_OPACITY)
+            .width(Fill)
+            .height(Fill)
+            .into()];
+        // Home: the lava lamp blobs drift over its gradient.
+        if self.route == Route::Home {
+            let glow = &self.home_backdrop;
+            let frames = glow.frames(self.home_lava_t, self.window_w(), PAGE_BACKDROP_H);
+            for (blob, f) in glow.blobs.iter().zip(frames) {
+                layers.push(
+                    pin(image(blob.handle.clone())
+                        .content_fit(iced::ContentFit::Fill)
+                        .filter_method(image::FilterMethod::Linear)
+                        .opacity(PAGE_BACKDROP_OPACITY)
+                        .width(iced::Length::Fixed(f.w))
+                        .height(iced::Length::Fixed(f.h)))
+                    .x(f.x)
+                    .y(f.y)
+                    .width(Fill)
+                    .height(Fill)
+                    .into(),
+                );
+            }
+        }
+        layers.push(
             container(Space::new())
                 .style(page_backdrop_veil({
                     let p = &self.active_theme().palette;
@@ -5672,7 +5692,13 @@ impl AppState {
                 .width(Fill)
                 .height(Fill)
                 .into(),
-        ])
+        );
+        let band: iced::Element<'_, Message> = container(
+            Stack::with_children(layers)
+                .width(Fill)
+                .height(iced::Length::Fixed(PAGE_BACKDROP_H)),
+        )
+        .clip(true)
         .width(Fill)
         .height(iced::Length::Fixed(PAGE_BACKDROP_H))
         .into();
