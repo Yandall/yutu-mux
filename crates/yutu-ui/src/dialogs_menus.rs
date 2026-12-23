@@ -30,7 +30,7 @@ impl AppState {
     pub(crate) fn hover_remove_slot(armed: Option<Message>) -> iced::Element<'static, Message> {
         use iced::widget::button;
         let glyph = if armed.is_some() {
-            btn_icon("x", 11.0, iced::Color::WHITE)
+            btn_icon("x", 11.0, tk().text)
         } else {
             Self::empty_slot_icon(11.0)
         };
@@ -41,20 +41,43 @@ impl AppState {
         btn.into()
     }
 
-    /// Cookie import panel: normal browser login, no OAuth client needed.
-    /// A saved session stays signed in across restarts (re-import refreshes
-    /// without another export); likes, dislikes, and playlist edits mirror
-    /// to YouTube Music while signed in. Syncing (not a separate import)
-    /// pulls web changes in: the Sync section below holds the action.
+    /// Queue panel "Save as playlist" icon (beside Clear queue): opens
+    /// the create dialog seeded with the queue and autoplay songs, so a
+    /// mix or radio can be kept. Same height as the Clear pill.
+    pub(crate) fn save_queue_button(&self) -> iced::Element<'_, Message> {
+        use iced::widget::{button, container, text, tooltip};
+        let btn = button(
+            container(btn_icon("list-plus", 16.0, tk().text_muted)).center_y(iced::Length::Fill),
+        )
+        .style(icon_hover)
+        .on_press(Message::OpenSaveQueue)
+        .padding([0, 8])
+        .height(iced::Length::Fixed(PILL_H));
+        tooltip(
+            btn,
+            container(text(self.language.save_queue()).size(12).color(tk().text))
+                .style(floating_panel_bg)
+                .padding([6, 10]),
+            tooltip::Position::Top,
+        )
+        .gap(6)
+        .into()
+    }
+
+    /// Account panel: "Sign in with Google" (the sign-in window helper),
+    /// or a note when the helper is missing. No OAuth client needed.
+    /// A saved session stays signed in across restarts; likes,
+    /// dislikes, and playlist edits mirror to YouTube Music while
+    /// signed in. Syncing (not a separate import) pulls web changes
+    /// in: the Sync section below holds the action.
     #[cfg(feature = "innertube")]
     pub(crate) fn cookie_section(&self) -> iced::Element<'_, Message> {
-        use iced::widget::{button, column, text, text::Wrapping, Column, Row};
-        use iced::Fill;
+        use iced::widget::{button, column, text};
         if self.cookie_logged_in {
             return column![
                 text(self.language.signed_in_cookies())
                     .size(13)
-                    .color(ACCENT),
+                    .color(tk().accent),
                 // No separate import action: Sync now (below) is the one
                 // refresh, so the two buttons never coexist.
                 button(btn_text(self.language.sign_out(), 12))
@@ -66,77 +89,27 @@ impl AppState {
             .spacing(4)
             .into();
         }
-        // Room check from live geometry: window minus the animated
-        // sidebars, app padding, and row spacing (conservative). Roomy
-        // windows get the fixed field aligned with the other inputs;
-        // narrow ones get a fluid field that shrinks, so Import is always
-        // reachable. The label budget follows the actual field width.
-        let center_w = self.center_width();
-        let roomy = cookie_row_roomy(center_w);
-        let field_w = if roomy {
-            SETTINGS_INPUT_W
-        } else {
-            (center_w - COOKIE_IMPORT_ROOM).max(0.0)
-        };
-        let (pick_label, pick_color) = if self.cookie_path.trim().is_empty() {
-            (self.language.choose_cookies_file().to_string(), MUTED)
-        } else {
-            (
-                trim_cookie_path(self.cookie_path.trim(), cookie_path_budget(field_w)),
-                iced::Color::WHITE,
-            )
-        };
-        // Fixed field width on roomy windows, aligned with the other
-        // capped inputs (a Row hands Fill children tight limits that no
-        // max_width can shrink, so the cap here is the width itself).
-        // Import sits to its right in leftover space. The trimmed label
-        // can never outgrow the field, so nothing paints past the border.
-        let mut row_items: Vec<iced::Element<'_, Message>> = vec![button(
-            iced::widget::row![
-                btn_icon("folder", 14.0, MUTED),
-                text(pick_label)
-                    .size(12)
-                    .color(pick_color)
-                    .width(Fill)
-                    .wrapping(Wrapping::None),
-            ]
-            .spacing(8)
-            .align_y(iced::alignment::Vertical::Center)
-            .width(Fill),
-        )
-        .style(file_pick)
-        .on_press(Message::CookieBrowse)
-        .padding(10)
-        .width(if roomy {
-            iced::Length::Fixed(SETTINGS_INPUT_W)
-        } else {
-            Fill
-        })
-        .into()];
-        // Import only once a txt file is picked: anything else cannot
-        // import, so the button stays out of the way until it can work.
-        if cookie_pick_valid(&self.cookie_path) {
-            row_items.push(
-                button(self.busy_content(self.language.import_button(), 12.0))
-                    .style(accent_button)
-                    .on_press(Message::CookieImport)
-                    .padding([12, 16])
-                    .height(iced::Length::Fixed(PILL_H))
-                    .into(),
-            );
+        // Sign in with Google is the one login path. Without the helper
+        // (a broken install) say so instead of showing a dead button.
+        if self.sign_in_helper.is_none() {
+            return text(self.language.sign_in_unavailable())
+                .size(12)
+                .color(tk().text_muted)
+                .into();
         }
-        let content: Vec<iced::Element<'_, Message>> = vec![
-            text(self.language.cookie_explainer())
+        let busy = self.pipeline_busy();
+        column![
+            button(self.busy_content(self.language.sign_in_google(), 12.0))
+                .style(accent_button)
+                .on_press_maybe((!busy).then_some(Message::SignInWithGoogle))
+                .padding([12, 16])
+                .height(iced::Length::Fixed(PILL_H)),
+            text(self.language.sign_in_explainer())
                 .size(11)
-                .color(MUTED)
-                .into(),
-            Row::with_children(row_items)
-                .spacing(8)
-                .align_y(iced::alignment::Vertical::Center)
-                .width(Fill)
-                .into(),
-        ];
-        Column::with_children(content).spacing(4).into()
+                .color(tk().text_muted),
+        ]
+        .spacing(4)
+        .into()
     }
 
     /// Shared modal frame: dimmed dismiss scrim plus a card that rises
@@ -152,6 +125,10 @@ impl AppState {
         use iced::Fill;
         /// Card travel below center at entrance start, in px.
         const MODAL_RISE_PX: f32 = 48.0;
+        /// Minimum gap between the card and the window edges: fixed
+        /// card widths clamp to what is left, so narrow windows shrink
+        /// the card instead of letting it touch the frame.
+        const MODAL_MARGIN: f32 = 16.0;
         let scrim: iced::Element<'_, Message> = mouse_area(
             container(text("").size(1))
                 .style(modal_dim)
@@ -183,53 +160,11 @@ impl AppState {
         )
         .width(Fill)
         .height(Fill)
+        .padding(MODAL_MARGIN)
         .align_x(iced::alignment::Horizontal::Center)
         .align_y(iced::alignment::Vertical::Center)
         .into();
         Stack::with_children(vec![scrim, placed]).into()
-    }
-
-    /// Post-import cleanup prompt: the session is already in the OS
-    /// keychain, so the plaintext export can go. Delete is the CTA;
-    /// scrim/Esc keeps the file (safe default). Dimmed backdrop plus a
-    /// card that rises from below, same layer pattern as the menus.
-    #[cfg(feature = "innertube")]
-    pub(crate) fn cookie_cleanup_dialog(&self) -> Option<iced::Element<'_, Message>> {
-        use iced::widget::{button, column, container, text, text::Wrapping};
-        use iced::Fill;
-        let src = self.pending_cookie_cleanup.clone()?;
-        let card: iced::Element<'_, Message> = container(
-            column![
-                text(self.language.cleanup_title()).size(16),
-                text(self.language.cleanup_body()).size(12).color(MUTED),
-                // Glyph wrapping: a long path wraps mid-name and grows
-                // the card instead of painting past its border.
-                text(src)
-                    .size(11)
-                    .color(MUTED)
-                    .width(Fill)
-                    .wrapping(Wrapping::WordOrGlyph),
-                iced::widget::row![
-                    button(btn_text(self.language.delete_export(), 12))
-                        .style(accent_button)
-                        .on_press(Message::CookieCleanupDelete)
-                        .padding([12, 16])
-                        .height(iced::Length::Fixed(PILL_H)),
-                    button(btn_text(self.language.keep_file(), 12))
-                        .style(ghost_button)
-                        .on_press(Message::CookieCleanupKeep)
-                        .padding([12, 16])
-                        .height(iced::Length::Fixed(PILL_H)),
-                ]
-                .spacing(8),
-            ]
-            .spacing(8),
-        )
-        .style(card_bg)
-        .padding(16)
-        .width(400)
-        .into();
-        Some(self.modal_frame(card, Message::CookieCleanupKeep))
     }
 
     /// Sign-out confirm: clearing the session is one tap in Settings,
@@ -244,7 +179,9 @@ impl AppState {
         let card: iced::Element<'_, Message> = container(
             column![
                 text(self.language.signout_title()).size(16),
-                text(self.language.signout_body()).size(12).color(MUTED),
+                text(self.language.signout_body())
+                    .size(12)
+                    .color(tk().text_muted),
                 iced::widget::row![
                     button(btn_text(self.language.sign_out(), 12))
                         .style(accent_button)
@@ -268,10 +205,10 @@ impl AppState {
         Some(self.modal_frame(card, Message::CancelSignOut))
     }
 
-    /// Library choice before a fresh cookie import over an existing
+    /// Library choice before a sign-in over an existing
     /// local library: keep the playlists (CTA) or start fresh. Both
     /// replace favorites with the account's and drop pending pushes.
-    /// Scrim/Esc/Cancel imports nothing and clears nothing.
+    /// Scrim/Esc/Cancel opens no window and clears nothing.
     #[cfg(feature = "innertube")]
     pub(crate) fn import_choice_dialog(&self) -> Option<iced::Element<'_, Message>> {
         use iced::widget::{button, column, container, text};
@@ -284,13 +221,13 @@ impl AppState {
                         .import_choice_body(prompt.favorites, prompt.playlists)
                 )
                 .size(12)
-                .color(MUTED),
+                .color(tk().text_muted),
                 text(self.language.import_choice_keep_hint())
                     .size(12)
-                    .color(MUTED),
+                    .color(tk().text_muted),
                 text(self.language.import_choice_fresh_hint())
                     .size(12)
-                    .color(MUTED),
+                    .color(tk().text_muted),
                 // Wraps on narrow windows instead of clipping a button.
                 iced::widget::Row::with_children(vec![
                     button(btn_text(self.language.import_choice_keep(), 12))
@@ -343,7 +280,7 @@ impl AppState {
                 text(self.language.delete_playlist_title()).size(16),
                 text(self.language.delete_playlist_body(&title, n))
                     .size(12)
-                    .color(MUTED),
+                    .color(tk().text_muted),
                 iced::widget::row![
                     button(btn_text(self.language.delete_playlist(), 12))
                         .style(accent_button)
@@ -457,7 +394,9 @@ impl AppState {
         use iced::Fill;
         let form = self.new_playlist.as_ref()?;
         let import = form.mode == NewPlaylistMode::Import;
-        let label = |s: String| text(s).size(12).color(MUTED);
+        // Queue save: same form, Create only, with the song count.
+        let saving_queue = form.saving_queue;
+        let label = |s: String| text(s).size(12).color(tk().text_muted);
         let field = |placeholder: String, value: &str| {
             text_input(&placeholder, value)
                 .style(rounded_input)
@@ -482,8 +421,14 @@ impl AppState {
             .width(iced::Length::Shrink)
         };
         let header = row![
-            text(self.language.new_playlist()).size(18).width(Fill),
-            button(btn_icon("x", 16.0, MUTED))
+            text(if saving_queue {
+                self.language.save_queue()
+            } else {
+                self.language.new_playlist()
+            })
+            .size(18)
+            .width(Fill),
+            button(btn_icon("x", 16.0, tk().text_muted))
                 .style(icon_hover)
                 .on_press(Message::CloseNewPlaylist)
                 .padding(6),
@@ -507,15 +452,31 @@ impl AppState {
                 .height(iced::Length::Fixed(1.0)),
         ];
         let mut fields = column![].spacing(14);
+        if saving_queue {
+            fields = fields.push(label(
+                self.language.save_queue_songs(form.seed_tracks().len()),
+            ));
+            // Only when there is a tail to leave out (a song radio's
+            // songs all live there).
+            if !form.seed_autoplay.is_empty() {
+                fields = fields.push(
+                    iced::widget::toggler(form.include_autoplay)
+                        .label(self.language.save_queue_include_autoplay())
+                        .on_toggle(Message::SaveQueueIncludeAutoplay)
+                        .text_size(13)
+                        .style(red_toggle),
+                );
+            }
+        }
         if import {
             // Which links work lives in the tooltip, keeping the form
             // itself short.
             let info = iced::widget::tooltip(
-                btn_icon("info", 14.0, MUTED),
+                btn_icon("info", 14.0, tk().text_muted),
                 container(
                     text(self.language.new_playlist_link_tooltip())
                         .size(12)
-                        .color(iced::Color::WHITE),
+                        .color(tk().text),
                 )
                 .style(floating_panel_bg)
                 .padding([8, 10])
@@ -530,7 +491,7 @@ impl AppState {
             let csv: Option<iced::Element<'_, Message>> = Some(
                 button(
                     row![
-                        btn_icon("file-up", 14.0, iced::Color::WHITE),
+                        btn_icon("file-up", 14.0, tk().text),
                         btn_text(self.language.new_playlist_choose_file(), 12),
                     ]
                     .spacing(6)
@@ -629,7 +590,7 @@ impl AppState {
             fields = fields.push(label(self.language.new_playlist_local_hint()).size(11));
         }
         if let Some(err) = &form.error {
-            fields = fields.push(text(err.clone()).size(12).color(ACCENT));
+            fields = fields.push(text(err.clone()).size(12).color(tk().accent));
         }
         let cta = if let (true, Some((done, total))) = (form.busy, form.progress) {
             self.language.new_playlist_progress(done, total)
@@ -637,6 +598,8 @@ impl AppState {
             self.language.new_playlist_importing()
         } else if import {
             self.language.new_playlist_import()
+        } else if saving_queue {
+            self.language.save_queue_cta()
         } else {
             self.language.new_playlist_create()
         };
@@ -653,7 +616,11 @@ impl AppState {
         ]
         .spacing(8)
         .align_y(iced::alignment::Vertical::Center);
-        let mut content = column![tabs, fields].spacing(16);
+        let mut content = if saving_queue {
+            column![fields].spacing(16)
+        } else {
+            column![tabs, fields].spacing(16)
+        };
         // Import finished with notes: the summary replaces the form (the
         // playlist is already created and open behind the dialog).
         if let Some(sum) = &form.summary {
@@ -673,13 +640,13 @@ impl AppState {
                 )]
                 .spacing(3);
                 for m in sum.missing.iter().take(SHOWN) {
-                    list = list.push(text(format!("· {m}")).size(12).color(MUTED));
+                    list = list.push(text(format!("· {m}")).size(12).color(tk().text_muted));
                 }
                 if sum.missing.len() > SHOWN {
                     list = list.push(
                         text(self.language.import_summary_more(sum.missing.len() - SHOWN))
                             .size(12)
-                            .color(MUTED),
+                            .color(tk().text_muted),
                     );
                 }
                 notes = notes.push(list);
@@ -764,18 +731,18 @@ impl AppState {
                     .height(iced::Length::Fixed(PILL_H))
                     .into()];
             if self.update_checking {
-                items.push(Self::spinner_frame(self.spin_frame, 12.0, MUTED));
+                items.push(Self::spinner_frame(self.spin_frame, 12.0, tk().text_muted));
                 items.push(
                     text(self.language.checking_for_updates())
                         .size(12)
-                        .color(MUTED)
+                        .color(tk().text_muted)
                         .into(),
                 );
             } else if self.update_checked {
                 items.push(
                     text(self.language.up_to_date(crate::APP_VERSION))
                         .size(12)
-                        .color(MUTED)
+                        .color(tk().text_muted)
                         .into(),
                 );
             }
@@ -792,7 +759,7 @@ impl AppState {
         use iced::widget::text;
         text(self.language.needs_update_check())
             .size(12)
-            .color(MUTED)
+            .color(tk().text_muted)
             .into()
     }
 
@@ -819,14 +786,17 @@ impl AppState {
         if !info.notes.trim().is_empty() {
             body.push(
                 container(
-                    scrollable(text(info.notes.clone()).size(12).color(MUTED).width(Fill))
-                        .direction(iced::widget::scrollable::Direction::Vertical(slim_bar()))
-                        .style(move |t, s| {
-                            slim_scroll_alpha(t, s, self.scroll_opacity("update-notes"))
-                        })
-                        .on_scroll(|v| Message::Scrolled("update-notes", v.absolute_offset().y))
-                        .height(iced::Length::Fixed(notes_h))
-                        .width(Fill),
+                    scrollable(
+                        text(info.notes.clone())
+                            .size(12)
+                            .color(tk().text_muted)
+                            .width(Fill),
+                    )
+                    .direction(iced::widget::scrollable::Direction::Vertical(slim_bar()))
+                    .style(move |t, s| slim_scroll_alpha(t, s, self.scroll_opacity("update-notes")))
+                    .on_scroll(|v| Message::Scrolled("update-notes", v.absolute_offset().y))
+                    .height(iced::Length::Fixed(notes_h))
+                    .width(Fill),
                 )
                 .width(Fill)
                 .into(),
@@ -843,26 +813,26 @@ impl AppState {
                                 .style(import_bar),
                             text(self.language.update_progress(pct.round() as u64))
                                 .size(12)
-                                .color(MUTED),
+                                .color(tk().text_muted),
                         ]
                         .spacing(4)
                         .into()
                     }
                     _ => row![
-                        Self::spinner_frame(self.spin_frame, 12.0, ACCENT),
+                        Self::spinner_frame(self.spin_frame, 12.0, tk().accent),
                         text(self.language.update_progress_unknown())
                             .size(12)
-                            .color(MUTED),
+                            .color(tk().text_muted),
                     ]
                     .spacing(6)
                     .align_y(iced::alignment::Vertical::Center)
                     .into(),
                 },
                 _ => row![
-                    Self::spinner_frame(self.spin_frame, 12.0, ACCENT),
+                    Self::spinner_frame(self.spin_frame, 12.0, tk().accent),
                     text(self.language.update_installing())
                         .size(12)
-                        .color(MUTED),
+                        .color(tk().text_muted),
                 ]
                 .spacing(6)
                 .align_y(iced::alignment::Vertical::Center)
@@ -1043,7 +1013,7 @@ impl AppState {
                     .last_sync(&self.language.sync_ago(self.last_sync_unix, now_unix())),
             )
             .size(12)
-            .color(MUTED),
+            .color(tk().text_muted),
             row![
                 button(self.busy_content(self.language.sync_now(), 12.0))
                     .style(accent_button)
@@ -1057,6 +1027,7 @@ impl AppState {
             ]
             .spacing(8)
             .align_y(iced::alignment::Vertical::Center),
+            self.report_plays_setting(),
         ]
         .spacing(4)
         .into()
@@ -1068,7 +1039,7 @@ impl AppState {
         use iced::widget::text;
         text(self.language.needs_innertube_sync())
             .size(12)
-            .color(MUTED)
+            .color(tk().text_muted)
             .into()
     }
 
@@ -1121,7 +1092,7 @@ impl AppState {
     #[cfg(feature = "innertube")]
     pub(crate) fn sync_spinner(&self) -> iced::Element<'_, Message> {
         if self.syncing() {
-            Self::spinner_frame(self.spin_frame, 14.0, ACCENT)
+            Self::spinner_frame(self.spin_frame, 14.0, tk().accent)
         } else {
             iced::widget::Space::new()
                 .width(iced::Length::Fixed(14.0))
@@ -1146,7 +1117,7 @@ impl AppState {
             // (`accent_button`), where the accent glyph would vanish.
             row![
                 btn_text(label, size),
-                Self::spinner_frame(self.spin_frame, 12.0, iced::Color::WHITE),
+                Self::spinner_frame(self.spin_frame, 12.0, tk().text),
             ]
             .spacing(6)
             .align_y(iced::alignment::Vertical::Center)
@@ -1232,15 +1203,15 @@ impl AppState {
                     row![
                         text(self.language.importing_title())
                             .size(13)
-                            .color(iced::Color::WHITE),
+                            .color(tk().text),
                         Space::new().width(Fill),
-                        text(pct_label).size(13).color(ACCENT),
+                        text(pct_label).size(13).color(tk().accent),
                     ]
                     .spacing(8)
                     .width(Fill)
                     .align_y(iced::alignment::Vertical::Center),
                     progress_bar(0.0..=100.0, pct).girth(8).style(import_bar),
-                    text(counts).size(11).color(MUTED),
+                    text(counts).size(11).color(tk().text_muted),
                 ]
                 .spacing(4),
             )
@@ -1263,14 +1234,17 @@ impl AppState {
         {
             use iced::widget::{column, text};
             let body: iced::Element<'_, Message> = if self.error_log.is_empty() {
-                text(self.language.no_errors()).size(12).color(MUTED).into()
+                text(self.language.no_errors())
+                    .size(12)
+                    .color(tk().text_muted)
+                    .into()
             } else {
                 column(
                     self.error_log
                         .iter()
                         .rev()
                         .take(10)
-                        .map(|e| text(e.clone()).size(11).color(MUTED).into())
+                        .map(|e| text(e.clone()).size(11).color(tk().text_muted).into())
                         .collect::<Vec<_>>(),
                 )
                 .spacing(2)
@@ -1306,7 +1280,7 @@ impl AppState {
                     self.search_cache.len(),
                 ))
                 .size(12)
-                .color(MUTED),
+                .color(tk().text_muted),
             ]
             .spacing(4)
             .into()
@@ -1319,7 +1293,7 @@ impl AppState {
         use iced::widget::text;
         text(self.language.needs_innertube_import())
             .size(12)
-            .color(MUTED)
+            .color(tk().text_muted)
             .into()
     }
 
@@ -1427,13 +1401,81 @@ impl AppState {
             || self.pl_search_expand != self.pl_search_expand_target()
             || self.drag_gap != self.drag_gap_target()
             || self.scroll_fading()
-            || self.pipeline_busy()
-            || self.artist_full_loading.is_some()
+            || self.spinner_running()
+            || self.pending.is_some()
             || self.lyrics_gliding()
             || self.verse_gliding()
             || self.modal_animating()
+            || self.accent_glide.is_some()
+            || self.drag_edge_velocity().is_some()
+    }
+
+    /// Any loader glyph turning: the shared `spin_frame` advances one
+    /// step per `Animate` tick while this holds (never more, so two
+    /// spinners at once keep the same speed).
+    pub(crate) fn spinner_running(&self) -> bool {
+        self.pipeline_busy()
+            || self.artist_full_loading.is_some()
             || self.update_checking
             || self.update_phase != UpdatePhase::Idle
+            || self.cast_spinning()
+            || self.loading_track.is_some()
+            || self.pending_spinning()
+            || self.skeleton_showing()
+    }
+
+    /// The live row drag's list and its edge auto-scroll speed (px per
+    /// second, negative = up), when the cursor sits in an edge zone and
+    /// the list can still move that way. Armed (not yet live) drags,
+    /// stale playlist drags and hidden lists never scroll.
+    pub(crate) fn drag_edge_velocity(&self) -> Option<(&'static str, f32)> {
+        let key = if self.drag.is_some_and(|d| d.live) && self.queue_list_visible() {
+            "queue"
+        } else if self.pl_drag.is_some_and(|d| d.live)
+            && self
+                .pl_drag_id
+                .as_deref()
+                .is_some_and(|id| matches!(&self.route, Route::PlaylistDetail(open) if open == id))
+        {
+            "body"
+        } else {
+            return None;
+        };
+        let view = self.scroll_views.get(key)?;
+        let v = drag_edge_speed(*view, self.cursor?);
+        (v != 0.0).then_some((key, v))
+    }
+
+    /// One auto-scroll step for the current frame (see
+    /// [`Self::drag_edge_velocity`]). The rows' hover lanes re-evaluate
+    /// as the list slides under the cursor, so the slot follows.
+    pub(crate) fn drag_edge_scroll_task(&self) -> Option<iced::Task<Message>> {
+        let (key, v) = self.drag_edge_velocity()?;
+        let id = if key == "queue" {
+            QUEUE_SCROLL_ID
+        } else {
+            BODY_SCROLL_ID
+        };
+        let dy = v * ANIM_TICK_MS as f32 / 1000.0;
+        Some(iced::advanced::widget::operate(
+            iced::advanced::widget::operation::scrollable::scroll_by::<Message>(
+                iced::widget::Id::new(id),
+                iced::advanced::widget::operation::scrollable::AbsoluteOffset { x: 0.0, y: dy },
+            ),
+        ))
+    }
+
+    /// Cast picker spinner running: a scan or a connect in flight with
+    /// the picker open (closed, nothing shows it, so no ticks).
+    pub(crate) fn cast_spinning(&self) -> bool {
+        #[cfg(feature = "cast")]
+        {
+            self.cast.open && (self.cast.scanning || self.cast.connecting.is_some())
+        }
+        #[cfg(not(feature = "cast"))]
+        {
+            false
+        }
     }
 
     /// Scrollbar opacity for a scrollable key (0 when never scrolled).
@@ -1658,17 +1700,57 @@ impl AppState {
                     )
                 })
                 .collect(),
+            SelectMenu::Theme => std::iter::once((
+                self.language.theme_system(),
+                self.theme_pick == THEME_SYSTEM,
+                Message::ThemeSelected(THEME_SYSTEM.to_string()),
+            ))
+            .chain(self.themes.iter().map(|t| {
+                (
+                    t.name.clone(),
+                    t.id == self.theme_pick,
+                    Message::ThemeSelected(t.id.clone()),
+                )
+            }))
+            .collect(),
+            SelectMenu::ThemeLight | SelectMenu::ThemeDark => self
+                .themes_for_mode(*kind == SelectMenu::ThemeLight)
+                .map(|t| {
+                    let (current, msg) = if *kind == SelectMenu::ThemeLight {
+                        (&self.theme_light, Message::ThemeLightSelected(t.id.clone()))
+                    } else {
+                        (&self.theme_dark, Message::ThemeDarkSelected(t.id.clone()))
+                    };
+                    (t.name.clone(), t.id == *current, msg)
+                })
+                .collect(),
+        };
+        // Theme rows lead with a swatch strip (window, surface, accent,
+        // text), in the same order as `rows` ("Follow system" has none).
+        let swatches: Vec<Option<[iced::Color; 4]>> = match kind {
+            SelectMenu::Theme => std::iter::once(None)
+                .chain(self.themes.iter().map(|t| Some(theme_swatches(t))))
+                .collect(),
+            SelectMenu::ThemeLight | SelectMenu::ThemeDark => self
+                .themes_for_mode(*kind == SelectMenu::ThemeLight)
+                .map(|t| Some(theme_swatches(t)))
+                .collect(),
+            _ => Vec::new(),
         };
         let mut menu_rows: Vec<iced::Element<'_, Message>> = Vec::with_capacity(rows.len());
-        for (label, active, msg) in rows {
+        for (i, (label, active, msg)) in rows.into_iter().enumerate() {
             let text = if active {
-                btn_text(label, 14).color(ACCENT)
+                btn_text(label, 14).color(tk().accent)
             } else {
-                btn_text(label, 14).color(iced::Color::WHITE)
+                btn_text(label, 14).color(tk().text)
+            };
+            let content = match swatches.get(i).copied().flatten() {
+                Some(colors) => row![swatch_strip(colors), text],
+                None => row![text],
             };
             menu_rows.push(
                 row_button(
-                    row![text]
+                    content
                         .spacing(8)
                         .align_y(iced::alignment::Vertical::Center)
                         .width(Fill),
@@ -1729,12 +1811,21 @@ impl AppState {
             // Album menus also open from the album page and artist
             // page cards: any album the app can list (or fetch) counts.
             CollectionMenu::Album(id) => {
-                self.results.albums.iter().any(|a| &a.id == id)
+                self.album_hit(id).is_some()
                     || self.album_browse_id(id).is_some()
                     || !self.album_display_tracks(id).is_empty()
             }
-            CollectionMenu::Artist(id) => self.results.artists.iter().any(|a| &a.id == id),
-            CollectionMenu::Playlist(id) => self.results.playlists.iter().any(|p| &p.id == id),
+            // Search-card menus close once their hit leaves the results
+            // (page entities never drop, so they cannot tell).
+            // The artist page's own menu (header button, right-click)
+            // counts while that page is open, by route or channel id.
+            CollectionMenu::Artist(id) => {
+                self.results.artists.iter().any(|a| &a.id == id)
+                    || self.artist_meta.contains_key(id)
+                    || matches!(&self.route, Route::Artist(r)
+                        if r == id || self.artist_channel_id(r).as_deref() == Some(id.as_str()))
+            }
+            CollectionMenu::Playlist(id) => self.remote_playlist_hit(id).is_some(),
             CollectionMenu::HomeAlbum { album, artist } => self
                 .catalog
                 .values()

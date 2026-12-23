@@ -17,6 +17,11 @@
     `yutu-core` / `yutu-player`. Iced 0.14 with `tokio`, `image`, `svg`
     features.
   - `crates/yutu-desktop`: MPRIS2 D-Bus service, tray model, macOS notes.
+  - `crates/yutu-cast`: cast to network speakers: discovery (mDNS +
+    SSDP), Google Cast (CASTV2) and DLNA/UPnP sessions, local relay.
+  - `src/login/`: `yutu-mux-login`, the Sign in with Google window
+    (wry + tao on the system webview). The root package's second
+    `[[bin]]`, shipped beside `yutu-mux`; uses no workspace crate.
   - `packaging/install.sh`: Linux/macOS per-user installer; dependency
     setup plus prebuilt tarball/dmg download only, never compiles,
     desktop launcher or macOS app bundle.
@@ -26,7 +31,10 @@
   - `src/main.rs`: wires MPRIS `serve` + `watch_and_signal` loop, then
     runs `yutu_ui::run`.
 - Dependency rule (hard): `yutu-ui -> yutu-player -> yutu-core`.
-  `yutu-desktop` depends only on `yutu-core`. No cycles.
+  `yutu-desktop` and `yutu-cast` depend only on `yutu-core`
+  (`yutu-ui` uses `yutu-cast` behind the default `cast` feature).
+  Only `yutu-mux-login` may use wry/tao: the app binary spawns it and
+  must never link a web engine (`tests/link_check.rs`). No cycles.
   UI never touches HTTP or audio directly: it goes through traits/tasks.
 
 ## 2. Locked product decisions (do not relitigate)
@@ -38,8 +46,27 @@
   `AudioOut` shields the UI from backend choice. EQ is honestly mpv-only;
   rodio must say so in the UI, never fake it. EQ bands are 1-octave-wide
   (`t=o:w=1`): Hertz widths are inaudible 1 Hz slivers on music.
-- Resolver: **yt-dlp sidecar primary** (`--get-url --quiet --no-warnings`,
-  AAC preferred). Raw rustypipe path removed.
+- Resolver: **direct visionOS `player` request first**
+  (`yutu_core::direct_player`, ~0.3s, one cached `visitorData` token),
+  **yt-dlp sidecar fallback** (`--get-url --quiet --no-warnings`, ~2.5s,
+  AAC preferred), both AAC first. Raw rustypipe path removed. The
+  direct path is anonymous and plain-URL only; any failure falls to
+  yt-dlp, and client-level ones (bot check after a fresh token,
+  ciphered URLs, a stream refused past 1 MiB by the late-byte probe,
+  mpv never opening a stream, its 7s budget) rest it for 10 min.
+  Live check: `direct_resolve_plays_past_one_mib_live` (ignored,
+  network). Signed-in sessions owed a Premium attempt go first through
+  `yutu_core::premium_player`: signed-in `WEB_REMIX` `player` POST
+  (`signatureTimestamp` from the player script), itag 141, `n`/sig
+  solved by the bundled yt-dlp EJS solver (`assets/ejs/`, pinned by
+  hash, update per its README) in Deno or Node 20+ with no permissions
+  (never pass cookies or `--allow-*` to the runtime). Player
+  preprocessed once per version (`<data>/player/`, warmed at boot).
+  ATV song without 141 on a never-Premium session = not Premium
+  (shared 30 min backoff via `ytdlp::record_premium`); engine failures
+  rest it 10 min and fall to yt-dlp's signed-in run below. Live check:
+  `premium_resolves_itag_141_natively_live` (ignored).
+  Next-song prefetch fires 5s into a song (`PREFETCH_AFTER_SECS`).
   Signed-in cookie sessions try `web_music` first for Premium 256 kbps
   AAC (itag 141), player JS variant `tv` pinned first then yt-dlp's
   default (`PREMIUM_JS_VARIANTS`: the challenge solver can break on one
@@ -70,15 +97,37 @@
   use a hyphen, comma, colon, or the `·` separator instead.
 - Search-only UX: no video-ID paste field. The one paste field is the
   New playlist dialog's playlist-link import (playlists only).
-- Theme: vivid red accent `ACCENT = #FF0033` (user override of the
-  former soft `#E62117`; pure-red family allowed from Round 11),
-  hover `#FF3366`. Dark Spotify-style surfaces,
-  rounded inputs/surfaces. Glyphs on red are always white for contrast.
-- Auth: cookies-only UI (the Google sign-in section was removed; the
-  OAuth device-flow backend stays for legacy saved sessions only).
-  Cookie-file import is the login path. Never paste cookie contents;
-  secrets only via env vars at test time. Signed-in cookie rows carry
-  no import button: Sync now (Sync section) is the one refresh.
+- Theme: the default (built-in Dark) keeps the vivid red accent
+  `#FF0033` (hover `#FF3366`), dark Spotify-style surfaces and rounded
+  inputs/surfaces. Themes (`docs/THEMES.md`) change colors plus a
+  fixed set of style options (shapes, font, background, icons, layout,
+  player bar controls), never behavior: views read semantic tokens via
+  `tk()` (`theme.rs`), never literal colors
+  (`views_use_theme_tokens_not_raw_colors` enforces it), and radii
+  through `tk().shape` / `card_r` / `button_r`. Glyphs on
+  the accent use `on_accent` (kept readable, never assume white);
+  content over cover art uses `ART_FG` (always white).
+- Auth: cookie sessions only (the OAuth device-flow backend stays for
+  legacy saved sessions only). **Sign in with Google** is the main
+  login path: the `yutu-mux-login` helper opens Google's page in the
+  system webview (incognito), and once music.youtube.com has a
+  `SAPISID` it prints `cookie <header>` (else `cancelled` /
+  `failed <why>`) on stdout, the only channel the session travels on
+  (never argv/env/file; helper stderr dropped). The app finds it beside
+  its own exe (then absolute `PATH`), never links a web engine itself
+  (the UI stays pure Iced) and, without it, says the window is not
+  installed. No cookie-file import in the UI (every package ships the
+  helper; the Flatpak uses the GNOME runtime for WebKitGTK); core's
+  `CookieAuth::from_file` stays for tests (`YUTU_TEST_COOKIE_FILE`).
+  The session stays fresh like a browser tab's
+  (`yutu_core::cookie_refresh`): `RotateCookies` every 10 min plus the
+  connect page's `Set-Cookie` (youtube.com-wide only, no deletions,
+  tagged by `SAPISID`), saved back to the keychain; it starts only
+  once this run read the keychain (`session_unlocked`, no prompts) and
+  a 401 signs out with a failure line (`session_gen` drops stale
+  answers). Never paste cookie contents; secrets only via env
+  vars at test time. Signed-in cookie rows carry no import button:
+  Sync now (Sync section) is the one refresh.
 
 ## 3. Behavioral contracts (regressions live here)
 
@@ -136,8 +185,9 @@
   `sidebar_w` / `right_w`. Minimum window 360 x 480.
   Content follows `content_width()`: rows drop the heart < 480,
   headers stack < 560, quick picks single column < 600, Now Playing
-  two-column >= 900 (hero fixed, lyrics scroll alone; follow math
-  uses `LYRIC_STEPPER_H` there), Wide caps the body at 1400. Row
+  two-column once art + lyrics fit (`NP_TWO_COL_MIN_CONTENT`, body
+  height `NP_TWO_COL_MIN_BODY_H`) (hero and provider stepper fixed, only
+  the lyrics scroll; grows with `np_scale`), Wide caps the body at 1400. Row
   titles ellipsize to a per-frame char budget (`row_title_chars`).
 - **Link import prefers songs**: every music video row (OMV/UGC) of an
   imported playlist is swapped for its song version via one filtered
@@ -163,6 +213,8 @@
   app's cursor, layout mode or drag arming. Views/titles/themes go
   through `view_for` / `title_for` / `theme_for`; `view()` stays the
   main window. Lyrics toggle resizes downward, kept in `mini_lyrics`.
+  The progress ring seeks (press/drag on the ring band, `ring_hit`;
+  the art inside still drags the window) via `SeekPreview`/`SeekRelease`.
   Own app id `yutu-mux-mini` (README has the Hyprland rule). Position
   saved in `mini_pos`: window `Moved` events (X11/macOS/Windows), or
   `hyprctl` under Hyprland (read on close, moved back on open, top
@@ -176,9 +228,13 @@
   re-pin the size hints. macOS only: the Metal layers are pinned to
   top-left gravity (no stretched frame on resize). Windows only: the
   window is opaque (iced's DX12 surface cannot be transparent), sized
-  to the capsule, DWM-rounded; Open/Close replace the title on hover. Synced ticker (`ticker_lines`): the current
-  verse is never cut; it steps down `MINI_TICKER_LAYOUTS` (smaller
-  size, then fewer neighbors) until it fits. Neighbors: 1 line each.
+  to the capsule, DWM-rounded; Open/Close replace the title on hover. Synced ticker (`ticker_lines`): no verse is
+  ever cut. Each is broken once at the size it takes as the current
+  line (`ticker_verse`, steps down `MINI_TICKER_SIZES` when long, by
+  the verse alone) and keeps those lines current or not: no word
+  hops lines. Neighbors (±1, ±2) always show; rows fade toward the
+  ticker edges (`wheel_rows`, `MINI_EDGE_FADE`), never the current
+  verse, so long verses still show what is before and after them.
   It renders as a wheel (`wheel_layout`, current line on the center
   band) and glides 450ms between lines (`TickerGlide`, `wheel_frame`).
   `update` calls `verse_sync` after every message (the position
@@ -202,9 +258,11 @@
   mini ticker); `lyric_row_h` and the ticker fit
   (`ticker_slot_height`) count the romaji line.
 - **Sign-in library choice + playlist sync state**
-  (`playlist_sync.rs`): a fresh cookie import over a non-empty local
-  library opens the `ImportChoice` dialog (Keep my playlists / Start
-  fresh / Cancel). Both drop favorites, dislikes and every pending
+  (`playlist_sync.rs`): Sign in with Google over a non-empty local
+  library first opens the `ImportChoice` dialog (Keep my playlists /
+  Start fresh / Cancel; `ctl sign-in keep|fresh` answers it). The pick
+  opens the window and applies only once it signs in (cancel clears
+  nothing). Both drop favorites, dislikes and every pending
   push (`reset_library`); Keep turns synced lists missing from the
   account into device-only copies instead of pruning them. An empty
   library still drops pending pushes, silently. Playlist headers show
@@ -224,6 +282,113 @@
   `yutu-mux ctl`) unless the user explicitly asks for it (see the
   workflow rules); when asked, drive it with `ctl` (state, play,
   search, nav, screenshot) rather than synthetic input.
+- **Themes** (`yutu_core::theme`, `yutu-ui/src/themes.rs`): a theme
+  is data (TOML or JSON): `base` + optional semantic colors,
+  omitted keys derived from the set ones, an unchanged base stays
+  byte-identical. Built-ins are bundled `.toml` files; user files in
+  `<data>/themes/` (beside the library db) replace a built-in of the
+  same id. Picks persist (`theme`, `theme_light`, `theme_dark`,
+  `accent_from_art`); `system` follows iced's system theme events.
+  Resolve enforces WCAG floors (`CONTRAST_RULES`, `ensure_contrast`):
+  never hand-check a color, and built-ins must parse warning-free.
+  Backdrop veils thicken over bright/dark covers (`art_tones`,
+  `backdrop_veil_floor`); the logo takes accent + text colors.
+  Every change goes through `apply_theme` (live tokens are
+  thread-local). Reload on button, `ctl theme reload` and main
+  window focus. Art accent: read from the cover on disk (Tick),
+  keyed by cover URL + window color, glides `ACCENT_GLIDE_MS`.
+  Style sections (`yutu_core::theme_style`, all optional, defaults
+  are the app's own look: the default theme must stay pixel-identical,
+  check with layout snapshots against the base branch): `[shape]`
+  lands in `Tokens.shape` (default radii pass through unchanged:
+  `card_r(8.0) == 8.0`), `layout.density` in `density_pads` (center
+  math uses `window_pad_x()` / `panel_gap()`, never the Normal
+  consts). `layout.player = top`: the search popup lives inside the
+  body Stack (bar height unknown), hover gating uses
+  `in_player_zone`. `layout.library = right`: panel order, overlays,
+  edge hover (`edge_latch`), pin icons, Narrow drawer buttons and
+  `left_slot_w` all mirror. `[player_bar]` places `BarItem`s (existing
+  messages only, `play` always kept); themed groups drop their last
+  items to fit (`fit`), the default bar keeps its tuned squeeze;
+  `seek = top` moves the seek row above the groups. Palette keys
+  `player_bar` / `play_button` / `on_play_button` default to panel /
+  accent / on_accent (a play button equal to the accent follows the
+  art accent too). `density = flush` is zero gaps. User guide:
+  `docs/CREATING_A_THEME.md` (its TOML blocks must parse warning-free,
+  `creating_a_theme_guide_examples_parse_cleanly`).
+  Files (`theme_assets.rs`) are bare names in the themes folder,
+  read capped, once per path + mtime: background (`window_background`),
+  icon folder (`icon_override`, thread-local), font saved as the
+  `theme_font` pref and loaded by `run` at the next start (restart
+  note in Settings). `YUTU_SNAPSHOT_THEME_DIR` renders a themes
+  folder in the layout snapshots.
+- **Winamp skins** (`yutu_core::winamp`, `yutu-ui/src/classic.rs`):
+  `.wsz` read in memory with caps (8 MB file, 512 entries, 4 MB per
+  entry, 32 MB unpacked), names matched by lowercase base name, only
+  `main.bmp` required (missing sheets just go undrawn: the base skin
+  is Nullsoft's, never ship it). A theme names its skin by bare file
+  name (`skin = "x.wsz"`, paths refused); a bare `.wsz` in the folder
+  is a theme by itself, import writes an editable `.toml` beside it
+  (`skin_theme_toml`, colors pre-resolved so it loads warning-free).
+  Sprite/layout coordinates follow Webamp (MIT); tests use the
+  synthetic `fixture_wsz` (no third-party skins in the repo). The
+  classic mini player is one canvas (`ClassicWindow`) drawing a
+  `Stack`: main window, then equalizer and playlist (main EQ/PL
+  buttons, prefs `skin_eq`/`skin_pl`), resized via `sync_mini_style`.
+  Seek goes through `SeekPreview`/`SeekRelease`, bands `SetEqBand`,
+  playlist double-click `QueueJump`, Rem `RemoveFromQueue`; buttons
+  fire on release over themselves (`Message::ClassicButton`), no
+  minimize (Wayland). Every window shades (`skin_*_shade`); the time
+  flips to remaining (`skin_remaining`); clutter D toggles 1x/2x.
+  Spectrum analyzer (main box and shaded strip): libmpv exposes no
+  PCM, so mpv `af` always ends with a lavfi graph (`meter_filter`)
+  that bandpasses a mono copy into `SPECTRUM_BANDS` (19) channels
+  merged beside the real pair, one `astats` tags each band's level,
+  `pan` drops the bands (audio untouched, forced stereo). Read as
+  `af-metadata/yutumeter` (`spectrum_db`, channels 3..) on a 40ms
+  tick only while the classic player plays (`classic_vis_running`);
+  bars jump up, fall `VIS_FALL`, peaks float down. A graph that fails
+  to build kills mpv's audio: keep to core FFmpeg filters and keep
+  `analyzer_reads_band_levels_from_mpv` (ignored, libmpv) passing.
+  Held sliders show a Winamp readout in the marquee (`status_for`,
+  canvas-local). The EQ preamp (`eq_preamp`, `SetEqPreamp`) is a
+  lavfi `volume` in front of the bands (`af_chain_with_preamp`, left
+  out at 0 dB), bypassed with them, throttled and saved like a band.
+  `classic_controls_each_send_their_message` clicks every control
+  through the real widget; `every_drawn_sprite_is_loaded` guards the
+  crop list. Canvas fills draw beneath images: anything over
+  a sprite must be an image (EQ curve dots). Size `skin_scale` (1 to 4,
+  2 default): the bottom-right corner drags it, client-side (canvas
+  tracks the pointer, window grows from its fixed top-left) except on
+  Hyprland, which keeps a resized window's center: there it is a
+  compositor `drag_resize` (`ClassicResizeNative`, sizes back as
+  `MiniResized`, Tick settles after `RESIZE_SETTLE_MS`). Ends snap to
+  quarter steps and are saved. Shape from `region.txt` only on transparent
+  platforms. Decoded once per file (`sync_classic_skin`: name compare
+  per frame, stat on reload).
+- **Cast** (`yutu-cast`, `yutu-ui/src/cast.rs`, `cast` feature): a
+  speaker is one more `AudioOut` variant (`AudioOut::Cast`), so every
+  playback contract above holds unchanged. Picking a device parks the
+  local backend and reloads the current song there via the autoload
+  path (same position, same play/pause, no history entry); the slider
+  adopts the speaker's own volume (never pushes ours) and the local
+  level comes back on return. "This computer" keeps playing; a device
+  that drops returns paused (never blasts the laptop). Devices fetch
+  audio from the sink's relay (LAN address of the route to the device,
+  one random token at a time, GET/HEAD + Range), never from YouTube.
+  Sink calls never block; seek is refused until the device holds the
+  media (the UI's queued-seek retry covers it) and duration reads 0
+  until then. EQ is honestly off while casting. AirPlay/Alexa are out
+  of scope (no public sender protocol). Cast certs are self-signed:
+  not verified, like every open sender.
+- **Explicit songs** (`yutu-ui/src/explicit.rs`): `Track.explicit`
+  comes from YouTube Music's `MUSIC_EXPLICIT_BADGE` (typed rows via
+  `Explicit`, raw rows via `has_explicit_badge`, radio via the raw
+  watch page) and is sticky once true (cache, catalog). Rows show the
+  "E" label (`with_explicit_badge`). `hide_explicit` (off by
+  default) filters browse lists, recommendations and bulk plays
+  through `hides_track` / `drop_hidden`; history and the existing
+  queue stay as they are, and hiding never edits a playlist.
 - **MPRIS**: `PlayerCommand` inbox drained on Tick (≤0.5s lag) +
   1Hz `PropertiesChanged` watch loop with `Rate`. Must support
   play/pause/next/prev/seek/volume/shuffle/loop and track the timeline.
@@ -241,10 +406,19 @@
   (every menu row is that fixed height, so the anchor cannot drift).
 - Drag-drop queue: grip press + hover target + release-anywhere; ghost row
   + live preview.
+- Drag edge auto-scroll: a live (not merely armed) queue or playlist
+  drag near the list's top/bottom edge, or past it, scrolls it on the
+  `Animate` tick (`drag_edge_speed`, runs even with animations off).
+  Geometry comes from `ScrolledView` (viewports republish on every
+  redraw); row hover lanes re-fire as the list slides, so the slot
+  follows. New draggable lists use the same path.
+  A held queue drag (armed or live) keeps the hover-expanded queue
+  panel latched open (`hover_latch`); `update` re-latches from the
+  cursor once the drag ends.
 - Animations: `ease_toward` converging on a 33ms `Animate` subscription
   that only runs while `animating()` is true. Sidebars/drawer animate;
   keep steps small or motion feels clunky.
-- Sliders: custom `themed_slider` style (red rail, white round handle).
+- Sliders: custom `themed_slider` style (accent rail, `handle` knob).
   Apply `.style(themed_slider)` explicitly at every slider site.
   Stock sliders hardcode Grab/Grabbing cursors (no style knob), so all
   slider sites use `pointing_slider` (maps grab votes to Pointer).
@@ -255,7 +429,9 @@
   (`RowButton` votes Pointer when pressable, plain buttons/toggles/
   checkboxes/pick lists already do, `PointingSlider` maps the stock
   grab votes, seek bar and EQ graph vote Pointer, queue sidebar rows
-  vote Pointer via their whole-row `mouse_area` interaction). Text fields keep
+  vote Pointer via their whole-row `mouse_area` interaction). Exception:
+  the player bar's blank space (click toggles Now Playing) keeps the
+  arrow on purpose. Text fields keep
   the I-beam, disabled rows keep the arrow, invisible dismiss scrims
   keep the arrow.
 - `text_input` padding: use the widget's own `.padding(10)` **at the end
@@ -287,6 +463,10 @@
   `innertube.rs` (all song/video arms), `backend.rs`, `discovery.rs`,
   `library.rs`, plus UI test fixtures: or `E0063/E0560` will list them.
   `Album`/`Artist` do NOT share `Track` fields; don't blanket-apply.
+- `Track.album_id` = the album's browse id (`MPRE...`) from the source
+  row (never a second fetch): `ax-` album routes resolve through it
+  (`catalog_album_id`) before any title search. Merges never drop a
+  known id unless the album name changed; SQLite stores it too.
 - `thumbnail_large_url` needs `pick_large_thumb_url` (max width);
   `pick_thumb_url` stays min-width. Both return `None` on empty input.
 - Lyrics cache keyed by track id; `lyrics_content(id)` helper is shared by
@@ -302,12 +482,15 @@
   (`lyric_center_y`) and scrolls on the verse glide's clock; probes are
   ignored mid-resize (one confirms after). Only real user scrolls (not
   command echoes, clamped echoes or relayouts) light the scrollbar or
-  take over. `lyric_follow_never_bounces_on_verse_change` (ignored,
+  take over; a takeover floats the "Back to autoscroll" pill
+  (`with_resume_follow`, `LyricsResumeFollow`, `ctl lyrics follow`)
+  over the scroller. `lyric_follow_never_bounces_on_verse_change` (ignored,
   needs the renderer) checks the path frame by frame.
 
 ## 6. Features & build matrix
 
-- `yutu-ui` default = `["submit", "innertube", "mpv", "lyrics"]`
+- `yutu-ui` default = `["submit", "innertube", "mpv", "lyrics",
+  "update", "romaji", "file-picker"]` (`file-picker`: theme import)
   (the real app). Opt-in `debug-panel` shows the debug UI (error panel,
   cache census, FPS meter, full status text with failure detail) in any
   build, including dev runs: `cargo run` without it behaves like
@@ -346,7 +529,14 @@ cargo test -p yutu-ui --lib layout_snapshots -- --ignored
   `YUTU_OAUTH_CLIENT_SECRET`, `YUTU_TEST_OAUTH_FILE`,
   `YUTU_TEST_COOKIE_FILE`, `YUTU_TEST_LYRICS_VIDEO_ID`.
 - System deps: ALSA, X11/Wayland, SQLite, OpenSSL + `libmpv`
-  (`sudo pacman -S mpv` / `sudo apt install libmpv-dev` / `brew install mpv`).
+  (`sudo pacman -S mpv` / `sudo apt install libmpv-dev` / `brew install mpv`),
+  plus GTK 3 + WebKitGTK 4.1 on Linux for `yutu-mux-login`
+  (`webkit2gtk-4.1` / `libwebkit2gtk-4.1-dev`). `cargo build` builds
+  both binaries; `cargo run` builds only the one it runs, so the Unix
+  runner (`.cargo/config.toml`, `scripts/cargo-runner.sh`) builds the
+  helper before starting the app (Windows dev: `cargo build` first).
+  Packaging (tarball, macOS bundle, Windows zip/Setup, `install.sh`,
+  the in-app tarball updater) ships the helper beside the app binary.
 - GUI/audio confirmation needs a display+audio machine; headless env
   verifies logic paths only. Never ask the user to paste secrets.
 
@@ -407,12 +597,25 @@ cargo test -p yutu-ui --lib layout_snapshots -- --ignored
   suggestions, recommendations, thumb pickers.
 - `crates/yutu-core/src/auth.rs`: OAuth device flow + `OAuthPersist` +
   cookie auth (redacted Debug).
+- `crates/yutu-core/src/sign_in_window.rs`: finds and runs the
+  `yutu-mux-login` helper, parses its answer;
+  `src/login/`: the sign-in window itself.
 - `crates/yutu-core/src/app_log.rs`: file logging (`<data>/logs/`,
   7-day retention) + stderr mirror; every prod `eprintln!` routes here.
 - `crates/yutu-core/src/models.rs`: Track/Album/Artist.
 - `crates/yutu-core/src/ytdlp.rs`: yt-dlp resolver flags.
 - `crates/yutu-core/src/lyrics_providers.rs`: `parse_lrc`, `line_at`,
   LRCLIB fetch.
+- `crates/yutu-core/src/theme.rs`: theme file model (palette keys,
+  derivation, contrast, folder scan, art accent picking).
+- `crates/yutu-core/src/theme_style.rs`: the non-color sections
+  (shape, font, images, layout, player bar) and their validation.
+- `crates/yutu-ui/src/theme_assets.rs`: theme background, icons, font.
+- `crates/yutu-ui/src/theme.rs` / `themes.rs`: live tokens and style
+  fns / theme catalog, picks, Settings block, art accent.
+- `crates/yutu-ui/assets/themes/`: built-in themes (user format).
+- `crates/yutu-core/src/winamp.rs` / `crates/yutu-ui/src/classic.rs`:
+  Winamp `.wsz` reading, sprites, skin palette / classic mini player.
 - `crates/yutu-ui/src/mini_player.rs`: mini player window (settings,
   pill view, progress ring, lyrics ticker, per-window dispatch).
 - `crates/yutu-ui/src/i18n.rs`: app `Language`, Fluent lookup with

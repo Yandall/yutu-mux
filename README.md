@@ -4,6 +4,7 @@ Native Rust YouTube Music desktop app. Iced UI (no webview). Linux, macOS, and W
 
 ## Content
 
+- [Highlights](#highlights)
 - [Features](#features)
 - [Screenshots](#screenshots)
 - [Install](#install)
@@ -11,25 +12,61 @@ Native Rust YouTube Music desktop app. Iced UI (no webview). Linux, macOS, and W
   - [Windows](#windows)
   - [Manual development build](#manual-development-build)
 - [Sign in](#sign-in)
+- [Cast to speakers](#cast-to-speakers)
 - [Mini player](#mini-player)
 - [Disclaimer of use](#disclaimer-of-use)
 - [Layout](#layout)
 - [Contributing](#contributing)
 - [License](#license)
 
+## Highlights
+
+- **Lightweight and native**: pure Rust with an Iced UI, no browser
+  engine or Electron inside. The whole app uses only about 100 MB of
+  memory while playing (measured on macOS).
+- **Premium quality when you have it**: signed-in YouTube Music Premium
+  accounts stream 256 kbps AAC; everyone else gets the standard 128 kbps.
+- **Synced lyrics everywhere**: time-synced lyrics from LRCLIB in Now
+  Playing, the Lyrics page and the mini player, with optional romaji
+  under Japanese lyrics so you can sing along.
+- **Mini player**: a small floating, always-on-top window with controls,
+  a progress ring tinted by the cover and a rolling lyrics ticker.
+- **Bring your playlists**: import from YouTube Music, Spotify, Apple
+  Music or Deezer links, or a CSV export. Music videos are swapped for
+  their song versions, and any playlist exports back to CSV.
+- **Your library, in sync**: sign in with Google to get your
+  playlists and likes with two-way sync; what you play lands in your
+  YouTube Music history (recommendations and recap, can be off).
+- **Better sound**: a 10-band graphic EQ and volume leveling so quiet
+  songs play as loud as the rest.
+- **Smart queue**: a manual queue kept apart from the autoplay radio
+  tail, true shuffle, repeat, and drag-to-reorder.
+- **Fits your desktop**: MPRIS and media keys (Windows media flyout
+  too), Last.fm and ListenBrainz scrobbling, a responsive layout from
+  phone-sized windows to ultrawide, English and Spanish UI, and in-app
+  updates.
+- **Scriptable**: an opt-in local control socket lets you drive the
+  running app with `yutu-mux ctl` (see [docs/CONTROL.md](docs/CONTROL.md)).
+
 ## Features
 
 - Real search, artist/album/playlist pages, queue + autoplay tail,
   shuffle/repeat, lyrics (LRCLIB), user playlists, likes/history
-- Streaming playback: mpv default (progressive URL streaming, seek,
-  EQ), rodio fallback (memory-only fetch)
 - 10-band graphic EQ (mpv-only, honest fallback message on rodio)
 - Local file scan, scrobble (Last.fm + ListenBrainz), live MPRIS
-- Cookie import sign-in with two-way library sync
-
-Honest limits: free-tier bitrate ceiling (128 kbps AAC is YouTube's,
-not ours; a signed-in Premium account streams 256 kbps AAC), no offline keep (streaming only), PO-token 403s
-surface as errors.
+- Sign in with Google with two-way library sync
+- Higher quality audio with YouTube Premium: sign in with a Premium
+  account and songs stream at 256 kbps AAC
+  instead of the free tier's 128 kbps
+- Themes: built-in light/dark and popular palettes, your own theme
+  files, accent from album art, classic Winamp skins with a Winamp
+  mini player ([docs/THEMES.md](docs/THEMES.md))
+- Theme styles beyond colors: corner shapes, outlines, spacing, font,
+  background picture, your own icons, player bar on top or bottom,
+  swapped side panels, and your pick of player bar controls (make your
+  own with [docs/CREATING_A_THEME.md](docs/CREATING_A_THEME.md))
+- Cast to speakers (experimental): play on Google Cast (Chromecast,
+  Nest, Google TV) and DLNA speakers (Sonos, smart TVs, AV receivers)
 
 ## Screenshots
 
@@ -81,10 +118,11 @@ Rust 1.99+ via `mise use -g rust@stable`. System deps:
 
 ```sh
 # Arch
-sudo pacman -S mpv alsa-lib sqlite openssl yt-dlp
+sudo pacman -S mpv alsa-lib sqlite openssl yt-dlp webkit2gtk-4.1
 # Debian/Ubuntu
 sudo apt install libasound2-dev pkg-config libx11-dev libwayland-dev \
-  libxkbcommon-dev libsqlite3-dev libssl-dev libmpv-dev yt-dlp
+  libxkbcommon-dev libsqlite3-dev libssl-dev libmpv-dev yt-dlp \
+  libgtk-3-dev libwebkit2gtk-4.1-dev
 # macOS
 brew install mpv yt-dlp
 ```
@@ -103,12 +141,34 @@ the portable tarball, `docs/TROUBLESHOOTING.md` for common failures.
 
 ## Sign in
 
-Settings imports a Netscape `cookies.txt` (private window, export via a
-"Get cookies.txt" extension). The file picker reads it, the app never
-shows its contents, the session is stored at 0600. Never paste cookie
-contents anywhere. With a Premium account, songs stream in 256 kbps
-AAC (needs a JS runtime for yt-dlp, e.g. `deno`). Details and ToS notes
+Settings > Account > **Sign in with Google** opens Google's sign-in
+page in its own window (the system web engine: WebKitGTK on Linux).
+Your password goes only to Google; the app keeps the YouTube Music
+session in the OS keychain. Never paste cookie contents anywhere.
+With a Premium account, songs stream in 256 kbps
+AAC (needs Deno or Node 20+ installed). Details and ToS notes
 in `docs/AUTH.md`.
+
+## Cast to speakers
+
+The cast button in the player bar lists the speakers on your network:
+Google Cast devices (Chromecast, Google Nest / Home, Google TV, Cast
+TVs and speaker groups) and DLNA / UPnP renderers (Sonos, most smart
+TVs, AV receivers, Kodi). Pick one and the current song moves there at
+the same position; the queue, autoplay, media keys and lyrics keep
+working, and the volume slider controls the speaker. "This computer"
+brings playback back. The equalizer is off while casting (the speaker
+decodes the audio itself).
+
+The speaker fetches the audio from a small relay inside the app, on a
+random port of your LAN address, so a firewall must allow incoming
+connections from the speaker (on Linux with `ufw`, for example, allow
+your LAN subnet). Discovery uses mDNS (UDP 5353) and SSDP (UDP 1900).
+
+Not supported: AirPlay (Apple has no public protocol for sending to
+AirPlay 2 speakers such as the HomePod) and Alexa / Echo (Amazon offers
+no local casting protocol to third-party apps). Echo speakers still work
+over Bluetooth from your system's sound settings.
 
 ## Disclaimer of use
 
@@ -120,8 +180,8 @@ account action, including suspension or termination. Use at your own
 risk: the software is provided as is, without warranty of any kind, and
 the author accepts no liability for account actions, data loss, or any
 other damages. Streaming only: the app keeps no offline copies. Cookie
-sessions are stored locally at `0600`; never share your `cookies.txt`
-or paste its contents anywhere. System package installation via the
+sessions are stored in the OS keychain (or locally at `0600`); never
+share or paste cookie contents anywhere. System package installation via the
 installer script uses `sudo` on Linux and Homebrew on macOS; review
 `packaging/install.sh` (or run with `--dry-run`) before piping it to a
 shell.
@@ -134,6 +194,7 @@ shell.
   (rodio + mpv), controller
 - `crates/yutu-ui`: Iced app shell (thin views only)
 - `crates/yutu-desktop`: MPRIS2 D-Bus service, tray model
+- `crates/yutu-cast`: cast to network speakers (Google Cast, DLNA)
 - `src/main.rs`: binary wiring
 
 ## Contributing

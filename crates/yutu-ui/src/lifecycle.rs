@@ -58,6 +58,8 @@ impl AppState {
             search_query: String::new(),
             results: SearchResults::default(),
             all_results: SearchAll::default(),
+            page_artists: Vec::new(),
+            page_albums: Vec::new(),
             queue: Queue::default(),
             liked,
             liked_order,
@@ -82,7 +84,9 @@ impl AppState {
             eq_cooldown_until: None,
             eq_dirty: false,
             eq_enabled: true,
+            volume_leveling: false,
             eq_saved: None,
+            eq_preamp: 0.0,
             seek_drag: None,
             seek_drag_at: None,
             seek_paused: false,
@@ -103,6 +107,10 @@ impl AppState {
             lyrics_provider: LyricsProvider::Lrclib,
             lyrics_manual: HashSet::new(),
             lyrics_romaji: false,
+            report_plays: true,
+            hide_explicit: false,
+            report_listened: 0.0,
+            report_sent: false,
             romaji_setup: RomajiSetup::Idle,
             romaji_lines: HashMap::new(),
             #[cfg(feature = "romaji")]
@@ -113,6 +121,9 @@ impl AppState {
             lyrics_cmds: [f32::NAN; 3],
             nav_back: Vec::new(),
             nav_forward: Vec::new(),
+            nav_back_scroll: Vec::new(),
+            nav_forward_scroll: Vec::new(),
+            body_scroll_to: None,
             home_shelves: HomeShelves::default(),
             home_shelves_key: None,
             pre_shuffle: None,
@@ -121,6 +132,11 @@ impl AppState {
             suggest_gen: 0,
             show_suggest: false,
             suggest_idx: None,
+            link_hits: Vec::new(),
+            link_enter_pending: false,
+            link_lookup: None,
+            link_missing: false,
+            link_gen: 0,
             queue_saved: None,
             queue_saved_at: None,
             pending_resume: None,
@@ -154,6 +170,28 @@ impl AppState {
             animations_enabled: true,
             anim_ms: ANIM_DEFAULT_MS,
             font_family: FontFamily::Adwaita,
+            themes: builtin_themes(),
+            theme_failures: Vec::new(),
+            theme_pick: THEME_DEFAULT.to_string(),
+            theme_light: THEME_DEFAULT_LIGHT.to_string(),
+            theme_dark: THEME_DEFAULT.to_string(),
+            system_light: false,
+            accent_from_art: None,
+            art_accent: None,
+            art_accent_url: None,
+            accent_glide: None,
+            classic: None,
+            theme_assets: Default::default(),
+            skin_scale: SKIN_SCALE_DEFAULT,
+            skin_eq: true,
+            skin_pl: true,
+            skin_main_shade: false,
+            skin_eq_shade: false,
+            skin_pl_shade: false,
+            classic_remaining: false,
+            classic_vis: crate::classic::ClassicVis::default(),
+            classic_native_resize: None,
+            classic_marquee: 0,
             language: Language::system_default(),
             ui_scale: UI_SCALE_DEFAULT,
             system_font_rows: Vec::new(),
@@ -174,7 +212,16 @@ impl AppState {
             artist_full_loading: None,
             artist_resolving: None,
             album_resolving: None,
-            artist_expanded: false,
+            pending_album: None,
+            pending_menu: None,
+            pending: None,
+            artist_pages: HashMap::new(),
+            artist_pages_order: Vec::new(),
+            artist_page_loading: None,
+            artist_grids: HashMap::new(),
+            artist_grid_loading: None,
+            album_meta: HashMap::new(),
+            artist_meta: HashMap::new(),
             drawer_scroll: 0.0,
             drawer_view_h: None,
             drawer_content_h: None,
@@ -183,6 +230,7 @@ impl AppState {
             lyrics_target_for: None,
             scroll_hint: HashMap::new(),
             scroll_offsets: HashMap::new(),
+            scroll_views: HashMap::new(),
             queue_list_shown: false,
             art_buckets: HashMap::new(),
             art_sweep_at: HashMap::new(),
@@ -229,11 +277,6 @@ impl AppState {
             last_frame: None,
             #[cfg(feature = "debug-panel")]
             view_build_ms: std::cell::Cell::new(0.0),
-            cookie_path: String::new(),
-            #[cfg(feature = "innertube")]
-            pending_cookie_cleanup: None,
-            #[cfg(feature = "innertube")]
-            pending_cookie_source: None,
             modal_anim: 0.0,
             pending_playlist_delete: None,
             pending_playlist_rename: None,
@@ -254,15 +297,20 @@ impl AppState {
             #[cfg(feature = "innertube")]
             pending_import_choice: None,
             #[cfg(feature = "innertube")]
+            sign_in_choice: None,
+            #[cfg(feature = "innertube")]
             import_keep_local: false,
             #[cfg(feature = "innertube")]
             uploading_playlists: HashSet::new(),
             #[cfg(feature = "innertube")]
             unsynced_playlists: HashSet::new(),
+            #[cfg(feature = "cast")]
+            cast: Default::default(),
             scrobble_modal_open: false,
             artwork: HashMap::new(),
             artwork_loading: HashSet::new(),
             art_blur: HashMap::new(),
+            art_blur_tone: HashMap::new(),
             art_blur_loading: HashSet::new(),
             artwork_failed: HashMap::new(),
             hydrate_cooldown: HashMap::new(),
@@ -287,6 +335,16 @@ impl AppState {
             cookie_logged_in: cookie_session_exists(),
             #[cfg(feature = "innertube")]
             login_busy: false,
+            #[cfg(feature = "innertube")]
+            sign_in_helper: yutu_core::sign_in_window::find_helper(),
+            #[cfg(feature = "innertube")]
+            sign_in_open: false,
+            #[cfg(feature = "innertube")]
+            cookie_refresh_at: None,
+            #[cfg(feature = "innertube")]
+            cookie_refresh_busy: false,
+            #[cfg(feature = "innertube")]
+            session_gen: 0,
             #[cfg(feature = "innertube")]
             import_songs: 0,
             #[cfg(feature = "innertube")]
@@ -328,6 +386,7 @@ impl AppState {
             search_gen: 0,
             search_filter: SearchFilter::All,
             playing_from: None,
+            playing_from_playlist: false,
             mix_gen: 0,
             mix_from: None,
             mpris: None,
@@ -348,6 +407,12 @@ impl AppState {
         }
         // Favorites' manual order survives restarts.
         if let Ok(store) = LibraryStore::open(&state.library_path) {
+            // Library albums looked up before: their links are instant.
+            if let Some(raw) = store.get_pref(ALBUM_LINKS_PREF).unwrap_or(None) {
+                for (route, browse) in Self::parse_album_links(&raw) {
+                    state.album_alias.insert(route, browse);
+                }
+            }
             if let Some(raw) = store.get_pref(FAVORITES_ORDER_PREF).unwrap_or(None) {
                 state.favorites_order = raw
                     .lines()
@@ -426,6 +491,7 @@ impl AppState {
                 state.language = Language::parse(&raw);
             }
         }
+        state.load_theme_prefs();
         // EQ curve survives restarts (garbage falls back to Flat): the
         // name re-derives from the gains, so nothing stored can lie;
         // the backend push stays silent (startup status belongs to
@@ -433,6 +499,12 @@ impl AppState {
         // nothing (there is no reused handle to carry stale EQ).
         if let Ok(store) = LibraryStore::open(&state.library_path) {
             state.eq_enabled = store.get_pref("eq_enabled").unwrap_or(None).as_deref() != Some("0");
+            state.eq_preamp = store
+                .get_pref("eq_preamp")
+                .unwrap_or(None)
+                .and_then(|v| v.parse::<f32>().ok())
+                .filter(|v| v.is_finite())
+                .map_or(0.0, |v| v.clamp(MIN_GAIN_DB, MAX_GAIN_DB));
             if let Some(gains) = store
                 .get_pref("eq_gains")
                 .unwrap_or(None)
@@ -441,7 +513,7 @@ impl AppState {
                 state.eq_preset =
                     EqPreset::builtin_name_for(&gains).unwrap_or_else(|| "Custom".to_string());
                 state.eq_gains = gains;
-                if state.eq_preset != "Flat" && state.eq_enabled {
+                if (state.eq_preset != "Flat" || state.eq_preamp != 0.0) && state.eq_enabled {
                     if let Some(audio) = &state.audio {
                         let preset = EqPreset {
                             name: state.eq_preset.clone(),
@@ -450,7 +522,8 @@ impl AppState {
                         // A rejected chain falls back to Flat rather
                         // than reopening mislabeled (rodio keeps the
                         // stored choice: it applies on mpv, as always).
-                        if audio.supports_eq() && audio.apply_eq(&preset).is_err() {
+                        if audio.supports_eq() && audio.apply_eq(&preset, state.eq_preamp).is_err()
+                        {
                             state.eq_preset = "Flat".to_string();
                             state.eq_gains = [0.0; BAND_COUNT];
                         }
@@ -460,7 +533,23 @@ impl AppState {
                 state.eq_gains = [0.0; BAND_COUNT];
                 state.eq_preset = "Flat".to_string();
             }
-            state.eq_saved = Some((state.eq_preset.clone(), state.eq_gains, state.eq_enabled));
+            state.eq_saved = Some((
+                state.eq_preset.clone(),
+                state.eq_gains,
+                state.eq_enabled,
+                state.eq_preamp,
+            ));
+            // Volume leveling survives restarts (silent push, like EQ;
+            // rodio keeps the stored choice for when mpv is back).
+            state.volume_leveling =
+                store.get_pref("volume_leveling").unwrap_or(None).as_deref() == Some("1");
+            if state.volume_leveling {
+                if let Some(audio) = &state.audio {
+                    if audio.supports_eq() {
+                        let _ = audio.set_leveling(true);
+                    }
+                }
+            }
         }
         // Lyrics provider survives restarts (unknown values fall back to
         // LRCLIB, which carries synced timing).
@@ -470,6 +559,10 @@ impl AppState {
             }
             state.lyrics_romaji =
                 store.get_pref("lyrics_romaji").unwrap_or(None).as_deref() == Some("1");
+            state.report_plays =
+                store.get_pref("report_plays").unwrap_or(None).as_deref() != Some("0");
+            state.hide_explicit =
+                store.get_pref("hide_explicit").unwrap_or(None).as_deref() == Some("1");
         }
         // Omitted update tag survives restarts: the auto-modal never
         // re-shows a version the user skipped (manual checks still do).
@@ -528,10 +621,19 @@ impl AppState {
         // instant (resolving takes ~1s) and the bar never flashes
         // 00:00. Stays silent until the user presses play; skipped
         // with no audio backend (first play loads as before).
-        let mut init = vec![system_font_task()];
-        if state.audio.is_some() && state.queue.current().is_some() {
+        let mut init = vec![
+            system_font_task(),
+            iced::system::theme().map(Message::SystemThemeChanged),
+        ];
+        let autoload = state.audio.is_some() && state.queue.current().is_some();
+        if autoload {
             init.push(state.autoload_current_task());
         }
+        // Fast resolvers' tokens and the Premium player, fetched now so
+        // the first click is one request (an autoload fetches the
+        // anonymous token on its own).
+        #[cfg(feature = "innertube")]
+        init.push(iced::Task::future(crate::search::warm_resolvers(!autoload)).discard());
         // Silent startup probe (best effort, never blocks the window):
         // a newer release surfaces in the status + About section, an
         // up-to-date or failed probe stays quiet (see the handler).
@@ -552,6 +654,8 @@ impl AppState {
     }
 
     pub(crate) fn go(&mut self, route: Route) {
+        // Pages opened from the current results must resolve them.
+        self.sync_page_entities();
         // Navigation always drops the drawer (it glides shut) and the
         // search popup (results take the page). Playlist manual drags
         // are scoped to one detail list, so any navigation drops them
@@ -569,12 +673,45 @@ impl AppState {
             self.playlist_filter.clear();
             self.pl_search_focused = false;
             self.nav_back.push(self.route.clone());
+            self.nav_back_scroll.push(self.body_scroll());
             if self.nav_back.len() > 50 {
                 self.nav_back.remove(0);
+                self.nav_back_scroll.remove(0);
             }
             self.nav_forward.clear();
+            self.nav_forward_scroll.clear();
+            // A new page opens at the top (browser-style): the body
+            // scrollable is one widget across routes, so it would keep
+            // the old page's offset otherwise.
+            self.set_body_scroll(0.0);
         }
         self.route = route;
+    }
+
+    /// Current page (body) scroll offset, as last reported.
+    pub(crate) fn body_scroll(&self) -> f32 {
+        self.scroll_offsets.get("body").copied().unwrap_or(0.0)
+    }
+
+    /// Queue a body scroll jump for the page being shown (applied by
+    /// `update`); the art sweep reads the new offset right away.
+    pub(crate) fn set_body_scroll(&mut self, y: f32) {
+        let y = y.max(0.0);
+        self.scroll_offsets.insert("body", y);
+        self.body_scroll_to = Some(y);
+    }
+
+    /// Command the page scrollable to an absolute y.
+    pub(crate) fn body_scroll_task(y: f32) -> iced::Task<Message> {
+        iced::advanced::widget::operate(iced::advanced::widget::operation::scrollable::scroll_to::<
+            Message,
+        >(
+            iced::widget::Id::new(BODY_SCROLL_ID),
+            iced::advanced::widget::operation::scrollable::AbsoluteOffset {
+                x: None,
+                y: Some(y),
+            },
+        ))
     }
 
     pub(crate) fn go_back(&mut self) {
@@ -589,7 +726,10 @@ impl AppState {
             self.playlist_filter.clear();
             self.pl_search_focused = false;
             self.nav_forward.push(self.route.clone());
+            self.nav_forward_scroll.push(self.body_scroll());
             self.route = prev;
+            let y = self.nav_back_scroll.pop().unwrap_or(0.0);
+            self.set_body_scroll(y);
         }
     }
 
@@ -605,25 +745,18 @@ impl AppState {
             self.playlist_filter.clear();
             self.pl_search_focused = false;
             self.nav_back.push(self.route.clone());
+            self.nav_back_scroll.push(self.body_scroll());
             self.route = next;
+            let y = self.nav_forward_scroll.pop().unwrap_or(0.0);
+            self.set_body_scroll(y);
         }
     }
 
     pub fn subscription(&self) -> iced::Subscription<Message> {
         let keys = iced::keyboard::listen().filter_map(|event| match event {
-            iced::keyboard::Event::KeyPressed { key, .. } => match key.as_ref() {
-                iced::keyboard::Key::Named(iced::keyboard::key::Named::Space) => {
-                    Some(Message::TogglePause)
-                }
-                iced::keyboard::Key::Character(" ") => Some(Message::TogglePause),
-                iced::keyboard::Key::Character("/") => Some(Message::FocusSearch),
-                iced::keyboard::Key::Character("n") => Some(Message::Next),
-                iced::keyboard::Key::Character("p") => Some(Message::Prev),
-                iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape) => {
-                    Some(Message::CloseContext)
-                }
-                _ => None,
-            },
+            iced::keyboard::Event::KeyPressed { key, modifiers, .. } => {
+                Self::key_message(&key, modifiers)
+            }
             _ => None,
         });
         // Suggest navigation lives on its own subscription so it only
@@ -692,15 +825,39 @@ impl AppState {
         .with(self.main_window)
         .filter_map(|(main, (window, msg))| main.is_none_or(|m| m == window).then_some(msg));
         let closed = iced::window::close_events().map(Message::WindowClosed);
+        // OS light/dark switches (only matters while following system,
+        // but cheap enough to always track).
+        let system_theme = iced::system::theme_changes().map(Message::SystemThemeChanged);
+        // Classic skin spectrum analyzer: only while it moves.
+        let vu = if self.classic_vis_running() {
+            iced::time::every(std::time::Duration::from_millis(VIS_TICK_MS))
+                .map(|_| Message::ClassicVisTick)
+        } else {
+            iced::Subscription::none()
+        };
+        // Classic skin title marquee: only while it scrolls.
+        let marquee = if self.classic_marquee_running() {
+            iced::time::every(std::time::Duration::from_millis(MARQUEE_STEP_MS))
+                .map(|_| Message::ClassicMarqueeTick)
+        } else {
+            iced::Subscription::none()
+        };
         // Mini window moves (X11, macOS and Windows report them, Wayland
         // never does), remembered so it reopens where the user left it.
         let mini_moved = match self.mini {
             Some(mini) => iced::event::listen_with(|event, _status, window| match event {
-                iced::Event::Window(iced::window::Event::Moved(at)) => Some((window, at)),
+                iced::Event::Window(iced::window::Event::Moved(at)) => {
+                    Some((window, Message::MiniMoved(at)))
+                }
+                // Compositor resizes (the classic window's Hyprland
+                // corner drag).
+                iced::Event::Window(iced::window::Event::Resized(size)) => {
+                    Some((window, Message::MiniResized(size)))
+                }
                 _ => None,
             })
             .with(mini.id)
-            .filter_map(|(id, (window, at))| (id == window).then_some(Message::MiniMoved(at))),
+            .filter_map(|(id, (window, msg))| (id == window).then_some(msg)),
             None => iced::Subscription::none(),
         };
         let control = if self.control_enabled {
@@ -708,8 +865,13 @@ impl AppState {
         } else {
             iced::Subscription::none()
         };
+        #[cfg(target_os = "macos")]
+        let swipe_nav = crate::macos_nav::subscription();
+        #[cfg(not(target_os = "macos"))]
+        let swipe_nav = iced::Subscription::none();
         iced::Subscription::batch([
             keys,
+            swipe_nav,
             suggest_keys,
             tick,
             events,
@@ -719,16 +881,61 @@ impl AppState {
             closed,
             mini_moved,
             control,
+            system_theme,
+            marquee,
+            vu,
         ])
+    }
+
+    /// App-level message for a key press no widget claimed.
+    /// Back/forward also arrive as keys: many mice (vendor firmware,
+    /// Solaar/logiops, Logi Options, Synapse, input remappers) send
+    /// their side buttons as the Browser Back/Forward keys (XF86Back
+    /// on Linux, VK_BROWSER_BACK on Windows) instead of mouse buttons,
+    /// so both reach `NavBack`/`NavForward`. The OS shortcut joins
+    /// them: Alt+Left/Right on Linux/Windows, Cmd+[ / Cmd+] on macOS
+    /// (Alt+arrows there are word jumps in text fields).
+    pub(crate) fn key_message(
+        key: &iced::keyboard::Key,
+        modifiers: iced::keyboard::Modifiers,
+    ) -> Option<Message> {
+        use iced::keyboard::key::Named;
+        use iced::keyboard::Key;
+        match key.as_ref() {
+            Key::Named(Named::BrowserBack | Named::GoBack) => Some(Message::NavBack),
+            Key::Named(Named::BrowserForward) => Some(Message::NavForward),
+            #[cfg(not(target_os = "macos"))]
+            Key::Named(Named::ArrowLeft) if modifiers.alt() && !modifiers.control() => {
+                Some(Message::NavBack)
+            }
+            #[cfg(not(target_os = "macos"))]
+            Key::Named(Named::ArrowRight) if modifiers.alt() && !modifiers.control() => {
+                Some(Message::NavForward)
+            }
+            #[cfg(target_os = "macos")]
+            Key::Character("[") if modifiers.logo() => Some(Message::NavBack),
+            #[cfg(target_os = "macos")]
+            Key::Character("]") if modifiers.logo() => Some(Message::NavForward),
+            Key::Named(Named::Space) | Key::Character(" ") => Some(Message::TogglePause),
+            Key::Character("/") => Some(Message::FocusSearch),
+            Key::Character("n") => Some(Message::Next),
+            Key::Character("p") => Some(Message::Prev),
+            Key::Named(Named::Escape) => Some(Message::CloseContext),
+            _ => None,
+        }
     }
 
     /// App-level message for a main window event the app tracks
     /// (cursor, size, side buttons, drag press/release).
-    fn main_event_message(event: iced::Event) -> Option<Message> {
+    pub(crate) fn main_event_message(event: iced::Event) -> Option<Message> {
         match event {
             iced::Event::Mouse(iced::mouse::Event::CursorMoved { position }) => {
                 Some(Message::CursorMoved(position))
             }
+            // The cursor is gone (left the window, or another window
+            // took focus): hover-expanded rails must not stay open.
+            iced::Event::Mouse(iced::mouse::Event::CursorLeft)
+            | iced::Event::Window(iced::window::Event::Unfocused) => Some(Message::HoverLost),
             iced::Event::Window(iced::window::Event::Resized(size)) => {
                 Some(Message::WindowResized(size))
             }
@@ -738,6 +945,8 @@ impl AppState {
                     position: Some(at), ..
                 },
             ) => Some(Message::MainMoved(at)),
+            // Back from editing a theme file: pick up the changes.
+            iced::Event::Window(iced::window::Event::Focused) => Some(Message::ReloadThemes),
             // Mouse side buttons navigate like a browser (press, not
             // release, for browser feel and no drag-commit collision).
             iced::Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Back)) => {

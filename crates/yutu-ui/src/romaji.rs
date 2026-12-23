@@ -215,18 +215,18 @@ impl AppState {
                 RomajiSetup::Idle => self.language.lyrics_romaji_hint(),
             };
             let note_color = if self.romaji_setup == RomajiSetup::Failed {
-                ACCENT_HOVER
+                tk().accent_hover
             } else {
-                MUTED
+                tk().text_muted
             };
             // Romaji is machine-made: the info tooltip says so, so a
             // wrong reading is no surprise.
             let info = tooltip(
-                btn_icon("info", 14.0, MUTED),
+                btn_icon("info", 14.0, tk().text_muted),
                 container(
                     text(self.language.lyrics_romaji_tooltip())
                         .size(12)
-                        .color(iced::Color::WHITE),
+                        .color(tk().text),
                 )
                 .style(floating_panel_bg)
                 .padding([8, 10])
@@ -261,7 +261,7 @@ impl AppState {
         let glyph = btn_icon(
             "languages",
             14.0,
-            if on { iced::Color::WHITE } else { MUTED },
+            if on { tk().on_accent } else { tk().text_muted },
         );
         let b = button(ctrl_box(glyph))
             .on_press(Message::SetLyricsRomaji(!on))
@@ -274,15 +274,17 @@ impl AppState {
     }
 
     /// One lyric verse with its romaji line beneath (when it has one).
-    /// `main` is the styled original; the romaji follows its alpha.
+    /// `main` is the styled original; the romaji follows its alpha and
+    /// sits on the same side (`align`).
     pub(crate) fn verse_with_romaji<'a>(
         &self,
         main: iced::widget::Text<'a>,
         raw: &str,
         size: f32,
         alpha: f32,
+        align: iced::alignment::Horizontal,
     ) -> iced::Element<'a, Message> {
-        self.verse_with_romaji_in(main, raw, size, alpha, None)
+        self.verse_with_romaji_in(main, raw, size, alpha, None, align)
     }
 
     /// [`Self::verse_with_romaji`] for a synced verse in a lyrics
@@ -295,8 +297,9 @@ impl AppState {
         size: f32,
         alpha: f32,
         col_w: f32,
+        align: iced::alignment::Horizontal,
     ) -> iced::Element<'a, Message> {
-        self.verse_with_romaji_in(main, raw, size, alpha, Some(col_w))
+        self.verse_with_romaji_in(main, raw, size, alpha, Some(col_w), align)
     }
 
     fn verse_with_romaji_in<'a>(
@@ -306,18 +309,19 @@ impl AppState {
         size: f32,
         alpha: f32,
         col_w: Option<f32>,
+        align: iced::alignment::Horizontal,
     ) -> iced::Element<'a, Message> {
         use iced::widget::{column, text};
         match self.romaji_line(raw) {
             Some(roma) => column![
                 main,
                 text(match col_w {
-                    Some(w) => Self::lyric_romaji_lines(roma, w),
+                    Some(w) => self.lyric_romaji_lines(roma, w),
                     None => roma.to_string(),
                 })
                 .size(romaji_size(size))
-                .color(iced::Color::from_rgba(1.0, 1.0, 1.0, alpha * 0.75))
-                .align_x(iced::alignment::Horizontal::Center)
+                .color(tk().text.scale_alpha(alpha * 0.75))
+                .align_x(align)
                 .width(iced::Fill),
             ]
             .spacing(2)

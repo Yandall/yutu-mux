@@ -172,6 +172,15 @@ impl Language {
     /// First-launch default from the system locale (`LANGUAGE`, then
     /// `LC_ALL`, `LC_MESSAGES`, then `LANG`): Spanish when the tag is
     /// `es`, English otherwise (including unset/unreadable).
+    /// Innertube `hl` code: server-side shelf titles and subtitles
+    /// come back in the UI language.
+    pub fn hl(self) -> &'static str {
+        match self {
+            Self::English => "en",
+            Self::Spanish => "es",
+        }
+    }
+
     pub fn system_default() -> Self {
         for key in ["LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG"] {
             if let Ok(value) = std::env::var(key) {
@@ -485,11 +494,26 @@ impl Language {
     pub fn clear_queue(self, n: usize) -> String {
         self.tr_args("clear-queue", &[("n", &n.to_string())])
     }
+    pub fn save_queue(self) -> String {
+        self.tr("save-queue")
+    }
+    pub fn save_queue_songs(self, n: usize) -> String {
+        self.tr_args("save-queue-songs", &[("n", &n.to_string())])
+    }
+    pub fn save_queue_cta(self) -> String {
+        self.tr("save-queue-cta")
+    }
+    pub fn save_queue_empty(self) -> String {
+        self.tr("save-queue-empty")
+    }
+    pub fn save_queue_include_autoplay(self) -> String {
+        self.tr("save-queue-include-autoplay")
+    }
+    pub fn save_queue_is_playlist(self) -> String {
+        self.tr("save-queue-is-playlist")
+    }
     pub fn nothing_playing(self) -> String {
         self.tr("nothing-playing")
-    }
-    pub fn loading_ellipsis(self) -> String {
-        self.tr("loading-ellipsis")
     }
     // Home shelves.
     pub fn quick_picks(self) -> String {
@@ -544,11 +568,26 @@ impl Language {
     pub fn no_results(self) -> String {
         self.tr("no-results")
     }
-    pub fn searching(self, dots: usize) -> String {
-        self.tr_args("searching", &[("dots", &".".repeat(dots))])
-    }
     pub fn suggest_hint(self) -> String {
         self.tr("suggest-hint")
+    }
+    pub fn link_hint(self) -> String {
+        self.tr("link-hint")
+    }
+    pub fn link_hint_open(self) -> String {
+        self.tr("link-hint-open")
+    }
+    pub fn song_count(self, n: usize) -> String {
+        self.tr_args("link-songs", &[("n", &n.to_string())])
+    }
+    pub fn playlist_sub_detail(self, detail: &str) -> String {
+        self.tr_args("playlist-sub-detail", &[("detail", detail)])
+    }
+    pub fn artist_search_hint(self) -> String {
+        self.tr("artist-search-hint")
+    }
+    pub fn link_not_found(self) -> String {
+        self.tr("link-not-found")
     }
     pub fn searching_for(self, q: &str) -> String {
         self.tr_args("searching-for", &[("q", q)])
@@ -629,17 +668,15 @@ impl Language {
     pub fn albums_section(self) -> String {
         self.tr("albums-section")
     }
-    pub fn loading_top_songs(self) -> String {
-        self.tr("loading-top-songs")
-    }
     pub fn loading_album_songs(self) -> String {
         self.tr("loading-album-songs")
     }
-    pub fn loading_playlist_songs(self) -> String {
-        self.tr("loading-playlist-songs")
-    }
     pub fn loading_playlist(self, label: &str) -> String {
         self.tr_args("loading-playlist", &[("label", label)])
+    }
+    /// Artist shelf "More" pill (opens the full list).
+    pub fn shelf_more(self) -> String {
+        self.tr("shelf-more")
     }
     pub fn show_more(self) -> String {
         self.tr("show-more")
@@ -658,6 +695,9 @@ impl Language {
     }
     pub fn mix_of(self, title: &str, artist: &str) -> String {
         self.tr_args("mix-of", &[("title", title), ("artist", artist)])
+    }
+    pub fn radio_of(self, title: &str, artist: &str) -> String {
+        self.tr_args("radio-of", &[("title", title), ("artist", artist)])
     }
     pub fn artist_songs_albums(self, songs: usize, albums: usize, total: &str) -> String {
         self.tr_args(
@@ -705,6 +745,30 @@ impl Language {
     }
     pub fn start_mix(self) -> String {
         self.tr("start-mix")
+    }
+    pub fn subscribe(self) -> String {
+        self.tr("subscribe")
+    }
+    pub fn subscribed(self) -> String {
+        self.tr("subscribed")
+    }
+    pub fn fail_subscribe(self, name: &str) -> String {
+        self.tr_args("fail-subscribe", &[("name", name)])
+    }
+    pub fn fail_unsubscribe(self, name: &str) -> String {
+        self.tr_args("fail-unsubscribe", &[("name", name)])
+    }
+    pub fn fail_hide_artist(self, name: &str) -> String {
+        self.tr_args("fail-hide-artist", &[("name", name)])
+    }
+    pub fn fail_unhide_artist(self, name: &str) -> String {
+        self.tr_args("fail-unhide-artist", &[("name", name)])
+    }
+    pub fn copy_link(self) -> String {
+        self.tr("copy-link")
+    }
+    pub fn link_copied(self) -> String {
+        self.tr("link-copied")
     }
     pub fn lyrics_menu(self) -> String {
         self.tr("lyrics-menu")
@@ -854,18 +918,6 @@ impl Language {
     pub fn keep_playlist(self) -> String {
         self.tr("keep-playlist")
     }
-    pub fn cleanup_title(self) -> String {
-        self.tr("cleanup-title")
-    }
-    pub fn cleanup_body(self) -> String {
-        self.tr("cleanup-body")
-    }
-    pub fn delete_export(self) -> String {
-        self.tr("delete-export")
-    }
-    pub fn keep_file(self) -> String {
-        self.tr("keep-file")
-    }
     // Settings sections.
     pub fn playback_section(self) -> String {
         self.tr("playback-section")
@@ -882,6 +934,9 @@ impl Language {
     pub fn default_lyrics_provider(self) -> String {
         self.tr("default-lyrics-provider")
     }
+    pub fn lyrics_back_to_autoscroll(self) -> String {
+        self.tr("lyrics-back-to-autoscroll")
+    }
     pub fn lyrics_romaji(self) -> String {
         self.tr("lyrics-romaji")
     }
@@ -897,6 +952,18 @@ impl Language {
     pub fn lyrics_romaji_failed(self) -> String {
         self.tr("lyrics-romaji-failed")
     }
+    pub fn report_plays_label(self) -> String {
+        self.tr("report-plays-label")
+    }
+    pub fn report_plays_hint(self) -> String {
+        self.tr("report-plays-hint")
+    }
+    pub fn hide_explicit_label(self) -> String {
+        self.tr("hide-explicit-label")
+    }
+    pub fn hide_explicit_hint(self) -> String {
+        self.tr("hide-explicit-hint")
+    }
     pub fn appearance_section(self) -> String {
         self.tr("appearance-section")
     }
@@ -908,6 +975,54 @@ impl Language {
     }
     pub fn relaunch_to_apply(self) -> String {
         self.tr("relaunch-to-apply")
+    }
+    pub fn theme_label(self) -> String {
+        self.tr("theme-label")
+    }
+    pub fn theme_system(self) -> String {
+        self.tr("theme-system")
+    }
+    pub fn theme_light_pick(self) -> String {
+        self.tr("theme-light-pick")
+    }
+    pub fn theme_dark_pick(self) -> String {
+        self.tr("theme-dark-pick")
+    }
+    pub fn theme_import(self) -> String {
+        self.tr("theme-import")
+    }
+    pub fn theme_open_folder(self) -> String {
+        self.tr("theme-open-folder")
+    }
+    pub fn theme_reload(self) -> String {
+        self.tr("theme-reload")
+    }
+    pub fn theme_hint(self) -> String {
+        self.tr("theme-hint")
+    }
+    pub fn theme_failures(self) -> String {
+        self.tr("theme-failures")
+    }
+    pub fn theme_folder_failed(self) -> String {
+        self.tr("theme-folder-failed")
+    }
+    pub fn accent_from_art(self) -> String {
+        self.tr("accent-from-art")
+    }
+    pub fn skin_resize_hint(self) -> String {
+        self.tr("skin-resize-hint")
+    }
+    pub fn skin_unreadable(self) -> String {
+        self.tr("skin-unreadable")
+    }
+    pub fn theme_font_restart(self) -> String {
+        self.tr("theme-font-restart")
+    }
+    pub fn theme_warnings(self) -> String {
+        self.tr("theme-warnings")
+    }
+    pub fn theme_import_failed(self, reason: &str) -> String {
+        self.tr_args("theme-import-failed", &[("reason", reason)])
     }
     pub fn interface_scale(self, pct: f32) -> String {
         self.tr_args("interface-scale", &[("pct", &format!("{pct:.0}"))])
@@ -972,14 +1087,23 @@ impl Language {
     pub fn signed_in_cookies(self) -> String {
         self.tr("signed-in-cookies")
     }
-    pub fn cookie_explainer(self) -> String {
-        self.tr("cookie-explainer")
+    pub fn sign_in_google(self) -> String {
+        self.tr("sign-in-google")
     }
-    pub fn choose_cookies_file(self) -> String {
-        self.tr("choose-cookies-file")
+    pub fn sign_in_explainer(self) -> String {
+        self.tr("sign-in-explainer")
     }
-    pub fn import_button(self) -> String {
-        self.tr("import-button")
+    pub fn sign_in_unavailable(self) -> String {
+        self.tr("sign-in-unavailable")
+    }
+    pub fn sign_in_window_title(self) -> String {
+        self.tr("sign-in-window-title")
+    }
+    pub fn sign_in_waiting(self) -> String {
+        self.tr("sign-in-waiting")
+    }
+    pub fn session_revoked(self) -> String {
+        self.tr("session-revoked")
     }
     pub fn sync_section_title(self) -> String {
         self.tr("sync-section-title")
@@ -1062,6 +1186,9 @@ impl Language {
     pub fn needs_update_check(self) -> String {
         self.tr("needs-update-check")
     }
+    pub fn eq_preamp(self, db: f32) -> String {
+        self.tr_args("eq-preamp", &[("db", &format!("{db:+.1}"))])
+    }
     pub fn enable_custom_eq(self) -> String {
         self.tr("enable-custom-eq")
     }
@@ -1092,9 +1219,6 @@ impl Language {
     }
     pub fn needs_innertube_import(self) -> String {
         self.tr("needs-innertube-import")
-    }
-    pub fn needs_innertube_import_offline(self) -> String {
-        self.tr("needs-innertube-import-offline")
     }
     pub fn needs_innertube_search_offline(self) -> String {
         self.tr("needs-innertube-search-offline")
@@ -1190,9 +1314,6 @@ impl Language {
             ],
         )
     }
-    pub fn file_picker_title(self) -> String {
-        self.tr("file-picker-title")
-    }
     /// Hero start-mix pill.
     pub fn mix_pill_label(self) -> String {
         self.tr("mix-pill-label")
@@ -1215,6 +1336,7 @@ impl Language {
     pub fn import_head(self, kind: crate::ImportKind) -> String {
         match kind {
             crate::ImportKind::Cookie => self.tr("import-head-cookie"),
+            crate::ImportKind::SignIn => self.tr("import-head-signin"),
             crate::ImportKind::Library => self.tr("import-head-library"),
             crate::ImportKind::Sync => self.tr("import-head-sync"),
         }
@@ -1223,6 +1345,7 @@ impl Language {
     pub fn import_failed(self, kind: crate::ImportKind) -> String {
         match kind {
             crate::ImportKind::Cookie => self.tr("import-failed-cookie"),
+            crate::ImportKind::SignIn => self.tr("import-failed-signin"),
             crate::ImportKind::Library => self.tr("import-failed-library"),
             crate::ImportKind::Sync => self.tr("import-failed-sync"),
         }
@@ -1426,6 +1549,24 @@ impl Language {
     pub fn eq_off_failed(self, e: &str) -> String {
         self.tr_args("eq-off-failed", &[("e", e)])
     }
+    pub fn volume_leveling(self) -> String {
+        self.tr("volume-leveling")
+    }
+    pub fn volume_leveling_hint(self) -> String {
+        self.tr("volume-leveling-hint")
+    }
+    pub fn leveling_on(self) -> String {
+        self.tr("leveling-on")
+    }
+    pub fn leveling_off(self) -> String {
+        self.tr("leveling-off")
+    }
+    pub fn leveling_saved(self) -> String {
+        self.tr("leveling-saved")
+    }
+    pub fn leveling_failed(self, e: &str) -> String {
+        self.tr_args("leveling-failed", &[("e", e)])
+    }
     // Likes, radio, playlists.
     pub fn removed_favorite(self, id: &str) -> String {
         self.tr_args("removed-favorite", &[("id", id)])
@@ -1566,9 +1707,6 @@ impl Language {
     pub fn relaunch_cancelled(self) -> String {
         self.tr("relaunch-cancelled")
     }
-    pub fn reading_cookies(self) -> String {
-        self.tr("reading-cookies")
-    }
     pub fn cookie_session_lost(self) -> String {
         self.tr("cookie-session-lost")
     }
@@ -1580,12 +1718,6 @@ impl Language {
     }
     pub fn cookie_cleared(self) -> String {
         self.tr("cookie-cleared")
-    }
-    pub fn export_deleted(self) -> String {
-        self.tr("export-deleted")
-    }
-    pub fn export_already_gone(self) -> String {
-        self.tr("export-already-gone")
     }
     pub fn created_on_youtube(self, title: &str, server_id: &str) -> String {
         self.tr_args(
@@ -1674,6 +1806,9 @@ impl Language {
     pub fn fail_update_restart(self) -> String {
         self.tr("fail-update-restart")
     }
+    pub fn fail_artist_shelves(self) -> String {
+        self.tr("fail-artist-shelves")
+    }
     pub fn fail_live_top(self) -> String {
         self.tr("fail-live-top")
     }
@@ -1698,11 +1833,48 @@ impl Language {
     pub fn scrobbled_to(self, target: &str) -> String {
         self.tr_args("scrobbled-to", &[("target", target)])
     }
+    // Cast picker and session.
+    pub fn cast_to_device(self) -> String {
+        self.tr("cast-to-device")
+    }
+    pub fn cast_experimental(self) -> String {
+        self.tr("cast-experimental")
+    }
+    pub fn cast_this_computer(self) -> String {
+        self.tr("cast-this-computer")
+    }
+    pub fn cast_hint(self) -> String {
+        self.tr("cast-hint")
+    }
+    pub fn cast_searching(self) -> String {
+        self.tr("cast-searching")
+    }
+    pub fn cast_none_found(self) -> String {
+        self.tr("cast-none-found")
+    }
+    pub fn cast_search_again(self) -> String {
+        self.tr("cast-search-again")
+    }
+    pub fn cast_connecting(self) -> String {
+        self.tr("cast-connecting")
+    }
+    pub fn cast_playing_on(self, name: &str) -> String {
+        self.tr_args("cast-playing-on", &[("name", name)])
+    }
+    pub fn cast_eq_note(self) -> String {
+        self.tr("cast-eq-note")
+    }
+    pub fn cast_connect_failed(self, name: &str) -> String {
+        self.tr_args("cast-connect-failed", &[("name", name)])
+    }
+    pub fn cast_lost(self, name: &str) -> String {
+        self.tr_args("cast-lost", &[("name", name)])
+    }
+    pub fn cast_play_failed(self, name: &str) -> String {
+        self.tr_args("cast-play-failed", &[("name", name)])
+    }
     pub fn fail_playback(self, title: &str) -> String {
         self.tr_args("fail-playback", &[("title", title)])
-    }
-    pub fn fail_export_delete(self) -> String {
-        self.tr("fail-export-delete")
     }
     pub fn fail_playback_tail(self, title: &str) -> String {
         self.tr_args("fail-playback-tail", &[("title", title)])

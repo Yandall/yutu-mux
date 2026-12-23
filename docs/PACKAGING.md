@@ -11,29 +11,40 @@ How a `0.1.0` release ships: portable Linux tarball (CI-built on every
 ```sh
 sudo apt-get update
 sudo apt-get install -y libasound2-dev pkg-config libx11-dev \
-  libwayland-dev libxkbcommon-dev libmpv-dev
+  libwayland-dev libxkbcommon-dev libmpv-dev libgtk-3-dev \
+  libwebkit2gtk-4.1-dev
 ```
 
 Same set the release workflow installs (see `.github/workflows/release.yml`),
 plus `libmpv-dev`: the default `mpv` cargo feature links the system library at runtime (see `NOTICE.md`
-for the GPL note). Rust via `mise use -g rust@stable` (rust 1.99+).
+for the GPL note). GTK and WebKitGTK are for the `yutu-mux-login`
+sign-in window, the second binary `cargo build --release` makes
+(only it links WebKitGTK, `tests/link_check.rs`); every package ships
+it beside the app binary (the Flatpak too: the GNOME runtime
+ships WebKitGTK 4.1). Rust via `mise use -g rust@stable` (rust 1.99+).
 
 ### Flatpak tooling (Linux only)
 
 ```sh
 flatpak remote-add --if-not-exists flathub \
   https://dl.flathub.org/repo/flathub.flatpakrepo
-flatpak install flathub org.freedesktop.Platform//24.08 \
-  org.freedesktop.Sdk//24.08
+flatpak install flathub org.gnome.Platform//51 org.gnome.Sdk//51 \
+  org.freedesktop.Sdk.Extension.rust-stable//26.08
 flatpak install flathub org.flatpak.Builder
 ```
 
-Runtime decision: `org.freedesktop.Platform//24.08` + matching SDK.
-`23.08` is older/EOL-track; `24.08` is the current LTS-style target and
-its SDK ships a Rust toolchain, so no `rust-stable` SDK extension is
-needed. (If a newer LTS, e.g. `25.08`, becomes the Flathub default before
-release, bump `runtime-version` in `flatpak/org.yutu_mux.YutuMux.yaml` —
-nothing else changes.)
+Runtime decision: `org.gnome.Platform//51` + matching SDK, because it
+ships WebKitGTK 4.1 for the Sign in with Google window (the freedesktop
+runtime does not). The SDK has no Rust toolchain, so the manifest adds
+the `rust-stable` extension on the runtime's freedesktop base (GNOME 51
+is built on 26.08). When bumping `runtime-version`, check the new GNOME
+release's base in `flatpak remote-info --show-metadata flathub
+runtime/org.gnome.Sdk/x86_64/<version>` (its `org.freedesktop.Platform.GL`
+versions) and install the matching `rust-stable` branch.
+
+Known gaps before the Flatpak is usable: the manifest bundles neither
+`libmpv` (the default `mpv` feature links it; the GNOME runtime does
+not ship it) nor the `yt-dlp` sidecar, so a build fails at the mpv link step.
 
 ### Windows (CI-built, see Section 6)
 
@@ -111,7 +122,8 @@ ships `alsa-plugins-pulse` — there is no separate ALSA flatpak socket);
 `--share=network` is required (streaming + Innertube API);
 `--own-name=org.mpris.MediaPlayer2.yutu_mux` is the only session-bus
 grant (no blanket `--socket=session-bus`). GPU acceleration via
-`--device=dri`.
+`--device=dri`. The sign-in window (`yutu-mux-login`) is installed
+beside the app in `/app/bin`, where the app looks for it.
 
 Desktop file: `flatpak/org.yutu_mux.YutuMux.desktop`
 (`Exec=yutu-mux`, `Icon=org.yutu_mux.YutuMux`) is installed by the
@@ -290,29 +302,30 @@ published `.sha256` files are integrity checks, not signatures.
 
 ## 7. Version-bump checklist (next release)
 
-There are FIVE `Cargo.toml` version fields (the binary crate counts
-too); today all read `0.2.2`:
+There are SIX `Cargo.toml` version fields (the binary crate counts
+too); today all read `0.3.0`:
 
 1. `Cargo.toml` (binary `yutu-mux`)
 2. `crates/yutu-core/Cargo.toml`
 3. `crates/yutu-player/Cargo.toml`
 4. `crates/yutu-ui/Cargo.toml`
 5. `crates/yutu-desktop/Cargo.toml`
+6. `crates/yutu-cast/Cargo.toml`
 
 Then:
 
-6. Move the shipped notes under a dated `## X.Y.Z` entry in
+7. Move the shipped notes under a dated `## X.Y.Z` entry in
    `CHANGELOG.md` (add a fresh heading on top for the next cycle).
-7. Commit, tag `git tag vX.Y.Z`, push tag — `release.yml` builds the
+8. Commit, tag `git tag vX.Y.Z`, push tag — `release.yml` builds the
    Linux tarball, the macOS disk image, and the Windows zip + installer
    and attaches all of them to the GitHub Release automatically.
-8. Update `packaging/windows/scoop/yutu-mux.json` (`version` plus the
+9. Update `packaging/windows/scoop/yutu-mux.json` (`version` plus the
    `64bit` `hash` from the published `.zip.sha256`).
-9. Only an Intel-mac asset still needs a by-hand build on a Mac
-   (Section 5) and a `gh release upload` of the
-   `YutuMux-<version>-macos-x86_64.dmg` plus its `.dmg.sha256` to the
-   same Release.
-10. Regenerate the Flatpak vendor outputs (Section 2) from the tagged tree
+10. Only an Intel-mac asset still needs a by-hand build on a Mac
+    (Section 5) and a `gh release upload` of the
+    `YutuMux-<version>-macos-x86_64.dmg` plus its `.dmg.sha256` to the
+    same Release.
+11. Regenerate the Flatpak vendor outputs (Section 2) from the tagged tree
     before `flatpak-builder`, and verify `flatpak run` + the MPRIS check.
 
 ## 8. License hygiene

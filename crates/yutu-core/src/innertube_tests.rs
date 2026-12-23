@@ -223,11 +223,13 @@ fn library_songs_fixture_parses_to_tracks() {
             title: "A Day In The Life".into(),
             artist: "The Beatles".into(),
             album: Some("The Beatles 1967 - 1970 (Remastered 2009)".into()),
+            album_id: Some("MPREb_LAgCGKzQToD".into()),
             duration_secs: 308,
             thumbnail_url: None,
             thumbnail_large_url: None,
             plays: None,
             is_video: false,
+            explicit: false,
         }
     );
     // Multiple artists join the way the search API pre-joins them.
@@ -251,11 +253,13 @@ fn watch_playlist_fixture_parses_to_tracks() {
             title: "Come Together (Remastered 2009)".into(),
             artist: "The Beatles".into(),
             album: None,
+            album_id: None,
             duration_secs: 260,
             thumbnail_url: None,
             thumbnail_large_url: None,
             plays: None,
             is_video: false,
+            explicit: false,
         }
     );
     assert_eq!(tracks[1].duration_secs, 186);
@@ -267,7 +271,7 @@ fn playlist_items_map_songs_videos_and_skip_episodes() {
         "Song": {
             "video_id": "vid1",
             "track_no": 1,
-            "album": {"name": "Album One", "id": "MPRE1"},
+            "album": {"name": "Album One", "id": "MPREb_album1"},
             "duration": "2:30",
             "title": "Song One",
             "artists": [{"name": "Somebody"}],
@@ -320,7 +324,9 @@ fn playlist_items_map_songs_videos_and_skip_episodes() {
     );
     assert_eq!(tracks[0].artist, "Somebody");
     assert_eq!(tracks[0].album.as_deref(), Some("Album One"));
+    assert_eq!(tracks[0].album_id.as_deref(), Some("MPREb_album1"));
     assert_eq!(tracks[1].artist, "A Channel");
+    assert_eq!(tracks[1].album_id, None);
     assert_eq!(tracks[1].album, None);
 }
 
@@ -1369,4 +1375,46 @@ fn connect_errors_split_network_from_rejected_cookies() {
     ] {
         assert!(!connect_error_is_transient(&wrap(inner)), "{inner}");
     }
+}
+
+#[test]
+fn explicit_badge_reads_only_the_explicit_icon() {
+    let badge = |icon: &str| serde_json::json!([{"musicInlineBadgeRenderer": {"icon": {"iconType": icon}}}]);
+    let explicit = badge("MUSIC_EXPLICIT_BADGE");
+    assert!(has_explicit_badge(&serde_json::json!({"badges": explicit})));
+    assert!(has_explicit_badge(
+        &serde_json::json!({"subtitleBadges": explicit})
+    ));
+    // Other inline badges (downloads, live) are not explicit.
+    assert!(!has_explicit_badge(
+        &serde_json::json!({"badges": badge("OFFLINE_PIN")})
+    ));
+    assert!(!has_explicit_badge(&serde_json::json!({})));
+}
+
+#[test]
+fn tolerant_row_and_radio_rows_read_the_explicit_badge() {
+    let row = serde_json::json!({"musicResponsiveListItemRenderer": {
+        "flexColumns": [
+            {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": "Song"}]}}},
+            {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": "Artist"}]}}},
+        ],
+        "badges": [{"musicInlineBadgeRenderer": {"icon": {"iconType": "MUSIC_EXPLICIT_BADGE"}}}],
+        "overlay": {"musicItemThumbnailOverlayRenderer": {"content": {"musicPlayButtonRenderer":
+            {"playNavigationEndpoint": {"watchEndpoint": {"videoId": "vid12345678"}}}}}},
+    }});
+    assert!(tolerant_row_to_track(&row).expect("row").explicit);
+    // Radio panel rows, plain and wrapped (counterpart rows).
+    let badge = serde_json::json!([{"musicInlineBadgeRenderer": {"icon": {"iconType": "MUSIC_EXPLICIT_BADGE"}}}]);
+    let raw = serde_json::json!({"contents": {"tabs": [{"contents": [
+        {"playlistPanelVideoRenderer": {"videoId": "e1", "badges": badge}},
+        {"playlistPanelVideoRenderer": {"videoId": "c1"}},
+        {"playlistPanelVideoWrapperRenderer": {"primaryRenderer":
+            {"playlistPanelVideoRenderer": {"videoId": "e2", "badges": badge}}}},
+    ]}]}})
+    .to_string();
+    let ids = explicit_watch_ids(&raw);
+    assert!(ids.contains("e1") && ids.contains("e2"));
+    assert!(!ids.contains("c1"));
+    assert!(explicit_watch_ids("not json").is_empty());
 }

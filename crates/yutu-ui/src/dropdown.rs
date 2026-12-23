@@ -184,7 +184,7 @@ where
                     width: layout.bounds().width,
                     height: layout.bounds().height,
                 },
-                viewport: *viewport,
+                viewport: Rectangle::INFINITE,
                 gap: self.gap,
             }))
         });
@@ -198,7 +198,9 @@ where
 
 /// Open menu card floating under the face: measured, then placed below
 /// the face and clamped into the viewport (flips above when there is no
-/// room below). Never follows the cursor.
+/// room below). Never follows the cursor. Its rows see the whole window
+/// as their viewport, never the face's (a scrollable's viewport would cull
+/// rows that hang past it, e.g. over the player bar).
 struct MenuOverlay<'a, 'b, Message, Theme, Renderer> {
     menu: &'b mut Element<'a, Message, Theme, Renderer>,
     tree: &'b mut widget::Tree,

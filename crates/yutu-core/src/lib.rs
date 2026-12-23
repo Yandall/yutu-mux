@@ -5,6 +5,10 @@ pub mod auth;
 pub mod backend;
 pub mod control;
 mod cookie_jar;
+#[cfg(feature = "innertube")]
+pub mod cookie_refresh;
+#[cfg(feature = "innertube")]
+pub mod direct_player;
 pub mod discovery;
 pub mod history;
 #[cfg(feature = "innertube")]
@@ -18,8 +22,15 @@ pub mod lyrics_providers;
 #[cfg(test)]
 mod lyrics_tests;
 pub mod models;
+pub mod play_report;
 pub mod playlist_sources;
 pub mod pot;
+#[cfg(feature = "innertube")]
+pub mod premium_player;
+#[cfg(feature = "innertube")]
+pub mod raw_artist;
+#[cfg(all(test, feature = "innertube"))]
+mod raw_artist_tests;
 #[cfg(feature = "innertube")]
 pub mod raw_browse;
 #[cfg(feature = "innertube")]
@@ -34,15 +45,20 @@ pub mod romaji;
 pub mod scrobble;
 pub mod secure_store;
 pub mod security;
+pub mod share;
+pub mod sign_in_window;
 pub mod song_match;
 pub mod stream;
 #[cfg(all(test, unix))]
 mod test_exec;
+pub mod theme;
+pub mod theme_style;
 pub mod update;
 #[cfg(all(test, feature = "update"))]
 mod update_install_tests;
 #[cfg(test)]
 mod update_tests;
+pub mod winamp;
 pub mod ytdlp;
 
 /// Builder for the process-wide HTTP clients. The app runs every
@@ -113,7 +129,8 @@ pub use innertube::ResolvedStream;
 pub use innertube::ServerPlaylist;
 pub use library::LibraryStore;
 pub use library::{
-    browse_playlist_id, canonical_playlist_id, edit_playlist_id, parse_playlist_link, PendingOp,
+    browse_playlist_id, canonical_playlist_id, edit_playlist_id, is_handle, parse_music_link,
+    parse_playlist_link, parse_video_link, LinkKind, MusicLink, PendingOp, VideoRef,
 };
 #[cfg(feature = "lyrics")]
 pub use lyrics_providers::fetch_lrclib;
@@ -122,10 +139,14 @@ pub use lyrics_providers::{
     ytm_timed_to_result, LyricLine, LyricsProvider, LyricsResult, MatchCandidate, MatchQuery,
 };
 pub use models::{
-    hires_thumb_url, Album, Artist, HistoryEntry, Lyrics, LyricsLine, MixedRef, NewPlaylistSpec,
-    Playlist, PlaylistHit, PlaylistPrivacy, QueueSnapshot, SearchAll, SearchResults, TopHit,
-    TopKind, Track,
+    hires_thumb_url, Album, Artist, ArtistActions, ArtistPage, ArtistRecs, ArtistShelf,
+    HistoryEntry, Lyrics, LyricsLine, MixedRef, NewPlaylistSpec, Playlist, PlaylistHit,
+    PlaylistPrivacy, QueueSnapshot, SearchAll, SearchResults, ShelfItem, ShelfItemKind, ShelfMore,
+    TopHit, TopKind, Track,
 };
+#[cfg(feature = "innertube")]
+pub use play_report::report_play;
+pub use play_report::{is_video_id, should_report};
 pub use pot::{fetch_po_token, find_botguard_bin, parse_po_output, PoToken};
 #[cfg(feature = "innertube")]
 pub use raw_search::{

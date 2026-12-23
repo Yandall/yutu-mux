@@ -52,6 +52,8 @@ pub enum Command {
     /// Volume 0.0..=1.0.
     Volume(f32),
     Mute,
+    /// Volume leveling between songs; `None` toggles.
+    Level(Option<bool>),
     /// `None` toggles.
     Shuffle(Option<bool>),
     /// `None` cycles.
@@ -65,11 +67,24 @@ pub enum Command {
     /// Remove a track id from the queue.
     Remove(String),
     ClearQueue,
+    /// Save the queue and autoplay songs as a playlist: with a title
+    /// it is created right away, without one the dialog opens.
+    SaveQueue(Option<String>),
     /// Toggle like on a track id (the current track when omitted).
     Like(Option<String>),
+    /// Copy a track's YouTube Music link to the clipboard (the current
+    /// track when omitted), like the context menu's "Copy link".
+    Link(Option<String>),
+    /// Subscribe to an artist channel (`None` toggles); signed in, with
+    /// the artist page loaded.
+    Subscribe(String, Option<bool>),
+    /// Hide an artist from recommendations (`None` toggles); signed in,
+    /// with the artist page loaded.
+    HideArtist(String, Option<bool>),
     /// Go to a page: `home`, `search`, `history`, `discovery`,
     /// `settings`, `back`, `forward`, `artist:<id>`, `album:<id>`,
-    /// `playlist:<id>`, `lyrics:<id>`.
+    /// `playlist:<id>`, `lyrics:<id>`, `artist-more:<channel>:<shelf>`,
+    /// `artist-songs:<id>`.
     Nav(String),
     /// Now Playing drawer.
     NowPlaying(Option<bool>),
@@ -93,6 +108,21 @@ pub enum Command {
     /// Upload a device-only playlist to YouTube Music, or stop syncing
     /// a YouTube Music one (it stays as a device-only copy).
     PlaylistSync(String, PlaylistSyncArg),
+    /// Lyrics view: back to autoscroll after a manual scroll.
+    LyricsFollow,
+    /// Report plays to YouTube Music (`None` toggles).
+    ReportPlays(Option<bool>),
+    /// Hide explicit songs (`None` toggles).
+    HideExplicit(Option<bool>),
+    /// Themes: list, pick, reload, art accent.
+    Theme(ThemeArg),
+    /// EQ preamp in dB (-12 to 12).
+    EqPreamp(f32),
+    /// Cast to a network speaker.
+    Cast(CastArg),
+    /// Open the "Sign in with Google" window. Over a local library
+    /// the app asks what to keep first; the arg answers that ahead.
+    SignIn(Option<SignInLibrary>),
     /// Save the session and close the app.
     Quit,
 }
@@ -117,6 +147,43 @@ pub enum MiniArg {
 pub enum PlaylistSyncArg {
     Upload,
     Stop,
+}
+
+/// `sign-in` library choice (local library before the account's).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SignInLibrary {
+    /// Keep the playlists on this device.
+    Keep,
+    /// Start fresh from the account.
+    Fresh,
+}
+
+/// `theme` subcommands.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ThemeArg {
+    /// Every theme (id, name, base, active) plus the picks (bare `theme`).
+    List,
+    /// Pick a theme id, or `system` to follow the OS light/dark mode.
+    Set(String),
+    /// Re-read the user themes folder.
+    Reload,
+    /// Accent from album art; `None` toggles.
+    AccentFromArt(Option<bool>),
+    /// Classic (Winamp skin) mini player scale (1 to 4).
+    SkinSize(f32),
+}
+
+/// `cast` subcommands.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CastArg {
+    /// Session + devices from the last scan (bare `cast`).
+    Show,
+    /// Scan the network again.
+    Scan,
+    /// Connect to a device by name, id, or index in the last scan.
+    To(String),
+    /// Back to this computer.
+    Off,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -148,6 +215,7 @@ Playback:
   seek <seconds>           absolute position
   volume <0..1>            set volume (unmutes)
   mute                     toggle mute
+  level [on|off]           volume leveling between songs (toggle or set)
   shuffle [on|off]         toggle or set
   repeat [off|all|one]     cycle or set
   enqueue <track-id>       append to the queue
@@ -155,13 +223,21 @@ Playback:
   jump <index>             jump to a queue index (0-based)
   remove <track-id>        remove from the queue
   clear-queue              clear the manual queue
+  save-queue [title]       save the queue as a playlist (no title: dialog)
   like [track-id]          toggle like (current track by default)
   playlist-sync <id> upload|stop     upload a device-only playlist, or
                                      stop syncing one (keeps a local copy)
+  sign-in [keep|fresh]     open the Sign in with Google window (over a
+                           local library: keep its playlists or start fresh)
+  link [track-id]          copy the song link (current track by default)
+  subscribe <channel> [on|off]       subscribe to an artist (toggle or set)
+  hide-artist <channel> [on|off]     hide an artist from recommendations
 
 UI:
   nav <page>               home|search|history|discovery|settings|back|forward
                            artist:<id>|album:<id>|playlist:<id>|lyrics:<id>
+                           artist-more:<channel>:<shelf> (a shelf's More)
+                           artist-songs:<id> (all top songs)
   now-playing [on|off]     Now Playing drawer
   library [on|off]         library panel
   queue-panel [on|off]     queue panel
@@ -173,6 +249,19 @@ UI:
   mini lyrics [on|off]               mini player lyrics ticker
   mini screenshot [path.png]         capture the mini player window
   lyrics romaji [on|off]             romaji under Japanese lyrics
+  lyrics follow                      back to autoscroll after a manual scroll
+  report-plays [on|off]              add plays to the YouTube Music history
+  hide-explicit [on|off]             hide songs marked explicit (E)
+  theme [list]                       themes and the current pick
+  theme set <id|system>              pick a theme (system: follow the OS)
+  theme reload                       re-read the user themes folder
+  theme art [on|off]                 accent color from album art
+  theme size <1..4>                  Winamp skin mini player scale
+  eq preamp <-12..12>                EQ preamp in dB
+  cast                     cast session + speakers from the last scan
+  cast scan                look for speakers on the network
+  cast <name|index>        play on a speaker from the last scan
+  cast off                 back to this computer
   quit                     save the session and close the app
 
 Client flags:
@@ -245,6 +334,7 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
             Command::Volume(v)
         }
         "mute" => Command::Mute,
+        "level" => Command::Level(on_off(args.get(1))?),
         "shuffle" => Command::Shuffle(on_off(args.get(1))?),
         "repeat" => Command::Repeat(match args.get(1).map(String::as_str) {
             None => None,
@@ -258,7 +348,21 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
         "jump" => Command::Jump(num(need(args, 1, "queue index")?, "index")?),
         "remove" => Command::Remove(need(args, 1, "track id")?.into()),
         "clear-queue" => Command::ClearQueue,
+        "save-queue" => {
+            let t = rest();
+            let t = t.trim();
+            Command::SaveQueue((!t.is_empty()).then(|| t.to_string()))
+        }
         "like" => Command::Like(args.get(1).cloned()),
+        "link" | "copy-link" => Command::Link(args.get(1).cloned()),
+        "subscribe" => Command::Subscribe(
+            need(args, 1, "artist channel id")?.into(),
+            on_off(args.get(2))?,
+        ),
+        "hide-artist" => Command::HideArtist(
+            need(args, 1, "artist channel id")?.into(),
+            on_off(args.get(2))?,
+        ),
         "nav" | "go" => Command::Nav(need(args, 1, "page")?.into()),
         "now-playing" => Command::NowPlaying(on_off(args.get(1))?),
         "library" => Command::Library(on_off(args.get(1))?),
@@ -292,8 +396,9 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
         ),
         "lyrics" => match args.get(1).map(|s| s.to_ascii_lowercase()).as_deref() {
             Some("romaji") => Command::LyricsRomaji(on_off(args.get(2))?),
-            Some(other) => return Err(format!("unknown lyrics action `{other}` (romaji)")),
-            None => return Err("missing lyrics action (romaji)".into()),
+            Some("follow") => Command::LyricsFollow,
+            Some(other) => return Err(format!("unknown lyrics action `{other}` (romaji|follow)")),
+            None => return Err("missing lyrics action (romaji|follow)".into()),
         },
         "playlist-sync" => {
             let id = need(args, 1, "playlist id")?.to_string();
@@ -311,6 +416,64 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
             };
             Command::PlaylistSync(id, action)
         }
+        "report-plays" => Command::ReportPlays(on_off(args.get(1))?),
+        "hide-explicit" => Command::HideExplicit(on_off(args.get(1))?),
+        "theme" => Command::Theme(
+            match args.get(1).map(|s| s.to_ascii_lowercase()).as_deref() {
+                None | Some("list") => ThemeArg::List,
+                Some("set") => ThemeArg::Set(
+                    args.get(2)
+                        .map(|s| s.trim().to_string())
+                        .filter(|s| !s.is_empty())
+                        .ok_or("missing theme id (see `theme list`)")?,
+                ),
+                Some("reload") => ThemeArg::Reload,
+                Some("art") => ThemeArg::AccentFromArt(on_off(args.get(2))?),
+                Some("size") => ThemeArg::SkinSize(
+                    args.get(2)
+                        .map(|s| s.trim_end_matches(['x', 'X']))
+                        .and_then(|s| s.parse::<f32>().ok())
+                        .filter(|v| (1.0..=4.0).contains(v))
+                        .ok_or("size must be between 1 and 4")?,
+                ),
+                Some(other) => {
+                    return Err(format!(
+                        "unknown theme action `{other}` (list|set|reload|art|size)"
+                    ))
+                }
+            },
+        ),
+        "eq" => match args.get(1).map(|s| s.to_ascii_lowercase()).as_deref() {
+            Some("preamp") => Command::EqPreamp(
+                args.get(2)
+                    .map(|s| s.trim_end_matches(|c: char| c.is_ascii_alphabetic()))
+                    .and_then(|s| s.parse::<f32>().ok())
+                    .filter(|v| (-12.0..=12.0).contains(v))
+                    .ok_or("preamp must be between -12 and 12 (dB)")?,
+            ),
+            Some(other) => return Err(format!("unknown eq action `{other}` (preamp)")),
+            None => return Err("missing eq action (preamp)".into()),
+        },
+        "cast" => Command::Cast(
+            match args.get(1).map(|s| s.to_ascii_lowercase()).as_deref() {
+                None | Some("show" | "list") => CastArg::Show,
+                Some("scan") => CastArg::Scan,
+                Some("off" | "stop" | "local") => CastArg::Off,
+                Some(_) => CastArg::To(rest().trim().to_string()),
+            },
+        ),
+        "sign-in" | "login" => Command::SignIn(
+            match args.get(1).map(|s| s.to_ascii_lowercase()).as_deref() {
+                None => None,
+                Some("keep") => Some(SignInLibrary::Keep),
+                Some("fresh") => Some(SignInLibrary::Fresh),
+                Some(other) => {
+                    return Err(format!(
+                        "unknown sign-in library choice `{other}` (keep|fresh)"
+                    ))
+                }
+            },
+        ),
         "quit" | "exit" => Command::Quit,
         other => return Err(format!("unknown command `{other}` (try `help`)")),
     };
@@ -482,10 +645,34 @@ mod tests {
 
     #[test]
     fn parses_core_commands() {
+        assert_eq!(
+            parse_command(&words("cast")),
+            Ok(Command::Cast(CastArg::Show))
+        );
+        assert_eq!(
+            parse_command(&words("cast scan")),
+            Ok(Command::Cast(CastArg::Scan))
+        );
+        assert_eq!(
+            parse_command(&words("cast off")),
+            Ok(Command::Cast(CastArg::Off))
+        );
+        assert_eq!(
+            parse_command(&words("cast Living Room")),
+            Ok(Command::Cast(CastArg::To("Living Room".into())))
+        );
         assert_eq!(parse_command(&words("state")), Ok(Command::State));
         assert_eq!(
             parse_command(&words("search daft punk")),
             Ok(Command::Search("daft punk".into()))
+        );
+        assert_eq!(
+            parse_command(&words("save-queue Road trip")),
+            Ok(Command::SaveQueue(Some("Road trip".into())))
+        );
+        assert_eq!(
+            parse_command(&words("save-queue")),
+            Ok(Command::SaveQueue(None))
         );
         assert_eq!(parse_command(&words("seek 42.5")), Ok(Command::Seek(42.5)));
         assert_eq!(
@@ -493,6 +680,11 @@ mod tests {
             Ok(Command::PlayResult(3))
         );
         assert_eq!(parse_command(&words("shuffle")), Ok(Command::Shuffle(None)));
+        assert_eq!(parse_command(&words("level")), Ok(Command::Level(None)));
+        assert_eq!(
+            parse_command(&words("level off")),
+            Ok(Command::Level(Some(false)))
+        );
         assert_eq!(
             parse_command(&words("shuffle on")),
             Ok(Command::Shuffle(Some(true)))
@@ -506,7 +698,31 @@ mod tests {
             Ok(Command::Resize(800.0, 600.0))
         );
         assert_eq!(parse_command(&words("like")), Ok(Command::Like(None)));
+        assert_eq!(parse_command(&words("link")), Ok(Command::Link(None)));
+        assert_eq!(
+            parse_command(&words("subscribe UCx on")),
+            Ok(Command::Subscribe("UCx".into(), Some(true)))
+        );
+        assert_eq!(
+            parse_command(&words("hide-artist UCx")),
+            Ok(Command::HideArtist("UCx".into(), None))
+        );
+        assert!(parse_command(&words("subscribe")).is_err());
+        assert_eq!(
+            parse_command(&words("link dQw4w9WgXcQ")),
+            Ok(Command::Link(Some("dQw4w9WgXcQ".into())))
+        );
         assert_eq!(parse_command(&words("quit")), Ok(Command::Quit));
+        assert_eq!(parse_command(&words("sign-in")), Ok(Command::SignIn(None)));
+        assert_eq!(
+            parse_command(&words("sign-in keep")),
+            Ok(Command::SignIn(Some(SignInLibrary::Keep)))
+        );
+        assert_eq!(
+            parse_command(&words("login FRESH")),
+            Ok(Command::SignIn(Some(SignInLibrary::Fresh)))
+        );
+        assert!(parse_command(&words("sign-in maybe")).is_err());
         assert_eq!(parse_command(&words("float")), Ok(Command::Float(None)));
         assert_eq!(
             parse_command(&words("float on")),
@@ -543,7 +759,64 @@ mod tests {
             parse_command(&words("lyrics romaji")),
             Ok(Command::LyricsRomaji(None))
         );
+        assert_eq!(
+            parse_command(&words("lyrics follow")),
+            Ok(Command::LyricsFollow)
+        );
+        assert_eq!(
+            parse_command(&words("report-plays off")),
+            Ok(Command::ReportPlays(Some(false)))
+        );
+        assert_eq!(
+            parse_command(&words("report-plays")),
+            Ok(Command::ReportPlays(None))
+        );
+        assert_eq!(
+            parse_command(&words("hide-explicit on")),
+            Ok(Command::HideExplicit(Some(true)))
+        );
+        assert_eq!(
+            parse_command(&words("hide-explicit")),
+            Ok(Command::HideExplicit(None))
+        );
         assert!(parse_command(&words("lyrics")).is_err());
+        assert_eq!(
+            parse_command(&words("theme")),
+            Ok(Command::Theme(ThemeArg::List))
+        );
+        assert_eq!(
+            parse_command(&words("theme set nord")),
+            Ok(Command::Theme(ThemeArg::Set("nord".into())))
+        );
+        assert_eq!(
+            parse_command(&words("theme reload")),
+            Ok(Command::Theme(ThemeArg::Reload))
+        );
+        assert_eq!(
+            parse_command(&words("theme art off")),
+            Ok(Command::Theme(ThemeArg::AccentFromArt(Some(false))))
+        );
+        assert_eq!(
+            parse_command(&words("theme size 1.5x")),
+            Ok(Command::Theme(ThemeArg::SkinSize(1.5)))
+        );
+        assert!(parse_command(&words("theme size 5")).is_err());
+        assert_eq!(
+            parse_command(&words("theme size 2")),
+            Ok(Command::Theme(ThemeArg::SkinSize(2.0)))
+        );
+        assert!(parse_command(&words("theme set")).is_err());
+        assert_eq!(
+            parse_command(&words("eq preamp -3.5")),
+            Ok(Command::EqPreamp(-3.5))
+        );
+        assert_eq!(
+            parse_command(&words("eq preamp 6dB")),
+            Ok(Command::EqPreamp(6.0))
+        );
+        assert!(parse_command(&words("eq preamp 20")).is_err());
+        assert!(parse_command(&words("eq")).is_err());
+        assert!(parse_command(&words("theme paint")).is_err());
         assert!(parse_command(&words("lyrics karaoke")).is_err());
     }
 
@@ -607,7 +880,12 @@ mod tests {
             "jump",
             "remove",
             "clear-queue",
+            "save-queue",
+            "level",
             "like",
+            "link",
+            "subscribe",
+            "hide-artist",
             "nav",
             "now-playing",
             "library",
@@ -618,7 +896,11 @@ mod tests {
             "float",
             "mini",
             "lyrics romaji",
+            "lyrics follow",
+            "report-plays",
+            "hide-explicit",
             "quit",
+            "sign-in",
         ] {
             assert!(HELP.contains(w), "help misses {w}");
         }

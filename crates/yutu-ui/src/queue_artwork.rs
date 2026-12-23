@@ -26,7 +26,21 @@ impl AppState {
         tracks: Vec<Track>,
         label: impl Into<String>,
     ) -> iced::Task<Message> {
+        self.queue_many_at(tracks, label, 0)
+    }
+
+    /// [`Self::queue_many`] that starts playback at `start` (an index
+    /// into `tracks`, clamped): the whole list is queued, the songs
+    /// before `start` sit behind the current one as history.
+    pub(crate) fn queue_many_at(
+        &mut self,
+        tracks: Vec<Track>,
+        label: impl Into<String>,
+        start: usize,
+    ) -> iced::Task<Message> {
         let label = label.into();
+        // Hidden explicit songs never ride along.
+        let (tracks, start) = self.drop_hidden(tracks, start);
         let n = tracks.len();
         if n == 0 {
             self.status = self.language.nothing_to_queue(&label);
@@ -41,7 +55,8 @@ impl AppState {
         // Warm art for the incoming head (thumbs, 12 tracks under the
         // task cap); the rest paints as the ahead-window reaches them
         // on advance. Deduped, so repeats cost nothing.
-        let art_tasks = self.artwork_tasks(&tracks);
+        let start = start.min(n - 1);
+        let art_tasks = self.artwork_tasks(&tracks[start..]);
         // Resolve in memory first, persist once: per-track SQLite traffic
         // (open + fsync each) freezes the GUI on long playlists.
         let resolved: Vec<Track> = tracks
@@ -52,7 +67,10 @@ impl AppState {
         for rt in resolved {
             self.queue.push(rt);
         }
-        self.queue.jump_to(first_new);
+        self.queue.jump_to(first_new + start);
+        // Playback jumps into this list: it is the new "Playing from".
+        self.playing_from = Some(label.clone());
+        self.playing_from_playlist = false;
         self.status = self.language.queued_tracks(&label, n);
         self.apply_volume();
         let mut tasks = art_tasks;
@@ -64,7 +82,16 @@ impl AppState {
     /// hijacks playback, absorbs matching autoplay ids, and starts
     /// playing only when the queue was empty.
     pub(crate) fn append_tracks(&mut self, tracks: Vec<Track>, label: &str) -> iced::Task<Message> {
+        // Hidden explicit songs stay out of bulk adds.
+        let tracks: Vec<Track> = tracks
+            .into_iter()
+            .filter(|t| !self.hides_track(t))
+            .collect();
         let n = tracks.len();
+        if n == 0 {
+            self.status = self.language.nothing_to_queue(label);
+            return iced::Task::none();
+        }
         let was_empty = self.queue.is_empty();
         let incoming: std::collections::HashSet<&str> =
             tracks.iter().map(|t| t.id.as_str()).collect();
@@ -80,6 +107,9 @@ impl AppState {
         self.status = self.language.queued_tracks(label, n);
         self.publish_mpris();
         if was_empty {
+            // An add into an empty queue starts this list: label it.
+            self.playing_from = Some(label.to_string());
+            self.playing_from_playlist = false;
             self.queue.jump_to(0);
             self.apply_volume();
             return self.play_current_task();
@@ -91,8 +121,12 @@ impl AppState {
     /// radio/discovery/search). With `shuffle`, the fresh queue plays in
     /// fully shuffled order (random first track, always reshuffled).
     pub(crate) fn play_all_tracks(&mut self, shuffle: bool) -> iced::Task<Message> {
+        let playlist = matches!(
+            self.route,
+            Route::PlaylistDetail(_) | Route::RemotePlaylist(_)
+        );
         let (tracks, label) = match &self.route {
-            Route::Artist(id) => {
+            Route::Artist(id) | Route::ArtistSongs(id) => {
                 let name = self.resolve_artist_name(id);
                 (
                     self.artist_display_tracks(id),
@@ -134,7 +168,11 @@ impl AppState {
         // Fresh context (like PlayNow): the old queue and tail go away,
         // then the list plays (shuffled first when asked, so the first
         // fetch already targets the random head).
-        self.play_fresh(tracks, &label, shuffle)
+        if playlist {
+            self.play_fresh_playlist(tracks, &label, shuffle)
+        } else {
+            self.play_fresh(tracks, &label, shuffle)
+        }
     }
 
     /// Shuffle-play a known track list (search hero actions): same fresh
@@ -269,12 +307,17 @@ impl AppState {
     pub(crate) fn favorites_art(&self, size: f32) -> iced::Element<'_, Message> {
         use iced::widget::{container, image};
         match self.favorites_cover() {
-            Some(cover) => container(image(cover.image.clone()).width(size).height(size))
-                .style(card_bg)
-                .padding(0)
-                .width(iced::Length::Fixed(size))
-                .height(iced::Length::Fixed(size))
-                .into(),
+            Some(cover) => container(
+                image(cover.image.clone())
+                    .width(size)
+                    .height(size)
+                    .border_radius(tk().shape.art),
+            )
+            .style(art_bg)
+            .padding(0)
+            .width(iced::Length::Fixed(size))
+            .height(iced::Length::Fixed(size))
+            .into(),
             None => self.lazy_image(None, size),
         }
     }
@@ -282,16 +325,21 @@ impl AppState {
     pub(crate) fn lazy_image(&self, url: Option<&str>, size: f32) -> iced::Element<'_, Message> {
         use iced::widget::{container, image};
         match url.and_then(|u| self.art_handle(u)) {
-            Some(handle) => container(image(handle.clone()).width(size).height(size))
-                .style(card_bg)
-                .padding(0)
-                .width(iced::Length::Fixed(size))
-                .height(iced::Length::Fixed(size))
-                .align_x(iced::alignment::Horizontal::Center)
-                .align_y(iced::alignment::Vertical::Center)
-                .into(),
-            None => container(icon("music", size * 0.4, MUTED))
-                .style(card_bg)
+            Some(handle) => container(
+                image(handle.clone())
+                    .width(size)
+                    .height(size)
+                    .border_radius(tk().shape.art),
+            )
+            .style(art_bg)
+            .padding(0)
+            .width(iced::Length::Fixed(size))
+            .height(iced::Length::Fixed(size))
+            .align_x(iced::alignment::Horizontal::Center)
+            .align_y(iced::alignment::Vertical::Center)
+            .into(),
+            None => container(icon("music", size * 0.4, tk().text_muted))
+                .style(art_bg)
                 .padding(0)
                 .width(iced::Length::Fixed(size))
                 .height(iced::Length::Fixed(size))
@@ -364,6 +412,12 @@ impl AppState {
             if urls.len() >= ART_SWEEP_CAP {
                 break;
             }
+            // Loaded or in-flight art never takes a sweep slot: pages
+            // with many cards in view (artist shelves) would otherwise
+            // fill the cap with done art and starve the cards below.
+            if self.art_mem(&url).is_some() || self.artwork_loading.contains(&url) {
+                continue;
+            }
             if yy >= top && yy <= bottom && seen.insert(url.clone()) {
                 urls.push(url);
             }
@@ -381,7 +435,7 @@ impl AppState {
                 break;
             }
             if seen.insert(id.clone()) {
-                if let Some(t) = self.find_track(id) {
+                if let Some(t) = self.find_track(id).filter(|t| !self.hides_track(t)) {
                     recent.push(t);
                 }
             }
@@ -389,7 +443,12 @@ impl AppState {
         // Liked tracks fill an empty history so the grid is alive
         // (add order, deterministic even past 8).
         if recent.is_empty() {
-            recent = self.favorite_tracks().into_iter().take(8).collect();
+            recent = self
+                .favorite_tracks()
+                .into_iter()
+                .filter(|t| !self.hides_track(t))
+                .take(8)
+                .collect();
         }
         recent
     }
@@ -434,6 +493,7 @@ impl AppState {
         ranked
             .into_iter()
             .filter_map(|(id, _, _)| self.find_track(id))
+            .filter(|t| !self.hides_track(t))
             .take(n)
             .collect()
     }
@@ -470,7 +530,7 @@ impl AppState {
         let mut tracks: Vec<(&Track, usize)> = self
             .catalog
             .values()
-            .filter(|t| t.artist == artist)
+            .filter(|t| t.artist == artist && !self.hides_track(t))
             .map(|t| (t, counts.get(t.id.as_str()).copied().unwrap_or(0)))
             .collect();
         tracks.sort_by(|a, b| a.0.title.cmp(&b.0.title));
@@ -527,6 +587,81 @@ impl AppState {
                 tracks: tracks.into_iter().cloned().collect(),
             })
             .collect()
+    }
+
+    /// Home album card action (menu Play / Shuffle / Add to queue).
+    /// The card is built from cached songs, which may be one song of
+    /// a 13-track album, so the real tracklist is fetched first and
+    /// the action runs once it lands (see [`Self::settle_pending_album`]).
+    pub(crate) fn home_album_action(
+        &mut self,
+        album: String,
+        artist: String,
+        intent: AlbumIntent,
+    ) -> iced::Task<Message> {
+        self.close_menu();
+        self.show_suggest = false;
+        // No card songs left: the card is gone, never fetch for air.
+        if self.home_album_tracks(&album, &artist).is_empty() {
+            self.status = self.language.album_not_cached(&album);
+            return iced::Task::none();
+        }
+        let route = Self::album_route(&album, &artist);
+        if self.album_live_tracks(&route).is_none() {
+            let tasks = self.album_fetch_tasks(&route);
+            if self.album_list_pending(&route) {
+                self.begin_pending(PendingKind::Album, &route, intent != AlbumIntent::Queue);
+                self.pending_album = Some(PendingAlbum {
+                    route,
+                    album,
+                    artist,
+                    intent,
+                });
+                self.status = self.language.loading_album_songs();
+                self.publish_mpris();
+                return iced::Task::batch(tasks);
+            }
+        }
+        self.run_home_album(album, artist, intent)
+    }
+
+    /// Run a home album action on the best list known: the live
+    /// tracklist (`track_no` order), else the cached card songs.
+    pub(crate) fn run_home_album(
+        &mut self,
+        album: String,
+        artist: String,
+        intent: AlbumIntent,
+    ) -> iced::Task<Message> {
+        let route = Self::album_route(&album, &artist);
+        let tracks = self
+            .album_live_tracks(&route)
+            .unwrap_or_else(|| self.home_album_tracks(&album, &artist));
+        if tracks.is_empty() {
+            self.status = self.language.album_not_cached(&album);
+            return iced::Task::none();
+        }
+        let label = self.language.album_queue_label(&album);
+        match intent {
+            AlbumIntent::Play | AlbumIntent::Shuffle => {
+                self.cancel_drag();
+                self.play_fresh(tracks, &label, intent == AlbumIntent::Shuffle)
+            }
+            AlbumIntent::Queue => self.append_tracks(tracks, &label),
+        }
+    }
+
+    /// Run the deferred home album action once its fetch for `key`
+    /// (album route or browse id) is over, landed or failed.
+    pub(crate) fn settle_pending_album(&mut self, key: &str) -> Option<iced::Task<Message>> {
+        let p = self.pending_album.as_ref()?;
+        let ours = p.route == key || self.album_browse_id(&p.route).as_deref() == Some(key);
+        if !ours || self.album_list_pending(&p.route) {
+            return None;
+        }
+        let p = self.pending_album.take()?;
+        self.finish_pending(PendingKind::Album, &p.route, true);
+        Some(self.run_home_album(p.album, p.artist, p.intent))
     }
 
     /// Tracks for one recommended-album group, in card order (id
@@ -887,14 +1022,17 @@ impl AppState {
                 if let Some(url) = self.artist_photo(&name) {
                     slots.push((url, BODY_PAD));
                 }
-                let popular: Vec<Track> = self
-                    .artist_display_tracks(id)
-                    .into_iter()
-                    .take(10)
-                    .collect();
+                let popular: Vec<Track> =
+                    self.artist_display_tracks(id).into_iter().take(5).collect();
                 let pop_y0 = BODY_PAD + 160.0 + 12.0 + SECTION_H;
                 slots.extend(Self::track_row_slots(&popular, pop_y0, ROW_PITCH));
-                let grid_y0 = pop_y0 + popular.len() as f32 * ROW_PITCH + 12.0 + SECTION_H;
+                let below_y0 = pop_y0 + popular.len() as f32 * ROW_PITCH + 12.0;
+                let shelf_slots = self.artist_shelf_art_slots(id, below_y0);
+                if !shelf_slots.is_empty() {
+                    slots.extend(shelf_slots);
+                    return slots;
+                }
+                let grid_y0 = below_y0 + SECTION_H;
                 slots.extend(
                     self.grid_art_slots(
                         grid_y0,
@@ -906,6 +1044,21 @@ impl AppState {
                     ),
                 );
                 slots
+            }
+            Route::ArtistShelf { channel, shelf } => {
+                let y0 = BODY_PAD + Self::text_h(13.0) + 10.0 + Self::text_h(28.0) + 10.0;
+                self.grid_art_slots(
+                    y0,
+                    self.artist_shelf_cards(channel, *shelf)
+                        .into_iter()
+                        .filter_map(|i| i.thumbnail_url)
+                        .map(|u| yutu_core::hires_thumb_url(&u, 544))
+                        .collect(),
+                )
+            }
+            Route::ArtistSongs(id) => {
+                let rows = self.artist_display_tracks(id);
+                Self::track_row_slots(&rows, BODY_PAD + 160.0 + 12.0, ROW_PITCH)
             }
             // Album rows carry no art (the header owns the cover,
             // warmed on open and on tracklist arrival).
@@ -974,8 +1127,11 @@ impl AppState {
     }
 
     /// 40px artwork for rows/panel, music-note placeholder until loaded.
+    /// A mix loading from this song spins on its art in every row that
+    /// shows it (the menu that started it is gone).
     pub(crate) fn thumb(&self, track: &Track) -> iced::Element<'_, Message> {
-        self.thumb_sized(track, 40.0)
+        let busy = self.pending_look(PendingKind::Mix, &track.id);
+        self.pending_art(self.thumb_sized(track, ROW_ART), busy, ROW_ART, 14.0)
     }
 
     /// Two-line song label for the narrow queue sidebar: the title
@@ -989,6 +1145,7 @@ impl AppState {
         artist: &str,
         title_size: u16,
         color: iced::Color,
+        explicit: bool,
     ) -> iced::Element<'a, Message> {
         use iced::widget::text::{LineHeight, Wrapping};
         use iced::widget::{column, text};
@@ -996,23 +1153,33 @@ impl AppState {
         // Explicit 1.25 line height keeps 1- and 2-line titles compact.
         const LH: f32 = 1.25;
         let artist_px = f32::from(title_size.saturating_sub(2).max(11));
-        column![
-            text(truncate_title(title, 40))
-                .size(f32::from(title_size))
-                .color(color)
-                .width(Fill)
-                .line_height(LineHeight::Relative(LH)),
-            text(truncate_title(artist, 32))
-                .size(artist_px)
-                .color(MUTED)
-                .width(Fill)
-                .wrapping(Wrapping::None)
-                .line_height(LineHeight::Relative(LH)),
-        ]
-        .spacing(2)
-        .width(Fill)
-        .clip(true)
-        .into()
+        let title = text(truncate_title(title, 40))
+            .size(f32::from(title_size))
+            .color(color)
+            .width(Fill)
+            .line_height(LineHeight::Relative(LH));
+        let artist = text(truncate_title(artist, 32))
+            .size(artist_px)
+            .color(tk().text_muted)
+            .width(Fill)
+            .wrapping(Wrapping::None)
+            .line_height(LineHeight::Relative(LH));
+        // The title wraps to two lines here, so the label leads the
+        // one-line artist instead: the title keeps its full width and
+        // the row its height.
+        let artist: iced::Element<'a, Message> = if explicit {
+            iced::widget::row![explicit_badge(), artist]
+                .spacing(6)
+                .align_y(iced::alignment::Vertical::Center)
+                .into()
+        } else {
+            artist.into()
+        };
+        column![title, artist]
+            .spacing(2)
+            .width(Fill)
+            .clip(true)
+            .into()
     }
 
     /// Single-line song label for wide lists (search, library, radio,
@@ -1025,8 +1192,9 @@ impl AppState {
         artist: &str,
         title_size: u16,
         color: iced::Color,
+        explicit: bool,
     ) -> iced::Element<'a, Message> {
-        Self::track_text_weighted(title, artist, title_size, color, false)
+        Self::track_text_weighted(title, artist, title_size, color, false, explicit)
     }
 
     /// Button-row variant of [`track_text_single`]: same two-line
@@ -1036,8 +1204,9 @@ impl AppState {
         artist: &str,
         title_size: u16,
         color: iced::Color,
+        explicit: bool,
     ) -> iced::Element<'a, Message> {
-        Self::track_text_weighted(title, artist, title_size, color, true)
+        Self::track_text_weighted(title, artist, title_size, color, true, explicit)
     }
 
     /// Two-line title/artist cell shared by both variants above.
@@ -1047,23 +1216,34 @@ impl AppState {
         title_size: u16,
         color: iced::Color,
         bold: bool,
+        explicit: bool,
     ) -> iced::Element<'a, Message> {
         use iced::widget::text::Wrapping;
         use iced::widget::{column, text};
         use iced::Fill;
-        let title = text(truncate_title(title, row_title_chars()))
+        let budget = if explicit {
+            row_title_chars()
+                .saturating_sub(EXPLICIT_TITLE_CHARS)
+                .max(1)
+        } else {
+            row_title_chars()
+        };
+        let title = text(truncate_title(title, budget))
             .size(f32::from(title_size))
             .color(color)
-            .width(Fill)
             .wrapping(Wrapping::None);
+        // Fill without the label (the row's old shape, pixel for
+        // pixel); shrink with it, so the label sits right after.
+        let title = if explicit { title } else { title.width(Fill) };
         let title = if bold {
             title.font(medium_font())
         } else {
             title
         };
+        let title = with_explicit_badge(title, explicit);
         let artist = text(truncate_title(artist, row_title_chars().min(40)))
             .size(f32::from(title_size.saturating_sub(2).max(11)))
-            .color(MUTED)
+            .color(tk().text_muted)
             .width(Fill)
             .wrapping(Wrapping::None);
         let artist = if bold {

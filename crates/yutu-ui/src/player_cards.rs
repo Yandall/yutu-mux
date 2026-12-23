@@ -125,22 +125,79 @@ impl AppState {
     }
 
     /// Hero play control: the app-wide round red play button.
-    pub(crate) fn play_pill(msg: Message) -> iced::Element<'static, Message> {
-        round_button(
-            btn_icon("play", 18.0, iced::Color::WHITE),
-            accent_button,
-            msg,
-        )
+    /// Spins while the action it sends is pending.
+    pub(crate) fn play_pill(&self, msg: Message) -> iced::Element<'static, Message> {
+        let glyph = match self.pending_look_for(&msg) {
+            Some(look) => self.pending_glyph(look, 18.0, tk().on_accent),
+            None => btn_icon("play", 18.0, tk().on_accent),
+        };
+        round_button(glyph, accent_button, msg)
     }
 
     /// Hero shuffle control: grey pill with the shuffle glyph.
-    pub(crate) fn shuffle_pill(label: String, msg: Message) -> iced::Element<'static, Message> {
-        icon_pill_button("shuffle", label, msg)
+    pub(crate) fn shuffle_pill(
+        &self,
+        label: String,
+        msg: Message,
+    ) -> iced::Element<'static, Message> {
+        self.busy_icon_pill("shuffle", label, msg)
+    }
+
+    /// Artist header Subscribe / Subscribed pill (YTM style): label
+    /// plus the short subscriber count, accent outline until
+    /// subscribed. The label inherits the button's text color.
+    pub(crate) fn subscribe_pill(
+        &self,
+        channel: &str,
+        subscribed: bool,
+        count: Option<&str>,
+    ) -> iced::Element<'static, Message> {
+        use iced::widget::{button, container, row, text};
+        let label = if subscribed {
+            self.language.subscribed()
+        } else {
+            self.language.subscribe()
+        };
+        let mut content = row![text(label).size(ICON_PILL_TEXT).font(bold_font())]
+            .spacing(ICON_PILL_GAP)
+            .align_y(iced::alignment::Vertical::Center);
+        if let Some(count) = count {
+            content = content.push(text(count.to_string()).size(ICON_PILL_TEXT));
+        }
+        button(
+            container(content)
+                .height(iced::Fill)
+                .align_y(iced::alignment::Vertical::Center),
+        )
+        .style(if subscribed {
+            ghost_button
+        } else {
+            subscribe_button
+        })
+        .on_press(Message::ToggleArtistSubscribe(channel.to_string()))
+        .padding([0.0, ICON_PILL_PAD_X])
+        .height(iced::Length::Fixed(PILL_H))
+        .into()
     }
 
     /// Hero start-mix control: grey pill with the radio glyph.
-    pub(crate) fn mix_pill(label: String, msg: Message) -> iced::Element<'static, Message> {
-        icon_pill_button("radio", label, msg)
+    pub(crate) fn mix_pill(&self, label: String, msg: Message) -> iced::Element<'static, Message> {
+        self.busy_icon_pill("radio", label, msg)
+    }
+
+    /// Icon pill whose glyph turns into the pending spinner (or cross)
+    /// while the action it sends is pending.
+    fn busy_icon_pill(
+        &self,
+        icon: &str,
+        label: String,
+        msg: Message,
+    ) -> iced::Element<'static, Message> {
+        let glyph = match self.pending_look_for(&msg) {
+            Some(look) => self.pending_glyph(look, ICON_PILL_ICON, tk().text),
+            None => btn_icon(icon, ICON_PILL_ICON, tk().text),
+        };
+        icon_pill_button_with(glyph, label, msg)
     }
 
     /// Spotify-style numbered row: rank + art + play + title + time + actions.
@@ -153,11 +210,14 @@ impl AppState {
         play: Message,
     ) -> iced::Element<'_, Message> {
         use iced::widget::{container, stack};
-        let art: iced::Element<'_, Message> = if hovered {
+        // A loading mix keeps its spinner on the art (`thumb`), so the
+        // hover play overlay never stacks over it.
+        let busy = self.pending_look(PendingKind::Mix, &t.id).is_some();
+        let art: iced::Element<'_, Message> = if hovered && !busy {
             stack![
                 self.thumb(t),
                 container(
-                    container(icon("play", 14.0, iced::Color::WHITE))
+                    container(icon("play", 14.0, ART_FG))
                         .align_x(iced::alignment::Horizontal::Center)
                         .align_y(iced::alignment::Vertical::Center)
                         .width(iced::Length::Fixed(ROW_ART))
@@ -195,7 +255,7 @@ impl AppState {
     ) -> (iced::Element<'_, Message>, iced::Element<'_, Message>) {
         use iced::widget::button;
         let liked = self.liked.contains(&t.id);
-        let heart_color = if liked { ACCENT } else { MUTED };
+        let heart_color = if liked { tk().accent } else { tk().text_muted };
         let heart: iced::Element<'_, Message> = if hovered || liked {
             button(heart_icon(liked, 15.0, heart_color))
                 .style(icon_hover)
@@ -206,7 +266,7 @@ impl AppState {
             Self::action_spacer()
         };
         let more: iced::Element<'_, Message> = if hovered {
-            button(btn_icon("ellipsis", 15.0, MUTED))
+            button(btn_icon("ellipsis", 15.0, tk().text_muted))
                 .style(icon_hover)
                 .on_press(Message::OpenContext(t.id.clone()))
                 .padding(6)
@@ -222,7 +282,7 @@ impl AppState {
     pub(crate) fn coll_more(hovered: bool, open: Message) -> iced::Element<'static, Message> {
         use iced::widget::button;
         if hovered {
-            button(btn_icon("ellipsis", 15.0, MUTED))
+            button(btn_icon("ellipsis", 15.0, tk().text_muted))
                 .style(icon_hover)
                 .on_press(open)
                 .padding(6)
@@ -248,9 +308,18 @@ impl AppState {
         mouse_area(
             container(
                 row![
-                    text(format!("{n}")).size(13).color(MUTED).width(28),
+                    text(format!("{n}"))
+                        .size(13)
+                        .color(tk().text_muted)
+                        .width(28),
                     self.art_play_button(t, hovered, play_msg),
-                    Self::track_text_single(&t.title, &t.artist, 14, iced::Color::WHITE),
+                    Self::track_text_single(
+                        &t.title,
+                        &t.artist,
+                        14,
+                        tk().text,
+                        self.is_explicit(t)
+                    ),
                     song_meta_text(self.row_plays(t), self.track_secs(t)),
                     heart,
                     more,
@@ -291,11 +360,11 @@ impl AppState {
         let (heart, more) = self.song_actions(t, hovered);
         let play_msg = play.message(&t.id, n);
         let num: iced::Element<'_, Message> = if hovered {
-            icon("play", 14.0, iced::Color::WHITE)
+            icon("play", 14.0, tk().text)
         } else if live {
-            icon("volume", 14.0, ACCENT)
+            icon("volume", 14.0, tk().accent)
         } else {
-            text(format!("{n}")).size(13).color(MUTED).into()
+            text(format!("{n}")).size(13).color(tk().text_muted).into()
         };
         let num_cell = row_button(
             container(num)
@@ -307,9 +376,17 @@ impl AppState {
         .style(row_click)
         .on_press(play_msg.clone())
         .padding(0);
-        let title_color = if live { ACCENT } else { iced::Color::WHITE };
+        let title_color = if live { tk().accent } else { tk().text };
+        let explicit = self.is_explicit(t);
+        let budget = if explicit {
+            row_title_chars()
+                .saturating_sub(EXPLICIT_TITLE_CHARS)
+                .max(1)
+        } else {
+            row_title_chars()
+        };
         let title = row_button(
-            text(truncate_title(&t.title, row_title_chars()))
+            text(truncate_title(&t.title, budget))
                 .size(14)
                 .color(title_color)
                 .wrapping(Wrapping::None),
@@ -321,7 +398,9 @@ impl AppState {
             container(
                 row![
                     num_cell,
-                    container(title).width(Fill).clip(true),
+                    container(with_explicit_badge(title, explicit))
+                        .width(Fill)
+                        .clip(true),
                     song_meta_text(self.row_plays(t), self.track_secs(t)),
                     heart,
                     more,
@@ -362,7 +441,7 @@ impl AppState {
                         .width(Fill)
                         .wrapping(Wrapping::None),
                     btn_text(truncate_title(&sub, 22), 11)
-                        .color(MUTED)
+                        .color(tk().text_muted)
                         .width(Fill)
                         .wrapping(Wrapping::None),
                 ]
@@ -407,7 +486,7 @@ impl AppState {
                         .width(Fill)
                         .wrapping(Wrapping::None),
                     btn_text(self.language.artist_label(), 11)
-                        .color(MUTED)
+                        .color(tk().text_muted)
                         .width(Fill),
                 ]
                 .spacing(2)
@@ -481,14 +560,20 @@ impl AppState {
             .map(|u| Self::row_art_url(&u))
     }
 
-    /// Photo source for an artist: last search payload first, else
+    /// Photo source for an artist: page entities first, else
     /// catalog. Shared by the card-size and row-size keys below.
     pub(crate) fn artist_photo_source(&self, name: &str) -> Option<String> {
-        self.results
-            .artists
+        self.page_artists
             .iter()
+            .rev()
             .find(|a| a.name == name)
             .and_then(|a| a.thumbnail_url.clone())
+            .or_else(|| {
+                self.artist_meta
+                    .values()
+                    .find(|a| a.name == name && a.thumbnail_url.is_some())
+                    .and_then(|a| a.thumbnail_url.clone())
+            })
             .or_else(|| {
                 self.catalog
                     .values()
@@ -497,7 +582,7 @@ impl AppState {
             })
     }
 
-    /// Photo for an artist: last search payload first, else catalog.
+    /// Photo for an artist: page entities first, else catalog.
     /// Hi-res for 140px+ cards and the detail header.
     pub(crate) fn artist_photo(&self, name: &str) -> Option<String> {
         self.artist_photo_source(name)

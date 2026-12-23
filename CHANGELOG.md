@@ -4,25 +4,219 @@
 
 ### Added
 
-- Signing in with cookies over an existing library now asks first:
-  keep your playlists on this device, or start fresh.
+- Signing in over an existing library now asks first: keep your
+  playlists on this device, or start fresh (#146).
 - Playlist pages show whether the list is synced with YouTube Music
-  or only on this device.
+  or only on this device (#146).
 - Upload a device-only playlist to YouTube Music, or stop syncing one
-  and keep a local copy, from the playlist menu.
+  and keep a local copy, from the playlist menu (#146).
+
+- Explicit songs show a small "E" label beside their title (#189).
+- Settings > Playback: "Hide explicit songs" keeps them out of search,
+  lists and autoplay (off by default, also `ctl hide-explicit`) (#189).
+- Copy link: right-click a song, album, artist or playlist to copy its
+  YouTube Music link (also `ctl link`).
+- Artist pages: Subscribe button with the subscriber count, and a
+  "⋮" menu (also on right-click) with Copy link and Don't recommend.
+- Scrolling the Now Playing lyrics by hand shows a "Back to autoscroll"
+  button that brings the lyrics back to the current line (#180).
+- Sign in with Google: Settings > Account opens Google's sign-in page
+  in its own window, then brings the app back. No cookie file (#167).
+- `ctl sign-in` opens the same sign-in window.
+- Signed-in sessions refresh their cookies in the background, like a
+  browser tab, so you stay signed in longer.
+- If Google ends your session, the app signs you out and says so
+  instead of failing quietly.
+- Dragging a song to the top or bottom edge of the queue or a playlist
+  now scrolls the list, so long lists reorder without a scroll gesture.
+- The queue panel stays open while you drag a song, even when it is
+  not pinned and the cursor leaves it.
+- Songs you play now land in your YouTube Music history, so
+  recommendations and your recap include them (off in Settings > Sync).
+- Mini player: drag the progress ring around the cover to seek (#166).
+- Paste a YouTube or YouTube Music link (or a video id) in search to see
+  that song in the popup; Enter plays it, right-click opens its menu
+  (45ee893).
+- Album, artist and playlist links work too: Enter opens their page
+  (45ee893).
+- Artist handle links (music.youtube.com/@name) open the artist, and
+  typing `@name` in search lists matching artists (45ee893).
+- Pressing Enter while a pasted link is still loading now plays or opens
+  it as soon as it loads (45ee893).
+- Save as playlist button in the queue panel: keep a mix or radio as
+  one of your playlists, with or without autoplay (`ctl save-queue`).
+- Starting a mix or playing a playlist or album that is still loading
+  shows a spinner where you clicked, and in the play button (#181).
+- A loading mix shows placeholder rows in the queue's Autoplay list (#181).
+- Search, album, artist and playlist pages show pulsing placeholders
+  shaped like the content while it loads (#181).
+
+### Changed
+
+- The player bar's blank space keeps the normal cursor; only its
+  buttons and sliders show the pointing hand.
+- Lyrics: the current line is closer in size to the lines around it,
+  so line changes feel smoother, and verses are spaced further apart.
+- Now Playing lyrics: the current line sits in the upper third (the
+  last verse too), and the scrollbar is gone.
+- Now Playing: a bigger cover with even 64px gaps at every window size,
+  and lyrics left-aligned beside it; lines no longer light up on hover.
+- The search popup's top results now mix artists, albums and playlists
+  with songs, in the order YouTube Music ranks them (45ee893).
+- Artist pages: "Show more" under Popular opens every top song on its
+  own page (like a playlist), so the albums below no longer move (#183).
+- Now Playing: bigger, bolder lyrics, and the cover art casts a drop
+  shadow so it stands out from the page (#186).
+- Clicking blank space in the player bar opens Now Playing (click
+  again to close it), like YouTube Music (#186).
+- Now Playing: the cover sits centered beside the lyrics, and verses
+  fade toward the edges so new lines fade in as they scroll (#186).
+- Now Playing grows with big windows: the cover, titles and lyrics
+  scale up to fill the space instead of leaving wide margins (#186).
+- Now Playing: the lyrics source and romaji buttons stay put at the
+  top while the lyrics scroll under them (#186).
+- The Settings "Cookie import" section is now "Account" and offers
+  Sign in with Google (#167).
+- The Flatpak build includes the Sign in with Google window (it now
+  uses the GNOME runtime).
+- A loading song keeps its title in the player bar and mini player;
+  the play button spins until it starts (#181).
+- Drag the mini player from any empty spot on the pill, not just the
+  cover and title (#171).
+- Now Playing shows the art beside the lyrics on any window wide and
+  tall enough for both, not only on very wide ones (#170).
+- Songs start much faster: the audio stream is now found with one quick
+  request, with yt-dlp kept as the fallback.
+- The next song is prepared a few seconds into the current one, so
+  skipping ahead starts at once.
+- Premium accounts: 256 kbps songs also start much faster (about a
+  second instead of several); needs Deno or Node installed.
 
 ### Fixed
 
-- Sync no longer signs you out when YouTube Music can't be reached.
+- Sync no longer signs you out when YouTube Music can't be reached (#146).
 - Changes waiting to sync no longer fail all at once, and a fresh
-  sign-in drops old ones instead of replaying them.
+  sign-in drops old ones instead of replaying them (#146).
 - Removing a song that's already gone from a YouTube Music playlist no
-  longer fails on every sync.
+  longer fails on every sync (#146).
 
+- One of your playlists opened from search or a pasted link now shows
+  its full page (rename, delete, sort, search) like the sidebar (#185).
+- Other people's playlists show their length in hours and minutes
+  (like "4 h 53 min") instead of a long minute count (#185).
+- Album and artist menus show every option at once; picking one before
+  its songs load waits for them instead of the option appearing late.
+- Library albums tagged with a reissue's plain title (e.g. "Hybrid
+  Theory") now find their YouTube Music album.
+- Library EPs (e.g. "yaxzerothree") now find their YouTube Music
+  album; a library album is looked up once, then its link is instant.
+- Album Copy link and album pages open instantly for songs seen in
+  search, home, artist pages or playlists: no lookup by title first.
+- Dialogs keep a margin from the window edges on small windows instead
+  of touching the frame (#179).
+- macOS: closing the mini player no longer brings the main window to
+  the front (#171).
+- Play next on a song already in the queue moves it up instead of
+  adding a second copy.
+- The queue's remove button removes the exact row you clicked, even
+  when the same song is queued twice.
+- Mini player lyrics no longer jump while you follow them: a verse keeps
+  the same line breaks before, while and after it is highlighted.
+- Mini player: long verses no longer hide the lines around them; the
+  previous and next verses peek in, fading toward the edges.
+- Side panels opened by hovering now close when the pointer leaves the
+  window or you switch to another app (#172).
+- Opening a page now starts at the top instead of keeping the last
+  page's scroll; Back and Forward return to where you left each page
+  (#177).
+
+### Removed
+
+- Importing a cookies.txt file: Sign in with Google replaces it.
+
+## 0.3.0 - 2026-12-09
+
+### Added
+
+- Cast to speakers (experimental): play on Chromecast, Google Nest,
+  Google TV, Sonos, smart TVs and other DLNA speakers (#155).
+- Themes: pick Dark, Light, Catppuccin, Nord, Rose Pine, Tokyo Night
+  or Gruvbox in Settings > Appearance.
+- Follow system: switch between a light and a dark theme with your OS.
+- Your own themes: import a .toml or .json file, or drop it in the
+  themes folder (see docs/THEMES.md).
+- Optional accent color taken from the playing song's album art.
+- Every theme keeps text, knobs and the logo readable: colors that are
+  too faint are adjusted, and backdrops dim more behind bright covers.
+- `ctl theme` commands to list, pick and reload themes.
+- Winamp skins: import a classic .wsz skin as a theme; the whole app
+  takes its colors.
+- With a Winamp skin theme, the mini player becomes the skin's classic
+  window, with its equalizer and playlist windows.
+- Resize the Winamp skin mini player by dragging its bottom-right corner.
+- EQ preamp: boost or cut everything before the bands (Settings EQ,
+  the Winamp skin equalizer, `ctl eq preamp`).
+- Winamp skin sliders show what they set in the title area while held.
+- Winamp skin players show a live spectrum analyzer, like Winamp's,
+  in the full window and the collapsed strip.
+- Themes can now change more than colors: corner shapes, outlines,
+  shadows, spacing and the font (see docs/THEMES.md).
+- Themes can set a background picture and replace the app's icons.
+- Themes can move the player bar to the top, swap the library and
+  queue panels, and choose which controls the player bar shows.
+- Player bar controls a theme can add: Stop, Queue and Song radio.
+- New built-in theme, Studio: square corners, player bar on top.
+- A step-by-step guide to making your own theme
+  (docs/CREATING_A_THEME.md).
+- Themes can color the player bar and its play button on their own,
+  put the seek bar across the top of the player bar, and drop every
+  gap between panels.
+- Volume leveling (Settings > Playback): songs play at a similar
+  loudness, so quiet tracks no longer need a volume bump (#124).
+- Artist pages show every YouTube Music shelf: albums, singles & EPs,
+  videos, live performances, featured on, playlists and similar artists
+  (#149).
+- "More" on an artist's albums or singles opens their full discography
+  (#149).
+- Signed-in artist pages show your own "Fans might also like" picks,
+  like YouTube Music does (#149).
+
+### Changed
+
+- Playing a song from a playlist now queues the whole playlist and
+  starts at that song, so the earlier songs stay a Prev away (#147).
+- Expanding the queue panel scrolls to the playing song in the second
+  row, like the collapsed rail, instead of the last scroll position
+  (#156).
+
+### Fixed
+
+- Opening a link from Settings no longer freezes the app until the
+  browser closes (when the browser was not already running).
+- Pausing or stopping while a song is still loading now sticks: the
+  song no longer starts playing once it finishes loading (#152).
+- Mouse back/forward buttons now navigate pages even when the mouse
+  sends them as Browser Back/Forward keys; Alt+Left/Right (Cmd+[ / ] on
+  macOS) work too.
+- macOS: mouse back/forward buttons set up as page swipes (Logi Options+,
+  Mac Mouse Fix, SteerMouse) now navigate pages.
+- Dropdown lists (fonts, language, sort) no longer lose their bottom
+  items when they open over the player bar.
+- macOS: dragging the mini player while another window has focus no
+  longer snaps its corner to the cursor (#158).
+- The queue shows "Playing from" for every source (playlists, albums,
+  artists, home cards, song radio), not only started mixes (#151).
+- Covers no longer go missing on pages with many cards in view, and
+  playlist covers hosted on ggpht.com now load (#149).
 - Now Playing lyrics no longer bounce when following the first verses
   at the top of the list (#144).
 - Highlighted lyrics no longer reflow word by word while they scroll in;
   each verse keeps its line breaks (Now Playing and mini player) (#145).
+- Artist and album pages no longer lose their photo or albums when you
+  search for something else, and show the newest data a search finds (#148).
+- Home album cards now play, shuffle or queue the whole album, not just
+  the songs already in your library.
+- Play on a Home album card replaces the queue instead of adding to it.
 
 ## 0.2.2 - 2026-11-24
 

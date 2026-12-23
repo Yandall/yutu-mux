@@ -157,6 +157,9 @@ impl AppState {
         let n = bundle.filtered.tracks.len();
         let m = bundle.filtered.playlists.len();
         let (bundle, tasks) = self.stage_search(bundle);
+        // Unfiltered payload: open pages pick up newer data about their
+        // own artist/album, and keep everything a search left out.
+        self.absorb_bundle_entities(&bundle);
         self.search_base = bundle.filtered.clone();
         self.search_all_base = bundle.all.clone();
         self.results = filter_results(&bundle.filtered, &self.search_query);
@@ -216,6 +219,10 @@ impl AppState {
                 }
                 if full.duration_secs == 0 && t.duration_secs > 0 {
                     full.duration_secs = t.duration_secs;
+                    healed = true;
+                }
+                if full.album_id.is_none() && t.album_id.is_some() && full.album == t.album {
+                    full.album_id = t.album_id.clone();
                     healed = true;
                 }
                 if healed {
@@ -280,7 +287,7 @@ impl AppState {
             Route::PlaylistDetail(id) => {
                 self.find_playlist(id).map(|p| p.tracks).unwrap_or_default()
             }
-            Route::Artist(id) => self.artist_display_tracks(id),
+            Route::Artist(id) | Route::ArtistSongs(id) => self.artist_display_tracks(id),
             Route::Album(id) => self.album_display_tracks(id),
             Route::RemotePlaylist(id) => self
                 .remote_playlist_live
@@ -393,9 +400,30 @@ impl AppState {
     /// the catalog and the DB cache, but fetch no artwork for results
     /// nobody sees. A later cache hit paints and warms them.
     pub(crate) fn stage_stale_search(&mut self, bundle: SearchBundle) {
+        self.absorb_bundle_entities(&bundle);
         let mut tracks = self.register_tracks_mem(bundle.all.tracks);
         tracks.extend(self.register_tracks_mem(bundle.filtered.tracks));
         self.cache_tracks_background(tracks);
+    }
+
+    /// Feed a search payload's artists and albums to the page sets.
+    pub(crate) fn absorb_bundle_entities(&mut self, bundle: &SearchBundle) {
+        self.absorb_page_entities(
+            bundle
+                .all
+                .artists
+                .iter()
+                .chain(&bundle.filtered.artists)
+                .cloned()
+                .collect::<Vec<_>>(),
+            bundle
+                .all
+                .albums
+                .iter()
+                .chain(&bundle.filtered.albums)
+                .cloned()
+                .collect::<Vec<_>>(),
+        );
     }
 
     /// Memory-only catalog seed (startup path): inserts without touching
@@ -441,7 +469,7 @@ impl AppState {
                 .find_playlist(id)
                 .map(|p| p.tracks.iter().take(15).map(|t| t.id.clone()).collect())
                 .unwrap_or_default(),
-            Route::Artist(id) => self
+            Route::Artist(id) | Route::ArtistSongs(id) => self
                 .artist_display_tracks(id)
                 .into_iter()
                 .take(CAP)
@@ -475,7 +503,7 @@ impl AppState {
                 ids
             }
             Route::Lyrics(id) => vec![id.clone()],
-            Route::Settings => Vec::new(),
+            Route::Settings | Route::ArtistShelf { .. } => Vec::new(),
         }
     }
 
@@ -536,8 +564,23 @@ impl AppState {
         if !self.suggest_open() {
             return Vec::new();
         }
-        let tracks: Vec<Track> = self.results.tracks.iter().take(5).cloned().collect();
-        self.artwork_tasks(&tracks)
+        let hits: Vec<SearchHit<'_>> = self
+            .link_hits
+            .iter()
+            .map(LinkHit::as_hit)
+            .chain(self.popup_hits())
+            .collect();
+        let tracks: Vec<Track> = hits
+            .iter()
+            .filter_map(|h| match h {
+                SearchHit::Song(t) => Some((*t).clone()),
+                _ => None,
+            })
+            .collect();
+        let urls: Vec<String> = hits.iter().filter_map(|h| self.popup_hit_art(h)).collect();
+        let mut tasks = self.artwork_tasks(&tracks);
+        tasks.extend(self.artwork_tasks_for_urls(&urls));
+        tasks
     }
 
     /// Lazy batch for what is on screen right now: metadata probes for
@@ -789,9 +832,15 @@ impl AppState {
                     if t.thumbnail_large_url.is_none() {
                         t.thumbnail_large_url = known.thumbnail_large_url.clone();
                     }
+                    if t.album_id.is_none() && (t.album.is_none() || t.album == known.album) {
+                        t.album_id = known.album_id.clone();
+                    }
                     if t.album.is_none() {
                         t.album = known.album.clone();
                     }
+                    // Sticky like the cache: sources without the badge
+                    // (radio fallbacks, old rows) never clear it.
+                    t.explicit |= known.explicit;
                 }
                 self.catalog.insert(t.id.clone(), t.clone());
                 t
@@ -887,37 +936,11 @@ impl AppState {
                 .sum::<usize>()
     }
 
-    /// Move the captured fresh-import source into the cleanup modal once
-    /// the connection succeeds (base stage). Missing files arm nothing;
-    /// session re-imports and syncs never capture a source, so they
-    /// never prompt. Reports whether the modal armed (the caller drops
-    /// background focus then, like every other modal arming).
-    #[cfg(feature = "innertube")]
-    pub(crate) fn arm_cookie_cleanup(&mut self) -> bool {
-        if let Some(src) = self.pending_cookie_source.take() {
-            if !src.is_empty() && std::path::Path::new(&src).exists() {
-                self.pending_cookie_cleanup = Some(src);
-                // Restart the entrance so the card rises from below
-                // (unless the scrobbling dialog is already settled on
-                // the shared ticker).
-                if !self.scrobble_modal_open {
-                    self.modal_anim = 0.0;
-                }
-                return true;
-            }
-        }
-        false
-    }
-
     /// True while any dialog modal is open (delete/rename/update
-    /// confirms, scrobbling, sign-out, cookie cleanup). Rows behind
+    /// confirms, scrobbling, sign-out). Rows behind
     /// the dialog scrim never highlight or take focus (see
     /// [`Self::modal_freeze`]).
     pub(crate) fn modal_open(&self) -> bool {
-        #[cfg(feature = "innertube")]
-        if self.pending_cookie_cleanup.is_some() {
-            return true;
-        }
         if self.scrobble_modal_open {
             return true;
         }
@@ -935,6 +958,10 @@ impl AppState {
             return true;
         }
         if self.pending_update.is_some() {
+            return true;
+        }
+        #[cfg(feature = "cast")]
+        if self.cast.open {
             return true;
         }
         false
@@ -982,7 +1009,7 @@ impl AppState {
         kind: ImportKind,
         staged: StagedImport,
     ) -> iced::Task<Message> {
-        if kind == ImportKind::Cookie {
+        if kind.signs_in() {
             self.cookie_logged_in = cookie_session_exists();
         }
         // Never resurrect lists the user deleted locally but hasn't

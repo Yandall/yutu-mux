@@ -39,6 +39,20 @@ yutu-mux ctl mini open                   # mini player: open|close|restore
 yutu-mux ctl mini lyrics on              # its lyrics ticker
 yutu-mux ctl mini screenshot mini.png    # captures the mini window
 yutu-mux ctl lyrics romaji on            # romaji under Japanese lyrics
+yutu-mux ctl lyrics follow               # back to autoscroll after a manual scroll
+yutu-mux ctl report-plays on             # add plays to the YouTube Music history
+yutu-mux ctl hide-explicit on            # hide songs marked explicit (E)
+yutu-mux ctl theme                       # themes, picks, failures
+yutu-mux ctl theme set nord              # a theme id, or `system`
+yutu-mux ctl theme reload                # re-read the themes folder
+yutu-mux ctl theme art on                # accent color from album art
+yutu-mux ctl theme size 2                # Winamp skin mini player scale (1 to 4)
+yutu-mux ctl eq preamp 3                 # EQ preamp in dB (-12 to 12)
+yutu-mux ctl cast scan --wait            # look for speakers (then `ctl cast` lists them)
+yutu-mux ctl cast "Living Room" --wait   # play on a speaker; `cast off` returns here
+yutu-mux ctl sign-in                     # open the Sign in with Google window
+yutu-mux ctl sign-in keep                # same, keeping this device's playlists
+yutu-mux ctl save-queue "Road trip"      # save the queue as a playlist
 yutu-mux ctl playlists                   # ids, titles, sync state
 yutu-mux ctl playlist-sync u3 upload     # device-only list to YouTube Music
 yutu-mux ctl playlist-sync PLabc stop    # stop syncing (keeps a local copy)

@@ -8,6 +8,11 @@ pub struct Track {
     pub title: String,
     pub artist: String,
     pub album: Option<String>,
+    /// The album's browse id (`MPRE...`) when the source named it, so
+    /// album links, menus and pages need no title lookup. Missing on
+    /// old rows and on sources without one: always `#[serde(default)]`.
+    #[serde(default)]
+    pub album_id: Option<String>,
     pub duration_secs: u32,
     /// Small artwork URL (YTM thumbnail) if the source provided one.
     /// Missing on old rows: always `#[serde(default)]`.
@@ -28,6 +33,11 @@ pub struct Track {
     /// for old caches and non-search sources.
     #[serde(default)]
     pub is_video: bool,
+    /// True when YouTube Music marks the song explicit (the "E" badge).
+    /// Defaults to false for old caches and sources without the badge
+    /// (uploads, plain videos).
+    #[serde(default)]
+    pub explicit: bool,
 }
 
 /// Rewrite a YTM `=wNN-hNN` thumbnail URL to the requested width (same
@@ -191,6 +201,89 @@ pub struct PlaylistHit {
     pub thumbnail_url: Option<String>,
 }
 
+/// What an artist-page card opens (the server's page type). Kinds
+/// the app cannot open (podcasts, episodes, user channels) never
+/// become items.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ShelfItemKind {
+    /// Album, single or EP (album browse id, `MPRE...`).
+    Album,
+    /// Music video (video id): plays on click.
+    Video,
+    /// Playlist (playlist id, no `VL` prefix).
+    Playlist,
+    /// Artist channel (`UC...`).
+    Artist,
+}
+
+/// One card of an artist-page shelf.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ShelfItem {
+    pub kind: ShelfItemKind,
+    pub id: String,
+    pub title: String,
+    /// Server subtitle, runs joined with `·` ("EP · 2026",
+    /// "Queen · 63M views"). Empty when the server sent none.
+    pub subtitle: String,
+    /// Release year when the subtitle carries one (albums, singles).
+    pub year: Option<u16>,
+    /// Largest thumbnail the server sent.
+    pub thumbnail_url: Option<String>,
+}
+
+/// Where a shelf's "More" button leads. Only targets that work
+/// without a signed-in session are kept (the artist's discography
+/// grids and plain playlists); other shelves just scroll.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ShelfMore {
+    /// Full grid page (`MPAD...` discography plus its params).
+    Grid { browse_id: String, params: String },
+    /// A playlist page (the Videos shelf), id without `VL`.
+    Playlist(String),
+}
+
+/// One titled carousel of an artist page (Albums, Singles & EPs,
+/// Videos, Featured on, Fans might also like, ...), server order.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArtistShelf {
+    pub title: String,
+    pub items: Vec<ShelfItem>,
+    pub more: Option<ShelfMore>,
+}
+
+/// Every carousel of an artist page plus its header (name, photo).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArtistPage {
+    pub name: String,
+    pub thumbnail_url: Option<String>,
+    pub shelves: Vec<ArtistShelf>,
+    /// Header actions (subscribe button, hide-recommendations toggle):
+    /// empty on old caches and pages that offer none.
+    #[serde(default)]
+    pub actions: ArtistActions,
+}
+
+/// Artist header actions as the server offers them to this session.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArtistActions {
+    /// Subscription state; `None` when the page has no subscribe button.
+    pub subscribed: Option<bool>,
+    /// Short subscriber count shown on the button (e.g. `"19.2M"`).
+    pub subscribers: Option<String>,
+    /// "Hide artist recommendations" toggle, when offered.
+    pub recs: Option<ArtistRecs>,
+}
+
+/// Feedback tokens of the header's hide-recommendations toggle: each
+/// is sent once to `youtubei/v1/feedback` to flip the state.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArtistRecs {
+    pub hide_token: String,
+    pub unhide_token: String,
+    /// True while the artist is hidden from recommendations.
+    pub hidden: bool,
+}
+
 /// Server-ranked top result kind (the web's "Top result" hero).
 /// Station/podcast kinds are not playable here and collapse to Other.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -262,6 +355,8 @@ pub struct QueueSnapshot {
     pub muted: bool,
     /// "Playing from" context label (e.g. a started mix), if any.
     pub playing_from: Option<String>,
+    /// The queue is a playlist played as-is (no "Save as playlist").
+    pub playing_from_playlist: bool,
 }
 
 impl Default for QueueSnapshot {
@@ -275,6 +370,7 @@ impl Default for QueueSnapshot {
             volume: 0.8,
             muted: false,
             playing_from: None,
+            playing_from_playlist: false,
         }
     }
 }

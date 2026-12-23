@@ -373,6 +373,7 @@ impl AppState {
                 self.heard_audio = false;
                 self.stream_opened_at = None;
                 self.autoload = false;
+                self.cancel_load();
                 self.paused = true;
                 self.status = self.language.desktop_stopped();
             }
@@ -479,7 +480,7 @@ impl AppState {
                 self.view_build_ms.get()
             ))
             .size(11)
-            .color(MUTED)
+            .color(tk().text_muted)
             .into()
         }
     }
@@ -539,9 +540,12 @@ impl AppState {
             }
         }
         Some(
-            row![text(status).size(12).color(MUTED), self.fps_text(),]
-                .spacing(6)
-                .into(),
+            row![
+                text(status).size(12).color(tk().text_muted),
+                self.fps_text(),
+            ]
+            .spacing(6)
+            .into(),
         )
     }
 
@@ -642,6 +646,26 @@ impl AppState {
         }
     }
 
+    /// Nudge the EQ preamp (dB): clamped and stepped like a band, with
+    /// the same live push throttle (`eq_dirty` + Tick flush). Bypassed
+    /// EQ keeps it for the toggle.
+    pub(crate) fn set_eq_preamp(&mut self, db: f32) {
+        if !db.is_finite() {
+            return;
+        }
+        self.eq_preamp = ((db * 2.0).round() / 2.0).clamp(MIN_GAIN_DB, MAX_GAIN_DB);
+        if !self.eq_enabled {
+            return;
+        }
+        let now = std::time::Instant::now();
+        if self.eq_cooldown_until.is_none_or(|until| now >= until) {
+            self.eq_cooldown_until = Some(now + std::time::Duration::from_millis(600));
+            self.apply_eq_curve();
+        } else {
+            self.eq_dirty = true;
+        }
+    }
+
     /// Push the current `eq_gains` to the backend under the current
     /// `eq_preset` name, with the same honest reporting as preset
     /// selection (rodio records the curve and says so).
@@ -655,7 +679,7 @@ impl AppState {
             None => {
                 self.status = self.language.eq_no_device_name(&name);
             }
-            Some(audio) => match audio.apply_eq(&preset) {
+            Some(audio) => match audio.apply_eq(&preset, self.eq_preamp) {
                 Ok(()) => {
                     self.status = self.language.eq_active(&name, audio.backend_name());
                 }
@@ -682,7 +706,7 @@ impl AppState {
                 None => {
                     self.status = self.language.eq_off_no_device();
                 }
-                Some(audio) => match audio.apply_eq(&flat) {
+                Some(audio) => match audio.apply_eq(&flat, 0.0) {
                     Ok(()) => {
                         self.status = self.language.eq_off_skipped(audio.backend_name());
                     }
@@ -709,15 +733,45 @@ impl AppState {
                     && store
                         .set_pref("eq_enabled", if self.eq_enabled { "1" } else { "0" })
                         .is_ok()
+                    && store
+                        .set_pref("eq_preamp", &self.eq_preamp.to_string())
+                        .is_ok()
             })
             .unwrap_or(false);
-        self.eq_saved = Some((self.eq_preset.clone(), self.eq_gains, self.eq_enabled));
+        self.eq_saved = Some((
+            self.eq_preset.clone(),
+            self.eq_gains,
+            self.eq_enabled,
+            self.eq_preamp,
+        ));
         ok
+    }
+
+    /// Volume leveling toggle: pushes the loudness stage live on mpv and
+    /// persists at once. Rodio has no filter stage, so the choice is kept
+    /// and the status says so (it applies once mpv is back).
+    pub(crate) fn toggle_volume_leveling(&mut self, on: bool) {
+        self.volume_leveling = on;
+        self.status = match &self.audio {
+            Some(audio) if audio.supports_eq() => match audio.set_leveling(on) {
+                Ok(()) if on => self.language.leveling_on(),
+                Ok(()) => self.language.leveling_off(),
+                Err(e) => self.language.leveling_failed(&e),
+            },
+            _ => self.language.leveling_saved(),
+        };
+        if let Ok(store) = LibraryStore::open(&self.library_path) {
+            let _ = store.set_pref("volume_leveling", if on { "1" } else { "0" });
+        }
     }
 
     /// One-line EQ backend note for Settings (rodio/no-device only: mpv
     /// builds show nothing, so the capped layout stays clean there).
     pub(crate) fn eq_note(&self) -> String {
+        #[cfg(feature = "cast")]
+        if self.casting() {
+            return self.language.cast_eq_note();
+        }
         match &self.audio {
             Some(a) if a.supports_eq() => String::new(),
             Some(_) => {

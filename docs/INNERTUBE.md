@@ -43,15 +43,16 @@ actionable error. Premium accounts are exempt from PO-token gating.
 
 ## Cookie safety
 
-- Cookie files are validated locally with `CookieAuth::from_file` before any
-  network: Netscape `cookies.txt` exports (the "Get cookies.txt" shape:
-  tab-separated rows) are normalised to a `name=value; ...` header, raw
+- Cookie files (tests only, `YUTU_TEST_COOKIE_FILE`: the app signs in
+  through the Sign in with Google window) are validated locally with
+  `CookieAuth::from_file` before any network: Netscape `cookies.txt`
+  exports (tab-separated rows) are normalised to a `name=value; ...` header, raw
   header files pass through, and files without `SAPISID` fail fast with an
   actionable message. Cookie material never appears in errors or logs.
-- A successful cookie import stashes the normalised header at
-  `{data_dir}/cookie_session.txt` (0600, same as the OAuth token file), so
-  restarts stay signed in: Settings shows "Signed in with cookies" with
-  one-click re-import plus sign-out (deletes the file). Startup itself
+- A successful sign-in stashes the normalised header in the OS keychain
+  (`{data_dir}/cookie_session.txt` at 0600 when the keychain is
+  unreachable), so restarts stay signed in: Settings shows "Signed in to
+  YouTube Music" with sign-out (deletes the session). Startup itself
   still does zero network; the session only reconnects on user action.
 - Connection errors echo server responses only — never request headers.
   (Upstream `BrowserToken::from_str` additionally requires a `SAPISID=`

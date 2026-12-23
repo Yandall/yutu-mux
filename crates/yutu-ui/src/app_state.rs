@@ -27,6 +27,13 @@ pub struct AppState {
     /// Server-ordered All response for the current query (keystroke
     /// narrowed like `results`; the All tab renders it as-is).
     pub all_results: SearchAll,
+    /// Searched artists and albums the artist and album pages resolve
+    /// against (name, photo, channel, album cards). Every search merges
+    /// in (newest copy wins) and nothing is dropped, so a page shows the
+    /// latest data about its own artist and never loses it to a search
+    /// for someone else.
+    pub(crate) page_artists: Vec<Artist>,
+    pub(crate) page_albums: Vec<Album>,
     pub queue: Queue,
     pub liked: HashSet<String>,
     /// Liked ids in add order (membership stays in `liked`).
@@ -72,9 +79,16 @@ pub struct AppState {
     /// EQ bypass toggle (persisted pref, default on). Off applies a
     /// flat chain but keeps `eq_gains` + labels, so the curve survives.
     pub eq_enabled: bool,
-    /// Last persisted EQ curve (preset name, gains, bypass): the Tick
-    /// saver writes prefs on change, so drags settle without storms.
-    pub eq_saved: Option<(String, [f32; BAND_COUNT], bool)>,
+    /// EQ preamp in dB (pref `eq_preamp`, clamped like the bands): a
+    /// gain stage in front of the bands, bypassed with them.
+    pub eq_preamp: f32,
+    /// Last persisted EQ curve (preset name, gains, bypass, preamp):
+    /// the Tick saver writes prefs on change, so drags settle without
+    /// storms.
+    pub eq_saved: Option<(String, [f32; BAND_COUNT], bool, f32)>,
+    /// Volume leveling (persisted pref, default off): an mpv loudness
+    /// stage after the EQ so every song plays near one loudness.
+    pub volume_leveling: bool,
     /// Seek-bar drag preview in seconds (Some while held): display only
     /// (time label, lyrics, MPRIS follow it). The backend seek and the
     /// auto-advance wait for release; in-memory only, never persisted.
@@ -124,6 +138,16 @@ pub struct AppState {
     pub(crate) lyrics_manual: HashSet<String>,
     /// Romaji under Japanese lyrics (persisted `lyrics_romaji` pref).
     pub(crate) lyrics_romaji: bool,
+    /// Report plays to YouTube Music (persisted `report_plays` pref,
+    /// on by default; see `play_report.rs`).
+    pub(crate) report_plays: bool,
+    /// Hide songs YouTube Music marks explicit (persisted
+    /// `hide_explicit` pref, off by default; see `explicit.rs`).
+    pub(crate) hide_explicit: bool,
+    /// Seconds of real playback heard in the current load.
+    pub(crate) report_listened: f64,
+    /// The current load already reached its report point.
+    pub(crate) report_sent: bool,
     /// Dictionary setup progress for the romaji option.
     pub(crate) romaji_setup: RomajiSetup,
     /// Romanized lyric lines keyed by line text (`None`: nothing to
@@ -153,6 +177,13 @@ pub struct AppState {
     /// Browser-style back/forward stacks (Route history, capped).
     pub(crate) nav_back: Vec<Route>,
     pub(crate) nav_forward: Vec<Route>,
+    /// Page scroll saved with each history entry (parallel to
+    /// `nav_back` / `nav_forward`): Back/Forward bring it back like a
+    /// browser, new pages open at the top.
+    pub(crate) nav_back_scroll: Vec<f32>,
+    pub(crate) nav_forward_scroll: Vec<f32>,
+    /// Body scroll the next `update` commands (set by navigation).
+    pub(crate) body_scroll_to: Option<f32>,
     /// Memoized Home/Discovery shelves (quick picks, albums, more-from,
     /// weekly mix, forgotten): ranking scans the whole catalog plus a
     /// history query, so views read this instead of recomputing per
@@ -178,6 +209,18 @@ pub struct AppState {
     /// query itself submits on Enter). Indexes text suggestions first,
     /// then the top-track rows; reset on every query change.
     pub(crate) suggest_idx: Option<usize>,
+    /// Pasted link / id / `@name` in the search field: the songs,
+    /// albums, artists or playlists it names (the popup's first rows,
+    /// Enter plays or opens the first), the link still being looked
+    /// up, a lookup that found nothing, and the generation that drops
+    /// answers for an older query.
+    pub(crate) link_hits: Vec<LinkHit>,
+    pub(crate) link_lookup: Option<yutu_core::MusicLink>,
+    pub(crate) link_missing: bool,
+    pub(crate) link_gen: u64,
+    /// Enter pressed while the link was still loading: it plays or
+    /// opens the first row once the lookup lands.
+    pub(crate) link_enter_pending: bool,
     /// Last persisted queue snapshot (changed-identity check for the Tick
     /// saver: queue writes land within one tick, positions within 30s).
     pub(crate) queue_saved: Option<QueueSnapshot>,
@@ -254,6 +297,54 @@ pub struct AppState {
     /// Display font pick (persisted pref `font_family`; relaunch to
     /// apply, since the renderer font is fixed at startup).
     pub(crate) font_family: FontFamily,
+    /// Theme catalog: built-ins then user files (`themes.rs`).
+    pub(crate) themes: Vec<yutu_core::theme::Theme>,
+    /// User theme files that could not be read (Settings note).
+    pub(crate) theme_failures: Vec<yutu_core::theme::LoadFailure>,
+    /// Theme pick (persisted pref `theme`): a theme id or `system`.
+    pub(crate) theme_pick: String,
+    /// Follow-system pair (prefs `theme_light` / `theme_dark`).
+    pub(crate) theme_light: String,
+    pub(crate) theme_dark: String,
+    /// The OS asks for light mode (from iced's system theme events).
+    pub(crate) system_light: bool,
+    /// Accent from album art: `None` follows the theme's default
+    /// (pref `accent_from_art`).
+    pub(crate) accent_from_art: Option<bool>,
+    /// Accent picked from the playing song's cover, when one was found.
+    pub(crate) art_accent: Option<yutu_core::theme::Rgba>,
+    /// Cover URL `art_accent` was read from (stale results are dropped).
+    pub(crate) art_accent_url: Option<String>,
+    /// The active theme's background picture, icons and font pref
+    /// (`theme_assets.rs`).
+    pub(crate) theme_assets: crate::theme_assets::ThemeAssets,
+    /// Decoded classic skin of the active theme (path + modification
+    /// time as the cache key), drawn by the mini player.
+    pub(crate) classic: Option<(
+        (std::path::PathBuf, u128),
+        std::sync::Arc<crate::classic::ClassicAssets>,
+    )>,
+    /// Classic window scale (pref `skin_scale`, 1 to 4; corner drag).
+    pub(crate) skin_scale: f32,
+    /// Classic equalizer / playlist windows shown (prefs `skin_eq`,
+    /// `skin_pl`).
+    pub(crate) skin_eq: bool,
+    pub(crate) skin_pl: bool,
+    /// Classic windows shaded (prefs `skin_*_shade`), and the time
+    /// display counting down (pref `skin_remaining`).
+    pub(crate) skin_main_shade: bool,
+    pub(crate) skin_eq_shade: bool,
+    pub(crate) skin_pl_shade: bool,
+    pub(crate) classic_remaining: bool,
+    /// Windowshade VU meter, left / right (0..1, smoothed).
+    pub(crate) classic_vis: crate::classic::ClassicVis,
+    /// A compositor-driven (Hyprland) resize of the classic window is
+    /// running: when the last size change arrived.
+    pub(crate) classic_native_resize: Option<std::time::Instant>,
+    /// Title marquee position (characters scrolled).
+    pub(crate) classic_marquee: u32,
+    /// Accent glide on song change: the accent it started from and when.
+    pub(crate) accent_glide: Option<(yutu_core::theme::Rgba, std::time::Instant)>,
     /// UI language (persisted pref `language`; system locale on first
     /// launch; applies instantly, views read it every frame).
     pub(crate) language: Language,
@@ -310,9 +401,30 @@ pub struct AppState {
     /// a time per kind, chained into the list fetch on success.
     pub(crate) artist_resolving: Option<String>,
     pub(crate) album_resolving: Option<String>,
-    /// Full top-songs list expanded (artist page "Show all"): reset
-    /// on every page open; the collapsed Popular shows the head.
-    pub(crate) artist_expanded: bool,
+    /// Home album action deferred until the album's full tracklist
+    /// lands (the catalog may hold only a song or two of it).
+    pub(crate) pending_album: Option<PendingAlbum>,
+    /// Album/artist menu action waiting on its fetch (instant menus).
+    pub(crate) pending_menu: Option<PendingMenu>,
+    /// Slow action in flight (mix, playlist or album fetch): drives the
+    /// spinner where it started and in the play button (`pending.rs`).
+    pub(crate) pending: Option<PendingAction>,
+    /// Every shelf of an artist page (Albums, Singles & EPs, Videos,
+    /// Featured on, ...) per channel id, server order. Capped like the
+    /// live lists (FIFO via `artist_pages_order`).
+    pub(crate) artist_pages: HashMap<String, yutu_core::ArtistPage>,
+    pub(crate) artist_pages_order: Vec<String>,
+    /// In-flight shelf page fetch (channel id).
+    pub(crate) artist_page_loading: Option<String>,
+    /// "More" grids (full discography) per `browse_id` + params key.
+    pub(crate) artist_grids: HashMap<String, Vec<yutu_core::ShelfItem>>,
+    /// In-flight grid fetch (grid key).
+    pub(crate) artist_grid_loading: Option<String>,
+    /// Albums and artists met on artist shelves (browse id -> card),
+    /// so album and artist pages, menus and headers resolve them like
+    /// search hits after later searches replace `results`.
+    pub(crate) album_meta: HashMap<String, Album>,
+    pub(crate) artist_meta: HashMap<String, Artist>,
     /// Drawer lyrics scroll offset (sticky compact header past 200px).
     pub(crate) drawer_scroll: f32,
     /// Measured drawer lyrics viewport height (the scrollable's own
@@ -340,10 +452,15 @@ pub struct AppState {
     /// Scroll y offset per scrollable key: drives lazy art visibility
     /// (the component fetches only what the viewport covers).
     pub(crate) scroll_offsets: HashMap<&'static str, f32>,
+    /// Last viewport per drag-target scrollable (queue list, page body):
+    /// window-space bounds plus offset and content height, republished
+    /// by the widget on every redraw that changes them. Drives the edge
+    /// auto-scroll while a row drag is live.
+    pub(crate) scroll_views: HashMap<&'static str, ScrollView>,
     /// The expanded queue list was on screen after the last update.
     /// The collapsed rail is a different widget tree, so the list's
     /// scrollable is rebuilt (at the top) each time the panel expands:
-    /// the rising edge restores the saved "queue" offset.
+    /// the rising edge anchors it on the live song (`queue_anchor_y`).
     pub(crate) queue_list_shown: bool,
     /// Last fetched scroll bucket per key (scroll storms collapse).
     pub(crate) art_buckets: HashMap<&'static str, i64>,
@@ -401,19 +518,6 @@ pub struct AppState {
     /// Last view() build cost in milliseconds (FPS readout, flag only).
     #[cfg(feature = "debug-panel")]
     pub(crate) view_build_ms: std::cell::Cell<f32>,
-    /// Cookie-file path for import (Settings).
-    pub(crate) cookie_path: String,
-    /// Source export awaiting a delete/keep decision after a successful
-    /// cookie import (modal). The secure session is already stored, so
-    /// this plaintext file can go. `None` hides the modal.
-    #[cfg(feature = "innertube")]
-    pub(crate) pending_cookie_cleanup: Option<String>,
-    /// Fresh-import source captured at dispatch (immune to later edits of
-    /// the path field). Moved into `pending_cookie_cleanup` when the
-    /// import completes; session re-imports and syncs never set it, so
-    /// they never offer to delete a file they did not consume.
-    #[cfg(feature = "innertube")]
-    pub(crate) pending_cookie_source: Option<String>,
     /// Cleanup-modal entrance 0..1 (slides up from below while the
     /// ticker runs, snaps when animations are off). Shared by every
     /// modal dialog.
@@ -460,9 +564,13 @@ pub struct AppState {
     /// Sign-out confirm dialog open (Settings row arms it).
     #[cfg(feature = "innertube")]
     pub(crate) pending_signout: bool,
-    /// Library-choice dialog (fresh cookie import over a local library).
+    /// Library-choice dialog (sign-in over a local library).
     #[cfg(feature = "innertube")]
     pub(crate) pending_import_choice: Option<ImportChoicePrompt>,
+    /// Library choice made for the sign-in window now open: applied
+    /// only once it signs in, dropped on cancel or failure.
+    #[cfg(feature = "innertube")]
+    pub(crate) sign_in_choice: Option<ImportChoice>,
     /// The running import was started with "Keep my playlists": its
     /// base reconcile turns synced lists missing from the account into
     /// device-only copies instead of pruning them. Consumed there.
@@ -476,6 +584,9 @@ pub struct AppState {
     /// `LibraryStore::unsynced_playlists`): imports and syncs skip them.
     #[cfg(feature = "innertube")]
     pub(crate) unsynced_playlists: HashSet<String>,
+    /// Cast picker + session (`cast.rs`).
+    #[cfg(feature = "cast")]
+    pub(crate) cast: crate::cast::CastUi,
     /// Scrobbling credentials dialog open (Settings button).
     pub(crate) scrobble_modal_open: bool,
     /// Artwork by thumbnail URL (iced image handles) + in-flight set.
@@ -487,6 +598,9 @@ pub struct AppState {
     /// Now Playing backdrops: cover URL to a tiny (8x8) downscale that
     /// the drawer stretches with linear filtering into soft color blobs.
     pub(crate) art_blur: HashMap<String, iced::widget::image::Handle>,
+    /// Light and dark tones of each decoded glow (`art_tones`), so the
+    /// backdrop veils can keep text readable over bright or dark art.
+    pub(crate) art_blur_tone: HashMap<String, (yutu_core::theme::Rgba, yutu_core::theme::Rgba)>,
     pub(crate) art_blur_loading: HashSet<String>,
     /// Failed artwork URLs with the failure instant: sketchy or removed
     /// covers are not refetched for a cooldown (stops retry loops when
@@ -537,6 +651,23 @@ pub struct AppState {
     /// A login/library network task is in flight.
     #[cfg(feature = "innertube")]
     pub(crate) login_busy: bool,
+    /// The `yutu-mux-login` helper, found once at startup. `None` (not
+    /// installed, a plain `cargo run`) hides "Sign in with Google" and
+    /// leaves cookie-file import as the way in.
+    #[cfg(feature = "innertube")]
+    pub(crate) sign_in_helper: Option<std::path::PathBuf>,
+    /// The sign-in window is open (its button shows the spinner).
+    #[cfg(feature = "innertube")]
+    pub(crate) sign_in_open: bool,
+    /// Cookie refresh: when the last one started, whether one is in
+    /// flight, and the session generation (bumped on every sign-in and
+    /// sign-out, so a late answer never saves over another session).
+    #[cfg(feature = "innertube")]
+    pub(crate) cookie_refresh_at: Option<std::time::Instant>,
+    #[cfg(feature = "innertube")]
+    pub(crate) cookie_refresh_busy: bool,
+    #[cfg(feature = "innertube")]
+    pub(crate) session_gen: u64,
     /// Staged import progress: songs (liked) in the base stage, playlists
     /// done/total, plus the run generation (stale playlist arrivals from
     /// an older run are ignored). Powers the per-playlist status line.
@@ -620,6 +751,10 @@ pub struct AppState {
     /// of Song - Artist"). Set by a started mix, dropped whenever the
     /// queue is replaced or cleared ([`AppState::clear_queue`]).
     pub(crate) playing_from: Option<String>,
+    /// The queue is a playlist played as-is (Favorites, own or
+    /// community playlists): the queue panel hides "Save as playlist".
+    /// Cleared with `playing_from`, set by [`AppState::mark_playlist_source`].
+    pub(crate) playing_from_playlist: bool,
     /// Mix request generation: bumped by every mix start and queue
     /// replacement so only the latest in-flight mix may land.
     pub(crate) mix_gen: u64,

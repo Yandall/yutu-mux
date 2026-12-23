@@ -13,7 +13,9 @@
 use super::*;
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};
-use yutu_core::control::{Command, MiniArg, PlaylistSyncArg, RepeatArg};
+#[cfg(feature = "cast")]
+use yutu_core::control::CastArg;
+use yutu_core::control::{Command, MiniArg, PlaylistSyncArg, RepeatArg, ThemeArg};
 use yutu_core::Track;
 
 /// What the handler sends back to the socket task.
@@ -77,6 +79,7 @@ fn track_json(t: &Track) -> Value {
         "album": t.album,
         "duration_secs": t.duration_secs,
         "is_video": t.is_video,
+        "explicit": t.explicit,
     })
 }
 
@@ -106,6 +109,8 @@ pub(crate) fn route_word(r: &Route) -> String {
         Route::Album(id) => format!("album:{id}"),
         Route::PlaylistDetail(id) => format!("playlist:{id}"),
         Route::RemotePlaylist(id) => format!("remote-playlist:{id}"),
+        Route::ArtistShelf { channel, shelf } => format!("artist-more:{channel}:{shelf}"),
+        Route::ArtistSongs(id) => format!("artist-songs:{id}"),
         Route::Lyrics(id) => format!("lyrics:{id}"),
     }
 }
@@ -129,6 +134,19 @@ impl AppState {
             || self.artist_resolving.is_some()
             || self.album_resolving.is_some()
             || self.remote_playlist_loading.is_some()
+            || self.control_cast_busy()
+    }
+
+    /// A cast scan or connect in flight (`--wait` waits for it).
+    fn control_cast_busy(&self) -> bool {
+        #[cfg(feature = "cast")]
+        {
+            self.cast.scanning || self.cast.connecting.is_some()
+        }
+        #[cfg(not(feature = "cast"))]
+        {
+            false
+        }
     }
 
     pub(crate) fn control_state(&self) -> Value {
@@ -150,7 +168,13 @@ impl AppState {
             "loading_track": self.loading_track,
             "position_secs": self.position_secs,
             "volume": self.volume,
+            "eq": {
+                "enabled": self.eq_enabled,
+                "preset": self.eq_preset,
+                "preamp_db": self.eq_preamp,
+            },
             "muted": self.muted,
+            "volume_leveling": self.volume_leveling,
             "shuffle": self.queue.shuffle,
             "repeat": format!("{:?}", self.queue.repeat).to_ascii_lowercase(),
             "queue": {
@@ -181,6 +205,11 @@ impl AppState {
                 "romaji": self.lyrics_romaji,
                 "romaji_setup": format!("{:?}", self.romaji_setup).to_ascii_lowercase(),
             },
+            "report_plays": self.report_plays,
+            "hide_explicit": self.hide_explicit,
+            "theme": self.control_theme(),
+            "cast": self.control_cast_state(),
+            "account": self.control_account(),
             "mini": {
                 "open": self.mini.is_some(),
                 "lyrics": self.mini.map_or(self.mini_lyrics_pref, |m| m.lyrics),
@@ -188,6 +217,34 @@ impl AppState {
                 "position": self.mini_pos.map(|p| json!({"x": p.x, "y": p.y})),
             },
         })
+    }
+
+    /// Sign-in state: a saved session, the sign-in window, the helper.
+    fn control_account(&self) -> Value {
+        #[cfg(feature = "innertube")]
+        {
+            json!({
+                "signed_in": self.cookie_logged_in || self.logged_in,
+                "sign_in_window": self.sign_in_open,
+                "sign_in_available": self.sign_in_helper.is_some(),
+                "importing": self.import_active,
+            })
+        }
+        #[cfg(not(feature = "innertube"))]
+        {
+            Value::Null
+        }
+    }
+
+    fn control_cast_state(&self) -> Value {
+        #[cfg(feature = "cast")]
+        {
+            self.control_cast()
+        }
+        #[cfg(not(feature = "cast"))]
+        {
+            Value::Null
+        }
     }
 
     fn control_page(&self) -> Value {
@@ -198,7 +255,7 @@ impl AppState {
                 .map(|p| self.playlist_ordered_tracks(&p))
                 .unwrap_or_default(),
             Route::RemotePlaylist(id) => self.remote_playlist_tracks(id),
-            Route::Artist(id) => self.artist_display_tracks(id),
+            Route::Artist(id) | Route::ArtistSongs(id) => self.artist_display_tracks(id),
             Route::Album(id) => self.album_display_tracks(id),
             Route::History => self
                 .history_full
@@ -343,6 +400,14 @@ impl AppState {
             ("back", None) => vec![Message::NavBack],
             ("forward", None) => vec![Message::NavForward],
             ("artist", Some(id)) => vec![Message::OpenArtist(id)],
+            ("artist-more", Some(rest)) => {
+                let (channel, shelf) = rest
+                    .rsplit_once(':')
+                    .and_then(|(c, n)| Some((c.to_string(), n.parse::<usize>().ok()?)))
+                    .ok_or_else(|| "usage: nav artist-more:<channel>:<shelf>".to_string())?;
+                vec![Message::OpenArtistShelfMore { channel, shelf }]
+            }
+            ("artist-songs", Some(id)) => vec![Message::OpenArtistSongs(id)],
             ("album", Some(id)) => vec![Message::OpenAlbum(id)],
             ("playlist", Some(id)) => {
                 if self.find_playlist(&id).is_some() {
@@ -354,6 +419,40 @@ impl AppState {
             ("remote-playlist", Some(id)) => vec![Message::OpenSearchPlaylist(id)],
             ("lyrics", Some(id)) => vec![Message::OpenLyrics(id)],
             _ => return Err(format!("unknown page `{page}`")),
+        })
+    }
+
+    /// Theme picks, the active theme and the catalog (`theme list`,
+    /// and the `theme` block of `state`).
+    pub(crate) fn control_theme(&self) -> Value {
+        let active = self.active_theme();
+        json!({
+            "pick": self.theme_pick,
+            "active": active.id,
+            "light": self.theme_light,
+            "dark": self.theme_dark,
+            "system_light": self.system_light,
+            "accent_from_art": self.accent_from_art_on(),
+            "art_accent": self.art_accent.map(|c| c.to_hex()),
+            "skin": active.skin,
+            "classic": self.classic_active(),
+            "skin_scale": self.skin_scale,
+            "skin_eq": self.skin_eq,
+            "skin_pl": self.skin_pl,
+            "folder": themes_dir(&self.library_path).to_string_lossy(),
+            "themes": self.themes.iter().map(|t| json!({
+                "id": t.id,
+                "name": t.name,
+                "base": t.base.key(),
+                "builtin": is_builtin(&t.id),
+                "accent": t.palette.accent.to_hex(),
+                "skin": t.skin,
+                "warnings": t.warnings,
+            })).collect::<Vec<_>>(),
+            "failures": self.theme_failures.iter().map(|f| json!({
+                "file": f.file,
+                "reason": f.reason,
+            })).collect::<Vec<_>>(),
         })
     }
 
@@ -431,6 +530,9 @@ impl AppState {
             Command::Seek(s) => vec![Message::SeekTo(s as f32)],
             Command::Volume(v) => vec![Message::SetVolume(v)],
             Command::Mute => vec![Message::ToggleMute],
+            Command::Level(want) => vec![Message::VolumeLevelingToggled(
+                want.unwrap_or(!self.volume_leveling),
+            )],
             Command::Shuffle(want) => {
                 if want.is_some_and(|w| w == self.queue.shuffle) {
                     vec![]
@@ -471,6 +573,10 @@ impl AppState {
             }
             Command::Remove(id) => vec![Message::RemoveFromQueue(id)],
             Command::ClearQueue => vec![Message::QueueClear],
+            Command::SaveQueue(title) => vec![match title {
+                Some(t) => Message::SaveQueueAsPlaylist(t),
+                None => Message::OpenSaveQueue,
+            }],
             Command::Like(id) => match id.or_else(|| self.queue.current().map(|t| t.id.clone())) {
                 Some(id) => vec![Message::Like(id)],
                 None => {
@@ -478,6 +584,60 @@ impl AppState {
                     return iced::Task::none();
                 }
             },
+            Command::Link(id) => {
+                let Some(id) = id.or_else(|| self.queue.current().map(|t| t.id.clone())) else {
+                    reply.err("nothing is playing; pass a track id");
+                    return iced::Task::none();
+                };
+                match yutu_core::share::song_link(&id) {
+                    Some(url) => vec![Message::CopyLink(url)],
+                    None => {
+                        reply.err(format!("`{id}` is not a YouTube video id"));
+                        return iced::Task::none();
+                    }
+                }
+            }
+            Command::Subscribe(channel, want) => {
+                let now = self
+                    .artist_pages
+                    .get(&channel)
+                    .and_then(|p| p.actions.subscribed);
+                match now {
+                    _ if !self.signed_in() => {
+                        reply.err("subscribing needs a signed-in session");
+                        return iced::Task::none();
+                    }
+                    None => {
+                        reply.err(format!(
+                            "open the artist page first (`nav artist:{channel}`)"
+                        ));
+                        return iced::Task::none();
+                    }
+                    Some(now) if want == Some(now) => vec![],
+                    Some(_) => vec![Message::ToggleArtistSubscribe(channel)],
+                }
+            }
+            Command::HideArtist(channel, want) => {
+                let now = self
+                    .artist_pages
+                    .get(&channel)
+                    .and_then(|p| p.actions.recs.as_ref())
+                    .map(|r| r.hidden);
+                match now {
+                    _ if !self.signed_in() => {
+                        reply.err("hiding an artist needs a signed-in session");
+                        return iced::Task::none();
+                    }
+                    None => {
+                        reply.err(format!(
+                            "open the artist page first (`nav artist:{channel}`)"
+                        ));
+                        return iced::Task::none();
+                    }
+                    Some(now) if want == Some(now) => vec![],
+                    Some(_) => vec![Message::ToggleArtistRecs(channel)],
+                }
+            }
             Command::Nav(page) => match self.control_nav(&page) {
                 Ok(m) => m,
                 Err(e) => {
@@ -560,6 +720,42 @@ impl AppState {
                 reply.err("float needs a Hyprland session");
                 return iced::Task::none();
             }
+            Command::SignIn(library) => {
+                #[cfg(feature = "innertube")]
+                {
+                    let refused = if self.cookie_logged_in {
+                        Some("already signed in")
+                    } else if self.sign_in_helper.is_none() {
+                        Some("the sign-in window (yutu-mux-login) is not installed")
+                    } else if self.pipeline_busy() {
+                        Some("a sign-in or import is already running")
+                    } else {
+                        None
+                    };
+                    if let Some(why) = refused {
+                        reply.err(why);
+                        return iced::Task::none();
+                    }
+                    // Over a local library SignInWithGoogle arms the
+                    // library choice; a given choice answers it at once
+                    // (with nothing local it is ignored: the window is
+                    // already open).
+                    let mut msgs = vec![Message::SignInWithGoogle];
+                    if let Some(library) = library {
+                        msgs.push(Message::ImportChoice(match library {
+                            yutu_core::control::SignInLibrary::Keep => ImportChoice::KeepPlaylists,
+                            yutu_core::control::SignInLibrary::Fresh => ImportChoice::StartFresh,
+                        }));
+                    }
+                    msgs
+                }
+                #[cfg(not(feature = "innertube"))]
+                {
+                    let _ = library;
+                    reply.err("sign-in needs the innertube feature");
+                    return iced::Task::none();
+                }
+            }
             Command::Quit => {
                 // Same savers a manual quit relies on; a failed save
                 // keeps the app open instead of losing the session.
@@ -570,6 +766,8 @@ impl AppState {
                 reply.ok(json!({ "quitting": true }));
                 #[cfg(unix)]
                 let _ = std::fs::remove_file(yutu_core::control::socket_path());
+                #[cfg(feature = "cast")]
+                self.close_cast_for_exit();
                 // Keep the mini player's spot for the next launch, then a
                 // short grace so the reply line reaches the client.
                 return self.close_mini_player().chain(
@@ -584,11 +782,72 @@ impl AppState {
                     return iced::Task::none();
                 }
             },
+            Command::Cast(arg) => {
+                #[cfg(feature = "cast")]
+                {
+                    use crate::cast::CastMsg;
+                    match arg {
+                        CastArg::Show => {
+                            reply.ok(self.control_cast());
+                            return iced::Task::none();
+                        }
+                        CastArg::Scan => vec![Message::Cast(CastMsg::Scan)],
+                        CastArg::Off => vec![Message::Cast(CastMsg::Stop)],
+                        CastArg::To(name) => match self.cast_find(&name) {
+                            Some(id) => vec![Message::Cast(CastMsg::Connect(id))],
+                            None => {
+                                reply.err(format!(
+                                    "no speaker `{name}` in the last scan (run `cast scan`, then `cast`)"
+                                ));
+                                return iced::Task::none();
+                            }
+                        },
+                    }
+                }
+                #[cfg(not(feature = "cast"))]
+                {
+                    let _ = arg;
+                    reply.err("this build has no cast support");
+                    return iced::Task::none();
+                }
+            }
             Command::LyricsRomaji(want) => {
                 vec![Message::SetLyricsRomaji(
                     want.unwrap_or(!self.lyrics_romaji),
                 )]
             }
+            Command::LyricsFollow => vec![Message::LyricsResumeFollow],
+            Command::ReportPlays(want) => {
+                vec![Message::SetReportPlays(want.unwrap_or(!self.report_plays))]
+            }
+            Command::HideExplicit(want) => {
+                vec![Message::SetHideExplicit(
+                    want.unwrap_or(!self.hide_explicit),
+                )]
+            }
+            Command::EqPreamp(db) => vec![Message::SetEqPreamp(db)],
+            Command::Theme(arg) => match arg {
+                ThemeArg::List => {
+                    reply.ok(self.control_theme());
+                    return iced::Task::none();
+                }
+                ThemeArg::Set(id) => {
+                    let id = if id.eq_ignore_ascii_case(THEME_SYSTEM) {
+                        THEME_SYSTEM.to_string()
+                    } else if self.themes.iter().any(|t| t.id == id) {
+                        id
+                    } else {
+                        reply.err(format!("unknown theme `{id}` (see `theme list`)"));
+                        return iced::Task::none();
+                    };
+                    vec![Message::ThemeSelected(id)]
+                }
+                ThemeArg::Reload => vec![Message::ReloadThemes],
+                ThemeArg::AccentFromArt(want) => vec![Message::AccentFromArtToggled(
+                    want.unwrap_or(!self.accent_from_art_on()),
+                )],
+                ThemeArg::SkinSize(k) => vec![Message::SkinScaleSelected(k)],
+            },
             Command::Mini(arg) => match arg {
                 MiniArg::Toggle => vec![Message::ToggleMiniPlayer],
                 MiniArg::Open => vec![Message::OpenMiniPlayer],

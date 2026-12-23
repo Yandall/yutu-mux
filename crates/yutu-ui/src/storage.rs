@@ -332,6 +332,24 @@ pub(crate) fn cookie_session_exists() -> bool {
     )
 }
 
+/// Set once this run has read or written the saved session: from then
+/// on the keychain is unlocked, so background work (the cookie refresh)
+/// may read it without ever being the reason for an OS password prompt.
+#[cfg(feature = "innertube")]
+static SESSION_UNLOCKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The saved session was read or written this run (see
+/// [`SESSION_UNLOCKED`]).
+#[cfg(feature = "innertube")]
+pub(crate) fn session_unlocked() -> bool {
+    SESSION_UNLOCKED.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+#[cfg(feature = "innertube")]
+pub(crate) fn mark_session_unlocked() {
+    SESSION_UNLOCKED.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// Load the saved header from the keychain (migrating the legacy file).
 /// Hermetic under test (see [`load_scrobble_secret`]): unit builds fail
 /// fast without touching the keychain, so logout/sync paths can never
@@ -344,10 +362,32 @@ pub(crate) fn load_cookie_header() -> Result<String, String> {
     }
     #[cfg(not(test))]
     {
-        yutu_core::load_cookie_session(
+        let header = yutu_core::load_cookie_session(
+            std::path::Path::new(&cookie_session_path()),
+            std::path::Path::new(&cookie_keyring_marker_path()),
+        )?;
+        mark_session_unlocked();
+        Ok(header)
+    }
+}
+
+/// Save a refreshed session header over the stored one (keychain, 0600
+/// file fallback). Hermetic under test like [`load_cookie_header`].
+#[cfg(feature = "innertube")]
+pub(crate) fn save_cookie_header(header: &str) -> Result<(), String> {
+    #[cfg(test)]
+    {
+        let _ = header;
+        Ok(())
+    }
+    #[cfg(not(test))]
+    {
+        yutu_core::save_cookie_session(
+            header,
             std::path::Path::new(&cookie_session_path()),
             std::path::Path::new(&cookie_keyring_marker_path()),
         )
+        .map(|_| ())
     }
 }
 
@@ -487,64 +527,6 @@ pub(crate) fn load_persisted(
         cached,
         playlist_added,
     )
-}
-
-/// Width for the Import button plus row spacing, in px (generous
-/// estimate: the button must never be pushed out of view).
-#[cfg(feature = "innertube")]
-pub(crate) const COOKIE_IMPORT_ROOM: f32 = 120.0;
-
-/// Chars of a picked path shown in the fixed-width picker field: `...`
-/// plus the tail. Budget fits the 560px field at 12px (icon, spacing,
-/// and padding discounted, margin to spare at every UI scale, since
-/// field and glyphs scale together). Iced never clips overflowing text,
-/// so an untrimmed label would paint past the field border.
-#[cfg(feature = "innertube")]
-pub(crate) const COOKIE_PATH_SHOWN: usize = 71;
-
-/// Display form of a picked cookies.txt path: the full path when short,
-/// else `...` plus the tail so the filename stays visible.
-/// Char-based, so multi-byte names never split mid-codepoint.
-#[cfg(feature = "innertube")]
-pub(crate) fn trim_cookie_path(path: &str, max: usize) -> String {
-    let chars: Vec<char> = path.chars().collect();
-    if chars.len() <= max || max <= 3 {
-        return path.to_string();
-    }
-    format!(
-        "...{}",
-        chars[chars.len() - (max - 3)..].iter().collect::<String>()
-    )
-}
-
-/// True when a center column of `center_w` px fits the full-width picker
-/// field plus Import beside it. Otherwise the field goes fluid: it
-/// shrinks and Import stays visible instead of being pushed out of view.
-#[cfg(feature = "innertube")]
-pub(crate) fn cookie_row_roomy(center_w: f32) -> bool {
-    center_w >= SETTINGS_INPUT_W + COOKIE_IMPORT_ROOM
-}
-
-/// Label char budget for the picked path: full budget when the field is
-/// full width, fitted to the shrunken field on narrow windows (icon,
-/// spacing, and padding discounted, ~7px a char at 12px). The floor
-/// keeps short names whole; the ceiling is the full-width budget.
-#[cfg(feature = "innertube")]
-pub(crate) fn cookie_path_budget(field_w: f32) -> usize {
-    if field_w >= SETTINGS_INPUT_W {
-        COOKIE_PATH_SHOWN
-    } else {
-        (((field_w - 42.0) / 7.0) as usize).clamp(24, COOKIE_PATH_SHOWN)
-    }
-}
-
-/// True when the picked path is a plausible cookies.txt export: a `.txt`
-/// file. The picker filters for it; the Import button gates on this, so a
-/// stale non-txt pick never offers an import that cannot work.
-#[cfg(feature = "innertube")]
-pub(crate) fn cookie_pick_valid(path: &str) -> bool {
-    let trimmed = path.trim();
-    !trimmed.is_empty() && trimmed.to_lowercase().ends_with(".txt")
 }
 
 /// Load one scrobble secret, hermetic under test: unit builds read

@@ -3,10 +3,11 @@
 //! (synced, uploading, or device-only; upload and stop syncing).
 //!
 //! Rules:
-//! - A fresh cookie import over a non-empty local library asks first
-//!   (`ImportChoice`). Both picks drop favorites, dislikes and every
-//!   pending push (stale intent from an older session, which once
-//!   queued real playlist deletes), then import.
+//! - Sign in with Google over a non-empty local library asks first
+//!   (`ImportChoice`), before the window opens. The pick applies only
+//!   once the window signs in (a cancel clears nothing): both drop
+//!   favorites, dislikes and every pending push (stale intent from an
+//!   older session, which once queued real playlist deletes).
 //! - Keep: lists still on the account stay synced, lists missing from
 //!   it become device-only copies instead of being pruned.
 //! - Stop syncing: the list becomes a device-only copy and its server
@@ -54,31 +55,33 @@ impl AppState {
         })
     }
 
-    /// Library-choice prompt for a fresh cookie import, or `None` when
-    /// there is nothing local to decide about.
-    pub(crate) fn import_choice_prompt(&self, path: &str) -> Option<ImportChoicePrompt> {
+    /// Library-choice prompt for a fresh sign-in, or `None` when there
+    /// is nothing local to decide about.
+    pub(crate) fn import_choice_prompt(&self) -> Option<ImportChoicePrompt> {
         let favorites = self.liked.len();
         let playlists = self.user_playlists.len();
-        (favorites > 0 || playlists > 0).then(|| ImportChoicePrompt {
-            path: path.to_string(),
+        (favorites > 0 || playlists > 0).then_some(ImportChoicePrompt {
             favorites,
             playlists,
         })
     }
 
-    /// Start the fresh cookie import (base stage) from `path`.
-    pub(crate) fn start_cookie_import(&mut self, path: String) -> iced::Task<Message> {
+    /// Open the Sign in with Google window, holding `choice` until it
+    /// signs in (`Message::SignInWindowClosed`). Same guards as the
+    /// sign-in button: the dialog may outlive a state change.
+    pub(crate) fn open_sign_in_window(&mut self, choice: ImportChoice) -> iced::Task<Message> {
+        if self.cookie_logged_in || self.login_busy || self.import_active {
+            return iced::Task::none();
+        }
+        let Some(helper) = self.sign_in_helper.clone() else {
+            return iced::Task::none();
+        };
+        self.sign_in_choice = Some(choice);
         self.login_busy = true;
-        self.import_active = true;
-        self.sync_active = false;
-        self.status = self.language.reading_cookies();
-        // Capture the source now: the modal decision later must name
-        // the file actually imported, not whatever the field holds when
-        // stages finish.
-        self.pending_cookie_source = Some(path.clone());
-        self.pending_cookie_cleanup = None;
+        self.sign_in_open = true;
+        self.status = self.language.sign_in_waiting();
         self.publish_mpris();
-        Self::cookie_import_task(path, self.library_path.clone())
+        Self::sign_in_window_task(helper, self.language.sign_in_window_title())
     }
 
     /// Apply a library choice before the import runs (disk + memory):
@@ -216,24 +219,24 @@ impl AppState {
         let state = self.playlist_sync_state(id)?;
         let (glyph, label, color): (iced::Element<'_, Message>, String, iced::Color) = match state {
             PlaylistSyncState::Synced if self.signed_in() => (
-                cloud_icon(true, 13.0, ACCENT),
+                cloud_icon(true, 13.0, tk().accent),
                 self.language.playlist_synced(),
-                iced::Color::WHITE,
+                tk().text,
             ),
             PlaylistSyncState::Synced => (
-                cloud_icon(false, 13.0, MUTED),
+                cloud_icon(false, 13.0, tk().text_muted),
                 self.language.playlist_synced_offline(),
-                MUTED,
+                tk().text_muted,
             ),
             PlaylistSyncState::Uploading => (
-                btn_icon("cloud-upload", 13.0, MUTED),
+                btn_icon("cloud-upload", 13.0, tk().text_muted),
                 self.language.playlist_uploading(),
-                MUTED,
+                tk().text_muted,
             ),
             PlaylistSyncState::Local => (
-                btn_icon("cloud-off", 13.0, MUTED),
+                btn_icon("cloud-off", 13.0, tk().text_muted),
                 self.language.playlist_local(),
-                MUTED,
+                tk().text_muted,
             ),
         };
         Some(

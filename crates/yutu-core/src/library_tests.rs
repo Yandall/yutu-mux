@@ -109,11 +109,13 @@ fn rename_playlist_updates_title_only() {
         title: "Song".into(),
         artist: "Someone".into(),
         album: None,
+        album_id: None,
         duration_secs: 200,
         thumbnail_url: None,
         thumbnail_large_url: None,
         plays: None,
         is_video: false,
+        explicit: false,
     };
     s.add_to_playlist("u1", &t).unwrap();
     s.rename_playlist("u1", "Evening").unwrap();
@@ -215,6 +217,7 @@ fn queue_snapshot_round_trips() {
         volume: 0.5,
         muted: true,
         playing_from: Some("Mix of Song - Artist".into()),
+        playing_from_playlist: true,
     })
     .unwrap();
     let snap = s.load_queue().unwrap().expect("saved");
@@ -226,6 +229,7 @@ fn queue_snapshot_round_trips() {
     assert!((snap.volume - 0.5).abs() < 1e-6);
     assert!(snap.muted);
     assert_eq!(snap.playing_from.as_deref(), Some("Mix of Song - Artist"));
+    assert!(snap.playing_from_playlist);
     // Overwrite replaces wholesale (no stale ids or meta).
     s.save_queue(&QueueSnapshot {
         ids: vec!["m9".into()],
@@ -236,6 +240,7 @@ fn queue_snapshot_round_trips() {
         volume: 0.8,
         muted: false,
         playing_from: None,
+        playing_from_playlist: false,
     })
     .unwrap();
     let snap = s.load_queue().unwrap().expect("saved");
@@ -259,6 +264,7 @@ fn queue_snapshot_parsing_is_lenient() {
         volume: 99.0,
         muted: false,
         playing_from: None,
+        playing_from_playlist: false,
     })
     .unwrap();
     // NaN parses to 0, unknown repeat falls back to off, volume clamps.
@@ -290,11 +296,13 @@ fn playlists_crud_persists() {
         title: "Come Together".into(),
         artist: "The Beatles".into(),
         album: Some("Abbey Road".into()),
+        album_id: None,
         duration_secs: 259,
         thumbnail_url: None,
         thumbnail_large_url: None,
         plays: None,
         is_video: false,
+        explicit: false,
     };
     s.add_to_playlist("u1", &t).unwrap();
     s.add_to_playlist("u1", &t).unwrap(); // deduped
@@ -317,11 +325,13 @@ fn server_playlist_sync_refreshes_title_and_tracks() {
         title: format!("Song {id}"),
         artist: "Someone".into(),
         album: None,
+        album_id: None,
         duration_secs: 200,
         thumbnail_url: None,
         thumbnail_large_url: None,
         plays: None,
         is_video: false,
+        explicit: false,
     };
     s.sync_server_playlist("PL1", "Road Trip", &[mk("a"), mk("b")])
         .unwrap();
@@ -344,11 +354,13 @@ fn remove_from_middle_keeps_order() {
         title: format!("Song {id}"),
         artist: "Someone".into(),
         album: None,
+        album_id: None,
         duration_secs: 200,
         thumbnail_url: None,
         thumbnail_large_url: None,
         plays: None,
         is_video: false,
+        explicit: false,
     };
     s.create_playlist("u1", "Gym").unwrap();
     for id in ["a", "b", "c", "d"] {
@@ -390,11 +402,13 @@ fn big_playlist_sync_and_remove_round_trips() {
             title: format!("Song {i}"),
             artist: "Someone".into(),
             album: None,
+            album_id: None,
             duration_secs: 200,
             thumbnail_url: None,
             thumbnail_large_url: None,
             plays: None,
             is_video: false,
+            explicit: false,
         })
         .collect();
     s.sync_server_playlist("PLbig", "Big", &tracks).unwrap();
@@ -416,11 +430,13 @@ fn playlist_art_round_trips() {
         title: "Come Together".into(),
         artist: "The Beatles".into(),
         album: Some("Abbey Road".into()),
+        album_id: None,
         duration_secs: 259,
         thumbnail_url: Some("https://example.invalid/s".into()),
         thumbnail_large_url: Some("https://example.invalid/l".into()),
         plays: None,
         is_video: false,
+        explicit: false,
     };
     s.add_to_playlist("u1", &t).unwrap();
     let lists = s.user_playlists().unwrap();
@@ -478,11 +494,13 @@ fn cached_fixture(id: &str) -> Track {
         title: format!("title-{id}"),
         artist: "Someone".into(),
         album: None,
+        album_id: None,
         duration_secs: 200,
         thumbnail_url: Some("https://example.invalid/s".into()),
         thumbnail_large_url: Some("https://example.invalid/l".into()),
         plays: None,
         is_video: false,
+        explicit: false,
     }
 }
 
@@ -530,11 +548,13 @@ fn bare_id_rows_never_poison_cache() {
         title: String::new(),
         artist: String::new(),
         album: None,
+        album_id: None,
         duration_secs: 0,
         thumbnail_url: None,
         thumbnail_large_url: None,
         plays: None,
         is_video: false,
+        explicit: false,
     };
     s.upsert_track(&bare).unwrap();
     assert!(s.cached_track("ghost").unwrap().is_none());
@@ -562,11 +582,13 @@ fn upsert_heals_pre_art_playlist_rows() {
         title: "Come Together".into(),
         artist: "The Beatles".into(),
         album: Some("Abbey Road".into()),
+        album_id: None,
         duration_secs: 259,
         thumbnail_url: None,
         thumbnail_large_url: None,
         plays: None,
         is_video: false,
+        explicit: false,
     };
     s.add_to_playlist("u1", &bare).unwrap();
     assert!(s.user_playlists().unwrap()[0].tracks[0]
@@ -614,6 +636,237 @@ fn non_playlist_links_are_rejected() {
     ] {
         assert_eq!(parse_playlist_link(bad), None, "{bad:?}");
     }
+}
+
+#[test]
+fn parse_video_link_reads_links_and_bare_ids() {
+    let id = "dQw4w9WgXcQ";
+    for link in [
+        format!("https://www.youtube.com/watch?v={id}"),
+        format!("https://music.youtube.com/watch?v={id}&si=abc"),
+        format!("https://www.youtube.com/watch?feature=share&v={id}"),
+        format!("https://www.youtube.com/watch?v={id}&list=PLabcdefghijkl&index=3"),
+        format!("https://m.youtube.com/watch?v={id}#t=30"),
+        format!("https://youtu.be/{id}?si=xyz"),
+        format!("youtu.be/{id}"),
+        format!("https://www.youtube.com/shorts/{id}"),
+        format!("https://www.youtube.com/embed/{id}?start=4"),
+        format!("https://www.youtube.com/live/{id}"),
+        format!("  https://YOUTU.BE/{id}  "),
+    ] {
+        let got = parse_video_link(&link).unwrap_or_else(|| panic!("{link}"));
+        assert_eq!(got.id, id, "{link}");
+        assert!(got.link, "{link}");
+    }
+    let bare = parse_video_link(id).expect("bare id");
+    assert_eq!(bare.id, id);
+    assert!(!bare.link);
+    assert_eq!(
+        parse_video_link("JWW8KK8kd1I").map(|v| v.id).as_deref(),
+        Some("JWW8KK8kd1I")
+    );
+}
+
+#[test]
+fn parse_video_link_ignores_queries_and_other_links() {
+    for bad in [
+        "",
+        "radiohead",
+        "abcdefghijk",
+        "dQw4w9WgXcQ extra",
+        "dQw4w9WgXc",
+        "dQw4w9WgXcQQ",
+        "https://music.youtube.com/playlist?list=PLabcdefghijkl",
+        "https://www.youtube.com/watch?v=short",
+        "https://example.com/watch?v=dQw4w9WgXcQ",
+        "https://www.youtube.com/channel/UCabcdefghijk",
+    ] {
+        assert_eq!(parse_video_link(bad), None, "{bad:?}");
+    }
+}
+
+#[test]
+fn parse_music_link_reads_albums_artists_and_playlists() {
+    let check = |input: &str, kind: LinkKind, id: &str, link: bool| {
+        let got = parse_music_link(input).unwrap_or_else(|| panic!("{input}"));
+        assert_eq!(
+            (got.kind, got.id.as_str(), got.link),
+            (kind, id, link),
+            "{input}"
+        );
+    };
+    let album = "MPREb_LQwx7Jq6u9H";
+    let artist = "UCc4K7bAqpdBP8jh1j9XZAww";
+    let olak = "OLAK5uy_l4Z8njnOK_Q-MOVqKoq9tU98JqO20Mvnw";
+    check(
+        &format!("https://music.youtube.com/browse/{album}"),
+        LinkKind::Album,
+        album,
+        true,
+    );
+    check(album, LinkKind::Album, album, false);
+    check(
+        &format!("https://music.youtube.com/channel/{artist}?si=x"),
+        LinkKind::Artist,
+        artist,
+        true,
+    );
+    check(
+        &format!("https://www.youtube.com/channel/{artist}/videos"),
+        LinkKind::Artist,
+        artist,
+        true,
+    );
+    check(
+        &format!("https://music.youtube.com/browse/{artist}"),
+        LinkKind::Artist,
+        artist,
+        true,
+    );
+    check(artist, LinkKind::Artist, artist, false);
+    check(
+        &format!("https://music.youtube.com/playlist?list={olak}"),
+        LinkKind::AlbumPlaylist,
+        olak,
+        true,
+    );
+    check(
+        "https://music.youtube.com/playlist?list=PLabcdefghijkl&si=x",
+        LinkKind::Playlist,
+        "PLabcdefghijkl",
+        true,
+    );
+    check(
+        "https://music.youtube.com/browse/VLPLabcdefghijkl",
+        LinkKind::Playlist,
+        "PLabcdefghijkl",
+        true,
+    );
+    check(
+        "PLabcdefghijkl",
+        LinkKind::Playlist,
+        "PLabcdefghijkl",
+        false,
+    );
+    // A watch link that carries a playlist names the song.
+    check(
+        "https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PLabcdefghijkl",
+        LinkKind::Video,
+        "dQw4w9WgXcQ",
+        true,
+    );
+    check(
+        "https://music.youtube.com/@staticx",
+        LinkKind::Handle,
+        "@staticx",
+        true,
+    );
+    check(
+        "https://www.youtube.com/@staticx/videos",
+        LinkKind::Handle,
+        "@staticx",
+        true,
+    );
+    check("@staticx", LinkKind::ArtistSearch, "staticx", true);
+    check("@ static x ", LinkKind::ArtistSearch, "static x", true);
+    for bad in [
+        "@",
+        "@  ",
+        "https://www.youtube.com/@x",
+        "beatles",
+        "https://example.com/playlist?list=PLabcdefghijkl",
+        "https://music.youtube.com/browse/FEmusic_home",
+        "https://music.youtube.com/channel/UCshort",
+        "UCshort",
+        "MPREb_",
+    ] {
+        assert_eq!(parse_music_link(bad), None, "{bad:?}");
+    }
+}
+
+#[test]
+fn album_ids_persist_and_survive_sources_without_one() {
+    let s = LibraryStore::in_memory().unwrap();
+    let mut t = cached_fixture("a1");
+    t.album = Some("Hybrid Theory".into());
+    t.album_id = Some("MPREb_hybrid".into());
+    s.upsert_track(&t).unwrap();
+    assert_eq!(
+        s.cached_track("a1").unwrap().unwrap().album_id.as_deref(),
+        Some("MPREb_hybrid")
+    );
+    // A source that names the album but not its id keeps the id.
+    let mut bare = t.clone();
+    bare.album_id = None;
+    s.upsert_track(&bare).unwrap();
+    assert_eq!(
+        s.all_cached_tracks().unwrap()[0].album_id.as_deref(),
+        Some("MPREb_hybrid")
+    );
+    // A different album drops the stale id instead of mislinking it.
+    bare.album = Some("Meteora".into());
+    s.upsert_track(&bare).unwrap();
+    assert_eq!(s.cached_track("a1").unwrap().unwrap().album_id, None);
+}
+
+#[test]
+fn playlist_rows_store_and_heal_album_ids() {
+    let s = LibraryStore::in_memory().unwrap();
+    s.create_playlist("u1", "Gym").unwrap();
+    let mut with_id = cached_fixture("p1");
+    with_id.album = Some("A".into());
+    with_id.album_id = Some("MPREb_aaaa".into());
+    let mut without = cached_fixture("p2");
+    without.album = Some("B".into());
+    s.add_to_playlist("u1", &with_id).unwrap();
+    s.add_to_playlist("u1", &without).unwrap();
+    let rows = &s.user_playlists().unwrap()[0].tracks;
+    assert_eq!(rows[0].album_id.as_deref(), Some("MPREb_aaaa"));
+    assert_eq!(rows[1].album_id, None);
+    // Seeing the song again with its id heals the stored row.
+    without.album_id = Some("MPREb_bbbb".into());
+    s.upsert_track(&without).unwrap();
+    let rows = &s.user_playlists().unwrap()[0].tracks;
+    assert_eq!(rows[1].album_id.as_deref(), Some("MPREb_bbbb"));
+}
+
+#[test]
+fn explicit_flag_persists_and_stays_sticky() {
+    let s = LibraryStore::in_memory().unwrap();
+    let explicit = Track {
+        explicit: true,
+        ..cached_fixture("e1")
+    };
+    s.upsert_track(&explicit).unwrap();
+    assert!(s.cached_track("e1").unwrap().unwrap().explicit);
+    // A source without the badge never clears a known flag.
+    s.upsert_track(&cached_fixture("e1")).unwrap();
+    assert!(s.cached_track("e1").unwrap().unwrap().explicit);
+    assert!(s.all_cached_tracks().unwrap().iter().any(|t| t.explicit));
+    // Playlist rows keep it, and stored rows learn it later.
+    s.create_playlist("u1", "Mix").unwrap();
+    s.add_to_playlist("u1", &explicit).unwrap();
+    s.add_to_playlist("u1", &cached_fixture("e2")).unwrap();
+    let rows = &s.user_playlists().unwrap()[0].tracks;
+    assert!(rows[0].explicit);
+    assert!(!rows[1].explicit);
+    s.upsert_track(&Track {
+        explicit: true,
+        ..cached_fixture("e2")
+    })
+    .unwrap();
+    assert!(s.user_playlists().unwrap()[0].tracks[1].explicit);
+}
+
+#[test]
+fn migration_adds_the_explicit_column_to_old_dbs() {
+    let s = LibraryStore::in_memory().unwrap();
+    s.upsert_track(&cached_fixture("m1")).unwrap();
+    s.conn
+        .execute_batch("ALTER TABLE tracks DROP COLUMN explicit")
+        .unwrap();
+    s.migrate().unwrap();
+    assert!(!s.cached_track("m1").unwrap().unwrap().explicit);
 }
 
 #[test]

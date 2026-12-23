@@ -76,6 +76,199 @@ pub fn parse_playlist_link(input: &str) -> Option<String> {
     (bare && s.len() >= 12 && id_ok(s)).then(|| canonical_playlist_id(s))
 }
 
+/// A song/video named by the search field: a pasted YouTube or YouTube
+/// Music link, or a bare 11-character video id.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VideoRef {
+    /// The 11-character video id.
+    pub id: String,
+    /// True for a link (the text is clearly not a search query); false
+    /// for a bare id, which could also be a word someone searches for.
+    pub link: bool,
+}
+
+/// Video id from a pasted link or bare id, or `None` when the text
+/// names no video.
+///
+/// Links: `watch?v=` (youtube.com, m., music.), `youtu.be/ID`, and the
+/// `/shorts/`, `/embed/`, `/live/`, `/v/` paths. Bare ids are exactly 11
+/// of `[A-Za-z0-9_-]` with at least one uppercase letter, digit, `_` or
+/// `-` (a plain lowercase word is a query, not an id).
+pub fn parse_video_link(input: &str) -> Option<VideoRef> {
+    fn id_ok(id: &str) -> bool {
+        id.len() == 11
+            && id
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    }
+    fn cut(rest: &str) -> &str {
+        let end = rest.find(['&', '#', '?', '/']).unwrap_or(rest.len());
+        &rest[..end]
+    }
+    let s = input.trim();
+    if s.is_empty() || s.contains(char::is_whitespace) {
+        return None;
+    }
+    let lower = s.to_ascii_lowercase();
+    let host_ok = ["youtube.com/", "youtu.be/", "youtube-nocookie.com/"]
+        .iter()
+        .any(|h| lower.contains(h));
+    if host_ok {
+        let link = |id: &str| {
+            id_ok(id).then(|| VideoRef {
+                id: id.to_string(),
+                link: true,
+            })
+        };
+        for key in ["?v=", "&v="] {
+            if let Some(at) = s.find(key) {
+                return link(cut(&s[at + key.len()..]));
+            }
+        }
+        if let Some(at) = lower.find("youtu.be/") {
+            return link(cut(&s[at + "youtu.be/".len()..]));
+        }
+        for key in ["/shorts/", "/embed/", "/live/", "/v/"] {
+            if let Some(at) = s.find(key) {
+                return link(cut(&s[at + key.len()..]));
+            }
+        }
+        return None;
+    }
+    let mixed = s
+        .chars()
+        .any(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_' || c == '-');
+    (id_ok(s) && mixed).then(|| VideoRef {
+        id: s.to_string(),
+        link: false,
+    })
+}
+
+/// What a pasted link (or bare id) in the search field names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LinkKind {
+    /// Song or video (`watch?v=`, `youtu.be`, ...).
+    Video,
+    /// Album page (`MPREb_...` browse id).
+    Album,
+    /// An album's audio playlist (`OLAK5uy_...`): YouTube Music opens
+    /// these as the album page.
+    AlbumPlaylist,
+    /// Artist channel (`UC...`).
+    Artist,
+    /// Any other playlist (canonical id).
+    Playlist,
+    /// Channel handle from a link (`youtube.com/@name`): id is `@name`.
+    Handle,
+    /// Text typed after `@` (`@static x`): an artist search; id is the
+    /// text without the `@`.
+    ArtistSearch,
+}
+
+/// A valid channel handle body (no `@`): 3 to 30 of `[A-Za-z0-9._-]`.
+pub fn is_handle(name: &str) -> bool {
+    (3..=30).contains(&name.len())
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
+}
+
+/// A song, album, artist or playlist named by the search field.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MusicLink {
+    pub kind: LinkKind,
+    pub id: String,
+    /// True for a link (never a useful text query); false for a bare
+    /// id, which could also be a word someone searches for.
+    pub link: bool,
+}
+
+/// Song, album, artist or playlist from a pasted link or bare id, or
+/// `None` when the text names none. A watch link that also carries a
+/// playlist names the song.
+///
+/// Albums: `/browse/MPREb_...`, `list=OLAK5uy_...`. Artists:
+/// `/channel/UC...`, `/browse/UC...`, `/@handle`. Playlists:
+/// everything [`parse_playlist_link`] accepts. Bare ids with those
+/// prefixes count too (as non-links). Text starting with `@` is an
+/// artist search (never a plain query, so it counts as a link).
+pub fn parse_music_link(input: &str) -> Option<MusicLink> {
+    fn id_ok(id: &str) -> bool {
+        !id.is_empty()
+            && id
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    }
+    fn cut(rest: &str) -> &str {
+        let end = rest.find(['&', '#', '?', '/']).unwrap_or(rest.len());
+        &rest[..end]
+    }
+    fn classify(id: &str, link: bool) -> Option<MusicLink> {
+        let kind = if id.starts_with("MPREb_") && id.len() > 8 {
+            LinkKind::Album
+        } else if id.starts_with("UC") && id.len() == 24 {
+            LinkKind::Artist
+        } else {
+            return None;
+        };
+        id_ok(id).then(|| MusicLink {
+            kind,
+            id: id.to_string(),
+            link,
+        })
+    }
+    if let Some(v) = parse_video_link(input) {
+        return Some(MusicLink {
+            kind: LinkKind::Video,
+            id: v.id,
+            link: v.link,
+        });
+    }
+    let s = input.trim();
+    if let Some(name) = s.strip_prefix('@') {
+        let name = name.trim();
+        return (!name.is_empty()).then(|| MusicLink {
+            kind: LinkKind::ArtistSearch,
+            id: name.to_string(),
+            link: true,
+        });
+    }
+    if s.is_empty() || s.contains(char::is_whitespace) {
+        return None;
+    }
+    let link = s.contains('/') || s.contains('?');
+    if link {
+        let lower = s.to_ascii_lowercase();
+        if !lower.contains("youtube.com/") && !lower.contains("youtu.be/") {
+            return None;
+        }
+        if let Some(at) = s.find("/@") {
+            let name = cut(&s[at + 2..]);
+            return is_handle(name).then(|| MusicLink {
+                kind: LinkKind::Handle,
+                id: format!("@{name}"),
+                link: true,
+            });
+        }
+        for key in ["/browse/", "/channel/"] {
+            if let Some(at) = s.find(key) {
+                if let Some(hit) = classify(cut(&s[at + key.len()..]), true) {
+                    return Some(hit);
+                }
+            }
+        }
+    } else if let Some(hit) = classify(s, false) {
+        return Some(hit);
+    }
+    let id = parse_playlist_link(s)?;
+    let kind = if id.starts_with("OLAK5uy_") {
+        LinkKind::AlbumPlaylist
+    } else {
+        LinkKind::Playlist
+    };
+    Some(MusicLink { kind, id, link })
+}
+
 /// One not-yet-confirmed server write, recorded at action time and
 /// cleared when its push succeeds. Sync replays leftovers before
 /// pulling, so web changes reconcile without dropping local intent.
@@ -163,10 +356,12 @@ impl LibraryStore {
                      title TEXT NOT NULL,
                      artist TEXT NOT NULL,
                      album TEXT,
+                     album_id TEXT,
                      duration_secs INTEGER NOT NULL,
                      thumbnail_url TEXT,
                      thumbnail_large_url TEXT,
                      is_video INTEGER NOT NULL DEFAULT 0,
+                     explicit INTEGER NOT NULL DEFAULT 0,
                      updated_at INTEGER NOT NULL);
                  CREATE TABLE IF NOT EXISTS playlist_tracks(
                      playlist_id TEXT NOT NULL,
@@ -175,10 +370,12 @@ impl LibraryStore {
                      title TEXT NOT NULL,
                      artist TEXT NOT NULL,
                      album TEXT,
+                     album_id TEXT,
                      duration_secs INTEGER NOT NULL,
                      thumbnail_url TEXT,
                      thumbnail_large_url TEXT,
                      is_video INTEGER NOT NULL DEFAULT 0,
+                     explicit INTEGER NOT NULL DEFAULT 0,
                      added_at INTEGER NOT NULL DEFAULT 0,
                      PRIMARY KEY (playlist_id, position));
                  CREATE INDEX IF NOT EXISTS idx_ptracks_pid ON playlist_tracks(playlist_id);",
@@ -220,6 +417,24 @@ impl LibraryStore {
                     .map_err(|e| e.to_string())?;
             }
         }
+        // Album id migration: old rows have none (the UI falls back to a
+        // title lookup for those until the song is seen again).
+        for table in ["tracks", "playlist_tracks"] {
+            let mut pragma = self
+                .conn
+                .prepare(&format!("PRAGMA table_info({table})"))
+                .map_err(|e| e.to_string())?;
+            let has = pragma
+                .query_map([], |r| r.get::<_, String>(1))
+                .map_err(|e| e.to_string())?
+                .flatten()
+                .any(|name| name == "album_id");
+            if !has {
+                self.conn
+                    .execute_batch(&format!("ALTER TABLE {table} ADD COLUMN album_id TEXT"))
+                    .map_err(|e| e.to_string())?;
+            }
+        }
         // Song/video flag migration: old rows default to songs.
         for table in ["tracks", "playlist_tracks"] {
             let mut has = false;
@@ -239,6 +454,26 @@ impl LibraryStore {
                 self.conn
                     .execute_batch(&format!(
                         "ALTER TABLE {table} ADD COLUMN is_video INTEGER NOT NULL DEFAULT 0"
+                    ))
+                    .map_err(|e| e.to_string())?;
+            }
+        }
+        // Explicit flag migration: old rows read as not explicit until
+        // the song is seen again with its badge.
+        for table in ["tracks", "playlist_tracks"] {
+            let mut pragma = self
+                .conn
+                .prepare(&format!("PRAGMA table_info({table})"))
+                .map_err(|e| e.to_string())?;
+            let has = pragma
+                .query_map([], |r| r.get::<_, String>(1))
+                .map_err(|e| e.to_string())?
+                .flatten()
+                .any(|name| name == "explicit");
+            if !has {
+                self.conn
+                    .execute_batch(&format!(
+                        "ALTER TABLE {table} ADD COLUMN explicit INTEGER NOT NULL DEFAULT 0"
                     ))
                     .map_err(|e| e.to_string())?;
             }
@@ -906,8 +1141,8 @@ impl LibraryStore {
                 self.conn
                     .execute(
                         "INSERT OR IGNORE INTO playlist_tracks
-                         (playlist_id, position, track_id, title, artist, album, duration_secs, thumbnail_url, thumbnail_large_url, is_video, added_at)
-                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                         (playlist_id, position, track_id, title, artist, album, duration_secs, thumbnail_url, thumbnail_large_url, is_video, added_at, album_id, explicit)
+                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
                         params![
                             id,
                             i as i64,
@@ -919,7 +1154,9 @@ impl LibraryStore {
                             t.thumbnail_url,
                             t.thumbnail_large_url,
                             i64::from(t.is_video),
-                            added
+                            added,
+                            t.album_id,
+                            i64::from(t.explicit)
                         ],
                     )
                     .map_err(|e| e.to_string())?;
@@ -1129,6 +1366,10 @@ impl LibraryStore {
                     "playing_from",
                     snap.playing_from.clone().unwrap_or_default(),
                 ),
+                (
+                    "playing_from_playlist",
+                    (snap.playing_from_playlist as u8).to_string(),
+                ),
             ];
             for (k, v) in meta {
                 self.conn
@@ -1192,6 +1433,8 @@ impl LibraryStore {
             muted: meta("muted") == "1",
             // Empty (or missing on older snapshots): no context label.
             playing_from: Some(meta("playing_from")).filter(|s| !s.is_empty()),
+            // Missing on older snapshots: not a playlist.
+            playing_from_playlist: meta("playing_from_playlist") == "1",
         }))
     }
 
@@ -1232,7 +1475,7 @@ impl LibraryStore {
         let mut stmt = self
             .conn
             .prepare(
-                "SELECT track_id, title, artist, album, duration_secs, thumbnail_url, thumbnail_large_url, is_video
+                "SELECT track_id, title, artist, album, duration_secs, thumbnail_url, thumbnail_large_url, is_video, album_id, explicit
                  FROM playlist_tracks WHERE playlist_id = ?1 ORDER BY position",
             )
             .map_err(|e| e.to_string())?;
@@ -1243,12 +1486,14 @@ impl LibraryStore {
                     title: r.get(1)?,
                     artist: r.get(2)?,
                     album: r.get(3)?,
+                    album_id: r.get(8).unwrap_or(None),
                     duration_secs: r.get::<_, i64>(4)? as u32,
                     thumbnail_url: r.get(5).unwrap_or(None),
                     thumbnail_large_url: r.get(6).unwrap_or(None),
                     // Play counts are search-only metadata, never persisted.
                     plays: None,
                     is_video: r.get::<_, i64>(7).unwrap_or(0) != 0,
+                    explicit: r.get::<_, i64>(9).unwrap_or(0) != 0,
                 })
             })
             .map_err(|e| e.to_string())?;
@@ -1293,8 +1538,8 @@ impl LibraryStore {
             self.conn
                 .execute(
                     "INSERT OR IGNORE INTO playlist_tracks
-                     (playlist_id, position, track_id, title, artist, album, duration_secs, thumbnail_url, thumbnail_large_url, is_video, added_at)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                     (playlist_id, position, track_id, title, artist, album, duration_secs, thumbnail_url, thumbnail_large_url, is_video, added_at, album_id, explicit)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
                     params![
                         playlist_id,
                         pos,
@@ -1306,7 +1551,9 @@ impl LibraryStore {
                         track.thumbnail_url,
                         track.thumbnail_large_url,
                         i64::from(track.is_video),
-                        added
+                        added,
+                        track.album_id,
+                        i64::from(track.explicit)
                     ],
                 )
                 .map(|_| ())
@@ -1357,8 +1604,8 @@ impl LibraryStore {
     /// Batch version of [`Self::upsert_track`]: merges each incoming row
     /// with its cached row (incoming wins, but `None` art never clobbers
     /// cached art, and empty titles never clobber cached titles; the
-    /// video flag is sticky once true, so a default-false source never
-    /// clears a known video).
+    /// video and explicit flags are sticky once true, so a default-false
+    /// source never clears them).
     pub fn upsert_tracks(&self, tracks: &[Track]) -> Result<(), String> {
         self.with_tx(|| {
             let now = std::time::SystemTime::now()
@@ -1367,7 +1614,7 @@ impl LibraryStore {
                 .unwrap_or(0);
             for t in tracks {
             let cached = self.cached_track(&t.id).unwrap_or(None);
-            let (title, artist, album, duration_secs, thumb, large, is_video) = match cached {
+            let (title, artist, album, album_id, duration_secs, thumb, large, is_video, explicit) = match cached {
                 Some(c) => {
                     let title = if t.title.is_empty() {
                         c.title
@@ -1379,6 +1626,13 @@ impl LibraryStore {
                     } else {
                         t.artist.clone()
                     };
+                    // A known album id survives sources without one,
+                    // unless the album itself changed under it.
+                    let album_id = t.album_id.clone().or_else(|| {
+                        (t.album.is_none() || t.album == c.album)
+                            .then_some(c.album_id)
+                            .flatten()
+                    });
                     let album = t.album.clone().or(c.album);
                     let duration_secs = if t.duration_secs == 0 {
                         c.duration_secs
@@ -1388,16 +1642,19 @@ impl LibraryStore {
                     let thumb = t.thumbnail_url.clone().or(c.thumbnail_url);
                     let large = t.thumbnail_large_url.clone().or(c.thumbnail_large_url);
                     let is_video = t.is_video || c.is_video;
-                    (title, artist, album, duration_secs, thumb, large, is_video)
+                    let explicit = t.explicit || c.explicit;
+                    (title, artist, album, album_id, duration_secs, thumb, large, is_video, explicit)
                 }
                 None => (
                     t.title.clone(),
                     t.artist.clone(),
                     t.album.clone(),
+                    t.album_id.clone(),
                     t.duration_secs,
                     t.thumbnail_url.clone(),
                     t.thumbnail_large_url.clone(),
                     t.is_video,
+                    t.explicit,
                 ),
             };
             // Skip bare-id rows with no usable metadata: they would poison
@@ -1408,8 +1665,8 @@ impl LibraryStore {
             self.conn
                 .execute(
                     "INSERT INTO tracks
-                     (track_id, title, artist, album, duration_secs, thumbnail_url, thumbnail_large_url, is_video, updated_at)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+                     (track_id, title, artist, album, duration_secs, thumbnail_url, thumbnail_large_url, is_video, updated_at, album_id, explicit)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
                      ON CONFLICT(track_id) DO UPDATE SET
                        title = excluded.title,
                        artist = excluded.artist,
@@ -1418,7 +1675,9 @@ impl LibraryStore {
                        thumbnail_url = excluded.thumbnail_url,
                        thumbnail_large_url = excluded.thumbnail_large_url,
                        is_video = excluded.is_video,
-                       updated_at = excluded.updated_at",
+                       updated_at = excluded.updated_at,
+                       album_id = excluded.album_id,
+                       explicit = excluded.explicit",
                     params![
                         t.id,
                         title,
@@ -1428,7 +1687,9 @@ impl LibraryStore {
                         thumb,
                         large,
                         i64::from(is_video),
-                        now
+                        now,
+                        album_id,
+                        i64::from(explicit)
                     ],
                 )
                 .map_err(|e| e.to_string())?;
@@ -1453,7 +1714,7 @@ impl LibraryStore {
         let mut stmt = self
             .conn
             .prepare(
-                "SELECT track_id, title, artist, album, duration_secs, thumbnail_url, thumbnail_large_url, is_video
+                "SELECT track_id, title, artist, album, duration_secs, thumbnail_url, thumbnail_large_url, is_video, album_id, explicit
                  FROM tracks WHERE track_id = ?1",
             )
             .map_err(|e| e.to_string())?;
@@ -1464,12 +1725,14 @@ impl LibraryStore {
                     title: r.get(1)?,
                     artist: r.get(2)?,
                     album: r.get(3)?,
+                    album_id: r.get(8).unwrap_or(None),
                     duration_secs: r.get::<_, i64>(4)? as u32,
                     thumbnail_url: r.get(5).unwrap_or(None),
                     thumbnail_large_url: r.get(6).unwrap_or(None),
                     // Play counts are search-only metadata, never persisted.
                     plays: None,
                     is_video: r.get::<_, i64>(7).unwrap_or(0) != 0,
+                    explicit: r.get::<_, i64>(9).unwrap_or(0) != 0,
                 })
             })
             .map_err(|e| e.to_string())?;
@@ -1495,7 +1758,7 @@ impl LibraryStore {
         let mut stmt = self
             .conn
             .prepare(
-                "SELECT track_id, title, artist, album, duration_secs, thumbnail_url, thumbnail_large_url, is_video
+                "SELECT track_id, title, artist, album, duration_secs, thumbnail_url, thumbnail_large_url, is_video, album_id, explicit
                  FROM tracks",
             )
             .map_err(|e| e.to_string())?;
@@ -1506,12 +1769,14 @@ impl LibraryStore {
                     title: r.get(1)?,
                     artist: r.get(2)?,
                     album: r.get(3)?,
+                    album_id: r.get(8).unwrap_or(None),
                     duration_secs: r.get::<_, i64>(4)? as u32,
                     thumbnail_url: r.get(5).unwrap_or(None),
                     thumbnail_large_url: r.get(6).unwrap_or(None),
                     // Play counts are search-only metadata, never persisted.
                     plays: None,
                     is_video: r.get::<_, i64>(7).unwrap_or(0) != 0,
+                    explicit: r.get::<_, i64>(9).unwrap_or(0) != 0,
                 })
             })
             .map_err(|e| e.to_string())?;
@@ -1519,11 +1784,32 @@ impl LibraryStore {
             .map_err(|e| e.to_string())
     }
 
-    /// Fill `NULL` art columns on stored playlist rows from fresh tracks.
+    /// Fill `NULL` art columns (and album ids) on stored playlist rows
+    /// from fresh tracks.
     /// Only touches rows that lack art the fresh row provides; titles and
     /// durations are left alone (playlist rows are already authoritative).
     fn heal_playlist_art(&self, tracks: &[Track]) -> Result<(), String> {
         for t in tracks {
+            // A song seen with its explicit badge marks stored rows too.
+            if t.explicit {
+                self.conn
+                    .execute(
+                        "UPDATE playlist_tracks SET explicit = 1
+                         WHERE track_id = ?1 AND explicit = 0",
+                        params![t.id],
+                    )
+                    .map_err(|e| e.to_string())?;
+            }
+            // Album ids heal the same way, on rows naming the same album.
+            if let (Some(album_id), Some(album)) = (t.album_id.as_deref(), t.album.as_deref()) {
+                self.conn
+                    .execute(
+                        "UPDATE playlist_tracks SET album_id = ?1
+                         WHERE track_id = ?2 AND album_id IS NULL AND album = ?3",
+                        params![album_id, t.id, album],
+                    )
+                    .map_err(|e| e.to_string())?;
+            }
             if t.thumbnail_url.is_none() && t.thumbnail_large_url.is_none() {
                 continue;
             }

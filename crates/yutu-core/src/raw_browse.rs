@@ -12,7 +12,7 @@ use serde_json::Value;
 
 use crate::innertube::{is_play_count, parse_duration_secs};
 use crate::models::Track;
-use crate::raw_search::ORIGIN;
+use crate::raw_search::{SearchAuth, ORIGIN};
 
 const BROWSE_URL: &str =
     "https://music.youtube.com/youtubei/v1/browse?alt=json&prettyPrint=false&key=AIzaSyC9XL3ZjWddXya6X74dJoCTL-WEYFDNX30";
@@ -31,33 +31,154 @@ pub async fn raw_shelf_tracklist(browse_id: &str) -> Result<Vec<Track>, String> 
         "context": crate::innertube::web_context(),
         "browseId": browse_id,
     });
-    let send = crate::shared_client()
-        .post(BROWSE_URL)
+    let text = post_browse(&body, SHELF_TIMEOUT_SECS).await?;
+    Ok(parse_shelf_tracklist(&text))
+}
+
+/// Album browse id (`MPREb_...`) behind an album's audio playlist
+/// (`OLAK5uy_...`): the playlist's browse page links its album, which
+/// is what YouTube Music opens for these links.
+pub async fn raw_album_browse_id(playlist_id: &str) -> Result<String, String> {
+    let body = serde_json::json!({
+        "context": crate::innertube::web_context(),
+        "browseId": crate::library::browse_playlist_id(playlist_id),
+    });
+    let text = post_browse(&body, SHELF_TIMEOUT_SECS).await?;
+    first_album_browse_id(&text).ok_or_else(|| "album playlist: no album link".to_string())
+}
+
+const RESOLVE_URL: &str =
+    "https://music.youtube.com/youtubei/v1/navigation/resolve_url?prettyPrint=false&key=AIzaSyC9XL3ZjWddXya6X74dJoCTL-WEYFDNX30";
+
+/// Channel id (`UC...`) behind a handle (`@name`), resolved the way
+/// music.youtube.com opens `/@name`; `None` when the handle names no
+/// channel (the server then answers with the home page).
+pub async fn raw_resolve_handle(handle: &str) -> Result<Option<String>, String> {
+    let name = handle.trim_start_matches('@');
+    if !crate::library::is_handle(name) {
+        return Ok(None);
+    }
+    let body = serde_json::json!({
+        "context": crate::innertube::web_context(),
+        "url": format!("https://music.youtube.com/@{name}"),
+    });
+    let text = post_json_as(
+        RESOLVE_URL,
+        &body,
+        &SearchAuth::anonymous(),
+        SHELF_TIMEOUT_SECS,
+    )
+    .await
+    .map_err(BrowseFail::message)?;
+    Ok(handle_channel_in(&text))
+}
+
+/// The `UC...` browse id a `resolve_url` answer points at (pure).
+pub fn handle_channel_in(text: &str) -> Option<String> {
+    let root: Value = serde_json::from_str(text).ok()?;
+    let id = root
+        .pointer("/endpoint/browseEndpoint/browseId")
+        .and_then(Value::as_str)?;
+    (id.starts_with("UC") && id.len() == 24).then(|| id.to_string())
+}
+
+/// First `MPREb_...` id in a browse response (pure, for tests).
+pub fn first_album_browse_id(text: &str) -> Option<String> {
+    let at = text.find("\"MPREb_")? + 1;
+    let rest = &text[at..];
+    let end = rest
+        .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '-'))
+        .unwrap_or(rest.len());
+    (end > "MPREb_".len()).then(|| rest[..end].to_string())
+}
+
+/// Anonymous `youtubei/v1/browse` POST returning the raw body. One
+/// cap for connect + headers + body: a stall anywhere fails fast
+/// instead of wedging a page on "Loading..." (the once-per-id guards
+/// would otherwise skip every refetch).
+pub(crate) async fn post_browse(body: &Value, timeout_secs: u64) -> Result<String, String> {
+    post_browse_as(body, &SearchAuth::anonymous(), timeout_secs)
+        .await
+        .map_err(BrowseFail::message)
+}
+
+/// Browse as the signed-in session (personalized like the logged-in
+/// web client), retrying anonymously when the server rejects the
+/// session (a stale login must never blank the page).
+pub(crate) async fn post_browse_session(
+    body: &Value,
+    auth: &SearchAuth,
+    timeout_secs: u64,
+) -> Result<String, String> {
+    match post_browse_as(body, auth, timeout_secs).await {
+        Ok(text) => Ok(text),
+        Err(BrowseFail::Auth) if auth.authed() => {
+            crate::app_log::warn("yutu-browse", "authed browse rejected: retrying anonymous");
+            post_browse(body, timeout_secs).await
+        }
+        Err(e) => Err(e.message()),
+    }
+}
+
+pub(crate) enum BrowseFail {
+    /// 401/403: the session was refused.
+    Auth,
+    Other(String),
+}
+
+impl BrowseFail {
+    pub(crate) fn message(self) -> String {
+        match self {
+            BrowseFail::Auth => "browse: session rejected".into(),
+            BrowseFail::Other(m) => m,
+        }
+    }
+}
+
+async fn post_browse_as(
+    body: &Value,
+    auth: &SearchAuth,
+    timeout_secs: u64,
+) -> Result<String, BrowseFail> {
+    post_json_as(BROWSE_URL, body, auth, timeout_secs).await
+}
+
+/// One Innertube JSON POST (browse, resolve_url, feedback) with the
+/// web client's headers.
+pub(crate) async fn post_json_as(
+    url: &str,
+    body: &Value,
+    auth: &SearchAuth,
+    timeout_secs: u64,
+) -> Result<String, BrowseFail> {
+    let request = crate::shared_client()
+        .post(url)
         .header("User-Agent", crate::innertube::USER_AGENT)
         .header("X-Origin", ORIGIN)
         .header("Origin", ORIGIN)
         .header("Referer", "https://music.youtube.com/")
         .header("Content-Type", "application/json")
-        .json(&body)
-        .send();
-    // One cap for connect + headers + body: a stall anywhere falls
-    // back to the typed 5-song shelf instead of wedging the page.
+        .json(body);
+    let send = crate::raw_search::with_auth(request, auth).send();
     let fetch = async {
         let response = send
             .await
-            .map_err(|e| format!("shelf browse request: {e}"))?;
-        if !response.status().is_success() {
-            return Err(format!("shelf browse: HTTP {}", response.status()));
+            .map_err(|e| BrowseFail::Other(format!("browse request: {e}")))?;
+        let status = response.status();
+        if status.as_u16() == 401 || status.as_u16() == 403 {
+            return Err(BrowseFail::Auth);
+        }
+        if !status.is_success() {
+            return Err(BrowseFail::Other(format!("browse: HTTP {status}")));
         }
         response
             .text()
             .await
-            .map_err(|e| format!("shelf browse body: {e}"))
+            .map_err(|e| BrowseFail::Other(format!("browse body: {e}")))
     };
-    let text = tokio::time::timeout(std::time::Duration::from_secs(SHELF_TIMEOUT_SECS), fetch)
+    tokio::time::timeout(std::time::Duration::from_secs(timeout_secs), fetch)
         .await
-        .map_err(|_| "shelf browse timed out".to_string())??;
-    Ok(parse_shelf_tracklist(&text))
+        .map_err(|_| BrowseFail::Other("browse timed out".into()))?
 }
 
 /// Parse a saved shelf-playlist browse response (see
@@ -115,6 +236,7 @@ fn parse_shelf_row(row: &Value) -> Option<Track> {
     let mut video_id: Option<&str> = None;
     let mut artist: Option<&str> = None;
     let mut album: Option<&str> = None;
+    let mut album_id: Option<String> = None;
     let mut plays: Option<&str> = None;
     for column in columns {
         let renderer = column.get("musicResponsiveListItemFlexColumnRenderer")?;
@@ -133,6 +255,10 @@ fn parse_shelf_row(row: &Value) -> Option<Track> {
                 artist = Some(text);
             } else if page.contains("ALBUM") {
                 album = Some(text);
+                album_id = browse
+                    .get("browseId")
+                    .and_then(Value::as_str)
+                    .and_then(crate::share::album_browse_id);
             }
         } else if is_play_count(text) && text.bytes().any(|b| b.is_ascii_digit()) {
             // Bare-text plays column. The digit gate keeps "Coldplay"
@@ -162,11 +288,13 @@ fn parse_shelf_row(row: &Value) -> Option<Track> {
         title: title?.to_string(),
         artist: artist.unwrap_or("").to_string(),
         album: album.map(str::to_string).filter(|name| !name.is_empty()),
+        album_id,
         duration_secs: parse_duration_secs(duration),
         thumbnail_url: thumb,
         thumbnail_large_url: large,
         plays: plays.map(str::to_string),
         is_video: false,
+        explicit: crate::innertube::has_explicit_badge(row),
     })
 }
 
@@ -210,6 +338,9 @@ mod tests {
         assert_eq!(tracks[0].artist, "Queen");
         assert_eq!(tracks[0].plays.as_deref(), Some("2.7B plays"));
         assert_eq!(tracks[0].album.as_deref(), Some("A Night At The Opera"));
+        // The album run's browse id rides along (no title lookup later).
+        assert_eq!(tracks[0].album_id.as_deref(), Some("MPREb_opera0001"));
+        assert_eq!(tracks[1].album_id, None);
         assert_eq!(tracks[0].duration_secs, 355);
         assert!(tracks[0].thumbnail_url.is_some());
         assert!(tracks[0].thumbnail_large_url.is_some());
@@ -236,5 +367,55 @@ mod tests {
             } } }
         });
         assert!(shelf_rows(&rows).is_empty());
+    }
+}
+
+#[cfg(test)]
+mod album_link_tests {
+    use super::*;
+
+    #[test]
+    fn album_browse_id_is_read_from_the_playlist_page() {
+        let page = r#"{"a":{"browseId":"UCxyz"},"b":{"browseEndpoint":{"browseId":"MPREb_LQwx7Jq6u9H","x":1}}}"#;
+        assert_eq!(
+            first_album_browse_id(page).as_deref(),
+            Some("MPREb_LQwx7Jq6u9H")
+        );
+        assert_eq!(first_album_browse_id(r#"{"browseId":"MPREb_"}"#), None);
+        assert_eq!(first_album_browse_id("{}"), None);
+    }
+
+    #[test]
+    fn handle_channel_is_read_from_resolve_url() {
+        let hit = r#"{"endpoint":{"browseEndpoint":{"browseId":"UC78hVSliukmLMdERG-FvwCw","canonicalBaseUrl":"/@staticx"}}}"#;
+        assert_eq!(
+            handle_channel_in(hit).as_deref(),
+            Some("UC78hVSliukmLMdERG-FvwCw")
+        );
+        // Unknown handles land on the home page.
+        let miss = r#"{"endpoint":{"browseEndpoint":{"browseId":"FEmusic_home"}}}"#;
+        assert_eq!(handle_channel_in(miss), None);
+        assert_eq!(handle_channel_in("nope"), None);
+    }
+
+    #[tokio::test]
+    #[ignore = "network"]
+    async fn handle_resolves_to_its_artist_channel_live() {
+        let got = raw_resolve_handle("@staticx").await.expect("resolve");
+        assert_eq!(got.as_deref(), Some("UC78hVSliukmLMdERG-FvwCw"));
+        let none = raw_resolve_handle("@doesnotexist12345zz")
+            .await
+            .expect("resolve");
+        assert_eq!(none, None);
+    }
+
+    #[tokio::test]
+    #[ignore = "network"]
+    async fn album_playlist_link_resolves_to_its_album_live() {
+        // Abbey Road's audio playlist and album page.
+        let got = raw_album_browse_id("OLAK5uy_l4Z8njnOK_Q-MOVqKoq9tU98JqO20Mvnw")
+            .await
+            .expect("browse");
+        assert_eq!(got, "MPREb_LQwx7Jq6u9H");
     }
 }
