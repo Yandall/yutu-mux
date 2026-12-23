@@ -21,7 +21,7 @@ static TEST_DB_SEQ: AtomicU64 = AtomicU64::new(0);
 
 /// Isolated state per test: never touches the real library.db.
 /// Fabricated track (no fixtures needed for most update-logic tests).
-fn mk_track(id: &str, title: &str, artist: &str) -> Track {
+pub(crate) fn mk_track(id: &str, title: &str, artist: &str) -> Track {
     Track {
         id: id.into(),
         title: title.into(),
@@ -9710,6 +9710,7 @@ fn layout_snapshots() {
         "favorites",
         "importchoice",
         "cast",
+        "recognize",
         "searchpopup",
         "linkloading",
         "pending",
@@ -10056,6 +10057,18 @@ fn layout_snapshots() {
                     )));
                     s.cast.open = true;
                     s.modal_anim = 1.0;
+                }
+                // Recognize song: listening, meter mid-run.
+                #[cfg(feature = "recognize")]
+                "recognize" => {
+                    s.navigate(Route::Home);
+                    s.recognize.open = true;
+                    s.modal_anim = 1.0;
+                    s.recognize.phase = crate::recognize::Phase::Listening;
+                    s.recognize.paused_playback = true;
+                    s.recognize.levels = (0..24)
+                        .map(|i| 0.35 + 0.3 * ((i as f32) * 0.9).sin().abs())
+                        .collect();
                 }
                 "newplaylist" => {
                     s.navigate(Route::Home);

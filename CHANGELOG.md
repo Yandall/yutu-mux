@@ -12,6 +12,10 @@
   or only on this device (#146).
 - Upload a device-only playlist to YouTube Music, or stop syncing one
   and keep a local copy, from the playlist menu (#146).
+- Recognize song (experimental): the listen button in the search bar
+  names the song playing on your computer or near the microphone.
+- A recognized song opens straight in search, with that song as the top
+  result (also `ctl recognize`).
 - Explicit songs show a small "E" label beside their title (#189).
 - Settings > Playback: "Hide explicit songs" keeps them out of search,
   lists and autoplay (off by default, also `ctl hide-explicit`) (#189).

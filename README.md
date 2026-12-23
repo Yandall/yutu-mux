@@ -13,6 +13,7 @@ Native Rust YouTube Music desktop app. Iced UI (no webview). Linux, macOS, and W
   - [Manual development build](#manual-development-build)
 - [Sign in](#sign-in)
 - [Cast to speakers](#cast-to-speakers)
+- [Recognize song](#recognize-song)
 - [Mini player](#mini-player)
 - [Disclaimer of use](#disclaimer-of-use)
 - [Layout](#layout)
@@ -67,6 +68,8 @@ Native Rust YouTube Music desktop app. Iced UI (no webview). Linux, macOS, and W
   own with [docs/CREATING_A_THEME.md](docs/CREATING_A_THEME.md))
 - Cast to speakers (experimental): play on Google Cast (Chromecast,
   Nest, Google TV) and DLNA speakers (Sonos, smart TVs, AV receivers)
+- Recognize song (experimental): name the song playing in another app
+  or near your microphone and search for it here
 
 ## Screenshots
 
@@ -170,6 +173,27 @@ AirPlay 2 speakers such as the HomePod) and Alexa / Echo (Amazon offers
 no local casting protocol to third-party apps). Echo speakers still work
 over Bluetooth from your system's sound settings.
 
+## Recognize song
+
+The listen button in the search bar names the song that is playing and
+searches YouTube Music for it as soon as it is recognized. Pick the
+source in its dialog:
+
+- **This computer**: what your computer plays (a browser tab, a video,
+  another player). On Linux this records the default output's monitor
+  through `parec` (pulseaudio-utils / libpulse) or `pw-record`
+  (PipeWire); on Windows and macOS 14.2+ the system audio directly
+  (macOS asks for the audio recording permission once).
+- **Microphone**: music playing in the room.
+
+yutu-mux pauses its own song while listening and resumes it after. The
+recording stays on your computer: the app computes a fingerprint (the
+peaks of the sound, which can't be played back) and sends only that to
+Shazam's recognition service, with random ids and no location. Shazam's
+endpoint is unofficial, so the feature is experimental and may stop
+working without notice. Also `yutu-mux ctl recognize` (see
+`docs/CONTROL.md`).
+
 ## Disclaimer of use
 
 Unofficial, not affiliated with YouTube or Google. For personal and
@@ -179,7 +203,9 @@ resolution, which may violate YouTube's Terms of Service and risks
 account action, including suspension or termination. Use at your own
 risk: the software is provided as is, without warranty of any kind, and
 the author accepts no liability for account actions, data loss, or any
-other damages. Streaming only: the app keeps no offline copies. Cookie
+other damages. Recognize song calls Shazam's unofficial recognition
+endpoint, which may violate Shazam's terms and can stop working at any
+time. Streaming only: the app keeps no offline copies. Cookie
 sessions are stored in the OS keychain (or locally at `0600`); never
 share or paste cookie contents anywhere. System package installation via the
 installer script uses `sudo` on Linux and Homebrew on macOS; review

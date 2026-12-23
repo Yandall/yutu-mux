@@ -560,3 +560,27 @@ cast-eq-note = The equalizer is off while casting (the speaker plays the audio).
 cast-connect-failed = Casting to { $name } failed
 cast-lost = Casting to { $name } failed: connection lost, paused here
 cast-play-failed = Casting failed: { $name } could not play this song
+
+## Recognize song (search bar listen button and its dialog)
+
+recognize-song = Recognize song
+recognize-this-computer = This computer
+recognize-microphone = Microphone
+recognize-hint-system = Play the song in another app (a browser tab, a video) and keep it playing.
+recognize-hint-mic = Hold the microphone close to the music.
+recognize-listen = Listen
+recognize-listen-again = Listen again
+recognize-listening = Listening…
+recognize-paused-note = Your music is paused while listening.
+recognize-stop = Stop
+recognize-no-match = No match
+recognize-no-match-hint = Try again with the song a bit louder, or from another part of it.
+recognize-unsupported-system = This computer can't record its own sound here. On Linux install pulseaudio-utils (parec) or pipewire, or use the microphone.
+recognize-unsupported-mic = The microphone can't be recorded here. Check that the app is allowed to use it.
+recognize-no-device = No audio device to record from.
+recognize-nothing-playing = Nothing seems to be playing. Start the song, then listen again.
+recognize-nothing-heard = The microphone heard nothing. Move closer to the music, then listen again.
+recognize-offline = Couldn't reach the recognition service. Check the connection.
+recognize-rate-limited = Too many tries. Wait { $secs } s and listen again.
+recognize-recorder-failed = Recording stopped unexpectedly. Listen again to retry.
+recognize-privacy = Only a fingerprint of the sound is sent, never the recording.

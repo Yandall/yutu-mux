@@ -129,6 +129,8 @@ cat > "$APP/Contents/Info.plist" <<EOF
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>LSMinimumSystemVersion</key><string>$MIN_MACOS</string>
   <key>NSHighResolutionCapable</key><true/>
+  <key>NSMicrophoneUsageDescription</key><string>Recognize song listens through the microphone to name the song playing nearby.</string>
+  <key>NSAudioCaptureUsageDescription</key><string>Recognize song listens to what this Mac plays to name the song.</string>
 </dict>
 </plist>
 EOF

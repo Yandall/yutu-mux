@@ -642,6 +642,9 @@ pub enum Message {
     /// Cast picker and session (`cast.rs`).
     #[cfg(feature = "cast")]
     Cast(crate::cast::CastMsg),
+    /// Recognize song dialog and runs (`recognize.rs`).
+    #[cfg(feature = "recognize")]
+    Recognize(crate::recognize::RecognizeMsg),
     Navigate(Route),
     /// Open a URL in the system browser (About page links).
     OpenUrl(String),

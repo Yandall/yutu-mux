@@ -2147,6 +2147,8 @@ impl AppState {
                 self.publish_mpris();
                 task
             }
+            #[cfg(feature = "recognize")]
+            Message::Recognize(msg) => self.update_recognize(msg),
             Message::PlayTrack(i) => {
                 self.show_suggest = false;
                 let task = self.play_index(i);

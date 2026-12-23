@@ -2853,6 +2853,11 @@ impl AppState {
             .on_press(Message::SuggestPick)
             .padding(6)
             .into();
+        // Recognize song: listen and name what plays.
+        #[cfg(feature = "recognize")]
+        let recognize_btn: iced::Element<'_, Message> = self.recognize_button();
+        #[cfg(not(feature = "recognize"))]
+        let recognize_btn: iced::Element<'_, Message> = iced::widget::Space::new().into();
         // Pill width comes from the shared geometry (same number the
         // popup and scrim use, so edges always match).
         let (_, pill_w) = self.search_pill_geom();
@@ -2873,6 +2878,7 @@ impl AppState {
                     false,
                 ),
                 clear_btn,
+                recognize_btn,
                 go_btn,
             ]
             .spacing(4)
@@ -5773,6 +5779,11 @@ impl AppState {
         // scrim/Esc stays signed in (safe default).
         #[cfg(feature = "innertube")]
         if let Some(dialog) = self.signout_dialog() {
+            layers.push(dialog);
+        }
+        // Recognize song: scrim/Esc closes it (a run stops).
+        #[cfg(feature = "recognize")]
+        if let Some(dialog) = self.recognize_dialog() {
             layers.push(dialog);
         }
         // Cast picker on top: scrim/Esc closes it, nothing changes.

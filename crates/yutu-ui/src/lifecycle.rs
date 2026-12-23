@@ -307,6 +307,8 @@ impl AppState {
             unsynced_playlists: HashSet::new(),
             #[cfg(feature = "cast")]
             cast: Default::default(),
+            #[cfg(feature = "recognize")]
+            recognize: Default::default(),
             scrobble_modal_open: false,
             artwork: HashMap::new(),
             artwork_loading: HashSet::new(),
@@ -567,6 +569,14 @@ impl AppState {
                 store.get_pref("report_plays").unwrap_or(None).as_deref() != Some("0");
             state.hide_explicit =
                 store.get_pref("hide_explicit").unwrap_or(None).as_deref() == Some("1");
+            #[cfg(feature = "recognize")]
+            if let Some(source) = store
+                .get_pref("recognize_source")
+                .unwrap_or(None)
+                .and_then(|s| yutu_player::capture::CaptureSource::parse(&s))
+            {
+                state.recognize.source = source;
+            }
         }
         // Omitted update tag survives restarts: the auto-modal never
         // re-shows a version the user skipped (manual checks still do).

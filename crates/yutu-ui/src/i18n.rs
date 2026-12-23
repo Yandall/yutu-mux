@@ -1843,6 +1843,71 @@ impl Language {
         self.tr_args("scrobbled-to", &[("target", target)])
     }
     // Cast picker and session.
+    pub fn recognize_song(self) -> String {
+        self.tr("recognize-song")
+    }
+    pub fn recognize_this_computer(self) -> String {
+        self.tr("recognize-this-computer")
+    }
+    pub fn recognize_microphone(self) -> String {
+        self.tr("recognize-microphone")
+    }
+    /// What the dialog asks for, per source.
+    pub fn recognize_hint(self, mic: bool) -> String {
+        self.tr(if mic {
+            "recognize-hint-mic"
+        } else {
+            "recognize-hint-system"
+        })
+    }
+    pub fn recognize_listen(self) -> String {
+        self.tr("recognize-listen")
+    }
+    pub fn recognize_listen_again(self) -> String {
+        self.tr("recognize-listen-again")
+    }
+    pub fn recognize_listening(self) -> String {
+        self.tr("recognize-listening")
+    }
+    pub fn recognize_paused_note(self) -> String {
+        self.tr("recognize-paused-note")
+    }
+    pub fn recognize_stop(self) -> String {
+        self.tr("recognize-stop")
+    }
+    pub fn recognize_no_match(self) -> String {
+        self.tr("recognize-no-match")
+    }
+    pub fn recognize_no_match_hint(self) -> String {
+        self.tr("recognize-no-match-hint")
+    }
+    pub fn recognize_unsupported_system(self) -> String {
+        self.tr("recognize-unsupported-system")
+    }
+    pub fn recognize_unsupported_mic(self) -> String {
+        self.tr("recognize-unsupported-mic")
+    }
+    pub fn recognize_no_device(self) -> String {
+        self.tr("recognize-no-device")
+    }
+    pub fn recognize_nothing_playing(self) -> String {
+        self.tr("recognize-nothing-playing")
+    }
+    pub fn recognize_nothing_heard(self) -> String {
+        self.tr("recognize-nothing-heard")
+    }
+    pub fn recognize_offline(self) -> String {
+        self.tr("recognize-offline")
+    }
+    pub fn recognize_rate_limited(self, secs: u64) -> String {
+        self.tr_args("recognize-rate-limited", &[("secs", &secs.to_string())])
+    }
+    pub fn recognize_recorder_failed(self) -> String {
+        self.tr("recognize-recorder-failed")
+    }
+    pub fn recognize_privacy(self) -> String {
+        self.tr("recognize-privacy")
+    }
     pub fn cast_to_device(self) -> String {
         self.tr("cast-to-device")
     }

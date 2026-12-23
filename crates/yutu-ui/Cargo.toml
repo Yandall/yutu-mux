@@ -46,7 +46,7 @@ unic-langid = { version = "0.9", features = ["macros"] }
 # Default is the real app: live search/radio + scrobble submission + mpv
 # playback (seek/position/EQ). `--no-default-features` is the offline
 # compile check (empty states, rodio-only).
-default = ["submit", "innertube", "mpv", "lyrics", "update", "romaji", "file-picker", "cast"]
+default = ["submit", "innertube", "mpv", "lyrics", "update", "romaji", "file-picker", "cast", "recognize"]
 innertube = ["yutu-core/innertube", "dep:rfd"]
 # System file picker for Settings > Import theme (off in the offline
 # check, where the button is hidden).
@@ -61,6 +61,9 @@ romaji = ["yutu-core/romaji"]
 update = ["yutu-core/update"]
 # Cast playback to Google Cast and DLNA speakers on the LAN.
 cast = ["dep:yutu-cast"]
+# Recognize song: name what plays (this computer or the microphone)
+# through Shazam's endpoint, then find it on YouTube Music.
+recognize = ["innertube", "yutu-core/recognize"]
 # Opt-in debug UI in any build (error panel, cache census, full status
 # text): `cargo run --features debug-panel`. Debug builds show it
 # without the flag; release builds hide it without the flag.
