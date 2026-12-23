@@ -21,7 +21,7 @@ static TEST_DB_SEQ: AtomicU64 = AtomicU64::new(0);
 
 /// Isolated state per test: never touches the real library.db.
 /// Fabricated track (no fixtures needed for most update-logic tests).
-fn mk_track(id: &str, title: &str, artist: &str) -> Track {
+pub(crate) fn mk_track(id: &str, title: &str, artist: &str) -> Track {
     Track {
         id: id.into(),
         title: title.into(),

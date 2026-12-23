@@ -154,6 +154,12 @@ impl AppState {
         query: &str,
         bundle: SearchBundle,
     ) -> iced::Task<Message> {
+        #[cfg(feature = "recognize")]
+        let bundle = {
+            let mut bundle = bundle;
+            self.pin_recognized(query, &mut bundle);
+            bundle
+        };
         let n = bundle.filtered.tracks.len();
         let m = bundle.filtered.playlists.len();
         let (bundle, tasks) = self.stage_search(bundle);

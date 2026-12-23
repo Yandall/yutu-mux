@@ -14,7 +14,7 @@ use super::*;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use yutu_core::recognize::{Answer, AskError, Heard, Session};
-use yutu_core::LibraryStore;
+use yutu_core::{LibraryStore, Track};
 use yutu_player::capture::{self, CaptureError, CaptureEvent, CaptureSource};
 
 /// Meter bars in the dialog (they share its full width).
@@ -74,6 +74,9 @@ pub(crate) struct RecognizeUi {
     pub(crate) last_heard: Option<Heard>,
     /// Cursor over the search bar's listen button (its hover look).
     pub(crate) button_hovered: bool,
+    /// The search a found song opened, and the song: its results put
+    /// the matching song on top (`pin_heard`).
+    pub(crate) pin: Option<(String, Heard)>,
 }
 
 impl RecognizeUi {
@@ -122,6 +125,55 @@ fn heard_query(h: &Heard) -> String {
     )
     .trim()
     .to_string()
+}
+
+/// Puts the song the service named on top of its search: the best
+/// scored song row (the songs-only half first, then the mixed rows),
+/// else a video, becomes the top result and leads the Songs tab. The
+/// server ranks a plain `artist title` query by popularity, so an
+/// artist's hit can outrank the very song asked for. A weak match
+/// leaves the results as the server sent them. True when pinned.
+pub(crate) fn pin_heard(heard: &Heard, bundle: &mut crate::search::SearchBundle) -> bool {
+    use yutu_core::playlist_sources::ForeignTrack;
+    use yutu_core::song_match::best_foreign_match;
+    use yutu_core::{TopHit, TopKind};
+    let row = ForeignTrack {
+        title: heard.title.clone(),
+        artist: heard.artist.clone(),
+        album: heard.album.clone(),
+        duration_secs: 0,
+    };
+    let Some(hit) = best_foreign_match(&row, &bundle.filtered.tracks, false)
+        .or_else(|| best_foreign_match(&row, &bundle.all.tracks, false))
+        .or_else(|| best_foreign_match(&row, &bundle.all.tracks, true))
+        .cloned()
+    else {
+        return false;
+    };
+    let lead = |tracks: &mut Vec<Track>| {
+        tracks.retain(|t| t.id != hit.id);
+        tracks.insert(0, hit.clone());
+    };
+    if !hit.is_video {
+        lead(&mut bundle.filtered.tracks);
+    }
+    lead(&mut bundle.all.tracks);
+    bundle.all.top = Some(TopHit {
+        kind: if hit.is_video {
+            TopKind::Video
+        } else {
+            TopKind::Song
+        },
+        id: hit.id.clone(),
+        title: hit.title.clone(),
+        artist: hit.artist.clone(),
+        thumbnail_url: hit
+            .thumbnail_large_url
+            .clone()
+            .or_else(|| hit.thumbnail_url.clone()),
+        plays: hit.plays.clone(),
+    });
+    true
 }
 
 /// Listens until the service names the song, the time is up or `stop`
@@ -337,6 +389,7 @@ impl AppState {
                         self.recognize.phase = Phase::Idle;
                         self.recognize.open = false;
                         let query = heard_query(&heard);
+                        self.recognize.pin = Some((query.clone(), heard.clone()));
                         self.recognize.last_heard = Some(heard);
                         return iced::Task::batch([
                             iced::Task::done(Message::SearchChanged(query)),
@@ -354,6 +407,15 @@ impl AppState {
             }
         }
         iced::Task::none()
+    }
+
+    /// A found song's search: its song goes on top (see `pin_heard`).
+    pub(crate) fn pin_recognized(&self, query: &str, bundle: &mut crate::search::SearchBundle) {
+        if let Some((q, heard)) = &self.recognize.pin {
+            if q.trim() == query.trim() && pin_heard(heard, bundle) {
+                yutu_core::app_log::info("recognize", "pinned the song in its search");
+            }
+        }
     }
 
     /// Search bar listen button: accent glyph while a run is live.
@@ -813,6 +875,159 @@ mod tests {
                 .any(|m| matches!(m, Message::Recognize(RecognizeMsg::Open))),
             "mouse-down did not open: {msgs:?}"
         );
+    }
+
+    fn heard_ill_nino() -> Heard {
+        Heard {
+            title: "How Can I Live".into(),
+            artist: "Ill Niño".into(),
+            album: Some("Revolution Revolución".into()),
+            cover_url: None,
+        }
+    }
+
+    fn video(id: &str, title: &str, channel: &str) -> Track {
+        Track {
+            is_video: true,
+            ..crate::app_tests::mk_track(id, title, channel)
+        }
+    }
+
+    /// The search the screenshot showed: the artist's hit on top, the
+    /// song asked for further down.
+    fn ill_nino_bundle() -> crate::search::SearchBundle {
+        use crate::app_tests::mk_track;
+        use yutu_core::{SearchAll, SearchResults, TopHit, TopKind};
+        let top = video("v-wca", "What Comes Around", "Ill Niño");
+        let all_tracks = vec![
+            top.clone(),
+            mk_track("s-wca", "What Comes Around", "Ill Nino"),
+            video(
+                "v-sub",
+                "How Can I Live - Ill Niño | Subtitulada en Es",
+                "El Panita Triste",
+            ),
+            mk_track("s-gsu", "God Save Us (Live)", "Ill Niño"),
+        ];
+        crate::search::SearchBundle {
+            all: SearchAll {
+                top: Some(TopHit {
+                    kind: TopKind::Video,
+                    id: top.id.clone(),
+                    title: top.title.clone(),
+                    artist: top.artist.clone(),
+                    thumbnail_url: None,
+                    plays: None,
+                }),
+                tracks: all_tracks,
+                ..SearchAll::default()
+            },
+            filtered: SearchResults {
+                tracks: vec![
+                    mk_track("s-wca", "What Comes Around", "Ill Nino"),
+                    mk_track("s-gsu", "God Save Us (Live)", "Ill Niño"),
+                    mk_track("s-hcil", "How Can I Live", "Ill Niño"),
+                ],
+                ..SearchResults::default()
+            },
+        }
+    }
+
+    #[test]
+    fn the_found_song_tops_its_search() {
+        let mut b = ill_nino_bundle();
+        assert!(pin_heard(&heard_ill_nino(), &mut b));
+        let top = b.all.top.as_ref().unwrap();
+        assert_eq!(
+            (top.id.as_str(), top.kind),
+            ("s-hcil", yutu_core::TopKind::Song)
+        );
+        assert_eq!(b.filtered.tracks[0].id, "s-hcil");
+        assert_eq!(b.filtered.tracks.len(), 3);
+        assert_eq!(b.all.tracks[0].id, "s-hcil");
+        let hero = crate::search::top_hero(&b.all);
+        assert!(matches!(hero, Some(crate::search::SearchHit::Song(t)) if t.id == "s-hcil"));
+    }
+
+    #[test]
+    fn a_found_song_with_no_good_match_keeps_the_server_order() {
+        let mut b = ill_nino_bundle();
+        b.filtered.tracks.retain(|t| t.id != "s-hcil");
+        let before = b.clone();
+        let heard = Heard {
+            title: "Unknown Song".into(),
+            ..heard_ill_nino()
+        };
+        assert!(!pin_heard(&heard, &mut b));
+        assert_eq!((b.all, b.filtered), (before.all, before.filtered));
+    }
+
+    #[test]
+    fn a_video_stands_in_when_the_song_has_no_song_row() {
+        let mut b = ill_nino_bundle();
+        b.filtered.tracks.retain(|t| t.id != "s-hcil");
+        b.all.tracks.push(video(
+            "v-hcil",
+            "Ill Niño - How Can I Live (Official Video)",
+            "IllNinoVEVO",
+        ));
+        assert!(pin_heard(&heard_ill_nino(), &mut b));
+        let top = b.all.top.as_ref().unwrap();
+        assert_eq!(
+            (top.id.as_str(), top.kind),
+            ("v-hcil", yutu_core::TopKind::Video)
+        );
+        // Videos stay off the Songs tab.
+        assert!(b.filtered.tracks.iter().all(|t| !t.is_video));
+    }
+
+    #[test]
+    fn only_the_found_songs_own_search_is_pinned() {
+        let mut s = state();
+        let _ = s.update(Message::Recognize(RecognizeMsg::Open));
+        let gen = s.recognize.gen;
+        let _ = s.update(Message::Recognize(RecognizeMsg::Finished {
+            gen,
+            outcome: Outcome::Found(heard_ill_nino()),
+        }));
+        let mut other = ill_nino_bundle();
+        s.pin_recognized("ill nino", &mut other);
+        assert_eq!(other.all.top.as_ref().unwrap().id, "v-wca");
+        let mut own = ill_nino_bundle();
+        s.pin_recognized("Ill Niño How Can I Live", &mut own);
+        assert_eq!(own.all.top.as_ref().unwrap().id, "s-hcil");
+    }
+
+    /// Live: a real search for what the service named puts the song on
+    /// top (`YUTU_TEST_RECOGNIZE_ARTIST` / `_TITLE`, default the case
+    /// where the artist's hit outranked the song).
+    #[test]
+    #[ignore = "network"]
+    fn the_found_song_tops_a_live_search_live() {
+        let heard = Heard {
+            title: std::env::var("YUTU_TEST_RECOGNIZE_TITLE")
+                .unwrap_or_else(|_| "How Can I Live".into()),
+            artist: std::env::var("YUTU_TEST_RECOGNIZE_ARTIST")
+                .unwrap_or_else(|_| "Ill Niño".into()),
+            album: None,
+            cover_url: None,
+        };
+        let query = heard_query(&heard);
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let mut bundle = *rt
+            .block_on(crate::search::live_search(&query))
+            .expect("search");
+        let server_top = bundle.all.top.clone();
+        assert!(pin_heard(&heard, &mut bundle), "no match for {query}");
+        let top = bundle.all.top.unwrap();
+        eprintln!(
+            "server top {server_top:?}\npinned {} {} {}",
+            top.id, top.title, top.artist
+        );
+        assert!(top
+            .title
+            .to_lowercase()
+            .contains(&heard.title.to_lowercase()));
     }
 
     #[test]

@@ -379,7 +379,9 @@
   two random ids and a zero location go to Shazam (unofficial,
   experimental, rate limits surface as a wait). A match closes the
   dialog straight into a search for `artist title` (no result screen);
-  the dialog shows no timer. Our own playback pauses while listening
+  that search's results put the song on top (`pin_heard`: songs half
+  first, then a video, scored by `best_foreign_match`, weak matches
+  keep the server order); the dialog shows no timer. Our own playback pauses while listening
   and resumes after. Live checks: `recognizes_a_known_clip_live` (core)
   and `recognizes_a_clip_through_the_run_live` (UI), both ignored,
   `YUTU_TEST_RECOGNIZE_FILE` = raw 16 kHz mono s16le.
