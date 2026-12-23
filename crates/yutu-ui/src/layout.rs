@@ -188,8 +188,13 @@ pub(crate) const LYRIC_HERO_H: f32 = 428.0 + HERO_ART_SHADOW_PAD;
 pub(crate) const HERO_ART_SHADOW_PAD: f32 = 16.0;
 /// Hero-to-lyrics column spacing.
 pub(crate) const LYRIC_LIST_GAP: f32 = 16.0;
-/// Spacing between lyric rows (and around stanza gaps).
-pub(crate) const LYRIC_ROW_SPACING: f32 = 6.0;
+/// Spacing between synced lyric rows (and around stanza gaps): wide,
+/// so each verse reads on its own.
+pub(crate) const LYRIC_ROW_SPACING: f32 = 40.0;
+/// Where the followed verse settles in the lyrics viewport, as a
+/// fraction of its height from the top (upper third, so more of the
+/// verses to come show below it).
+pub(crate) const LYRIC_ANCHOR_FRAC: f32 = 1.0 / 3.0;
 /// Stanza separator height (plus the row spacing around it).
 pub(crate) const LYRIC_GAP_H: f32 = 10.0;
 /// Lyric button vertical padding (4 top + 4 bottom).
@@ -199,7 +204,8 @@ pub(crate) const LYRIC_BTN_PAD: f32 = 8.0;
 /// the bigger view.
 pub(crate) const LYRICS_VIEW_SCALE: f32 = 1.35;
 /// Now Playing verse fade: full opacity within this fraction of the
-/// half viewport around its center, easing to the floor at the edges.
+/// room between the follow anchor and each edge, easing to the floor
+/// at the edges.
 pub(crate) const LYRIC_FADE_START: f32 = 0.2;
 /// Opacity factor left at the viewport's top and bottom edges.
 pub(crate) const LYRIC_FADE_FLOOR: f32 = 0.08;
@@ -340,8 +346,21 @@ pub(crate) const NP_COL_GAP: f32 = 40.0;
 pub(crate) const NP_LYRICS_MIN_W: f32 = 300.0;
 pub(crate) const NP_TWO_COL_MIN_CONTENT: f32 = NP_HERO_COL_W + NP_COL_GAP + NP_LYRICS_MIN_W;
 pub(crate) const NP_TWO_COL_MIN_BODY_H: f32 = 540.0;
-/// Now Playing cover size at scale 1.
+/// Now Playing cover size at scale 1 (stacked layout).
 pub(crate) const NP_ART: f32 = 300.0;
+/// Two-column Now Playing split: the cover (with its gaps) takes up to
+/// this share of the sheet width, the lyrics the rest.
+pub(crate) const NP_HERO_SHARE: f32 = 0.4;
+/// Two-column Now Playing horizontal gaps: sheet edge to cover, cover
+/// to lyrics column, lyrics column to the right edge. Fixed at every
+/// window size.
+pub(crate) const NP_EDGE_GAP: f32 = 64.0;
+/// Now Playing sheet padding around its content (`drawer_sheet`).
+pub(crate) const NP_SHEET_PAD: f32 = 16.0;
+/// Height under the cover for the top pad, shadow room, titles and
+/// heart at scale 1 (grows with the scale): the cover never pushes
+/// them out of a short body.
+pub(crate) const NP_HERO_TEXT_H: f32 = 200.0;
 /// Two-column Now Playing grows past this content size (hero + gap +
 /// full 640px lyrics column wide, art + titles + room tall) ...
 pub(crate) const NP_SCALE_BASE_W: f32 = 1000.0;
@@ -609,11 +628,11 @@ impl AppState {
 
     /// Now Playing lyrics column: the center minus breathing room,
     /// held between a readable floor and a comfortable line length.
+    /// Two-column: everything right of the cover gap, less the
+    /// right edge gap.
     pub(crate) fn lyrics_col_w(&self) -> f32 {
         if self.np_two_col() {
-            let k = self.np_scale();
-            (self.content_width() - (NP_HERO_COL_W + NP_COL_GAP) * k)
-                .clamp(NP_LYRICS_MIN_W, 640.0 * k)
+            (self.np_lyrics_region_w() - (NP_EDGE_GAP - NP_SHEET_PAD)).max(NP_LYRICS_MIN_W)
         } else {
             (self.center_width() - 64.0).clamp(280.0, 560.0)
         }
@@ -624,6 +643,50 @@ impl AppState {
     /// enough for the fixed hero.
     pub(crate) fn np_two_col(&self) -> bool {
         self.content_width() >= NP_TWO_COL_MIN_CONTENT && self.np_body_h() >= NP_TWO_COL_MIN_BODY_H
+    }
+
+    /// Two-column Now Playing width inside the sheet padding (the
+    /// whole center, no content cap: the gaps are measured from the
+    /// sheet's edges).
+    pub(crate) fn np_width(&self) -> f32 {
+        (self.center_width() - 2.0 * NP_SHEET_PAD).max(0.0)
+    }
+
+    /// Cover margins in its column, `(left, right)`: [`NP_EDGE_GAP`]
+    /// from the sheet edge (less the sheet padding) and to the
+    /// left-aligned lyric text (less the rows' own padding).
+    pub(crate) fn np_art_margins(&self) -> (f32, f32) {
+        (
+            NP_EDGE_GAP - NP_SHEET_PAD,
+            NP_EDGE_GAP - LYRIC_ROW_CHROME / 2.0,
+        )
+    }
+
+    /// Now Playing cover edge: two-column fills its share
+    /// ([`NP_HERO_SHARE`]) less the gaps, held to the height the body
+    /// leaves above the titles; stacked keeps [`NP_ART`].
+    pub(crate) fn np_art_size(&self) -> f32 {
+        if !self.np_two_col() {
+            return NP_ART;
+        }
+        let k = self.np_scale();
+        let (l, r) = self.np_art_margins();
+        let by_w = self.np_width() * NP_HERO_SHARE - l - r;
+        let by_h = self.np_body_h() - NP_HERO_TEXT_H * k;
+        by_w.min(by_h).max(0.0)
+    }
+
+    /// Two-column Now Playing cover column: the cover plus its gaps (a
+    /// height-bound cover hands the spare width to the lyrics, so the
+    /// gaps never grow).
+    pub(crate) fn np_hero_w(&self) -> f32 {
+        let (l, r) = self.np_art_margins();
+        l + self.np_art_size() + r
+    }
+
+    /// Two-column Now Playing lyrics share (the rest of the sheet).
+    pub(crate) fn np_lyrics_region_w(&self) -> f32 {
+        (self.np_width() - self.np_hero_w()).max(0.0)
     }
 
     /// Height of the center body under the header, above the player.
@@ -885,7 +948,8 @@ pub struct LyricRowGeom {
 }
 
 impl LyricRowGeom {
-    /// Scroll offset that centers the row, clamped to the content
+    /// Scroll offset that puts the row's center on the follow anchor
+    /// ([`LYRIC_ANCHOR_FRAC`] down the viewport), clamped to the content
     /// (where the drawer settles; the follow itself keeps the raw one).
     #[cfg(test)]
     pub(crate) fn center_y(&self) -> f32 {
@@ -896,7 +960,7 @@ impl LyricRowGeom {
     /// the top (negative). The follow keeps this value so the next
     /// verse's step starts from the true center, not the clamped one.
     pub(crate) fn raw_center_y(&self) -> f32 {
-        self.top + self.h / 2.0 - self.view_h / 2.0
+        self.top + self.h / 2.0 - self.view_h * LYRIC_ANCHOR_FRAC
     }
 }
 

@@ -5864,16 +5864,20 @@ fn now_playing_verses_fade_toward_the_viewport_edges() {
     let mut s = synced_state(1.0);
     s.drawer_view_h = Some(400.0);
     s.drawer_scroll = 100.0;
-    // Viewport center (100 + 200) is full; the edges keep the floor.
-    assert_eq!(s.lyric_edge_fade(300.0, None), 1.0);
+    // The follow anchor (100 + a third of 400) is full; both edges
+    // keep the floor.
+    let anchor = 100.0 + 400.0 * LYRIC_ANCHOR_FRAC;
+    assert_eq!(s.lyric_edge_fade(anchor, None), 1.0);
     let edge = s.lyric_edge_fade(100.0, None);
     assert!((edge - LYRIC_FADE_FLOOR).abs() < 1e-4, "got {edge}");
+    assert!((s.lyric_edge_fade(500.0, None) - edge).abs() < 1e-4);
     assert_eq!(s.lyric_edge_fade(900.0, None), edge);
-    // Fades steadily on the way out, the same both ways.
-    let near = s.lyric_edge_fade(300.0 + 100.0, None);
-    let far = s.lyric_edge_fade(300.0 + 160.0, None);
+    // Fades steadily on the way out, scaled by the room on each side
+    // (twice as much below the anchor as above it).
+    let near = s.lyric_edge_fade(anchor + 100.0, None);
+    let far = s.lyric_edge_fade(anchor + 160.0, None);
     assert!(1.0 > near && near > far && far > edge);
-    assert_eq!(near, s.lyric_edge_fade(300.0 - 100.0, None));
+    assert!((near - s.lyric_edge_fade(anchor - 50.0, None)).abs() < 1e-4);
     // An anchor (the live verse while follow runs) moves the center:
     // a verse near the top stays full when it is the live one.
     assert_eq!(s.lyric_edge_fade(120.0, Some(120.0)), 1.0);
@@ -5893,31 +5897,37 @@ fn two_column_lyrics_scroll_under_a_fixed_stepper() {
     let col_w = s.lyrics_col_w();
     let h0 = s.lyric_row_h("aaa", None, 0, col_w);
     let y0 = s.lyric_center_y("m1", 0).expect("verse 0 targets");
-    assert!((y0 - (h0 / 2.0 - 250.0)).abs() < 0.5, "got {y0}");
+    assert!((y0 - (h0 / 2.0 - 500.0 / 3.0)).abs() < 0.5, "got {y0}");
     let _ = s.drawer_view();
 }
 
 #[test]
 fn lyric_follow_centers_each_verse() {
-    // col 560, viewport 540, mini player sizes x1.35 at line height
-    // 1.3 plus 8px padding: current row 44.86, one away 32.57, two
-    // away 29.06; rows 6 apart; stanza gap 16.
+    // col 560, viewport 540 (anchor a third down, 180), mini player
+    // sizes x1.35 at line height 1.3 plus 8px padding: current row
+    // 36.96, one away 34.33, two away 32.57; rows 40 apart; stanza
+    // gap 50.
     let s = synced_state(1.0);
     assert_eq!(s.lyric_cursor_at("m1"), Some(0));
-    // Verse 0 top 460, center 460 + 22.43 - 270.
+    // Verse 0 top 460, center 460 + 18.48 - 180.
     let y0 = s.lyric_follow_y("m1", 0).expect("verse 0 targets");
-    assert!((y0 - 212.43).abs() < 1.0, "got {y0}");
-    // Verse 1 sits past a stanza gap: top 514.57, taller current row.
+    assert!((y0 - 298.48).abs() < 1.0, "got {y0}");
+    // Verse 1 sits past a stanza gap: top 584.33, taller current row.
     let s = synced_state(6.0);
     assert_eq!(s.lyric_cursor_at("m1"), Some(1));
     let y1 = s.lyric_follow_y("m1", 1).expect("verse 1 targets");
-    assert!((y1 - 267.0).abs() < 1.0, "got {y1}");
+    assert!((y1 - 422.80).abs() < 1.0, "got {y1}");
     assert!(y1 > y0);
     // Verse 2 advances again (rows above shrink with distance).
     let s = synced_state(11.0);
     let y2 = s.lyric_follow_y("m1", 2).expect("verse 2 targets");
-    assert!((y2 - 302.06).abs() < 1.0, "got {y2}");
+    assert!((y2 - 495.37).abs() < 1.0, "got {y2}");
     assert!(y2 > y1);
+    // Room under the lyrics lets the last verse reach the anchor: two
+    // thirds of the viewport.
+    let mut s = synced_state(11.0);
+    s.drawer_view_h = Some(540.0);
+    assert!((s.lyric_tail_pad() - 360.0).abs() < 0.01);
     // No highlight (position before the first timestamp): no target.
     let mut s = synced_state(0.0);
     s.lyrics_cache
@@ -5967,7 +5977,7 @@ fn lyric_follow_centers_in_the_measured_viewport() {
     let tall = s.lyric_follow_y("m1", 2).unwrap();
     let _ = s.update(Message::DrawerScrolled(0.0, 200.0, 0.0));
     let short = s.lyric_follow_y("m1", 2).unwrap();
-    assert!((short - tall - 200.0).abs() < 0.01);
+    assert!((short - tall - 400.0 / 3.0).abs() < 0.01);
     // Zero heights (tests, unknown bounds) keep the last measurement.
     let _ = s.update(Message::DrawerScrolled(0.0, 0.0, 0.0));
     assert_eq!(s.drawer_view_h, Some(200.0));
@@ -5979,7 +5989,7 @@ fn lyric_follow_centers_in_the_measured_viewport() {
     let _ = s.update(Message::DrawerScrolled(s.drawer_scroll, 260.0, 0.0));
     assert!(s.lyrics_follow_at.is_none());
     let _ = s.lyric_follow_task();
-    assert!((s.lyrics_target - (short - 30.0)).abs() < 0.01);
+    assert!((s.lyrics_target - (short - 20.0)).abs() < 0.01);
 }
 
 #[test]
@@ -5997,22 +6007,22 @@ fn lyric_follow_takes_the_measured_row_center() {
         view_h: 200.0,
         max_y: 5000.0,
     };
-    // The live layout wins over the estimate: row center minus half
-    // the viewport (wrapped rows and short windows land exactly).
+    // The live layout wins over the estimate: row center minus a
+    // third of the viewport (wrapped rows and short windows land exactly).
     let _ = s.update(Message::LyricRowMeasured(geom("m1", 2)));
-    assert!((s.lyrics_target - 830.0).abs() < 0.01);
+    assert!((s.lyrics_target - (930.0 - 200.0 / 3.0)).abs() < 0.01);
     assert!((s.lyrics_target - estimate).abs() > 1.0);
     assert_eq!(s.drawer_view_h, Some(200.0));
     // Stale probes (other verse or track) never move the target.
     let _ = s.update(Message::LyricRowMeasured(geom("m1", 1)));
     let _ = s.update(Message::LyricRowMeasured(geom("ghost", 2)));
-    assert!((s.lyrics_target - 830.0).abs() < 0.01);
+    assert!((s.lyrics_target - (930.0 - 200.0 / 3.0)).abs() < 0.01);
     // A manual takeover ignores measurements until follow resumes.
     s.lyrics_follow = false;
     let mut far = geom("m1", 2);
     far.top = 1500.0;
     let _ = s.update(Message::LyricRowMeasured(far.clone()));
-    assert!((s.lyrics_target - 830.0).abs() < 0.01);
+    assert!((s.lyrics_target - (930.0 - 200.0 / 3.0)).abs() < 0.01);
     // Centers clamp to the scrollable range at both ends.
     far.max_y = 1000.0;
     assert!((far.center_y() - 1000.0).abs() < 0.01);
@@ -8931,8 +8941,12 @@ fn center_width_is_window_minus_panels_and_gaps() {
     assert!((s.center_width() - 728.0).abs() < 0.01);
     // Body: capped center minus 2 x 20 padding.
     assert!((s.content_width() - 688.0).abs() < 0.01);
-    // Two-column Now Playing: content minus hero column and gap.
-    assert!((s.lyrics_col_w() - 328.0).abs() < 0.01);
+    // Two-column Now Playing: 64px gaps around the cover (sheet edge,
+    // lyrics) and on the right, the cover 40% of the sheet less them.
+    let w = 728.0 - 2.0 * NP_SHEET_PAD;
+    let art = w * NP_HERO_SHARE - 48.0 - 60.0;
+    assert!((s.np_art_size() - art).abs() < 0.01);
+    assert!((s.lyrics_col_w() - (w - (48.0 + art + 60.0) - 48.0)).abs() < 0.01);
 }
 
 fn settle(s: &mut AppState) {
@@ -9139,14 +9153,26 @@ fn content_adapts_to_width() {
     // column scale together, and the three always fit the content.
     let k = s.np_scale();
     assert!((1.0..=NP_SCALE_MAX).contains(&k));
-    assert!(s.lyrics_col_w() <= 640.0 * k && s.lyrics_col_w() >= 280.0);
-    assert!((NP_HERO_COL_W + NP_COL_GAP) * k + s.lyrics_col_w() <= s.content_width() + 0.5);
+    assert!(s.lyrics_col_w() >= NP_LYRICS_MIN_W);
+    // Fixed gaps at every size: cover column and lyrics share fill the
+    // sheet, the cover sits 64px from the edge and the lyric text (the
+    // rows pad 4px), and the lyrics column ends 64px from the right.
+    assert!((s.np_hero_w() + s.np_lyrics_region_w() - s.np_width()).abs() < 0.01);
+    assert_eq!(s.np_art_margins(), (48.0, 60.0));
+    assert!((s.np_hero_w() - (48.0 + s.np_art_size() + 60.0)).abs() < 0.01);
+    assert_eq!(s.lyrics_align(Some(0.0)), iced::alignment::Horizontal::Left);
+    assert_eq!(s.lyrics_align(None), iced::alignment::Horizontal::Center);
+    assert!((s.np_lyrics_region_w() - s.lyrics_col_w() - 48.0).abs() < 0.01);
+    assert!(
+        s.np_art_size() > NP_ART * k,
+        "cover grows past the old size"
+    );
     let _ = s.update(Message::WindowResized(iced::Size::new(2560.0, 1080.0)));
     settle(&mut s);
     assert!((s.content_width() - (CENTER_MAX_W_WIDE - 2.0 * BODY_PAD_X)).abs() < 0.01);
     let wide = s.np_scale();
     assert!(wide > 1.0 && wide >= k, "{wide} vs {k}");
-    assert!((NP_HERO_COL_W + NP_COL_GAP) * wide + s.lyrics_col_w() <= s.content_width() + 0.5);
+    assert!(s.lyrics_col_w() <= s.np_lyrics_region_w() + 0.5);
     // Taller windows grow it further (height was the limit), capped.
     let _ = s.update(Message::WindowResized(iced::Size::new(2560.0, 1600.0)));
     settle(&mut s);
@@ -13050,14 +13076,14 @@ fn mini_ticker_glides_on_a_line_change_and_jumps_otherwise() {
 #[test]
 fn now_playing_lyrics_share_the_mini_player_look_and_glide() {
     use crate::mini_player::verse_style;
-    // One scale for every lyrics view: current 21 bold white, one away
-    // 14 at 72%, further 12 at 50%, blended in between.
-    assert_eq!(verse_style(0.0), (21.0, 1.0, true));
-    assert_eq!(verse_style(1.0), (14.0, 0.72, false));
-    assert_eq!(verse_style(-2.0), (12.0, 0.5, false));
-    assert_eq!(verse_style(5.0), (12.0, 0.5, false));
+    // One scale for every lyrics view: current 16.5 bold white, one
+    // away 15 at 72%, further 14 at 50%, blended in between.
+    assert_eq!(verse_style(0.0), (16.5, 1.0, true));
+    assert_eq!(verse_style(1.0), (15.0, 0.72, false));
+    assert_eq!(verse_style(-2.0), (14.0, 0.5, false));
+    assert_eq!(verse_style(5.0), (14.0, 0.5, false));
     let (mid, _, bold) = verse_style(0.5);
-    assert!(mid < 21.0 && mid > 14.0 && !bold);
+    assert!(mid < 16.5 && mid > 15.0 && !bold);
     // The drawer tracks the current line like the mini player does,
     // even with the mini player closed.
     let mut s = synced_state(1.0);
@@ -14039,7 +14065,7 @@ fn lyric_rows_keep_their_line_breaks_at_every_distance() {
     assert!(h.windows(2).all(|w| w[0] >= w[1]), "{h:?}");
     let pad = LYRIC_BTN_PAD;
     let ratio = (h[0] - pad) / (h[2] - pad);
-    assert!((ratio - 21.0 / 12.0).abs() < 0.01, "{ratio}");
+    assert!((ratio - 16.5 / 14.0).abs() < 0.01, "{ratio}");
 }
 
 #[test]
