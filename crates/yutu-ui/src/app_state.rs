@@ -376,6 +376,13 @@ pub struct AppState {
     pub(crate) remote_playlist_live: HashMap<String, Vec<String>>,
     pub(crate) remote_playlist_live_order: Vec<String>,
     pub(crate) remote_playlist_meta: HashMap<String, yutu_core::PlaylistHit>,
+    /// Songs YouTube Music counts in a synced playlist but sends no
+    /// playable row for (private, deleted or copyright-removed videos):
+    /// header count minus rows read, per playlist id, only when above
+    /// zero. Set on every sync that reads the count; persisted in the
+    /// `playlist_unavailable` pref. The playlist header shows an info
+    /// icon explaining the gap.
+    pub(crate) playlist_unavailable: HashMap<String, usize>,
     /// In-flight search-result playlist fetch (playlist id).
     pub(crate) remote_playlist_loading: Option<String>,
     /// Route-to-browse aliases (name/title routes → channel/album
@@ -564,6 +571,26 @@ pub struct AppState {
     /// Sign-out confirm dialog open (Settings row arms it).
     #[cfg(feature = "innertube")]
     pub(crate) pending_signout: bool,
+    /// Library-choice dialog (sign-in over a local library).
+    #[cfg(feature = "innertube")]
+    pub(crate) pending_import_choice: Option<ImportChoicePrompt>,
+    /// Library choice made for the sign-in window now open: applied
+    /// only once it signs in, dropped on cancel or failure.
+    #[cfg(feature = "innertube")]
+    pub(crate) sign_in_choice: Option<ImportChoice>,
+    /// The running import was started with "Keep my playlists": its
+    /// base reconcile turns synced lists missing from the account into
+    /// device-only copies instead of pruning them. Consumed there.
+    #[cfg(feature = "innertube")]
+    pub(crate) import_keep_local: bool,
+    /// Device-only playlists whose upload to YouTube Music is in flight
+    /// (the header reads "Uploading", the menu hides Upload).
+    #[cfg(feature = "innertube")]
+    pub(crate) uploading_playlists: HashSet<String>,
+    /// Server playlists the user stopped syncing (persisted, see
+    /// `LibraryStore::unsynced_playlists`): imports and syncs skip them.
+    #[cfg(feature = "innertube")]
+    pub(crate) unsynced_playlists: HashSet<String>,
     /// Cast picker + session (`cast.rs`).
     #[cfg(feature = "cast")]
     pub(crate) cast: crate::cast::CastUi,

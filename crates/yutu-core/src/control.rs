@@ -105,6 +105,9 @@ pub enum Command {
     Mini(MiniArg),
     /// Romaji under Japanese lyrics (`None` toggles).
     LyricsRomaji(Option<bool>),
+    /// Upload a device-only playlist to YouTube Music, or stop syncing
+    /// a YouTube Music one (it stays as a device-only copy).
+    PlaylistSync(String, PlaylistSyncArg),
     /// Lyrics view: back to autoscroll after a manual scroll.
     LyricsFollow,
     /// Report plays to YouTube Music (`None` toggles).
@@ -119,8 +122,9 @@ pub enum Command {
     Cast(CastArg),
     /// Recognize song (listen and name what plays).
     Recognize(RecognizeArg),
-    /// Open the "Sign in with Google" window.
-    SignIn,
+    /// Open the "Sign in with Google" window. Over a local library
+    /// the app asks what to keep first; the arg answers that ahead.
+    SignIn(Option<SignInLibrary>),
     /// Save the session and close the app.
     Quit,
 }
@@ -138,6 +142,22 @@ pub enum MiniArg {
     Lyrics(Option<bool>),
     /// Capture the mini window to a PNG.
     Screenshot(Option<PathBuf>),
+}
+
+/// `playlist-sync` actions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlaylistSyncArg {
+    Upload,
+    Stop,
+}
+
+/// `sign-in` library choice (local library before the account's).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SignInLibrary {
+    /// Keep the playlists on this device.
+    Keep,
+    /// Start fresh from the account.
+    Fresh,
 }
 
 /// `theme` subcommands.
@@ -219,7 +239,10 @@ Playback:
   clear-queue              clear the manual queue
   save-queue [title]       save the queue as a playlist (no title: dialog)
   like [track-id]          toggle like (current track by default)
-  sign-in                  open the Sign in with Google window
+  playlist-sync <id> upload|stop     upload a device-only playlist, or
+                                     stop syncing one (keeps a local copy)
+  sign-in [keep|fresh]     open the Sign in with Google window (over a
+                           local library: keep its playlists or start fresh)
   link [track-id]          copy the song link (current track by default)
   subscribe <channel> [on|off]       subscribe to an artist (toggle or set)
   hide-artist <channel> [on|off]     hide an artist from recommendations
@@ -393,6 +416,22 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
             Some(other) => return Err(format!("unknown lyrics action `{other}` (romaji|follow)")),
             None => return Err("missing lyrics action (romaji|follow)".into()),
         },
+        "playlist-sync" => {
+            let id = need(args, 1, "playlist id")?.to_string();
+            let action = match need(args, 2, "action (upload|stop)")?
+                .to_ascii_lowercase()
+                .as_str()
+            {
+                "upload" => PlaylistSyncArg::Upload,
+                "stop" | "unsync" => PlaylistSyncArg::Stop,
+                other => {
+                    return Err(format!(
+                        "unknown playlist-sync action `{other}` (upload|stop)"
+                    ))
+                }
+            };
+            Command::PlaylistSync(id, action)
+        }
         "report-plays" => Command::ReportPlays(on_off(args.get(1))?),
         "hide-explicit" => Command::HideExplicit(on_off(args.get(1))?),
         "theme" => Command::Theme(
@@ -453,7 +492,18 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
                 }
             },
         ),
-        "sign-in" | "login" => Command::SignIn,
+        "sign-in" | "login" => Command::SignIn(
+            match args.get(1).map(|s| s.to_ascii_lowercase()).as_deref() {
+                None => None,
+                Some("keep") => Some(SignInLibrary::Keep),
+                Some("fresh") => Some(SignInLibrary::Fresh),
+                Some(other) => {
+                    return Err(format!(
+                        "unknown sign-in library choice `{other}` (keep|fresh)"
+                    ))
+                }
+            },
+        ),
         "quit" | "exit" => Command::Quit,
         other => return Err(format!("unknown command `{other}` (try `help`)")),
     };
@@ -610,6 +660,20 @@ mod tests {
     }
 
     #[test]
+    fn parses_playlist_sync() {
+        assert_eq!(
+            parse_command(&words("playlist-sync u3 upload")).unwrap(),
+            Command::PlaylistSync("u3".into(), PlaylistSyncArg::Upload)
+        );
+        assert_eq!(
+            parse_command(&words("playlist-sync PLabc STOP")).unwrap(),
+            Command::PlaylistSync("PLabc".into(), PlaylistSyncArg::Stop)
+        );
+        assert!(parse_command(&words("playlist-sync PLabc")).is_err());
+        assert!(parse_command(&words("playlist-sync PLabc delete")).is_err());
+    }
+
+    #[test]
     fn parses_core_commands() {
         assert_eq!(
             parse_command(&words("cast")),
@@ -696,7 +760,16 @@ mod tests {
             Ok(Command::Link(Some("dQw4w9WgXcQ".into())))
         );
         assert_eq!(parse_command(&words("quit")), Ok(Command::Quit));
-        assert_eq!(parse_command(&words("sign-in")), Ok(Command::SignIn));
+        assert_eq!(parse_command(&words("sign-in")), Ok(Command::SignIn(None)));
+        assert_eq!(
+            parse_command(&words("sign-in keep")),
+            Ok(Command::SignIn(Some(SignInLibrary::Keep)))
+        );
+        assert_eq!(
+            parse_command(&words("login FRESH")),
+            Ok(Command::SignIn(Some(SignInLibrary::Fresh)))
+        );
+        assert!(parse_command(&words("sign-in maybe")).is_err());
         assert_eq!(parse_command(&words("float")), Ok(Command::Float(None)));
         assert_eq!(
             parse_command(&words("float on")),

@@ -4,6 +4,14 @@
 
 ### Added
 
+- Playlists show an info icon by the song count when YouTube Music counts
+  songs that are private or removed, saying how many cannot play (#200).
+- Signing in over an existing library now asks first: keep your
+  playlists on this device, or start fresh (#146).
+- Playlist pages show whether the list is synced with YouTube Music
+  or only on this device (#146).
+- Upload a device-only playlist to YouTube Music, or stop syncing one
+  and keep a local copy, from the playlist menu (#146).
 - Recognize song (experimental): the listen button in the search bar
   names the song playing on your computer or near the microphone.
 - A recognized song opens straight in search, with that song as the top
@@ -52,7 +60,12 @@
 
 - The player bar's blank space keeps the normal cursor; only its
   buttons and sliders show the pointing hand.
-
+- Lyrics: the current line is closer in size to the lines around it,
+  so line changes feel smoother, and verses are spaced further apart.
+- Now Playing lyrics: the current line sits in the upper third (the
+  last verse too), and the scrollbar is gone.
+- Now Playing: a bigger cover with even 64px gaps at every window size,
+  and lyrics left-aligned beside it; lines no longer light up on hover.
 - The search popup's top results now mix artists, albums and playlists
   with songs, in the order YouTube Music ranks them (45ee893).
 - Artist pages: "Show more" under Popular opens every top song on its
@@ -85,6 +98,14 @@
   second instead of several); needs Deno or Node installed.
 
 ### Fixed
+
+- Deleting a playlist also drops its unsent changes, and a list you had
+  stopped syncing comes back from YouTube Music (#146).
+- Sync no longer signs you out when YouTube Music can't be reached (#146).
+- Changes waiting to sync no longer fail all at once, and a fresh
+  sign-in drops old ones instead of replaying them (#146).
+- Removing a song that's already gone from a YouTube Music playlist no
+  longer fails on every sync (#146).
 
 - One of your playlists opened from search or a pasted link now shows
   its full page (rename, delete, sort, search) like the sidebar (#185).

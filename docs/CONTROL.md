@@ -53,7 +53,11 @@ yutu-mux ctl cast "Living Room" --wait   # play on a speaker; `cast off` returns
 yutu-mux ctl --wait recognize            # listen to this computer, search the song
 yutu-mux ctl recognize mic               # listen through the microphone instead
 yutu-mux ctl sign-in                     # open the Sign in with Google window
+yutu-mux ctl sign-in keep                # same, keeping this device's playlists
 yutu-mux ctl save-queue "Road trip"      # save the queue as a playlist
+yutu-mux ctl playlists                   # ids, titles, sync state
+yutu-mux ctl playlist-sync u3 upload     # device-only list to YouTube Music
+yutu-mux ctl playlist-sync PLabc stop    # stop syncing (keeps a local copy)
 yutu-mux ctl help                        # full command list
 ```
 

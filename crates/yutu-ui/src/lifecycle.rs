@@ -202,6 +202,7 @@ impl AppState {
             remote_playlist_live: HashMap::new(),
             remote_playlist_live_order: Vec::new(),
             remote_playlist_meta: HashMap::new(),
+            playlist_unavailable: HashMap::new(),
             remote_playlist_loading: None,
             artist_alias: HashMap::new(),
             album_alias: HashMap::new(),
@@ -294,6 +295,16 @@ impl AppState {
             update_skipped_tag: None,
             #[cfg(feature = "innertube")]
             pending_signout: false,
+            #[cfg(feature = "innertube")]
+            pending_import_choice: None,
+            #[cfg(feature = "innertube")]
+            sign_in_choice: None,
+            #[cfg(feature = "innertube")]
+            import_keep_local: false,
+            #[cfg(feature = "innertube")]
+            uploading_playlists: HashSet::new(),
+            #[cfg(feature = "innertube")]
+            unsynced_playlists: HashSet::new(),
             #[cfg(feature = "cast")]
             cast: Default::default(),
             #[cfg(feature = "recognize")]
@@ -387,6 +398,13 @@ impl AppState {
         #[cfg(feature = "innertube")]
         {
             let (auto_sync, last_sync_unix) = load_sync_prefs(&state.library_path);
+            if let Ok(store) = LibraryStore::open(&state.library_path) {
+                state.unsynced_playlists = store
+                    .unsynced_playlists()
+                    .unwrap_or_default()
+                    .into_iter()
+                    .collect();
+            }
             state.auto_sync = auto_sync;
             state.last_sync_unix = last_sync_unix;
         }
@@ -397,6 +415,9 @@ impl AppState {
                 for (route, browse) in Self::parse_album_links(&raw) {
                     state.album_alias.insert(route, browse);
                 }
+            }
+            if let Some(raw) = store.get_pref(PLAYLIST_UNAVAILABLE_PREF).unwrap_or(None) {
+                state.playlist_unavailable = Self::parse_playlist_unavailable(&raw);
             }
             if let Some(raw) = store.get_pref(FAVORITES_ORDER_PREF).unwrap_or(None) {
                 state.favorites_order = raw
