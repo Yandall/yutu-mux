@@ -37,21 +37,21 @@ const GLOW_H: u32 = 48;
 /// Blob raster side (a round alpha falloff, stretched to an ellipse).
 const BLOB_PX: u32 = 64;
 /// Blob center opacity: subtle, the veil and layer opacity come on top.
-const BLOB_ALPHA: f32 = 0.55;
-/// Lava frame interval: slow drifts look smooth at 25 fps.
-pub(crate) const LAVA_TICK_MS: u64 = 40;
+const BLOB_ALPHA: f32 = 0.8;
+/// Lava frame interval: drifts look smooth at 30 fps.
+pub(crate) const LAVA_TICK_MS: u64 = 33;
 /// Longest step one tick may take (a stalled or resumed clock never
 /// jumps the blobs).
 const LAVA_MAX_STEP: f32 = 0.2;
 /// Seconds per sway, per blob: (x, y, breathe). Unrelated values so
 /// the three never fall into step.
 const LAVA_PERIODS: [(f32, f32, f32); 3] =
-    [(37.0, 29.0, 23.0), (43.0, 31.0, 27.0), (47.0, 41.0, 19.0)];
+    [(21.0, 17.0, 13.0), (25.0, 19.0, 15.0), (29.0, 23.0, 11.0)];
 /// Sway reach, as a share of the band (x of its width, y of its height).
-const LAVA_REACH_X: f32 = 0.14;
-const LAVA_REACH_Y: f32 = 0.10;
+const LAVA_REACH_X: f32 = 0.22;
+const LAVA_REACH_Y: f32 = 0.18;
 /// Breathing: blob size swings by this share.
-const LAVA_BREATHE: f32 = 0.08;
+const LAVA_BREATHE: f32 = 0.15;
 
 /// Which harmony rule built a gradient.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -143,14 +143,19 @@ impl HomeGradient {
         Handle::from_rgba(GLOW_W, GLOW_H, self.render())
     }
 
-    /// The three blob colors: each end, plus their lifted mix (so the
-    /// blobs never bring a color the gradient does not have).
+    /// The three blob colors: each end and their mix, lifted toward
+    /// white so they read as light moving over the gradient (same hues,
+    /// so the blobs never bring a color the gradient does not have).
     pub(crate) fn blob_colors(self) -> [[u8; 3]; 3] {
-        let mix: [u8; 3] = std::array::from_fn(|c| {
-            let m = (f32::from(self.from[c]) + f32::from(self.to[c])) / 2.0;
-            (m + (255.0 - m) * 0.15).round() as u8
-        });
-        [self.from, self.to, mix]
+        let lift = |c: [u8; 3], by: f32| -> [u8; 3] {
+            c.map(|v| {
+                let v = f32::from(v);
+                (v + (255.0 - v) * by).round() as u8
+            })
+        };
+        let mix: [u8; 3] =
+            std::array::from_fn(|c| ((u16::from(self.from[c]) + u16::from(self.to[c])) / 2) as u8);
+        [lift(self.from, 0.25), lift(self.to, 0.2), lift(mix, 0.3)]
     }
 
     /// Whether the gradient starts on the left (its `from` end).
@@ -383,7 +388,10 @@ mod tests {
     fn blobs_use_only_the_gradient_colors() {
         let g = HomeGradient::duo(212.0, 0);
         let [a, b, mix] = g.blob_colors();
-        assert_eq!((a, b), (g.from, g.to));
+        let luma = |c: [u8; 3]| c.iter().map(|&v| u32::from(v)).sum::<u32>();
+        assert!(luma(a) > luma(g.from) && luma(b) > luma(g.to), "lifted");
+        assert!(hue_gap(hue_of(a).unwrap(), hue_of(g.from).unwrap()) < 4.0);
+        assert!(hue_gap(hue_of(b).unwrap(), hue_of(g.to).unwrap()) < 4.0);
         let (ha, hb, hm) = (hue_of(a).unwrap(), hue_of(b).unwrap(), hue_of(mix).unwrap());
         assert!(hue_gap(hm, ha) <= hue_gap(ha, hb) && hue_gap(hm, hb) <= hue_gap(ha, hb));
         let raster = blob_raster(a);
@@ -399,7 +407,7 @@ mod tests {
         let (w, h) = (1280.0, 460.0);
         let start = glow.frames(0.0, w, h);
         assert_eq!(start, glow.frames(0.0, w, h), "pure");
-        // One 40ms frame moves a blob by a pixel or two at most.
+        // One frame moves a blob by a few pixels at most (no jumps).
         let next = glow.frames(LAVA_TICK_MS as f32 / 1000.0, w, h);
         for (a, b) in start.iter().zip(&next) {
             assert!(
