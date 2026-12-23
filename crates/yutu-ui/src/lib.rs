@@ -60,6 +60,7 @@ mod artist_shelves;
 #[cfg(test)]
 mod artist_shelves_tests;
 mod dialogs_menus;
+mod home_backdrop;
 mod home_feed;
 #[cfg(all(test, feature = "innertube"))]
 mod home_feed_tests;

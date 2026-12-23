@@ -7,6 +7,8 @@
 - Home shows the YouTube Music home built for you (Quick picks, Listen
   again, mixes, new releases...), with the mood chips on top (#190).
 - `ctl home reload` and `ctl home chip <name|off>` for the new Home.
+- Home has a soft color glow at the top, one color or two matching
+  colors, picked fresh at each launch (#190).
 - Copy link: right-click a song, album, artist or playlist to copy its
   YouTube Music link (also `ctl link`).
 - Artist pages: Subscribe button with the subscriber count, and a

@@ -216,6 +216,7 @@ impl AppState {
             pending: None,
             artist_pages: HashMap::new(),
             home_feed: Default::default(),
+            home_backdrop: crate::home_backdrop::HomeGradient::random().handle(),
             artist_pages_order: Vec::new(),
             artist_page_loading: None,
             artist_grids: HashMap::new(),

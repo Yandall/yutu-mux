@@ -9525,6 +9525,14 @@ fn layout_snapshots() {
                 copy_dir(std::path::Path::new(&src), &dst);
                 let _ = s.update(Message::ReloadThemes);
             }
+            // Home glow: a fixed pick (random per launch in the app),
+            // or `YUTU_SNAPSHOT_HOME_GRADIENT=mono:220` / `duo:270:160`.
+            s.set_home_gradient(
+                std::env::var("YUTU_SNAPSHOT_HOME_GRADIENT")
+                    .ok()
+                    .and_then(|v| crate::home_backdrop::parse_override(&v))
+                    .unwrap_or_else(|| crate::home_backdrop::HomeGradient::duo(232.0, 0)),
+            );
             // Theme under test (`YUTU_SNAPSHOT_THEME=light`, any id).
             if let Ok(theme) = std::env::var("YUTU_SNAPSHOT_THEME") {
                 let _ = s.update(Message::ThemeSelected(theme));
