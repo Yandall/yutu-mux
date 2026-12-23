@@ -376,6 +376,13 @@ pub struct AppState {
     pub(crate) remote_playlist_live: HashMap<String, Vec<String>>,
     pub(crate) remote_playlist_live_order: Vec<String>,
     pub(crate) remote_playlist_meta: HashMap<String, yutu_core::PlaylistHit>,
+    /// Songs YouTube Music counts in a synced playlist but sends no
+    /// playable row for (private, deleted or copyright-removed videos):
+    /// header count minus rows read, per playlist id, only when above
+    /// zero. Set on every sync that reads the count; persisted in the
+    /// `playlist_unavailable` pref. The playlist header shows an info
+    /// icon explaining the gap.
+    pub(crate) playlist_unavailable: HashMap<String, usize>,
     /// In-flight search-result playlist fetch (playlist id).
     pub(crate) remote_playlist_loading: Option<String>,
     /// Route-to-browse aliases (name/title routes → channel/album

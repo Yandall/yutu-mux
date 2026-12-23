@@ -7195,6 +7195,128 @@ fn cookie_import_validates_and_merges() {
 
 #[cfg(feature = "innertube")]
 #[test]
+fn sync_remembers_songs_youtube_music_counts_but_cannot_play() {
+    use yutu_core::Playlist;
+    let mut s = test_state();
+    let _ = s.update(Message::ImportStageReady {
+        kind: ImportKind::Sync,
+        result: Ok(staged(Vec::new(), Vec::new(), vec![("PLgap", "Gap")])),
+    });
+    let gen = s.import_gen;
+    let imported = |tracks: Vec<Track>, count: Option<usize>| Message::PlaylistImported {
+        kind: ImportKind::Sync,
+        gen,
+        title: "Gap".into(),
+        index: 0,
+        total: 1,
+        count,
+        result: Ok(Playlist {
+            id: "PLgap".into(),
+            title: "Gap".into(),
+            tracks,
+        }),
+    };
+    // Header says 5, only 3 playable rows came back: 2 unavailable.
+    let three: Vec<Track> = (0..3)
+        .map(|i| mk_track(&format!("g{i}"), "Song", "Band"))
+        .collect();
+    let _ = s.update(imported(three.clone(), Some(5)));
+    assert_eq!(s.playlist_unavailable.get("PLgap"), Some(&2));
+    // Saved: a fresh state on the same library reads it back.
+    let (again, _) = AppState::with_library_path(s.library_path.clone());
+    assert_eq!(again.playlist_unavailable.get("PLgap"), Some(&2));
+    // A later sync where the counts agree clears it (and the pref).
+    let _ = s.update(Message::ImportStageReady {
+        kind: ImportKind::Sync,
+        result: Ok(staged(Vec::new(), Vec::new(), vec![("PLgap", "Gap")])),
+    });
+    let gen2 = s.import_gen;
+    let _ = s.update(Message::PlaylistImported {
+        kind: ImportKind::Sync,
+        gen: gen2,
+        title: "Gap".into(),
+        index: 0,
+        total: 1,
+        count: Some(3),
+        result: Ok(Playlist {
+            id: "PLgap".into(),
+            title: "Gap".into(),
+            tracks: three,
+        }),
+    });
+    assert!(s.playlist_unavailable.is_empty());
+    let (again, _) = AppState::with_library_path(s.library_path.clone());
+    assert!(again.playlist_unavailable.is_empty());
+}
+
+#[cfg(feature = "innertube")]
+#[test]
+fn unknown_server_count_keeps_the_last_known_gap() {
+    use yutu_core::Playlist;
+    let mut s = test_state();
+    s.playlist_unavailable.insert("PLgap".into(), 4);
+    let _ = s.update(Message::ImportStageReady {
+        kind: ImportKind::Sync,
+        result: Ok(staged(Vec::new(), Vec::new(), vec![("PLgap", "Gap")])),
+    });
+    let _ = s.update(Message::PlaylistImported {
+        kind: ImportKind::Sync,
+        gen: s.import_gen,
+        title: "Gap".into(),
+        index: 0,
+        total: 1,
+        count: None,
+        result: Ok(Playlist {
+            id: "PLgap".into(),
+            title: "Gap".into(),
+            tracks: vec![mk_track("g0", "Song", "Band")],
+        }),
+    });
+    assert_eq!(s.playlist_unavailable.get("PLgap"), Some(&4));
+}
+
+#[test]
+fn playlist_header_keeps_its_count_beside_the_unavailable_icon() {
+    let mut s = test_state();
+    let _ = s.update(Message::CreatePlaylist("Gym".into()));
+    let pid = s.user_playlists[0].id.clone();
+    for tid in ["m1", "m2"] {
+        let _ = s.update(Message::AddToPlaylist {
+            playlist_id: pid.clone(),
+            track_id: tid.into(),
+        });
+    }
+    s.playlist_unavailable.insert(pid.clone(), 5);
+    s.route = Route::PlaylistDetail(pid);
+    let size = iced::Size::new(1280.0, 800.0);
+    let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), size, s.view());
+    let p = &s.user_playlists[0];
+    let total: u64 = p.tracks.iter().map(|t| u64::from(s.track_secs(t))).sum();
+    let meta = s.language.playlist_meta(p.tracks.len(), &fmt_total(total));
+    assert!(sim.find(meta.as_str()).is_ok(), "{meta}");
+}
+
+#[test]
+fn playlist_unavailable_pref_parses_and_skips_junk() {
+    let map = AppState::parse_playlist_unavailable("PLa\t5\nbroken\nPLb\t0\nPLc\tx\nPLd\t1");
+    assert_eq!(map.len(), 2);
+    assert_eq!(map.get("PLa"), Some(&5));
+    assert_eq!(map.get("PLd"), Some(&1));
+}
+
+#[test]
+fn playlist_unavailable_tooltip_counts_in_both_languages() {
+    assert!(Language::English
+        .playlist_unavailable(1)
+        .starts_with("1 more song in this playlist"));
+    let en = Language::English.playlist_unavailable(5);
+    assert!(en.contains("5 more songs") && en.contains("private"));
+    let es = Language::Spanish.playlist_unavailable(5);
+    assert!(es.contains("5 canciones más") && es.contains("privados"));
+}
+
+#[cfg(feature = "innertube")]
+#[test]
 fn staged_import_streams_playlists_with_progress() {
     use yutu_core::Playlist;
     let mut s = test_state();

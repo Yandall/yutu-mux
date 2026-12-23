@@ -23,6 +23,41 @@ use yutu_player::MpvBackend;
 use yutu_player::{EqPreset, Queue, RodioBackend, BAND_COUNT, MAX_GAIN_DB, MIN_GAIN_DB};
 
 impl AppState {
+    /// Playlist header count line ("258 songs · 17 hr"), plus an info
+    /// icon when YouTube Music counts songs it sent no playable row for
+    /// (`playlist_unavailable`): its tooltip says how many and why.
+    pub(crate) fn playlist_meta_line(
+        &self,
+        id: &str,
+        n: usize,
+        time: &str,
+    ) -> iced::Element<'_, Message> {
+        use iced::widget::{container, row, text};
+        let meta = text(self.language.playlist_meta(n, time))
+            .size(12)
+            .color(tk().text_muted);
+        let Some(&missing) = self.playlist_unavailable.get(id) else {
+            return meta.into();
+        };
+        let info = iced::widget::tooltip(
+            btn_icon("info", 13.0, tk().text_muted),
+            container(
+                text(self.language.playlist_unavailable(missing))
+                    .size(12)
+                    .color(tk().text),
+            )
+            .style(floating_panel_bg)
+            .padding([8, 10])
+            .max_width(280),
+            iced::widget::tooltip::Position::Bottom,
+        )
+        .gap(6);
+        row![meta, info]
+            .spacing(6)
+            .align_y(iced::alignment::Vertical::Center)
+            .into()
+    }
+
     /// Full listening history, grouped by recency with its own search.
     /// Rows render newest-first inside a render window ("Show more"
     /// pages in older plays); the header counts every match.
@@ -4288,12 +4323,7 @@ impl AppState {
                             .size(12)
                             .color(tk().text_muted),
                         text(p.title.clone()).size(34).font(bold_font()),
-                        text(
-                            self.language
-                                .playlist_meta(p.tracks.len(), &fmt_total(total))
-                        )
-                        .size(12)
-                        .color(tk().text_muted),
+                        self.playlist_meta_line(&p.id, p.tracks.len(), &fmt_total(total)),
                     ]
                     .push(sync_line)
                     .push(iced::widget::Space::new().height(iced::Length::Fixed(6.0)))
