@@ -1265,6 +1265,15 @@ impl LibraryStore {
                 for sql in ["DELETE FROM playlist_tracks", "DELETE FROM playlists"] {
                     self.conn.execute(sql, []).map_err(|e| e.to_string())?;
                 }
+                // The skip list guards device-only copies against twins;
+                // with the copies gone it would only hide those lists
+                // from the fresh import.
+                self.conn
+                    .execute(
+                        "DELETE FROM prefs WHERE key = ?1",
+                        params![UNSYNCED_PLAYLISTS_PREF],
+                    )
+                    .map_err(|e| e.to_string())?;
             }
             Ok(())
         })

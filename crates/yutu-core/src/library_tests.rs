@@ -882,6 +882,7 @@ fn reset_library_clears_account_state_and_optionally_playlists() {
         s.create_playlist("u1", "Gym").unwrap();
         s.add_to_playlist("u1", &cached_fixture("m4")).unwrap();
         s.record_play("m5", 10).unwrap();
+        s.mark_playlist_unsynced("PLstopped").unwrap();
         s.reset_library(keep).unwrap();
         assert!(s.liked_ids().unwrap().is_empty());
         assert!(s.disliked_ids().unwrap().is_empty());
@@ -894,8 +895,12 @@ fn reset_library_clears_account_state_and_optionally_playlists() {
         if keep {
             assert_eq!(lists.len(), 1);
             assert_eq!(lists[0].tracks.len(), 1);
+            // Kept copies still need the skip list (no twins).
+            assert_eq!(s.unsynced_playlists().unwrap(), vec!["PLstopped"]);
         } else {
             assert!(lists.is_empty());
+            // No copy left: the account's list must import again.
+            assert!(s.unsynced_playlists().unwrap().is_empty());
         }
     }
 }

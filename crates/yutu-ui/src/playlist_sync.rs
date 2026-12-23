@@ -104,6 +104,7 @@ impl AppState {
             self.cancel_pl_drag();
             self.user_playlists.clear();
             self.playlist_added.clear();
+            self.unsynced_playlists.clear();
             if matches!(&self.route, Route::PlaylistDetail(id) if id != Self::FAVORITES_ID) {
                 self.go(Route::Home);
             }

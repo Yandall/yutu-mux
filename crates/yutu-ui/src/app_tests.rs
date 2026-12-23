@@ -14180,6 +14180,10 @@ fn start_fresh_clears_library_and_stale_pushes_then_imports() {
     store
         .record_pending("delete", Some("PLold1"), None, None)
         .unwrap();
+    // A list the user once stopped syncing (its copy dies with the
+    // reset): the fresh import must bring it back.
+    seed_server_list(&mut s, "PLstopped1", "Rave");
+    let _ = s.update(Message::StopPlaylistSync("PLstopped1".into()));
     sign_in_with_choice(&mut s, ImportChoice::StartFresh);
     assert!(s.liked.is_empty() && s.liked_order.is_empty());
     assert!(s.user_playlists.is_empty());
@@ -14189,6 +14193,16 @@ fn start_fresh_clears_library_and_stale_pushes_then_imports() {
     assert!(store.pending_ops().unwrap().is_empty());
     assert!(store.liked_ids().unwrap().is_empty());
     assert!(store.user_playlists().unwrap().is_empty());
+    assert!(store.unsynced_playlists().unwrap().is_empty());
+    let _ = s.update(Message::ImportStageReady {
+        kind: ImportKind::SignIn,
+        result: Ok(staged(vec![], vec![], vec![("PLstopped1", "Rave")])),
+    });
+    // The header passes the skip filter: its fetch is under way.
+    assert_eq!(
+        s.import_total, 1,
+        "a stopped list comes back on a fresh start"
+    );
 }
 
 #[cfg(feature = "innertube")]
