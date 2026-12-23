@@ -6,8 +6,7 @@
 
 - Recognize song (experimental): the listen button in the search bar
   names the song playing on your computer or near the microphone.
-- The recognized song shows ready to play, or as a search when YouTube
-  Music has no matching song (also `ctl recognize`).
+- A recognized song opens straight in search (also `ctl recognize`).
 - Explicit songs show a small "E" label beside their title (#189).
 - Settings > Playback: "Hide explicit songs" keeps them out of search,
   lists and autoplay (off by default, also `ctl hide-explicit`) (#189).

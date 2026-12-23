@@ -1,22 +1,20 @@
 //! Recognize song: the search bar's listen button names the song that
-//! is playing (on this computer, or near the microphone) and finds it
-//! on YouTube Music.
+//! is playing (on this computer, or near the microphone) and searches
+//! YouTube Music for it right away.
 //!
 //! The work is elsewhere: recording in `yutu_player::capture`, the
 //! fingerprint, the ask schedule and Shazam's answer in
-//! `yutu_core::recognize`, the YouTube Music lookup in
-//! `song_match::resolve_foreign` (songs first, like link imports). This
-//! module runs them as one task and shows the dialog. Our own playback
+//! `yutu_core::recognize`. This module runs them as one task and shows
+//! the dialog while listening. Our own playback
 //! pauses while listening (it would drown what we want to hear) and
 //! resumes after.
 
 #[allow(unused_imports)]
 use super::*;
-use crate::row_button::row_button;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use yutu_core::recognize::{Answer, AskError, Heard, Session};
-use yutu_core::{LibraryStore, Track};
+use yutu_core::LibraryStore;
 use yutu_player::capture::{self, CaptureError, CaptureEvent, CaptureSource};
 
 /// Meter bars in the dialog.
@@ -42,11 +40,8 @@ pub enum Problem {
 /// How a run ended.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Outcome {
-    /// The service named it; `track` is the YouTube Music match.
-    Found {
-        heard: Heard,
-        track: Option<Box<Track>>,
-    },
+    /// The service named it (the dialog closes into a search).
+    Found(Heard),
     NoMatch,
     Failed(Problem),
     /// Stopped by the user (nothing to show).
@@ -58,8 +53,7 @@ pub(crate) enum Phase {
     #[default]
     Idle,
     Listening,
-    /// The service named it; looking it up on YouTube Music.
-    LookingUp(Heard),
+    /// A run that gave no song (found songs close into a search).
     Done(Outcome),
 }
 
@@ -76,11 +70,13 @@ pub(crate) struct RecognizeUi {
     pub(crate) levels: std::collections::VecDeque<f32>,
     /// We paused playback to listen (resumed when the run ends).
     pub(crate) paused_playback: bool,
+    /// What the last run found (`ctl recognize show`).
+    pub(crate) last_heard: Option<Heard>,
 }
 
 impl RecognizeUi {
     pub(crate) fn listening(&self) -> bool {
-        matches!(self.phase, Phase::Listening | Phase::LookingUp(_))
+        self.phase == Phase::Listening
     }
 }
 
@@ -99,16 +95,10 @@ pub enum RecognizeMsg {
         secs: f32,
         level: f32,
     },
-    Heard {
-        gen: u64,
-        heard: Heard,
-    },
     Finished {
         gen: u64,
         outcome: Outcome,
     },
-    /// Search YouTube Music for what was heard (closes the dialog).
-    SearchHeard,
 }
 
 fn problem_of(e: CaptureError) -> Problem {
@@ -191,7 +181,7 @@ where
                     if stop.load(Ordering::SeqCst) {
                         return Outcome::Cancelled;
                     }
-                    return Outcome::Found { heard, track: None };
+                    return Outcome::Found(heard);
                 }
                 Ok((Answer::NoMatch, retry)) => {
                     offline = false;
@@ -229,20 +219,6 @@ where
     }
 }
 
-/// The YouTube Music song for what the service named (songs first, a
-/// video when no song release matches; `None` under the match bar).
-async fn look_up(heard: Heard) -> Option<Track> {
-    let row = yutu_core::playlist_sources::ForeignTrack {
-        title: heard.title,
-        artist: heard.artist,
-        album: heard.album,
-        duration_secs: 0,
-    };
-    let auth = AppState::session_search_auth();
-    let (found, _) = yutu_core::song_match::resolve_foreign(vec![row], &auth, |_, _| {}).await;
-    found.into_iter().next()
-}
-
 impl AppState {
     fn recognize_start(&mut self) -> iced::Task<Message> {
         if let Some(stop) = self.recognize.stop.take() {
@@ -266,25 +242,9 @@ impl AppState {
         self.recognize.stop = Some(stop.clone());
         let source = self.recognize.source;
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<RecognizeMsg>();
-        let work = iced::Task::perform(
-            async move {
-                let outcome = listen(source, stop, gen, tx.clone()).await;
-                // The name first (the dialog shows it while the YouTube
-                // Music search runs), then the match.
-                match outcome {
-                    Outcome::Found { heard, .. } => {
-                        let _ = tx.send(RecognizeMsg::Heard {
-                            gen,
-                            heard: heard.clone(),
-                        });
-                        let track = look_up(heard.clone()).await.map(Box::new);
-                        Outcome::Found { heard, track }
-                    }
-                    other => other,
-                }
-            },
-            move |outcome| Message::Recognize(RecognizeMsg::Finished { gen, outcome }),
-        );
+        let work = iced::Task::perform(listen(source, stop, gen, tx), move |outcome| {
+            Message::Recognize(RecognizeMsg::Finished { gen, outcome })
+        });
         // Ends when the run drops its sender.
         let forward = iced::Task::stream(futures::stream::poll_fn(move |cx| rx.poll_recv(cx)))
             .map(Message::Recognize);
@@ -359,72 +319,35 @@ impl AppState {
                     }
                 }
             }
-            RecognizeMsg::Heard { gen, heard } => {
-                if gen == self.recognize.gen && self.recognize.phase == Phase::Listening {
-                    self.recognize.stop = None;
-                    self.recognize.phase = Phase::LookingUp(heard);
-                    self.recognize_resume();
-                }
-            }
             RecognizeMsg::Finished { gen, outcome } => {
                 if gen != self.recognize.gen || !self.recognize.listening() {
                     return iced::Task::none();
                 }
                 self.recognize.stop = None;
                 self.recognize_resume();
-                if let Outcome::Failed(p) = &outcome {
-                    yutu_core::app_log::info("recognize", format_args!("no song: {p:?}"));
-                }
-                let mut tasks = Vec::new();
-                let outcome = match outcome {
-                    Outcome::Found {
-                        heard,
-                        track: Some(t),
-                    } => {
-                        let t = self
-                            .register_tracks(vec![*t])
-                            .into_iter()
-                            .next()
-                            .expect("one track in, one out");
-                        tasks.extend(self.artwork_tasks(std::slice::from_ref(&t)));
-                        Outcome::Found {
-                            heard,
-                            track: Some(Box::new(t)),
+                match outcome {
+                    // Found: straight into the search, the dialog closes.
+                    Outcome::Found(heard) => {
+                        self.recognize.phase = Phase::Idle;
+                        self.recognize.open = false;
+                        let query = heard_query(&heard);
+                        self.recognize.last_heard = Some(heard);
+                        return iced::Task::batch([
+                            iced::Task::done(Message::SearchChanged(query)),
+                            iced::Task::done(Message::SearchStay),
+                        ]);
+                    }
+                    Outcome::Cancelled => self.recognize.phase = Phase::Idle,
+                    other => {
+                        if let Outcome::Failed(p) = &other {
+                            yutu_core::app_log::info("recognize", format_args!("no song: {p:?}"));
                         }
+                        self.recognize.phase = Phase::Done(other);
                     }
-                    other => other,
-                };
-                self.recognize.phase = if outcome == Outcome::Cancelled {
-                    Phase::Idle
-                } else {
-                    Phase::Done(outcome)
-                };
-                return iced::Task::batch(tasks);
-            }
-            RecognizeMsg::SearchHeard => {
-                let heard = match &self.recognize.phase {
-                    Phase::Done(Outcome::Found { heard, .. }) | Phase::LookingUp(heard) => {
-                        heard.clone()
-                    }
-                    _ => return iced::Task::none(),
-                };
-                self.recognize_halt();
-                self.recognize.open = false;
-                return iced::Task::batch([
-                    iced::Task::done(Message::SearchChanged(heard_query(&heard))),
-                    iced::Task::done(Message::SearchStay),
-                ]);
+                }
             }
         }
         iced::Task::none()
-    }
-
-    /// The found song, when the dialog shows one.
-    pub(crate) fn recognized_track(&self) -> Option<&Track> {
-        match &self.recognize.phase {
-            Phase::Done(Outcome::Found { track: Some(t), .. }) => Some(&**t),
-            _ => None,
-        }
     }
 
     /// Search bar listen button: accent glyph while a run is live.
@@ -511,44 +434,6 @@ impl AppState {
         }
     }
 
-    /// The found song: art and title both play it (the app-wide row
-    /// rule), right-click opens the song menu.
-    fn recognize_song_row<'a>(&'a self, t: &'a Track) -> iced::Element<'a, Message> {
-        use iced::widget::{container, mouse_area, row};
-        use iced::Fill;
-        let hover_id = track_hover_key("recognize", &t.id);
-        let hovered = self.hovered_track.as_deref() == Some(hover_id.as_str());
-        mouse_area(
-            container(
-                row![
-                    self.art_play_button(t, hovered, Message::PlayNow(t.id.clone())),
-                    row_button(Self::btn_track_text_single(
-                        &t.title,
-                        &t.artist,
-                        14,
-                        tk().text,
-                        self.is_explicit(t)
-                    ))
-                    .style(row_click)
-                    .on_press(Message::PlayNow(t.id.clone()))
-                    .padding(3)
-                    .width(Fill),
-                ]
-                .spacing(8)
-                .align_y(iced::alignment::Vertical::Center)
-                .padding(8),
-            )
-            .style(row_bg(hovered))
-            .width(Fill)
-            .height(iced::Length::Fixed(TRACK_ROW_H))
-            .clip(true)
-            .align_y(iced::alignment::Vertical::Center),
-        )
-        .on_enter(Message::TrackHover(Some(hover_id.clone())))
-        .on_exit(Message::TrackExit(hover_id))
-        .into()
-    }
-
     /// The dialog (None while closed).
     pub(crate) fn recognize_dialog(&self) -> Option<iced::Element<'_, Message>> {
         use iced::widget::{button, column, container, row, text};
@@ -591,7 +476,7 @@ impl AppState {
             Phase::Listening => {
                 let mut col = column![
                     self.recognize_meter(),
-                    text(self.language.recognize_listening(r.secs as u64)).size(14),
+                    text(self.language.recognize_listening()).size(14),
                     muted(
                         self.language
                             .recognize_hint(r.source == CaptureSource::Microphone)
@@ -610,62 +495,6 @@ impl AppState {
                 )
                 .into()
             }
-            Phase::LookingUp(h) => row![
-                Self::spinner_frame(self.spin_frame, 16.0, tk().text_muted),
-                column![
-                    text(h.title.clone()).size(14),
-                    muted(self.language.recognize_looking_up(&h.artist)),
-                ]
-                .spacing(2),
-            ]
-            .spacing(10)
-            .align_y(iced::alignment::Vertical::Center)
-            .into(),
-            Phase::Done(Outcome::Found {
-                track: Some(t),
-                heard,
-            }) => column![
-                self.recognize_song_row(t),
-                muted(
-                    self.language
-                        .recognize_heard_as(&heard.title, &heard.artist)
-                ),
-                row![
-                    again(self.language.recognize_listen_again(), false),
-                    button(btn_text(self.language.recognize_search(), 12))
-                        .style(ghost_button)
-                        .on_press(Message::Recognize(RecognizeMsg::SearchHeard))
-                        .padding([12, 16])
-                        .height(iced::Length::Fixed(PILL_H)),
-                ]
-                .spacing(8),
-            ]
-            .spacing(10)
-            .into(),
-            Phase::Done(Outcome::Found { track: None, heard }) => column![
-                row![
-                    self.art_thumb(None, ROW_ART),
-                    column![
-                        text(heard.title.clone()).size(14),
-                        muted(heard.artist.clone()),
-                    ]
-                    .spacing(2),
-                ]
-                .spacing(10)
-                .align_y(iced::alignment::Vertical::Center),
-                muted(self.language.recognize_not_on_ytm()),
-                row![
-                    button(btn_text(self.language.recognize_search(), 12))
-                        .style(accent_button)
-                        .on_press(Message::Recognize(RecognizeMsg::SearchHeard))
-                        .padding([12, 16])
-                        .height(iced::Length::Fixed(PILL_H)),
-                    again(self.language.recognize_listen_again(), false),
-                ]
-                .spacing(8),
-            ]
-            .spacing(10)
-            .into(),
             Phase::Done(Outcome::NoMatch) => column![
                 text(self.language.recognize_no_match()).size(14),
                 muted(self.language.recognize_no_match_hint()),
@@ -681,7 +510,10 @@ impl AppState {
             ]
             .spacing(10)
             .into(),
-            Phase::Done(Outcome::Cancelled) => again(self.language.recognize_listen(), true).into(),
+            // Found closes into a search; Cancelled lands on Idle.
+            Phase::Done(Outcome::Found(_) | Outcome::Cancelled) => {
+                again(self.language.recognize_listen(), true).into()
+            }
         };
         let card: iced::Element<'_, Message> = container(
             column![
@@ -704,34 +536,24 @@ impl AppState {
     /// `ctl recognize` snapshot.
     pub(crate) fn control_recognize(&self) -> serde_json::Value {
         let r = &self.recognize;
-        let (phase, extra) = match &r.phase {
-            Phase::Idle => ("idle", serde_json::Value::Null),
+        let (phase, detail) = match &r.phase {
+            Phase::Idle | Phase::Done(Outcome::Found(_) | Outcome::Cancelled) => {
+                ("idle", serde_json::Value::Null)
+            }
             Phase::Listening => ("listening", serde_json::json!({ "secs": r.secs })),
-            Phase::LookingUp(h) => ("looking-up", heard_json(h)),
-            Phase::Done(Outcome::Found { heard, track }) => (
-                "found",
-                serde_json::json!({
-                    "heard": heard_json(heard),
-                    "track": track.as_ref().map(|t| serde_json::json!({
-                        "id": t.id, "title": t.title, "artist": t.artist,
-                    })),
-                }),
-            ),
             Phase::Done(Outcome::NoMatch) => ("no-match", serde_json::Value::Null),
             Phase::Done(Outcome::Failed(p)) => ("failed", serde_json::json!(format!("{p:?}"))),
-            Phase::Done(Outcome::Cancelled) => ("idle", serde_json::Value::Null),
         };
         serde_json::json!({
             "open": r.open,
             "source": r.source.as_str(),
             "phase": phase,
-            "detail": extra,
+            "detail": detail,
+            "last_heard": r.last_heard.as_ref().map(|h| serde_json::json!({
+                "title": h.title, "artist": h.artist, "album": h.album,
+            })),
         })
     }
-}
-
-fn heard_json(h: &Heard) -> serde_json::Value {
-    serde_json::json!({ "title": h.title, "artist": h.artist, "album": h.album })
 }
 
 /// Meter bar: accent, rounded.
@@ -773,22 +595,6 @@ mod tests {
         s.update_checking = false;
         s.audio = None;
         s
-    }
-
-    fn track(id: &str) -> Track {
-        Track {
-            id: id.into(),
-            title: "Bohemian Rhapsody".into(),
-            artist: "Queen".into(),
-            album: None,
-            album_id: None,
-            duration_secs: 355,
-            thumbnail_url: None,
-            thumbnail_large_url: None,
-            plays: None,
-            is_video: false,
-            explicit: false,
-        }
     }
 
     fn heard() -> Heard {
@@ -842,13 +648,7 @@ mod tests {
             }
         }));
         assert_eq!(asks.get(), 2);
-        assert_eq!(
-            outcome,
-            Outcome::Found {
-                heard: heard(),
-                track: None
-            }
-        );
+        assert_eq!(outcome, Outcome::Found(heard()));
     }
 
     #[test]
@@ -905,11 +705,11 @@ mod tests {
 
     /// Live, end to end without the recorder: `YUTU_TEST_RECOGNIZE_FILE`
     /// (raw 16 kHz mono s16le of a known song, see yutu-core's
-    /// `recognizes_a_known_clip_live`) goes through the real schedule,
-    /// Shazam and the YouTube Music lookup.
+    /// `recognizes_a_known_clip_live`) goes through the real schedule
+    /// and Shazam.
     #[test]
     #[ignore]
-    fn recognizes_a_clip_and_finds_it_on_youtube_music_live() {
+    fn recognizes_a_clip_through_the_run_live() {
         let path = std::env::var("YUTU_TEST_RECOGNIZE_FILE").expect("YUTU_TEST_RECOGNIZE_FILE");
         let raw = std::fs::read(path).unwrap();
         let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
@@ -933,42 +733,31 @@ mod tests {
         let outcome = rt.block_on(run_session(&mut cap, &stop, 1, &ptx, |sig| async move {
             yutu_core::recognize::ask(&sig).await
         }));
-        let Outcome::Found { heard, .. } = outcome else {
+        let Outcome::Found(heard) = outcome else {
             panic!("{outcome:?}");
         };
-        let track = rt.block_on(look_up(heard.clone()));
-        eprintln!("{heard:?} -> {track:?}");
-        let track = track.expect("a YouTube Music match");
-        assert!(!track.is_video, "a song, not a video: {track:?}");
+        eprintln!("{heard:?} -> search `{}`", heard_query(&heard));
     }
 
     #[test]
-    fn a_found_song_shows_and_plays_from_the_dialog() {
+    fn a_found_song_closes_the_dialog_into_its_search() {
         let mut s = state();
         s.recognize.open = true;
         s.recognize.gen = 3;
         s.recognize.phase = Phase::Listening;
-        let _ = s.update(Message::Recognize(RecognizeMsg::Heard {
-            gen: 3,
-            heard: heard(),
-        }));
-        assert!(matches!(s.recognize.phase, Phase::LookingUp(_)));
         let _ = s.update(Message::Recognize(RecognizeMsg::Finished {
             gen: 3,
-            outcome: Outcome::Found {
-                heard: heard(),
-                track: Some(Box::new(track("bohemian"))),
-            },
+            outcome: Outcome::Found(heard()),
         }));
+        assert!(!s.recognize.open, "the dialog closes at once");
+        assert_eq!(s.recognize.phase, Phase::Idle);
+        assert!(!s.modal_open());
+        assert_eq!(s.recognize.last_heard, Some(heard()));
+        assert_eq!(heard_query(&heard()), "Queen Bohemian Rhapsody");
         assert_eq!(
-            s.recognized_track().map(|t| t.id.as_str()),
-            Some("bohemian")
+            s.control_recognize()["last_heard"]["title"],
+            "Bohemian Rhapsody"
         );
-        assert!(s.recognize_dialog().is_some());
-        // Registered, so the row's click plays it like any search row.
-        assert!(s.find_track("bohemian").is_some());
-        let _ = s.update(Message::PlayNow("bohemian".into()));
-        assert_eq!(s.queue.current().map(|t| t.id.as_str()), Some("bohemian"));
     }
 
     #[test]
@@ -1012,19 +801,6 @@ mod tests {
     }
 
     #[test]
-    fn search_instead_runs_a_search_for_what_was_heard() {
-        let mut s = state();
-        s.recognize.open = true;
-        s.recognize.phase = Phase::Done(Outcome::Found {
-            heard: heard(),
-            track: None,
-        });
-        let _ = s.update(Message::Recognize(RecognizeMsg::SearchHeard));
-        assert!(!s.recognize.open);
-        assert_eq!(heard_query(&heard()), "Queen Bohemian Rhapsody");
-    }
-
-    #[test]
     fn source_pick_is_saved_and_dialog_text_covers_every_phase() {
         let mut s = state();
         s.recognize.open = true;
@@ -1040,14 +816,9 @@ mod tests {
         for phase in [
             Phase::Idle,
             Phase::Listening,
-            Phase::LookingUp(heard()),
             Phase::Done(Outcome::NoMatch),
             Phase::Done(Outcome::Failed(Problem::Unsupported)),
             Phase::Done(Outcome::Failed(Problem::RateLimited(20))),
-            Phase::Done(Outcome::Found {
-                heard: heard(),
-                track: None,
-            }),
         ] {
             s.recognize.phase = phase;
             assert!(s.recognize_dialog().is_some());

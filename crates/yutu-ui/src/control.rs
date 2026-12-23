@@ -788,13 +788,6 @@ impl AppState {
                             msgs
                         }
                         RecognizeArg::Stop => vec![Message::Recognize(RecognizeMsg::Stop)],
-                        RecognizeArg::Play => match self.recognized_track() {
-                            Some(t) => vec![Message::PlayNow(t.id.clone())],
-                            None => {
-                                reply.err("no recognized song (run `recognize` first)");
-                                return iced::Task::none();
-                            }
-                        },
                     }
                 }
                 #[cfg(not(feature = "recognize"))]

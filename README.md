@@ -69,7 +69,7 @@ Native Rust YouTube Music desktop app. Iced UI (no webview). Linux, macOS, and W
 - Cast to speakers (experimental): play on Google Cast (Chromecast,
   Nest, Google TV) and DLNA speakers (Sonos, smart TVs, AV receivers)
 - Recognize song (experimental): name the song playing in another app
-  or near your microphone, then play it here
+  or near your microphone and search for it here
 
 ## Screenshots
 
@@ -176,7 +176,8 @@ over Bluetooth from your system's sound settings.
 ## Recognize song
 
 The listen button in the search bar names the song that is playing and
-finds it on YouTube Music. Pick the source in its dialog:
+searches YouTube Music for it as soon as it is recognized. Pick the
+source in its dialog:
 
 - **This computer**: what your computer plays (a browser tab, a video,
   another player). On Linux this records the default output's monitor
@@ -188,8 +189,7 @@ finds it on YouTube Music. Pick the source in its dialog:
 yutu-mux pauses its own song while listening and resumes it after. The
 recording stays on your computer: the app computes a fingerprint (the
 peaks of the sound, which can't be played back) and sends only that to
-Shazam's recognition service, with random ids and no location. The
-answer is then looked up on YouTube Music, songs first. Shazam's
+Shazam's recognition service, with random ids and no location. Shazam's
 endpoint is unofficial, so the feature is experimental and may stop
 working without notice. Also `yutu-mux ctl recognize` (see
 `docs/CONTROL.md`).

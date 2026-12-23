@@ -1838,9 +1838,7 @@ impl AppState {
                 }
             }
             Message::TrackHover(h) => {
-                // The recognize dialog's own song row still hovers.
-                let in_dialog = h.as_deref().is_some_and(|k| k.starts_with("recognize:"));
-                if self.modal_freeze() && !in_dialog {
+                if self.modal_freeze() {
                     self.hovered_track = None;
                     self.pl_hover = None;
                     self.pl_action_hover = None;

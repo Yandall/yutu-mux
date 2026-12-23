@@ -1803,29 +1803,14 @@ impl Language {
     pub fn recognize_listen_again(self) -> String {
         self.tr("recognize-listen-again")
     }
-    pub fn recognize_listening(self, secs: u64) -> String {
-        self.tr_args("recognize-listening", &[("secs", &secs.to_string())])
+    pub fn recognize_listening(self) -> String {
+        self.tr("recognize-listening")
     }
     pub fn recognize_paused_note(self) -> String {
         self.tr("recognize-paused-note")
     }
     pub fn recognize_stop(self) -> String {
         self.tr("recognize-stop")
-    }
-    pub fn recognize_looking_up(self, artist: &str) -> String {
-        self.tr_args("recognize-looking-up", &[("artist", artist)])
-    }
-    pub fn recognize_heard_as(self, title: &str, artist: &str) -> String {
-        self.tr_args(
-            "recognize-heard-as",
-            &[("title", title), ("artist", artist)],
-        )
-    }
-    pub fn recognize_search(self) -> String {
-        self.tr("recognize-search")
-    }
-    pub fn recognize_not_on_ytm(self) -> String {
-        self.tr("recognize-not-on-ytm")
     }
     pub fn recognize_no_match(self) -> String {
         self.tr("recognize-no-match")

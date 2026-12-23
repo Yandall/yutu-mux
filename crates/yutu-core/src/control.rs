@@ -176,8 +176,6 @@ pub enum RecognizeArg {
     Listen(Option<&'static str>),
     /// Stop listening (the dialog stays).
     Stop,
-    /// Play the song the last run found.
-    Play,
     /// The dialog's state and the last result.
     Show,
 }
@@ -255,8 +253,8 @@ UI:
   cast scan                look for speakers on the network
   cast <name|index>        play on a speaker from the last scan
   cast off                 back to this computer
-  recognize [system|mic]   listen and name the song playing (Shazam)
-  recognize stop|play|show stop listening, play the found song, state
+  recognize [system|mic]   listen, then search for the song playing (Shazam)
+  recognize stop|show      stop listening, dialog state + last song heard
   quit                     save the session and close the app
 
 Client flags:
@@ -447,11 +445,10 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
                 Some("system" | "computer") => RecognizeArg::Listen(Some("system")),
                 Some("mic" | "microphone") => RecognizeArg::Listen(Some("mic")),
                 Some("stop") => RecognizeArg::Stop,
-                Some("play") => RecognizeArg::Play,
                 Some("show" | "state") => RecognizeArg::Show,
                 Some(other) => {
                     return Err(format!(
-                        "unknown recognize action `{other}` (system|mic|stop|play|show)"
+                        "unknown recognize action `{other}` (system|mic|stop|show)"
                     ))
                 }
             },
@@ -643,8 +640,8 @@ mod tests {
             Ok(Command::Recognize(RecognizeArg::Listen(Some("system"))))
         );
         assert_eq!(
-            parse_command(&words("recognize play")),
-            Ok(Command::Recognize(RecognizeArg::Play))
+            parse_command(&words("recognize show")),
+            Ok(Command::Recognize(RecognizeArg::Show))
         );
         assert!(parse_command(&words("recognize loud")).is_err());
         assert_eq!(parse_command(&words("state")), Ok(Command::State));

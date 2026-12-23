@@ -377,12 +377,12 @@
   `ASK_AFTER_SECS` (only after 1.5 s of sound, the service's retry
   hint defers), silence ends as "nothing playing". Only the signature,
   two random ids and a zero location go to Shazam (unofficial,
-  experimental, rate limits surface as a wait). The name goes through
-  `song_match::resolve_foreign` (songs first); no confident match
-  offers a search. Our own playback pauses while listening and resumes
-  after. Live checks: `recognizes_a_known_clip_live` (core) and
-  `recognizes_a_clip_and_finds_it_on_youtube_music_live` (UI), both
-  ignored, `YUTU_TEST_RECOGNIZE_FILE` = raw 16 kHz mono s16le.
+  experimental, rate limits surface as a wait). A match closes the
+  dialog straight into a search for `artist title` (no result screen);
+  the dialog shows no timer. Our own playback pauses while listening
+  and resumes after. Live checks: `recognizes_a_known_clip_live` (core)
+  and `recognizes_a_clip_through_the_run_live` (UI), both ignored,
+  `YUTU_TEST_RECOGNIZE_FILE` = raw 16 kHz mono s16le.
 - **Explicit songs** (`yutu-ui/src/explicit.rs`): `Track.explicit`
   comes from YouTube Music's `MUSIC_EXPLICIT_BADGE` (typed rows via
   `Explicit`, raw rows via `has_explicit_badge`, radio via the raw
