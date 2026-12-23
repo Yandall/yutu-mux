@@ -17,8 +17,8 @@ use yutu_core::recognize::{Answer, AskError, Heard, Session};
 use yutu_core::LibraryStore;
 use yutu_player::capture::{self, CaptureError, CaptureEvent, CaptureSource};
 
-/// Meter bars in the dialog.
-const METER_BARS: usize = 24;
+/// Meter bars in the dialog (they share its full width).
+const METER_BARS: usize = 48;
 /// Progress messages at most this often.
 const PROGRESS_EVERY: std::time::Duration = std::time::Duration::from_millis(80);
 
@@ -72,6 +72,8 @@ pub(crate) struct RecognizeUi {
     pub(crate) paused_playback: bool,
     /// What the last run found (`ctl recognize show`).
     pub(crate) last_heard: Option<Heard>,
+    /// Cursor over the search bar's listen button (its hover look).
+    pub(crate) button_hovered: bool,
 }
 
 impl RecognizeUi {
@@ -90,6 +92,8 @@ pub enum RecognizeMsg {
     /// Stop listening (the dialog stays).
     Stop,
     SetSource(CaptureSource),
+    /// Cursor entered/left the search bar's listen button.
+    ButtonHover(bool),
     Progress {
         gen: u64,
         secs: f32,
@@ -283,6 +287,7 @@ impl AppState {
                 self.close_menu();
                 self.show_suggest = false;
                 self.recognize.open = true;
+                self.recognize.button_hovered = false;
                 self.clear_hovers();
                 if !self.recognize.listening() {
                     return self.recognize_start();
@@ -298,6 +303,7 @@ impl AppState {
                 }
             }
             RecognizeMsg::Stop => self.recognize_halt(),
+            RecognizeMsg::ButtonHover(on) => self.recognize.button_hovered = on,
             RecognizeMsg::SetSource(source) => {
                 if self.recognize.source != source {
                     self.recognize.source = source;
@@ -351,18 +357,42 @@ impl AppState {
     }
 
     /// Search bar listen button: accent glyph while a run is live.
+    /// Fires on mouse-down, not on release like a button: the press
+    /// unfocuses the search field, the pill starts collapsing at once
+    /// and would slide the icon out from under the cursor before the
+    /// release (the click was lost while the search was focused). Same
+    /// round hover look as `icon_hover`.
     pub(crate) fn recognize_button(&self) -> iced::Element<'_, Message> {
-        use iced::widget::{button, text, tooltip};
+        use iced::widget::{container, mouse_area, text, tooltip};
         let color = if self.recognize.listening() {
             tk().accent
         } else {
             tk().text
         };
+        let hovered = self.recognize.button_hovered;
+        let face = container(btn_icon("audio-lines", 14.0, color))
+            .padding(6)
+            .style(move |theme| {
+                let b = icon_hover(
+                    theme,
+                    if hovered {
+                        iced::widget::button::Status::Hovered
+                    } else {
+                        iced::widget::button::Status::Active
+                    },
+                );
+                iced::widget::container::Style {
+                    background: b.background,
+                    border: b.border,
+                    ..Default::default()
+                }
+            });
         tooltip(
-            button(btn_icon("audio-lines", 14.0, color))
-                .style(icon_hover)
+            mouse_area(face)
                 .on_press(Message::Recognize(RecognizeMsg::Open))
-                .padding(6),
+                .on_enter(Message::Recognize(RecognizeMsg::ButtonHover(true)))
+                .on_exit(Message::Recognize(RecognizeMsg::ButtonHover(false)))
+                .interaction(iced::mouse::Interaction::Pointer),
             text(self.language.recognize_song()).size(12),
             tooltip::Position::Bottom,
         )
@@ -403,15 +433,17 @@ impl AppState {
                 let h = (4.0 + l * (H - 4.0)).round();
                 container(Space::new())
                     .style(meter_bar)
-                    .width(iced::Length::Fixed(5.0))
+                    .width(iced::Length::FillPortion(1))
                     .height(iced::Length::Fixed(h))
                     .into()
             });
         container(
             row(bars)
-                .spacing(4)
+                .spacing(3)
+                .width(iced::Length::Fill)
                 .align_y(iced::alignment::Vertical::Center),
         )
+        .width(iced::Length::Fill)
         .height(iced::Length::Fixed(H))
         .align_y(iced::alignment::Vertical::Center)
         .into()
@@ -757,6 +789,29 @@ mod tests {
         assert_eq!(
             s.control_recognize()["last_heard"]["title"],
             "Bohemian Rhapsody"
+        );
+    }
+
+    #[test]
+    fn the_listen_button_opens_on_mouse_down() {
+        // A focused search collapses on the mouse-down that unfocuses it,
+        // sliding the button away before the release: the press itself
+        // must open the dialog.
+        let s = state();
+        let mut sim = iced_test::Simulator::with_size(
+            iced::Settings::default(),
+            iced::Size::new(26.0, 26.0),
+            s.recognize_button(),
+        );
+        sim.point_at(iced::Point::new(13.0, 13.0));
+        let press =
+            iced::Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left));
+        let _ = sim.simulate([press]);
+        let msgs: Vec<Message> = sim.into_messages().collect();
+        assert!(
+            msgs.iter()
+                .any(|m| matches!(m, Message::Recognize(RecognizeMsg::Open))),
+            "mouse-down did not open: {msgs:?}"
         );
     }
 
