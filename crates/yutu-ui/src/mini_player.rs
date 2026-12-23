@@ -1963,6 +1963,7 @@ impl AppState {
                         l,
                         13.0,
                         0.72,
+                        iced::alignment::Horizontal::Center,
                     )
                 }
             })

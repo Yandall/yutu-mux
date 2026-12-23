@@ -8944,9 +8944,9 @@ fn center_width_is_window_minus_panels_and_gaps() {
     // Two-column Now Playing: 64px gaps around the cover (sheet edge,
     // lyrics) and on the right, the cover 40% of the sheet less them.
     let w = 728.0 - 2.0 * NP_SHEET_PAD;
-    let art = w * NP_HERO_SHARE - 48.0 - 64.0;
+    let art = w * NP_HERO_SHARE - 48.0 - 60.0;
     assert!((s.np_art_size() - art).abs() < 0.01);
-    assert!((s.lyrics_col_w() - (w - (48.0 + art + 64.0) - 48.0)).abs() < 0.01);
+    assert!((s.lyrics_col_w() - (w - (48.0 + art + 60.0) - 48.0)).abs() < 0.01);
 }
 
 fn settle(s: &mut AppState) {
@@ -9155,11 +9155,13 @@ fn content_adapts_to_width() {
     assert!((1.0..=NP_SCALE_MAX).contains(&k));
     assert!(s.lyrics_col_w() >= NP_LYRICS_MIN_W);
     // Fixed gaps at every size: cover column and lyrics share fill the
-    // sheet, the cover sits 64px from the edge and the lyrics, and the
-    // lyrics column ends 64px from the right edge.
+    // sheet, the cover sits 64px from the edge and the lyric text (the
+    // rows pad 4px), and the lyrics column ends 64px from the right.
     assert!((s.np_hero_w() + s.np_lyrics_region_w() - s.np_width()).abs() < 0.01);
-    assert_eq!(s.np_art_margins(), (48.0, 64.0));
-    assert!((s.np_hero_w() - (48.0 + s.np_art_size() + 64.0)).abs() < 0.01);
+    assert_eq!(s.np_art_margins(), (48.0, 60.0));
+    assert!((s.np_hero_w() - (48.0 + s.np_art_size() + 60.0)).abs() < 0.01);
+    assert_eq!(s.lyrics_align(Some(0.0)), iced::alignment::Horizontal::Left);
+    assert_eq!(s.lyrics_align(None), iced::alignment::Horizontal::Center);
     assert!((s.np_lyrics_region_w() - s.lyrics_col_w() - 48.0).abs() < 0.01);
     assert!(
         s.np_art_size() > NP_ART * k,

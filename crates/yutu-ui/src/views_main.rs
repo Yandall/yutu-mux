@@ -2115,6 +2115,17 @@ impl AppState {
         1.0 - ease * (1.0 - LYRIC_FADE_FLOOR)
     }
 
+    /// Lyric line alignment: left in the two-column Now Playing (each
+    /// line starts a fixed gap from the cover), centered elsewhere (the
+    /// stacked page and the Lyrics page pass no `fade_top`).
+    pub(crate) fn lyrics_align(&self, fade_top: Option<f32>) -> iced::alignment::Horizontal {
+        if fade_top.is_some() && self.np_two_col() {
+            iced::alignment::Horizontal::Left
+        } else {
+            iced::alignment::Horizontal::Center
+        }
+    }
+
     /// [`Self::lyrics_content`] with an optional edge fade: `fade_top`
     /// = scroll content y where the first lyric row starts (Now
     /// Playing only; the Lyrics page passes `None`).
@@ -2126,6 +2137,9 @@ impl AppState {
     ) -> iced::Element<'_, Message> {
         use iced::widget::{column, container, text};
         use iced::Fill;
+        // Two-column Now Playing lines start at one edge, a fixed gap
+        // from the cover; elsewhere they center.
+        let align = self.lyrics_align(fade_top);
         // The mini player's look (centered lines, white text fading
         // with distance from the current line, which is bold and large),
         // as a full scrollable list with click-to-seek rows.
@@ -2133,7 +2147,7 @@ impl AppState {
             text(s)
                 .size(13)
                 .color(tk().text_muted)
-                .align_x(iced::alignment::Horizontal::Center)
+                .align_x(align)
                 .width(Fill)
                 .into()
         };
@@ -2159,11 +2173,12 @@ impl AppState {
                                     .size(PLAIN_LYRIC_SIZE)
                                     .font(medium_font())
                                     .color(tk().text.scale_alpha(0.72))
-                                    .align_x(iced::alignment::Horizontal::Center)
+                                    .align_x(align)
                                     .width(Fill),
                                 line,
                                 PLAIN_LYRIC_SIZE,
                                 0.72,
+                                align,
                             )
                         }
                     })
@@ -2244,12 +2259,13 @@ impl AppState {
                     let mut line = text(self.lyric_verse_lines(&l.text, col_w))
                         .size(size)
                         .color(tk().text.scale_alpha(alpha))
-                        .align_x(iced::alignment::Horizontal::Center)
+                        .align_x(align)
                         .width(Fill);
                     // Heavier than body text in this bigger view: the
                     // current line bold, the rest medium.
                     line = line.font(if bold { bold_font() } else { medium_font() });
-                    let verse = self.verse_with_romaji_broken(line, &l.text, size, alpha, col_w);
+                    let verse =
+                        self.verse_with_romaji_broken(line, &l.text, size, alpha, col_w, align);
                     // Id'd wrapper: the drawer follow measures the live
                     // row through it (exact wrap, no estimate).
                     let row_el: iced::Element<'_, Message> = container(
@@ -2284,11 +2300,12 @@ impl AppState {
                                 .size(PLAIN_LYRIC_SIZE)
                                 .font(medium_font())
                                 .color(tk().text.scale_alpha(0.72))
-                                .align_x(iced::alignment::Horizontal::Center)
+                                .align_x(align)
                                 .width(Fill),
                             l,
                             PLAIN_LYRIC_SIZE,
                             0.72,
+                            align,
                         )
                     })
                     .collect::<Vec<_>>(),
@@ -2309,14 +2326,20 @@ impl AppState {
     /// names the provider actually on screen (default while
     /// loading/empty, fallback source when only it has lyrics), so it
     /// never credits the wrong one.
-    pub(crate) fn lyrics_provider_stepper(&self, track_id: &str) -> iced::Element<'_, Message> {
+    pub(crate) fn lyrics_provider_stepper(
+        &self,
+        track_id: &str,
+        left: bool,
+    ) -> iced::Element<'_, Message> {
         use iced::widget::{button, row, text};
         let label = self.lyrics_shown_provider(track_id).label();
         // Japanese lyrics add the romaji quick toggle on the right,
-        // mirrored by a spacer so the provider label stays centered.
+        // mirrored by a spacer so the provider label stays centered
+        // (`left`: the stepper starts at the left-aligned lyrics' edge,
+        // nothing to mirror).
         let romaji = cfg!(feature = "romaji") && self.lyrics_shown_japanese(track_id);
         let mut items: Vec<iced::Element<'_, Message>> = Vec::new();
-        if romaji {
+        if romaji && !left {
             items.push(
                 iced::widget::Space::new()
                     .width(iced::Length::Fixed(ROMAJI_TOGGLE_W))
@@ -2476,7 +2499,7 @@ impl AppState {
         } else {
             text("").size(1).into()
         };
-        let stepper = self.lyrics_provider_stepper(&t.id);
+        let stepper = self.lyrics_provider_stepper(&t.id, self.np_two_col());
         // Wide content: art and titles stay put on the left while only
         // the lyrics column scrolls (no sticky header needed).
         if self.np_two_col() {
@@ -2505,10 +2528,11 @@ impl AppState {
             // Back to autoscroll pill over the scroll only (the
             // stepper above never scrolls).
             let lyrics_scroll = self.with_resume_follow(lyrics_scroll.into(), &t.id);
+            // The stepper lines up with the left-aligned lyrics.
             let lyrics_col = column![
                 container(stepper)
                     .width(Fill)
-                    .align_x(iced::alignment::Horizontal::Center),
+                    .align_x(iced::alignment::Horizontal::Left),
                 lyrics_scroll,
             ]
             .spacing(LYRIC_LIST_GAP)
@@ -4307,7 +4331,7 @@ impl AppState {
                     .find_track(id)
                     .map(|t| format!("{} · {}", t.title, t.artist))
                     .unwrap_or_else(|| id.clone());
-                let stepper = self.lyrics_provider_stepper(id);
+                let stepper = self.lyrics_provider_stepper(id, false);
                 let content = self.lyrics_content(id, self.content_width());
                 column![
                     text(title).size(22),

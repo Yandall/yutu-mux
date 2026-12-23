@@ -653,9 +653,13 @@ impl AppState {
     }
 
     /// Cover margins in its column, `(left, right)`: [`NP_EDGE_GAP`]
-    /// from the sheet edge (less the sheet padding) and to the lyrics.
+    /// from the sheet edge (less the sheet padding) and to the
+    /// left-aligned lyric text (less the rows' own padding).
     pub(crate) fn np_art_margins(&self) -> (f32, f32) {
-        (NP_EDGE_GAP - NP_SHEET_PAD, NP_EDGE_GAP)
+        (
+            NP_EDGE_GAP - NP_SHEET_PAD,
+            NP_EDGE_GAP - LYRIC_ROW_CHROME / 2.0,
+        )
     }
 
     /// Now Playing cover edge: two-column fills its share
