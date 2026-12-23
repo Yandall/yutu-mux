@@ -268,7 +268,9 @@
   library still drops pending pushes, silently. Playlist headers show
   Synced / Uploading / Only on this device; the playlist menu uploads
   a local list or stops syncing a server one (`detach_to_local` +
-  `unsynced_playlists` skip list, so it never returns as a twin).
+  `unsynced_playlists` skip list, so it never returns as a twin;
+  each record links its copy: deleting the copy drops the record and
+  the list's pending pushes via `forget_playlist`, an upload relinks).
   Pending replay runs over one connection, sequentially (one login
   per row once overran the network), and a transient connect failure
   (`connect_error_is_transient`) never deletes the saved session.

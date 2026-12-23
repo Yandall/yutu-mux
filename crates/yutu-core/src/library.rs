@@ -1307,27 +1307,86 @@ impl LibraryStore {
         })
     }
 
-    /// Server playlists the user stopped syncing: imports and syncs
-    /// skip them so they never come back as duplicates of the local
-    /// copy. Stored one id per line in the `unsynced_playlists` pref.
-    pub fn unsynced_playlists(&self) -> Result<Vec<String>, String> {
+    /// Stopped-syncing records, `(server id, local copy id)`, one
+    /// `server\tlocal` line each in the `unsynced_playlists` pref
+    /// (older lines carry no copy id: empty).
+    fn unsynced_links(&self) -> Result<Vec<(String, String)>, String> {
         Ok(self
             .get_pref(UNSYNCED_PLAYLISTS_PREF)?
             .unwrap_or_default()
             .lines()
-            .map(str::trim)
-            .filter(|l| !l.is_empty())
-            .map(str::to_string)
+            .filter_map(|l| {
+                let (server, local) = l.split_once('\t').unwrap_or((l, ""));
+                let server = server.trim();
+                (!server.is_empty()).then(|| (server.to_string(), local.trim().to_string()))
+            })
             .collect())
     }
 
-    /// Add one id to [`Self::unsynced_playlists`] (idempotent).
-    pub fn mark_playlist_unsynced(&self, server_id: &str) -> Result<(), String> {
-        let mut ids = self.unsynced_playlists()?;
-        if !ids.iter().any(|x| x == server_id) {
-            ids.push(server_id.to_string());
+    fn set_unsynced_links(&self, links: &[(String, String)]) -> Result<(), String> {
+        let text: Vec<String> = links
+            .iter()
+            .map(|(server, local)| format!("{server}\t{local}"))
+            .collect();
+        self.set_pref(UNSYNCED_PLAYLISTS_PREF, &text.join("\n"))
+    }
+
+    /// Server playlists the user stopped syncing: imports and syncs
+    /// skip them so they never come back as duplicates of the local
+    /// copy. Each is linked to its copy (see [`Self::forget_playlist`]).
+    pub fn unsynced_playlists(&self) -> Result<Vec<String>, String> {
+        Ok(self.unsynced_links()?.into_iter().map(|(s, _)| s).collect())
+    }
+
+    /// Record that `server_id` stopped syncing, its device copy now
+    /// living under `local_id` (idempotent per server id; relinks).
+    pub fn mark_playlist_unsynced(&self, server_id: &str, local_id: &str) -> Result<(), String> {
+        let mut links = self.unsynced_links()?;
+        links.retain(|(s, _)| s != server_id);
+        links.push((server_id.to_string(), local_id.to_string()));
+        self.set_unsynced_links(&links)
+    }
+
+    /// The copy moved from `old_id` to `new_id` (its upload got a server
+    /// id): its stopped-syncing records follow it.
+    pub fn relink_unsynced(&self, old_id: &str, new_id: &str) -> Result<(), String> {
+        let mut links = self.unsynced_links()?;
+        let mut moved = false;
+        for (_, local) in links.iter_mut().filter(|(_, l)| l == old_id) {
+            *local = new_id.to_string();
+            moved = true;
         }
-        self.set_pref(UNSYNCED_PLAYLISTS_PREF, &ids.join("\n"))
+        if moved {
+            self.set_unsynced_links(&links)?;
+        }
+        Ok(())
+    }
+
+    /// Drop what a deleted playlist leaves behind: its queued pushes and
+    /// the stopped-syncing records of the server lists it was a copy of
+    /// (those import again). Returns the server ids no longer skipped.
+    pub fn forget_playlist(&self, id: &str) -> Result<Vec<String>, String> {
+        let mut freed = Vec::new();
+        self.with_tx(|| {
+            self.conn
+                .execute(
+                    "DELETE FROM pending_ops WHERE IFNULL(playlist_id,'') = ?1",
+                    params![id],
+                )
+                .map_err(|e| e.to_string())?;
+            let mut links = self.unsynced_links()?;
+            freed = links
+                .iter()
+                .filter(|(_, l)| l == id)
+                .map(|(s, _)| s.clone())
+                .collect();
+            if !freed.is_empty() {
+                links.retain(|(_, l)| l != id);
+                self.set_unsynced_links(&links)?;
+            }
+            Ok(())
+        })?;
+        Ok(freed)
     }
 
     pub fn delete_playlist(&self, id: &str) -> Result<(), String> {

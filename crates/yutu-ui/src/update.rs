@@ -1526,6 +1526,17 @@ impl AppState {
                 self.user_playlists.retain(|p| p.id != id);
                 if self.user_playlists.len() < before {
                     self.persist_playlist_deleted(&id);
+                    // Nothing it queued may replay, and a stopped-syncing
+                    // record pointing at it dies with it.
+                    #[cfg(feature = "innertube")]
+                    {
+                        if let Ok(store) = LibraryStore::open(&self.library_path) {
+                            for server_id in store.forget_playlist(&id).unwrap_or_default() {
+                                self.unsynced_playlists.remove(&server_id);
+                            }
+                        }
+                        self.uploading_playlists.remove(&id);
+                    }
                     self.playlist_sorts.remove(&id);
                     self.playlist_added.remove(&id);
                     if let Ok(store) = LibraryStore::open(&self.library_path) {
@@ -3918,6 +3929,7 @@ impl AppState {
                     if let Ok(store) = LibraryStore::open(&self.library_path) {
                         let _ = store.clear_pending("create", Some(&local_id), None);
                         let _ = store.repoint_pending(&local_id, &server_id);
+                        let _ = store.relink_unsynced(&local_id, &server_id);
                     }
                     // Migrate the local shell to the real server id, in
                     // memory and in SQLite, so later edits sync. Tracks

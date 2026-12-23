@@ -882,7 +882,7 @@ fn reset_library_clears_account_state_and_optionally_playlists() {
         s.create_playlist("u1", "Gym").unwrap();
         s.add_to_playlist("u1", &cached_fixture("m4")).unwrap();
         s.record_play("m5", 10).unwrap();
-        s.mark_playlist_unsynced("PLstopped").unwrap();
+        s.mark_playlist_unsynced("PLstopped", "u9").unwrap();
         s.reset_library(keep).unwrap();
         assert!(s.liked_ids().unwrap().is_empty());
         assert!(s.disliked_ids().unwrap().is_empty());
@@ -933,8 +933,33 @@ fn detach_playlist_moves_rows_and_drops_its_pending_pushes() {
 fn unsynced_playlists_round_trip_without_duplicates() {
     let s = LibraryStore::in_memory().unwrap();
     assert!(s.unsynced_playlists().unwrap().is_empty());
-    s.mark_playlist_unsynced("PLa").unwrap();
-    s.mark_playlist_unsynced("PLb").unwrap();
-    s.mark_playlist_unsynced("PLa").unwrap();
-    assert_eq!(s.unsynced_playlists().unwrap(), vec!["PLa", "PLb"]);
+    s.mark_playlist_unsynced("PLa", "u1").unwrap();
+    s.mark_playlist_unsynced("PLb", "u2").unwrap();
+    s.mark_playlist_unsynced("PLa", "u3").unwrap();
+    let mut ids = s.unsynced_playlists().unwrap();
+    ids.sort();
+    assert_eq!(ids, vec!["PLa", "PLb"]);
+}
+
+#[test]
+fn forgetting_a_playlist_drops_its_pushes_and_stopped_sync_link() {
+    let s = LibraryStore::in_memory().unwrap();
+    // Older builds stored bare server ids: they still read back.
+    s.set_pref("unsynced_playlists", "PLold").unwrap();
+    s.mark_playlist_unsynced("PLa", "u1").unwrap();
+    s.mark_playlist_unsynced("PLb", "u2").unwrap();
+    s.record_pending("create", Some("u1"), None, Some("Gym"))
+        .unwrap();
+    s.record_pending("add", Some("u2"), Some("m1"), None)
+        .unwrap();
+    assert_eq!(s.forget_playlist("u1").unwrap(), vec!["PLa"]);
+    assert_eq!(s.unsynced_playlists().unwrap(), vec!["PLold", "PLb"]);
+    let left = s.pending_ops().unwrap();
+    assert_eq!(left.len(), 1);
+    assert_eq!(left[0].playlist_id.as_deref(), Some("u2"));
+    // An uploaded copy keeps the link under its new id.
+    s.relink_unsynced("u2", "PLnew").unwrap();
+    assert!(s.forget_playlist("u2").unwrap().is_empty());
+    assert_eq!(s.forget_playlist("PLnew").unwrap(), vec!["PLb"]);
+    assert_eq!(s.unsynced_playlists().unwrap(), vec!["PLold"]);
 }

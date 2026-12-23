@@ -12,6 +12,8 @@
 //!   it become device-only copies instead of being pruned.
 //! - Stop syncing: the list becomes a device-only copy and its server
 //!   id goes on the skip list, so syncs never bring it back as a twin.
+//!   The record is linked to the copy: deleting the copy drops it (the
+//!   server list imports again), an upload carries it to the new id.
 
 use super::*;
 use yutu_core::{LibraryStore, NewPlaylistSpec};
@@ -169,11 +171,11 @@ impl AppState {
             .find_playlist(server_id)
             .map(|p| p.title.clone())
             .unwrap_or_default();
-        if self.detach_to_local(server_id).is_none() {
+        let Some(local) = self.detach_to_local(server_id) else {
             return;
-        }
+        };
         if let Ok(store) = LibraryStore::open(&self.library_path) {
-            let _ = store.mark_playlist_unsynced(server_id);
+            let _ = store.mark_playlist_unsynced(server_id, &local);
         }
         self.unsynced_playlists.insert(server_id.to_string());
         self.status = self.language.playlist_sync_stopped(&title);

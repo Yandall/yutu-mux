@@ -94,6 +94,8 @@
 
 ### Fixed
 
+- Deleting a playlist also drops its unsent changes, and a list you had
+  stopped syncing comes back from YouTube Music (#146).
 - Sync no longer signs you out when YouTube Music can't be reached (#146).
 - Changes waiting to sync no longer fail all at once, and a fresh
   sign-in drops old ones instead of replaying them (#146).

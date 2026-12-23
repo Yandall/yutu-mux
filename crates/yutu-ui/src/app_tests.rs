@@ -14291,6 +14291,56 @@ fn ctl_sign_in_answers_the_library_choice() {
 
 #[cfg(feature = "innertube")]
 #[test]
+fn deleting_a_stopped_copy_forgets_its_record_and_pushes() {
+    let mut s = test_state();
+    seed_server_list(&mut s, "PLserver1", "Road");
+    let _ = s.update(Message::StopPlaylistSync("PLserver1".into()));
+    let local = s.user_playlists[0].id.clone();
+    LibraryStore::open(&s.library_path)
+        .unwrap()
+        .record_pending("create", Some(&local), None, Some("Road"))
+        .unwrap();
+    let _ = s.update(Message::DeletePlaylist(local.clone()));
+    assert!(s.user_playlists.is_empty());
+    assert!(!s.unsynced_playlists.contains("PLserver1"));
+    let store = LibraryStore::open(&s.library_path).unwrap();
+    assert!(store.unsynced_playlists().unwrap().is_empty());
+    assert!(store.pending_ops().unwrap().is_empty(), "nothing replays");
+    // The next sync imports the server list again.
+    let _ = s.update(Message::ImportStageReady {
+        kind: ImportKind::Sync,
+        result: Ok(staged(vec![], vec![], vec![("PLserver1", "Road")])),
+    });
+    assert_eq!(s.import_total, 1);
+}
+
+#[cfg(feature = "innertube")]
+#[test]
+fn an_uploaded_copy_carries_its_stopped_sync_record() {
+    let mut s = test_state();
+    seed_server_list(&mut s, "PLserver1", "Road");
+    let _ = s.update(Message::StopPlaylistSync("PLserver1".into()));
+    let local = s.user_playlists[0].id.clone();
+    let _ = s.update(Message::ServerPlaylistCreated {
+        local_id: local,
+        title: "Road".into(),
+        seeded: vec!["m1".into()],
+        result: Ok("PLuploaded1".into()),
+    });
+    // Still skipped while the uploaded copy lives...
+    assert!(s.unsynced_playlists.contains("PLserver1"));
+    // ...and freed once it is deleted.
+    let _ = s.update(Message::DeletePlaylist("PLuploaded1".into()));
+    assert!(!s.unsynced_playlists.contains("PLserver1"));
+    assert!(LibraryStore::open(&s.library_path)
+        .unwrap()
+        .unsynced_playlists()
+        .unwrap()
+        .is_empty());
+}
+
+#[cfg(feature = "innertube")]
+#[test]
 fn stop_syncing_keeps_a_local_copy_and_syncs_skip_the_server_list() {
     let mut s = test_state();
     seed_server_list(&mut s, "PLserver1", "Road");
