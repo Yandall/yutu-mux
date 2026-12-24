@@ -85,6 +85,8 @@
 
 ### Fixed
 
+- Romaji reads 何 as "nani" where it is sung that way and keeps the
+  doubled sound of っ ("shimattari", not "shima tari").
 - Album and artist menus show every option at once; picking one before
   its songs load waits for them instead of the option appearing late.
 - Library albums tagged with a reissue's plain title (e.g. "Hybrid

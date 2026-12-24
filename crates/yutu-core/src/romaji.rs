@@ -262,6 +262,7 @@ pub fn join_morphemes_aligned(tokens: &[Morpheme]) -> Vec<RomajiWord> {
     // sound changes across glued tokens survive (`マッ` + `テ` is
     // "matte", not "mate").
     // Each word: its kana, then the original chars it covers.
+    let tokens = &with_context_readings(tokens);
     let mut words: Vec<(String, usize, usize)> = Vec::new();
     let mut spaced = true;
     // Set by a prefix or an opening bracket: the next token joins it.
@@ -348,8 +349,45 @@ pub fn join_morphemes_aligned(tokens: &[Morpheme]) -> Vec<RomajiWord> {
     out
 }
 
+/// Readings that depend on the next token. UniDic reads the pronoun
+/// 何 "nan" everywhere; lyric sites (and Apple Music's own romaji)
+/// write "nani" unless a sound that contracts it follows ("nan no",
+/// "nande", "nanda"): "kyou nani tabeta", "nani mo", "nani ga",
+/// "kimi wa nani?". 何 as a number (何度, 何億) keeps its reading.
+fn with_context_readings(tokens: &[Morpheme]) -> Vec<Morpheme> {
+    let mut out = tokens.to_vec();
+    for (i, t) in out.iter_mut().enumerate() {
+        if t.surface != "何" || t.pos != "代名詞" || t.reading.as_deref() != Some("ナン") {
+            continue;
+        }
+        let contracts = tokens.get(i + 1).is_some_and(|n| {
+            matches!(
+                n.surface.as_str(),
+                "の" | "で" | "て" | "って" | "だ" | "です" | "じゃ" | "ん" | "と"
+            )
+        });
+        if !contracts {
+            t.reading = Some("ナニ".into());
+        }
+    }
+    out
+}
+
 /// True when `t` belongs to the word before it (UniDic tags).
 fn glues_to_previous(t: &Morpheme, prev: Option<&Morpheme>) -> bool {
+    // A token ending in っ doubles the next sound, which only spells
+    // in one word ("shimattari", "dokka", "sokka", never "shima tari").
+    if prev.is_some_and(|p| morpheme_source(p).ends_with(['ッ', 'っ'])) {
+        return true;
+    }
+    // か after 何 makes "nanika" (something).
+    if prev.is_some_and(|p| p.surface == "何")
+        && t.pos == "助詞"
+        && t.pos_sub == "副助詞"
+        && t.surface == "か"
+    {
+        return true;
+    }
     let after_te = prev.is_some_and(|p| p.pos == "助詞" && p.pos_sub == "接続助詞");
     let after_adjectival = prev.is_some_and(|p| p.pos == "形状詞");
     // A stem: an inflecting word, or a kanji word with kana okurigana
@@ -940,6 +978,65 @@ mod tests {
     }
 
     #[test]
+    fn a_closing_small_tsu_doubles_the_next_word() {
+        // 傷つけてしまったり, どっかの: っ joins what follows.
+        let tokens = [
+            m("傷つけ", "動詞", "一般", "キズツケ"),
+            m("て", "助詞", "接続助詞", "テ"),
+            m("しまっ", "動詞", "非自立可能", "シマッ"),
+            m("たり", "助詞", "副助詞", "タリ"),
+        ];
+        assert_eq!(join_morphemes(&tokens), "kizutsukete shimattari");
+        let tokens = [
+            m("どっ", "代名詞", "", "ドッ"),
+            m("か", "助詞", "副助詞", "カ"),
+            m("の", "助詞", "格助詞", "ノ"),
+            m("誰", "代名詞", "", "ダレ"),
+        ];
+        assert_eq!(join_morphemes(&tokens), "dokka no dare");
+        // Original spacing still separates.
+        let tokens = [
+            m("あっ", "感動詞", "一般", "アッ"),
+            Morpheme::blank(),
+            m("君", "代名詞", "", "キミ"),
+        ];
+        assert_eq!(join_morphemes(&tokens), "a kimi");
+    }
+
+    #[test]
+    fn nani_reads_full_unless_contracted() {
+        let nan = || m("何", "代名詞", "", "ナン");
+        let line = |rest: &[Morpheme]| {
+            let mut t = vec![nan()];
+            t.extend_from_slice(rest);
+            join_morphemes(&t)
+        };
+        assert_eq!(line(&[m("も", "助詞", "係助詞", "モ")]), "nani mo");
+        assert_eq!(line(&[m("を", "助詞", "格助詞", "オ")]), "nani wo");
+        assert_eq!(line(&[m("が", "助詞", "格助詞", "ガ")]), "nani ga");
+        assert_eq!(line(&[m("食べ", "動詞", "一般", "タベ")]), "nani tabe");
+        assert_eq!(line(&[m("？", "補助記号", "句点", "")]), "nani?");
+        assert_eq!(line(&[]), "nani");
+        // 何か is one word.
+        assert_eq!(
+            line(&[
+                m("か", "助詞", "副助詞", "カ"),
+                m("を", "助詞", "格助詞", "オ")
+            ]),
+            "nanika wo"
+        );
+        // Contracted before の, で, だ.
+        assert_eq!(line(&[m("の", "助詞", "格助詞", "ノ")]), "nan no");
+        assert_eq!(line(&[m("で", "助詞", "格助詞", "デ")]), "nan de");
+        // 何 as a number keeps its reading (何度).
+        let tokens = [
+            m("何", "名詞", "数詞", "ナン"),
+            m("度", "名詞", "普通名詞", "ド"),
+        ];
+        assert_eq!(join_morphemes(&tokens), "nando");
+    }
+
+    #[test]
     fn unknown_words_fall_back_to_kana() {
         let tokens = [m("ぴえん", "名詞", "普通名詞", "")];
         assert_eq!(join_morphemes(&tokens), "pien");
@@ -1001,6 +1098,20 @@ mod tests {
                 "居並ぶ亡霊 私を見るがいい",
                 "inarabu bourei watashi wo miru ga ii",
             ),
+            // Checked against Apple Music's romaji (Better Lyrics API):
+            // YOASOBI アイドル / 夜に駆ける, King Gnu 白日.
+            ("今日何食べた？", "kyou nani tabeta?"),
+            ("何も食べてない", "nani mo tabetenai"),
+            (
+                "何かを見つめる君が嫌いだ",
+                "nanika wo mitsumeru kimi ga kirai da",
+            ),
+            ("何ができるの？", "nani ga dekiru no?"),
+            ("あなたは何の役ですか？", "anata wa nan no yaku desu ka?"),
+            ("何度も", "nando mo"),
+            ("傷つけてしまったり", "kizutsukete shimattari"),
+            ("失ったりして初めて", "ushinattari shite hajimete"),
+            ("どっかの誰かに", "dokka no dare ka ni"),
         ];
         let mut misses = Vec::new();
         for (line, want) in cases {
