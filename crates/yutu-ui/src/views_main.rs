@@ -2203,7 +2203,7 @@ impl AppState {
                 .width(Fill)
                 .into()
         };
-        match self.lyrics_display_entry(id) {
+        let body = match self.lyrics_display_entry(id) {
             Some((_, cached)) if cached.instrumental => notice(self.language.instrumental()),
             // Not the playing song: static text in the unsynced style
             // (stanza gaps kept), no highlight and no click-to-seek
@@ -2368,6 +2368,12 @@ impl AppState {
                 notice(self.language.loading_lyrics(self.lyrics_provider.label()))
             }
             None => notice(self.language.no_lyrics()),
+        };
+        // The song's credits close the lyrics like a footnote (after
+        // every row, so the follow geometry above never moves).
+        match self.lyrics_credits_footnote(id, align) {
+            Some(credits) => column![body, credits].width(Fill).into(),
+            None => body,
         }
     }
 
@@ -5141,6 +5147,22 @@ impl AppState {
                     .width(Fill)
                     .height(iced::Length::Fixed(MENU_ROW_H))
                     .into(),
+                    row_button(
+                        row![
+                            btn_icon("info", 14.0, tk().text),
+                            btn_text(self.language.song_info(), 14)
+                        ]
+                        .spacing(8)
+                        .align_y(iced::alignment::Vertical::Center)
+                        .width(Fill)
+                        .height(Fill),
+                    )
+                    .style(hover_row)
+                    .on_press(Message::Info(InfoMsg::Open(InfoTarget::Song(t.id.clone()))))
+                    .padding(8)
+                    .width(Fill)
+                    .height(iced::Length::Fixed(MENU_ROW_H))
+                    .into(),
                 ];
                 if let Some(url) = yutu_core::share::song_link(&t.id) {
                     items.push(
@@ -5547,19 +5569,7 @@ impl AppState {
                 // Search/shelf hits carry their photo; the artist page's
                 // own menu falls back to the page's name and photo.
                 CollectionMenu::Artist(id) => {
-                    let (name, photo) = match self.artist_hit(id) {
-                        Some(a) => (
-                            a.name.clone(),
-                            a.thumbnail_url
-                                .as_deref()
-                                .map(|u| yutu_core::hires_thumb_url(u, 544)),
-                        ),
-                        None => {
-                            let name = self.resolve_artist_name(id);
-                            let photo = self.artist_header_photo(id);
-                            (name, photo)
-                        }
-                    };
+                    let (name, photo) = self.artist_name_photo(id);
                     (!name.is_empty()).then(|| {
                         (
                             self.artist_art(photo.as_deref(), 56.0),
@@ -5654,6 +5664,11 @@ impl AppState {
                                 Message::OpenArtist(artist),
                             ));
                         }
+                        items.push(menu_item(
+                            "info",
+                            self.language.album_info(),
+                            Message::Info(InfoMsg::Open(InfoTarget::Album(id.clone()))),
+                        ));
                     }
                     CollectionMenu::Artist(id) => {
                         // Signed in: the page's hide-recommendations
@@ -5708,6 +5723,11 @@ impl AppState {
                                 action: ArtistMenuAction::Radio,
                             },
                         ));
+                        items.push(menu_item(
+                            "info",
+                            self.language.artist_info(),
+                            Message::Info(InfoMsg::Open(InfoTarget::Artist(id.clone()))),
+                        ));
                     }
                     CollectionMenu::Playlist(id) => {
                         items.push(menu_item(
@@ -5760,6 +5780,13 @@ impl AppState {
                                 Message::StartRadio(seed),
                             ));
                         }
+                        items.push(menu_item(
+                            "info",
+                            self.language.album_info(),
+                            Message::Info(InfoMsg::Open(InfoTarget::Album(Self::album_route(
+                                &album, &artist,
+                            )))),
+                        ));
                         if !artist.is_empty() {
                             items.push(menu_item(
                                 "user-round",
@@ -5893,6 +5920,10 @@ impl AppState {
         // scrim/Esc stays signed in (safe default).
         #[cfg(feature = "innertube")]
         if let Some(dialog) = self.signout_dialog() {
+            layers.push(dialog);
+        }
+        // Info dialog (song, album, artist): scrim/Esc closes it.
+        if let Some(dialog) = self.info_dialog() {
             layers.push(dialog);
         }
         // Recognize song: scrim/Esc closes it (a run stops).

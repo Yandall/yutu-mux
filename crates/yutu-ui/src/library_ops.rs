@@ -2182,6 +2182,11 @@ impl AppState {
         let dragging = self.drag.is_some();
         let mut task = self.dispatch(message);
         self.verse_sync();
+        // An open info dialog starts the read it waits on once its id
+        // (album browse id, artist channel) is known.
+        if let Some(fetch) = self.info_sync() {
+            task = iced::Task::batch([task, fetch]);
+        }
         // Fullscreen belongs to Now Playing: whatever closed the drawer
         // (navigation, the chevron, a control command) leaves it too.
         if self.np_fullscreen && !self.drawer_open {
@@ -2222,6 +2227,7 @@ impl AppState {
             }
             #[cfg(feature = "recognize")]
             Message::Recognize(msg) => self.update_recognize(msg),
+            Message::Info(msg) => self.update_info(msg),
             Message::PlayTrack(i) => {
                 self.show_suggest = false;
                 let task = self.play_index(i);

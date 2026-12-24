@@ -29,7 +29,7 @@ const SECTIONS: &str =
 
 /// Client context with the UI language (`hl`), so shelf titles and
 /// subtitles ("Singles & EPs", "Sencillos y EP") match the app.
-fn context(hl: &str) -> Value {
+pub(crate) fn context(hl: &str) -> Value {
     let mut ctx = crate::innertube::web_context();
     if let Some(client) = ctx.get_mut("client") {
         client["hl"] = Value::String(hl.to_string());
@@ -148,6 +148,7 @@ fn parse_artist_page(root: &Value) -> ArtistPage {
         thumbnail_url,
         shelves,
         actions: header.map(parse_actions).unwrap_or_default(),
+        about: crate::raw_info::parse_artist_about(root),
     }
 }
 

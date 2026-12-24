@@ -974,6 +974,9 @@ impl AppState {
         if self.recognize.open {
             return true;
         }
+        if self.info.open.is_some() {
+            return true;
+        }
         false
     }
 

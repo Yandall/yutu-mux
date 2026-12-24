@@ -638,6 +638,8 @@ pub struct AppState {
     /// Recognize song dialog + run (`recognize.rs`).
     #[cfg(feature = "recognize")]
     pub(crate) recognize: crate::recognize::RecognizeUi,
+    /// Song / album / artist info dialog and its reads (`info.rs`).
+    pub(crate) info: crate::info::InfoUi,
     /// Scrobbling credentials dialog open (Settings button).
     pub(crate) scrobble_modal_open: bool,
     /// Artwork by thumbnail URL (iced image handles) + in-flight set.

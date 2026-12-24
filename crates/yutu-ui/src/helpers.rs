@@ -73,7 +73,7 @@ pub(crate) fn refresh_due(
 /// the cursor/window are still unknown (e.g. keyboard-opened).
 pub(crate) fn menu_pos(cursor: Option<iced::Point>, window: Option<iced::Size>) -> (f32, f32) {
     pub(crate) const MENU_W: f32 = 300.0;
-    pub(crate) const MENU_H: f32 = 510.0;
+    pub(crate) const MENU_H: f32 = 560.0;
     let (cx, cy) = cursor.map(|p| (p.x, p.y)).unwrap_or((200.0, 150.0));
     let (ww, hh) = window
         .map(|s| (s.width, s.height))

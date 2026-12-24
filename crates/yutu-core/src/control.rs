@@ -128,6 +128,8 @@ pub enum Command {
     Cast(CastArg),
     /// Recognize song (listen and name what plays).
     Recognize(RecognizeArg),
+    /// Info dialog (song credits, album notes, artist About).
+    Info(InfoArg),
     /// Open the "Sign in with Google" window. Over a local library
     /// the app asks what to keep first; the arg answers that ahead.
     SignIn(Option<SignInLibrary>),
@@ -201,6 +203,21 @@ pub enum CastArg {
     To(String),
     /// Back to this computer.
     Off,
+}
+
+/// `info` subcommands: which dialog to open (ids as `ctl results`,
+/// `queue` and `state` print them).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum InfoArg {
+    /// The song playing (or this id).
+    Song(Option<String>),
+    /// An album id or route.
+    Album(String),
+    /// An artist channel id or name.
+    Artist(String),
+    /// The open dialog's state (target, loaded details).
+    Show,
+    Close,
 }
 
 /// `recognize` subcommands.
@@ -297,6 +314,9 @@ UI:
   cast off                 back to this computer
   recognize [system|mic]   listen, then search for the song playing (Shazam)
   recognize stop|show      stop listening, dialog state + last song heard
+  info [song [id]]         song info + credits (default: the song playing)
+  info album|artist <id>   album or artist info
+  info show|close          the open info dialog, or close it
   quit                     save the session and close the app
 
 Client flags:
@@ -527,6 +547,32 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
                 }
             },
         ),
+        "info" => Command::Info(
+            match args.get(1).map(|s| s.to_ascii_lowercase()).as_deref() {
+                None => InfoArg::Song(None),
+                Some("song" | "track") => {
+                    InfoArg::Song(args.get(2).map(|s| s.to_string()).filter(|s| !s.is_empty()))
+                }
+                Some(kind @ ("album" | "artist")) => {
+                    let what = args[2..].join(" ").trim().to_string();
+                    if what.is_empty() {
+                        return Err(format!("missing {kind} id"));
+                    }
+                    if kind == "album" {
+                        InfoArg::Album(what)
+                    } else {
+                        InfoArg::Artist(what)
+                    }
+                }
+                Some("show" | "state") => InfoArg::Show,
+                Some("close") => InfoArg::Close,
+                Some(other) => {
+                    return Err(format!(
+                        "unknown info action `{other}` (song|album|artist|show|close)"
+                    ))
+                }
+            },
+        ),
         "sign-in" | "login" => Command::SignIn(
             match args.get(1).map(|s| s.to_ascii_lowercase()).as_deref() {
                 None => None,
@@ -744,6 +790,28 @@ mod tests {
             Ok(Command::Recognize(RecognizeArg::Show))
         );
         assert!(parse_command(&words("recognize loud")).is_err());
+        assert_eq!(
+            parse_command(&words("info")),
+            Ok(Command::Info(InfoArg::Song(None)))
+        );
+        assert_eq!(
+            parse_command(&words("info song abc123")),
+            Ok(Command::Info(InfoArg::Song(Some("abc123".into()))))
+        );
+        assert_eq!(
+            parse_command(&words("info artist Daft Punk")),
+            Ok(Command::Info(InfoArg::Artist("Daft Punk".into())))
+        );
+        assert_eq!(
+            parse_command(&words("info album MPREb_x")),
+            Ok(Command::Info(InfoArg::Album("MPREb_x".into())))
+        );
+        assert_eq!(
+            parse_command(&words("info close")),
+            Ok(Command::Info(InfoArg::Close))
+        );
+        assert!(parse_command(&words("info album")).is_err());
+        assert!(parse_command(&words("info lyrics")).is_err());
         assert_eq!(parse_command(&words("state")), Ok(Command::State));
         assert_eq!(
             parse_command(&words("search daft punk")),
@@ -1002,6 +1070,7 @@ mod tests {
             "home chip",
             "hide-explicit",
             "recognize",
+            "info album",
             "quit",
             "sign-in",
         ] {

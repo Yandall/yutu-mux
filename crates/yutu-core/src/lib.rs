@@ -39,6 +39,10 @@ pub mod raw_home;
 #[cfg(all(test, feature = "innertube"))]
 mod raw_home_tests;
 #[cfg(feature = "innertube")]
+pub mod raw_info;
+#[cfg(all(test, feature = "innertube"))]
+mod raw_info_tests;
+#[cfg(feature = "innertube")]
 pub mod raw_lyrics;
 #[cfg(feature = "innertube")]
 pub mod raw_queue;
@@ -153,10 +157,11 @@ pub use lyrics_providers::{
     ytm_timed_to_result, LyricLine, LyricsProvider, LyricsResult, MatchCandidate, MatchQuery,
 };
 pub use models::{
-    hires_thumb_url, Album, Artist, ArtistActions, ArtistPage, ArtistRecs, ArtistShelf,
-    ArtistSongList, HistoryEntry, HomeChip, HomePage, HomeShelf, Lyrics, LyricsLine, MixedRef,
-    NewPlaylistSpec, Playlist, PlaylistHit, PlaylistPrivacy, QueueSnapshot, SearchAll,
-    SearchResults, ShelfItem, ShelfItemKind, ShelfMore, TopHit, TopKind, Track,
+    hires_thumb_url, AboutText, Album, AlbumAbout, Artist, ArtistAbout, ArtistActions, ArtistPage,
+    ArtistRecs, ArtistShelf, ArtistSongList, CreditGroup, HistoryEntry, HomeChip, HomePage,
+    HomeShelf, Lyrics, LyricsLine, MixedRef, NewPlaylistSpec, Playlist, PlaylistHit,
+    PlaylistPrivacy, QueueSnapshot, SearchAll, SearchResults, ShelfItem, ShelfItemKind, ShelfMore,
+    SongCredits, TopHit, TopKind, Track,
 };
 #[cfg(feature = "innertube")]
 pub use play_report::report_play;

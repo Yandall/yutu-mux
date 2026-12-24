@@ -55,6 +55,9 @@ yutu-mux ctl cast scan --wait            # look for speakers (then `ctl cast` li
 yutu-mux ctl cast "Living Room" --wait   # play on a speaker; `cast off` returns here
 yutu-mux ctl --wait recognize            # listen to this computer, search the song
 yutu-mux ctl recognize mic               # listen through the microphone instead
+yutu-mux ctl info                        # song info + credits of the song playing
+yutu-mux ctl info artist UCiMhD4jzUqG-IgPzUmmytRQ   # artist info (album <id> too)
+yutu-mux ctl info show                   # what the open info dialog loaded
 yutu-mux ctl sign-in                     # open the Sign in with Google window
 yutu-mux ctl sign-in keep                # same, keeping this device's playlists
 yutu-mux ctl save-queue "Road trip"      # save the queue as a playlist

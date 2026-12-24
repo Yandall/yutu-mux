@@ -28,6 +28,10 @@ mod layout;
 mod playback_sink;
 #[cfg(feature = "cast")]
 pub use cast::CastMsg;
+mod info;
+#[cfg(test)]
+mod info_tests;
+pub use info::{InfoMsg, InfoTarget};
 mod radio;
 #[cfg(feature = "recognize")]
 mod recognize;

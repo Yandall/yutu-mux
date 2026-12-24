@@ -8173,10 +8173,10 @@ fn menu_pos_anchors_at_cursor_and_clamps() {
         menu_pos(Some(iced::Point::new(100.0, 120.0)), win),
         (100.0, 120.0)
     );
-    // Near the bottom-right: clamped so 300x510 stays visible.
+    // Near the bottom-right: clamped so 300x560 stays visible.
     assert_eq!(
         menu_pos(Some(iced::Point::new(1200.0, 700.0)), win),
-        (980.0, 290.0)
+        (980.0, 240.0)
     );
     // Unknown cursor/window: sane on-screen default.
     assert_eq!(menu_pos(None, None), (200.0, 150.0));
@@ -9934,6 +9934,7 @@ fn snapshot_artist_page() -> yutu_core::ArtistPage {
             .collect()
     };
     yutu_core::ArtistPage {
+        about: Default::default(),
         actions: Default::default(),
         name: "Queen".into(),
         thumbnail_url: None,
@@ -17235,6 +17236,7 @@ fn pasted_artist_and_playlist_links_open_their_pages() {
         landed: LinkLanded::Artist {
             id: channel.into(),
             result: Ok(yutu_core::ArtistPage {
+                about: Default::default(),
                 actions: Default::default(),
                 name: "The Beatles".into(),
                 thumbnail_url: None,
@@ -17375,6 +17377,7 @@ fn enter_while_an_artist_link_loads_opens_the_page() {
         landed: LinkLanded::Artist {
             id: channel.into(),
             result: Ok(yutu_core::ArtistPage {
+                about: Default::default(),
                 actions: Default::default(),
                 name: "Static-X".into(),
                 thumbnail_url: None,
@@ -17449,6 +17452,7 @@ fn at_name_handle_missing_from_results_is_fetched_and_leads() {
         landed: LinkLanded::Artists {
             channel: Some("UC78hVSliukmLMdERG-FvwCw".into()),
             page: Some(yutu_core::ArtistPage {
+                about: Default::default(),
                 actions: Default::default(),
                 name: "Static-X".into(),
                 thumbnail_url: None,

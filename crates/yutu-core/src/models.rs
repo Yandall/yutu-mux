@@ -276,6 +276,64 @@ pub struct ArtistPage {
     /// empty on old caches and pages that offer none.
     #[serde(default)]
     pub actions: ArtistActions,
+    /// The page's About block (biography, views, monthly audience):
+    /// empty on old caches and pages without one.
+    #[serde(default)]
+    pub about: ArtistAbout,
+}
+
+/// Prose from YouTube Music (artist biography, album notes), split
+/// into the text itself and its source line ("From Wikipedia under
+/// Creative Commons Attribution CC-BY-SA 3.0"), whose link opens
+/// `source_url`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AboutText {
+    pub body: String,
+    pub attribution: Option<String>,
+    pub source_url: Option<String>,
+}
+
+/// An artist page's About block, as the server words it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArtistAbout {
+    pub description: Option<AboutText>,
+    /// Lifetime views (e.g. `"11,695,203,861 views"`).
+    pub views: Option<String>,
+    /// Monthly audience (e.g. `"152M monthly audience"`).
+    pub audience: Option<String>,
+}
+
+/// An album page's header facts, as the server words them.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AlbumAbout {
+    pub title: String,
+    pub artist: String,
+    /// Release type and year (e.g. `"Album · 1975"`).
+    pub kind: Option<String>,
+    /// Length (e.g. `"12 songs · 43 minutes"`).
+    pub stats: Option<String>,
+    pub description: Option<AboutText>,
+}
+
+/// One credit line of a song: a role ("Written by") and its people,
+/// both in the server's words (localized by the request language).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CreditGroup {
+    pub role: String,
+    pub names: Vec<String>,
+}
+
+/// A song's credits (YouTube Music's "View song credits"), server
+/// order. Music videos usually have none.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SongCredits {
+    pub groups: Vec<CreditGroup>,
+}
+
+impl SongCredits {
+    pub fn is_empty(&self) -> bool {
+        self.groups.is_empty()
+    }
 }
 
 /// Artist header actions as the server offers them to this session.

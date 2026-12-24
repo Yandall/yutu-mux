@@ -586,3 +586,29 @@ recognize-offline = No se pudo conectar con el servicio de reconocimiento. Compr
 recognize-rate-limited = Demasiados intentos. Espera { $secs } s y vuelve a escuchar.
 recognize-recorder-failed = La grabación se detuvo inesperadamente. Vuelve a escuchar para reintentarlo.
 recognize-privacy = Solo se envía una huella del sonido, nunca la grabación.
+
+## Info dialogs (song, album and artist menus) and the lyrics credits
+
+song-info = Información de la canción
+album-info = Información del álbum
+artist-info = Información del artista
+info-credits = Créditos
+info-loading = Cargando detalles…
+info-no-credits = YouTube Music no muestra créditos para esta canción.
+info-no-details = YouTube Music no tiene detalles de esto.
+info-failed = No se pudieron cargar los detalles. Comprueba la conexión.
+info-album = Álbum
+info-artist = Artista
+info-length = Duración
+info-plays = Reproducciones
+info-type = Tipo
+info-type-song = Canción
+info-type-video = Video musical
+info-explicit = Explícito
+info-release = Lanzamiento
+info-tracks = Pistas
+info-audience = Audiencia
+info-views = Vistas
+info-subscribers = Suscriptores
+info-about = Acerca de
+info-close = Cerrar
