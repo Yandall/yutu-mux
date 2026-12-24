@@ -200,7 +200,7 @@ impl BrowseFail {
     }
 }
 
-async fn post_browse_as(
+pub(crate) async fn post_browse_as(
     body: &Value,
     auth: &SearchAuth,
     timeout_secs: u64,

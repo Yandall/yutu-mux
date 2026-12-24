@@ -206,7 +206,9 @@
   drawer; anything that closes the drawer leaves fullscreen.
 - **History follows YouTube** (`yutu_core::server_history`,
   `history_rows`): signed in, the History page shows the account's
-  YouTube Music history (`FEmusic_history`, raw + tolerant rows, one
+  YouTube Music history (`FEmusic_history`, raw signed-in POST with
+  the local `utcOffsetMinutes` + `timeZone` (`ClientClock`: without
+  them YouTube buckets "Today" in its own zone), tolerant rows, one
   row per song), re-read on Tick every `SERVER_HISTORY_REFRESH_SECS`
   while the page is open (Sync now forces it), tied to `session_gen`.
   This app's plays since the fetch sit on top (deduped); days bucket

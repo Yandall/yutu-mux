@@ -54,6 +54,8 @@ pub mod secure_store;
 pub mod security;
 #[cfg(feature = "innertube")]
 pub mod server_history;
+#[cfg(feature = "innertube")]
+pub use server_history::{fetch_server_history, ClientClock};
 pub mod share;
 pub mod sign_in_window;
 pub mod song_match;

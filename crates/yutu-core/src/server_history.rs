@@ -10,6 +10,53 @@
 
 use crate::history::ServerHistoryEntry;
 use crate::innertube::tolerant_row_to_track;
+use crate::raw_search::SearchAuth;
+
+/// A hung history page fails instead of keeping the page on its skeleton.
+const HISTORY_TIMEOUT_SECS: u64 = 25;
+
+/// The viewer's clock as YouTube reads it: the web client sends both
+/// with every request, and the server buckets history into "Today" /
+/// "Yesterday" by them. Without them it uses its own default zone, so
+/// plays from early in the local day came back under "Yesterday".
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ClientClock {
+    /// Local UTC offset in minutes (east positive, `-300` for UTC-5).
+    pub utc_offset_minutes: i32,
+    /// IANA zone name (`America/Bogota`) when the system knows it.
+    pub time_zone: Option<String>,
+}
+
+/// The browse request body: the web context with the viewer's clock.
+#[must_use]
+pub fn history_request_body(clock: &ClientClock) -> serde_json::Value {
+    let mut context = crate::innertube::web_context();
+    if let Some(client) = context.get_mut("client").and_then(|c| c.as_object_mut()) {
+        client.insert("utcOffsetMinutes".into(), clock.utc_offset_minutes.into());
+        if let Some(tz) = clock.time_zone.as_deref().filter(|t| !t.is_empty()) {
+            client.insert("timeZone".into(), tz.into());
+        }
+    }
+    serde_json::json!({ "context": context, "browseId": "FEmusic_history" })
+}
+
+/// The account's YouTube Music history, bucketed on the viewer's clock
+/// (first page: what the website shows before scrolling). Signed-in
+/// only: an anonymous or refused session is an error, never an
+/// anonymous retry (that would read as an empty history).
+pub async fn fetch_server_history(
+    auth: &SearchAuth,
+    clock: &ClientClock,
+) -> Result<Vec<ServerHistoryEntry>, String> {
+    if !auth.authed() {
+        return Err("history requires a signed-in session".into());
+    }
+    let body = history_request_body(clock);
+    let raw = crate::raw_browse::post_browse_as(&body, auth, HISTORY_TIMEOUT_SECS)
+        .await
+        .map_err(crate::raw_browse::BrowseFail::message)?;
+    Ok(parse_server_history(&raw))
+}
 
 /// Parse a raw `FEmusic_history` browse response. Malformed JSON or an
 /// unknown layout reads as an empty history, never an error: callers
@@ -187,6 +234,25 @@ mod tests {
         assert_eq!(got[0].track.duration_secs, 215);
         assert!(got[1].track.is_video);
         assert_eq!(got[1].track.duration_secs, 3_746);
+    }
+
+    #[test]
+    fn request_carries_the_viewer_clock() {
+        let body = history_request_body(&ClientClock {
+            utc_offset_minutes: -300,
+            time_zone: Some("America/Bogota".into()),
+        });
+        assert_eq!(body["browseId"], "FEmusic_history");
+        assert_eq!(body["context"]["client"]["clientName"], "WEB_REMIX");
+        assert_eq!(body["context"]["client"]["utcOffsetMinutes"], -300);
+        assert_eq!(body["context"]["client"]["timeZone"], "America/Bogota");
+        // No zone name: the offset alone, no empty field.
+        let body = history_request_body(&ClientClock {
+            utc_offset_minutes: 540,
+            time_zone: None,
+        });
+        assert_eq!(body["context"]["client"]["utcOffsetMinutes"], 540);
+        assert!(body["context"]["client"].get("timeZone").is_none());
     }
 
     #[test]

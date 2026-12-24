@@ -162,8 +162,19 @@ pub fn server_period(label: &str) -> ServerPeriod {
         "this week" | "esta semana" => ServerPeriod::Known(HistorySection::ThisWeek),
         "this month" | "este mes" => ServerPeriod::Known(HistorySection::ThisMonth),
         "last week" | "la semana pasada" | "semana pasada" => ServerPeriod::LastWeek,
-        _ => ServerPeriod::Other(label.trim().to_string()),
+        _ => month_year(&key)
+            .map(|(year, month)| ServerPeriod::Known(HistorySection::Older { year, month }))
+            .unwrap_or_else(|| ServerPeriod::Other(label.trim().to_string())),
     }
+}
+
+/// `"november 2026"` (lowercased English, the language the app asks
+/// YouTube for) as (year, month).
+fn month_year(key: &str) -> Option<(i64, u32)> {
+    let (name, year) = key.split_once(' ')?;
+    let month = (1..=12).find(|&m| month_name(m).eq_ignore_ascii_case(name))?;
+    let year: i64 = year.trim().parse().ok()?;
+    Some((year, month))
 }
 
 #[cfg(test)]
@@ -206,9 +217,18 @@ mod tests {
         assert_eq!(server_period("Este mes"), ServerPeriod::Known(S::ThisMonth));
         assert_eq!(server_period("Last week"), ServerPeriod::LastWeek);
         assert_eq!(server_period("La semana pasada"), ServerPeriod::LastWeek);
+        // English month headers read back as months (then shown in the
+        // app's language); anything else passes through.
         assert_eq!(
             server_period("November 2026"),
-            ServerPeriod::Other("November 2026".into())
+            ServerPeriod::Known(S::Older {
+                year: 2026,
+                month: 11
+            })
+        );
+        assert_eq!(
+            server_period("noviembre de 2026"),
+            ServerPeriod::Other("noviembre de 2026".into())
         );
     }
 

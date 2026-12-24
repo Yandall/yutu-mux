@@ -642,10 +642,8 @@ impl AppState {
         iced::Task::perform(
             async move {
                 let fetched_at = now_unix();
-                let result = match Self::session_backend().await {
-                    Ok(b) => b.server_history().await,
-                    Err(e) => Err(e),
-                };
+                let auth = Self::session_search_auth();
+                let result = yutu_core::fetch_server_history(&auth, &local_client_clock()).await;
                 (fetched_at, result)
             },
             move |(fetched_at, result)| Message::ServerHistoryLoaded {
@@ -2419,5 +2417,15 @@ impl AppState {
                 result,
             },
         )
+    }
+}
+
+/// This machine's clock for YouTube (offset + IANA zone), so the
+/// history's "Today" is the local day (see `yutu_core::ClientClock`).
+#[cfg(feature = "innertube")]
+pub(crate) fn local_client_clock() -> yutu_core::ClientClock {
+    yutu_core::ClientClock {
+        utc_offset_minutes: chrono::Local::now().offset().local_minus_utc() / 60,
+        time_zone: iana_time_zone::get_timezone().ok(),
     }
 }
