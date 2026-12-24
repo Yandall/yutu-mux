@@ -439,6 +439,25 @@ impl AppState {
                     .map(str::to_string)
                     .collect();
             }
+            // Library and queue panels expanded/collapsed, as the user
+            // last left them (pins; overlay modes still start closed).
+            for (key, pinned, latched) in [
+                (
+                    SIDEBAR_PINNED_PREF,
+                    &mut state.sidebar_pinned,
+                    &mut state.sidebar_latched,
+                ),
+                (
+                    RIGHT_PINNED_PREF,
+                    &mut state.right_pinned,
+                    &mut state.right_latched,
+                ),
+            ] {
+                if let Some(v) = store.get_pref(key).unwrap_or(None) {
+                    *pinned = v != "0";
+                    *latched = *pinned;
+                }
+            }
             // Mini player ticker open/closed, as the user last left it.
             state.mini_lyrics_pref = store
                 .get_pref(crate::mini_player::MINI_LYRICS_PREF)
