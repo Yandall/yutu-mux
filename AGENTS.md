@@ -241,10 +241,13 @@
   main window. Lyrics toggle resizes downward, kept in `mini_lyrics`.
   The progress ring seeks (press/drag on the ring band, `ring_hit`;
   the art inside still drags the window) via `SeekPreview`/`SeekRelease`.
-  Own app id `yutu-mux-mini` (README has the Hyprland rule). Position
-  saved in `mini_pos`: window `Moved` events (X11/macOS/Windows), or
-  `hyprctl` under Hyprland (read on close, moved back on open, top
-  edge re-pinned after a lyrics resize since Hyprland keeps centers).
+  Own app id `yutu-mux-mini` (README has the Hyprland rule). Every
+  open centers it on the main window (`mini_open_position` on
+  X11/macOS/Windows, `hyprctl` under Hyprland before the main window
+  closes; never a saved spot), top edge re-pinned after a lyrics
+  resize since Hyprland keeps centers. Close is instant (no
+  `hyprctl` read first) and the closing window draws nothing
+  (`mini_closing`), never the main view.
   Hyprland dispatchers address windows by `address:`, never `pid:`
   (two windows). Platform workarounds are gated on `MiniPlatform`
   (detected at open: Hyprland, Wayland, X11, MacOs, Windows), never

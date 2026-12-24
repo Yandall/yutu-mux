@@ -274,6 +274,7 @@ impl AppState {
             main_closed: false,
             main_maximized: false,
             mini: None,
+            mini_closing: None,
             mini_lyrics_pref: false,
             mini_pos: None,
             main_pos: None,
@@ -443,10 +444,6 @@ impl AppState {
                 .get_pref(crate::mini_player::MINI_LYRICS_PREF)
                 .unwrap_or(None)
                 .is_some_and(|v| v == "1");
-            state.mini_pos = store
-                .get_pref(crate::mini_player::MINI_POS_PREF)
-                .unwrap_or(None)
-                .and_then(|v| crate::mini_player::parse_mini_pos(&v));
         }
         // Favorites cover: the saved gradient (random on first launch,
         // then kept); rendered lazily on first display.

@@ -844,12 +844,14 @@ pub struct AppState {
     pub(crate) main_maximized: bool,
     /// The picture-in-picture mini player window, while open.
     pub(crate) mini: Option<crate::mini_player::MiniPlayer>,
+    /// The mini window just closed but not yet gone: it draws nothing
+    /// until the compositor unmaps it (never the main view).
+    pub(crate) mini_closing: Option<(iced::window::Id, crate::mini_player::MiniPlatform)>,
     /// Mini player lyrics ticker open last time (`mini_lyrics` pref).
     pub(crate) mini_lyrics_pref: bool,
-    /// Where the user last left the mini player (`mini_pos` pref):
-    /// logical screen position from window moves (X11, macOS,
-    /// Windows), or Hyprland layout coordinates read via `hyprctl`.
-    /// Other Wayland compositors place it themselves.
+    /// Last reported mini window position (window moves on X11, macOS,
+    /// Windows), shown in `ctl state`. Every open recenters it on the
+    /// main window.
     pub(crate) mini_pos: Option<iced::Point>,
     /// The main window's outer top-left (logical), where the platform
     /// reports it (X11, macOS, Windows; never Wayland): the mini

@@ -75,6 +75,8 @@
   player's Open button brings it back.
 - Closing the mini player puts the main window back without taking
   focus. Launching the app again also shows the main window.
+- The mini player always opens centered on the main window, and it
+  closes at once with no flash of the player bar.
 - The player bar's blank space keeps the normal cursor; only its
   buttons and sliders show the pointing hand.
 - Lyrics: the current line is closer in size to the lines around it,
