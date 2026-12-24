@@ -2644,7 +2644,7 @@ fn artist_page_popular_stays_at_five_rows() {
         assert!(sim.find("Song 5").is_err());
         // The header states the server's song count, not the local
         // catalog's (no albums count: the server gives none).
-        assert!(sim.find("12 songs · 30:00").is_ok());
+        assert!(sim.find("12 songs · 30 min").is_ok());
         let _ = sim.click("Show all");
         let msgs: Vec<Message> = sim.into_messages().collect();
         assert!(
@@ -2658,7 +2658,7 @@ fn artist_page_popular_stays_at_five_rows() {
     let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), size, s.view());
     assert!(sim.find("Song 8").is_ok());
     // Same server count on the songs page header.
-    assert!(sim.find("12 songs · 30:00").is_ok());
+    assert!(sim.find("12 songs · 30 min").is_ok());
 }
 
 #[test]
@@ -17770,10 +17770,13 @@ fn explicit_songs_carry_the_label_and_hide_from_lists() {
     s.artist_full_loading = Some("UCe".into());
     let _ = s.update(Message::ArtistFullLoaded {
         channel_id: "UCe".into(),
-        result: Ok(vec![
-            mk_explicit("e1", "Loud Song", "Band"),
-            mk_track("c1", "Clean Song", "Band"),
-        ]),
+        result: Ok(yutu_core::ArtistSongList {
+            tracks: vec![
+                mk_explicit("e1", "Loud Song", "Band"),
+                mk_track("c1", "Clean Song", "Band"),
+            ],
+            total: None,
+        }),
     });
     let _ = s.update(Message::OpenArtistSongs("UCe".into()));
     let size = iced::Size::new(1280.0, 800.0);
