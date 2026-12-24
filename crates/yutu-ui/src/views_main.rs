@@ -2510,7 +2510,13 @@ impl AppState {
         // A song with a music video: Song / Video switch on top, and
         // the video in place of the cover on the Video face.
         let face: iced::Element<'_, Message> = if self.showing_video_face() {
-            self.np_video_box()
+            // Same top pad as the cover: the switch over it stays put.
+            container(self.np_video_box())
+                .padding(iced::Padding {
+                    top: HERO_ART_SHADOW_PAD,
+                    ..iced::Padding::ZERO
+                })
+                .into()
         } else {
             // Shadowed cover (lifted off the page); the top pad keeps the
             // shadow inside the scroll viewport in the one-column layout.

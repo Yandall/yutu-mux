@@ -234,6 +234,16 @@ impl MpvVideo {
     /// Load a video stream paused (it buffers while it waits). Only
     /// allowlisted googlevideo URLs are opened.
     pub fn load_url(&self, url: &str) -> Result<(), PlayerError> {
+        self.load_url_with(url, None)
+    }
+
+    /// [`Self::load_url`] with a way to fetch a fresh link when the
+    /// stream's ranges keep getting refused mid-video.
+    pub fn load_url_with(
+        &self,
+        url: &str,
+        refresh: Option<crate::video_stream::Refresh>,
+    ) -> Result<(), PlayerError> {
         if !yutu_core::security::is_allowed_stream_url(url) {
             return Err(PlayerError::Stream("blocked untrusted URL".to_string()));
         }
@@ -242,7 +252,10 @@ impl MpvVideo {
         self.set_speed(1.0);
         let uri = self
             .streams
-            .add(crate::video_stream::RangedSource::start(url.to_string()));
+            .add(crate::video_stream::RangedSource::start_with(
+                url.to_string(),
+                refresh,
+            ));
         self.mpv
             .command("loadfile", &[uri.as_str(), "replace"])
             .map_err(|e| PlayerError::Stream(format!("mpv video loadfile failed: {e}")))

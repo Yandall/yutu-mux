@@ -17,10 +17,23 @@ use std::sync::{Arc, Condvar, Mutex};
 pub const CHUNK: u64 = 1024 * 1024;
 /// Largest stream held in memory (a 720p video is tens of MB).
 pub const MAX_STREAM_BYTES: u64 = 256 * 1024 * 1024;
-/// Longest a read waits for its range before failing.
-const READ_WAIT: std::time::Duration = std::time::Duration::from_secs(20);
-/// Failed ranges retried before the source gives up.
+/// Longest a read waits for its range before failing (room for a
+/// link refresh after a few refused ranges).
+const READ_WAIT: std::time::Duration = std::time::Duration::from_secs(45);
+/// Failed ranges in a row retried before the source gives up (with no
+/// way to refresh its link).
 const MAX_FAILURES: u32 = 6;
+/// Failed ranges in a row before the link is refreshed.
+const REFRESH_AFTER: u32 = 2;
+/// Refreshes in a row (no range landing between them) before the
+/// source gives up.
+const MAX_REFRESHES: u32 = 4;
+/// Longest pause between retries.
+const MAX_BACKOFF_MS: u64 = 4000;
+
+/// Fetches a fresh stream link (googlevideo links get refused once
+/// they age, or on a bad network stretch). Runs on the fetch thread.
+pub type Refresh = Box<dyn Fn() -> Option<String> + Send>;
 
 /// Protocol name mpv sees.
 pub const PROTOCOL: &str = "yutuvideo";
@@ -45,6 +58,12 @@ impl RangedSource {
     /// Start downloading `url` (allowlisted hosts only) on a thread of
     /// its own.
     pub fn start(url: String) -> Arc<Self> {
+        Self::start_with(url, None)
+    }
+
+    /// [`Self::start`] with a way to fetch a fresh link: refused ranges
+    /// then get a new link instead of ending the stream.
+    pub fn start_with(url: String, refresh: Option<Refresh>) -> Arc<Self> {
         let source = Arc::new(Self {
             state: Mutex::new(State::default()),
             cond: Condvar::new(),
@@ -53,7 +72,7 @@ impl RangedSource {
         let worker = source.clone();
         let spawned = std::thread::Builder::new()
             .name("yutu-video-fetch".into())
-            .spawn(move || worker.fetch_loop(&url));
+            .spawn(move || worker.fetch_loop(url, refresh));
         if spawned.is_err() {
             source.fail();
         }
@@ -142,8 +161,8 @@ impl RangedSource {
             .find(|i| !s.chunks.contains_key(i))
     }
 
-    fn fetch_loop(self: Arc<Self>, url: &str) {
-        if !crate::backend::is_fetchable(url) {
+    fn fetch_loop(self: Arc<Self>, mut url: String, refresh: Option<Refresh>) {
+        if !crate::backend::is_fetchable(&url) {
             return self.fail();
         }
         let Ok(rt) = tokio::runtime::Builder::new_current_thread()
@@ -154,6 +173,7 @@ impl RangedSource {
         };
         let client = crate::backend::new_http_client();
         let mut failures = 0u32;
+        let mut refreshes = 0u32;
         while !self.closed.load(Ordering::Acquire) {
             let Some(index) = self.state.lock().ok().and_then(|s| Self::next_missing(&s)) else {
                 // Everything is in: nothing left to do.
@@ -161,7 +181,7 @@ impl RangedSource {
             };
             let start = index * CHUNK;
             let end = start + CHUNK - 1;
-            match rt.block_on(crate::backend::fetch_range(&client, url, start, end)) {
+            match rt.block_on(crate::backend::fetch_range(&client, &url, start, end)) {
                 Ok((body, total)) => {
                     let Ok(mut s) = self.state.lock() else {
                         return;
@@ -182,16 +202,39 @@ impl RangedSource {
                         s.chunks.insert(index, body);
                     }
                     failures = 0;
+                    refreshes = 0;
                     drop(s);
                     self.cond.notify_all();
                 }
                 Err(e) => {
                     failures += 1;
-                    if failures >= MAX_FAILURES {
-                        yutu_core::app_log::warn("video", format_args!("stream fetch: {e}"));
-                        return self.fail();
+                    match retry_step(failures, refreshes, refresh.is_some()) {
+                        Retry::Wait(ms) => std::thread::sleep(std::time::Duration::from_millis(ms)),
+                        Retry::Refresh => {
+                            refreshes += 1;
+                            yutu_core::app_log::warn(
+                                "video",
+                                format_args!("stream fetch: {e}; refreshing the link"),
+                            );
+                            let fresh = refresh.as_ref().and_then(|f| f());
+                            if self.closed.load(Ordering::Acquire) {
+                                return;
+                            }
+                            match fresh {
+                                Some(u) if crate::backend::is_fetchable(&u) => {
+                                    url = u;
+                                    failures = 0;
+                                }
+                                _ => std::thread::sleep(std::time::Duration::from_millis(
+                                    MAX_BACKOFF_MS,
+                                )),
+                            }
+                        }
+                        Retry::GiveUp => {
+                            yutu_core::app_log::warn("video", format_args!("stream fetch: {e}"));
+                            return self.fail();
+                        }
                     }
-                    std::thread::sleep(std::time::Duration::from_millis(300 * u64::from(failures)));
                 }
             }
         }
@@ -341,6 +384,35 @@ unsafe extern "C" fn cancel_cb(cookie: *mut c_void) {
     c.source.close();
 }
 
+/// What a failed range does next.
+#[derive(Debug, PartialEq)]
+enum Retry {
+    /// Try the same link again after this many ms.
+    Wait(u64),
+    /// Fetch a fresh link first.
+    Refresh,
+    /// The stream ends here.
+    GiveUp,
+}
+
+/// Retry policy: `failures` ranges failed in a row, `refreshes` links
+/// fetched since the last range landed. With a refresher a stuck link
+/// gets replaced (a few times) instead of ending the stream.
+fn retry_step(failures: u32, refreshes: u32, can_refresh: bool) -> Retry {
+    if can_refresh {
+        if failures >= REFRESH_AFTER {
+            return if refreshes >= MAX_REFRESHES {
+                Retry::GiveUp
+            } else {
+                Retry::Refresh
+            };
+        }
+    } else if failures >= MAX_FAILURES {
+        return Retry::GiveUp;
+    }
+    Retry::Wait((300 * u64::from(failures)).min(MAX_BACKOFF_MS))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -370,6 +442,26 @@ mod tests {
     }
 
     #[test]
+    fn refused_ranges_refresh_the_link_before_giving_up() {
+        // No refresher: a few backed-off retries, then the end.
+        assert_eq!(retry_step(1, 0, false), Retry::Wait(300));
+        assert_eq!(retry_step(5, 0, false), Retry::Wait(1500));
+        assert_eq!(retry_step(MAX_FAILURES, 0, false), Retry::GiveUp);
+        // A refresher: a second refusal in a row fetches a new link,
+        // and only links that keep failing end the stream.
+        assert_eq!(retry_step(1, 0, true), Retry::Wait(300));
+        assert_eq!(retry_step(REFRESH_AFTER, 0, true), Retry::Refresh);
+        assert_eq!(
+            retry_step(REFRESH_AFTER, MAX_REFRESHES - 1, true),
+            Retry::Refresh
+        );
+        assert_eq!(
+            retry_step(REFRESH_AFTER, MAX_REFRESHES, true),
+            Retry::GiveUp
+        );
+    }
+
+    #[test]
     fn first_request_learns_the_length() {
         assert_eq!(RangedSource::next_missing(&State::default()), Some(0));
     }
@@ -387,6 +479,27 @@ mod tests {
         assert!(reg.get("yutuvideo://nope").is_none());
         reg.clear();
         assert!(reg.get(&uri_b).is_none());
+    }
+
+    /// Downloads a whole real video stream through the fetcher (env
+    /// `YUTU_TEST_VIDEO_ID`, default a 6 min 1080p video) and checks
+    /// every range arrives.
+    #[test]
+    #[ignore = "network + yt-dlp"]
+    fn downloads_a_whole_video_live() {
+        let bin = std::env::var("YUTU_YTDLP_BIN").unwrap_or_else(|_| "yt-dlp".into());
+        let id = std::env::var("YUTU_TEST_VIDEO_ID").unwrap_or_else(|_| "fJ9rUzIMcZQ".into());
+        let (url, _) = yutu_core::ytdlp::resolve_video_urls(&bin, &id, 1080).expect("resolve");
+        let source = RangedSource::start(url);
+        let total = source.total().expect("length");
+        let began = std::time::Instant::now();
+        while source.buffered() < total {
+            let failed = source.state.lock().map(|s| s.failed).unwrap_or(true);
+            assert!(!failed, "failed at {} of {total} bytes", source.buffered());
+            assert!(began.elapsed().as_secs() < 240, "too slow");
+            std::thread::sleep(std::time::Duration::from_millis(200));
+        }
+        eprintln!("{total} bytes in {:?}", began.elapsed());
     }
 
     #[test]

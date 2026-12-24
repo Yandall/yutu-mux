@@ -309,7 +309,9 @@ fn windows_round_corners(id: iced::window::Id) -> iced::Task<Message> {
 
 /// Run a blocking helper (`hyprctl`) off the UI thread.
 #[cfg(target_os = "linux")]
-async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+pub(crate) async fn blocking<T: Send + 'static>(
+    f: impl FnOnce() -> T + Send + 'static,
+) -> Option<T> {
     tokio::task::spawn_blocking(f).await.ok()
 }
 

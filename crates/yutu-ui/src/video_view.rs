@@ -38,12 +38,18 @@ const FS_IDLE: std::time::Duration = std::time::Duration::from_millis(2500);
 const PIP_SETTLE_MS: u64 = 300;
 /// Saved video quality (stream height).
 pub(crate) const VIDEO_QUALITY_PREF: &str = "video_quality";
+/// Largest PiP width a corner drag reaches.
+const PIP_MAX_W: f32 = 1920.0;
 /// Full screen control bar width cap.
 const FS_BAR_MAX_W: f32 = 1100.0;
 /// A quality pick keeps the old stream playing while the new one
-/// parks at most this far ahead of the clock, then takes over there.
+/// parks this far ahead of the clock (its first try), then takes over
+/// there: as soon as the new stream can show the picture in time.
 #[cfg_attr(not(feature = "mpv"), allow(dead_code))]
-pub(crate) const SWITCH_LEAD_SECS: f64 = 3.0;
+pub(crate) const SWITCH_LEAD_SECS: f64 = 1.0;
+/// Each missed spot doubles the lead, up to this.
+#[cfg_attr(not(feature = "mpv"), allow(dead_code))]
+pub(crate) const SWITCH_LEAD_MAX_SECS: f64 = 3.0;
 /// Controls drawer slide (ms).
 const DRAWER_MS: f32 = 220.0;
 /// Full screen bar: inset from the window edges, inner padding, the
@@ -76,17 +82,19 @@ pub(crate) enum SwitchStep {
 
 /// Quality switch policy. `parked`: where the standby waits, `target`:
 /// the video time matching the song now, `ready`: the standby shows
-/// its parked frame. Playing, it parks [`SWITCH_LEAD_SECS`] ahead and
-/// swaps when the clock gets there (re-parking ahead if it was not
-/// ready in time); paused, it parks on the clock and swaps at once.
+/// its parked frame, `lead`: how far ahead it parks. Playing, it parks
+/// `lead` ahead and swaps when the clock gets there (re-parking ahead
+/// if it was not ready in time, see [`next_switch_lead`]); paused, it
+/// parks on the clock and swaps at once.
 #[cfg_attr(not(feature = "mpv"), allow(dead_code))]
 pub(crate) fn switch_step(
     parked: Option<f64>,
     target: f64,
     playing: bool,
     ready: bool,
+    lead: f64,
 ) -> SwitchStep {
-    let lead = if playing { SWITCH_LEAD_SECS } else { 0.0 };
+    let lead = if playing { lead } else { 0.0 };
     let Some(at) = parked else {
         return SwitchStep::Park(target + lead);
     };
@@ -100,7 +108,7 @@ pub(crate) fn switch_step(
             SwitchStep::Wait
         };
     }
-    if target > at + 0.25 || target < at - SWITCH_LEAD_SECS - 0.5 {
+    if target > at + 0.25 || target < at - lead - 0.5 {
         // Missed it (or the song jumped back): park ahead again.
         return SwitchStep::Park(target + lead);
     }
@@ -109,6 +117,12 @@ pub(crate) fn switch_step(
     } else {
         SwitchStep::Wait
     }
+}
+
+/// Lead after a missed spot: doubled, at most [`SWITCH_LEAD_MAX_SECS`].
+#[cfg_attr(not(feature = "mpv"), allow(dead_code))]
+pub(crate) fn next_switch_lead(lead: f64) -> f64 {
+    (lead * 2.0).min(SWITCH_LEAD_MAX_SECS)
 }
 
 /// A quality switch in progress: the new stream on its own engine.
@@ -120,6 +134,8 @@ pub(crate) struct PendingSwitch {
     pub(crate) parked: Option<f64>,
     /// Frame serial when it was parked (a newer one is the parked frame).
     pub(crate) park_serial: u64,
+    /// How far ahead it parks (grows when it misses its spot).
+    pub(crate) lead: f64,
 }
 
 /// Which face of the song Now Playing shows.
@@ -175,6 +191,10 @@ pub(crate) struct VideoUi {
     /// Size the last snap started from: seeing it again means the
     /// compositor refused the snap, so it is not asked twice.
     pub(crate) pip_snapped_from: Option<iced::Size>,
+    /// Pointer over the PiP (window coordinates).
+    pub(crate) pip_cursor: Option<iced::Point>,
+    /// Corner drag in progress: where it started and the size then.
+    pub(crate) pip_drag: Option<(iced::Point, iced::Size)>,
     /// The picture was on screen at the last update (leaving pauses it).
     pub(crate) was_showing: bool,
     /// Full screen / PiP controls drawers, 0 (hidden) to 1 (shown).
@@ -206,10 +226,18 @@ pub enum VideoMsg {
     Fullscreen(bool),
     Pip(bool),
     PipHover(bool),
+    /// Pointer moved over the PiP (window coordinates).
+    PipPointer(iced::Point),
     /// Press on the PiP picture: move the window.
     PipDrag,
     /// Press on the PiP corner grip: resize the window.
     PipResize,
+    /// Pointer moved during a corner drag (window coordinates).
+    PipResizeMove(iced::Point),
+    /// The corner drag ended.
+    PipResizeEnd,
+    /// The PiP's close button: closes it, focus stays where it was.
+    PipClose,
     /// The PiP window took a new size.
     PipResized(iced::Size),
     /// A PiP resize went quiet (resize sequence, size it stopped at).
@@ -441,16 +469,19 @@ impl AppState {
             VideoMsg::Fullscreen(on) => return self.set_video_fullscreen(on),
             VideoMsg::Pip(on) => return self.set_video_pip(on),
             VideoMsg::PipHover(over) => self.video.pip_hovered = over,
+            VideoMsg::PipPointer(at) => {
+                self.video.pip_hovered = true;
+                self.video.pip_cursor = Some(at);
+            }
             VideoMsg::PipDrag => {
                 if let Some(id) = self.video.pip {
                     return iced::window::drag(id);
                 }
             }
-            VideoMsg::PipResize => {
-                if let Some(id) = self.video.pip {
-                    return iced::window::drag_resize(id, iced::window::Direction::SouthEast);
-                }
-            }
+            VideoMsg::PipResize => return self.pip_resize_start(),
+            VideoMsg::PipResizeMove(at) => return self.pip_resize_move(at),
+            VideoMsg::PipResizeEnd => self.video.pip_drag = None,
+            VideoMsg::PipClose => return self.close_pip_keep_focus(),
             VideoMsg::PipBack => {
                 self.drawer_open = true;
                 let close = self.set_video_pip(false);
@@ -461,6 +492,25 @@ impl AppState {
             }
         }
         iced::Task::none()
+    }
+
+    /// A fresh-link fetcher for the song's video at `height`: the
+    /// stream asks it when googlevideo keeps refusing its ranges
+    /// mid-video (an aged link, a bad network stretch), so the picture
+    /// picks up again instead of freezing for the rest of the song.
+    #[cfg(feature = "mpv")]
+    fn video_refresher(
+        &self,
+        song_id: &str,
+        height: u32,
+    ) -> Option<yutu_player::video_stream::Refresh> {
+        let video_id = self.video.version_of(song_id)?.video_id.clone();
+        Some(Box::new(move || {
+            let bin = yutu_core::find_yt_dlp()?;
+            yutu_core::ytdlp::resolve_video_urls(&bin, &video_id, height)
+                .ok()
+                .map(|(video, _)| video)
+        }))
     }
 
     #[cfg(feature = "mpv")]
@@ -493,13 +543,17 @@ impl AppState {
                 .as_ref()
                 .is_some_and(|l| l.song_id == id && l.height != height);
         if switch {
-            match yutu_player::MpvVideo::new().and_then(|p| p.load_url(&video_url).map(|()| p)) {
+            let refresh = self.video_refresher(&id, height);
+            match yutu_player::MpvVideo::new()
+                .and_then(|p| p.load_url_with(&video_url, refresh).map(|()| p))
+            {
                 Ok(player) => {
                     self.video.pending = Some(PendingSwitch {
                         player,
                         height,
                         parked: None,
                         park_serial: 0,
+                        lead: SWITCH_LEAD_SECS,
                     });
                 }
                 Err(e) => yutu_core::app_log::warn("video", format_args!("switch: {e}")),
@@ -520,8 +574,9 @@ impl AppState {
         let Some(version) = self.video.version_of(&id).cloned() else {
             return iced::Task::none();
         };
+        let refresh = self.video_refresher(&id, height);
         if let Some(p) = &self.video.player {
-            if let Err(e) = p.load_url(&video_url) {
+            if let Err(e) = p.load_url_with(&video_url, refresh) {
                 yutu_core::app_log::warn("video", format_args!("load: {e}"));
                 self.video.versions.insert(id, None);
                 return iced::Task::none();
@@ -602,8 +657,13 @@ impl AppState {
                 && frames.frame().is_some()
                 && (pending.player.position_secs() - at).abs() < 0.3
         });
-        match switch_step(pending.parked, target, playing, ready) {
-            SwitchStep::Park(at) => {
+        match switch_step(pending.parked, target, playing, ready, pending.lead) {
+            SwitchStep::Park(mut at) => {
+                if playing && pending.parked.is_some() {
+                    // Missed the spot: the new stream needs longer.
+                    pending.lead = next_switch_lead(pending.lead);
+                    at = target + pending.lead;
+                }
                 pending.park_serial = frames.serial();
                 pending.parked = Some(at);
                 pending.player.park(at);
@@ -693,26 +753,100 @@ impl AppState {
                 let close_mini = self.close_mini_player();
                 let leave_fs = self.set_video_fullscreen(false);
                 let size = pip_open_size(self.video.aspect());
-                let (id, open) = iced::window::open(pip_window_settings(size));
+                let hyprland = crate::mini_player::MiniPlatform::detect().hyprland();
+                let (id, open) = iced::window::open(pip_window_settings(size, hyprland));
                 self.video.pip = Some(id);
                 self.video.pip_hovered = false;
                 self.video.pip_size = Some(size);
                 self.video.pip_snapped_from = None;
-                iced::Task::batch([close_mini, leave_fs, open.discard()])
+                self.video.pip_drag = None;
+                iced::Task::batch([
+                    close_mini,
+                    leave_fs,
+                    open.discard(),
+                    pip_keep_aspect(hyprland),
+                ])
             }
             (false, Some(id)) => {
                 self.video.pip = None;
                 self.video.pip_hovered = false;
+                self.video.pip_drag = None;
                 iced::window::close(id)
             }
             (false, None) => iced::Task::none(),
         }
     }
 
+    /// The PiP's close button: the window goes, and focus goes back to
+    /// the window that had it before the PiP (Hyprland would otherwise
+    /// hand it to the main window). Back to app is the one that brings
+    /// the app forward.
+    fn close_pip_keep_focus(&mut self) -> iced::Task<Message> {
+        #[cfg(target_os = "linux")]
+        if let Some(id) = self.video.pip {
+            if crate::mini_player::MiniPlatform::detect().hyprland() {
+                use yutu_desktop::hyprland::{focus_after_close, focus_before, PIP_CLASS};
+                let _ = self.set_video_pip(false);
+                // Read the focus history first: it is gone once closed.
+                return iced::Task::perform(
+                    crate::mini_player::blocking(|| focus_before(PIP_CLASS).ok().flatten()),
+                    Option::flatten,
+                )
+                .then(move |previous| {
+                    let close = iced::window::close(id);
+                    match previous {
+                        Some(address) => close.chain(iced::Task::perform(
+                            crate::mini_player::blocking(move || {
+                                focus_after_close(PIP_CLASS, &address)
+                            }),
+                            |_| Message::NoOp,
+                        )),
+                        None => close,
+                    }
+                });
+            }
+        }
+        self.set_video_pip(false)
+    }
+
+    /// Press on the PiP corner grip. Hyprland resizes the window
+    /// itself (it keeps a resized window's center, so a client resize
+    /// would grow it both ways), with the aspect held by the window's
+    /// `keep_aspect_ratio`; elsewhere the window follows the pointer,
+    /// on the video's shape, from its fixed top-left corner.
+    fn pip_resize_start(&mut self) -> iced::Task<Message> {
+        let Some(id) = self.video.pip else {
+            return iced::Task::none();
+        };
+        if crate::mini_player::MiniPlatform::detect().hyprland() {
+            return iced::window::drag_resize(id, iced::window::Direction::SouthEast);
+        }
+        if let Some(at) = self.video.pip_cursor {
+            let size = self.video.pip_size.unwrap_or(PIP_SIZE);
+            self.video.pip_drag = Some((at, size));
+        }
+        iced::Task::none()
+    }
+
+    /// Pointer moved during a corner drag: the window takes the size
+    /// under it, on the video's shape.
+    fn pip_resize_move(&mut self, at: iced::Point) -> iced::Task<Message> {
+        let (Some(id), Some((start, from))) = (self.video.pip, self.video.pip_drag) else {
+            return iced::Task::none();
+        };
+        let want = pip_drag_size(from, start, at, self.video.aspect());
+        if self.video.pip_size.is_some_and(|now| same_size(now, want)) {
+            return iced::Task::none();
+        }
+        self.video.pip_size = Some(want);
+        crate::mini_player::mini_resize(crate::mini_player::MiniPlatform::detect(), id, want)
+    }
+
     /// The PiP window took a new size: once the resize goes quiet, it
-    /// snaps to the video's aspect.
+    /// snaps to the video's aspect (a fallback: corner drags already
+    /// keep it).
     fn pip_resized(&mut self, size: iced::Size) -> iced::Task<Message> {
-        if self.video.pip.is_none() {
+        if self.video.pip.is_none() || self.video.pip_drag.is_some() {
             return iced::Task::none();
         }
         let prev = self.video.pip_size.unwrap_or(PIP_SIZE);
@@ -784,7 +918,7 @@ impl AppState {
         let video = self.video.face == NpFace::Video;
         let seg = |label: String, active: bool, show: bool| {
             button(text(label).size(13))
-                .style(move |_: &iced::Theme, status| face_segment(active, status))
+                .style(move |_: &iced::Theme, status| switch_segment(active, status))
                 .padding([5, 16])
                 .on_press(Message::Video(VideoMsg::Show(show)))
         };
@@ -797,8 +931,9 @@ impl AppState {
                 .spacing(2),
             )
             .padding(3)
+            // Floats over the cover / video: a dark glass chip.
             .style(|_: &iced::Theme| iced::widget::container::Style {
-                background: Some(iced::Background::Color(tk().surface)),
+                background: Some(iced::Background::Color(VIDEO_CHIP)),
                 border: iced::Border::default().rounded(button_r()),
                 ..Default::default()
             })
@@ -810,7 +945,7 @@ impl AppState {
     pub(crate) fn np_video_width(&self) -> f32 {
         if self.np_two_col() {
             // Same width as the cover it replaces.
-            NP_ART * self.np_scale()
+            self.np_art_size()
         } else {
             (self.content_width() - 16.0).clamp(240.0, 640.0)
         }
@@ -1042,10 +1177,6 @@ impl AppState {
                 .on_press(Message::TogglePause)
                 .padding(8),
             side("skip-forward", Message::Next),
-            button(ctrl_box(btn_icon("square", 15.0, tk().text)))
-                .style(icon_hover)
-                .on_press(Message::Stop)
-                .padding(6),
         ]
         .spacing(4)
         .align_y(iced::alignment::Vertical::Center);
@@ -1164,7 +1295,7 @@ impl AppState {
                         "x",
                         self.language.mini_close(),
                         false,
-                        Message::Video(VideoMsg::Pip(false)),
+                        Message::Video(VideoMsg::PipClose),
                     ),
                 ]
                 .spacing(6),
@@ -1232,7 +1363,7 @@ impl AppState {
                 .push(float(top).translate(move |_, _| iced::Vector::new(0.0, -fall)))
                 .push(float(bottom).translate(move |_, _| iced::Vector::new(0.0, rise)));
         }
-        if self.video.pip_hovered {
+        if self.video.pip_hovered || self.video.pip_drag.is_some() {
             let grip = container(
                 mouse_area(Space::new().width(18).height(18))
                     .interaction(iced::mouse::Interaction::ResizingDiagonallyDown)
@@ -1251,7 +1382,7 @@ impl AppState {
             },
         ))
         .on_enter(Message::Video(VideoMsg::PipHover(true)))
-        .on_move(|_| Message::Video(VideoMsg::PipHover(true)))
+        .on_move(|at| Message::Video(VideoMsg::PipPointer(at)))
         .on_exit(Message::Video(VideoMsg::PipHover(false)))
         .into()
     }
@@ -1325,7 +1456,38 @@ fn chip_style(status: iced::widget::button::Status) -> iced::widget::button::Sty
     }
 }
 
-/// One Song / Video segment: the accent pill when active.
+/// One Song / Video segment over the art: the accent pill when
+/// active, light text on the dark chip otherwise.
+fn switch_segment(
+    active: bool,
+    status: iced::widget::button::Status,
+) -> iced::widget::button::Style {
+    let hovered = matches!(
+        status,
+        iced::widget::button::Status::Hovered | iced::widget::button::Status::Pressed
+    );
+    iced::widget::button::Style {
+        background: if active {
+            Some(iced::Background::Color(tk().accent))
+        } else if hovered {
+            Some(iced::Background::Color(VIDEO_CHIP_HOVER))
+        } else {
+            None
+        },
+        text_color: if active {
+            tk().on_accent
+        } else if hovered {
+            ART_FG
+        } else {
+            iced::Color { a: 0.8, ..ART_FG }
+        },
+        border: iced::Border::default().rounded(button_r()),
+        ..Default::default()
+    }
+}
+
+/// A pill button on the app's surfaces (quality list rows, the "Play
+/// here" chip): the accent pill when active.
 fn face_segment(active: bool, status: iced::widget::button::Status) -> iced::widget::button::Style {
     let hovered = matches!(
         status,
@@ -1418,6 +1580,25 @@ pub(crate) fn pip_snap(prev: iced::Size, now: iced::Size, aspect: f32) -> iced::
     fit_min(snapped, aspect)
 }
 
+/// PiP size under a corner drag: started at `start` with the window
+/// at `from`, the pointer now at `at` (window coordinates, the top-left
+/// fixed). Whichever edge leads, on the video's shape, between
+/// [`PIP_MIN`] and [`PIP_MAX_W`] wide.
+pub(crate) fn pip_drag_size(
+    from: iced::Size,
+    start: iced::Point,
+    at: iced::Point,
+    aspect: f32,
+) -> iced::Size {
+    if aspect <= 0.0 || !aspect.is_finite() || from.width <= 0.0 || from.height <= 0.0 {
+        return from;
+    }
+    let k = ((from.width + at.x - start.x) / from.width)
+        .max((from.height + at.y - start.y) / from.height);
+    let w = (from.width * k).min(PIP_MAX_W);
+    fit_min(iced::Size::new(w, w / aspect), aspect)
+}
+
 /// Grow a size (aspect kept) until it fits [`PIP_MIN`], then round.
 fn fit_min(size: iced::Size, aspect: f32) -> iced::Size {
     let k = (PIP_MIN.width / size.width)
@@ -1433,12 +1614,14 @@ fn same_size(a: iced::Size, b: iced::Size) -> bool {
 }
 
 /// The picture-in-picture window: frameless, on top, video shaped.
-fn pip_window_settings(size: iced::Size) -> iced::window::Settings {
+/// Only Hyprland resizes it itself (`resizable`): elsewhere the corner
+/// grip is the one way to resize, so edges never bend its shape.
+fn pip_window_settings(size: iced::Size, resizable: bool) -> iced::window::Settings {
     iced::window::Settings {
         size,
         min_size: Some(PIP_MIN),
         decorations: false,
-        resizable: true,
+        resizable,
         level: iced::window::Level::AlwaysOnTop,
         #[cfg(target_os = "linux")]
         platform_specific: iced::window::settings::PlatformSpecific {
@@ -1447,6 +1630,26 @@ fn pip_window_settings(size: iced::Size) -> iced::window::Settings {
         },
         ..Default::default()
     }
+}
+
+/// Hyprland: hold the PiP to its shape while the compositor resizes it.
+fn pip_keep_aspect(hyprland: bool) -> iced::Task<Message> {
+    #[cfg(target_os = "linux")]
+    if hyprland {
+        return iced::Task::perform(
+            crate::mini_player::blocking(|| {
+                yutu_desktop::hyprland::keep_aspect(yutu_desktop::hyprland::PIP_CLASS)
+            }),
+            |r| {
+                if let Some(Err(e)) = r {
+                    yutu_core::app_log::warn("video", format_args!("pip aspect: {e}"));
+                }
+                Message::NoOp
+            },
+        );
+    }
+    let _ = hyprland;
+    iced::Task::none()
 }
 
 /// Resolve the video's streams off the UI thread.
@@ -1745,6 +1948,54 @@ mod tests {
     }
 
     #[test]
+    fn the_pip_close_button_only_closes_it() {
+        let mut s = state();
+        s.drawer_open = false;
+        let _ = s.update(Message::Video(VideoMsg::Pip(true)));
+        let _ = s.update(Message::Video(VideoMsg::PipClose));
+        assert!(s.video.pip.is_none());
+        // Unlike Back to app, Now Playing stays as it was.
+        assert!(!s.drawer_open);
+    }
+
+    #[test]
+    fn pip_corner_drag_keeps_the_video_shape() {
+        let wide = 16.0 / 9.0;
+        let from = iced::Size::new(480.0, 270.0);
+        let start = iced::Point::new(470.0, 260.0);
+        // Pulled right: the height follows.
+        assert_eq!(
+            pip_drag_size(from, start, iced::Point::new(630.0, 270.0), wide),
+            iced::Size::new(640.0, 360.0)
+        );
+        // Pulled down: the width follows (whichever edge leads).
+        assert_eq!(
+            pip_drag_size(from, start, iced::Point::new(480.0, 340.0), wide),
+            iced::Size::new(622.0, 350.0)
+        );
+        // Pushed in: never under the minimum, never over the maximum.
+        assert_eq!(
+            pip_drag_size(from, start, iced::Point::new(0.0, 0.0), wide),
+            PIP_MIN
+        );
+        assert_eq!(
+            pip_drag_size(from, start, iced::Point::new(9000.0, 0.0), wide).width,
+            PIP_MAX_W
+        );
+        // The drag follows the pointer and ends on release.
+        let mut s = state();
+        let _ = s.update(Message::Video(VideoMsg::Pip(true)));
+        s.video.pip_drag = Some((start, from));
+        let _ = s.update(Message::Video(VideoMsg::PipResizeMove(iced::Point::new(
+            630.0, 270.0,
+        ))));
+        let size = s.video.pip_size.expect("size");
+        assert!((size.width / size.height - s.video.aspect()).abs() < 0.01);
+        let _ = s.update(Message::Video(VideoMsg::PipResizeEnd));
+        assert!(s.video.pip_drag.is_none());
+    }
+
+    #[test]
     fn pip_resizes_snap_to_the_video_shape() {
         let wide = 16.0 / 9.0;
         let prev = iced::Size::new(480.0, 270.0);
@@ -1928,20 +2179,25 @@ mod tests {
     #[test]
     fn quality_switch_parks_ahead_then_swaps_on_the_clock() {
         use SwitchStep::*;
-        // Playing: park 3s ahead, wait while the old stream plays on.
-        assert_eq!(switch_step(None, 10.0, true, false), Park(13.0));
-        assert_eq!(switch_step(Some(13.0), 11.0, true, true), Wait);
+        let lead = SWITCH_LEAD_SECS;
+        // Playing: park just ahead, wait while the old stream plays on.
+        assert_eq!(switch_step(None, 10.0, true, false, lead), Park(11.0));
+        assert_eq!(switch_step(Some(11.0), 10.5, true, true, lead), Wait);
         // The clock reaches the spot: swap only once its frame is there.
-        assert_eq!(switch_step(Some(13.0), 13.0, true, true), Swap);
-        assert_eq!(switch_step(Some(13.0), 13.1, true, false), Wait);
-        // Not ready in time: park ahead again (the old one keeps going).
-        assert_eq!(switch_step(Some(13.0), 13.4, true, false), Park(16.4));
+        assert_eq!(switch_step(Some(11.0), 11.0, true, true, lead), Swap);
+        assert_eq!(switch_step(Some(11.0), 11.1, true, false, lead), Wait);
+        // Not ready in time: park ahead again (the old one keeps going),
+        // further each miss, never past the cap.
+        assert_eq!(switch_step(Some(11.0), 11.4, true, false, lead), Park(12.4));
+        assert_eq!(next_switch_lead(1.0), 2.0);
+        assert_eq!(next_switch_lead(2.0), SWITCH_LEAD_MAX_SECS);
+        assert_eq!(next_switch_lead(SWITCH_LEAD_MAX_SECS), SWITCH_LEAD_MAX_SECS);
         // A seek back far before the spot parks ahead of the new time.
-        assert_eq!(switch_step(Some(13.0), 2.0, true, false), Park(5.0));
+        assert_eq!(switch_step(Some(11.0), 2.0, true, false, lead), Park(3.0));
         // Paused: park on the clock and swap as soon as it shows.
-        assert_eq!(switch_step(Some(13.0), 10.0, false, true), Park(10.0));
-        assert_eq!(switch_step(Some(10.0), 10.0, false, false), Wait);
-        assert_eq!(switch_step(Some(10.0), 10.0, false, true), Swap);
+        assert_eq!(switch_step(Some(13.0), 10.0, false, true, lead), Park(10.0));
+        assert_eq!(switch_step(Some(10.0), 10.0, false, false, lead), Wait);
+        assert_eq!(switch_step(Some(10.0), 10.0, false, true, lead), Swap);
     }
 
     #[test]

@@ -966,9 +966,33 @@ impl AppState {
             }),
             None => iced::Subscription::none(),
         };
+        // A PiP corner drag follows the pointer past the window's edge.
+        let pip_drag = match self.video.pip {
+            Some(pip) if self.video.pip_drag.is_some() => {
+                iced::event::listen_with(|event, _status, window| match event {
+                    iced::Event::Mouse(iced::mouse::Event::CursorMoved { position }) => {
+                        Some((window, Some(position)))
+                    }
+                    iced::Event::Mouse(iced::mouse::Event::ButtonReleased(
+                        iced::mouse::Button::Left,
+                    )) => Some((window, None)),
+                    _ => None,
+                })
+                .with(pip)
+                .filter_map(|(id, (window, at))| {
+                    use crate::video_view::VideoMsg;
+                    (id == window).then_some(Message::Video(match at {
+                        Some(at) => VideoMsg::PipResizeMove(at),
+                        None => VideoMsg::PipResizeEnd,
+                    }))
+                })
+            }
+            _ => iced::Subscription::none(),
+        };
         iced::Subscription::batch([
             video,
             pip_resized,
+            pip_drag,
             keys,
             swipe_nav,
             suggest_keys,

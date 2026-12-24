@@ -10,12 +10,16 @@
   the buttons that appear when you hover the video (`ctl video`) (#184).
 - Full screen and picture-in-picture videos have their own player
   controls; full screen also picks the quality, 360p to 1080p (#184).
-- The picture-in-picture window keeps the video's shape when resized,
-  and replaces the mini player: only one is open at a time (#184).
+- The picture-in-picture window resizes from its corner on the video's
+  shape, and replaces the mini player: only one is open at a time (#184).
+- Picture-in-picture Close leaves focus where it was; Back to app is
+  the button that brings the app forward (#184).
 - Video controls slide in from the window edge, and changing the video
-  quality switches over smoothly without stopping the picture (#184).
+  quality switches over within about a second, picture kept (#184).
 - Music videos draw without flicker at 720p and 1080p, and pause while
   nothing on screen shows them (#184).
+- A music video whose stream breaks off mid-song picks up again instead
+  of freezing (#184).
 - Song info in the song menu: album, artist, length and the song's
   credits (who performed, wrote and produced it) (#204).
 - The lyrics end with the song's credits, like a footnote, when
