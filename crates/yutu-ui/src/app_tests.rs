@@ -59,9 +59,13 @@ fn test_state() -> AppState {
     s.update_checking = false;
     // The sign-in helper is whatever this machine has on PATH: tests
     // that need one set it themselves.
+    // Same for a saved session: tests start signed out (a developer's
+    // own sign-in would flip the History page to its YouTube copy).
     #[cfg(feature = "innertube")]
     {
         s.sign_in_helper = None;
+        s.logged_in = false;
+        s.cookie_logged_in = false;
     }
     // Unit-test scaffolding: seed the catalog so id-based flows resolve.
     // User-visible views never read fixtures.
@@ -1963,6 +1967,43 @@ fn playlist_search_click_queues_the_full_playlist() {
     assert!(s.playlist_filter.is_empty());
 }
 
+/// Songs added in the same second (YouTube Music bulk adds share one
+/// add time) keep their manual order in both directions, like the
+/// website does.
+#[test]
+fn playlist_sort_ties_keep_manual_order() {
+    let mut s = test_state();
+    let tracks: Vec<Track> = ["a", "b", "c"]
+        .iter()
+        .map(|id| mk_track(id, id, "Someone"))
+        .collect();
+    s.user_playlists.push(Playlist {
+        id: "u1".into(),
+        title: "Bulk".into(),
+        tracks,
+    });
+    s.playlist_added.insert(
+        "u1".into(),
+        [
+            ("a".to_string(), 100),
+            ("b".to_string(), 100),
+            ("c".to_string(), 50),
+        ]
+        .into_iter()
+        .collect(),
+    );
+    let p = s.find_playlist("u1").expect("playlist");
+    let ids = |v: Vec<Track>| v.into_iter().map(|t| t.id).collect::<Vec<_>>();
+    assert_eq!(
+        ids(s.playlist_ordered_tracks_with(&p, PlaylistSort::NewestFirst)),
+        vec!["a", "b", "c"]
+    );
+    assert_eq!(
+        ids(s.playlist_ordered_tracks_with(&p, PlaylistSort::OldestFirst)),
+        vec!["c", "a", "b"]
+    );
+}
+
 #[test]
 fn playlist_sort_orders_tracks_all_picks() {
     let mut s = test_state();
@@ -2182,6 +2223,53 @@ fn playlist_manual_drag_reorders_and_persists() {
         index: 0,
     });
     assert!(s.pl_drag.is_none());
+}
+
+/// Reordering a YouTube Music playlist queues an `order` push (so a
+/// sync cannot undo it before it lands); only a push of the current
+/// order clears it, a stale one keeps it queued.
+#[cfg(feature = "innertube")]
+#[test]
+fn server_playlist_drag_queues_an_order_push() {
+    let mut s = test_state();
+    let pid = "PLorder123".to_string();
+    let tracks: Vec<Track> = ["t0", "t1", "t2"]
+        .iter()
+        .map(|id| mk_track(id, id, "A"))
+        .collect();
+    LibraryStore::open(&s.library_path)
+        .unwrap()
+        .sync_server_playlist(&pid, "Road", &tracks)
+        .unwrap();
+    s.user_playlists.push(Playlist {
+        id: pid.clone(),
+        title: "Road".into(),
+        tracks,
+    });
+    s.refresh_playlist_added(&pid);
+    let _ = s.update(Message::PlDragStart {
+        playlist_id: pid.clone(),
+        index: 0,
+    });
+    let _ = s.update(Message::PlDragSlot(3));
+    let _ = s.update(Message::DragEnd);
+    assert!(s.has_pending_op("order", Some(&pid), None));
+    assert!(
+        s.playlist_has_pending(&pid),
+        "sync must keep the local order"
+    );
+    let synced = |order: &[&str]| Message::ServerPlaylistSynced {
+        detail: String::new(),
+        op: PlaylistSyncOp::Order {
+            playlist_id: pid.clone(),
+            order: order.iter().map(|id| id.to_string()).collect(),
+        },
+        result: Ok(()),
+    };
+    let _ = s.update(synced(&["t0", "t1", "t2"]));
+    assert!(s.has_pending_op("order", Some(&pid), None), "stale push");
+    let _ = s.update(synced(&["t1", "t2", "t0"]));
+    assert!(!s.has_pending_op("order", Some(&pid), None));
 }
 
 #[test]
@@ -2509,8 +2597,17 @@ fn artist_album_sub_skips_empty_parts() {
 #[test]
 fn artist_show_more_opens_own_page_and_back_returns() {
     let mut s = test_state();
+    s.page_artists.push(Artist {
+        id: "UCx".into(),
+        name: "Queen".into(),
+        thumbnail_url: None,
+    });
     let _ = s.update(Message::OpenArtist("UCx".into()));
-    // "Show more" opens a separate page (the artist page never grows,
+    // The full list (and the server's song count) starts loading with
+    // the artist page, so "Show all" usually opens at once.
+    #[cfg(feature = "innertube")]
+    assert_eq!(s.artist_full_loading.as_deref(), Some("UCx"));
+    // "Show all" opens a separate page (the artist page never grows,
     // so its shelves stay put); back returns to the artist.
     let _ = s.update(Message::OpenArtistSongs("UCx".into()));
     assert_eq!(s.route, Route::ArtistSongs("UCx".into()));
@@ -2537,7 +2634,10 @@ fn artist_page_popular_stays_at_five_rows() {
     s.artist_full_loading = Some("UCq".into());
     let _ = s.update(Message::ArtistFullLoaded {
         channel_id: "UCq".into(),
-        result: Ok(full),
+        result: Ok(yutu_core::ArtistSongList {
+            tracks: full,
+            total: Some(12),
+        }),
     });
     let _ = s.update(Message::OpenArtist("UCq".into()));
     let size = iced::Size::new(1280.0, 800.0);
@@ -2546,7 +2646,10 @@ fn artist_page_popular_stays_at_five_rows() {
         let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), size, s.view());
         assert!(sim.find("Song 4").is_ok());
         assert!(sim.find("Song 5").is_err());
-        let _ = sim.click("Show more");
+        // The header states the server's song count, not the local
+        // catalog's (no albums count: the server gives none).
+        assert!(sim.find("12 songs · 30 min").is_ok());
+        let _ = sim.click("Show all");
         let msgs: Vec<Message> = sim.into_messages().collect();
         assert!(
             msgs.iter()
@@ -2558,6 +2661,8 @@ fn artist_page_popular_stays_at_five_rows() {
     let _ = s.update(Message::OpenArtistSongs("UCq".into()));
     let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), size, s.view());
     assert!(sim.find("Song 8").is_ok());
+    // Same server count on the songs page header.
+    assert!(sim.find("12 songs · 30 min").is_ok());
 }
 
 #[test]
@@ -2870,7 +2975,7 @@ fn artist_full_arrival_replaces_head_and_marks_full() {
         let _ = s.update(Message::Animate);
         assert_eq!(s.spin_frame, f0 + 1);
     }
-    // "Show more" fetch swaps in the full ranked shelf.
+    // "Show all" fetch swaps in the full ranked shelf.
     let full: Vec<Track> = (0..8)
         .map(|i| {
             let mut t = mk_track(&format!("v{i}"), &format!("Song {i}"), "Queen");
@@ -2880,7 +2985,10 @@ fn artist_full_arrival_replaces_head_and_marks_full() {
         .collect();
     let _ = s.update(Message::ArtistFullLoaded {
         channel_id: "UCq".into(),
-        result: Ok(full),
+        result: Ok(yutu_core::ArtistSongList {
+            tracks: full,
+            total: None,
+        }),
     });
     assert_eq!(s.artist_full_loading, None);
     assert!(s.artist_full.contains("UCq"));
@@ -3414,6 +3522,174 @@ fn history_page_groups_by_recency() {
         .flat_map(|(_, rows)| rows.iter().map(|t| t.id.as_str()))
         .collect();
     assert_eq!(ids, vec!["h1", "h2", "h3", "h4", "h5", "h6", "h7"]);
+}
+
+#[cfg(feature = "innertube")]
+fn server_snap(s: &AppState, fetched_at: i64, rows: &[(&str, &str)]) -> ServerHistorySnap {
+    ServerHistorySnap {
+        gen: s.session_gen,
+        fetched_at,
+        rows: rows
+            .iter()
+            .map(|(period, id)| (yutu_core::server_period(period), (*id).to_string()))
+            .collect(),
+    }
+}
+
+#[cfg(feature = "innertube")]
+#[test]
+fn history_page_shows_the_account_history_when_signed_in() {
+    let mut s = test_state();
+    for id in ["local", "fresh", "phone", "web", "old"] {
+        s.catalog.insert(id.into(), mk_track(id, id, "A"));
+    }
+    let fetched = HIST_NOW - 600;
+    // Local log: one play after the fetch (not on YouTube's list yet),
+    // and an older one YouTube already lists as "phone".
+    s.history_full = vec![
+        hist_entry("fresh", HIST_NOW - 60),
+        hist_entry("local", HIST_NOW - 7_200),
+    ];
+    s.server_history = Some(server_snap(
+        &s,
+        fetched,
+        &[
+            ("Hoy", "phone"),
+            ("Hoy", "fresh"),
+            ("Last week", "web"),
+            ("noviembre de 2026", "old"),
+        ],
+    ));
+    // Signed out: the local log, as before.
+    s.logged_in = false;
+    s.cookie_logged_in = false;
+    let (groups, total) = s.history_groups(HIST_NOW, usize::MAX);
+    assert_eq!(total, 2);
+    assert!(!s.history_is_synced());
+    assert_eq!(groups[0].0, "Today");
+
+    s.cookie_logged_in = true;
+    assert!(s.history_is_synced());
+    let (groups, total) = s.history_groups(HIST_NOW, usize::MAX);
+    let flat: Vec<(&str, Vec<&str>)> = groups
+        .iter()
+        .map(|(h, rows)| (h.as_str(), rows.iter().map(|t| t.id.as_str()).collect()))
+        .collect();
+    // The new play tops the list and is not repeated below; "Hoy"
+    // merges with the local Today; the local-only older play is gone
+    // (YouTube's list is the source); month names pass through.
+    assert_eq!(
+        flat,
+        vec![
+            ("Today", vec!["fresh", "phone"]),
+            ("Last week", vec!["web"]),
+            ("noviembre de 2026", vec!["old"]),
+        ]
+    );
+    assert_eq!(total, 4);
+
+    // A copy from another session never shows: the new one is awaited.
+    s.session_gen += 1;
+    assert!(!s.history_is_synced());
+    assert!(s.history_server_pending());
+    assert_eq!(s.history_groups(HIST_NOW, usize::MAX).1, 0);
+}
+
+#[cfg(feature = "innertube")]
+#[test]
+fn history_page_waits_on_a_skeleton_not_the_local_log() {
+    let mut s = test_state();
+    s.catalog
+        .insert("local".into(), mk_track("local", "Local", "A"));
+    s.history_full = vec![hist_entry("local", HIST_NOW - 60)];
+    s.route = Route::History;
+    // Signed out: the local log, no skeleton.
+    s.logged_in = false;
+    s.cookie_logged_in = false;
+    assert!(!s.history_server_pending());
+    assert_eq!(s.history_groups(HIST_NOW, usize::MAX).1, 1);
+    // Signed in, first fetch pending: no rows (never the local log
+    // swapped out a moment later), and the skeleton pulses.
+    s.cookie_logged_in = true;
+    assert!(s.history_server_pending());
+    assert!(s.skeleton_showing());
+    assert_eq!(s.history_groups(HIST_NOW, usize::MAX).1, 0);
+    assert!(s.history_rows(HIST_NOW).is_empty());
+    let _ = s.history_view();
+    // The first fetch fails: stop waiting, show the local log.
+    let _ = s.update(Message::ServerHistoryLoaded {
+        gen: s.session_gen,
+        fetched_at: HIST_NOW,
+        result: Err("offline".into()),
+    });
+    assert!(!s.history_server_pending());
+    assert_eq!(s.history_groups(HIST_NOW, usize::MAX).1, 1);
+    // A later success takes over.
+    let _ = s.update(Message::ServerHistoryLoaded {
+        gen: s.session_gen,
+        fetched_at: HIST_NOW - 600,
+        result: Ok(vec![yutu_core::ServerHistoryEntry {
+            period: "Today".into(),
+            track: mk_track("srv", "Server", "A"),
+        }]),
+    });
+    assert!(s.history_is_synced());
+    assert!(!s.history_server_pending());
+}
+
+#[cfg(feature = "innertube")]
+#[test]
+fn server_history_fetch_is_paced_and_only_on_the_history_page() {
+    let mut s = test_state();
+    s.cookie_logged_in = true;
+    let t0 = std::time::Instant::now();
+    s.route = Route::Home;
+    let _ = s.server_history_tick(t0);
+    assert!(!s.server_history_busy, "other pages never fetch");
+    s.route = Route::History;
+    let _ = s.server_history_tick(t0);
+    assert!(s.server_history_busy);
+    // A stale answer (old session) is dropped; a current one lands.
+    let entry = yutu_core::ServerHistoryEntry {
+        period: "Today".into(),
+        track: mk_track("srv", "Server Song", "A"),
+    };
+    let _ = s.update(Message::ServerHistoryLoaded {
+        gen: s.session_gen + 1,
+        fetched_at: HIST_NOW,
+        result: Ok(vec![entry.clone()]),
+    });
+    assert!(!s.server_history_busy);
+    assert!(s.server_history.is_none());
+    // Within the interval nothing refires.
+    let _ = s.server_history_tick(t0 + std::time::Duration::from_secs(5));
+    assert!(!s.server_history_busy);
+    let _ = s.update(Message::ServerHistoryLoaded {
+        gen: s.session_gen,
+        fetched_at: HIST_NOW,
+        result: Ok(vec![entry]),
+    });
+    assert!(s.catalog.contains_key("srv"));
+    assert_eq!(s.server_history.as_ref().unwrap().rows.len(), 1);
+    // A failure keeps the copy.
+    let _ = s.update(Message::ServerHistoryLoaded {
+        gen: s.session_gen,
+        fetched_at: HIST_NOW,
+        result: Err("offline".into()),
+    });
+    assert_eq!(s.server_history.as_ref().unwrap().rows.len(), 1);
+    // Past the interval it refreshes.
+    let later = t0 + std::time::Duration::from_secs(SERVER_HISTORY_REFRESH_SECS);
+    let _ = s.server_history_tick(later);
+    assert!(s.server_history_busy);
+}
+
+#[test]
+fn times_past_an_hour_show_hours() {
+    assert_eq!(fmt_time(215.0), "3:35");
+    assert_eq!(fmt_time(3_599.0), "59:59");
+    assert_eq!(fmt_time(3_746.0), "1:02:26");
+    assert_eq!(fmt_time(-4.0), "0:00");
 }
 
 #[test]
@@ -6679,6 +6955,20 @@ fn sidebar_and_right_tabs_switch() {
     assert!(s.right_pinned);
     let _ = s.update(Message::ToggleRightPin);
     assert!(!s.right_pinned);
+}
+
+#[test]
+fn panel_pins_survive_restarts() {
+    let mut s = test_state();
+    let _ = s.update(Message::ToggleSidebarPin);
+    let (reopened, _) = AppState::with_library_path(s.library_path.clone());
+    assert!(!reopened.sidebar_pinned && !reopened.sidebar_latched);
+    assert!(reopened.right_pinned && reopened.right_latched);
+    let _ = s.update(Message::ToggleSidebarPin);
+    let _ = s.update(Message::ToggleRightPin);
+    let (reopened, _) = AppState::with_library_path(s.library_path.clone());
+    assert!(reopened.sidebar_pinned && reopened.sidebar_latched);
+    assert!(!reopened.right_pinned && !reopened.right_latched);
 }
 
 #[cfg(feature = "innertube")]
@@ -13653,49 +13943,123 @@ fn mini_ticker_long_lines_stay_inside_their_slots() {
 }
 
 #[test]
-fn mini_position_is_remembered_across_opens_and_restarts() {
-    use crate::mini_player::{format_mini_pos, mini_window_settings, parse_mini_pos, MiniPlatform};
+fn mini_player_always_opens_centered_on_the_main_window() {
+    use crate::mini_player::{mini_open_position, mini_window_settings, MiniPlatform};
+    let mini = iced::Size::new(380.0, 112.0);
+    let main_at = Some(iced::Point::new(100.0, 50.0));
+    let main = Some(iced::Size::new(1280.0, 720.0));
+    for p in [
+        MiniPlatform::X11,
+        MiniPlatform::MacOs,
+        MiniPlatform::Windows,
+    ] {
+        assert_eq!(
+            mini_open_position(main_at, main, mini, p),
+            Some(iced::Point::new(550.0, 354.0))
+        );
+    }
+    // Wayland clients cannot place windows (Hyprland goes via hyprctl).
     assert_eq!(
-        parse_mini_pos(&format_mini_pos(iced::Point::new(12.4, -30.6))),
-        Some(iced::Point::new(12.0, -31.0))
+        mini_open_position(main_at, main, mini, MiniPlatform::Hyprland),
+        None
     );
-    assert_eq!(parse_mini_pos("nope"), None);
-    assert_eq!(parse_mini_pos("1,NaN"), None);
-    // No saved spot: the first placement (top-right); saved: exactly it.
+    assert_eq!(
+        mini_open_position(main_at, main, mini, MiniPlatform::Wayland),
+        None
+    );
+    // Main window not placed yet: the platform's fallback spot.
+    assert_eq!(
+        mini_open_position(None, main, mini, MiniPlatform::X11),
+        None
+    );
     assert!(matches!(
-        mini_window_settings(iced::Size::new(380.0, 112.0), None, MiniPlatform::X11).position,
+        mini_window_settings(mini, None, MiniPlatform::X11).position,
         iced::window::Position::SpecificWith(_)
     ));
     assert!(matches!(
-        mini_window_settings(
-            iced::Size::new(380.0, 112.0),
-            Some(iced::Point::new(5.0, 6.0)),
-            MiniPlatform::X11
-        ).position,
+        mini_window_settings(mini, Some(iced::Point::new(5.0, 6.0)), MiniPlatform::X11).position,
         iced::window::Position::Specific(p) if p == iced::Point::new(5.0, 6.0)
     ));
+    // Moving the mini does not change where the next open lands.
     let mut s = test_state();
+    s.main_pos = main_at;
+    s.window = main;
     let _ = s.update(Message::OpenMiniPlayer);
-    let _ = s.update(Message::MiniMoved(iced::Point::new(700.0, 40.0)));
     let _ = s.update(Message::MiniMoved(iced::Point::new(800.0, 50.0)));
     assert_eq!(s.mini_pos, Some(iced::Point::new(800.0, 50.0)));
-    let _ = s.update(Message::MiniClose);
-    // Saved on close, back after a restart.
+    let _ = s.update(Message::MiniRestore);
     let (again, _) = AppState::with_library_path(s.library_path.clone());
-    assert_eq!(again.mini_pos, Some(iced::Point::new(800.0, 50.0)));
-    // A position read back after close (Hyprland) is saved at once.
-    let _ = s.update(Message::MiniMoved(iced::Point::new(90.0, 60.0)));
-    let (again, _) = AppState::with_library_path(s.library_path.clone());
-    assert_eq!(again.mini_pos, Some(iced::Point::new(90.0, 60.0)));
-    // Quitting (main window closed) with the mini open keeps its spot.
+    assert_eq!(again.mini_pos, None, "never persisted");
+}
+
+#[test]
+fn closing_mini_window_draws_nothing_until_it_is_gone() {
+    let mut s = test_state();
+    s.main_window = Some(iced::window::Id::unique());
+    let _ = s.update(Message::OpenMiniPlayer);
+    let mini = s.mini.unwrap().id;
+    let _ = s.update(Message::MiniRestore);
+    // Closed but not unmapped yet: blank, not the main view squeezed in.
+    assert_eq!(s.mini_closing.map(|(id, _)| id), Some(mini));
+    let main = s.main_window.unwrap();
+    let _ = s.update(Message::WindowClosed(mini));
+    assert_eq!(s.mini_closing, None);
+    assert_eq!(s.main_window, Some(main), "the main window stays");
+}
+
+#[test]
+fn mini_player_closes_the_main_window_and_open_brings_it_back() {
+    let mut s = test_state();
     let main = iced::window::Id::unique();
     s.main_window = Some(main);
+    s.window = Some(iced::Size::new(1000.0, 700.0));
     let _ = s.update(Message::OpenMiniPlayer);
-    let _ = s.update(Message::MiniMoved(iced::Point::new(300.0, 20.0)));
+    assert!(s.mini.is_some());
+    assert!(s.main_closed);
+    assert_eq!(s.main_window, None);
+    // The main window's own close event does not quit: the mini player
+    // stays up and the app keeps running.
+    let _ = s.update(Message::MainMaximized(true));
     let _ = s.update(Message::WindowClosed(main));
+    assert!(s.mini.is_some());
+    // Open: the mini player closes, a new main window opens.
+    let _ = s.update(Message::MiniRestore);
     assert!(s.mini.is_none());
-    let (again, _) = AppState::with_library_path(s.library_path.clone());
-    assert_eq!(again.mini_pos, Some(iced::Point::new(300.0, 20.0)));
+    assert!(!s.main_closed);
+    assert!(s.main_window.is_some_and(|id| id != main));
+    assert!(s.main_maximized, "reopens maximized like it was");
+    // Close puts the main window back too (never windowless: a Dock
+    // click could not bring it back).
+    let _ = s.update(Message::OpenMiniPlayer);
+    assert!(s.main_closed);
+    let _ = s.update(Message::MiniClose);
+    assert!(s.mini.is_none());
+    assert!(!s.main_closed && s.main_window.is_some());
+    // So does the mini window closed from outside (compositor, Alt+F4).
+    let _ = s.update(Message::OpenMiniPlayer);
+    let mini = s.mini.unwrap().id;
+    let _ = s.update(Message::WindowClosed(mini));
+    assert!(s.mini.is_none());
+    assert!(!s.main_closed && s.main_window.is_some());
+    // A second launch (or `ctl show`) shows it with the mini still up.
+    let _ = s.update(Message::OpenMiniPlayer);
+    let _ = s.update(Message::ShowMainWindow);
+    assert!(s.mini.is_some());
+    assert!(!s.main_closed && s.main_window.is_some());
+    // Showing a visible main window only focuses it (no new window).
+    let shown = s.main_window;
+    let _ = s.update(Message::ShowMainWindow);
+    assert_eq!(s.main_window, shown);
+}
+
+#[test]
+fn mpris_raise_reopens_the_main_window() {
+    let mut s = test_state();
+    s.main_window = Some(iced::window::Id::unique());
+    let _ = s.update(Message::OpenMiniPlayer);
+    assert!(s.main_closed);
+    let _ = s.apply_player_command(yutu_desktop::PlayerCommand::Raise);
+    assert!(!s.main_closed && s.main_window.is_some());
 }
 
 #[test]
@@ -17611,10 +17975,13 @@ fn explicit_songs_carry_the_label_and_hide_from_lists() {
     s.artist_full_loading = Some("UCe".into());
     let _ = s.update(Message::ArtistFullLoaded {
         channel_id: "UCe".into(),
-        result: Ok(vec![
-            mk_explicit("e1", "Loud Song", "Band"),
-            mk_track("c1", "Clean Song", "Band"),
-        ]),
+        result: Ok(yutu_core::ArtistSongList {
+            tracks: vec![
+                mk_explicit("e1", "Loud Song", "Band"),
+                mk_track("c1", "Clean Song", "Band"),
+            ],
+            total: None,
+        }),
     });
     let _ = s.update(Message::OpenArtistSongs("UCe".into()));
     let size = iced::Size::new(1280.0, 800.0);

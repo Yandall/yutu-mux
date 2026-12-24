@@ -408,6 +408,7 @@ impl AppState {
                 self.queue.repeat = mode;
                 self.status = self.language.desktop_repeat(self.queue.repeat);
             }
+            C::Raise => return self.show_main_window(),
         }
         iced::Task::none()
     }

@@ -12,6 +12,7 @@ mod seek_bar;
 
 pub use i18n::Language;
 
+mod activation;
 mod app;
 mod app_state;
 mod catalog;

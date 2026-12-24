@@ -11,7 +11,7 @@
 use serde_json::Value;
 
 use crate::innertube::{is_play_count, parse_duration_secs};
-use crate::models::Track;
+use crate::models::{ArtistSongList, Track};
 use crate::raw_search::{SearchAuth, ORIGIN};
 
 const BROWSE_URL: &str =
@@ -26,13 +26,78 @@ const BROWSE_URL: &str =
 /// (the once-per-id guard would otherwise skip every refetch).
 const SHELF_TIMEOUT_SECS: u64 = 25;
 
-pub async fn raw_shelf_tracklist(browse_id: &str) -> Result<Vec<Track>, String> {
-    let body = serde_json::json!({
-        "context": crate::innertube::web_context(),
-        "browseId": browse_id,
-    });
-    let text = post_browse(&body, SHELF_TIMEOUT_SECS).await?;
-    Ok(parse_shelf_tracklist(&text))
+///
+/// The server sends the shelf 100 rows at a time: every continuation
+/// page is followed (`page_with_retries`, same token rules and retries
+/// as playlist reads), so an artist with 356 songs shows all 356. A
+/// page that still fails after its retries ends the read with the rows
+/// so far (a long head beats the 5-song fallback); only a failed first
+/// page is an error.
+pub async fn raw_shelf_tracklist(browse_id: &str) -> Result<ArtistSongList, String> {
+    let mut out: Vec<Track> = Vec::new();
+    let mut total: Option<u32> = None;
+    let fetch = |token: Option<String>| async move {
+        let body = match token {
+            None => serde_json::json!({
+                "context": crate::innertube::web_context(),
+                "browseId": browse_id,
+            }),
+            Some(token) => serde_json::json!({
+                "context": crate::innertube::web_context(),
+                "continuation": token,
+            }),
+        };
+        post_browse(&body, SHELF_TIMEOUT_SECS).await
+    };
+    let read = crate::innertube::page_with_retries(fetch, "artist songs", 300, |json| {
+        if total.is_none() {
+            total = shelf_song_count(json);
+        }
+        for t in parse_shelf_tracklist(json) {
+            if !out.iter().any(|x| x.id == t.id) {
+                out.push(t);
+            }
+        }
+    })
+    .await;
+    match read {
+        Err(e) if out.is_empty() => Err(e),
+        Err(e) => {
+            crate::app_log::warn(
+                "live-detail",
+                format_args!("artist songs cut short at {} rows: {e}", out.len()),
+            );
+            Ok(ArtistSongList { tracks: out, total })
+        }
+        Ok(()) => Ok(ArtistSongList { tracks: out, total }),
+    }
+}
+
+/// Song count a shelf playlist's header states (`"150 songs"`, `"1
+/// song"`, `"1,204 songs"`): the first second-subtitle run that is a
+/// number followed by "song(s)". The request is always `hl=en`, so the
+/// English word is stable. `None` on continuation pages, headers
+/// without a count and garbage.
+pub(crate) fn shelf_song_count(text: &str) -> Option<u32> {
+    let root: Value = serde_json::from_str(text).ok()?;
+    let header = [
+        "/contents/twoColumnBrowseResultsRenderer/tabs/0/tabRenderer/content/sectionListRenderer/contents/0/musicResponsiveHeaderRenderer",
+        "/header/musicResponsiveHeaderRenderer",
+    ]
+    .iter()
+    .find_map(|p| root.pointer(p))?;
+    header
+        .pointer("/secondSubtitle/runs")?
+        .as_array()?
+        .iter()
+        .filter_map(|r| r.get("text").and_then(Value::as_str))
+        .find_map(|t| {
+            let (num, word) = t.trim().split_once(' ')?;
+            if word != "songs" && word != "song" {
+                return None;
+            }
+            num.replace(',', "").parse().ok()
+        })
 }
 
 /// Album browse id (`MPREb_...`) behind an album's audio playlist
@@ -135,7 +200,7 @@ impl BrowseFail {
     }
 }
 
-async fn post_browse_as(
+pub(crate) async fn post_browse_as(
     body: &Value,
     auth: &SearchAuth,
     timeout_secs: u64,
@@ -199,7 +264,8 @@ fn parse_shelf_tracklist(text: &str) -> Vec<Track> {
         .unwrap_or_default()
 }
 
-/// All `musicResponsiveListItemRenderer` rows under the shelf.
+/// All `musicResponsiveListItemRenderer` rows under the shelf (first
+/// page) or of a continuation page.
 /// Tries the two-column layout first, then the single-column one:
 /// the endpoint serves either shape and only a missing shelf (not a
 /// moved one) should fall back.
@@ -207,6 +273,8 @@ fn shelf_rows(root: &Value) -> Vec<Track> {
     const POINTERS: &[&str] = &[
         "/contents/twoColumnBrowseResultsRenderer/secondaryContents/sectionListRenderer/contents/0/musicPlaylistShelfRenderer/contents",
         "/contents/singleColumnBrowseResultsRenderer/tabs/0/tabRenderer/content/sectionListRenderer/contents/0/musicPlaylistShelfRenderer/contents",
+        // Continuation pages (rows 101 and on).
+        "/onResponseReceivedActions/0/appendContinuationItemsAction/continuationItems",
     ];
     let mut out = Vec::new();
     for pointer in POINTERS {
@@ -367,6 +435,67 @@ mod tests {
             } } }
         });
         assert!(shelf_rows(&rows).is_empty());
+    }
+
+    #[test]
+    fn shelf_song_count_reads_the_header() {
+        let page = |runs: Value| {
+            serde_json::json!({"contents": {"twoColumnBrowseResultsRenderer": {"tabs": [{"tabRenderer": {"content":
+                {"sectionListRenderer": {"contents": [{"musicResponsiveHeaderRenderer":
+                    {"secondSubtitle": {"runs": runs}}}]}}}}]}}})
+            .to_string()
+        };
+        let count = |texts: &[&str]| {
+            let runs: Vec<Value> = texts
+                .iter()
+                .map(|t| serde_json::json!({"text": t}))
+                .collect();
+            shelf_song_count(&page(Value::Array(runs)))
+        };
+        assert_eq!(count(&["150 songs", " • ", "20 hours"]), Some(150));
+        assert_eq!(count(&["1,204 songs", " • ", "3 days"]), Some(1204));
+        assert_eq!(count(&["1 song", " • ", "4 minutes"]), Some(1));
+        // Durations and other runs never pose as counts.
+        assert_eq!(count(&["2026", " • ", "20 hours"]), None);
+        assert_eq!(shelf_song_count("{}"), None);
+        assert_eq!(shelf_song_count("not json"), None);
+    }
+
+    /// Rows 101 and on arrive as continuation pages: their rows map
+    /// like the first page's, and both the first page and a
+    /// continuation page hand over the next token, so the read walks
+    /// past the first 100 songs.
+    #[test]
+    fn shelf_continuation_pages_parse_and_chain() {
+        let mut first: Value =
+            serde_json::from_str(include_str!("../fixtures/shelf_songs.json")).unwrap();
+        let more = serde_json::json!({"continuationItemRenderer": {"continuationEndpoint":
+            {"continuationCommand": {"token": "T2"}}}});
+        let shelf = first
+            .pointer_mut("/contents/twoColumnBrowseResultsRenderer/secondaryContents/sectionListRenderer/contents/0/musicPlaylistShelfRenderer/contents")
+            .and_then(Value::as_array_mut)
+            .unwrap();
+        let rows: Vec<Value> = shelf.clone();
+        shelf.push(more.clone());
+        let first = first.to_string();
+        assert_eq!(parse_shelf_tracklist(&first).len(), 2);
+        assert_eq!(
+            crate::innertube::playlist_continuation_token(&first).as_deref(),
+            Some("T2")
+        );
+        let mut items = rows;
+        items.push(more);
+        let next =
+            serde_json::json!({"onResponseReceivedActions": [{"appendContinuationItemsAction":
+            {"continuationItems": items}}]})
+            .to_string();
+        let tracks = parse_shelf_tracklist(&next);
+        assert_eq!(tracks.len(), 2);
+        assert_eq!(tracks[0].title, "Bohemian Rhapsody");
+        assert_eq!(
+            crate::innertube::playlist_continuation_token(&next).as_deref(),
+            Some("T2")
+        );
     }
 }
 

@@ -301,10 +301,10 @@ impl AppState {
                 .map(|ids| ids.iter().filter_map(|i| self.find_track(i)).collect())
                 .unwrap_or_default(),
             Route::History => self
-                .history_full
-                .iter()
+                .history_rows(now_unix())
+                .into_iter()
                 .take(CAP)
-                .filter_map(|e| self.find_track(&e.track_id))
+                .filter_map(|(_, id)| self.find_track(id))
                 .collect(),
             _ => Vec::new(),
         };
@@ -466,10 +466,10 @@ impl AppState {
                 ids
             }
             Route::History => self
-                .history_full
-                .iter()
+                .history_rows(now_unix())
+                .into_iter()
                 .take(CAP)
-                .map(|e| e.track_id.clone())
+                .map(|(_, id)| id.to_string())
                 .collect(),
             Route::PlaylistDetail(id) => self
                 .find_playlist(id)

@@ -20,6 +20,18 @@ use yutu_player::MpvBackend;
 #[allow(unused_imports)]
 use yutu_player::{EqPreset, Queue, RodioBackend, BAND_COUNT, MAX_GAIN_DB, MIN_GAIN_DB};
 
+/// One fetch of the account's YouTube Music history: the session it
+/// belongs to (`session_gen`), when it was read (unix secs: local plays
+/// after it are not on it yet) and its rows, newest first, as
+/// (server period, track id). Tracks live in the catalog.
+#[cfg(feature = "innertube")]
+#[derive(Debug, Clone, Default)]
+pub(crate) struct ServerHistorySnap {
+    pub gen: u64,
+    pub fetched_at: i64,
+    pub rows: Vec<(yutu_core::ServerPeriod, String)>,
+}
+
 pub struct AppState {
     pub route: Route,
     pub search_query: String,
@@ -375,12 +387,16 @@ pub struct AppState {
     /// Live artist top songs: server-ranked ids per channel id (play
     /// counts included). Merged into the catalog on arrival; views
     /// prefer these over the alphabetical catalog fallback. Holds the
-    /// head 5 until "Show more" swaps in the full shelf.
+    /// head 5 until "Show all" swaps in the full shelf.
     pub(crate) artist_top: HashMap<String, Vec<String>>,
     /// Channels whose full ranked shelf has landed (see
     /// [`Self::artist_full_task`]): the expanded view reads all rows,
     /// the collapsed head reads the first 5.
     pub(crate) artist_full: HashSet<String>,
+    /// Song count the server states for a channel's full list ("150
+    /// songs"): the artist header shows it in place of the local
+    /// catalog count. Dropped with the list on eviction.
+    pub(crate) artist_full_count: HashMap<String, u32>,
     /// Live album tracklists: `track_no`-ordered ids per album browse
     /// id. Same merge-then-prefer rule as [`Self::artist_top`].
     pub(crate) album_live: HashMap<String, Vec<String>>,
@@ -703,6 +719,19 @@ pub struct AppState {
     pub(crate) cookie_refresh_busy: bool,
     #[cfg(feature = "innertube")]
     pub(crate) session_gen: u64,
+    /// The account's YouTube Music history as last fetched (History
+    /// page source while signed in), whether a fetch is in flight, and
+    /// when the last one started (refetch pacing, failures included).
+    #[cfg(feature = "innertube")]
+    pub(crate) server_history: Option<ServerHistorySnap>,
+    #[cfg(feature = "innertube")]
+    pub(crate) server_history_busy: bool,
+    #[cfg(feature = "innertube")]
+    pub(crate) server_history_tried: Option<std::time::Instant>,
+    /// Session (`session_gen`) whose first history fetch failed: the
+    /// page stops waiting on it and shows the local log instead.
+    #[cfg(feature = "innertube")]
+    pub(crate) server_history_failed: Option<u64>,
     /// Staged import progress: songs (liked) in the base stage, playlists
     /// done/total, plus the run generation (stale playlist arrivals from
     /// an older run are ignored). Powers the per-playlist status line.
@@ -837,14 +866,21 @@ pub struct AppState {
     /// events alone drive the app's cursor, layout and drag tracking,
     /// and closing it quits the app.
     pub(crate) main_window: Option<iced::window::Id>,
+    /// The mini player closed the main window (`main_window` is None
+    /// then): no window event drives the app until it reopens.
+    pub(crate) main_closed: bool,
+    /// The main window was maximized when the mini player closed it.
+    pub(crate) main_maximized: bool,
     /// The picture-in-picture mini player window, while open.
     pub(crate) mini: Option<crate::mini_player::MiniPlayer>,
+    /// The mini window just closed but not yet gone: it draws nothing
+    /// until the compositor unmaps it (never the main view).
+    pub(crate) mini_closing: Option<(iced::window::Id, crate::mini_player::MiniPlatform)>,
     /// Mini player lyrics ticker open last time (`mini_lyrics` pref).
     pub(crate) mini_lyrics_pref: bool,
-    /// Where the user last left the mini player (`mini_pos` pref):
-    /// logical screen position from window moves (X11, macOS,
-    /// Windows), or Hyprland layout coordinates read via `hyprctl`.
-    /// Other Wayland compositors place it themselves.
+    /// Last reported mini window position (window moves on X11, macOS,
+    /// Windows), shown in `ctl state`. Every open recenters it on the
+    /// main window.
     pub(crate) mini_pos: Option<iced::Point>,
     /// The main window's outer top-left (logical), where the platform
     /// reports it (X11, macOS, Windows; never Wayland): the mini

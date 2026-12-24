@@ -1,5 +1,6 @@
 //! yutu-core: models, backend trait, auth + library store.
 
+pub mod activation;
 pub mod app_log;
 pub mod auth;
 pub mod backend;
@@ -51,6 +52,10 @@ pub mod romaji;
 pub mod scrobble;
 pub mod secure_store;
 pub mod security;
+#[cfg(feature = "innertube")]
+pub mod server_history;
+#[cfg(feature = "innertube")]
+pub use server_history::{fetch_server_history, ClientClock};
 pub mod share;
 pub mod sign_in_window;
 pub mod song_match;
@@ -120,8 +125,9 @@ pub use backend::MockBackend;
 pub use backend::MusicBackend;
 pub use discovery::{forgotten_favorites, weekly_mix};
 pub use history::{
-    history_date, history_day, history_hhmm, history_section, history_section_label, history_week,
-    history_ymd, month_name, HistorySection,
+    history_date, history_day, history_hhmm, history_section, history_section_label,
+    history_section_local, history_week, history_ymd, month_name, server_period, HistorySection,
+    ServerHistoryEntry, ServerPeriod,
 };
 #[cfg(feature = "innertube")]
 pub use innertube::connect_error_is_transient;
@@ -129,6 +135,8 @@ pub use innertube::connect_error_is_transient;
 pub use innertube::split_library_status;
 #[cfg(feature = "innertube")]
 pub use innertube::InnertubeBackend;
+#[cfg(feature = "innertube")]
+pub use innertube::PlaylistRead;
 #[cfg(feature = "innertube")]
 pub use innertube::ResolvedStream;
 #[cfg(feature = "innertube")]
@@ -146,9 +154,9 @@ pub use lyrics_providers::{
 };
 pub use models::{
     hires_thumb_url, Album, Artist, ArtistActions, ArtistPage, ArtistRecs, ArtistShelf,
-    HistoryEntry, HomeChip, HomePage, HomeShelf, Lyrics, LyricsLine, MixedRef, NewPlaylistSpec,
-    Playlist, PlaylistHit, PlaylistPrivacy, QueueSnapshot, SearchAll, SearchResults, ShelfItem,
-    ShelfItemKind, ShelfMore, TopHit, TopKind, Track,
+    ArtistSongList, HistoryEntry, HomeChip, HomePage, HomeShelf, Lyrics, LyricsLine, MixedRef,
+    NewPlaylistSpec, Playlist, PlaylistHit, PlaylistPrivacy, QueueSnapshot, SearchAll,
+    SearchResults, ShelfItem, ShelfItemKind, ShelfMore, TopHit, TopKind, Track,
 };
 #[cfg(feature = "innertube")]
 pub use play_report::report_play;

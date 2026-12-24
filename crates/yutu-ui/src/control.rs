@@ -286,9 +286,9 @@ impl AppState {
             Route::Artist(id) | Route::ArtistSongs(id) => self.artist_display_tracks(id),
             Route::Album(id) => self.album_display_tracks(id),
             Route::History => self
-                .history_full
-                .iter()
-                .filter_map(|e| self.find_track(&e.track_id))
+                .history_rows(now_unix())
+                .into_iter()
+                .filter_map(|(_, id)| self.find_track(id))
                 .take(self.history_limit)
                 .collect(),
             Route::Home if self.home_feed_showing() => self.home_feed_tracks(),
@@ -404,6 +404,8 @@ impl AppState {
     fn control_main_window(&self) -> iced::Task<Option<iced::window::Id>> {
         match self.main_window {
             Some(id) => iced::Task::done(Some(id)),
+            // The mini player closed it: never fall back to the mini.
+            None if self.main_closed => iced::Task::done(None),
             None => iced::window::latest(),
         }
     }
@@ -932,6 +934,7 @@ impl AppState {
                 )],
                 ThemeArg::SkinSize(k) => vec![Message::SkinScaleSelected(k)],
             },
+            Command::Show => vec![Message::ShowMainWindow],
             Command::Mini(arg) => match arg {
                 MiniArg::Toggle => vec![Message::ToggleMiniPlayer],
                 MiniArg::Open => vec![Message::OpenMiniPlayer],

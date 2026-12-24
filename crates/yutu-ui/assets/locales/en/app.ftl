@@ -14,7 +14,7 @@ start-mix = Start mix
 add-to-queue = Add to queue
 remove-from-queue = Remove from queue
 remove-from-autoplay = Remove from autoplay
-show-more = Show more
+show-all = Show all
 show-more-older = Show more ({ $n } older)
 go-to-album = Go to album
 go-to-artist = Go to artist
@@ -200,11 +200,13 @@ no-track-selected = Nothing selected: pick a song to see its lyrics.
 
 history-title = History
 history-plays = { $total } plays
+history-songs = { $total } songs · YouTube Music
 history-matches = { $total } matches
 history-today = Today
 history-yesterday = Yesterday
 history-this-week = This week
 history-this-month = This month
+history-last-week = Last week
 history-older = { $month } { $year }
 
 ## Time & greeting

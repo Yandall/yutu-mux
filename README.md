@@ -31,7 +31,9 @@ Native Rust YouTube Music desktop app. Iced UI (no webview). Linux, macOS, and W
   Playing, the Lyrics page and the mini player, with optional romaji
   under Japanese lyrics so you can sing along.
 - **Mini player**: a small floating, always-on-top window with controls,
-  a progress ring tinted by the cover and a rolling lyrics ticker.
+  a progress ring tinted by the cover and a rolling lyrics ticker. It
+  stands in for the main window, which comes back when you open or
+  close the mini player.
 - **Bring your playlists**: import from YouTube Music, Spotify, Apple
   Music or Deezer links, or a CSV export. Music videos are swapped for
   their song versions, and any playlist exports back to CSV.

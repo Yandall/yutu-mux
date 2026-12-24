@@ -2342,7 +2342,7 @@ impl AppState {
             Message::MiniClose => return self.dismiss_mini_player(),
             Message::MiniCloseYielded(id) => {
                 if self.mini.is_some_and(|m| m.id == id) {
-                    return self.close_mini_player();
+                    return self.close_mini_behind();
                 }
             }
             Message::MiniRestore => return self.restore_from_mini(),
@@ -2351,6 +2351,8 @@ impl AppState {
             Message::MiniDrag => return self.mini_drag(),
             Message::MiniMoved(at) => self.mini_moved(at),
             Message::MainMoved(at) => self.main_pos = Some(at),
+            Message::MainMaximized(max) => self.main_maximized = max,
+            Message::ShowMainWindow => return self.show_main_window(),
             Message::WindowClosed(id) => {
                 // The main window owns the session: closing it quits
                 // (the daemon would otherwise keep running headless).
@@ -2360,7 +2362,7 @@ impl AppState {
                     // Keep the mini player's spot for the next launch.
                     return self.close_mini_player().chain(iced::exit());
                 }
-                self.mini_window_closed(id);
+                return self.mini_window_closed(id);
             }
             Message::LyricRowMeasured(g) => return self.apply_lyric_row(g),
             Message::LyricsResumeFollow => {
@@ -2931,6 +2933,7 @@ impl AppState {
             }
             Message::ToggleSidebarPin => {
                 self.sidebar_pinned = !self.sidebar_pinned;
+                self.persist_pin(SIDEBAR_PINNED_PREF, self.sidebar_pinned);
                 // Recompute the latch from the current cursor so unpinning
                 // with the cursor far away collapses immediately. Y-gated
                 // like CursorMoved so the player strip never expands.
@@ -2941,6 +2944,7 @@ impl AppState {
             }
             Message::ToggleRightPin => {
                 self.right_pinned = !self.right_pinned;
+                self.persist_pin(RIGHT_PINNED_PREF, self.right_pinned);
                 self.right_latched = self.right_pinned
                     || self.cursor.is_some_and(|p| {
                         self.edge_latch(false, p.x, !self.in_player_zone(p.y)) == Some(true)
@@ -3143,6 +3147,7 @@ impl AppState {
                                 ids,
                             ) {
                                 self.artist_full.remove(&evicted);
+                                self.artist_full_count.remove(&evicted);
                             }
                         }
                     }
@@ -3279,15 +3284,16 @@ impl AppState {
                     self.artist_full_loading = None;
                 }
                 match result {
-                    Ok(tracks) => {
+                    Ok(list) => {
                         yutu_core::app_log::info(
                             "live-detail",
                             format_args!(
-                                "artist full arrived: {channel_id} ({} songs)",
-                                tracks.len()
+                                "artist full arrived: {channel_id} ({} songs, header {:?})",
+                                list.tracks.len(),
+                                list.total
                             ),
                         );
-                        let ids = self.merge_live_tracks(tracks);
+                        let ids = self.merge_live_tracks(list.tracks);
                         // Empty answers stay uncached (same retry rule
                         // as the head fetch).
                         if !ids.is_empty() {
@@ -3298,7 +3304,12 @@ impl AppState {
                                 ids,
                             ) {
                                 self.artist_full.remove(&evicted);
+                                self.artist_full_count.remove(&evicted);
                             }
+                            match list.total {
+                                Some(n) => self.artist_full_count.insert(channel_id.clone(), n),
+                                None => self.artist_full_count.remove(&channel_id),
+                            };
                             self.artist_full.insert(channel_id);
                         }
                     }
@@ -3396,6 +3407,8 @@ impl AppState {
                         }
                         #[cfg(feature = "innertube")]
                         tasks.extend(self.artist_page_fetch(&channel));
+                        #[cfg(feature = "innertube")]
+                        tasks.extend(self.artist_full_fetch(&channel));
                         if !tasks.is_empty() {
                             return iced::Task::batch(tasks);
                         }
@@ -3486,20 +3499,13 @@ impl AppState {
                 let _ = channel;
                 #[cfg(feature = "innertube")]
                 {
-                    // Full shelf on demand: cached full lists show
-                    // instantly, otherwise the head paints and the raw
-                    // shelf fetches behind skeleton rows.
+                    // The artist page already started the full list;
+                    // this covers routes opened directly (`ctl`) and a
+                    // retry after a failed fetch. Cached lists show
+                    // instantly, otherwise the head paints and the
+                    // rest loads behind skeleton rows.
                     if let Some(channel) = channel {
-                        if !self.artist_full.contains(&channel)
-                            && self.artist_full_loading.as_deref() != Some(channel.as_str())
-                        {
-                            self.artist_full_loading = Some(channel.clone());
-                            yutu_core::app_log::info(
-                                "live-detail",
-                                format_args!("artist full fetch: {channel}"),
-                            );
-                            tasks.push(Self::artist_full_task(channel));
-                        }
+                        tasks.extend(self.artist_full_fetch(&channel));
                     }
                 }
                 return iced::Task::batch(tasks);
@@ -4108,6 +4114,14 @@ impl AppState {
                             let _ = store.clear_pending_rename(playlist_id, title);
                         }
                     }
+                    PlaylistSyncOp::Order { playlist_id, order } => {
+                        // Only the row of this exact order: a newer
+                        // reorder recorded meanwhile stays queued.
+                        if let Ok(store) = LibraryStore::open(&self.library_path) {
+                            let _ =
+                                store.clear_pending_titled("order", playlist_id, &order.join("\n"));
+                        }
+                    }
                 },
                 Err(e) => {
                     yutu_core::app_log::warn("yutu-sync", format!("{detail}: {e}"));
@@ -4232,7 +4246,53 @@ impl AppState {
             }
             #[cfg(feature = "innertube")]
             Message::SyncNow => {
+                // Sync now also re-reads the history (next Tick on the
+                // History page).
+                self.server_history_tried = None;
                 return self.start_sync(false);
+            }
+            #[cfg(feature = "innertube")]
+            Message::ServerHistoryLoaded {
+                gen,
+                fetched_at,
+                result,
+            } => {
+                self.server_history_busy = false;
+                if gen != self.session_gen {
+                    return iced::Task::none();
+                }
+                match result {
+                    Ok(entries) => {
+                        // An empty page next to a non-empty copy reads as a
+                        // layout change, not a wiped history: keep the copy.
+                        if entries.is_empty()
+                            && self
+                                .server_history
+                                .as_ref()
+                                .is_some_and(|s| s.gen == gen && !s.rows.is_empty())
+                        {
+                            return iced::Task::none();
+                        }
+                        let rows: Vec<(yutu_core::ServerPeriod, String)> = entries
+                            .iter()
+                            .map(|e| (yutu_core::server_period(&e.period), e.track.id.clone()))
+                            .collect();
+                        self.merge_live_tracks(entries.into_iter().map(|e| e.track).collect());
+                        self.server_history = Some(ServerHistorySnap {
+                            gen,
+                            fetched_at,
+                            rows,
+                        });
+                        self.server_history_failed = None;
+                        return self.ensure_visible_tasks();
+                    }
+                    Err(e) => {
+                        // The page keeps its last copy, or stops waiting
+                        // and falls back to the local log.
+                        self.server_history_failed = Some(gen);
+                        yutu_core::app_log::warn("yutu-ui", format!("history fetch failed: {e}"));
+                    }
+                }
             }
             #[cfg(feature = "innertube")]
             Message::AutoSyncToggled(on) => {
@@ -4286,6 +4346,10 @@ impl AppState {
                     self.lazy_init_done = true;
                     tasks.push(self.ensure_visible_tasks());
                 }
+                // History page open while signed in: keep the account's
+                // YouTube Music history fresh (paced, one at a time).
+                #[cfg(feature = "innertube")]
+                tasks.push(self.server_history_tick(now));
                 // Lengths for rows whose source sent none (search All,
                 // artist top songs, some playlists): batched probes,
                 // throttled since the scan walks whole lists.

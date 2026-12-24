@@ -36,6 +36,10 @@ rfd = { version = "0.18", optional = true }
 # tzdata on Unix). Default features carry the `clock` module; already in
 # the closure via ytmapi-rs, so this adds no new crates.
 chrono = "0.4"
+# The system's IANA zone name, sent with the YouTube Music history
+# request so its "Today" matches the local day (already in the closure
+# through chrono, so no new crates).
+iana-time-zone = "0.1"
 # Project Fluent localization: external .ftl catalogs per locale
 # (translators edit text files, never Rust). Pure Rust, no system
 # deps, so every build config stays green.

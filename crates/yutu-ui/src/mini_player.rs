@@ -6,11 +6,13 @@
 //! grows the window downward into a five-line synced ticker.
 //!
 //! Rules:
-//!   - The main window keeps running untouched: opening the mini
-//!     player never minimizes or hides it (Wayland cannot restore a
-//!     minimized window from the app, so nothing would bring it back).
-//!   - Close never raises the main window (macOS hands activation
-//!     to the app behind it and waits for that first, see [`MiniPlatform::yield_on_close`]); Open does.
+//!   - The mini player stands in for the main window: opening it
+//!     closes the main window (never minimize or hide: Wayland can
+//!     restore neither), app state stays. Open and Close both reopen
+//!     it, so the app is never left windowless.
+//!   - Close reopens the main window without raising it (macOS hands
+//!     activation to the app behind it and waits for that first, see
+//!     [`MiniPlatform::yield_on_close`]); Open brings it forward.
 //!   - Window actions (Open, Close) float above the capsule only while
 //!     the pointer is over the mini window. Wayland only: the leave the
 //!     compositor's move grab sends as a drag starts is ignored.
@@ -28,13 +30,16 @@
 //!   - Its own app id ([`MINI_APP_ID`], Linux) so compositor rules can
 //!     target it. Hyprland: the app strips the frame itself (no
 //!     border, shadow, blur), the README rule adds float + pin.
-//!   - Position: reopens where the user left it (`mini_pos` pref) where
-//!     the platform reports moves (X11, macOS, Windows). Wayland clients
-//!     cannot read or set their position, so under Hyprland the app
-//!     asks `hyprctl` instead (also to keep the top edge fixed when the
-//!     lyrics grow, since Hyprland keeps a resized window's center);
-//!     other Wayland compositors place it themselves. The first open
-//!     (nothing saved) centers it on the main window.
+//!   - Position: every open centers it on the main window
+//!     (`mini_open_position`) where clients place windows (X11, macOS,
+//!     Windows). Wayland clients cannot read or set their position, so
+//!     under Hyprland the app asks `hyprctl` instead (also to keep the
+//!     top edge fixed when the lyrics grow, since Hyprland keeps a
+//!     resized window's center); other Wayland compositors place it
+//!     themselves.
+//!   - Closing it never shows another view in its window: until the
+//!     compositor unmaps it, the closing window draws nothing
+//!     (`mini_closing`), never the main view squeezed into the capsule.
 //!   - The synced ticker is a wheel picker: the current line sits on
 //!     the center band and the wheel glides (ease-out, 450ms) to the
 //!     next line; far seeks, new songs and disabled animations jump.
@@ -53,7 +58,6 @@ use super::*;
 /// Pref remembering whether the ticker was open ("1") last time.
 pub(crate) const MINI_LYRICS_PREF: &str = "mini_lyrics";
 /// Pref remembering where the mini window was last left ("x,y").
-pub(crate) const MINI_POS_PREF: &str = "mini_pos";
 /// Linux app id (Wayland) / class of the mini window, for compositor
 /// rules. Equal to `yutu_desktop::hyprland::MINI_CLASS` (a test pins
 /// it); spelled out here because that module is Linux-only.
@@ -134,16 +138,19 @@ pub struct MiniPlayer {
 /// the move grab's (it lands within a few frames of the press).
 pub(crate) const MINI_GRAB_LEAVE_MS: u128 = 400;
 
-/// Parse the `mini_pos` pref ("x,y", finite numbers).
-pub(crate) fn parse_mini_pos(s: &str) -> Option<iced::Point> {
-    let (x, y) = s.split_once(',')?;
-    let (x, y): (f32, f32) = (x.trim().parse().ok()?, y.trim().parse().ok()?);
-    (x.is_finite() && y.is_finite()).then(|| iced::Point::new(x, y))
-}
-
-/// Format a position for the `mini_pos` pref (whole pixels).
-pub(crate) fn format_mini_pos(at: iced::Point) -> String {
-    format!("{},{}", at.x.round(), at.y.round())
+/// Where the mini window opens: centered on the main window, on
+/// platforms where a client places its windows (Hyprland centers it
+/// through `hyprctl`, other Wayland compositors decide).
+pub(crate) fn mini_open_position(
+    main_at: Option<iced::Point>,
+    main: Option<iced::Size>,
+    mini: iced::Size,
+    platform: MiniPlatform,
+) -> Option<iced::Point> {
+    platform
+        .client_positions()
+        .then(|| Some(centered_on(main_at?, main?, mini)))
+        .flatten()
 }
 
 /// Windows: corner radius of the opaque capsule window (matches the
@@ -193,8 +200,8 @@ pub(crate) fn centered_on(main_at: iced::Point, main: iced::Size, mini: iced::Si
 
 /// Window settings for the mini player: frameless, transparent (the
 /// capsule is the visible shape), not resizable, kept above other
-/// windows where the platform allows it, at the saved spot when there
-/// is one.
+/// windows where the platform allows it, at `saved` (centered on the
+/// main window) when known.
 pub(crate) fn mini_window_settings(
     size: iced::Size,
     saved: Option<iced::Point>,
@@ -1130,17 +1137,13 @@ impl AppState {
         }
         let lyrics = self.mini_lyrics_pref;
         let platform = MiniPlatform::detect();
-        // Only client positions go to the window settings (Hyprland's
-        // are layout coordinates, and Wayland ignores them anyway).
-        // First open: centered on the main window where its position
-        // is known.
+        // Centered on the main window (only client positions go to the
+        // window settings: Hyprland's are layout coordinates, and
+        // Wayland ignores them anyway).
         let classic = self.classic_active();
         let size = self.mini_size(lyrics, classic, platform);
-        let saved = self
-            .mini_pos
-            .or_else(|| Some(centered_on(self.main_pos?, self.window?, size)))
-            .filter(|_| platform.client_positions());
-        let (id, open) = iced::window::open(mini_window_settings(size, saved, platform));
+        let at = mini_open_position(self.main_pos, self.window, size, platform);
+        let (id, open) = iced::window::open(mini_window_settings(size, at, platform));
         self.mini = Some(MiniPlayer {
             id,
             lyrics,
@@ -1163,12 +1166,11 @@ impl AppState {
             open = open.chain(macos_pin_layers(id));
         }
         // Hyprland: once it is mapped, strip the compositor frame
-        // (border, shadow, blur: no user rule needed) and move it back
-        // where it was, or (first open) center it on the main window.
+        // (border, shadow, blur: no user rule needed) and center it on
+        // the main window (still mapped: it closes after this).
         #[cfg(target_os = "linux")]
         if platform.hyprland() {
             use yutu_desktop::hyprland as hl;
-            let saved = self.mini_pos;
             open = open.chain(iced::Task::perform(
                 blocking(move || {
                     let w = hl::wait_class_window(
@@ -1177,16 +1179,13 @@ impl AppState {
                         std::time::Duration::from_secs(2),
                     )?;
                     let frame = hl::strip_frame(&w.address);
-                    let at = match saved {
-                        Some(at) => Some(at),
-                        None => hl::own_window().ok().map(|main| {
-                            centered_on(
-                                iced::Point::new(main.at.0 as f32, main.at.1 as f32),
-                                iced::Size::new(main.size.0 as f32, main.size.1 as f32),
-                                iced::Size::new(w.size.0 as f32, w.size.1 as f32),
-                            )
-                        }),
-                    };
+                    let at = hl::own_window().ok().map(|main| {
+                        centered_on(
+                            iced::Point::new(main.at.0 as f32, main.at.1 as f32),
+                            iced::Size::new(main.size.0 as f32, main.size.1 as f32),
+                            iced::Size::new(w.size.0 as f32, w.size.1 as f32),
+                        )
+                    });
                     if let Some(at) = at {
                         hl::move_window(&w.address, at.x as i64, at.y as i64)?;
                     }
@@ -1200,6 +1199,11 @@ impl AppState {
                 },
             ));
         }
+        // The mini player stands in for the app: the main window closes
+        // once the mini one is up (after Hyprland centered it on the
+        // main window). Closed, not minimized or hidden: Wayland can
+        // neither restore a minimized window nor hide one.
+        let open = open.chain(self.close_main_for_mini());
         let mut tasks = vec![open];
         // The ring shows the hero cover (sharp at any scale): warm it
         // when a restored session never started the track.
@@ -1212,36 +1216,20 @@ impl AppState {
         iced::Task::batch(tasks)
     }
 
-    /// Close the mini player window (playback keeps going), keeping
-    /// its position for the next open.
+    /// Close the mini player window at once (playback keeps going).
+    /// Until the compositor unmaps it, the window draws nothing.
     pub(crate) fn close_mini_player(&mut self) -> iced::Task<Message> {
         let Some(mini) = self.mini.take() else {
             return iced::Task::none();
         };
-        self.save_mini_pos();
-        let close = iced::window::close::<Message>(mini.id);
-        // Hyprland: read where the user left it before it goes away
-        // (the answer lands after close and is saved then).
-        #[cfg(target_os = "linux")]
-        if mini.platform.hyprland() {
-            let id = mini.id;
-            return hypr_mini_window().then(move |w| {
-                let close = iced::window::close(id);
-                match w {
-                    Some(w) => iced::Task::done(Message::MiniMoved(iced::Point::new(
-                        w.at.0 as f32,
-                        w.at.1 as f32,
-                    )))
-                    .chain(close),
-                    None => close,
-                }
-            });
-        }
-        close
+        self.mini_closing = Some((mini.id, mini.platform));
+        iced::window::close::<Message>(mini.id)
     }
 
-    /// The mini player's own Close action: close it without bringing
-    /// the main window forward (Open is `restore_from_mini`).
+    /// The mini player's own Close action: close it and put the main
+    /// window back without bringing it forward (Open is
+    /// `restore_from_mini`), so the app is never left windowless (a
+    /// Dock click could not bring it back).
     pub(crate) fn dismiss_mini_player(&mut self) -> iced::Task<Message> {
         #[cfg(target_os = "macos")]
         if let Some(mini) = self.mini.filter(|m| m.platform.yield_on_close()) {
@@ -1251,23 +1239,26 @@ impl AppState {
             return iced::window::run(id, |_| yutu_desktop::macos_window::yield_activation())
                 .then(move |_| wait_until_inactive(id, MINI_YIELD_TRIES));
         }
-        self.close_mini_player()
+        self.close_mini_behind()
     }
 
-    /// The mini window moved (or Hyprland reported where it is).
+    /// Close the mini player and reopen the main window it closed,
+    /// unfocused where the platform allows it: macOS has already
+    /// handed activation to the app behind (`yield_on_close`), so the
+    /// new window does not take it back; other platforms leave focus
+    /// to the window manager.
+    pub(crate) fn close_mini_behind(&mut self) -> iced::Task<Message> {
+        let close = self.close_mini_player();
+        if self.main_closed {
+            close.chain(self.reopen_main_window())
+        } else {
+            close
+        }
+    }
+
+    /// The mini window moved (reported in `ctl state`).
     pub(crate) fn mini_moved(&mut self, at: iced::Point) {
         self.mini_pos = Some(at);
-        // Moves stream in while dragging: persist only once closed.
-        if self.mini.is_none() {
-            self.save_mini_pos();
-        }
-    }
-
-    fn save_mini_pos(&self) {
-        let Some(at) = self.mini_pos else { return };
-        if let Ok(store) = yutu_core::LibraryStore::open(&self.library_path) {
-            let _ = store.set_pref(MINI_POS_PREF, &format_mini_pos(at));
-        }
     }
 
     /// Pointer over / off the mini window. Wayland only: a leave right
@@ -1418,25 +1409,70 @@ impl AppState {
             .into()
     }
 
-    /// Player bar button: open the mini player, or close it when it is
-    /// already open.
+    /// Player bar button: open the mini player, or (`ctl mini toggle`)
+    /// hand back to the main window when it is already open.
     pub(crate) fn toggle_mini_player(&mut self) -> iced::Task<Message> {
         if self.mini.is_some() {
-            self.close_mini_player()
+            self.restore_from_mini()
         } else {
             self.open_mini_player()
         }
     }
 
-    /// Close the mini player and bring the main window forward. Most
-    /// platforms honor the focus request; Hyprland ignores it unless
-    /// `misc:focus_on_activate` is set, so there the app asks the
-    /// compositor to focus its main window (switching workspace too).
+    /// The mini player's Open: close it and bring the main window back
+    /// (reopened when the mini player closed it).
     pub(crate) fn restore_from_mini(&mut self) -> iced::Task<Message> {
         let platform = self.mini.map(|m| m.platform);
         let close = self.close_mini_player();
-        let focus = self.focus_main_window(platform.is_some_and(MiniPlatform::hyprland));
-        iced::Task::batch([close, focus])
+        let show = if self.main_closed {
+            self.reopen_main_window()
+        } else {
+            self.focus_main_window(platform.is_some_and(MiniPlatform::hyprland))
+        };
+        close.chain(show)
+    }
+
+    /// Bring the main window forward, reopening it when the mini player
+    /// closed it (a second launch, MPRIS Raise, `ctl show`). The mini
+    /// player stays open then: only its own Open closes it.
+    pub(crate) fn show_main_window(&mut self) -> iced::Task<Message> {
+        if self.main_closed {
+            self.reopen_main_window()
+        } else {
+            self.focus_main_window(MiniPlatform::detect().hyprland())
+        }
+    }
+
+    /// Close the main window while the mini player stands in for it
+    /// (the session lives on: every page, scroll and queue stays in
+    /// state for the reopen). The close event then finds no main
+    /// window, so it does not quit.
+    fn close_main_for_mini(&mut self) -> iced::Task<Message> {
+        let Some(main) = self.main_window.take() else {
+            return iced::Task::none();
+        };
+        self.main_closed = true;
+        iced::window::is_maximized(main).then(move |max| {
+            iced::Task::done(Message::MainMaximized(max)).chain(iced::window::close(main))
+        })
+    }
+
+    /// Open the main window again where it was: same size and
+    /// maximized state, same position where the platform lets a client
+    /// place windows (X11, macOS, Windows; Wayland compositors decide).
+    fn reopen_main_window(&mut self) -> iced::Task<Message> {
+        let mut settings = window_settings();
+        if let Some(size) = self.window {
+            settings.size = size;
+        }
+        if let Some(at) = self
+            .main_pos
+            .filter(|_| MiniPlatform::detect().client_positions())
+        {
+            settings.position = iced::window::Position::Specific(at);
+        }
+        settings.maximized = self.main_maximized;
+        self.open_main_window(settings)
     }
 
     /// Bring the main window forward: un-minimize, then ask for focus.
@@ -1529,13 +1565,19 @@ impl AppState {
         Vec::new()
     }
 
-    /// The mini window was closed from outside (compositor shortcut):
-    /// forget it so the bar button opens a fresh one.
-    pub(crate) fn mini_window_closed(&mut self, id: iced::window::Id) {
+    /// A window closed that is not the main one: the mini player closed
+    /// from outside (compositor, Alt+F4) puts the main window back too.
+    pub(crate) fn mini_window_closed(&mut self, id: iced::window::Id) -> iced::Task<Message> {
+        if self.mini_closing.is_some_and(|(c, _)| c == id) {
+            self.mini_closing = None;
+        }
         if self.mini.is_some_and(|m| m.id == id) {
             self.mini = None;
-            self.save_mini_pos();
+            if self.main_closed {
+                return self.reopen_main_window();
+            }
         }
+        iced::Task::none()
     }
 
     /// Window title per window (the mini player names itself so task
@@ -1552,6 +1594,8 @@ impl AppState {
     pub fn theme_for(&self, window: iced::window::Id) -> iced::Theme {
         if let Some(mini) = self.mini.filter(|m| m.id == window) {
             mini_theme(mini.platform)
+        } else if let Some((_, platform)) = self.mini_closing.filter(|(c, _)| *c == window) {
+            mini_theme(platform)
         } else {
             self.theme()
         }
@@ -1562,6 +1606,8 @@ impl AppState {
     pub fn view_for(&self, window: iced::window::Id) -> iced::Element<'_, Message> {
         if self.mini.is_some_and(|m| m.id == window) {
             self.mini_view()
+        } else if self.mini_closing.is_some_and(|(c, _)| c == window) {
+            iced::widget::Space::new().into()
         } else {
             self.view()
         }

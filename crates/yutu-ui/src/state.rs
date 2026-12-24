@@ -1061,6 +1061,12 @@ pub enum Message {
     MainMoved(iced::Point),
     /// A window closed (the main one quits the app).
     WindowClosed(iced::window::Id),
+    /// Whether the main window was maximized when the mini player
+    /// closed it (it reopens the same way).
+    MainMaximized(bool),
+    /// Bring the main window back (reopen it when the mini player
+    /// closed it): a second launch, MPRIS Raise, `ctl show`.
+    ShowMainWindow,
     /// Drawer lyrics scroll offset (sticky header past 200px), the
     /// viewport height it was measured in and the content height
     /// (0 = unknown, for both).
@@ -1313,7 +1319,7 @@ pub enum Message {
     /// the page is expanded.
     ArtistFullLoaded {
         channel_id: String,
-        result: Result<Vec<Track>, String>,
+        result: Result<yutu_core::ArtistSongList, String>,
     },
     /// Live album tracklist arrived (`track_no` order with counts).
     AlbumLiveLoaded {
@@ -1494,6 +1500,14 @@ pub enum Message {
     /// Scheduled-sync master toggle (Settings).
     #[cfg(feature = "innertube")]
     AutoSyncToggled(bool),
+    /// The account's YouTube Music history arrived (History page):
+    /// `gen` is the session it was asked for, `fetched_at` when.
+    #[cfg(feature = "innertube")]
+    ServerHistoryLoaded {
+        gen: u64,
+        fetched_at: i64,
+        result: Result<Vec<yutu_core::ServerHistoryEntry>, String>,
+    },
     /// Best-effort server like/unlike result (local state is already
     /// applied: only failures report, so the row never lies).
     #[cfg(feature = "innertube")]
@@ -1583,5 +1597,11 @@ pub enum PlaylistSyncOp {
     Rename {
         playlist_id: String,
         title: String,
+    },
+    /// Manual order push: `order` is the order sent, so a stale push
+    /// cannot clear a newer reorder.
+    Order {
+        playlist_id: String,
+        order: Vec<String>,
     },
 }

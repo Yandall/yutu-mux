@@ -91,6 +91,10 @@ pub(crate) const HISTORY_FULL_CAP: usize = 5000;
 /// uncapped multi-thousand log stalls frames (measured ~65ms/build
 /// at 5000 rows against a 16ms frame budget).
 pub(crate) const HISTORY_PAGE_SIZE: usize = 100;
+/// How often an open History page re-reads the account's YouTube Music
+/// history (plays from other devices show up within this).
+#[cfg(feature = "innertube")]
+pub(crate) const SERVER_HISTORY_REFRESH_SECS: u64 = 120;
 /// Lyrics cache cap (entries are KBs of text; a dropped half refetches
 /// on demand, never in a loop: plays fetch once per need).
 pub(crate) const LYRICS_CACHE_CAP: usize = 100;
@@ -929,6 +933,10 @@ pub(crate) const SEARCH_PILL_CHROME: f32 = 8.0 + 4.0 + 14.0 + 20.0 + 12.0 + 1.0 
 /// Pref holding each synced playlist's unavailable song count (one
 /// `id<TAB>count` per line, see `AppState::playlist_unavailable`).
 pub(crate) const PLAYLIST_UNAVAILABLE_PREF: &str = "playlist_unavailable";
+/// Prefs holding the library / queue panel pins ("1" expanded, "0"
+/// collapsed), restored at launch.
+pub(crate) const SIDEBAR_PINNED_PREF: &str = "library_pinned";
+pub(crate) const RIGHT_PINNED_PREF: &str = "queue_pinned";
 /// Pref holding Favorites' manual order (one track id per line).
 pub(crate) const FAVORITES_ORDER_PREF: &str = "favorites_manual_order";
 /// Library albums' YouTube Music ids found by lookup (JSON pairs of
@@ -965,10 +973,16 @@ pub(crate) fn ease_toward(current: f32, target: f32, step: f32) -> f32 {
     }
 }
 
-/// Format seconds as `m:ss` for the player bar.
+/// Format seconds as `m:ss`, or `h:mm:ss` from an hour up (like
+/// YouTube Music: a one-hour video reads `1:02:26`, never `62:26`).
 pub(crate) fn fmt_time(secs: f64) -> String {
     let total = secs.max(0.0) as u64;
-    format!("{}:{:02}", total / 60, total % 60)
+    let (h, m, s) = (total / 3_600, (total % 3_600) / 60, total % 60);
+    if h > 0 {
+        format!("{h}:{m:02}:{s:02}")
+    } else {
+        format!("{m}:{s:02}")
+    }
 }
 
 /// Total length for collection headers: "2 h 51 min", "51 min", or

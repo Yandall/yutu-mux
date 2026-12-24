@@ -202,6 +202,7 @@ impl AppState {
             font_rows: font_option_rows(&[]),
             artist_top: HashMap::new(),
             artist_full: HashSet::new(),
+            artist_full_count: HashMap::new(),
             album_live: HashMap::new(),
             remote_playlist_live: HashMap::new(),
             remote_playlist_live_order: Vec::new(),
@@ -271,7 +272,10 @@ impl AppState {
             pl_action_hover: None,
             pl_drag_id: None,
             main_window: None,
+            main_closed: false,
+            main_maximized: false,
             mini: None,
+            mini_closing: None,
             mini_lyrics_pref: false,
             mini_pos: None,
             main_pos: None,
@@ -358,6 +362,14 @@ impl AppState {
             #[cfg(feature = "innertube")]
             session_gen: 0,
             #[cfg(feature = "innertube")]
+            server_history: None,
+            #[cfg(feature = "innertube")]
+            server_history_busy: false,
+            #[cfg(feature = "innertube")]
+            server_history_tried: None,
+            #[cfg(feature = "innertube")]
+            server_history_failed: None,
+            #[cfg(feature = "innertube")]
             import_songs: 0,
             #[cfg(feature = "innertube")]
             import_likes: 0,
@@ -436,15 +448,30 @@ impl AppState {
                     .map(str::to_string)
                     .collect();
             }
+            // Library and queue panels expanded/collapsed, as the user
+            // last left them (pins; overlay modes still start closed).
+            for (key, pinned, latched) in [
+                (
+                    SIDEBAR_PINNED_PREF,
+                    &mut state.sidebar_pinned,
+                    &mut state.sidebar_latched,
+                ),
+                (
+                    RIGHT_PINNED_PREF,
+                    &mut state.right_pinned,
+                    &mut state.right_latched,
+                ),
+            ] {
+                if let Some(v) = store.get_pref(key).unwrap_or(None) {
+                    *pinned = v != "0";
+                    *latched = *pinned;
+                }
+            }
             // Mini player ticker open/closed, as the user last left it.
             state.mini_lyrics_pref = store
                 .get_pref(crate::mini_player::MINI_LYRICS_PREF)
                 .unwrap_or(None)
                 .is_some_and(|v| v == "1");
-            state.mini_pos = store
-                .get_pref(crate::mini_player::MINI_POS_PREF)
-                .unwrap_or(None)
-                .and_then(|v| crate::mini_player::parse_mini_pos(&v));
         }
         // Favorites cover: the saved gradient (random on first launch,
         // then kept); rendered lazily on first display.
@@ -838,8 +865,8 @@ impl AppState {
             }
             Self::main_event_message(event).map(|msg| (window, msg))
         })
-        .with(self.main_window)
-        .filter_map(|(main, (window, msg))| main.is_none_or(|m| m == window).then_some(msg));
+        .with(self.event_window())
+        .filter_map(|(main, (window, msg))| main.is_none_or(|m| m == Some(window)).then_some(msg));
         // Focus moves on clicks, Tab and Esc, including ones a widget
         // captured (clicking into an input is captured by the input),
         // so this listens to every status, unlike `events` above.
@@ -859,8 +886,8 @@ impl AppState {
             }
             _ => None,
         })
-        .with(self.main_window)
-        .filter_map(|(main, (window, msg))| main.is_none_or(|m| m == window).then_some(msg));
+        .with(self.event_window())
+        .filter_map(|(main, (window, msg))| main.is_none_or(|m| m == Some(window)).then_some(msg));
         let closed = iced::window::close_events().map(Message::WindowClosed);
         // OS light/dark switches (only matters while following system,
         // but cheap enough to always track).
@@ -897,6 +924,8 @@ impl AppState {
             .filter_map(|(id, (window, msg))| (id == window).then_some(msg)),
             None => iced::Subscription::none(),
         };
+        // A second launch shows this instance's main window.
+        let activation = crate::activation::subscription();
         let control = if self.control_enabled {
             control::control_subscription()
         } else {
@@ -919,6 +948,7 @@ impl AppState {
             closed,
             mini_moved,
             control,
+            activation,
             system_theme,
             marquee,
             vu,
@@ -961,6 +991,17 @@ impl AppState {
             Key::Character("f") | Key::Named(Named::F11) => Some(Message::ToggleNpFullscreen),
             Key::Named(Named::Escape) => Some(Message::CloseContext),
             _ => None,
+        }
+    }
+
+    /// Which window's events drive the app: `None` accepts every
+    /// window (tests run windowless), `Some(None)` none at all (the
+    /// mini player closed the main window).
+    fn event_window(&self) -> Option<Option<iced::window::Id>> {
+        if self.main_closed {
+            Some(None)
+        } else {
+            self.main_window.map(Some)
         }
     }
 

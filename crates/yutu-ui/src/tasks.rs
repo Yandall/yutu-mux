@@ -608,6 +608,52 @@ impl AppState {
         )
     }
 
+    /// The History page shows the account's YouTube Music history while
+    /// signed in: fetch it when the page is open and the copy is from
+    /// another session or older than [`SERVER_HISTORY_REFRESH_SECS`]
+    /// (failures wait the same interval; one fetch at a time).
+    #[cfg(feature = "innertube")]
+    pub(crate) fn server_history_tick(&mut self, now: std::time::Instant) -> iced::Task<Message> {
+        if self.route != Route::History
+            || !(self.logged_in || self.cookie_logged_in)
+            || self.server_history_busy
+        {
+            return iced::Task::none();
+        }
+        let other_session = self
+            .server_history
+            .as_ref()
+            .is_some_and(|s| s.gen != self.session_gen);
+        let stale = self
+            .server_history_tried
+            .is_none_or(|at| now.duration_since(at).as_secs() >= SERVER_HISTORY_REFRESH_SECS);
+        if !other_session && !stale {
+            return iced::Task::none();
+        }
+        self.server_history_busy = true;
+        self.server_history_tried = Some(now);
+        Self::server_history_task(self.session_gen)
+    }
+
+    /// Read the account's YouTube Music history (see
+    /// [`Self::server_history_tick`]).
+    #[cfg(feature = "innertube")]
+    pub(crate) fn server_history_task(gen: u64) -> iced::Task<Message> {
+        iced::Task::perform(
+            async move {
+                let fetched_at = now_unix();
+                let auth = Self::session_search_auth();
+                let result = yutu_core::fetch_server_history(&auth, &local_client_clock()).await;
+                (fetched_at, result)
+            },
+            move |(fetched_at, result)| Message::ServerHistoryLoaded {
+                gen,
+                fetched_at,
+                result,
+            },
+        )
+    }
+
     /// Push one dislike/clear ("don't recommend") to YouTube Music
     /// (best effort, same local-first contract as [`Self::like_sync_task`]).
     /// Sends `like/dislike` vs `like/removelike` with a `videoId` target.
@@ -890,6 +936,52 @@ impl AppState {
         )
     }
 
+    /// Push a playlist's manual order (best effort): moves planned
+    /// against the server's current order, `browse/edit_playlist` with
+    /// `ACTION_MOVE_VIDEO_BEFORE`.
+    #[cfg(feature = "innertube")]
+    pub(crate) fn playlist_order_sync_task(
+        playlist_id: String,
+        order: Vec<String>,
+    ) -> iced::Task<Message> {
+        if !Self::is_server_playlist(&playlist_id) || !Self::has_session() {
+            return iced::Task::none();
+        }
+        iced::Task::perform(
+            async move {
+                let result = match Self::session_backend().await {
+                    Ok(b) => b.reorder_server_playlist(&playlist_id, &order).await,
+                    Err(e) => Err(e),
+                };
+                (playlist_id, order, result)
+            },
+            |(playlist_id, order, result)| Self::ordered_msg(playlist_id, order, result),
+        )
+    }
+
+    /// Result message for one server playlist reorder.
+    #[cfg(feature = "innertube")]
+    pub(crate) fn ordered_msg(
+        playlist_id: String,
+        order: Vec<String>,
+        result: Result<(), String>,
+    ) -> Message {
+        Message::ServerPlaylistSynced {
+            detail: format!("YouTube reorder of {playlist_id} failed"),
+            op: PlaylistSyncOp::Order { playlist_id, order },
+            result,
+        }
+    }
+
+    /// Offline builds: server sync is a no-op (local state is the truth).
+    #[cfg(not(feature = "innertube"))]
+    pub(crate) fn playlist_order_sync_task(
+        _playlist_id: String,
+        _order: Vec<String>,
+    ) -> iced::Task<Message> {
+        iced::Task::none()
+    }
+
     /// Offline builds: server sync is a no-op (local state is the truth).
     #[cfg(not(feature = "innertube"))]
     pub(crate) fn like_sync_task(_track_id: String, _liked: bool) -> iced::Task<Message> {
@@ -1148,6 +1240,10 @@ impl AppState {
                     && pid.is_some_and(|id| Self::is_server_playlist(id) && exists(id))
             }
             "create" => op.title.is_some() && pid.is_some_and(exists),
+            "order" => {
+                op.title.is_some()
+                    && pid.is_some_and(|id| Self::is_server_playlist(id) && exists(id))
+            }
             _ => false,
         }
     }
@@ -1205,6 +1301,13 @@ impl AppState {
                 let (pid, title) = (playlist_id?, title?);
                 let result = backend.rename_server_playlist(&pid, &title).await;
                 Self::renamed_msg(pid, title, result)
+            }
+            "order" => {
+                // The order to push rides in `title`, one id per line.
+                let pid = playlist_id?;
+                let order: Vec<String> = title?.lines().map(str::to_string).collect();
+                let result = backend.reorder_server_playlist(&pid, &order).await;
+                Self::ordered_msg(pid, order, result)
             }
             "create" => {
                 let (local_id, title) = (playlist_id?, title?);
@@ -2186,11 +2289,12 @@ impl AppState {
                 let count = backend.playlist_details_count(&header.id).await.ok();
                 let _ = tick_tx.send((0usize, count));
                 let result = backend
-                    .playlist_tracks_live(&header.id, |arrived| {
+                    .playlist_read_live(&header.id, |arrived| {
                         let _ = tick_tx.send((arrived, count));
                     })
                     .await
-                    .map(|tracks| {
+                    .map(|read| {
+                        let yutu_core::PlaylistRead { tracks, added } = read;
                         // Disk first (off the GUI thread): the handler only
                         // touches memory, so arrivals never stall events.
                         // Lists with unpushed edits are not persisted:
@@ -2212,6 +2316,11 @@ impl AppState {
                                 &[],
                                 std::slice::from_ref(&playlist),
                             );
+                            // YouTube Music's add times, so Newest/Oldest
+                            // first match the website.
+                            if let Ok(store) = LibraryStore::open(&library_path) {
+                                let _ = store.apply_server_added_times(&playlist.id, &added);
+                            }
                         }
                         playlist
                     });
@@ -2308,5 +2417,15 @@ impl AppState {
                 result,
             },
         )
+    }
+}
+
+/// This machine's clock for YouTube (offset + IANA zone), so the
+/// history's "Today" is the local day (see `yutu_core::ClientClock`).
+#[cfg(feature = "innertube")]
+pub(crate) fn local_client_clock() -> yutu_core::ClientClock {
+    yutu_core::ClientClock {
+        utc_offset_minutes: chrono::Local::now().offset().local_minus_utc() / 60,
+        time_zone: iana_time_zone::get_timezone().ok(),
     }
 }

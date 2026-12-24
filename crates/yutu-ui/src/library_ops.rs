@@ -465,7 +465,10 @@ impl AppState {
             PlaylistSort::Manual => {}
             PlaylistSort::OldestFirst => {
                 // No times cached (tests that bypass the store): stored
-                // order already is insertion order.
+                // order already is insertion order. Stable, so songs
+                // added in the same second (bulk adds share YouTube
+                // Music's add time) keep their manual order, in both
+                // directions, like on the website.
                 if self.playlist_added.contains_key(&playlist.id) {
                     tracks.sort_by_key(|t| self.playlist_added_for(&playlist.id, &t.id));
                 }
@@ -666,6 +669,20 @@ impl AppState {
                                 self.persist_playlist_reordered(&pid, &ids);
                                 self.status = self.language.playlist_reordered();
                                 self.just_reordered_at = Some(std::time::Instant::now());
+                                // Server lists mirror the new order on
+                                // YouTube Music (pending until it lands,
+                                // so a sync cannot undo it meanwhile).
+                                if Self::is_server_playlist(&pid) {
+                                    // The row carries the order itself
+                                    // (replays run without app state).
+                                    self.record_pending(
+                                        "order",
+                                        Some(&pid),
+                                        None,
+                                        Some(&ids.join("\n")),
+                                    );
+                                    return Self::playlist_order_sync_task(pid, ids);
+                                }
                                 return iced::Task::none();
                             }
                         }
@@ -844,6 +861,7 @@ impl AppState {
             if let Some(channel) = self.artist_channel_id(&route_id) {
                 tasks.extend(self.artist_top_fetch(&channel));
                 tasks.extend(self.artist_page_fetch(&channel));
+                tasks.extend(self.artist_full_fetch(&channel));
             } else {
                 yutu_core::app_log::info(
                     "live-detail",
@@ -876,6 +894,22 @@ impl AppState {
         self.artist_loading = Some(channel.to_string());
         yutu_core::app_log::info("live-detail", format_args!("artist top fetch: {channel}"));
         Some(Self::artist_top_task(channel.to_string()))
+    }
+
+    /// Full top songs list for a channel (every page, plus the server's
+    /// song count for the header), started with the artist page so the
+    /// header shows the server's numbers and "Show all" opens at once.
+    /// Once per id: landed lists and the in-flight fetch skip.
+    #[cfg(feature = "innertube")]
+    pub(crate) fn artist_full_fetch(&mut self, channel: &str) -> Option<iced::Task<Message>> {
+        if self.artist_full.contains(channel)
+            || self.artist_full_loading.as_deref() == Some(channel)
+        {
+            return None;
+        }
+        self.artist_full_loading = Some(channel.to_string());
+        yutu_core::app_log::info("live-detail", format_args!("artist full fetch: {channel}"));
+        Some(Self::artist_full_task(channel.to_string()))
     }
 
     /// Shelf page fetch for a channel (once per id: cached pages and

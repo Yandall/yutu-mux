@@ -14,7 +14,7 @@ start-mix = Iniciar mezcla
 add-to-queue = Añadir a la fila
 remove-from-queue = Quitar de la fila
 remove-from-autoplay = Quitar de la reproducción automática
-show-more = Mostrar más
+show-all = Mostrar todo
 show-more-older = Mostrar más ({ $n } anteriores)
 go-to-album = Ir al álbum
 go-to-artist = Ir al artista
@@ -200,11 +200,13 @@ no-track-selected = Nada seleccionado: elige una canción para ver su letra.
 
 history-title = Historial
 history-plays = { $total } reproducciones
+history-songs = { $total } canciones · YouTube Music
 history-matches = { $total } coincidencias
 history-today = Hoy
 history-yesterday = Ayer
 history-this-week = Esta semana
 history-this-month = Este mes
+history-last-week = La semana pasada
 history-older = { $month } de { $year }
 
 ## Time & greeting
