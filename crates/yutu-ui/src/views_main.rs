@@ -3986,7 +3986,7 @@ impl AppState {
                                 self.language.artist_songs_albums(
                                     tracks.len(),
                                     albums.len(),
-                                    &fmt_time(total as f64),
+                                    &fmt_total(u64::from(total)),
                                 ),
                             ),
                             iced::widget::Row::with_children(actions)
@@ -4046,14 +4046,17 @@ impl AppState {
                         .collect()
                 };
                 let meta = if year.is_empty() {
-                    self.language
-                        .album_song_meta(&artist, tracks.len(), &fmt_time(total as f64))
+                    self.language.album_song_meta(
+                        &artist,
+                        tracks.len(),
+                        &fmt_total(u64::from(total)),
+                    )
                 } else {
                     self.language.album_song_meta_year(
                         &artist,
                         &year,
                         tracks.len(),
-                        &fmt_time(total as f64),
+                        &fmt_total(u64::from(total)),
                     )
                 };
                 column![

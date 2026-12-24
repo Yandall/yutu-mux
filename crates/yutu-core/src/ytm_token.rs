@@ -64,6 +64,99 @@ pub struct ModernAnonymousToken {
     client_version: String,
 }
 
+/// How long one connect page read stays good. Every live page used to
+/// read music.youtube.com afresh (suggestions at each typing pause,
+/// every playlist, album and mix open), and Google answered the bursts
+/// with its "sorry" bot check, so playlist and album pages stayed empty.
+pub(crate) const TOKEN_TTL: std::time::Duration = std::time::Duration::from_secs(20 * 60);
+
+/// How long connects rest after Google's bot check or a 429: asking
+/// again at once only extends the block.
+pub(crate) const BLOCKED_REST: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// True for a connect failure that is Google rate limiting us (the
+/// `google.com/sorry` redirect or a plain 429), not a network error.
+pub(crate) fn is_rate_limited(e: &str) -> bool {
+    e.contains("google.com/sorry") || e.contains("HTTP 429")
+}
+
+enum CacheSlot<T> {
+    Token {
+        at: std::time::Instant,
+        key: String,
+        token: T,
+    },
+    Blocked {
+        until: std::time::Instant,
+        error: String,
+    },
+}
+
+/// One connect token shared by every caller: a hit within
+/// [`TOKEN_TTL`] for the same key skips the page read, and the lock is
+/// held across a miss so a burst of connects reads the page once.
+/// Only successes are kept, plus a [`BLOCKED_REST`] after a rate limit.
+pub(crate) struct TokenCache<T> {
+    slot: tokio::sync::Mutex<Option<CacheSlot<T>>>,
+}
+
+impl<T: Clone> TokenCache<T> {
+    pub(crate) const fn new() -> Self {
+        Self {
+            slot: tokio::sync::Mutex::const_new(None),
+        }
+    }
+
+    pub(crate) async fn get_or_fetch<F, Fut>(&self, key: &str, fetch: F) -> Result<T, String>
+    where
+        F: FnOnce() -> Fut,
+        Fut: std::future::Future<Output = Result<T, String>>,
+    {
+        let mut slot = self.slot.lock().await;
+        let now = std::time::Instant::now();
+        match &*slot {
+            Some(CacheSlot::Token { at, key: k, token })
+                if k == key && now.duration_since(*at) < TOKEN_TTL =>
+            {
+                return Ok(token.clone());
+            }
+            Some(CacheSlot::Blocked { until, error }) if now < *until => {
+                return Err(error.clone());
+            }
+            _ => {}
+        }
+        match fetch().await {
+            Ok(token) => {
+                *slot = Some(CacheSlot::Token {
+                    at: std::time::Instant::now(),
+                    key: key.to_string(),
+                    token: token.clone(),
+                });
+                Ok(token)
+            }
+            Err(e) => {
+                if is_rate_limited(&e) {
+                    crate::app_log::warn(
+                        "yutu-connect",
+                        format_args!(
+                            "YouTube Music rate limited the connect, resting {}s",
+                            BLOCKED_REST.as_secs()
+                        ),
+                    );
+                    *slot = Some(CacheSlot::Blocked {
+                        until: std::time::Instant::now() + BLOCKED_REST,
+                        error: e.clone(),
+                    });
+                }
+                Err(e)
+            }
+        }
+    }
+}
+
+static ANON_CACHE: TokenCache<ModernAnonymousToken> = TokenCache::new();
+static BROWSER_CACHE: TokenCache<ModernBrowserToken> = TokenCache::new();
+
 impl ModernBrowserToken {
     /// Same shape as upstream `BrowserToken::from_str`, but the login
     /// page fetch uses [`USER_AGENT`]. `header` is the normalised
@@ -71,7 +164,16 @@ impl ModernBrowserToken {
     /// [`CookieAuth::header_value`](crate::auth::CookieAuth::header_value).
     /// The cheap local checks run before any network I/O so a header
     /// without `SAPISID` fails fast even offline.
+    /// Reuses one page read per cookie header for [`TOKEN_TTL`] (see
+    /// [`TokenCache`]).
     pub async fn from_cookie_header(header: &str) -> Result<Self, String> {
+        let key = header.trim().to_string();
+        BROWSER_CACHE
+            .get_or_fetch(&key, || Self::fetch_uncached(header))
+            .await
+    }
+
+    async fn fetch_uncached(header: &str) -> Result<Self, String> {
         let cookies = header.trim().to_string();
         let sapisid =
             parse_sapisid(&cookies).ok_or_else(|| "cookie header has no SAPISID".to_string())?;
@@ -89,8 +191,13 @@ impl ModernBrowserToken {
 
 impl ModernAnonymousToken {
     /// Same shape as upstream `NoAuthToken::new`, but the visitor-data
-    /// fetch uses [`USER_AGENT`].
+    /// fetch uses [`USER_AGENT`]. Reuses one page read for
+    /// [`TOKEN_TTL`] (see [`TokenCache`]).
     pub async fn fetch() -> Result<Self, String> {
+        ANON_CACHE.get_or_fetch("", Self::fetch_uncached).await
+    }
+
+    async fn fetch_uncached() -> Result<Self, String> {
         let page = fetch_login_page(None).await?;
         reject_block_page(&page)?;
         let client_version = parse_client_version(&page)
@@ -263,6 +370,49 @@ mod tests {
     use ytmapi_rs::YtMusic;
 
     const SAMPLE_PAGE: &str = r#"<html><head><script>ytcfg.set({"VISITOR_DATA":"CgtqZ3h4eHl6eQ%3D%3D","OTHER":1})</script></head><body data="INNERTUBE_CLIENT_VERSION":"1.20261104.00.00",done></body></html>"#;
+
+    #[tokio::test]
+    async fn token_cache_reads_the_page_once_per_key() {
+        let cache: TokenCache<u32> = TokenCache::new();
+        let calls = std::sync::atomic::AtomicU32::new(0);
+        let fetch =
+            || async { Ok::<u32, String>(calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst)) };
+        assert_eq!(cache.get_or_fetch("a", fetch).await, Ok(0));
+        assert_eq!(cache.get_or_fetch("a", fetch).await, Ok(0));
+        // A new cookie header (rotated session) reads afresh.
+        assert_eq!(cache.get_or_fetch("b", fetch).await, Ok(1));
+    }
+
+    #[tokio::test]
+    async fn token_cache_rests_after_a_rate_limit_only() {
+        let cache: TokenCache<u32> = TokenCache::new();
+        let net = || async { Err::<u32, String>("login page request failed: timeout".into()) };
+        assert!(cache.get_or_fetch("", net).await.is_err());
+        // A plain network error is not kept: the next try reads again.
+        assert_eq!(cache.get_or_fetch("", || async { Ok(7) }).await, Ok(7));
+
+        let cache: TokenCache<u32> = TokenCache::new();
+        let sorry = "login page request failed: error following redirect for url \
+                     (https://www.google.com/sorry/index?continue=x)";
+        let blocked = || async { Err::<u32, String>(sorry.into()) };
+        assert!(cache.get_or_fetch("", blocked).await.is_err());
+        // Within the rest, nothing is asked: the block answer repeats.
+        let r = cache
+            .get_or_fetch("", || async { panic!("asked during the rest") })
+            .await;
+        assert_eq!(r, Err(sorry.to_string()));
+    }
+
+    #[test]
+    fn rate_limit_detection() {
+        assert!(is_rate_limited(
+            "redirect for url (https://www.google.com/sorry/index)"
+        ));
+        assert!(is_rate_limited(
+            "login page returned HTTP 429 Too Many Requests"
+        ));
+        assert!(!is_rate_limited("login page request failed: timeout"));
+    }
 
     #[test]
     fn client_version_parses() {

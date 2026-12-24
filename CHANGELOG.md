@@ -69,6 +69,8 @@
 ### Changed
 
 - Artist pictures are round everywhere, like on YouTube Music (#190).
+- Album and artist pages show their total length like playlists
+  ("1 h 58 min") instead of minutes and seconds (#202).
 - The player bar's blank space keeps the normal cursor; only its
   buttons and sliders show the pointing hand.
 - Lyrics: the current line is closer in size to the lines around it,
@@ -112,7 +114,8 @@
 
 - Home: Recap and other "Made for you" playlists open with their songs
   and show their cover art (#190).
-
+- Playlist and album pages no longer stay empty after browsing for a
+  while: the app stops reconnecting to YouTube Music on every page (#202).
 - Deleting a playlist also drops its unsent changes, and a list you had
   stopped syncing comes back from YouTube Music (#146).
 - Sync no longer signs you out when YouTube Music can't be reached (#146).

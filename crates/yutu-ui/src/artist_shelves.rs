@@ -210,7 +210,7 @@ impl AppState {
         }
         let meta = self
             .language
-            .playlist_meta(songs.len(), &fmt_time(total as f64));
+            .playlist_meta(songs.len(), &fmt_total(u64::from(total)));
         let photo = self.artist_header_photo(route_id);
         column![
             self.hero_header(
