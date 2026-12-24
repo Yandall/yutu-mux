@@ -10,9 +10,9 @@ use row_button::row_button;
 use std::collections::{HashMap, HashSet};
 #[allow(unused_imports)]
 use yutu_core::{
-    forgotten_favorites, history_section, should_scrobble, weekly_mix, Album, Artist, HistoryEntry,
-    HistorySection, LibraryStore, LyricsProvider, LyricsResult, Playlist, PlaylistHit,
-    QueueSnapshot, SearchAll, SearchResults, TopKind, Track,
+    forgotten_favorites, history_section, history_section_local, should_scrobble, weekly_mix,
+    Album, Artist, HistoryEntry, HistorySection, LibraryStore, LyricsProvider, LyricsResult,
+    Playlist, PlaylistHit, QueueSnapshot, SearchAll, SearchResults, TopKind, Track,
 };
 #[cfg(feature = "mpv")]
 #[allow(unused_imports)]
@@ -1102,6 +1102,7 @@ impl AppState {
     /// not listed yet (a song played again moves up, never repeats).
     /// Otherwise the local play log, bucketed by date.
     pub(crate) fn history_rows(&self, now: i64) -> Vec<(HistoryHeader, &str)> {
+        let offset = history_utc_offset();
         #[cfg(feature = "innertube")]
         if let Some(snap) = self
             .server_history
@@ -1117,7 +1118,7 @@ impl AppState {
             {
                 if seen.insert(e.track_id.as_str()) {
                     out.push((
-                        HistoryHeader::Bucket(history_section(e.played_at_unix, now)),
+                        HistoryHeader::Bucket(history_section_local(e.played_at_unix, now, offset)),
                         e.track_id.as_str(),
                     ));
                 }
@@ -1133,7 +1134,7 @@ impl AppState {
             .iter()
             .map(|e| {
                 (
-                    HistoryHeader::Bucket(history_section(e.played_at_unix, now)),
+                    HistoryHeader::Bucket(history_section_local(e.played_at_unix, now, offset)),
                     e.track_id.as_str(),
                 )
             })
@@ -1196,6 +1197,17 @@ impl AppState {
             .collect();
         (groups, total)
     }
+}
+
+/// The local UTC offset (secs, east positive) the History page buckets
+/// plays by, so its days match the wall clock and YouTube Music's page.
+/// One offset per build (a play across a DST change can sit an hour
+/// off). Tests pin UTC so their buckets never depend on the machine.
+pub(crate) fn history_utc_offset() -> i64 {
+    if cfg!(test) {
+        return 0;
+    }
+    i64::from(chrono::Local::now().offset().local_minus_utc())
 }
 
 /// A History page section header: a date bucket (local plays, and the

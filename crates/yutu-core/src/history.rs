@@ -1,9 +1,11 @@
 //! Play-history date bucketing (UTC day math, std only, no chrono).
 //!
 //! The History page groups plays into Today / Yesterday / This week /
-//! This month / older months. All day boundaries are UTC, matching the
-//! log-pruner day math in [`crate::app_log`]: deterministic and
-//! unit-testable without timezone data.
+//! This month / older months. The day math itself is UTC (the same as
+//! the log pruner in [`crate::app_log`]: deterministic and testable
+//! without timezone data); the page shifts timestamps by the viewer's
+//! UTC offset first ([`history_section_local`]), so days follow the
+//! wall clock.
 
 /// Whole days since the Unix epoch (UTC) for a timestamp.
 #[must_use]
@@ -107,6 +109,14 @@ pub fn history_section(entry_unix: i64, now_unix: i64) -> HistorySection {
     }
 }
 
+/// [`history_section`] on the viewer's wall clock: `offset_secs` is the
+/// local UTC offset (east positive), so "Today" starts at local
+/// midnight like YouTube Music's own page, not at UTC midnight.
+#[must_use]
+pub fn history_section_local(entry_unix: i64, now_unix: i64, offset_secs: i64) -> HistorySection {
+    history_section(entry_unix + offset_secs, now_unix + offset_secs)
+}
+
 /// Display header for a section (`"February 2026"` for older months).
 #[must_use]
 pub fn history_section_label(section: &HistorySection) -> String {
@@ -165,6 +175,25 @@ mod tests {
 
     fn days(n: i64) -> i64 {
         NOW - n * 86_400
+    }
+
+    #[test]
+    fn local_offset_moves_the_day_boundary() {
+        use HistorySection as S;
+        // 2026-10-23 03:00 UTC is still the 22nd at 22:00 in UTC-5.
+        let now = NOW - 9 * 3_600;
+        let early = now - 3_600; // 02:00 UTC, 21:00 local on the 22nd
+        let prev_evening = NOW - 20 * 3_600; // 16:00 UTC on the 22nd
+        assert_eq!(history_section(prev_evening, now), S::Yesterday);
+        assert_eq!(
+            history_section_local(prev_evening, now, -5 * 3_600),
+            S::Today
+        );
+        assert_eq!(history_section_local(early, now, -5 * 3_600), S::Today);
+        // East of UTC: 23:30 UTC on the 22nd is already the 23rd in UTC+9.
+        let late = NOW - 12 * 3_600 - 1_800;
+        assert_eq!(history_section(late, NOW), S::Yesterday);
+        assert_eq!(history_section_local(late, NOW, 9 * 3_600), S::Today);
     }
 
     #[test]

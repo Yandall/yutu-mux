@@ -52,6 +52,8 @@
   recommendations and your recap include them (off in Settings > Sync).
 - History shows your YouTube Music history while signed in, so plays
   from your phone or the website appear here too.
+- History's Today and Yesterday follow your local clock, not UTC, so
+  they match YouTube Music's own history page.
 - Mini player: drag the progress ring around the cover to seek (#166).
 - Paste a YouTube or YouTube Music link (or a video id) in search to see
   that song in the popup; Enter plays it, right-click opens its menu
