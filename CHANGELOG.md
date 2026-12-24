@@ -69,7 +69,7 @@
 ### Changed
 
 - Playlist covers show a grid of four album covers, like YouTube Music,
-  once a playlist has songs from four different albums.
+  once a playlist has songs from four different albums (#203).
 - Artist pictures are round everywhere, like on YouTube Music (#190).
 - Album and artist pages show their total length like playlists
   ("1 h 58 min") instead of minutes and seconds (#202).
