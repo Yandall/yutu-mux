@@ -8740,6 +8740,7 @@ dependencies = [
  "fluent-bundle",
  "fontdb",
  "futures",
+ "iana-time-zone",
  "iced",
  "iced_test",
  "image",

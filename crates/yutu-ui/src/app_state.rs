@@ -20,6 +20,18 @@ use yutu_player::MpvBackend;
 #[allow(unused_imports)]
 use yutu_player::{EqPreset, Queue, RodioBackend, BAND_COUNT, MAX_GAIN_DB, MIN_GAIN_DB};
 
+/// One fetch of the account's YouTube Music history: the session it
+/// belongs to (`session_gen`), when it was read (unix secs: local plays
+/// after it are not on it yet) and its rows, newest first, as
+/// (server period, track id). Tracks live in the catalog.
+#[cfg(feature = "innertube")]
+#[derive(Debug, Clone, Default)]
+pub(crate) struct ServerHistorySnap {
+    pub gen: u64,
+    pub fetched_at: i64,
+    pub rows: Vec<(yutu_core::ServerPeriod, String)>,
+}
+
 pub struct AppState {
     pub route: Route,
     pub search_query: String,
@@ -707,6 +719,19 @@ pub struct AppState {
     pub(crate) cookie_refresh_busy: bool,
     #[cfg(feature = "innertube")]
     pub(crate) session_gen: u64,
+    /// The account's YouTube Music history as last fetched (History
+    /// page source while signed in), whether a fetch is in flight, and
+    /// when the last one started (refetch pacing, failures included).
+    #[cfg(feature = "innertube")]
+    pub(crate) server_history: Option<ServerHistorySnap>,
+    #[cfg(feature = "innertube")]
+    pub(crate) server_history_busy: bool,
+    #[cfg(feature = "innertube")]
+    pub(crate) server_history_tried: Option<std::time::Instant>,
+    /// Session (`session_gen`) whose first history fetch failed: the
+    /// page stops waiting on it and shows the local log instead.
+    #[cfg(feature = "innertube")]
+    pub(crate) server_history_failed: Option<u64>,
     /// Staged import progress: songs (liked) in the base stage, playlists
     /// done/total, plus the run generation (stale playlist arrivals from
     /// an older run are ignored). Powers the per-playlist status line.

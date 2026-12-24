@@ -204,6 +204,18 @@
   restores the window. The hover player bar (`np_fs_bar`) slides up
   from the bottom edge. Esc leaves fullscreen before closing the
   drawer; anything that closes the drawer leaves fullscreen.
+- **History follows YouTube** (`yutu_core::server_history`,
+  `history_rows`): signed in, the History page shows the account's
+  YouTube Music history (`FEmusic_history`, raw signed-in POST with
+  the local `utcOffsetMinutes` + `timeZone` (`ClientClock`: without
+  them YouTube buckets "Today" in its own zone), tolerant rows, one
+  row per song), re-read on Tick every `SERVER_HISTORY_REFRESH_SECS`
+  while the page is open (Sync now forces it), tied to `session_gen`.
+  This app's plays since the fetch sit on top (deduped); days bucket
+  on the local clock (`history_section_local`). Signed in before the
+  first answer: a skeleton (`history_server_pending`), never the local
+  log swapped out later; signed out or that fetch failed: the local
+  log as before. The local log is kept.
 - **Link import prefers songs**: every music video row (OMV/UGC) of an
   imported playlist is swapped for its song version via one filtered
   song search (`song_match::best_song_match`, `SWAP_MIN_SCORE`); live,

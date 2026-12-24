@@ -286,9 +286,9 @@ impl AppState {
             Route::Artist(id) | Route::ArtistSongs(id) => self.artist_display_tracks(id),
             Route::Album(id) => self.album_display_tracks(id),
             Route::History => self
-                .history_full
-                .iter()
-                .filter_map(|e| self.find_track(&e.track_id))
+                .history_rows(now_unix())
+                .into_iter()
+                .filter_map(|(_, id)| self.find_track(id))
                 .take(self.history_limit)
                 .collect(),
             Route::Home if self.home_feed_showing() => self.home_feed_tracks(),
