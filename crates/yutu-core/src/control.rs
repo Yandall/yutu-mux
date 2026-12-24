@@ -75,6 +75,10 @@ pub enum Command {
     /// Copy a track's YouTube Music link to the clipboard (the current
     /// track when omitted), like the context menu's "Copy link".
     Link(Option<String>),
+    /// Search history: `None` shows the recent searches under the empty
+    /// search box, `Some(query)` removes that search from the account's
+    /// history (signed in, with the row shown).
+    SearchHistory(Option<String>),
     /// Subscribe to an artist channel (`None` toggles); signed in, with
     /// the artist page loaded.
     Subscribe(String, Option<bool>),
@@ -134,6 +138,8 @@ pub enum Command {
     Recognize(RecognizeArg),
     /// Info dialog (song credits, album notes, artist About).
     Info(InfoArg),
+    /// Add to playlist dialog (search, add, remove).
+    SaveTo(SaveToArg),
     /// Open the "Sign in with Google" window. Over a local library
     /// the app asks what to keep first; the arg answers that ahead.
     SignIn(Option<SignInLibrary>),
@@ -238,6 +244,23 @@ pub enum InfoArg {
     Close,
 }
 
+/// `save-to` subcommands: open the Add to playlist dialog, or press a
+/// row of the open one (playlist id or title).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SaveToArg {
+    /// The song playing (or this id).
+    Song(Option<String>),
+    /// An album id or route.
+    Album(String),
+    /// Filter the open dialog's playlists.
+    Filter(String),
+    Add(String),
+    Remove(String),
+    /// The open dialog's state (target, filter, playlists).
+    Show,
+    Close,
+}
+
 /// `recognize` subcommands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RecognizeArg {
@@ -295,6 +318,8 @@ Playback:
   sign-in [keep|fresh]     open the Sign in with Google window (over a
                            local library: keep its playlists or start fresh)
   link [track-id]          copy the song link (current track by default)
+  search-history           show recent searches (signed in)
+  search-history remove <query...>   remove a search from your history
   subscribe <channel> [on|off]       subscribe to an artist (toggle or set)
   hide-artist <channel> [on|off]     hide an artist from recommendations
 
@@ -340,6 +365,11 @@ UI:
   info [song [id]]         song info + credits (default: the song playing)
   info album|artist <id>   album or artist info
   info show|close          the open info dialog, or close it
+  save-to [song [id]]      Add to playlist dialog (default: the song playing)
+  save-to album <id>       Add to playlist dialog for an album
+  save-to filter [text]    search the open dialog's playlists
+  save-to add|remove <playlist>      press a row (playlist id or title)
+  save-to show|close       the open dialog's playlists, or close it
   quit                     save the session and close the app
 
 Client flags:
@@ -433,6 +463,17 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
         }
         "like" => Command::Like(args.get(1).cloned()),
         "link" | "copy-link" => Command::Link(args.get(1).cloned()),
+        "search-history" => match args.get(1).map(String::as_str) {
+            None => Command::SearchHistory(None),
+            Some("remove") => {
+                let q = args[2..].join(" ");
+                if q.trim().is_empty() {
+                    return Err("missing search to remove".into());
+                }
+                Command::SearchHistory(Some(q))
+            }
+            Some(other) => return Err(format!("expected `remove`, got `{other}`")),
+        },
         "subscribe" => Command::Subscribe(
             need(args, 1, "artist channel id")?.into(),
             on_off(args.get(2))?,
@@ -617,6 +658,40 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
                 Some(other) => {
                     return Err(format!(
                         "unknown info action `{other}` (song|album|artist|show|close)"
+                    ))
+                }
+            },
+        ),
+        "save-to" => Command::SaveTo(
+            match args.get(1).map(|s| s.to_ascii_lowercase()).as_deref() {
+                None => SaveToArg::Song(None),
+                Some("song" | "track") => {
+                    SaveToArg::Song(args.get(2).map(|s| s.to_string()).filter(|s| !s.is_empty()))
+                }
+                Some("filter" | "search") => SaveToArg::Filter(args[2..].join(" ")),
+                Some(kind @ ("album" | "add" | "remove")) => {
+                    let what = args[2..].join(" ").trim().to_string();
+                    if what.is_empty() {
+                        return Err(format!(
+                            "missing {}",
+                            if kind == "album" {
+                                "album id"
+                            } else {
+                                "playlist"
+                            }
+                        ));
+                    }
+                    match kind {
+                        "album" => SaveToArg::Album(what),
+                        "add" => SaveToArg::Add(what),
+                        _ => SaveToArg::Remove(what),
+                    }
+                }
+                Some("show" | "state") => SaveToArg::Show,
+                Some("close") => SaveToArg::Close,
+                Some(other) => {
+                    return Err(format!(
+                        "unknown save-to action `{other}` (song|album|filter|add|remove|show|close)"
                     ))
                 }
             },
@@ -859,6 +934,41 @@ mod tests {
             Ok(Command::Info(InfoArg::Close))
         );
         assert!(parse_command(&words("info album")).is_err());
+    }
+
+    #[test]
+    fn parses_save_to() {
+        assert_eq!(
+            parse_command(&words("save-to")),
+            Ok(Command::SaveTo(SaveToArg::Song(None)))
+        );
+        assert_eq!(
+            parse_command(&words("save-to song abc123")),
+            Ok(Command::SaveTo(SaveToArg::Song(Some("abc123".into()))))
+        );
+        assert_eq!(
+            parse_command(&words("save-to album MPREb_x")),
+            Ok(Command::SaveTo(SaveToArg::Album("MPREb_x".into())))
+        );
+        assert_eq!(
+            parse_command(&words("save-to add Night chill")),
+            Ok(Command::SaveTo(SaveToArg::Add("Night chill".into())))
+        );
+        assert_eq!(
+            parse_command(&words("save-to remove u3")),
+            Ok(Command::SaveTo(SaveToArg::Remove("u3".into())))
+        );
+        assert_eq!(
+            parse_command(&words("save-to filter")),
+            Ok(Command::SaveTo(SaveToArg::Filter(String::new())))
+        );
+        assert_eq!(
+            parse_command(&words("save-to close")),
+            Ok(Command::SaveTo(SaveToArg::Close))
+        );
+        assert!(parse_command(&words("save-to add")).is_err());
+        assert!(parse_command(&words("save-to album")).is_err());
+        assert!(parse_command(&words("save-to lyrics")).is_err());
         assert!(parse_command(&words("info lyrics")).is_err());
         assert_eq!(parse_command(&words("state")), Ok(Command::State));
         assert_eq!(
@@ -907,6 +1017,16 @@ mod tests {
             Ok(Command::HideArtist("UCx".into(), None))
         );
         assert!(parse_command(&words("subscribe")).is_err());
+        assert_eq!(
+            parse_command(&words("search-history")),
+            Ok(Command::SearchHistory(None))
+        );
+        assert_eq!(
+            parse_command(&words("search-history remove old yellow bricks")),
+            Ok(Command::SearchHistory(Some("old yellow bricks".into())))
+        );
+        assert!(parse_command(&words("search-history remove")).is_err());
+        assert!(parse_command(&words("search-history clear")).is_err());
         assert_eq!(
             parse_command(&words("link dQw4w9WgXcQ")),
             Ok(Command::Link(Some("dQw4w9WgXcQ".into())))
@@ -1130,6 +1250,7 @@ mod tests {
             "like",
             "link",
             "subscribe",
+            "search-history",
             "hide-artist",
             "nav",
             "now-playing",
@@ -1151,6 +1272,7 @@ mod tests {
             "autoplay",
             "recognize",
             "info album",
+            "save-to album",
             "quit",
             "sign-in",
         ] {

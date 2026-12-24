@@ -35,6 +35,7 @@ impl AppState {
                 unreachable!("recognize messages are dispatched in update()")
             }
             Message::Info(_) => unreachable!("info messages are dispatched in update()"),
+            Message::Save(_) => unreachable!("save messages are dispatched in update()"),
             Message::PlayTrack(_) | Message::EnqueueTrack(_) => {
                 unreachable!("play actions are dispatched in update()")
             }
@@ -129,8 +130,7 @@ impl AppState {
                         // Same silence rule as up-to-date: startup stays
                         // on Ready, manual checks report honestly.
                         if manual {
-                            self.status =
-                                Self::failure_status(self.language.fail_update_check(), &e);
+                            self.status = self.failure_line(self.language.fail_update_check(), &e);
                             self.publish_mpris();
                         }
                     }
@@ -226,8 +226,7 @@ impl AppState {
                         self.update_phase = UpdatePhase::Idle;
                         self.update_progress = None;
                         yutu_core::app_log::warn("yutu-update", format!("download: {e}"));
-                        self.status =
-                            Self::failure_status(self.language.fail_update_download(), &e);
+                        self.status = self.failure_line(self.language.fail_update_download(), &e);
                         self.publish_mpris();
                     }
                 }
@@ -252,7 +251,7 @@ impl AppState {
                                 self.update_progress = None;
                                 yutu_core::app_log::warn("yutu-update", format!("restart: {e}"));
                                 self.status =
-                                    Self::failure_status(self.language.fail_update_restart(), &e);
+                                    self.failure_line(self.language.fail_update_restart(), &e);
                                 self.publish_mpris();
                             }
                         }
@@ -266,7 +265,7 @@ impl AppState {
                     self.update_phase = UpdatePhase::Idle;
                     self.update_progress = None;
                     yutu_core::app_log::warn("yutu-update", format!("install: {e}"));
-                    self.status = Self::failure_status(self.language.fail_update_install(), &e);
+                    self.status = self.failure_line(self.language.fail_update_install(), &e);
                     self.publish_mpris();
                 }
             },
@@ -324,6 +323,18 @@ impl AppState {
             Message::PickSuggestion(q) => {
                 return self.apply_search_input(q, false);
             }
+            Message::RemoveSearchHistory(text) => {
+                return self.remove_search_history(text);
+            }
+            Message::SearchHistoryRemoved { text, result } => {
+                if let Err(e) = result {
+                    yutu_core::app_log::warn("yutu-sync", format!("remove search history: {e}"));
+                    // The next fetch shows it again: the account kept it.
+                    self.history_removed.remove(&text);
+                    let label = self.language.fail_remove_search_history(&text);
+                    self.status = Self::failure_status(label, &e);
+                }
+            }
             Message::SuggestMoveUp => {
                 self.move_suggest(false);
             }
@@ -338,9 +349,7 @@ impl AppState {
                     return iced::Task::none();
                 }
                 match result {
-                    Ok(texts) => {
-                        self.suggest = texts.into_iter().take(6).collect();
-                    }
+                    Ok(rows) => self.store_suggestions(rows),
                     Err(_) => {
                         self.suggest.clear();
                     }
@@ -466,7 +475,7 @@ impl AppState {
                         // Stale-query errors stay silent; current ones report.
                         if query.trim() == self.search_query.trim() {
                             yutu_core::app_log::warn("yutu-search", format!("{query}: {e}"));
-                            self.status = Self::failure_status(self.language.fail_search(), &e);
+                            self.status = self.failure_line(self.language.fail_search(), &e);
                         }
                     }
                 }
@@ -903,7 +912,7 @@ impl AppState {
                     Ok(tracks) => return self.play_mix(&seed, tracks),
                     Err(e) => {
                         yutu_core::app_log::warn("yutu-mix", format!("{seed}: {e}"));
-                        self.status = Self::failure_status(self.language.fail_mix(), &e);
+                        self.status = self.failure_line(self.language.fail_mix(), &e);
                     }
                 }
             }
@@ -1091,8 +1100,7 @@ impl AppState {
                             format_args!("playlist tracklist failed: {id} ({e})"),
                         );
                         if watching && self.route == Route::RemotePlaylist(id) {
-                            self.status =
-                                Self::failure_status(self.language.fail_live_playlist(), &e);
+                            self.status = self.failure_line(self.language.fail_live_playlist(), &e);
                         }
                     }
                 }
@@ -1420,7 +1428,18 @@ impl AppState {
                 self.close_menu();
                 self.pl_hover = None;
                 self.pl_action_hover = None;
-                // One copy (or none): the plain remove, same as the flyout.
+                // That row is gone: the Add to playlist dialog's next
+                // remove takes the plain path.
+                if self
+                    .save
+                    .entry
+                    .as_ref()
+                    .is_some_and(|e| e.playlist_id == playlist_id && e.track_id == track_id)
+                {
+                    self.save.entry = None;
+                }
+                // One copy (or none): the plain remove, same as the
+                // Add to playlist dialog.
                 if copies.len() < 2 {
                     return self.update(Message::RemoveFromPlaylist {
                         playlist_id,
@@ -1497,7 +1516,7 @@ impl AppState {
                 Ok(None) => {}
                 Err(e) => {
                     yutu_core::app_log::warn("yutu-export", format!("{title}: {e}"));
-                    self.status = Self::failure_status(self.language.fail_export(&title), &e);
+                    self.status = self.failure_line(self.language.fail_export(&title), &e);
                 }
             },
             Message::RequestRenamePlaylist(id) => {
@@ -2482,57 +2501,6 @@ impl AppState {
                     }
                 }
             }
-            Message::TogglePlaylistSubmenu(id) => {
-                // Click-toggle kept as a dismiss path (hover opens, so a
-                // click on the open trigger closes). Only the open
-                // menu's own track can own the flyout.
-                if !self.submenu_owner_open(&id) {
-                    return iced::Task::none();
-                }
-                if self.submenu_playlists_for.as_deref() == Some(id.as_str()) {
-                    self.close_playlist_submenu();
-                } else {
-                    self.submenu_playlists_for = Some(id);
-                    self.submenu_trigger_hot = true;
-                    self.submenu_hot_at = Some(std::time::Instant::now());
-                    // Flyout covers are always on screen when open.
-                    let covers = self.sidebar_cover_tracks();
-                    let tasks = self.artwork_tasks(&covers);
-                    if !tasks.is_empty() {
-                        return iced::Task::batch(tasks);
-                    }
-                }
-            }
-            Message::SubmenuTriggerHot(hover) => {
-                match hover {
-                    Some(id) => {
-                        // Hover opens (no click needed); a foreign id
-                        // can never steal the open menu's flyout.
-                        if self.submenu_owner_open(&id) {
-                            let fresh = self.submenu_playlists_for.as_deref() != Some(id.as_str());
-                            self.submenu_playlists_for = Some(id);
-                            self.submenu_trigger_hot = true;
-                            self.submenu_hot_at = Some(std::time::Instant::now());
-                            if fresh {
-                                let covers = self.sidebar_cover_tracks();
-                                let tasks = self.artwork_tasks(&covers);
-                                if !tasks.is_empty() {
-                                    return iced::Task::batch(tasks);
-                                }
-                            }
-                        }
-                    }
-                    None => {
-                        self.submenu_trigger_hot = false;
-                    }
-                }
-            }
-            Message::SubmenuFlyHot(hot) => {
-                self.submenu_fly_hot = hot;
-                if hot {
-                    self.submenu_hot_at = Some(std::time::Instant::now());
-                }
-            }
             Message::OpenPlaylistMenu(id) => {
                 self.open_pl_menu(id.clone());
                 // Same hero-header contract as track menus: warm the
@@ -2631,7 +2599,7 @@ impl AppState {
                     } else {
                         self.language.fail_unsubscribe(&name)
                     };
-                    self.status = Self::failure_status(label, &e);
+                    self.status = self.failure_line(label, &e);
                 }
             }
             Message::ToggleArtistRecs(channel_id) => {
@@ -2672,7 +2640,7 @@ impl AppState {
                     } else {
                         self.language.fail_unhide_artist(&name)
                     };
-                    self.status = Self::failure_status(label, &e);
+                    self.status = self.failure_line(label, &e);
                 }
             }
             Message::OpenSearchPlaylistMenu(id) => {
@@ -2877,6 +2845,11 @@ impl AppState {
                 // The info dialog sits right under it.
                 if self.info.open.is_some() {
                     self.info.open = None;
+                    return iced::Task::none();
+                }
+                // Then the Add to playlist dialog.
+                if self.save.open.is_some() {
+                    self.close_save_dialog();
                     return iced::Task::none();
                 }
                 // Topmost first: the confirm dialogs render above the
@@ -3229,7 +3202,7 @@ impl AppState {
                             format_args!("artist top failed: {channel_id} ({e})"),
                         );
                         if watching && self.route_shows_browse(&channel_id, true) {
-                            self.status = Self::failure_status(self.language.fail_live_top(), &e);
+                            self.status = self.failure_line(self.language.fail_live_top(), &e);
                         }
                     }
                 }
@@ -3283,7 +3256,7 @@ impl AppState {
                         );
                         if watching && self.route_shows_browse(&channel_id, true) {
                             self.status =
-                                Self::failure_status(self.language.fail_artist_shelves(), &e);
+                                self.failure_line(self.language.fail_artist_shelves(), &e);
                         }
                     }
                 }
@@ -3326,7 +3299,7 @@ impl AppState {
                         );
                         if watching && showing {
                             self.status =
-                                Self::failure_status(self.language.fail_artist_shelves(), &e);
+                                self.failure_line(self.language.fail_artist_shelves(), &e);
                         }
                     }
                 }
@@ -3387,7 +3360,7 @@ impl AppState {
                             format_args!("artist full failed: {channel_id} ({e})"),
                         );
                         if watching && self.route_shows_browse(&channel_id, true) {
-                            self.status = Self::failure_status(self.language.fail_live_top(), &e);
+                            self.status = self.failure_line(self.language.fail_live_top(), &e);
                         }
                     }
                 }
@@ -3435,7 +3408,7 @@ impl AppState {
                             format_args!("album tracklist failed: {album_id} ({e})"),
                         );
                         if watching && self.route_shows_browse(&album_id, false) {
-                            self.status = Self::failure_status(self.language.fail_live_album(), &e);
+                            self.status = self.failure_line(self.language.fail_live_album(), &e);
                         }
                     }
                 }
@@ -3487,8 +3460,7 @@ impl AppState {
                             format_args!("artist resolve failed: {name} ({e})"),
                         );
                         if watching && showing {
-                            self.status =
-                                Self::failure_status(self.language.fail_artist_lookup(), &e);
+                            self.status = self.failure_line(self.language.fail_artist_lookup(), &e);
                         }
                     }
                 }
@@ -3540,8 +3512,7 @@ impl AppState {
                             format_args!("album resolve failed: {title} ({e})"),
                         );
                         if watching && showing {
-                            self.status =
-                                Self::failure_status(self.language.fail_album_lookup(), &e);
+                            self.status = self.failure_line(self.language.fail_album_lookup(), &e);
                         }
                     }
                 }
@@ -3625,7 +3596,12 @@ impl AppState {
             Message::FocusProbe => return Self::focus_probe(),
             Message::FocusSearch => return Self::focus_search_select_all(),
             Message::SearchFocused(f) => {
+                let gained = f && !self.search_focused;
                 self.search_focused = f;
+                if gained && !self.show_suggest {
+                    // Empty box just focused: recent searches.
+                    return self.open_search_history();
+                }
             }
             Message::PlaylistSearchFocused(f) => {
                 self.pl_search_focused = f;
@@ -3699,7 +3675,7 @@ impl AppState {
                                     "yutu-login",
                                     format!("sign-in window: {e}"),
                                 );
-                                self.status = Self::failure_status(self.language.fail_signin(), &e);
+                                self.status = self.failure_line(self.language.fail_signin(), &e);
                             }
                         }
                     }
@@ -3710,7 +3686,7 @@ impl AppState {
                     Outcome::Failed(e) => {
                         self.login_busy = false;
                         yutu_core::app_log::warn("yutu-login", format!("sign-in window: {e}"));
-                        self.status = Self::failure_status(self.language.fail_signin(), &e);
+                        self.status = self.failure_line(self.language.fail_signin(), &e);
                     }
                 }
                 self.publish_mpris();
@@ -3793,10 +3769,10 @@ impl AppState {
                     }
                     self.status = if kind == ImportKind::Sync {
                         yutu_core::app_log::warn("yutu-import", format!("sync: {e}"));
-                        Self::failure_status(self.language.fail_sync(), &e)
+                        self.failure_line(self.language.fail_sync(), &e)
                     } else {
                         yutu_core::app_log::warn("yutu-import", format!("{}: {e}", kind.label()));
-                        Self::failure_status(self.language.import_failed(kind), &e)
+                        self.failure_line(self.language.import_failed(kind), &e)
                     };
                 }
             },
@@ -4005,7 +3981,7 @@ impl AppState {
                         }
                         Err(e) => {
                             yutu_core::app_log::warn("yutu-auth", format!("sign-out: {e}"));
-                            self.status = Self::failure_status(self.language.fail_signout(), &e);
+                            self.status = self.failure_line(self.language.fail_signout(), &e);
                         }
                     }
                 } else {
@@ -4024,7 +4000,7 @@ impl AppState {
                     let verb = if liked { "like" } else { "unlike" };
                     yutu_core::app_log::warn("yutu-sync", format!("{verb} {track_id}: {e}"));
                     self.status =
-                        Self::failure_status(self.language.fail_youtube_op(verb, &track_id), &e);
+                        self.failure_line(self.language.fail_youtube_op(verb, &track_id), &e);
                 }
             },
             #[cfg(feature = "innertube")]
@@ -4043,7 +4019,7 @@ impl AppState {
                     };
                     yutu_core::app_log::warn("yutu-sync", format!("{verb} {track_id}: {e}"));
                     self.status =
-                        Self::failure_status(self.language.fail_youtube_op(verb, &track_id), &e);
+                        self.failure_line(self.language.fail_youtube_op(verb, &track_id), &e);
                 }
             },
             #[cfg(feature = "innertube")]
@@ -4141,8 +4117,7 @@ impl AppState {
                 Err(e) => {
                     self.uploading_playlists.remove(&local_id);
                     yutu_core::app_log::warn("yutu-sync", format!("create {title}: {e}"));
-                    self.status =
-                        Self::failure_status(self.language.fail_created_local(&title), &e);
+                    self.status = self.failure_line(self.language.fail_created_local(&title), &e);
                 }
             },
             #[cfg(feature = "innertube")]
@@ -4204,8 +4179,7 @@ impl AppState {
                 },
                 Err(e) => {
                     yutu_core::app_log::warn("yutu-sync", format!("{detail}: {e}"));
-                    self.status =
-                        Self::failure_status(self.language.fail_kept_locally(&detail), &e);
+                    self.status = self.failure_line(self.language.fail_kept_locally(&detail), &e);
                 }
             },
             #[cfg(feature = "innertube")]
@@ -4235,7 +4209,7 @@ impl AppState {
                     }
                     Err(e) => {
                         yutu_core::app_log::warn("yutu-login", format!("begin: {e}"));
-                        self.status = Self::failure_status(self.language.fail_signin(), &e);
+                        self.status = self.failure_line(self.language.fail_signin(), &e);
                     }
                 }
             }
@@ -4272,7 +4246,7 @@ impl AppState {
                                     "yutu-login",
                                     format!("save session: {e}"),
                                 );
-                                self.status = Self::failure_status(self.language.fail_signin(), &e);
+                                self.status = self.failure_line(self.language.fail_signin(), &e);
                             }
                         }
                     }
@@ -4288,7 +4262,7 @@ impl AppState {
                                 "Code expired: press “Sign in with Google” to restart.".into();
                         } else {
                             yutu_core::app_log::warn("yutu-login", format!("poll: {e}"));
-                            self.status = Self::failure_status(self.language.fail_check(), &e);
+                            self.status = self.failure_line(self.language.fail_check(), &e);
                         }
                     }
                 }
@@ -4486,20 +4460,6 @@ impl AppState {
                         || *p != self.eq_preamp
                 }) {
                     self.persist_eq();
-                }
-                // Playlist flyout hover grace: open on trigger hover,
-                // close once the cursor has left both the trigger and
-                // the panel past the grace (crossing the gap exits one
-                // before entering the other, so an immediate close
-                // would flicker mid-transit).
-                if self.submenu_playlists_for.is_some()
-                    && !self.submenu_trigger_hot
-                    && !self.submenu_fly_hot
-                    && self
-                        .submenu_hot_at
-                        .is_some_and(|at| now.duration_since(at) > SUBMENU_HOVER_GRACE)
-                {
-                    self.close_playlist_submenu();
                 }
                 if self.seek_drag.is_some() {
                     // Drag preview holds the display: no backend reads
@@ -4761,6 +4721,11 @@ impl AppState {
                         let Some(track) = self.queue.current().cloned() else {
                             return iced::Task::none();
                         };
+                        let format =
+                            yutu_core::AudioFormat::from_bytes(&bytes, track.duration_secs);
+                        if let (Some(format), Some(_)) = (format, &self.audio) {
+                            self.info.put_stream_format(&video_id, format);
+                        }
                         match &self.audio {
                             None => {
                                 self.pending_resume = None;

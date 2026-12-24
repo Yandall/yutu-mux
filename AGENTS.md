@@ -86,9 +86,13 @@
 - Row click rule (app-wide UI pattern, no exceptions for new lists):
   song rows play on **art click** (hover play overlay via
   `art_play_button`) **and title click** (`row_button` with
-  `Message::PlayNow`), with **no separate play button** and no inline
-  action buttons; extra actions live in the right-click context menu
-  only. Cards behave the same (the whole card is the press target).
+  `Message::PlayNow`), with **no separate play button** and no other
+  inline action buttons than the like heart and a `⋮` menu button,
+  both shown on hover only (a liked heart stays: `song_actions`,
+  `coll_more`); every action lives in the right-click context menu,
+  which the `⋮` opens. Cards behave the same (the whole card is the
+  press target). Page headers (artist, album, playlist) end in one
+  `header_menu_button` (vertical `⋮` in a `PILL_H` outlined circle).
   Exception: album page rows (`album_track_row`) carry no art and no
   artist (the header owns both); the track number turns into the
   hover play button in place of the art. Album cards right-click
@@ -233,6 +237,12 @@
   remix, cover etc. never replace a plain video, weak matches keep the
   video. The server create sends the resolved ids (batched), never a
   `sourcePlaylistId` copy (that would bring the videos back).
+- **Search history** (`yutu_core::raw_suggest`): suggestions are a raw
+  `get_search_suggestions` as the session; history rows carry their
+  `feedback` token, and the trash button sends it (account-side, never
+  local-only). The empty box opens recent searches on focus gained or
+  when the query is cleared while typing (signed in only); removed
+  texts stay hidden this run (`history_removed`) until a failure.
 - **Foreign playlist imports** (`playlist_sources.rs`): one link field
   routes by host (`detect_source`). Deezer uses its public API; Spotify
   (embed page, max 100 rows) and Apple Music (page JSON) read only the
@@ -536,10 +546,11 @@
   moves the menu in one step (scrim sets no right-press handler).
 - Context menu placement: cursor-anchored, clamped on screen, frozen on
   open.
-- Playlist flyout: toggle hover opens it (no click), Tick grace closes
-  it once both toggle and panel are cold (gap transit exits one layer
-  first); top-aligned with the toggle row by shared `MENU_ROW_H`
-  (every menu row is that fixed height, so the anchor cannot drift).
+- Add to playlist (`save_to_playlist.rs`, `ctl save-to`): song and
+  album menus open a modal dialog (search field, whole-row toggles with
+  a round check: hollow ring off, filled accent disc + `check` on) that
+  only dispatches the existing playlist messages and stays open for
+  several picks; no hover flyout.
 - Drag-drop queue: grip press + hover target + release-anywhere; ghost row
   + live preview.
 - Drag edge auto-scroll: a live (not merely armed) queue or playlist

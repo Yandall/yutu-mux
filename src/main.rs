@@ -195,6 +195,7 @@ fn main() -> iced::Result {
     // a week): panics are chained into it too, so a wedge or crash
     // always leaves a trail even when stderr is lost (Finder launch).
     yutu_core::app_log::init(&format!("{}/logs", yutu_ui::data_dir()));
+    yutu_core::set_cache_dir(yutu_ui::data_dir());
     let default_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         yutu_core::app_log::log_panic("panic", &info.to_string());

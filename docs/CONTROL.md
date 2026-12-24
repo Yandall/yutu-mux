@@ -63,7 +63,12 @@ yutu-mux ctl recognize mic               # listen through the microphone instead
 yutu-mux ctl info                        # song info + credits of the song playing
 yutu-mux ctl info artist UCiMhD4jzUqG-IgPzUmmytRQ   # artist info (album <id> too)
 yutu-mux ctl info show                   # what the open info dialog loaded
+yutu-mux ctl save-to                     # Add to playlist dialog for the song playing
+yutu-mux ctl save-to add "Night chill"   # add it to a playlist (id or title; remove too)
+yutu-mux ctl save-to show                # the dialog's playlists and what is saved
 yutu-mux ctl sign-in                     # open the Sign in with Google window
+yutu-mux ctl search-history              # recent searches under the empty box
+yutu-mux ctl search-history remove queen # remove a search from your history
 yutu-mux ctl sign-in keep                # same, keeping this device's playlists
 yutu-mux ctl save-queue "Road trip"      # save the queue as a playlist
 yutu-mux ctl playlists                   # ids, titles, sync state

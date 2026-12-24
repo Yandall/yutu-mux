@@ -192,6 +192,18 @@ pub(crate) fn round_button<'a>(
     .into()
 }
 
+/// The "more" button of a page header (artist, album, playlist): a
+/// vertical ellipsis in a `PILL_H` outlined circle, so it reads as one
+/// more pill beside Shuffle / Start mix / Subscribe. Every header menu
+/// uses it, so the pages never drift apart.
+pub(crate) fn header_menu_button<'a>(on_press: Message) -> iced::Element<'a, Message> {
+    round_button(
+        btn_icon("ellipsis-vertical", 16.0, tk().text),
+        ghost_button,
+        on_press,
+    )
+}
+
 /// Grey pill with a leading glyph (Shuffle, Start mix): same height and
 /// look as `pill_button`.
 /// Icon pill geometry (see [`icon_pill_button`]): horizontal padding,
@@ -689,7 +701,7 @@ pub(crate) fn tab_underline(
     }
 }
 
-/// Latched-selected row (flyout toggle while its submenu is open).
+/// Latched-selected row (a row whose submenu or pick is open).
 pub(crate) fn selected_row(
     _: &iced::Theme,
     _: iced::widget::button::Status,
@@ -825,22 +837,70 @@ pub(crate) fn menu_item(
     label: impl Into<String>,
     msg: Message,
 ) -> iced::Element<'static, Message> {
+    menu_row(btn_icon(icon_name, 14.0, tk().text), label, msg)
+}
+
+/// Context-menu row with a custom icon (heart, thumbs-down): fixed
+/// `MENU_ROW_H` tall so every menu keeps one row height.
+pub(crate) fn menu_row<'a>(
+    icon: impl Into<iced::Element<'a, Message>>,
+    label: impl Into<String>,
+    msg: Message,
+) -> iced::Element<'a, Message> {
     use iced::widget::row;
     use iced::Fill;
     row_button(
-        row![
-            btn_icon(icon_name, 14.0, tk().text),
-            btn_text(label.into(), 14),
-        ]
-        .spacing(8)
-        .align_y(iced::alignment::Vertical::Center)
-        .width(Fill),
+        row![icon.into(), btn_text(label.into(), 14)]
+            .spacing(8)
+            .align_y(iced::alignment::Vertical::Center)
+            .width(Fill)
+            .height(Fill),
     )
     .style(hover_row)
     .on_press(msg)
     .padding(8)
     .width(Fill)
+    .height(iced::Length::Fixed(MENU_ROW_H))
     .into()
+}
+
+/// Thin line between context-menu groups, `MENU_DIVIDER_H` tall.
+pub(crate) fn menu_divider() -> iced::Element<'static, Message> {
+    let air = (MENU_DIVIDER_H - 1.0) / 2.0;
+    iced::widget::container(
+        iced::widget::container(
+            iced::widget::Space::new()
+                .height(iced::Length::Fixed(1.0))
+                .width(iced::Length::Fill),
+        )
+        .style(hairline),
+    )
+    .padding(iced::Padding {
+        top: air,
+        bottom: air,
+        left: 8.0,
+        right: 8.0,
+    })
+    .width(iced::Length::Fill)
+    .into()
+}
+
+/// Context-menu body: the groups in order, a divider between each
+/// pair, empty groups skipped (never two dividers in a row).
+pub(crate) fn menu_groups<'a>(
+    groups: Vec<Vec<iced::Element<'a, Message>>>,
+) -> iced::Element<'a, Message> {
+    let mut rows: Vec<iced::Element<'a, Message>> = Vec::new();
+    for group in groups.into_iter().filter(|g| !g.is_empty()) {
+        if !rows.is_empty() {
+            rows.push(menu_divider());
+        }
+        rows.extend(group);
+    }
+    iced::widget::Column::with_children(rows)
+        .spacing(0)
+        .width(iced::Length::Fill)
+        .into()
 }
 
 /// Dim backdrop over art for the hover play overlay: darkens the

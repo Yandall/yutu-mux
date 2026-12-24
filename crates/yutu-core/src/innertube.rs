@@ -1973,8 +1973,11 @@ pub fn connect_error_is_transient(e: &str) -> bool {
     if TRANSPORT.iter().any(|m| e.contains(m)) {
         return true;
     }
-    // Server-side trouble, not a rejected cookie.
-    e.contains("login page returned HTTP 429") || e.contains("login page returned HTTP 5")
+    // Server-side trouble, not a rejected cookie: Google's "unusual
+    // traffic" answer (sorry redirect or 429) is about the network.
+    crate::ytm_token::is_rate_limited(e)
+        || e.contains("login page returned HTTP 429")
+        || e.contains("login page returned HTTP 5")
 }
 
 /// Tail of the set-video map error for a list with no songs (a remove

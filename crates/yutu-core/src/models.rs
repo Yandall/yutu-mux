@@ -549,3 +549,28 @@ impl Default for QueueSnapshot {
         }
     }
 }
+
+/// One search-box text suggestion (`raw_suggest`). `history_token` is
+/// set on rows from the account's search history: the token that
+/// removes it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Suggestion {
+    pub text: String,
+    pub history_token: Option<String>,
+}
+
+impl Suggestion {
+    /// A row from the account's search history (removable).
+    pub fn is_history(&self) -> bool {
+        self.history_token.is_some()
+    }
+}
+
+impl From<&str> for Suggestion {
+    fn from(text: &str) -> Self {
+        Self {
+            text: text.to_string(),
+            history_token: None,
+        }
+    }
+}

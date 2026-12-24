@@ -1484,12 +1484,98 @@ impl AppState {
         }
     }
 
-    /// Suggestion popup: one light query (texts only, no tracks).
+    /// Suggestion popup: one light query (texts only, no tracks), as
+    /// the session so the account's search history rows come first
+    /// (with the tokens that remove them). Empty `query` = recent
+    /// searches only.
     #[cfg(feature = "innertube")]
-    pub(crate) async fn live_suggest(query: &str) -> Result<Vec<String>, String> {
-        use yutu_core::InnertubeBackend;
-        let backend = InnertubeBackend::connect_anonymous().await?;
-        backend.search_suggestions(query).await
+    pub(crate) async fn live_suggest(query: &str) -> Result<Vec<yutu_core::Suggestion>, String> {
+        let auth = Self::session_search_auth();
+        yutu_core::raw_search_suggestions(query, &auth).await
+    }
+
+    /// Recent searches for the empty, focused search box (no debounce:
+    /// nothing is being typed).
+    #[cfg(feature = "innertube")]
+    pub(crate) fn search_history_task(gen: u64) -> iced::Task<Message> {
+        iced::Task::perform(
+            async move { (gen, Self::live_suggest("").await) },
+            |(gen, result)| Message::SuggestCompleted { gen, result },
+        )
+    }
+
+    /// Remove one search from the account's history.
+    #[cfg(feature = "innertube")]
+    pub(crate) fn remove_search_history_task(text: String, token: String) -> iced::Task<Message> {
+        iced::Task::perform(
+            async move {
+                let auth = Self::session_search_auth();
+                let result = yutu_core::remove_search_history(&token, &auth).await;
+                (text, result)
+            },
+            |(text, result)| Message::SearchHistoryRemoved { text, result },
+        )
+    }
+
+    /// Show the account's recent searches under the empty search box
+    /// (focus, or the query cleared while typing), like the web
+    /// player. Signed-out sessions have no synced history: nothing.
+    pub(crate) fn open_search_history(&mut self) -> iced::Task<Message> {
+        if !self.signed_in() || !self.search_query.trim().is_empty() {
+            return iced::Task::none();
+        }
+        self.suggest_gen = self.suggest_gen.wrapping_add(1);
+        self.suggest_idx = None;
+        self.show_suggest = true;
+        #[cfg(feature = "innertube")]
+        {
+            Self::search_history_task(self.suggest_gen)
+        }
+        #[cfg(not(feature = "innertube"))]
+        {
+            iced::Task::none()
+        }
+    }
+
+    /// Trash button on a history row: gone from the popup at once, and
+    /// from the account (a failure brings it back on the next fetch).
+    /// The search box keeps focus, like the web player.
+    pub(crate) fn remove_search_history(&mut self, text: String) -> iced::Task<Message> {
+        self.history_removed.insert(text.clone());
+        let token = self.history_tokens.remove(&text);
+        self.suggest.retain(|s| *s != text);
+        self.suggest_idx = None;
+        let refocus = iced::widget::operation::focus(SEARCH_INPUT_ID).chain(Self::focus_probe());
+        #[cfg(feature = "innertube")]
+        if let Some(token) = token {
+            return iced::Task::batch([refocus, Self::remove_search_history_task(text, token)]);
+        }
+        #[cfg(not(feature = "innertube"))]
+        let _ = token;
+        refocus
+    }
+
+    /// Store a suggestion answer: removed searches stay hidden, history
+    /// rows remember their removal token. Recent searches (empty box)
+    /// list up to [`HISTORY_SUGGEST_MAX`], typed ones six rows.
+    pub(crate) fn store_suggestions(&mut self, rows: Vec<yutu_core::Suggestion>) {
+        let cap = if self.search_query.trim().is_empty() {
+            HISTORY_SUGGEST_MAX
+        } else {
+            6
+        };
+        self.history_tokens.clear();
+        self.suggest = rows
+            .into_iter()
+            .filter(|r| !self.history_removed.contains(&r.text))
+            .take(cap)
+            .map(|r| {
+                if let Some(token) = r.history_token {
+                    self.history_tokens.insert(r.text.clone(), token);
+                }
+                r.text
+            })
+            .collect();
     }
 
     /// Suggestion debounce (same [`SEARCH_DEBOUNCE`] as the search, so a
@@ -1916,6 +2002,10 @@ impl AppState {
             self.suggest.clear();
             self.show_suggest = false;
             self.searching = false;
+            if popup_open {
+                // Cleared while typing: recent searches, like the web.
+                return self.open_search_history();
+            }
         } else if trimmed.len() >= 2 {
             self.show_suggest = popup_open;
             // Clear, never preview: the live payload paints once below.
@@ -2016,6 +2106,10 @@ impl AppState {
     /// is something to show.
     pub(crate) fn suggest_open(&self) -> bool {
         let qnow = self.search_query.trim().to_string();
+        if qnow.is_empty() {
+            // Recent searches under the empty box.
+            return self.show_suggest && !self.suggest.is_empty();
+        }
         self.show_suggest
             && qnow.len() >= 2
             && (!self.suggest.is_empty()

@@ -4,6 +4,15 @@
 
 ### Added
 
+- Add to playlist dialog: song and album menus open a searchable list
+  of your playlists; tap one to check or uncheck it (`ctl save-to`).
+
+- Search history: focusing the empty search box lists your recent
+  YouTube Music searches, synced with your account (#206).
+- A trash button removes a search from your YouTube Music search
+  history (also `ctl search-history remove`) (#206).
+- Song info shows the audio quality of songs played this session,
+  such as "AAC · 256 kbps · 44.1 kHz" (#212).
 - Autoplay switch in the queue panel: songs related to whatever you
   play (song, album, playlist, artist) follow the queue (`ctl autoplay`) (#211).
 - With Autoplay on, more related songs are added as the last one plays,
@@ -103,6 +112,12 @@
 
 ### Changed
 
+- Menu buttons look the same everywhere: a "⋮" in a round outline on
+  artist, album and playlist headers, and only on hover in song rows.
+- Song, album, artist and playlist menus group their options (play,
+  library, go to, manage) with dividers between the groups.
+- The song menu no longer offers Remove from autoplay; the queue
+  panel's remove button still does it.
 - Unsynced lyrics now look like synced ones (same size, spacing and
   stanza gaps), just without a highlighted line or edge fade.
 - Playlist covers show a grid of four album covers, like YouTube Music,
@@ -193,6 +208,11 @@
   and show their cover art (#190).
 - Playlist and album pages no longer stay empty after browsing for a
   while: the app stops reconnecting to YouTube Music on every page (#202).
+- Fewer "unusual traffic" blocks from YouTube: the app remembers its
+  YouTube Music visitor identity across restarts and keeps working on it
+  during a block (#178).
+- When YouTube rate-limits your network, the error now says so and
+  suggests trying again in a few minutes (#178).
 - Deleting a playlist also drops its unsent changes, and a list you had
   stopped syncing comes back from YouTube Music (#146).
 - Sync no longer signs you out when YouTube Music can't be reached (#146).
