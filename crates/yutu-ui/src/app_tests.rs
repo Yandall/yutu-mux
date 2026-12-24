@@ -9783,11 +9783,11 @@ fn home_glow_moves_only_while_it_can_be_seen() {
     // Clock: real time between ticks, capped so a pause never jumps.
     let t0 = std::time::Instant::now();
     s.lava_tick(t0);
-    assert_eq!(s.home_lava_t, 0.0);
+    assert_eq!(s.lava_t, 0.0);
     s.lava_tick(t0 + std::time::Duration::from_millis(40));
-    assert!((s.home_lava_t - 0.04).abs() < 1e-4);
+    assert!((s.lava_t - 0.04).abs() < 1e-4);
     s.lava_tick(t0 + std::time::Duration::from_secs(60));
-    assert!(s.home_lava_t < 0.25, "{}", s.home_lava_t);
+    assert!(s.lava_t < 0.25, "{}", s.lava_t);
     // Window focus pauses it (and still drops the hover latch path).
     let _ = s.update(Message::MainFocus(false));
     assert!(!s.lava_running());
@@ -10152,7 +10152,7 @@ fn layout_snapshots() {
                     .unwrap_or_else(|| crate::home_backdrop::HomeGradient::duo(232.0, 0)),
             );
             // Lava lamp moment in seconds (`YUTU_SNAPSHOT_LAVA_T=12`).
-            s.home_lava_t = std::env::var("YUTU_SNAPSHOT_LAVA_T")
+            s.lava_t = std::env::var("YUTU_SNAPSHOT_LAVA_T")
                 .ok()
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(0.0);
@@ -15683,8 +15683,43 @@ fn blur_decode_records_cover_tones() {
         rgba: Some([250u8, 250, 250, 255].repeat(px)),
     });
     assert!(s.art_blur.contains_key(&url));
-    let (light, _) = s.art_blur_tone[&url];
-    assert_eq!(light, yutu_core::theme::Rgba::rgb(250, 250, 250));
+    // The lava blobs drift over the glow: the light tone is the
+    // brightest of the cover and its (lifted) blobs.
+    let lava = &s.art_lava[&url];
+    let (light, dark) = s.art_blur_tone[&url];
+    assert_eq!(light, lava.brightest());
+    assert!(light.luminance() >= yutu_core::theme::Rgba::rgb(250, 250, 250).luminance());
+    assert_eq!(dark, yutu_core::theme::Rgba::rgb(250, 250, 250));
+}
+
+#[test]
+fn cover_glows_drift_on_pages_and_now_playing() {
+    let mut s = test_state();
+    let _ = s.update(Message::WindowResized(iced::Size::new(1280.0, 800.0)));
+    let _ = s.update(Message::CreatePlaylist("Glow".into()));
+    let i = s
+        .user_playlists
+        .iter()
+        .position(|p| p.title == "Glow")
+        .unwrap();
+    let mut t = mk_track("g1", "First", "A");
+    t.thumbnail_url = Some("https://example.invalid/lava.jpg".into());
+    s.user_playlists[i].tracks = vec![t];
+    let pid = s.user_playlists[i].id.clone();
+    let _ = s.update(Message::OpenPlaylist(pid));
+    assert!(s.page_lava().is_none());
+    assert!(!s.lava_running());
+    let url = s.page_backdrop_url().unwrap();
+    let px = (ART_BLUR_PX * ART_BLUR_PX) as usize;
+    let _ = s.update(Message::ArtBlurReady {
+        url,
+        rgba: Some([30u8, 120, 200, 255].repeat(px)),
+    });
+    assert!(s.page_lava().is_some());
+    assert!(s.lava_running());
+    // Scrolled past the band and nothing playing: rests.
+    let _ = s.update(Message::Scrolled("body", PAGE_BACKDROP_H + 1.0));
+    assert!(!s.lava_running());
 }
 
 /// Opener guard: `open::that` blocks until the launched opener exits

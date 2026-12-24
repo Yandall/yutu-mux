@@ -776,9 +776,22 @@ impl AppState {
                     if self.art_blur.len() >= ART_BLUR_CAP {
                         self.art_blur.clear();
                         self.art_blur_tone.clear();
+                        self.art_lava.clear();
                     }
-                    if let Some(tones) = yutu_core::theme::art_tones(&rgba) {
-                        self.art_blur_tone.insert(url.clone(), tones);
+                    let lava = crate::lava::Lava::from_glow(&rgba, ART_BLUR_PX);
+                    if let Some((light, dark)) = yutu_core::theme::art_tones(&rgba) {
+                        // The blobs are the lightest thing over the glow:
+                        // the veil guards text against them too.
+                        let light = match &lava {
+                            Some(l) if l.brightest().luminance() > light.luminance() => {
+                                l.brightest()
+                            }
+                            _ => light,
+                        };
+                        self.art_blur_tone.insert(url.clone(), (light, dark));
+                    }
+                    if let Some(lava) = lava {
+                        self.art_lava.insert(url.clone(), lava);
                     }
                     let handle =
                         iced::widget::image::Handle::from_rgba(ART_BLUR_PX, ART_BLUR_PX, rgba);

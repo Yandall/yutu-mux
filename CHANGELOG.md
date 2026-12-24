@@ -33,6 +33,8 @@
 - Home has a soft color glow at the top, one color or two matching
   colors, picked fresh at each launch (#190). It drifts slowly, like a
   lava lamp, while Home is on screen (off with animations).
+- The cover glows on playlist, album and artist pages and behind Now
+  Playing drift like a lava lamp too, in the cover's own colors.
 - Playlists show an info icon by the song count when YouTube Music counts
   songs that are private or removed, saying how many cannot play (#200).
 - Signing in over an existing library now asks first: keep your
