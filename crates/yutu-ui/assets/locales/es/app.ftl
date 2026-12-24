@@ -13,7 +13,6 @@ radio-of = Radio de { $title } - { $artist }
 start-mix = Iniciar mezcla
 add-to-queue = Añadir a la fila
 remove-from-queue = Quitar de la fila
-remove-from-autoplay = Quitar de la reproducción automática
 show-all = Mostrar todo
 show-more-older = Mostrar más ({ $n } anteriores)
 go-to-album = Ir al álbum
