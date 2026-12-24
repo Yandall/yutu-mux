@@ -1836,6 +1836,31 @@ impl AppState {
         (self.lyric_viewport_h() * (1.0 - LYRIC_ANCHOR_FRAC)).max(40.0)
     }
 
+    /// Empty room above the two-column Now Playing lyrics: enough for
+    /// the first verse to scroll down to the follow anchor, like the
+    /// tail pad does for the last one, so the opening verses never sit
+    /// dimmed at the top edge. Depends on the viewport only (never on
+    /// the current verse), so the list does not shift between verses.
+    /// Zero in the one-column layout (the hero sits above the lyrics).
+    pub(crate) fn lyric_head_pad(&self) -> f32 {
+        if !self.np_two_col() {
+            return 0.0;
+        }
+        let line_h = iced::widget::text::LineHeight::default()
+            .to_absolute(iced::Pixels(self.lyric_top_size()))
+            .0;
+        (self.lyric_viewport_h() * LYRIC_ANCHOR_FRAC - (line_h + LYRIC_BTN_PAD) / 2.0).max(0.0)
+    }
+
+    /// Scroll content y where the first Now Playing lyric row starts.
+    pub(crate) fn lyric_list_top(&self) -> f32 {
+        if self.np_two_col() {
+            self.lyric_head_pad()
+        } else {
+            LYRIC_HERO_H + LYRIC_LIST_GAP
+        }
+    }
+
     /// [`Self::lyric_follow_y`] before the floor at zero: differences
     /// between two verses stay exact near the top.
     pub(crate) fn lyric_center_y(&self, id: &str, at: usize) -> Option<f32> {
@@ -1846,15 +1871,10 @@ impl AppState {
         // Same width formula as the drawer lyrics column.
         let col_w = self.lyrics_col_w();
         let viewport = self.lyric_viewport_h();
-        // Two-column Now Playing: only the provider stepper sits above
-        // the lyrics inside the scroll (the hero lives beside it).
         // Two-column Now Playing: the provider stepper sits above the
-        // scroll (it never scrolls), so the lyrics start at its top.
-        let mut y = if self.np_two_col() {
-            0.0
-        } else {
-            LYRIC_HERO_H + LYRIC_LIST_GAP
-        };
+        // scroll (it never scrolls), so the lyrics start under the head
+        // pad; one column: under the hero.
+        let mut y = self.lyric_list_top();
         let mut vi = 0usize;
         let mut target = None;
         for l in &cached.synced {
@@ -1901,13 +1921,15 @@ impl AppState {
         if !self.lyrics_follow {
             // Proximity resume: the user scrolled back near the verse,
             // so follow picks up silently (already centered: no snap).
-            // Never while parked at the very top: the user scrolled up
-            // to see the cover and title, and early verses sit close
-            // enough to the top that resuming would drag them back down.
+            // Never while parked at the very top of the one-column
+            // layout: the user scrolled up to see the cover and title,
+            // and early verses sit close enough to the top that
+            // resuming would drag them back down (two columns keep the
+            // cover beside the lyrics, so the top holds nothing).
             if let Some(y) = self
                 .lyric_follow_y(&id, at)
                 .map(|y| self.clamp_follow(y))
-                .filter(|_| self.drawer_scroll > LYRIC_TOP_HOLD_PX)
+                .filter(|_| self.np_two_col() || self.drawer_scroll > LYRIC_TOP_HOLD_PX)
             {
                 if (self.drawer_scroll - y).abs() <= LYRIC_RESUME_PX {
                     self.lyrics_follow = true;
@@ -2460,6 +2482,26 @@ impl AppState {
     /// The stack is always there, shown or not: iced keys widget
     /// state by tree position, so wrapping the scroller only while
     /// the pill shows reset its offset to the top on every toggle.
+    /// Extra lift for the "Back to autoscroll" pill in fullscreen Now
+    /// Playing: the lyrics reach the bottom window edge there, where
+    /// the cursor reveals the hover player bar, so the pill sits above
+    /// that band (reaching for it never slides the bar over it).
+    pub(crate) fn resume_pill_lift(&self) -> f32 {
+        (self.player_zone_h() + NP_FULLSCREEN_BAR_SLACK) * (1.0 - self.np_chrome())
+    }
+
+    /// Right inset of the "Back to autoscroll" pill's centering box:
+    /// two-column lyrics start at the left edge, so the pill centers
+    /// under where verses read (a third of the column in), not in the
+    /// middle of the mostly empty column. Zero for centered lyrics.
+    pub(crate) fn resume_pill_right_pad(&self) -> f32 {
+        if self.np_two_col() {
+            self.lyrics_col_w() * RESUME_PILL_RIGHT_FRAC
+        } else {
+            0.0
+        }
+    }
+
     fn with_resume_follow<'a>(
         &self,
         scroller: iced::Element<'a, Message>,
@@ -2491,7 +2533,8 @@ impl AppState {
             .align_x(iced::alignment::Horizontal::Center)
             .align_y(iced::alignment::Vertical::Bottom)
             .padding(iced::Padding {
-                bottom: 16.0,
+                bottom: 16.0 + self.resume_pill_lift(),
+                right: self.resume_pill_right_pad(),
                 ..iced::Padding::ZERO
             });
         // The stack takes the scroller's size (first layer), so the
@@ -2606,12 +2649,17 @@ impl AppState {
             // The provider stepper (and its romaji toggle) stays put
             // above the column: only the lyrics scroll.
             let lyrics_scroll = scrollable(
-                container(self.lyrics_content_in(&t.id, self.lyrics_col_w(), Some(0.0)))
-                    .width(iced::Length::Fixed(self.lyrics_col_w()))
-                    .padding(iced::Padding {
-                        bottom: self.lyric_tail_pad(),
-                        ..iced::Padding::ZERO
-                    }),
+                container(self.lyrics_content_in(
+                    &t.id,
+                    self.lyrics_col_w(),
+                    Some(self.lyric_list_top()),
+                ))
+                .width(iced::Length::Fixed(self.lyrics_col_w()))
+                .padding(iced::Padding {
+                    top: self.lyric_head_pad(),
+                    bottom: self.lyric_tail_pad(),
+                    ..iced::Padding::ZERO
+                }),
             )
             .height(Fill)
             .direction(iced::widget::scrollable::Direction::Vertical(
@@ -4950,10 +4998,10 @@ impl AppState {
         // Roomier top padding so the header never hugs the window
         // edge (sides/bottom stay tight).
         .padding(iced::Padding {
-            top: self.np_top_pad(side, top),
-            left: side,
-            right: side,
-            bottom: side,
+            top: self.np_top_pad(top),
+            left: self.np_edge_pad(),
+            right: self.np_edge_pad(),
+            bottom: self.np_edge_pad(),
         })
         .into();
         (base, window_popup)
@@ -6099,12 +6147,12 @@ impl AppState {
                     .content_fit(iced::ContentFit::Cover)
                     .filter_method(image::FilterMethod::Linear)
                     .opacity(NP_BACKDROP_OPACITY)
-                    .border_radius(tk().shape.card)
+                    .border_radius(self.np_sheet_r())
                     .width(Fill)
                     .height(Fill)
                     .into(),
                 container(Space::new())
-                    .style(np_backdrop_veil({
+                    .style(np_backdrop_veil(self.np_sheet_r(), {
                         let p = &self.active_theme().palette;
                         let tones = self.queue.current().and_then(|t| self.track_blur_tone(t));
                         backdrop_veil_floor(tones, p.text, p.surface, NP_BACKDROP_OPACITY)
@@ -6142,7 +6190,7 @@ impl AppState {
         };
         let layers: Vec<iced::Element<'_, Message>> = vec![
             container(Space::new())
-                .style(card_bg)
+                .style(np_sheet_bg(self.np_sheet_r(), self.np_chrome()))
                 .width(Fill)
                 .height(Fill)
                 .into(),
@@ -6152,6 +6200,12 @@ impl AppState {
             content.into(),
         ];
         Stack::with_children(layers).width(Fill).height(Fill).into()
+    }
+
+    /// Now Playing sheet corner radius: the card's, flattening to
+    /// square as fullscreen takes the sheet to the window edges.
+    pub(crate) fn np_sheet_r(&self) -> f32 {
+        tk().shape.card * self.np_chrome()
     }
 
     /// Now Playing sheet that overlays the center column (drawer slide).

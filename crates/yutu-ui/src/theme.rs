@@ -331,6 +331,7 @@ pub(crate) fn backdrop_veil_floor(
 /// on a near-plain surface). `floor` (from `backdrop_veil_floor`)
 /// thickens it where the cover would wash out the text.
 pub(crate) fn np_backdrop_veil(
+    radius: f32,
     floor: f32,
 ) -> impl Fn(&iced::Theme) -> iced::widget::container::Style {
     move |_| {
@@ -348,9 +349,24 @@ pub(crate) fn np_backdrop_veil(
                     .add_stop(0.0, top)
                     .add_stop(1.0, bottom),
             ))),
-            border: iced::Border::default().rounded(tk().shape.card),
+            border: iced::Border::default().rounded(radius),
             ..Default::default()
         }
+    }
+}
+
+/// Now Playing sheet surface: [`card_bg`] with the sheet's radius and
+/// its theme outline faded by `chrome` (none at the window edges in
+/// fullscreen).
+pub(crate) fn np_sheet_bg(
+    radius: f32,
+    chrome: f32,
+) -> impl Fn(&iced::Theme) -> iced::widget::container::Style {
+    move |t| {
+        let mut style = card_bg(t);
+        style.border = outlined(radius);
+        style.border.width *= chrome;
+        style
     }
 }
 
