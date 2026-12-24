@@ -463,7 +463,10 @@ impl AppState {
             PlaylistSort::Manual => {}
             PlaylistSort::OldestFirst => {
                 // No times cached (tests that bypass the store): stored
-                // order already is insertion order.
+                // order already is insertion order. Stable, so songs
+                // added in the same second (bulk adds share YouTube
+                // Music's add time) keep their manual order, in both
+                // directions, like on the website.
                 if self.playlist_added.contains_key(&playlist.id) {
                     tracks.sort_by_key(|t| self.playlist_added_for(&playlist.id, &t.id));
                 }
@@ -664,6 +667,20 @@ impl AppState {
                                 self.persist_playlist_reordered(&pid, &ids);
                                 self.status = self.language.playlist_reordered();
                                 self.just_reordered_at = Some(std::time::Instant::now());
+                                // Server lists mirror the new order on
+                                // YouTube Music (pending until it lands,
+                                // so a sync cannot undo it meanwhile).
+                                if Self::is_server_playlist(&pid) {
+                                    // The row carries the order itself
+                                    // (replays run without app state).
+                                    self.record_pending(
+                                        "order",
+                                        Some(&pid),
+                                        None,
+                                        Some(&ids.join("\n")),
+                                    );
+                                    return Self::playlist_order_sync_task(pid, ids);
+                                }
                                 return iced::Task::none();
                             }
                         }

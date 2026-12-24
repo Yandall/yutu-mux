@@ -1963,6 +1963,43 @@ fn playlist_search_click_queues_the_full_playlist() {
     assert!(s.playlist_filter.is_empty());
 }
 
+/// Songs added in the same second (YouTube Music bulk adds share one
+/// add time) keep their manual order in both directions, like the
+/// website does.
+#[test]
+fn playlist_sort_ties_keep_manual_order() {
+    let mut s = test_state();
+    let tracks: Vec<Track> = ["a", "b", "c"]
+        .iter()
+        .map(|id| mk_track(id, id, "Someone"))
+        .collect();
+    s.user_playlists.push(Playlist {
+        id: "u1".into(),
+        title: "Bulk".into(),
+        tracks,
+    });
+    s.playlist_added.insert(
+        "u1".into(),
+        [
+            ("a".to_string(), 100),
+            ("b".to_string(), 100),
+            ("c".to_string(), 50),
+        ]
+        .into_iter()
+        .collect(),
+    );
+    let p = s.find_playlist("u1").expect("playlist");
+    let ids = |v: Vec<Track>| v.into_iter().map(|t| t.id).collect::<Vec<_>>();
+    assert_eq!(
+        ids(s.playlist_ordered_tracks_with(&p, PlaylistSort::NewestFirst)),
+        vec!["a", "b", "c"]
+    );
+    assert_eq!(
+        ids(s.playlist_ordered_tracks_with(&p, PlaylistSort::OldestFirst)),
+        vec!["c", "a", "b"]
+    );
+}
+
 #[test]
 fn playlist_sort_orders_tracks_all_picks() {
     let mut s = test_state();
@@ -2182,6 +2219,53 @@ fn playlist_manual_drag_reorders_and_persists() {
         index: 0,
     });
     assert!(s.pl_drag.is_none());
+}
+
+/// Reordering a YouTube Music playlist queues an `order` push (so a
+/// sync cannot undo it before it lands); only a push of the current
+/// order clears it, a stale one keeps it queued.
+#[cfg(feature = "innertube")]
+#[test]
+fn server_playlist_drag_queues_an_order_push() {
+    let mut s = test_state();
+    let pid = "PLorder123".to_string();
+    let tracks: Vec<Track> = ["t0", "t1", "t2"]
+        .iter()
+        .map(|id| mk_track(id, id, "A"))
+        .collect();
+    LibraryStore::open(&s.library_path)
+        .unwrap()
+        .sync_server_playlist(&pid, "Road", &tracks)
+        .unwrap();
+    s.user_playlists.push(Playlist {
+        id: pid.clone(),
+        title: "Road".into(),
+        tracks,
+    });
+    s.refresh_playlist_added(&pid);
+    let _ = s.update(Message::PlDragStart {
+        playlist_id: pid.clone(),
+        index: 0,
+    });
+    let _ = s.update(Message::PlDragSlot(3));
+    let _ = s.update(Message::DragEnd);
+    assert!(s.has_pending_op("order", Some(&pid), None));
+    assert!(
+        s.playlist_has_pending(&pid),
+        "sync must keep the local order"
+    );
+    let synced = |order: &[&str]| Message::ServerPlaylistSynced {
+        detail: String::new(),
+        op: PlaylistSyncOp::Order {
+            playlist_id: pid.clone(),
+            order: order.iter().map(|id| id.to_string()).collect(),
+        },
+        result: Ok(()),
+    };
+    let _ = s.update(synced(&["t0", "t1", "t2"]));
+    assert!(s.has_pending_op("order", Some(&pid), None), "stale push");
+    let _ = s.update(synced(&["t1", "t2", "t0"]));
+    assert!(!s.has_pending_op("order", Some(&pid), None));
 }
 
 #[test]

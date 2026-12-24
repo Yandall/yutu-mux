@@ -4110,6 +4110,14 @@ impl AppState {
                             let _ = store.clear_pending_rename(playlist_id, title);
                         }
                     }
+                    PlaylistSyncOp::Order { playlist_id, order } => {
+                        // Only the row of this exact order: a newer
+                        // reorder recorded meanwhile stays queued.
+                        if let Ok(store) = LibraryStore::open(&self.library_path) {
+                            let _ =
+                                store.clear_pending_titled("order", playlist_id, &order.join("\n"));
+                        }
+                    }
                 },
                 Err(e) => {
                     yutu_core::app_log::warn("yutu-sync", format!("{detail}: {e}"));

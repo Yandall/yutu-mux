@@ -475,6 +475,150 @@ fn tolerant_rows_parse_continuation_pages_and_reject_garbage() {
     assert!(tolerant_playlist_rows("{}").is_empty());
 }
 
+/// YouTube Music's add time rides on each row (`voteSortValue`, Unix
+/// seconds, a string on the wire): first and continuation pages both
+/// yield it, rows without one or with a non-timestamp value are skipped.
+#[test]
+fn playlist_added_times_read_vote_sort_values() {
+    let row = |id: &str, v: serde_json::Value| {
+        serde_json::json!({"musicResponsiveListItemRenderer": {"playlistItemData":
+            {"videoId": id, "playlistSetVideoId": "SET", "voteSortValue": v}}})
+    };
+    let now = 1_800_000_000;
+    let first = serde_json::json!({"contents": {"twoColumnBrowseResultsRenderer": {"secondaryContents":
+    {"sectionListRenderer": {"contents": [{"musicPlaylistShelfRenderer": {"contents": [
+        row("newest00001", serde_json::json!("1797551957")),
+        row("number00002", serde_json::json!(1797451629_i64)),
+        // Vote counts (collaborative "Top voted"), far future, junk.
+        row("votes000003", serde_json::json!("12")),
+        row("future00004", serde_json::json!("1900000000")),
+        row("junk0000005", serde_json::json!("soon")),
+        {"musicResponsiveListItemRenderer": {"playlistItemData": {"videoId": "novalue0006"}}},
+        {"continuationItemRenderer": {}},
+    ]}}]}}}}});
+    assert_eq!(
+        playlist_added_times(&first.to_string(), now),
+        vec![
+            ("newest00001".to_string(), 1797551957),
+            ("number00002".to_string(), 1797451629),
+        ]
+    );
+    let appended = serde_json::json!({"onResponseReceivedActions": [{"appendContinuationItemsAction":
+        {"continuationItems": [row("older000007", serde_json::json!("1702487846"))]}}]});
+    assert_eq!(
+        playlist_added_times(&appended.to_string(), now),
+        vec![("older000007".to_string(), 1702487846)]
+    );
+    assert!(playlist_added_times("not json", now).is_empty());
+    assert!(playlist_added_times("{}", now).is_empty());
+}
+
+/// A saved sort (Newest first...) is detected from the selected sort
+/// entry's command key; "Default ordering" (`NO_SORT`) and pages with
+/// no sort menu read as the manual order.
+#[test]
+fn playlist_page_sorted_reads_the_selected_sort() {
+    let key = |sort: &str| {
+        let raw = format!("\u{12}Smusic_sort_option_command_entity_key_VLPLx_{sort} ");
+        // Standard base64 of the protobuf-ish key.
+        let table = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let mut out = String::new();
+        for chunk in raw.as_bytes().chunks(3) {
+            let b = [
+                chunk[0],
+                *chunk.get(1).unwrap_or(&0),
+                *chunk.get(2).unwrap_or(&0),
+            ];
+            let n = (u32::from(b[0]) << 16) | (u32::from(b[1]) << 8) | u32::from(b[2]);
+            for i in 0..=chunk.len() {
+                out.push(table[((n >> (18 - 6 * i)) & 63) as usize] as char);
+            }
+        }
+        // Live keys end in "%3D" padding: keep one to cover it.
+        out.push_str("%3D");
+        out
+    };
+    let page = |selected: &str| {
+        let items: Vec<serde_json::Value> = ["NO_SORT", "NEWEST_ADDED", "A_Z_TITLE"]
+            .iter()
+            .map(|sort| {
+                serde_json::json!({"title": sort, "selected": *sort == selected,
+                    "navigationEndpoint": {"executeEntityCommand": {"commandEntityKey": key(sort)}}})
+            })
+            .collect();
+        serde_json::json!({"contents": {"twoColumnBrowseResultsRenderer": {"secondaryContents":
+        {"sectionListRenderer": {"contents": [{"musicPlaylistShelfRenderer": {
+            "header": {"musicSideAlignedItemRenderer": {"startItems": [
+                {"sortFilterSubMenuRenderer": {"subMenuItems": items}}]}},
+            "contents": []}}]}}}}})
+        .to_string()
+    };
+    assert!(!playlist_page_sorted(&page("NO_SORT")));
+    assert!(playlist_page_sorted(&page("NEWEST_ADDED")));
+    assert!(playlist_page_sorted(&page("A_Z_TITLE")));
+    assert!(!playlist_page_sorted(&fabricated_playlist_page()));
+    assert!(!playlist_page_sorted("not json"));
+    assert_eq!(decode_base64("aGk=").as_deref(), Some(&b"hi"[..]));
+    assert_eq!(decode_base64("-_8").as_deref(), Some(&[0xfb, 0xff][..]));
+    assert_eq!(decode_base64("a b"), None);
+}
+
+/// Applies `ACTION_MOVE_VIDEO_BEFORE` moves the way the server does.
+fn apply_moves(rows: &mut Vec<(String, String)>, moves: &[(String, Option<String>)]) {
+    for (set, successor) in moves {
+        let at = rows.iter().position(|r| &r.1 == set).expect("moved row");
+        let row = rows.remove(at);
+        let to = match successor {
+            Some(next) => rows.iter().position(|r| &r.1 == next).expect("successor"),
+            None => rows.len(),
+        };
+        rows.insert(to, row);
+    }
+}
+
+/// Planned moves always land the target order (songs only on one side
+/// left alone), a single drag is a single move, and an order already
+/// in place needs none.
+#[test]
+fn playlist_order_moves_reach_the_target_order() {
+    let server = |ids: &[&str]| -> Vec<(String, String)> {
+        ids.iter()
+            .enumerate()
+            .map(|(i, id)| (id.to_string(), format!("S{i}")))
+            .collect()
+    };
+    let ids = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    let base = server(&["a", "b", "c", "d", "e"]);
+    assert!(playlist_order_moves(&base, &ids(&["a", "b", "c", "d", "e"])).is_empty());
+    // One drag (d to the front, b to the end) is one move.
+    let front = playlist_order_moves(&base, &ids(&["d", "a", "b", "c", "e"]));
+    assert_eq!(front, vec![("S3".to_string(), Some("S0".to_string()))]);
+    let end = playlist_order_moves(&base, &ids(&["a", "c", "d", "e", "b"]));
+    assert_eq!(end, vec![("S1".to_string(), None)]);
+    // Pseudo-random orders, with a server-only row and a local-only id.
+    let mut seed = 0x2545_f491_u64;
+    for _ in 0..200 {
+        let mut target: Vec<&str> = vec!["a", "b", "c", "d", "e", "f", "g"];
+        for i in (1..target.len()).rev() {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            target.swap(i, (seed % (i as u64 + 1)) as usize);
+        }
+        let mut rows = server(&["a", "b", "c", "x", "d", "e", "f", "g"]);
+        let mut want = ids(&target);
+        want.push("local-only".into());
+        let moves = playlist_order_moves(&rows, &want);
+        apply_moves(&mut rows, &moves);
+        let got: Vec<&str> = rows
+            .iter()
+            .map(|r| r.0.as_str())
+            .filter(|id| *id != "x")
+            .collect();
+        assert_eq!(got, target, "moves {moves:?}");
+    }
+}
+
 /// Raw readers page past 100 rows even when the typed parser rejects a
 /// row: the next-page token comes straight from the page JSON.
 #[test]
@@ -1196,6 +1340,42 @@ async fn live_playlist_tracks_stream_all_pages() {
         "ticks must grow, got {calls:?}"
     );
     assert_eq!(*calls.last().unwrap(), tracks.len());
+}
+
+/// Live: a public playlist reads with the typed parser on every page
+/// and carries YouTube Music's add time for (nearly) every row.
+#[tokio::test]
+#[ignore = "live network: playlist rows carry their add times"]
+async fn live_playlist_read_has_add_times() {
+    let Ok(playlist_id) = std::env::var("YUTU_TEST_BIG_PLAYLIST_ID") else {
+        eprintln!("SKIP: set YUTU_TEST_BIG_PLAYLIST_ID to a public 100+ song playlist id");
+        return;
+    };
+    let backend = InnertubeBackend::connect_anonymous()
+        .await
+        .expect("anonymous connect");
+    let mut calls = Vec::new();
+    let read = backend
+        .playlist_read_live(&playlist_id, |n| calls.push(n))
+        .await
+        .expect("read");
+    assert!(read.tracks.len() > 100, "got {}", read.tracks.len());
+    assert!(calls.len() >= 2, "expected page ticks, got {calls:?}");
+    assert_eq!(*calls.last().unwrap(), read.tracks.len());
+    let dated = read
+        .tracks
+        .iter()
+        .filter(|t| read.added.contains_key(&t.id))
+        .count();
+    assert!(
+        dated * 10 >= read.tracks.len() * 9,
+        "only {dated} of {} rows dated",
+        read.tracks.len()
+    );
+    // Manual order, whatever sort the owner saved on the website.
+    for t in read.tracks.iter().take(5) {
+        eprintln!("{}\t{}", t.id, read.added.get(&t.id).copied().unwrap_or(0));
+    }
 }
 
 #[tokio::test]

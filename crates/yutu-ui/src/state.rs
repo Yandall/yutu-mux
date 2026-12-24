@@ -1588,4 +1588,10 @@ pub enum PlaylistSyncOp {
         playlist_id: String,
         title: String,
     },
+    /// Manual order push: `order` is the order sent, so a stale push
+    /// cannot clear a newer reorder.
+    Order {
+        playlist_id: String,
+        order: Vec<String>,
+    },
 }

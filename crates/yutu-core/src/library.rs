@@ -275,6 +275,7 @@ pub fn parse_music_link(input: &str) -> Option<MusicLink> {
 /// Op names: `like`, `unlike`, `dislike`, `undislike` (track_id),
 /// `add`, `remove` (playlist_id + track_id), `create` (playlist_id is
 /// the local shell id, title set), `rename` (playlist_id + new title),
+/// `order` (playlist_id, title = the order to push, one id per line),
 /// `delete` (playlist_id).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PendingOp {
@@ -719,19 +720,19 @@ impl LibraryStore {
                         )
                         .map_err(|e| e.to_string())?;
                 }
-                "rename" => {
+                "rename" | "order" => {
                     self.conn
                         .execute(
-                            "DELETE FROM pending_ops WHERE op = 'rename'
+                            "DELETE FROM pending_ops WHERE op = ?2
                              AND IFNULL(playlist_id,'') = IFNULL(?1,'')",
-                            params![playlist_id],
+                            params![playlist_id, op],
                         )
                         .map_err(|e| e.to_string())?;
                 }
                 "delete" => {
                     self.conn
                         .execute(
-                            "DELETE FROM pending_ops WHERE op IN ('add','remove','rename','delete')
+                            "DELETE FROM pending_ops WHERE op IN ('add','remove','rename','order','delete')
                              AND IFNULL(playlist_id,'') = IFNULL(?1,'')",
                             params![playlist_id],
                         )
@@ -764,6 +765,26 @@ impl LibraryStore {
                  AND IFNULL(playlist_id,'') = IFNULL(?2,'')
                  AND IFNULL(track_id,'') = IFNULL(?3,'')",
                 params![op, playlist_id, track_id],
+            )
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+
+    /// Drop a confirmed `op` row (e.g. `order`, whose title is the order
+    /// pushed) only when its title still matches: a newer intent for
+    /// the same playlist stays queued.
+    pub fn clear_pending_titled(
+        &self,
+        op: &str,
+        playlist_id: &str,
+        title: &str,
+    ) -> Result<(), String> {
+        self.conn
+            .execute(
+                "DELETE FROM pending_ops WHERE op = ?1
+                 AND IFNULL(playlist_id,'') = ?2
+                 AND IFNULL(title,'') = ?3",
+                params![op, playlist_id, title],
             )
             .map(|_| ())
             .map_err(|e| e.to_string())
@@ -820,13 +841,13 @@ impl LibraryStore {
             .map_err(|e| e.to_string())
     }
 
-    /// True when a playlist has pending add/remove rows (sync skips
-    /// replacing its contents until the pushes land).
+    /// True when a playlist has pending add/remove/order rows (sync
+    /// skips replacing its contents until the pushes land).
     pub fn has_playlist_pending(&self, playlist_id: &str) -> Result<bool, String> {
         let n: i64 = self
             .conn
             .query_row(
-                "SELECT COUNT(*) FROM pending_ops WHERE op IN ('add','remove')
+                "SELECT COUNT(*) FROM pending_ops WHERE op IN ('add','remove','order')
                  AND IFNULL(playlist_id,'') = ?1",
                 params![playlist_id],
                 |r| r.get(0),
@@ -1158,6 +1179,32 @@ impl LibraryStore {
                             t.album_id,
                             i64::from(t.explicit)
                         ],
+                    )
+                    .map_err(|e| e.to_string())?;
+            }
+            Ok(())
+        })
+    }
+
+    /// Take YouTube Music's own add times (Unix seconds by track id, see
+    /// `InnertubeBackend::playlist_read_live`) for a synced playlist, so
+    /// Newest/Oldest first match the website instead of the time this
+    /// app first saw each song. Rows without a server time keep theirs;
+    /// ids not on the playlist are ignored. Positions are untouched.
+    pub fn apply_server_added_times(
+        &self,
+        playlist_id: &str,
+        added: &std::collections::HashMap<String, i64>,
+    ) -> Result<(), String> {
+        if added.is_empty() {
+            return Ok(());
+        }
+        self.with_tx(|| {
+            for (track_id, at) in added {
+                self.conn
+                    .execute(
+                        "UPDATE playlist_tracks SET added_at = ?1 WHERE playlist_id = ?2 AND track_id = ?3",
+                        params![at, playlist_id, track_id],
                     )
                     .map_err(|e| e.to_string())?;
             }

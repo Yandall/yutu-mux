@@ -963,3 +963,79 @@ fn forgetting_a_playlist_drops_its_pushes_and_stopped_sync_link() {
     assert_eq!(s.forget_playlist("PLnew").unwrap(), vec!["PLb"]);
     assert_eq!(s.unsynced_playlists().unwrap(), vec!["PLold"]);
 }
+
+/// Server add times replace the sync's stand-in stamps (Newest first
+/// then matches YouTube Music), survive the next sync, and leave rows
+/// without a server time and the stored positions alone.
+#[test]
+fn server_added_times_replace_sync_stamps() {
+    let s = LibraryStore::in_memory().unwrap();
+    let mk = |id: &str| Track {
+        id: id.into(),
+        title: format!("Song {id}"),
+        artist: "Someone".into(),
+        album: None,
+        album_id: None,
+        duration_secs: 200,
+        thumbnail_url: None,
+        thumbnail_large_url: None,
+        plays: None,
+        is_video: false,
+        explicit: false,
+    };
+    s.sync_server_playlist("PL1", "Mix", &[mk("a"), mk("b"), mk("c")])
+        .unwrap();
+    let before = s.playlist_added_map("PL1").unwrap();
+    let server: std::collections::HashMap<String, i64> = [
+        ("a".to_string(), 1_700_000_300),
+        ("b".to_string(), 1_700_000_100),
+        ("zz".to_string(), 1_700_000_200),
+    ]
+    .into_iter()
+    .collect();
+    s.apply_server_added_times("PL1", &server).unwrap();
+    let after = s.playlist_added_map("PL1").unwrap();
+    assert_eq!(after["a"], 1_700_000_300);
+    assert_eq!(after["b"], 1_700_000_100);
+    assert_eq!(after["c"], before["c"], "no server time: kept");
+    assert!(!after.contains_key("zz"), "not on the playlist");
+    // Positions untouched, and the next sync keeps the server times.
+    s.sync_server_playlist("PL1", "Mix", &[mk("a"), mk("b"), mk("c")])
+        .unwrap();
+    assert_eq!(s.playlist_added_map("PL1").unwrap(), after);
+    let ids: Vec<String> = s.user_playlists().unwrap()[0]
+        .tracks
+        .iter()
+        .map(|t| t.id.clone())
+        .collect();
+    assert_eq!(ids, vec!["a", "b", "c"]);
+}
+
+/// One pending `order` push per playlist (a newer reorder replaces the
+/// older), it holds the list back from sync like add/remove, only a
+/// push of the queued order clears it, and a delete drops it.
+#[test]
+fn pending_order_push_is_one_per_playlist() {
+    let s = LibraryStore::in_memory().unwrap();
+    s.record_pending("order", Some("PL1"), None, Some("a\nb"))
+        .unwrap();
+    s.record_pending("order", Some("PL1"), None, Some("b\na"))
+        .unwrap();
+    s.record_pending("order", Some("PL2"), None, Some("x\ny"))
+        .unwrap();
+    let orders = |s: &LibraryStore| {
+        s.pending_ops()
+            .unwrap()
+            .into_iter()
+            .filter(|o| o.op == "order")
+            .count()
+    };
+    assert_eq!(orders(&s), 2);
+    assert!(s.has_playlist_pending("PL1").unwrap());
+    s.record_pending("delete", Some("PL1"), None, None).unwrap();
+    assert_eq!(orders(&s), 1);
+    s.clear_pending_titled("order", "PL2", "y\nx").unwrap();
+    assert!(s.has_playlist_pending("PL2").unwrap(), "stale push");
+    s.clear_pending_titled("order", "PL2", "x\ny").unwrap();
+    assert!(!s.has_playlist_pending("PL2").unwrap());
+}
