@@ -509,7 +509,7 @@ impl AppState {
                 ids
             }
             Route::Lyrics(id) => vec![id.clone()],
-            Route::Settings | Route::ArtistShelf { .. } => Vec::new(),
+            Route::ArtistShelf { .. } => Vec::new(),
         }
     }
 
@@ -972,7 +972,7 @@ impl AppState {
         if self.recognize.open {
             return true;
         }
-        if self.info.open.is_some() {
+        if self.info.open.is_some() || self.settings.open {
             return true;
         }
         false
@@ -986,6 +986,7 @@ impl AppState {
             || self.pl_menu.is_some()
             || self.coll_menu.is_some()
             || self.sort_menu.is_some()
+            || self.account.menu_open
             || self.show_suggest
             || self.modal_open()
     }

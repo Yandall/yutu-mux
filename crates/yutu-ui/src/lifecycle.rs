@@ -328,6 +328,8 @@ impl AppState {
             #[cfg(feature = "recognize")]
             recognize: Default::default(),
             info: Default::default(),
+            account: Default::default(),
+            settings: Default::default(),
             scrobble_modal_open: false,
             artwork: HashMap::new(),
             artwork_loading: HashSet::new(),
@@ -624,6 +626,14 @@ impl AppState {
                 store.get_pref("autoplay").unwrap_or(None).as_deref() != Some("0");
             state.hide_explicit =
                 store.get_pref("hide_explicit").unwrap_or(None).as_deref() == Some("1");
+            // The header avatar paints at boot (re-read once the session
+            // is unlocked; dropped on sign out).
+            if state.signed_in() {
+                state.account.profile = store
+                    .get_pref(crate::account::ACCOUNT_PROFILE_PREF)
+                    .unwrap_or(None)
+                    .and_then(|raw| crate::account::Profile::from_pref(&raw));
+            }
             #[cfg(feature = "recognize")]
             if let Some(source) = store
                 .get_pref("recognize_source")

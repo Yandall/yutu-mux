@@ -32,7 +32,10 @@ yutu-mux ctl state                       # route, now playing, position, window
 yutu-mux ctl --wait search daft punk     # waits, then prints the results
 yutu-mux ctl play-result 0
 yutu-mux ctl seek 60
-yutu-mux ctl nav settings
+yutu-mux ctl settings appearance         # Settings dialog on a section (bare: last one)
+yutu-mux ctl settings search theme       # Settings filtered by a search
+yutu-mux ctl settings close
+yutu-mux ctl account-menu                # the header's account menu (on|off)
 yutu-mux ctl resize 900 700
 yutu-mux ctl screenshot shot.png         # captures the real (main) window
 yutu-mux ctl mini open                   # mini player: open|close|restore

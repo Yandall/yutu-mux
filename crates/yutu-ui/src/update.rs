@@ -35,6 +35,9 @@ impl AppState {
                 unreachable!("recognize messages are dispatched in update()")
             }
             Message::Info(_) => unreachable!("info messages are dispatched in update()"),
+            Message::Account(_) | Message::Settings(_) => {
+                unreachable!("account and settings messages are dispatched in update()")
+            }
             Message::PlayTrack(_) | Message::EnqueueTrack(_) => {
                 unreachable!("play actions are dispatched in update()")
             }
@@ -2927,6 +2930,20 @@ impl AppState {
                     self.persist_scrobble_secrets();
                     return iced::Task::none();
                 }
+                // The Settings dialog sits under the dialogs above: a
+                // dropdown open inside it closes first, then the dialog.
+                if self.settings.open {
+                    if self.sort_menu.is_some() {
+                        self.close_menu();
+                    } else {
+                        return self.update_settings(crate::settings::SettingsMsg::Close);
+                    }
+                    return iced::Task::none();
+                }
+                if self.account.menu_open {
+                    self.account.menu_open = false;
+                    return iced::Task::none();
+                }
                 // Topmost first: menus, popup, drag, drawer. Menus sit
                 // above the popup in the layer stack.
                 if self.context_menu.is_some()
@@ -4446,6 +4463,10 @@ impl AppState {
                 // YouTube Music history fresh (paced, one at a time).
                 #[cfg(feature = "innertube")]
                 tasks.push(self.server_history_tick(now));
+                // Header avatar: the account's name and photo, once per
+                // session (dropped when signed out).
+                #[cfg(feature = "innertube")]
+                tasks.push(self.account_tick(now));
                 // Lengths for rows whose source sent none (search All,
                 // artist top songs, some playlists): batched probes,
                 // throttled since the scan walks whole lists.

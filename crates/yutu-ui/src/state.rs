@@ -83,7 +83,6 @@ pub enum Route {
     Search,
     History,
     Discovery,
-    Settings,
     Artist(String),
     Album(String),
     PlaylistDetail(String),
@@ -667,6 +666,10 @@ pub enum Message {
     Recognize(crate::recognize::RecognizeMsg),
     /// Song / album / artist info dialog (`info.rs`).
     Info(crate::info::InfoMsg),
+    /// Header account button and its menu (`account.rs`).
+    Account(crate::account::AccountMsg),
+    /// Settings dialog (`settings.rs`).
+    Settings(crate::settings::SettingsMsg),
     Navigate(Route),
     /// Open a URL in the system browser (About page links).
     OpenUrl(String),

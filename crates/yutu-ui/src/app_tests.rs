@@ -4275,9 +4275,13 @@ fn language_selector_persists_and_renders_spanish() {
     // The stored pick wins over the system default on reload.
     let (again, _) = AppState::with_library_path(s.library_path.clone());
     assert_eq!(again.language, Language::Spanish);
-    // Both languages render the Home and Settings pages with no panic.
-    for route in [Route::Home, Route::Settings] {
-        s.route = route.clone();
+    // Both languages render Home and every Settings section with no panic.
+    s.route = Route::Home;
+    let _ = s.view();
+    for section in crate::settings::SettingsSection::ALL {
+        let _ = s.update(Message::Settings(crate::settings::SettingsMsg::Open(Some(
+            section,
+        ))));
         let _ = s.view();
     }
     assert!(s.language.settings_title() != Language::English.settings_title());
@@ -4932,7 +4936,9 @@ fn settings_view_builds_with_graph_eq() {
     // Widget-tree smoke: Settings (preset buttons, bypass toggle,
     // canvas graph) constructs without panicking.
     let mut s = test_state();
-    s.route = Route::Settings;
+    let _ = s.update(Message::Settings(crate::settings::SettingsMsg::Open(Some(
+        crate::settings::SettingsSection::Playback,
+    ))));
     let _ = s.view();
     // Bypassed, custom, and preset states all build.
     let _ = s.update(Message::EqToggled(false));
@@ -6924,9 +6930,9 @@ fn browser_back_forward_walk_history() {
     let _ = s.update(Message::NavForward);
     assert_eq!(s.route, Route::Search);
     // New navigation clears the forward stack.
-    let _ = s.update(Message::Navigate(Route::Settings));
+    let _ = s.update(Message::Navigate(Route::History));
     let _ = s.update(Message::NavForward);
-    assert_eq!(s.route, Route::Settings);
+    assert_eq!(s.route, Route::History);
 }
 
 #[test]
@@ -9923,7 +9929,7 @@ fn page_backdrop_follows_collection_pages() {
     assert_eq!(s.page_backdrop_url(), s.hero_art_for(&t));
     assert!(s.page_backdrop_url().is_some());
     // Other pages have no backdrop.
-    s.navigate(Route::Settings);
+    s.navigate(Route::History);
     assert!(s.page_backdrop_url().is_none());
 }
 
@@ -10277,6 +10283,8 @@ fn layout_snapshots() {
         "artistmore",
         "artistmenu",
         "settings",
+        "settingssearch",
+        "accountmenu",
         "fontmenu",
         "nowplaying",
         "npswitch",
@@ -10655,11 +10663,28 @@ fn layout_snapshots() {
                         });
                     }
                 }
-                "settings" => s.navigate(Route::Settings),
-                // Font pick open: the list hangs past the settings
-                // scroll area over the player bar, every row drawn.
+                "settings" => {
+                    let _ = s.update(Message::Settings(crate::settings::SettingsMsg::Open(Some(
+                        crate::settings::SettingsSection::Playback,
+                    ))));
+                }
+                "settingssearch" => {
+                    let _ = s.update(Message::Settings(crate::settings::SettingsMsg::Open(None)));
+                    let _ = s.update(Message::Settings(crate::settings::SettingsMsg::Query(
+                        "theme".into(),
+                    )));
+                }
+                "accountmenu" => {
+                    let _ = s.update(Message::Account(crate::account::AccountMsg::Menu(Some(
+                        true,
+                    ))));
+                }
+                // Font pick open: the list hangs past the dialog over
+                // its edge, every row drawn.
                 "fontmenu" => {
-                    s.navigate(Route::Settings);
+                    let _ = s.update(Message::Settings(crate::settings::SettingsMsg::Open(Some(
+                        crate::settings::SettingsSection::Appearance,
+                    ))));
                     s.font_rows = (0..30).map(|i| format!("Font family {i}")).collect();
                     s.sort_menu = Some(SelectMenu::FontFamily);
                 }
@@ -10812,7 +10837,6 @@ fn layout_snapshots() {
                 }
                 #[cfg(feature = "innertube")]
                 "importchoice" => {
-                    s.navigate(Route::Settings);
                     for t in &tracks[..5] {
                         s.like_id(&t.id);
                     }
@@ -14589,10 +14613,14 @@ fn control_state_and_navigation_go_through_messages() {
     let st = control_call(&mut s, "state").unwrap();
     assert_eq!(st["route"], "home");
     assert_eq!(st["busy"], false);
-    let r = control_call(&mut s, "nav settings").unwrap();
-    assert_eq!(r["route"], "settings");
-    assert_eq!(s.route, Route::Settings);
+    let r = control_call(&mut s, "nav history").unwrap();
+    assert_eq!(r["route"], "history");
+    assert_eq!(s.route, Route::History);
     control_call(&mut s, "nav back").unwrap();
+    assert_eq!(s.route, Route::Home);
+    // `nav settings` opens the Settings dialog (no page any more).
+    let r = control_call(&mut s, "nav settings").unwrap();
+    assert_eq!(r["settings_open"], true);
     assert_eq!(s.route, Route::Home);
     assert!(control_call(&mut s, "nav nowhere").is_err());
 }
@@ -16843,11 +16871,11 @@ fn mouse_side_buttons_and_browser_keys_walk_history() {
         assert!(matches!(forward, Message::NavForward), "{forward:?}");
         let mut s = test_state();
         let _ = s.update(Message::Navigate(Route::Search));
-        let _ = s.update(Message::Navigate(Route::Settings));
+        let _ = s.update(Message::Navigate(Route::History));
         let _ = s.update(back);
         assert_eq!(s.route, Route::Search);
         let _ = s.update(forward);
-        assert_eq!(s.route, Route::Settings);
+        assert_eq!(s.route, Route::History);
     }
     // Side releases never touch a queue drag (left release owns it).
     assert!(
@@ -16865,13 +16893,7 @@ fn mouse_side_buttons_and_browser_keys_walk_history() {
 #[test]
 fn no_widget_swallows_mouse_side_buttons() {
     use iced::mouse::{Button, Event as Mouse};
-    for route in [
-        Route::Home,
-        Route::Search,
-        Route::History,
-        Route::Discovery,
-        Route::Settings,
-    ] {
+    for route in [Route::Home, Route::Search, Route::History, Route::Discovery] {
         let mut s = test_state();
         let size = iced::Size::new(1280.0, 800.0);
         let _ = s.update(Message::WindowResized(size));
@@ -17036,7 +17058,9 @@ fn settings_offers_google_sign_in_only_with_the_helper() {
     let size = iced::Size::new(1280.0, 4000.0);
     let mut s = sign_in_ready();
     let _ = s.update(Message::WindowResized(size));
-    let _ = s.update(Message::Navigate(Route::Settings));
+    let _ = s.update(Message::Settings(crate::settings::SettingsMsg::Open(Some(
+        crate::settings::SettingsSection::Account,
+    ))));
     let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), size, s.view());
     sim.click("Sign in with Google")
         .expect("the button shows with the helper");
@@ -18398,7 +18422,7 @@ fn now_playing_fullscreen_follows_the_drawer() {
     let _ = s.update(Message::ToggleDrawer);
     assert!(!s.np_fullscreen && !s.drawer_open);
     let _ = s.update(Message::ToggleNpFullscreen);
-    s.navigate(Route::Settings);
+    s.navigate(Route::History);
     let _ = s.update(Message::Animate);
     assert!(!s.np_fullscreen);
     settle(&mut s);

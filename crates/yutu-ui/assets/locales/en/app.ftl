@@ -303,6 +303,9 @@ scrobble-fm-sk-placeholder = Last.fm session key…
 ## Settings
 
 settings-title = Settings
+settings-search-placeholder = Search settings
+settings-no-match = No settings match "{ $query }".
+account-not-signed-in = Not signed in
 language-section = Language
 playback-section = Playback
 appearance-section = Appearance

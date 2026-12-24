@@ -1578,6 +1578,7 @@ impl AppState {
         self.pl_menu = None;
         self.sort_menu = None;
         self.coll_menu = None;
+        self.account.menu_open = false;
     }
 
     /// Dismiss the update modal and cancel in-flight download/install

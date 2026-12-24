@@ -655,6 +655,10 @@ pub struct AppState {
     pub(crate) recognize: crate::recognize::RecognizeUi,
     /// Song / album / artist info dialog and its reads (`info.rs`).
     pub(crate) info: crate::info::InfoUi,
+    /// Header account button: menu, signed-in profile (`account.rs`).
+    pub(crate) account: crate::account::AccountUi,
+    /// Settings dialog (`settings.rs`).
+    pub(crate) settings: crate::settings::SettingsUi,
     /// Scrobbling credentials dialog open (Settings button).
     pub(crate) scrobble_modal_open: bool,
     /// Artwork by thumbnail URL (iced image handles) + in-flight set.

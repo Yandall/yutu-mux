@@ -12,6 +12,7 @@ mod seek_bar;
 
 pub use i18n::Language;
 
+mod account;
 mod activation;
 mod app;
 mod app_state;
@@ -31,6 +32,8 @@ pub use cast::CastMsg;
 mod info;
 #[cfg(test)]
 mod info_tests;
+#[cfg(test)]
+mod settings_tests;
 pub use info::{InfoMsg, InfoTarget};
 mod radio;
 #[cfg(feature = "recognize")]
@@ -39,6 +42,7 @@ mod recognize;
 pub use recognize::RecognizeMsg;
 mod romaji;
 mod search;
+mod settings;
 mod state;
 mod storage;
 mod theme;

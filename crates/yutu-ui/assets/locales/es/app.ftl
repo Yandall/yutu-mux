@@ -303,6 +303,9 @@ scrobble-fm-sk-placeholder = Clave de sesión de Last.fm…
 ## Settings
 
 settings-title = Ajustes
+settings-search-placeholder = Buscar en ajustes
+settings-no-match = Ningún ajuste coincide con "{ $query }".
+account-not-signed-in = Sin iniciar sesión
 language-section = Idioma
 playback-section = Reproducción
 appearance-section = Apariencia

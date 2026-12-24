@@ -4,6 +4,10 @@
 
 ### Added
 
+- The header shows your YouTube Music profile picture (a placeholder
+  when signed out); it opens a menu to sign in or out and open Settings.
+- Settings has a search box that finds any setting across sections
+  (`ctl settings search`).
 - Search history: focusing the empty search box lists your recent
   YouTube Music searches, synced with your account (#206).
 - A trash button removes a search from your YouTube Music search
@@ -107,6 +111,8 @@
 
 ### Changed
 
+- Settings is now a dialog with sections (Account, Playback, Lyrics,
+  Appearance, Language, Scrobbling, About) instead of a page.
 - Menu buttons look the same everywhere: a "⋮" in a round outline on
   artist, album and playlist headers, and only on hover in song rows.
 - Unsynced lyrics now look like synced ones (same size, spacing and

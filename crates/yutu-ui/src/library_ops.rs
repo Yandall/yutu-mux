@@ -2312,6 +2312,8 @@ impl AppState {
             #[cfg(feature = "recognize")]
             Message::Recognize(msg) => self.update_recognize(msg),
             Message::Info(msg) => self.update_info(msg),
+            Message::Account(msg) => self.update_account(msg),
+            Message::Settings(msg) => self.update_settings(msg),
             Message::PlayTrack(i) => {
                 self.show_suggest = false;
                 let task = self.play_index(i);
