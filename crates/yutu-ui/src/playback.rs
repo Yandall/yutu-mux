@@ -48,6 +48,8 @@ impl AppState {
             Route::PlaylistDetail(id) if id == Self::FAVORITES_ID => {
                 self.favorites_cover().map(|c| c.glow.clone())
             }
+            // Home glows from its generated gradient (`home_backdrop.rs`).
+            Route::Home => Some(self.home_backdrop.base.clone()),
             Route::PlaylistDetail(id) => self
                 .playlist_cover_track(id)
                 .and_then(|t| self.track_blur(&t)),
@@ -76,6 +78,8 @@ impl AppState {
     ) -> Option<(yutu_core::theme::Rgba, yutu_core::theme::Rgba)> {
         match &self.route {
             Route::PlaylistDetail(id) if id == Self::FAVORITES_ID => None,
+            // Generated mid-tone gradients: the veil's base floor fits.
+            Route::Home => None,
             Route::PlaylistDetail(id) => self
                 .playlist_cover_track(id)
                 .and_then(|t| self.track_blur_tone(&t)),

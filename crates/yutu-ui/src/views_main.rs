@@ -3053,19 +3053,81 @@ impl AppState {
         &'a self,
         art_url: Option<&str>,
         size: f32,
+        round: bool,
         info: iced::Element<'a, Message>,
     ) -> iced::Element<'a, Message> {
         use iced::widget::{column, row};
         if self.hero_stacked() {
-            column![self.art_thumb(art_url, HERO_STACKED_ART), info]
+            column![self.art_or_artist(art_url, HERO_STACKED_ART, round), info]
                 .spacing(12)
                 .into()
         } else {
-            row![self.art_thumb(art_url, size), info]
+            row![self.art_or_artist(art_url, size, round), info]
                 .spacing(16)
                 .align_y(iced::alignment::Vertical::Center)
                 .into()
         }
+    }
+
+    /// Local "Made for you" row of the local Home: the Discovery link
+    /// plus the Weekly mix and Forgotten favorites cards.
+    pub(crate) fn made_for_you_section(&self) -> iced::Element<'_, Message> {
+        use iced::widget::{button, column, container, row, text};
+        use iced::Fill;
+        let weekly_n = self.home_shelves.weekly.len();
+        let forgotten_n = self.home_shelves.forgotten.len();
+        column![
+            row![
+                text(self.language.made_for_you()).size(19).width(Fill),
+                button(
+                    row![
+                        btn_text(self.language.discovery_link(), 12),
+                        container(btn_icon("chevron-right", 12.0, tk().text,)).padding(
+                            iced::Padding {
+                                bottom: 2.0,
+                                ..Default::default()
+                            }
+                        ),
+                    ]
+                    .spacing(4)
+                    .align_y(iced::alignment::Vertical::Center),
+                )
+                .style(ghost_button)
+                .on_press(Message::Navigate(Route::Discovery))
+                .padding([12, 16])
+                .height(iced::Length::Fixed(PILL_H)),
+            ]
+            .align_y(iced::alignment::Vertical::Center),
+            row![
+                row_button(
+                    column![
+                        btn_text(self.language.weekly_mix(), 15),
+                        btn_text(self.language.track_count(weekly_n), 12).color(tk().text_muted),
+                    ]
+                    .spacing(2)
+                    .padding(12)
+                    .width(Fill),
+                )
+                .style(card_button)
+                .on_press(Message::PlayWeeklyMix)
+                .padding(0),
+                row_button(
+                    column![
+                        btn_text(self.language.forgotten(), 15),
+                        btn_text(self.language.track_count(forgotten_n), 12).color(tk().text_muted),
+                    ]
+                    .spacing(2)
+                    .padding(12)
+                    .width(Fill),
+                )
+                .style(card_button)
+                .on_press(Message::PlayForgotten)
+                .padding(0),
+            ]
+            .spacing(8),
+        ]
+        .spacing(12)
+        .into()
     }
 
     pub(crate) fn center_view(&self) -> iced::Element<'_, Message> {
@@ -3073,6 +3135,9 @@ impl AppState {
         use iced::widget::{button, column, container, mouse_area, row, scrollable, text, toggler};
         use iced::Fill;
         let body: iced::Element<'_, Message> = match &self.route {
+            Route::Home if self.home_feed_showing() => self
+                .home_feed_view()
+                .unwrap_or_else(|| text("").size(1).into()),
             Route::Home => {
                 let picks: Vec<Track> = self.home_pick_tracks();
                 let grid: iced::Element<'_, Message> = if picks.is_empty() {
@@ -3143,8 +3208,6 @@ impl AppState {
                     .into();
                 // Home never shows search results: typing filters the
                 // suggest popup, and results live on the Search page.
-                let weekly_n = self.home_shelves.weekly.len();
-                let forgotten_n = self.home_shelves.forgotten.len();
                 // YouTube-style shelves, all local: heavy rotation, the
                 // user's own playlists, catalog albums by plays, and the
                 // top artist's other songs. Empty shelves hide (a fresh
@@ -3299,56 +3362,7 @@ impl AppState {
                     more_section,
                     text(self.language.jump_back_in()).size(19),
                     grid,
-                    row![
-                        text(self.language.made_for_you()).size(19).width(Fill),
-                        button(
-                            row![
-                                btn_text(self.language.discovery_link(), 12),
-                                container(btn_icon("chevron-right", 12.0, tk().text,)).padding(
-                                    iced::Padding {
-                                        bottom: 2.0,
-                                        ..Default::default()
-                                    }
-                                ),
-                            ]
-                            .spacing(4)
-                            .align_y(iced::alignment::Vertical::Center),
-                        )
-                        .style(ghost_button)
-                        .on_press(Message::Navigate(Route::Discovery))
-                        .padding([12, 16])
-                        .height(iced::Length::Fixed(PILL_H)),
-                    ]
-                    .align_y(iced::alignment::Vertical::Center),
-                    row![
-                        row_button(
-                            column![
-                                btn_text(self.language.weekly_mix(), 15),
-                                btn_text(self.language.track_count(weekly_n), 12)
-                                    .color(tk().text_muted),
-                            ]
-                            .spacing(2)
-                            .padding(12)
-                            .width(Fill),
-                        )
-                        .style(card_button)
-                        .on_press(Message::PlayWeeklyMix)
-                        .padding(0),
-                        row_button(
-                            column![
-                                btn_text(self.language.forgotten(), 15),
-                                btn_text(self.language.track_count(forgotten_n), 12)
-                                    .color(tk().text_muted),
-                            ]
-                            .spacing(2)
-                            .padding(12)
-                            .width(Fill),
-                        )
-                        .style(card_button)
-                        .on_press(Message::PlayForgotten)
-                        .padding(0),
-                    ]
-                    .spacing(8),
+                    self.made_for_you_section(),
                 ]
                 .spacing(12)
                 .into()
@@ -3959,6 +3973,7 @@ impl AppState {
                     self.hero_header(
                         photo.as_deref(),
                         160.0,
+                        true,
                         column![
                             text(self.language.artist_label())
                                 .size(12)
@@ -4043,6 +4058,7 @@ impl AppState {
                     self.hero_header(
                         cover.as_deref(),
                         180.0,
+                        false,
                         column![
                             text(self.language.album_label())
                                 .size(12)
@@ -4118,6 +4134,7 @@ impl AppState {
                     self.hero_header(
                         cover.as_deref(),
                         180.0,
+                        false,
                         column![
                             text(self.language.playlist_label())
                                 .size(12)
@@ -5448,7 +5465,7 @@ impl AppState {
                     };
                     (!name.is_empty()).then(|| {
                         (
-                            self.art_thumb(photo.as_deref(), 56.0),
+                            self.artist_art(photo.as_deref(), 56.0),
                             name,
                             self.language.artist_label(),
                         )
@@ -5816,14 +5833,34 @@ impl AppState {
         if scroll >= PAGE_BACKDROP_H {
             return None;
         }
-        let band: iced::Element<'_, Message> = Stack::with_children(vec![
-            image(handle)
-                .content_fit(iced::ContentFit::Cover)
-                .filter_method(image::FilterMethod::Linear)
-                .opacity(PAGE_BACKDROP_OPACITY)
-                .width(Fill)
-                .height(Fill)
-                .into(),
+        let mut layers: Vec<iced::Element<'_, Message>> = vec![image(handle)
+            .content_fit(iced::ContentFit::Cover)
+            .filter_method(image::FilterMethod::Linear)
+            .opacity(PAGE_BACKDROP_OPACITY)
+            .width(Fill)
+            .height(Fill)
+            .into()];
+        // Home: the lava lamp blobs drift over its gradient.
+        if self.route == Route::Home {
+            let glow = &self.home_backdrop;
+            let frames = glow.frames(self.home_lava_t, self.window_w(), PAGE_BACKDROP_H);
+            for (blob, f) in glow.blobs.iter().zip(frames) {
+                layers.push(
+                    pin(image(blob.handle.clone())
+                        .content_fit(iced::ContentFit::Fill)
+                        .filter_method(image::FilterMethod::Linear)
+                        .opacity(PAGE_BACKDROP_OPACITY)
+                        .width(iced::Length::Fixed(f.w))
+                        .height(iced::Length::Fixed(f.h)))
+                    .x(f.x)
+                    .y(f.y)
+                    .width(Fill)
+                    .height(Fill)
+                    .into(),
+                );
+            }
+        }
+        layers.push(
             container(Space::new())
                 .style(page_backdrop_veil({
                     let p = &self.active_theme().palette;
@@ -5837,7 +5874,13 @@ impl AppState {
                 .width(Fill)
                 .height(Fill)
                 .into(),
-        ])
+        );
+        let band: iced::Element<'_, Message> = container(
+            Stack::with_children(layers)
+                .width(Fill)
+                .height(iced::Length::Fixed(PAGE_BACKDROP_H)),
+        )
+        .clip(true)
         .width(Fill)
         .height(iced::Length::Fixed(PAGE_BACKDROP_H))
         .into();

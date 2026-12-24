@@ -4,6 +4,12 @@
 
 ### Added
 
+- Home shows the YouTube Music home built for you (Quick picks, Listen
+  again, mixes, new releases...), with the mood chips on top (#190).
+- `ctl home reload` and `ctl home chip <name|off>` for the new Home.
+- Home has a soft color glow at the top, one color or two matching
+  colors, picked fresh at each launch (#190). It drifts slowly, like a
+  lava lamp, while Home is on screen (off with animations).
 - Playlists show an info icon by the song count when YouTube Music counts
   songs that are private or removed, saying how many cannot play (#200).
 - Signing in over an existing library now asks first: keep your
@@ -58,6 +64,7 @@
 
 ### Changed
 
+- Artist pictures are round everywhere, like on YouTube Music (#190).
 - The player bar's blank space keeps the normal cursor; only its
   buttons and sliders show the pointing hand.
 - Lyrics: the current line is closer in size to the lines around it,
@@ -98,6 +105,9 @@
   second instead of several); needs Deno or Node installed.
 
 ### Fixed
+
+- Home: Recap and other "Made for you" playlists open with their songs
+  and show their cover art (#190).
 
 - Deleting a playlist also drops its unsent changes, and a list you had
   stopped syncing comes back from YouTube Music (#146).

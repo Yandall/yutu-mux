@@ -217,6 +217,11 @@ impl AppState {
             pending_menu: None,
             pending: None,
             artist_pages: HashMap::new(),
+            home_feed: Default::default(),
+            home_backdrop: crate::home_backdrop::HomeGradient::random().glow(),
+            home_lava_t: 0.0,
+            home_lava_at: None,
+            main_focused: true,
             artist_pages_order: Vec::new(),
             artist_page_loading: None,
             artist_grids: HashMap::new(),
@@ -441,6 +446,11 @@ impl AppState {
         // then kept); rendered lazily on first display.
         if let Ok(store) = LibraryStore::open(&state.library_path) {
             state.favorites_spec = Some(crate::favorites_cover::load_or_create(&store));
+        }
+        // Last YouTube Music home feed: Home paints it at once, the
+        // first Tick refreshes it.
+        if let Ok(store) = LibraryStore::open(&state.library_path) {
+            state.load_cached_home_feed(&store);
         }
         // Animation duration survives restarts (garbage falls back to
         // the default; the slider clamps, so stored values are in range).
@@ -800,6 +810,15 @@ impl AppState {
         let frames = iced::window::frames().map(|_| Message::Frame(std::time::Instant::now()));
         #[cfg(not(feature = "debug-panel"))]
         let frames = iced::Subscription::none();
+        // Home glow lava lamp: only while it can be seen moving.
+        let lava = if self.lava_running() {
+            iced::time::every(std::time::Duration::from_millis(
+                crate::home_backdrop::LAVA_TICK_MS,
+            ))
+            .map(|_| Message::LavaTick)
+        } else {
+            iced::Subscription::none()
+        };
         let anim = if self.animating() {
             iced::time::every(std::time::Duration::from_millis(ANIM_TICK_MS))
                 .map(|_| Message::Animate)
@@ -890,6 +909,7 @@ impl AppState {
             tick,
             events,
             anim,
+            lava,
             frames,
             focus,
             closed,
@@ -948,8 +968,8 @@ impl AppState {
             }
             // The cursor is gone (left the window, or another window
             // took focus): hover-expanded rails must not stay open.
-            iced::Event::Mouse(iced::mouse::Event::CursorLeft)
-            | iced::Event::Window(iced::window::Event::Unfocused) => Some(Message::HoverLost),
+            iced::Event::Mouse(iced::mouse::Event::CursorLeft) => Some(Message::HoverLost),
+            iced::Event::Window(iced::window::Event::Unfocused) => Some(Message::MainFocus(false)),
             iced::Event::Window(iced::window::Event::Resized(size)) => {
                 Some(Message::WindowResized(size))
             }
@@ -960,7 +980,7 @@ impl AppState {
                 },
             ) => Some(Message::MainMoved(at)),
             // Back from editing a theme file: pick up the changes.
-            iced::Event::Window(iced::window::Event::Focused) => Some(Message::ReloadThemes),
+            iced::Event::Window(iced::window::Event::Focused) => Some(Message::MainFocus(true)),
             // Mouse side buttons navigate like a browser (press, not
             // release, for browser feel and no drag-commit collision).
             iced::Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Back)) => {

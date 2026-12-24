@@ -93,6 +93,10 @@
   artist (the header owns both); the track number turns into the
   hover play button in place of the art. Album cards right-click
   into the album menu (`OpenAlbumMenu`) wherever they render.
+- Artist pictures are circles everywhere (cards, rows, headers,
+  menus, search popup), like YouTube Music: render them with
+  `artist_art` (or `art_or_artist` in shared helpers), never
+  `art_thumb`. Albums, playlists and songs stay square.
 - Never write em dashes (neither in the UI nor in code comments/docs):
   use a hyphen, comma, colon, or the `·` separator instead.
 - Search-only UX: no video-ID paste field. The one paste field is the
@@ -257,6 +261,16 @@
   Japanese get no romaji. Every lyrics view shows it (page, drawer,
   mini ticker); `lyric_row_h` and the ticker fit
   (`ticker_slot_height`) count the romaji line.
+- **Home feed** (`yutu_core::raw_home`, `yutu-ui/src/home_feed.rs`):
+  Home is YouTube Music's own `FEmusic_home` (raw browse as the
+  session), shelves in server order, mood chips reload it with their
+  params. Continuations need the first page's `visitorData` in the
+  request context; up to `HOME_FEED_MAX_PAGES` follow by themselves.
+  Fetched from Tick while Home shows (first sight, `HOME_FEED_TTL`,
+  `session_gen` change); the plain feed is saved (`home_feed` pref)
+  and paints at boot. The local shelves stay as the fallback (offline
+  builds, never fetched); the feed has no local rows (Made for you,
+  and its Discovery link, live only in the local Home).
 - **Sign-in library choice + playlist sync state**
   (`playlist_sync.rs`): Sign in with Google over a non-empty local
   library first opens the `ImportChoice` dialog (Keep my playlists /

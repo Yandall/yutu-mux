@@ -480,7 +480,7 @@ impl AppState {
             .map(|u| yutu_core::hires_thumb_url(u, 544));
         row_button(
             column![
-                self.art_thumb(photo.as_deref(), HOME_PICK_ART),
+                self.artist_art(photo.as_deref(), HOME_PICK_ART),
                 column![
                     btn_text(truncate_title(&a.name, 20), 13)
                         .width(Fill)

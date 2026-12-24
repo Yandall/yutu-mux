@@ -822,6 +822,7 @@ impl AppState {
         const HERO_H: f32 = 124.0;
         const SECTION_H: f32 = 32.0;
         match &self.route {
+            Route::Home if self.home_feed_showing() => self.home_feed_art_slots(BODY_PAD),
             Route::Home => {
                 // Vertical page scrolls under the "body" key (the "home"
                 // key belongs to the horizontal strip, which needs no
@@ -1124,6 +1125,43 @@ impl AppState {
     /// Cover/photo art by URL at any size (albums, artists).
     pub(crate) fn art_thumb(&self, url: Option<&str>, size: f32) -> iced::Element<'_, Message> {
         self.lazy_image(url, size)
+    }
+
+    /// Artist photo: a circle everywhere (cards, rows, headers, menus),
+    /// like YouTube Music, with a person glyph until the photo lands.
+    /// Same fixed footprint as [`Self::art_thumb`].
+    pub(crate) fn artist_art(&self, url: Option<&str>, size: f32) -> iced::Element<'_, Message> {
+        use iced::widget::{container, image};
+        let body: iced::Element<'_, Message> = match url.and_then(|u| self.art_handle(u)) {
+            Some(handle) => image(handle.clone())
+                .width(size)
+                .height(size)
+                .border_radius(size / 2.0)
+                .into(),
+            None => icon("user-round", size * 0.4, tk().text_muted),
+        };
+        container(body)
+            .style(art_bg_round(size))
+            .padding(0)
+            .width(iced::Length::Fixed(size))
+            .height(iced::Length::Fixed(size))
+            .align_x(iced::alignment::Horizontal::Center)
+            .align_y(iced::alignment::Vertical::Center)
+            .into()
+    }
+
+    /// Art for a picture that is an artist (`round`) or not.
+    pub(crate) fn art_or_artist(
+        &self,
+        url: Option<&str>,
+        size: f32,
+        round: bool,
+    ) -> iced::Element<'_, Message> {
+        if round {
+            self.artist_art(url, size)
+        } else {
+            self.art_thumb(url, size)
+        }
     }
 
     /// 40px artwork for rows/panel, music-note placeholder until loaded.

@@ -65,6 +65,10 @@ mod artist_shelves;
 mod artist_shelves_tests;
 mod dialogs_menus;
 mod explicit;
+mod home_backdrop;
+mod home_feed;
+#[cfg(all(test, feature = "innertube"))]
+mod home_feed_tests;
 pub(crate) use explicit::*;
 mod library_ops;
 mod lifecycle;

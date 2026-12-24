@@ -257,7 +257,7 @@ fn parse_more(endpoint: &Value) -> Option<ShelfMore> {
 /// One card. The navigation endpoint decides the kind: a watch
 /// endpoint is a video, a browse endpoint's page type an album,
 /// playlist or artist. Everything else is skipped.
-fn parse_item(item: &Value) -> Option<ShelfItem> {
+pub(crate) fn parse_item(item: &Value) -> Option<ShelfItem> {
     let title = item.pointer("/title/runs").map(runs_text)?;
     if title.trim().is_empty() {
         return None;
@@ -267,9 +267,7 @@ fn parse_item(item: &Value) -> Option<ShelfItem> {
         .map(runs_text)
         .unwrap_or_default()
         .replace('\u{2022}', "\u{b7}");
-    let thumbnail_url = item
-        .pointer("/thumbnailRenderer/musicThumbnailRenderer/thumbnail/thumbnails")
-        .and_then(largest_thumb);
+    let thumbnail_url = item.get("thumbnailRenderer").and_then(card_thumb);
     let nav = item
         .get("navigationEndpoint")
         .or_else(|| item.pointer("/title/runs/0/navigationEndpoint"))?;
@@ -303,6 +301,7 @@ fn parse_item(item: &Value) -> Option<ShelfItem> {
         ShelfItemKind::Album => year_of(&subtitle),
         _ => None,
     };
+    let artist = item.pointer("/subtitle/runs").and_then(subtitle_artists);
     Some(ShelfItem {
         kind,
         id,
@@ -310,11 +309,33 @@ fn parse_item(item: &Value) -> Option<ShelfItem> {
         subtitle,
         year,
         thumbnail_url,
+        artist,
     })
 }
 
+/// Artist names linked in a subtitle (runs whose browse endpoint is
+/// an artist page), joined like the server lists them. `None` when no
+/// run links an artist.
+fn subtitle_artists(runs: &Value) -> Option<String> {
+    let names: Vec<&str> = runs
+        .as_array()?
+        .iter()
+        .filter(|r| {
+            r.pointer(
+                "/navigationEndpoint/browseEndpoint/browseEndpointContextSupportedConfigs/browseEndpointContextMusicConfig/pageType",
+            )
+            .and_then(Value::as_str)
+                == Some("MUSIC_PAGE_TYPE_ARTIST")
+        })
+        .filter_map(|r| r.get("text").and_then(Value::as_str))
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+        .collect();
+    (!names.is_empty()).then(|| names.join(", "))
+}
+
 /// Concatenated text of a `runs` array.
-fn runs_text(runs: &Value) -> String {
+pub(crate) fn runs_text(runs: &Value) -> String {
     runs.as_array()
         .map(|runs| {
             runs.iter()
@@ -328,7 +349,54 @@ fn runs_text(runs: &Value) -> String {
 }
 
 /// Widest thumbnail URL of a `thumbnails` array.
-fn largest_thumb(thumbs: &Value) -> Option<String> {
+/// Card art from a `thumbnailRenderer`: the plain still first, then an
+/// animated card's still backup (Recaps and some "Made for you" cards
+/// use `musicAnimatedThumbnailRenderer`, whose animated frames iced
+/// cannot play), then any thumbnail list inside it (shapes the server
+/// adds later still get art).
+pub(crate) fn card_thumb(renderer: &Value) -> Option<String> {
+    const STILLS: [&str; 3] = [
+        "/musicThumbnailRenderer/thumbnail/thumbnails",
+        "/musicAnimatedThumbnailRenderer/backupRenderer/musicThumbnailRenderer/thumbnail/thumbnails",
+        "/croppedSquareThumbnailRenderer/thumbnail/thumbnails",
+    ];
+    STILLS
+        .iter()
+        .find_map(|p| renderer.pointer(p).and_then(largest_thumb))
+        .or_else(|| any_thumbs(renderer, 0))
+}
+
+/// First `thumbnails` list with a still image anywhere under `v`
+/// (depth capped; animated `.webp` frames skipped when a still exists).
+fn any_thumbs(v: &Value, depth: u8) -> Option<String> {
+    if depth > 6 {
+        return None;
+    }
+    match v {
+        Value::Object(map) => {
+            let mut animated = None;
+            for (key, child) in map {
+                if key == "thumbnails" {
+                    if let Some(url) = largest_thumb(child) {
+                        return Some(url);
+                    }
+                }
+                if key.starts_with("animated") {
+                    animated = animated.or_else(|| any_thumbs(child, depth + 1));
+                    continue;
+                }
+                if let Some(url) = any_thumbs(child, depth + 1) {
+                    return Some(url);
+                }
+            }
+            animated
+        }
+        Value::Array(items) => items.iter().find_map(|c| any_thumbs(c, depth + 1)),
+        _ => None,
+    }
+}
+
+pub(crate) fn largest_thumb(thumbs: &Value) -> Option<String> {
     thumbs
         .as_array()?
         .iter()

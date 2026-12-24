@@ -8131,7 +8131,10 @@ fn hover_rails_collapse_when_the_window_loses_the_pointer() {
         iced::Event::Window(Win::Unfocused),
     ] {
         let msg = || AppState::main_event_message(lost.clone()).expect("mapped");
-        assert!(matches!(msg(), Message::HoverLost));
+        assert!(matches!(
+            msg(),
+            Message::HoverLost | Message::MainFocus(false)
+        ));
         for width in [1280.0, 1000.0] {
             let mut s = test_state();
             let _ = s.update(Message::ToggleSidebarPin);
@@ -9412,6 +9415,39 @@ fn page_backdrop_scrolls_away_with_the_page() {
 }
 
 #[test]
+fn home_glow_moves_only_while_it_can_be_seen() {
+    let mut s = test_state();
+    s.route = Route::Home;
+    assert!(s.lava_running());
+    assert!(s.page_backdrop_layer().is_some());
+    // Clock: real time between ticks, capped so a pause never jumps.
+    let t0 = std::time::Instant::now();
+    s.lava_tick(t0);
+    assert_eq!(s.home_lava_t, 0.0);
+    s.lava_tick(t0 + std::time::Duration::from_millis(40));
+    assert!((s.home_lava_t - 0.04).abs() < 1e-4);
+    s.lava_tick(t0 + std::time::Duration::from_secs(60));
+    assert!(s.home_lava_t < 0.25, "{}", s.home_lava_t);
+    // Window focus pauses it (and still drops the hover latch path).
+    let _ = s.update(Message::MainFocus(false));
+    assert!(!s.lava_running());
+    let _ = s.update(Message::MainFocus(true));
+    assert!(s.lava_running());
+    // Animations off, scrolled away, Now Playing open, other pages.
+    s.animations_enabled = false;
+    assert!(!s.lava_running());
+    s.animations_enabled = true;
+    let _ = s.update(Message::Scrolled("body", PAGE_BACKDROP_H + 1.0));
+    assert!(!s.lava_running());
+    let _ = s.update(Message::Scrolled("body", 0.0));
+    s.drawer_anim = 1.0;
+    assert!(!s.lava_running());
+    s.drawer_anim = 0.0;
+    s.route = Route::Search;
+    assert!(!s.lava_running());
+}
+
+#[test]
 fn playlist_cover_falls_back_to_row_art() {
     let mut s = test_state();
     let _ = s.update(Message::CreatePlaylist("Fallback".into()));
@@ -9603,6 +9639,7 @@ fn snapshot_artist_page() -> yutu_core::ArtistPage {
                 subtitle: sub.to_string(),
                 year: None,
                 thumbnail_url: Some(format!("https://example.invalid/{prefix}{i}.jpg")),
+                artist: None,
             })
             .collect()
     };
@@ -9691,6 +9728,7 @@ fn layout_snapshots() {
     ];
     let names = [
         "home",
+        "homefeed",
         "search",
         "playlist",
         "album",
@@ -9738,6 +9776,19 @@ fn layout_snapshots() {
                 copy_dir(std::path::Path::new(&src), &dst);
                 let _ = s.update(Message::ReloadThemes);
             }
+            // Home glow: a fixed pick (random per launch in the app),
+            // or `YUTU_SNAPSHOT_HOME_GRADIENT=mono:220` / `duo:270:160`.
+            s.set_home_gradient(
+                std::env::var("YUTU_SNAPSHOT_HOME_GRADIENT")
+                    .ok()
+                    .and_then(|v| crate::home_backdrop::parse_override(&v))
+                    .unwrap_or_else(|| crate::home_backdrop::HomeGradient::duo(232.0, 0)),
+            );
+            // Lava lamp moment in seconds (`YUTU_SNAPSHOT_LAVA_T=12`).
+            s.home_lava_t = std::env::var("YUTU_SNAPSHOT_LAVA_T")
+                .ok()
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(0.0);
             // Theme under test (`YUTU_SNAPSHOT_THEME=light`, any id).
             if let Ok(theme) = std::env::var("YUTU_SNAPSHOT_THEME") {
                 let _ = s.update(Message::ThemeSelected(theme));
@@ -9774,6 +9825,116 @@ fn layout_snapshots() {
             }
             let _ = s.update(Message::WindowResized(iced::Size::new(w, h)));
             match name {
+                "homefeed" => {
+                    // The YouTube Music home: chips, a song grid with a
+                    // strapline, and a card strip with header art.
+                    use yutu_core::{HomeChip, HomePage, HomeShelf, ShelfItem, ShelfItemKind};
+                    let card = |kind, id: &str, title: &str, sub: &str| ShelfItem {
+                        kind,
+                        id: id.into(),
+                        title: title.into(),
+                        subtitle: sub.into(),
+                        year: None,
+                        thumbnail_url: Some(format!("https://example.invalid/{id}.jpg")),
+                        artist: None,
+                    };
+                    let shelf = |title: &str, strap: Option<&str>, cards, songs| HomeShelf {
+                        title: title.into(),
+                        strapline: strap.map(str::to_string),
+                        thumbnail_url: None,
+                        cards,
+                        songs,
+                        rows: 4,
+                    };
+                    let albums = (0..8)
+                        .map(|i| {
+                            card(
+                                ShelfItemKind::Album,
+                                &format!("MPRE{i}"),
+                                &format!("Album number {i}"),
+                                "Album \u{b7} Queen",
+                            )
+                        })
+                        .collect();
+                    let mixes = (0..6)
+                        .map(|i| {
+                            card(
+                                ShelfItemKind::Playlist,
+                                &format!("RDTMAK{i}"),
+                                &format!("My Mix {i}"),
+                                "Queen, ABBA, Bee Gees",
+                            )
+                        })
+                        .collect();
+                    let page = HomePage {
+                        chips: ["Relax", "Sleep", "Energize", "Sad", "Romance", "Party"]
+                            .iter()
+                            .map(|t| HomeChip {
+                                title: (*t).into(),
+                                params: format!("p{t}"),
+                            })
+                            .collect(),
+                        shelves: vec![
+                            shelf(
+                                "Quick picks",
+                                Some("START RADIO FROM A SONG"),
+                                Vec::new(),
+                                tracks[..10].to_vec(),
+                            ),
+                            HomeShelf {
+                                thumbnail_url: Some("https://example.invalid/queen.jpg".into()),
+                                ..shelf("Queen", Some("SIMILAR TO"), albums, Vec::new())
+                            },
+                            shelf(
+                                "Artists you might like",
+                                None,
+                                (0..6)
+                                    .map(|i| {
+                                        card(
+                                            ShelfItemKind::Artist,
+                                            &format!("UCart{i}"),
+                                            &format!("Artist {i}"),
+                                            "1.2M subscribers",
+                                        )
+                                    })
+                                    .collect(),
+                                Vec::new(),
+                            ),
+                            shelf("Mixed for you", None, mixes, Vec::new()),
+                        ],
+                        continuation: None,
+                        visitor: None,
+                    };
+                    let _ = s.home_feed_reload();
+                    let gen = s.home_feed.gen;
+                    let _ = s.update(Message::HomeFeedLoaded {
+                        gen,
+                        more: false,
+                        result: Ok(page),
+                    });
+                    s.home_feed.chip = Some("pRelax".into());
+                    // Solid covers for one artist and one album: the
+                    // artist photo clips to a circle, the album stays
+                    // square.
+                    for id in ["UCart0", "MPRE0"] {
+                        let url = yutu_core::hires_thumb_url(
+                            &format!("https://example.invalid/{id}.jpg"),
+                            544,
+                        );
+                        s.artwork.insert(
+                            url,
+                            (
+                                iced::widget::image::Handle::from_rgba(
+                                    4,
+                                    4,
+                                    [200u8, 60, 60, 255].repeat(16),
+                                ),
+                                std::time::Instant::now(),
+                            ),
+                        );
+                    }
+                    s.navigate(Route::Home);
+                }
                 "search" => {
                     s.search_query = "song".into();
                     s.navigate(Route::Search);

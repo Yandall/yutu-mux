@@ -116,6 +116,8 @@ pub enum Command {
     HideExplicit(Option<bool>),
     /// Themes: list, pick, reload, art accent.
     Theme(ThemeArg),
+    /// YouTube Music home feed: reload, pick a mood chip.
+    Home(HomeArg),
     /// EQ preamp in dB (-12 to 12).
     EqPreamp(f32),
     /// Cast to a network speaker.
@@ -142,6 +144,15 @@ pub enum MiniArg {
     Lyrics(Option<bool>),
     /// Capture the mini window to a PNG.
     Screenshot(Option<PathBuf>),
+}
+
+/// `home` subcommands.
+#[derive(Debug, Clone, PartialEq)]
+pub enum HomeArg {
+    /// Fetch the feed again now.
+    Reload,
+    /// Pick a mood chip by its title (any case), `None` = the plain feed.
+    Chip(Option<String>),
 }
 
 /// `playlist-sync` actions.
@@ -265,6 +276,8 @@ UI:
   lyrics romaji [on|off]             romaji under Japanese lyrics
   lyrics follow                      back to autoscroll after a manual scroll
   report-plays [on|off]              add plays to the YouTube Music history
+  home reload                        fetch the YouTube Music home again
+  home chip <name|off>               pick a home mood chip (off: plain feed)
   hide-explicit [on|off]             hide songs marked explicit (E)
   theme [list]                       themes and the current pick
   theme set <id|system>              pick a theme (system: follow the OS)
@@ -433,6 +446,21 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
             Command::PlaylistSync(id, action)
         }
         "report-plays" => Command::ReportPlays(on_off(args.get(1))?),
+        "home" => Command::Home(
+            match args.get(1).map(|s| s.to_ascii_lowercase()).as_deref() {
+                Some("reload") => HomeArg::Reload,
+                Some("chip") => {
+                    let name = args[2..].join(" ");
+                    let name = name.trim();
+                    if name.is_empty() {
+                        return Err("missing chip name (or `off`)".into());
+                    }
+                    HomeArg::Chip((!name.eq_ignore_ascii_case("off")).then(|| name.to_string()))
+                }
+                Some(other) => return Err(format!("unknown home action `{other}` (reload|chip)")),
+                None => return Err("missing home action (reload|chip)".into()),
+            },
+        ),
         "hide-explicit" => Command::HideExplicit(on_off(args.get(1))?),
         "theme" => Command::Theme(
             match args.get(1).map(|s| s.to_ascii_lowercase()).as_deref() {
@@ -828,6 +856,20 @@ mod tests {
         );
         assert!(parse_command(&words("lyrics")).is_err());
         assert_eq!(
+            parse_command(&words("home reload")),
+            Ok(Command::Home(HomeArg::Reload))
+        );
+        assert_eq!(
+            parse_command(&words("home chip Feel good")),
+            Ok(Command::Home(HomeArg::Chip(Some("Feel good".into()))))
+        );
+        assert_eq!(
+            parse_command(&words("home chip OFF")),
+            Ok(Command::Home(HomeArg::Chip(None)))
+        );
+        assert!(parse_command(&words("home chip")).is_err());
+        assert!(parse_command(&words("home")).is_err());
+        assert_eq!(
             parse_command(&words("theme")),
             Ok(Command::Theme(ThemeArg::List))
         );
@@ -945,6 +987,8 @@ mod tests {
             "lyrics romaji",
             "lyrics follow",
             "report-plays",
+            "home reload",
+            "home chip",
             "hide-explicit",
             "recognize",
             "quit",

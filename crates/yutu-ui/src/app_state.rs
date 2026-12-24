@@ -420,6 +420,17 @@ pub struct AppState {
     /// Featured on, ...) per channel id, server order. Capped like the
     /// live lists (FIFO via `artist_pages_order`).
     pub(crate) artist_pages: HashMap<String, yutu_core::ArtistPage>,
+    /// The YouTube Music home feed (`home_feed.rs`).
+    pub(crate) home_feed: crate::home_feed::HomeFeed,
+    /// Home's top glow: a gradient picked once per launch
+    /// (`home_backdrop.rs`), rastered once.
+    pub(crate) home_backdrop: crate::home_backdrop::HomeGlow,
+    /// Lava lamp clock (seconds the Home glow has moved) and its last
+    /// tick (`home_backdrop.rs`).
+    pub(crate) home_lava_t: f32,
+    pub(crate) home_lava_at: Option<std::time::Instant>,
+    /// The main window has focus (the Home glow only moves then).
+    pub(crate) main_focused: bool,
     pub(crate) artist_pages_order: Vec<String>,
     /// In-flight shelf page fetch (channel id).
     pub(crate) artist_page_loading: Option<String>,

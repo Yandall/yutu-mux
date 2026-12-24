@@ -41,6 +41,8 @@ yutu-mux ctl mini screenshot mini.png    # captures the mini window
 yutu-mux ctl lyrics romaji on            # romaji under Japanese lyrics
 yutu-mux ctl lyrics follow               # back to autoscroll after a manual scroll
 yutu-mux ctl report-plays on             # add plays to the YouTube Music history
+yutu-mux ctl home reload                 # fetch the YouTube Music home again
+yutu-mux ctl home chip relax             # pick a home mood chip (off: plain feed)
 yutu-mux ctl hide-explicit on            # hide songs marked explicit (E)
 yutu-mux ctl theme                       # themes, picks, failures
 yutu-mux ctl theme set nord              # a theme id, or `system`

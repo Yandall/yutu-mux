@@ -229,6 +229,11 @@ pub struct ShelfItem {
     pub year: Option<u16>,
     /// Largest thumbnail the server sent.
     pub thumbnail_url: Option<String>,
+    /// Artist names linked in the subtitle ("Song · Artist"), when
+    /// any: a video card on Home plays under this name, an album card
+    /// records it. `None` on old caches and artist-less cards.
+    #[serde(default)]
+    pub artist: Option<String>,
 }
 
 /// Where a shelf's "More" button leads. Only targets that work
@@ -272,6 +277,43 @@ pub struct ArtistActions {
     pub subscribers: Option<String>,
     /// "Hide artist recommendations" toggle, when offered.
     pub recs: Option<ArtistRecs>,
+}
+
+/// One mood/genre chip above the YouTube Music home feed ("Relax",
+/// "Energize", ...). Picking it reloads the feed with `params`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HomeChip {
+    pub title: String,
+    pub params: String,
+}
+
+/// One shelf of the YouTube Music home feed, in server order: either
+/// a card strip (albums, playlists, artists, videos) or a song grid
+/// (Quick picks style rows). Exactly one of `cards` / `songs` holds
+/// items.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HomeShelf {
+    pub title: String,
+    /// Small line above the title ("HITS FROM EVERY DECADE", the
+    /// account name over "Listen again", "SIMILAR TO").
+    pub strapline: Option<String>,
+    /// Header art when the shelf has one (the artist of "Similar to").
+    pub thumbnail_url: Option<String>,
+    pub cards: Vec<ShelfItem>,
+    pub songs: Vec<Track>,
+    /// Song rows per column of a song grid (the server's own count).
+    pub rows: u8,
+}
+
+/// One page of the home feed. The first page carries the chips; each
+/// page may point at the next (`continuation`, plus the visitor id
+/// the server ties it to).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HomePage {
+    pub chips: Vec<HomeChip>,
+    pub shelves: Vec<HomeShelf>,
+    pub continuation: Option<String>,
+    pub visitor: Option<String>,
 }
 
 /// Feedback tokens of the header's hide-recommendations toggle: each
