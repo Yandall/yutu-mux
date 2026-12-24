@@ -2266,6 +2266,10 @@ impl AppState {
         if let Some(fetch) = self.info_sync() {
             task = iced::Task::batch([task, fetch]);
         }
+        // Autoplay keeps a tail after whatever the queue now ends with.
+        if let Some(fetch) = self.autoplay_sync() {
+            task = iced::Task::batch([task, fetch]);
+        }
         // Fullscreen belongs to Now Playing: whatever closed the drawer
         // (navigation, the chevron, a control command) leaves it too.
         if self.np_fullscreen && !self.drawer_open {

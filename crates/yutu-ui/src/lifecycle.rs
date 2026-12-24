@@ -109,6 +109,7 @@ impl AppState {
             lyrics_romaji: false,
             report_plays: true,
             hide_explicit: false,
+            autoplay_enabled: true,
             report_listened: 0.0,
             report_sent: false,
             romaji_setup: RomajiSetup::Idle,
@@ -617,6 +618,8 @@ impl AppState {
                 store.get_pref("lyrics_romaji").unwrap_or(None).as_deref() == Some("1");
             state.report_plays =
                 store.get_pref("report_plays").unwrap_or(None).as_deref() != Some("0");
+            state.autoplay_enabled =
+                store.get_pref("autoplay").unwrap_or(None).as_deref() != Some("0");
             state.hide_explicit =
                 store.get_pref("hide_explicit").unwrap_or(None).as_deref() == Some("1");
             #[cfg(feature = "recognize")]

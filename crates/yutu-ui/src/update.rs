@@ -765,6 +765,7 @@ impl AppState {
             Message::SetLyricsRomaji(on) => return self.set_lyrics_romaji(on),
             Message::SetReportPlays(on) => self.set_report_plays(on),
             Message::SetHideExplicit(on) => self.set_hide_explicit(on),
+            Message::SetAutoplay(on) => self.set_autoplay(on),
             Message::PlayReported { id, result } => self.on_play_reported(&id, result),
             #[cfg(feature = "romaji")]
             Message::RomajiReady(result) => self.romaji_ready(result),
@@ -1766,21 +1767,20 @@ impl AppState {
                         self.playing_from = Some(self.language.radio_of(&t.title, &t.artist));
                         self.queue.push(t);
                         self.queue.jump_to(0);
-                        self.autoplay_for = Some(id.clone());
+                        // Off: no tail (see `autoplay.rs`).
+                        self.autoplay_for = self.autoplay_enabled.then(|| id.clone());
                         self.autoplay.clear();
                         self.apply_volume();
                         self.publish_mpris();
                         let play = self.play_current_task();
                         #[cfg(feature = "innertube")]
-                        {
+                        if self.autoplay_enabled {
                             let auto = Self::autoplay_task(id);
                             return iced::Task::batch([play, auto]);
                         }
                         #[cfg(not(feature = "innertube"))]
-                        {
-                            let _ = id;
-                            return play;
-                        }
+                        let _ = id;
+                        return play;
                     }
                 }
             }

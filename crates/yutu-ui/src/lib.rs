@@ -72,6 +72,7 @@ mod app_tests;
 mod artist_shelves;
 #[cfg(test)]
 mod artist_shelves_tests;
+mod autoplay;
 mod dialogs_menus;
 mod explicit;
 mod home_backdrop;

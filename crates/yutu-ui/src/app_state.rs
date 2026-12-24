@@ -156,6 +156,9 @@ pub struct AppState {
     /// Hide songs YouTube Music marks explicit (persisted
     /// `hide_explicit` pref, off by default; see `explicit.rs`).
     pub(crate) hide_explicit: bool,
+    /// Autoplay switch (persisted `autoplay` pref, on by default; see
+    /// `autoplay.rs`).
+    pub(crate) autoplay_enabled: bool,
     /// Seconds of real playback heard in the current load.
     pub(crate) report_listened: f64,
     /// The current load already reached its report point.

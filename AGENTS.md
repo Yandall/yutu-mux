@@ -154,7 +154,12 @@
   queue and starves autoplay by design.
 - **Queue vs Autoplay split**: manual queue and radio/autoplay tail are
   separate lists. Clear sits with the manual list. Bulk queue adds absorb
-  matching autoplay ids (dedup).
+  matching autoplay ids (dedup). The queue panel's Autoplay switch
+  (`autoplay.rs`, `autoplay` pref, on by default, `ctl autoplay`):
+  on, `autoplay_sync` (after every update) fills an empty tail with
+  the mix of the queue's last song, whatever the source, once per
+  seed (`autoplay_for`), so the tail refills as its last song plays;
+  off empties the tail and fetches nothing.
 - **Seek anti-flicker**: 1.2s manual position clock after a seek
   (`seek_hold_until`); a seek that lands **while paused** freezes the
   manual clock until resume (`paused_seek` flag). New loads clear both.

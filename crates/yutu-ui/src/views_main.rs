@@ -1088,7 +1088,15 @@ impl AppState {
             .height(Fill)
             .into();
         }
-        container(column![row![pin_btn, queue_title].spacing(4), now, list,].spacing(8))
+        let header = row![
+            pin_btn,
+            queue_title,
+            iced::widget::Space::new().width(Fill),
+            self.autoplay_toggle(),
+        ]
+        .spacing(4)
+        .align_y(iced::alignment::Vertical::Center);
+        container(column![header, now, list,].spacing(8))
             .style(sidebar_bg)
             .padding(12)
             .width(iced::Length::Fixed(w))

@@ -18509,3 +18509,89 @@ fn one_copy_remove_titles_parse() {
     assert!(AppState::parse_remove_copy("junk").is_none());
     assert!(AppState::parse_remove_copy("1/").is_none());
 }
+
+#[test]
+fn autoplay_switch_persists_and_off_drops_the_tail() {
+    let mut s = test_state();
+    s.audio = None;
+    assert!(s.autoplay_enabled, "autoplay starts on");
+    let _ = s.update(Message::PlayNow("m1".into()));
+    let _ = s.update(Message::AutoplayReady {
+        seed: "m1".into(),
+        result: Ok(vec![mk_track("a1", "Next", "X")]),
+    });
+    assert_eq!(s.autoplay.len(), 1);
+    let _ = s.update(Message::SetAutoplay(false));
+    assert!(s.autoplay.is_empty(), "off empties the Autoplay list");
+    assert_eq!(s.autoplay_for, None);
+    let (reloaded, _) = AppState::with_library_path(s.library_path.clone());
+    assert!(!reloaded.autoplay_enabled, "the switch survives restarts");
+    // Off: a click plays without asking for a tail, and a late answer
+    // for an earlier seed lands nowhere.
+    let _ = s.update(Message::PlayNow("m2".into()));
+    assert_eq!(s.autoplay_for, None);
+    assert_eq!(s.autoplay_seed(), None);
+    let _ = s.update(Message::AutoplayReady {
+        seed: "m1".into(),
+        result: Ok(vec![mk_track("a2", "Late", "X")]),
+    });
+    assert!(s.autoplay.is_empty());
+    let _ = s.update(Message::SetAutoplay(true));
+    let (reloaded, _) = AppState::with_library_path(s.library_path.clone());
+    assert!(reloaded.autoplay_enabled);
+}
+
+#[test]
+fn autoplay_seeds_from_the_queue_end_for_any_source() {
+    let mut s = test_state();
+    s.audio = None;
+    // A list played as a whole (album, playlist, artist) gets a tail
+    // seeded by its last song.
+    let _ = s.play_fresh(
+        vec![
+            mk_track("p1", "One", "A"),
+            mk_track("p2", "Two", "A"),
+            mk_track("p3", "Three", "A"),
+        ],
+        "Album",
+        false,
+    );
+    assert_eq!(s.autoplay_seed().as_deref(), Some("p3"));
+    #[cfg(feature = "innertube")]
+    {
+        let _ = s.update(Message::Tick(std::time::Instant::now()));
+        assert_eq!(s.autoplay_for.as_deref(), Some("p3"));
+        // One request per seed: nothing new comes back, no retry loop.
+        let _ = s.update(Message::AutoplayReady {
+            seed: "p3".into(),
+            result: Ok(vec![mk_track("p2", "Two", "A")]),
+        });
+        assert!(s.autoplay.is_empty());
+        assert_eq!(s.autoplay_seed(), None);
+    }
+}
+
+#[test]
+#[cfg(feature = "innertube")]
+fn autoplay_refills_once_the_last_song_of_the_queue_plays() {
+    let mut s = test_state();
+    s.audio = None;
+    let _ = s.update(Message::PlayNow("m1".into()));
+    let _ = s.update(Message::AutoplayReady {
+        seed: "m1".into(),
+        result: Ok(vec![mk_track("a1", "Next", "X")]),
+    });
+    assert_eq!(s.autoplay_seed(), None, "a tail is waiting");
+    // The tail's last song moves in and plays: the queue is about to
+    // run dry, so its mix is asked for.
+    assert!(s.advance_queue());
+    assert_eq!(s.queue.current().map(|t| t.id.as_str()), Some("a1"));
+    assert!(s.autoplay.is_empty());
+    let _ = s.update(Message::Tick(std::time::Instant::now()));
+    assert_eq!(s.autoplay_for.as_deref(), Some("a1"));
+    let _ = s.update(Message::AutoplayReady {
+        seed: "a1".into(),
+        result: Ok(vec![mk_track("a2", "More", "Y")]),
+    });
+    assert_eq!(s.peek_next_id().as_deref(), Some("a2"));
+}

@@ -236,6 +236,7 @@ impl AppState {
             },
             "report_plays": self.report_plays,
             "hide_explicit": self.hide_explicit,
+            "autoplay": self.autoplay_enabled,
             "theme": self.control_theme(),
             "cast": self.control_cast_state(),
             "recognize": self.control_recognize_state(),
@@ -940,6 +941,9 @@ impl AppState {
             }
             Command::ReportPlays(want) => {
                 vec![Message::SetReportPlays(want.unwrap_or(!self.report_plays))]
+            }
+            Command::Autoplay(want) => {
+                vec![Message::SetAutoplay(want.unwrap_or(!self.autoplay_enabled))]
             }
             Command::HideExplicit(want) => {
                 vec![Message::SetHideExplicit(
