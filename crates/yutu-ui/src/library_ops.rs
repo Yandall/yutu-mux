@@ -2193,6 +2193,10 @@ impl AppState {
         let dragging = self.drag.is_some();
         let mut task = self.dispatch(message);
         self.verse_sync();
+        // Follow the current song with its music video (drop a stale
+        // one, look up / buffer the new one while it could be seen).
+        let video = self.video_after_update();
+        task = iced::Task::batch([task, video]);
         // An open info dialog starts the read it waits on once its id
         // (album browse id, artist channel) is known.
         if let Some(fetch) = self.info_sync() {
@@ -2236,6 +2240,7 @@ impl AppState {
                 self.publish_mpris();
                 task
             }
+            Message::Video(msg) => self.update_video(msg),
             #[cfg(feature = "recognize")]
             Message::Recognize(msg) => self.update_recognize(msg),
             Message::Info(msg) => self.update_info(msg),

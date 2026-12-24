@@ -105,6 +105,8 @@ pub enum Command {
     Float(Option<bool>),
     /// Mini player window (picture-in-picture).
     Mini(MiniArg),
+    /// Now Playing's song / music video switch and the video windows.
+    Video(VideoArg),
     /// Show the main window (reopened when the mini player closed it).
     Show,
     /// Romaji under Japanese lyrics (`None` toggles).
@@ -150,6 +152,20 @@ pub enum MiniArg {
     Lyrics(Option<bool>),
     /// Capture the mini window to a PNG.
     Screenshot(Option<PathBuf>),
+}
+
+/// `video` subcommands.
+#[derive(Debug, Clone, PartialEq)]
+pub enum VideoArg {
+    /// Show the music video (`Some(true)`), the song (`Some(false)`) or
+    /// switch (bare `video`).
+    Show(Option<bool>),
+    /// Video full screen; `None` toggles.
+    Fullscreen(Option<bool>),
+    /// Video picture-in-picture window; `None` toggles.
+    Pip(Option<bool>),
+    /// Video quality (stream height: 1080, 720, 480 or 360).
+    Quality(u32),
 }
 
 /// `home` subcommands.
@@ -296,6 +312,10 @@ UI:
   mini [open|close|restore]          mini player (bare: toggle)
   mini lyrics [on|off]               mini player lyrics ticker
   mini screenshot [path.png]         capture the mini player window
+  video [song|video]                 Now Playing: song or music video
+  video fullscreen [on|off]          music video full screen
+  video pip [on|off]                 music video picture in picture
+  video quality <1080|720|480|360>   music video quality
   lyrics romaji [on|off]             romaji under Japanese lyrics
   lyrics follow                      back to autoscroll after a manual scroll
   report-plays [on|off]              add plays to the YouTube Music history
@@ -446,6 +466,30 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
                 Some(other) => {
                     return Err(format!(
                         "unknown mini action `{other}` (open|close|restore|lyrics|screenshot)"
+                    ))
+                }
+            },
+        ),
+        "video" => Command::Video(
+            match args.get(1).map(|s| s.to_ascii_lowercase()).as_deref() {
+                None | Some("toggle") => VideoArg::Show(None),
+                Some("video" | "on") => VideoArg::Show(Some(true)),
+                Some("song" | "off") => VideoArg::Show(Some(false)),
+                Some("fullscreen" | "full") => VideoArg::Fullscreen(on_off(args.get(2))?),
+                Some("pip") => VideoArg::Pip(on_off(args.get(2))?),
+                Some("quality") => {
+                    let raw = args.get(2).map(|s| s.to_ascii_lowercase());
+                    let height = raw
+                        .as_deref()
+                        .map(|s| s.trim_end_matches('p'))
+                        .and_then(|s| s.parse::<u32>().ok())
+                        .filter(|h| crate::ytdlp::VIDEO_HEIGHTS.contains(h))
+                        .ok_or_else(|| "video quality needs 1080, 720, 480 or 360".to_string())?;
+                    VideoArg::Quality(height)
+                }
+                Some(other) => {
+                    return Err(format!(
+                        "unknown video action `{other}` (song|video|fullscreen|pip|quality)"
                     ))
                 }
             },
@@ -864,6 +908,29 @@ mod tests {
             Ok(Command::Link(Some("dQw4w9WgXcQ".into())))
         );
         assert_eq!(parse_command(&words("quit")), Ok(Command::Quit));
+        assert_eq!(
+            parse_command(&words("video")),
+            Ok(Command::Video(VideoArg::Show(None)))
+        );
+        assert_eq!(
+            parse_command(&words("video song")),
+            Ok(Command::Video(VideoArg::Show(Some(false))))
+        );
+        assert_eq!(
+            parse_command(&words("video fullscreen off")),
+            Ok(Command::Video(VideoArg::Fullscreen(Some(false))))
+        );
+        assert_eq!(
+            parse_command(&words("video pip")),
+            Ok(Command::Video(VideoArg::Pip(None)))
+        );
+        assert_eq!(
+            parse_command(&words("video quality 1080p")),
+            Ok(Command::Video(VideoArg::Quality(1080)))
+        );
+        assert!(parse_command(&words("video quality 999")).is_err());
+        assert!(parse_command(&words("video quality")).is_err());
+        assert!(parse_command(&words("video sideways")).is_err());
         assert_eq!(parse_command(&words("sign-in")), Ok(Command::SignIn(None)));
         assert_eq!(
             parse_command(&words("sign-in keep")),

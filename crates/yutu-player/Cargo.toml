@@ -14,9 +14,14 @@ rodio = { version = "0.22", default-features = false, features = ["playback", "s
 reqwest = { version = "0.13", default-features = false, features = ["default-tls"] }
 tokio = { version = "1", features = ["rt", "macros", "time", "sync"] }
 libmpv2 = { version = "6", optional = true, default-features = false }
+# Raw render API (software frames for the music video view): the safe
+# wrapper only covers OpenGL. Same library libmpv2 already links.
+libmpv2-sys = { version = "4", optional = true }
+# Video frames are shared with the UI without copies.
+bytes = "1"
 
 [features]
-mpv = ["dep:libmpv2"]
+mpv = ["dep:libmpv2", "dep:libmpv2-sys"]
 
 [dev-dependencies]
 yutu-core = { path = "../yutu-core", features = ["test-fixtures"] }

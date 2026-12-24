@@ -282,18 +282,25 @@ const MINI_YIELD_TRIES: u8 = 15;
 #[cfg(target_os = "macos")]
 const MINI_YIELD_POLL_MS: u64 = 20;
 
-/// macOS: send `MiniCloseYielded` once the app is no longer active
-/// (activation moves asynchronously), or after the last try.
+/// macOS: send `done` once the app is no longer active (activation
+/// moves asynchronously), or after [`MINI_YIELD_TRIES`] checks of
+/// window `id` (the window about to close).
 #[cfg(target_os = "macos")]
-fn wait_until_inactive(id: iced::window::Id, tries: u8) -> iced::Task<Message> {
+pub(crate) fn wait_until_inactive(id: iced::window::Id, done: Message) -> iced::Task<Message> {
+    poll_inactive(id, MINI_YIELD_TRIES, done)
+}
+
+#[cfg(target_os = "macos")]
+fn poll_inactive(id: iced::window::Id, tries: u8, done: Message) -> iced::Task<Message> {
     iced::window::run(id, |_| yutu_desktop::macos_window::app_is_active()).then(move |active| {
         if !active || tries == 0 {
-            return iced::Task::done(Message::MiniCloseYielded(id));
+            return iced::Task::done(done.clone());
         }
+        let done = done.clone();
         iced::Task::future(tokio::time::sleep(std::time::Duration::from_millis(
             MINI_YIELD_POLL_MS,
         )))
-        .then(move |_| wait_until_inactive(id, tries - 1))
+        .then(move |_| poll_inactive(id, tries - 1, done.clone()))
     })
 }
 
@@ -309,7 +316,9 @@ fn windows_round_corners(id: iced::window::Id) -> iced::Task<Message> {
 
 /// Run a blocking helper (`hyprctl`) off the UI thread.
 #[cfg(target_os = "linux")]
-async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+pub(crate) async fn blocking<T: Send + 'static>(
+    f: impl FnOnce() -> T + Send + 'static,
+) -> Option<T> {
     tokio::task::spawn_blocking(f).await.ok()
 }
 
@@ -1135,6 +1144,9 @@ impl AppState {
         if let Some(mini) = self.mini {
             return iced::window::gain_focus(mini.id);
         }
+        // One floating window at a time: the mini player replaces the
+        // video's picture-in-picture window.
+        let close_pip = self.set_video_pip(false);
         let lyrics = self.mini_lyrics_pref;
         let platform = MiniPlatform::detect();
         // Centered on the main window (only client positions go to the
@@ -1204,7 +1216,7 @@ impl AppState {
         // main window). Closed, not minimized or hidden: Wayland can
         // neither restore a minimized window nor hide one.
         let open = open.chain(self.close_main_for_mini());
-        let mut tasks = vec![open];
+        let mut tasks = vec![close_pip, open];
         // The ring shows the hero cover (sharp at any scale): warm it
         // when a restored session never started the track.
         if let Some(t) = self.queue.current().cloned() {
@@ -1237,7 +1249,7 @@ impl AppState {
             // app is really inactive; `MiniCloseYielded` closes it.
             let id = mini.id;
             return iced::window::run(id, |_| yutu_desktop::macos_window::yield_activation())
-                .then(move |_| wait_until_inactive(id, MINI_YIELD_TRIES));
+                .then(move |_| wait_until_inactive(id, Message::MiniCloseYielded(id)));
         }
         self.close_mini_behind()
     }
@@ -1585,6 +1597,12 @@ impl AppState {
     pub fn title_for(&self, window: iced::window::Id) -> String {
         if self.mini.is_some_and(|m| m.id == window) {
             format!("{} · {}", self.language.mini_player(), self.window_title())
+        } else if self.video.pip == Some(window) {
+            format!(
+                "{} · {}",
+                self.language.video_pip_title(),
+                self.window_title()
+            )
         } else {
             self.window_title()
         }
@@ -1606,6 +1624,10 @@ impl AppState {
     pub fn view_for(&self, window: iced::window::Id) -> iced::Element<'_, Message> {
         if self.mini.is_some_and(|m| m.id == window) {
             self.mini_view()
+        } else if self.video.pip == Some(window) {
+            self.video_pip_view()
+        } else if self.video.fullscreen {
+            self.video_fullscreen_view()
         } else if self.mini_closing.is_some_and(|(c, _)| c == window) {
             iced::widget::Space::new().into()
         } else {

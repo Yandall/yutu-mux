@@ -1117,7 +1117,12 @@ impl AppState {
     /// `Fill` row child min = max = the leftover space, and
     /// `Limits::max_width` never drops below that min, so a cap set
     /// directly on the row child is silently ignored.
-    fn volume_group(&self, slider_w: f32, spacing: f32, tip: bool) -> iced::Element<'_, Message> {
+    pub(crate) fn volume_group(
+        &self,
+        slider_w: f32,
+        spacing: f32,
+        tip: bool,
+    ) -> iced::Element<'_, Message> {
         use iced::widget::{container, row, text, tooltip};
         use iced::Fill;
         let slider = pointing_slider(0.0..=1.0, self.volume, Message::SetVolume)
@@ -2497,17 +2502,47 @@ impl AppState {
         let art_url = self.hero_art_for(&t);
         // Two-column Now Playing grows with the window (`np_scale`).
         let k = self.np_scale();
-        // Shadowed cover (lifted off the page); the top pad keeps the
-        // shadow inside the scroll viewport in the one-column layout.
-        let hero: iced::Element<'_, Message> = column![
+        // A song with a music video: Song / Video switch on top, and
+        // the video in place of the cover on the Video face.
+        let face: iced::Element<'_, Message> = if self.showing_video_face() {
+            // Same top pad as the cover: the switch over it stays put.
+            container(self.np_video_box())
+                .padding(iced::Padding {
+                    top: HERO_ART_SHADOW_PAD,
+                    ..iced::Padding::ZERO
+                })
+                .into()
+        } else {
+            // Shadowed cover (lifted off the page); the top pad keeps the
+            // shadow inside the scroll viewport in the one-column layout.
             container(
                 container(self.art_thumb(art_url.as_deref(), self.np_art_size()))
-                    .style(hero_art_shadow)
+                    .style(hero_art_shadow),
             )
             .padding(iced::Padding {
                 top: HERO_ART_SHADOW_PAD,
                 ..iced::Padding::ZERO
-            }),
+            })
+            .into()
+        };
+        // The Song / Video switch floats over the top of the cover (or
+        // video), so the hero never moves when a video turns up.
+        let face: iced::Element<'_, Message> = match self.np_face_switch() {
+            Some(switch) => iced::widget::stack![
+                face,
+                container(switch)
+                    .width(Fill)
+                    .padding(iced::Padding {
+                        top: HERO_ART_SHADOW_PAD + 10.0,
+                        ..iced::Padding::ZERO
+                    })
+                    .align_x(iced::alignment::Horizontal::Center),
+            ]
+            .into(),
+            None => face,
+        };
+        let hero: iced::Element<'_, Message> = column![
+            face,
             text(t.title.clone())
                 .size(24.0 * k)
                 .align_x(iced::alignment::Horizontal::Center),

@@ -200,6 +200,12 @@ pub(crate) fn soft_shadow(alpha: f32, blur: f32) -> iced::Shadow {
 /// player's art glow): always white, whatever the theme, because the
 /// art underneath is not a theme surface.
 pub(crate) const ART_FG: iced::Color = iced::Color::WHITE;
+/// Music video letterbox and backdrop: video is never themed (black
+/// bars like any player).
+pub(crate) const VIDEO_BG: iced::Color = iced::Color::BLACK;
+/// Buttons over the video: dark discs that read on any frame.
+pub(crate) const VIDEO_CHIP: iced::Color = iced::Color::from_rgba(0.0, 0.0, 0.0, 0.55);
+pub(crate) const VIDEO_CHIP_HOVER: iced::Color = iced::Color::from_rgba(0.0, 0.0, 0.0, 0.75);
 /// Veil over art that shows a pending spinner: thicker than the hover
 /// dim, so the cover (or note placeholder) never competes with it.
 pub(crate) const PENDING_VEIL: iced::Color = iced::Color {

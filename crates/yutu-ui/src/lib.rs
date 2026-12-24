@@ -44,6 +44,9 @@ mod storage;
 mod theme;
 mod theme_assets;
 mod themes;
+#[cfg(feature = "mpv")]
+mod video_surface;
+mod video_view;
 mod widgets;
 pub use app::*;
 pub use app_state::*;

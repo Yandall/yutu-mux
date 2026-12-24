@@ -8722,7 +8722,9 @@ dependencies = [
 name = "yutu-player"
 version = "0.3.0"
 dependencies = [
+ "bytes",
  "libmpv2",
+ "libmpv2-sys",
  "reqwest",
  "rodio",
  "serde",
@@ -8744,6 +8746,7 @@ dependencies = [
  "iced",
  "iced_test",
  "image",
+ "naga",
  "num-traits",
  "open",
  "rfd",

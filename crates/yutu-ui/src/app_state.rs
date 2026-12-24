@@ -635,6 +635,8 @@ pub struct AppState {
     /// Cast picker + session (`cast.rs`).
     #[cfg(feature = "cast")]
     pub(crate) cast: crate::cast::CastUi,
+    /// Song / Video switch, the buffered music video and its windows.
+    pub(crate) video: crate::video_view::VideoUi,
     /// Recognize song dialog + run (`recognize.rs`).
     #[cfg(feature = "recognize")]
     pub(crate) recognize: crate::recognize::RecognizeUi,

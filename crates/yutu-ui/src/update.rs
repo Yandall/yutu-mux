@@ -29,6 +29,7 @@ impl AppState {
             Message::Control(_) => unreachable!("control calls are dispatched in update()"),
             #[cfg(feature = "cast")]
             Message::Cast(_) => unreachable!("cast messages are dispatched in update()"),
+            Message::Video(_) => unreachable!("video messages are dispatched in update()"),
             #[cfg(feature = "recognize")]
             Message::Recognize(_) => {
                 unreachable!("recognize messages are dispatched in update()")
@@ -2247,6 +2248,7 @@ impl AppState {
                     for (_, o) in self.scroll_hint.values_mut() {
                         *o = 0.0;
                     }
+                    self.step_video_drawers(false);
                 } else {
                     // Duration-based steps with a 1px floor: each glide
                     // finishes near the slider ms, and short nudges still
@@ -2273,6 +2275,7 @@ impl AppState {
                     );
                     self.modal_anim = ease_toward(self.modal_anim, self.modal_target(), unit_step);
                     self.drag_gap = ease_toward(self.drag_gap, self.drag_gap_target(), unit_step);
+                    self.step_video_drawers(true);
                     // Scrollbar fades ease out after their idle delay (a
                     // real transition: bars light on motion, then fade).
                     for (at, o) in self.scroll_hint.values_mut() {
@@ -2363,6 +2366,7 @@ impl AppState {
                     // Keep the mini player's spot for the next launch.
                     return self.close_mini_player().chain(iced::exit());
                 }
+                self.video_window_closed(id);
                 return self.mini_window_closed(id);
             }
             Message::LyricRowMeasured(g) => return self.apply_lyric_row(g),
@@ -2800,6 +2804,15 @@ impl AppState {
                 return iced::Task::none();
             }
             Message::CloseContext => {
+                // Esc closes the video quality list, then leaves the
+                // full screen video.
+                if self.video.quality_open {
+                    self.video.quality_open = false;
+                    return iced::Task::none();
+                }
+                if self.video.fullscreen {
+                    return self.set_video_fullscreen(false);
+                }
                 // Topmost first: the cast picker renders above every
                 // other dialog.
                 #[cfg(feature = "cast")]
@@ -4328,6 +4341,8 @@ impl AppState {
                 // Desktop transport commands first (widget / media keys).
                 let mut tasks = vec![
                     self.drain_player_commands(),
+                    // Keeps a paused music video on the song's frame.
+                    self.video_sync(),
                     self.art_blur_task(),
                     self.mini_cover_task(),
                     self.art_accent_task(),

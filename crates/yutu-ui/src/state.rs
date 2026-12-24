@@ -644,6 +644,9 @@ pub enum Message {
     /// Cast picker and session (`cast.rs`).
     #[cfg(feature = "cast")]
     Cast(crate::cast::CastMsg),
+    /// Now Playing's Song / Video switch and video windows
+    /// (`video_view.rs`).
+    Video(crate::video_view::VideoMsg),
     /// Recognize song dialog and runs (`recognize.rs`).
     #[cfg(feature = "recognize")]
     Recognize(crate::recognize::RecognizeMsg),

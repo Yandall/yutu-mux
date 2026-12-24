@@ -320,6 +320,7 @@ impl AppState {
             unsynced_playlists: HashSet::new(),
             #[cfg(feature = "cast")]
             cast: Default::default(),
+            video: Default::default(),
             #[cfg(feature = "recognize")]
             recognize: Default::default(),
             info: Default::default(),
@@ -473,6 +474,11 @@ impl AppState {
                 .get_pref(crate::mini_player::MINI_LYRICS_PREF)
                 .unwrap_or(None)
                 .is_some_and(|v| v == "1");
+            state.video.quality = store
+                .get_pref(crate::video_view::VIDEO_QUALITY_PREF)
+                .unwrap_or(None)
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(0);
         }
         // Favorites cover: the saved gradient (random on first launch,
         // then kept); rendered lazily on first display.
@@ -936,7 +942,57 @@ impl AppState {
         let swipe_nav = crate::macos_nav::subscription();
         #[cfg(not(target_os = "macos"))]
         let swipe_nav = iced::Subscription::none();
+        // Music video: the picture follows the song clock, only while
+        // it shows.
+        let video = if self.video_showing() {
+            iced::time::every(std::time::Duration::from_millis(
+                crate::video_view::VIDEO_SYNC_MS,
+            ))
+            .map(|_| Message::Video(crate::video_view::VideoMsg::Sync))
+        } else {
+            iced::Subscription::none()
+        };
+        // Picture-in-picture resizes (snapped to the video's shape).
+        let pip_resized = match self.video.pip {
+            Some(pip) => iced::event::listen_with(|event, _status, window| match event {
+                iced::Event::Window(iced::window::Event::Resized(size)) => Some((window, size)),
+                _ => None,
+            })
+            .with(pip)
+            .filter_map(|(id, (window, size))| {
+                (id == window).then_some(Message::Video(crate::video_view::VideoMsg::PipResized(
+                    size,
+                )))
+            }),
+            None => iced::Subscription::none(),
+        };
+        // A PiP corner drag follows the pointer past the window's edge.
+        let pip_drag = match self.video.pip {
+            Some(pip) if self.video.pip_drag.is_some() => {
+                iced::event::listen_with(|event, _status, window| match event {
+                    iced::Event::Mouse(iced::mouse::Event::CursorMoved { position }) => {
+                        Some((window, Some(position)))
+                    }
+                    iced::Event::Mouse(iced::mouse::Event::ButtonReleased(
+                        iced::mouse::Button::Left,
+                    )) => Some((window, None)),
+                    _ => None,
+                })
+                .with(pip)
+                .filter_map(|(id, (window, at))| {
+                    use crate::video_view::VideoMsg;
+                    (id == window).then_some(Message::Video(match at {
+                        Some(at) => VideoMsg::PipResizeMove(at),
+                        None => VideoMsg::PipResizeEnd,
+                    }))
+                })
+            }
+            _ => iced::Subscription::none(),
+        };
         iced::Subscription::batch([
+            video,
+            pip_resized,
+            pip_drag,
             keys,
             swipe_nav,
             suggest_keys,
