@@ -111,6 +111,8 @@
   artist, album and playlist headers, and only on hover in song rows.
 - Song, album, artist and playlist menus group their options (play,
   library, go to, manage) with dividers between the groups.
+- The song menu no longer offers Remove from autoplay; the queue
+  panel's remove button still does it.
 - Unsynced lyrics now look like synced ones (same size, spacing and
   stanza gaps), just without a highlighted line or edge fade.
 - Playlist covers show a grid of four album covers, like YouTube Music,

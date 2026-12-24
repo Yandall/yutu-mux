@@ -5182,18 +5182,13 @@ impl AppState {
                     ),
                 ];
                 let mut remove_group: Vec<iced::Element<'_, Message>> = Vec::new();
+                // Autoplay songs have no menu remove: the queue panel's
+                // hover button removes them.
                 if self.queue.items().iter().any(|q| q.id == t.id) {
                     remove_group.push(menu_item(
                         "trash",
                         self.language.remove_from_queue(),
                         Message::RemoveFromQueue(t.id.clone()),
-                    ));
-                }
-                if let Some(ai) = self.autoplay.iter().position(|q| q.id == t.id) {
-                    remove_group.push(menu_item(
-                        "trash",
-                        self.language.remove_from_autoplay(),
-                        Message::RemoveAutoplay(ai),
                     ));
                 }
                 let groups = vec![play_group, library_group, go_group, remove_group];

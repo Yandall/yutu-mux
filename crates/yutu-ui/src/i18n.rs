@@ -853,9 +853,6 @@ impl Language {
     pub fn remove_from_queue(self) -> String {
         self.tr("remove-from-queue")
     }
-    pub fn remove_from_autoplay(self) -> String {
-        self.tr("remove-from-autoplay")
-    }
     pub fn shuffle_play(self) -> String {
         self.tr("shuffle-play")
     }
