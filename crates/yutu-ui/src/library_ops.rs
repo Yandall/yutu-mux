@@ -419,15 +419,41 @@ impl AppState {
         }
     }
 
-    /// Insertion time for one playlist row (0 when unknown: unknown rows
-    /// read as oldest, so they lead oldest-first and trail newest-first;
-    /// only tests that bypass the store hit this, real rows backfill).
-    pub(crate) fn playlist_added_for(&self, playlist_id: &str, track_id: &str) -> i64 {
-        self.playlist_added
-            .get(playlist_id)
-            .and_then(|m| m.get(track_id))
-            .copied()
-            .unwrap_or(0)
+    /// Insertion time of every row of `tracks` (a playlist's rows in
+    /// stored order), aligned with it: a song listed twice gives its
+    /// n-th row the n-th stored time, so each copy sorts by its own add
+    /// date. 0 when unknown: unknown rows read as oldest, so they lead
+    /// oldest-first and trail newest-first (only tests that bypass the
+    /// store hit this, real rows backfill).
+    pub(crate) fn playlist_row_added(&self, playlist_id: &str, tracks: &[Track]) -> Vec<i64> {
+        let times = self.playlist_added.get(playlist_id);
+        let mut seen: HashMap<&str, usize> = HashMap::new();
+        tracks
+            .iter()
+            .map(|t| {
+                let nth = seen.entry(t.id.as_str()).or_default();
+                let at = times
+                    .and_then(|m| m.get(&t.id))
+                    .and_then(|v| v.get(*nth))
+                    .copied()
+                    .unwrap_or(0);
+                *nth += 1;
+                at
+            })
+            .collect()
+    }
+
+    /// `tracks` stably sorted by per-row insertion time (see
+    /// [`Self::playlist_row_added`]), newest first when `newest`.
+    fn sort_by_added(&self, playlist_id: &str, tracks: Vec<Track>, newest: bool) -> Vec<Track> {
+        let added = self.playlist_row_added(playlist_id, &tracks);
+        let mut rows: Vec<(i64, Track)> = added.into_iter().zip(tracks).collect();
+        if newest {
+            rows.sort_by_key(|r| std::cmp::Reverse(r.0));
+        } else {
+            rows.sort_by_key(|r| r.0);
+        }
+        rows.into_iter().map(|r| r.1).collect()
     }
 
     /// Title + CSV body for exporting playlist `id`, songs in the order
@@ -468,14 +494,12 @@ impl AppState {
                 // Music's add time) keep their manual order, in both
                 // directions, like on the website.
                 if self.playlist_added.contains_key(&playlist.id) {
-                    tracks.sort_by_key(|t| self.playlist_added_for(&playlist.id, &t.id));
+                    tracks = self.sort_by_added(&playlist.id, tracks, false);
                 }
             }
             PlaylistSort::NewestFirst => {
                 if self.playlist_added.contains_key(&playlist.id) {
-                    tracks.sort_by_key(|t| {
-                        std::cmp::Reverse(self.playlist_added_for(&playlist.id, &t.id))
-                    });
+                    tracks = self.sort_by_added(&playlist.id, tracks, true);
                 } else {
                     tracks.reverse();
                 }

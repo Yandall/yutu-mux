@@ -1508,9 +1508,10 @@ impl InnertubeBackend {
 pub struct PlaylistRead {
     /// Rows in the order YouTube Music lists them.
     pub tracks: Vec<Track>,
-    /// When each song was added to the playlist on YouTube Music, Unix
-    /// seconds, by video id. Rows the server sent no time for are absent.
-    pub added: std::collections::HashMap<String, i64>,
+    /// When each row was added to the playlist on YouTube Music, Unix
+    /// seconds, by video id in row order: a song listed twice has one
+    /// entry per copy. `None` where the server sent no usable time.
+    pub added: std::collections::HashMap<String, Vec<Option<i64>>>,
 }
 
 /// Resolved audio URL plus an optional session token for `&pot=` retry.
@@ -1568,9 +1569,9 @@ where
             }
         }
         for (id, at) in playlist_added_times(json, unix_now()) {
-            // A song listed twice keeps its first row's time, like the
-            // store keeps its first row.
-            read.added.entry(id).or_insert(at);
+            // One entry per row: each copy of a song listed twice keeps
+            // its own time.
+            read.added.entry(id).or_default().push(at);
         }
         on_page(read.tracks.len());
     })
@@ -1591,12 +1592,14 @@ fn unix_now() -> i64 {
 /// may carry vote counts in the same field).
 const MIN_PLAUSIBLE_ADDED: i64 = 1_104_537_600;
 
-/// `(video_id, added)` for every row of one raw playlist page that
-/// carries its add time: `playlistItemData.voteSortValue`, Unix seconds
+/// `(video_id, added)` for every row of one raw playlist page, in row
+/// order: the add time is `playlistItemData.voteSortValue`, Unix seconds
 /// (YouTube Music's own Newest/Oldest first sort by it). Values outside
-/// 2005..`now` + 1 day are skipped (see [`MIN_PLAUSIBLE_ADDED`]), as are
-/// rows without it; unparseable JSON yields nothing.
-pub(crate) fn playlist_added_times(raw: &str, now: i64) -> Vec<(String, i64)> {
+/// 2005..`now` + 1 day (see [`MIN_PLAUSIBLE_ADDED`]) and rows without
+/// one read `None` but keep their slot, so the n-th copy of a song
+/// listed twice still lines up with its n-th row. Rows without a video
+/// id are skipped; unparseable JSON yields nothing.
+pub(crate) fn playlist_added_times(raw: &str, now: i64) -> Vec<(String, Option<i64>)> {
     let value: serde_json::Value = match serde_json::from_str(raw) {
         Ok(v) => v,
         Err(_) => return Vec::new(),
@@ -1614,14 +1617,13 @@ pub(crate) fn playlist_added_times(raw: &str, now: i64) -> Vec<(String, i64)> {
         .filter_map(|row| {
             let data = row.pointer("/musicResponsiveListItemRenderer/playlistItemData")?;
             let id = data.get("videoId")?.as_str().filter(|v| !v.is_empty())?;
-            let at = match data.get("voteSortValue")? {
-                serde_json::Value::String(s) => s.trim().parse::<i64>().ok()?,
-                serde_json::Value::Number(n) => n.as_i64()?,
-                _ => return None,
-            };
-            (MIN_PLAUSIBLE_ADDED..=now + 86_400)
-                .contains(&at)
-                .then(|| (id.to_string(), at))
+            let at = match data.get("voteSortValue") {
+                Some(serde_json::Value::String(s)) => s.trim().parse::<i64>().ok(),
+                Some(serde_json::Value::Number(n)) => n.as_i64(),
+                _ => None,
+            }
+            .filter(|at| (MIN_PLAUSIBLE_ADDED..=now + 86_400).contains(at));
+            Some((id.to_string(), at))
         })
         .collect()
 }
@@ -1692,24 +1694,27 @@ pub(crate) fn decode_base64(text: &str) -> Option<Vec<u8>> {
 /// `None` = to the end. `server` is the manual order as
 /// `(video_id, set_video_id)` rows; `target` the wanted video order.
 /// Ids on only one side are left alone (a song added here and not yet
-/// pushed, or added elsewhere), and a song listed twice moves its first
-/// row only. Keeps the longest run already in order and moves the rest,
+/// pushed, or added elsewhere); a song listed twice matches its copies
+/// by occurrence (n-th in `target` = n-th server row). Keeps the longest run already in order and moves the rest,
 /// back to front, each right before its wanted successor: one drag is
 /// one move, and replaying a pushed order is no move at all.
 pub(crate) fn playlist_order_moves(
     server: &[(String, String)],
     target: &[String],
 ) -> Vec<(String, Option<String>)> {
-    let mut first_row: std::collections::HashMap<&str, (usize, &str)> =
+    // A song listed twice: its n-th place in `target` is its n-th
+    // server row (copies beyond the other side's count are left alone).
+    let mut by_id: std::collections::HashMap<&str, std::collections::VecDeque<(usize, &str)>> =
         std::collections::HashMap::new();
     for (i, (vid, set)) in server.iter().enumerate() {
-        first_row.entry(vid.as_str()).or_insert((i, set.as_str()));
+        by_id
+            .entry(vid.as_str())
+            .or_default()
+            .push_back((i, set.as_str()));
     }
-    let mut seen = std::collections::HashSet::new();
     let rows: Vec<(usize, &str)> = target
         .iter()
-        .filter(|id| seen.insert(id.as_str()))
-        .filter_map(|id| first_row.get(id.as_str()).copied())
+        .filter_map(|id| by_id.get_mut(id.as_str())?.pop_front())
         .collect();
     let keep = longest_increasing(&rows.iter().map(|r| r.0).collect::<Vec<_>>());
     let mut moves = Vec::new();

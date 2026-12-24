@@ -440,7 +440,7 @@ pub(crate) fn load_persisted(
     Vec<Playlist>,
     u64,
     Vec<Track>,
-    HashMap<String, HashMap<String, i64>>,
+    HashMap<String, yutu_core::AddedTimes>,
 ) {
     let empty = (
         HashSet::new(),

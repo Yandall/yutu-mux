@@ -841,11 +841,12 @@ pub struct AppState {
     /// Its rendered cover + glow, built on first display (see
     /// [`Self::favorites_cover`]).
     pub(crate) favorites_cover: std::sync::OnceLock<crate::favorites_cover::FavoritesCover>,
-    /// Insertion times per playlist (track id to added_at): loaded once
+    /// Insertion times per playlist (track id to added_at, one per row
+    /// in stored order, see `yutu_core::AddedTimes`): loaded once
     /// at startup, kept in step on add/remove/sync/reorder. Manual
     /// reorders move positions but never touch these, so oldest/newest
     /// stay on add time.
-    pub(crate) playlist_added: HashMap<String, HashMap<String, i64>>,
+    pub(crate) playlist_added: HashMap<String, yutu_core::AddedTimes>,
     /// Manual playlist reorder drag: same slot model as the queue drag
     /// (grip press, slot hover, release anywhere), but scoped to the
     /// open PlaylistDetail list. Only Manual mode arms it.

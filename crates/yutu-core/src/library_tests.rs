@@ -986,17 +986,17 @@ fn server_added_times_replace_sync_stamps() {
     s.sync_server_playlist("PL1", "Mix", &[mk("a"), mk("b"), mk("c")])
         .unwrap();
     let before = s.playlist_added_map("PL1").unwrap();
-    let server: std::collections::HashMap<String, i64> = [
-        ("a".to_string(), 1_700_000_300),
-        ("b".to_string(), 1_700_000_100),
-        ("zz".to_string(), 1_700_000_200),
+    let server: std::collections::HashMap<String, Vec<Option<i64>>> = [
+        ("a".to_string(), vec![Some(1_700_000_300)]),
+        ("b".to_string(), vec![Some(1_700_000_100)]),
+        ("zz".to_string(), vec![Some(1_700_000_200)]),
     ]
     .into_iter()
     .collect();
     s.apply_server_added_times("PL1", &server).unwrap();
     let after = s.playlist_added_map("PL1").unwrap();
-    assert_eq!(after["a"], 1_700_000_300);
-    assert_eq!(after["b"], 1_700_000_100);
+    assert_eq!(after["a"], vec![1_700_000_300]);
+    assert_eq!(after["b"], vec![1_700_000_100]);
     assert_eq!(after["c"], before["c"], "no server time: kept");
     assert!(!after.contains_key("zz"), "not on the playlist");
     // Positions untouched, and the next sync keeps the server times.
@@ -1009,6 +1009,62 @@ fn server_added_times_replace_sync_stamps() {
         .map(|t| t.id.clone())
         .collect();
     assert_eq!(ids, vec!["a", "b", "c"]);
+}
+
+/// A song listed twice: each copy keeps its own server add time (the
+/// n-th row takes the n-th time), across the next sync too, and a
+/// manual reorder moves the copies row by row instead of rolling back
+/// (moving by id once gave both copies one position).
+#[test]
+fn repeated_song_rows_keep_their_own_time_and_reorder() {
+    let s = LibraryStore::in_memory().unwrap();
+    let mk = |id: &str| Track {
+        id: id.into(),
+        title: format!("Song {id}"),
+        artist: "Someone".into(),
+        album: None,
+        album_id: None,
+        duration_secs: 200,
+        thumbnail_url: None,
+        thumbnail_large_url: None,
+        plays: None,
+        is_video: false,
+        explicit: false,
+    };
+    let rows = [mk("a"), mk("dup"), mk("b"), mk("dup")];
+    s.sync_server_playlist("PL1", "Mix", &rows).unwrap();
+    let server: std::collections::HashMap<String, Vec<Option<i64>>> = [
+        ("a".to_string(), vec![Some(1_700_000_400)]),
+        (
+            "dup".to_string(),
+            vec![Some(1_700_000_300), Some(1_700_000_100)],
+        ),
+        ("b".to_string(), vec![None]),
+    ]
+    .into_iter()
+    .collect();
+    s.apply_server_added_times("PL1", &server).unwrap();
+    let after = s.playlist_added_map("PL1").unwrap();
+    assert_eq!(after["dup"], vec![1_700_000_300, 1_700_000_100]);
+    s.sync_server_playlist("PL1", "Mix", &rows).unwrap();
+    assert_eq!(s.playlist_added_map("PL1").unwrap(), after);
+    let ids = |s: &LibraryStore| -> Vec<String> {
+        s.user_playlists().unwrap()[0]
+            .tracks
+            .iter()
+            .map(|t| t.id.clone())
+            .collect()
+    };
+    // Drag "a" to the end: both copies move, each with its own time.
+    let order: Vec<String> = ["dup", "b", "dup", "a"].map(String::from).to_vec();
+    s.reorder_playlist("PL1", &order).unwrap();
+    assert_eq!(ids(&s), order);
+    let moved = s.playlist_added_map("PL1").unwrap();
+    assert_eq!(moved["dup"], vec![1_700_000_300, 1_700_000_100]);
+    assert_eq!(moved["a"], vec![1_700_000_400]);
+    // Rows the order leaves out follow after instead of colliding.
+    s.reorder_playlist("PL1", &["b".to_string()]).unwrap();
+    assert_eq!(ids(&s), vec!["b", "dup", "dup", "a"]);
 }
 
 /// One pending `order` push per playlist (a newer reorder replaces the
