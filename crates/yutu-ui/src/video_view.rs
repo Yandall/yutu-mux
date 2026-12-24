@@ -712,6 +712,11 @@ impl AppState {
             self.close_menu();
             self.set_video_pip(false)
         } else {
+            // Now Playing's full screen shares the window: leaving the
+            // video's leaves it too (the window goes windowed here, so
+            // its own exit has nothing left to restore).
+            let _ = self.set_np_fullscreen(false);
+            self.np_window_full = false;
             iced::Task::none()
         };
         let Some(main) = self.main_window else {
@@ -1976,6 +1981,19 @@ mod tests {
         let _ = s.update(Message::Video(VideoMsg::PipBack));
         assert!(s.video.pip.is_none());
         assert!(s.drawer_open);
+    }
+
+    #[test]
+    fn leaving_video_full_screen_leaves_now_playing_full_screen_too() {
+        let mut s = state();
+        found(&mut s, "song1");
+        let _ = s.update(Message::ToggleNpFullscreen);
+        assert!(s.np_fullscreen && s.np_window_full);
+        let _ = s.update(Message::Video(VideoMsg::Fullscreen(true)));
+        let _ = s.update(Message::Video(VideoMsg::Fullscreen(false)));
+        assert!(!s.video.fullscreen);
+        assert!(!s.np_fullscreen, "Now Playing full screen stayed on");
+        assert!(!s.np_window_full);
     }
 
     #[test]
