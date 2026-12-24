@@ -981,6 +981,7 @@ fn server_added_times_replace_sync_stamps() {
         thumbnail_large_url: None,
         plays: None,
         is_video: false,
+        explicit: false,
     };
     s.sync_server_playlist("PL1", "Mix", &[mk("a"), mk("b"), mk("c")])
         .unwrap();
