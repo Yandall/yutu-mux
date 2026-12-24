@@ -224,6 +224,13 @@ pub struct AppState {
     /// query itself submits on Enter). Indexes text suggestions first,
     /// then the top-track rows; reset on every query change.
     pub(crate) suggest_idx: Option<usize>,
+    /// Text rows from the account's search history (text -> the
+    /// token that removes it), filled from every suggestion answer:
+    /// those rows show the history icon and the trash button.
+    pub(crate) history_tokens: HashMap<String, String>,
+    /// Searches removed from history this run, kept out of later
+    /// answers while the server catches up.
+    pub(crate) history_removed: HashSet<String>,
     /// Pasted link / id / `@name` in the search field: the songs,
     /// albums, artists or playlists it names (the popup's first rows,
     /// Enter plays or opens the first), the link still being looked

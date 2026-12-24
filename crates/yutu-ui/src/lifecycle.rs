@@ -133,6 +133,8 @@ impl AppState {
             suggest_gen: 0,
             show_suggest: false,
             suggest_idx: None,
+            history_tokens: HashMap::new(),
+            history_removed: HashSet::new(),
             link_hits: Vec::new(),
             link_enter_pending: false,
             link_lookup: None,

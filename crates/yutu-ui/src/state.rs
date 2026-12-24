@@ -934,7 +934,16 @@ pub enum Message {
     SetSearchFilter(SearchFilter),
     SuggestCompleted {
         gen: u64,
-        result: Result<Vec<String>, String>,
+        result: Result<Vec<yutu_core::Suggestion>, String>,
+    },
+    /// Trash button on a search-history row: drop it from the popup
+    /// and from the account's history.
+    RemoveSearchHistory(String),
+    /// The account's answer to a history removal (a failure only
+    /// surfaces a status line; the row stays gone locally).
+    SearchHistoryRemoved {
+        text: String,
+        result: Result<(), String>,
     },
     /// Click-to-play: replace the queue with this track + autoplay tail.
     PlayNow(String),

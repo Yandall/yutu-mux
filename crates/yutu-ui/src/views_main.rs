@@ -4693,7 +4693,7 @@ impl AppState {
     }
 
     pub(crate) fn suggest_popup(&self) -> Option<iced::Element<'_, Message>> {
-        use iced::widget::{column, container, row, text};
+        use iced::widget::{button, column, container, row, text};
         use iced::Fill;
         if !self.suggest_open() {
             return None;
@@ -4741,9 +4741,16 @@ impl AppState {
                 .iter()
                 .enumerate()
                 .map(|(i, sug)| {
-                    row_button(
+                    // Account search history: clock icon plus a trash
+                    // button that removes it from the account.
+                    let history = self.history_tokens.contains_key(sug);
+                    let pick = row_button(
                         row![
-                            btn_icon("search", 13.0, tk().text_muted),
+                            btn_icon(
+                                if history { "history" } else { "search" },
+                                13.0,
+                                tk().text_muted
+                            ),
                             btn_text(sug.clone(), 13).width(Fill),
                         ]
                         .spacing(8)
@@ -4756,7 +4763,19 @@ impl AppState {
                     })
                     .on_press(Message::PickSuggestion(sug.clone()))
                     .padding(5)
-                    .width(Fill)
+                    .width(Fill);
+                    if !history {
+                        return pick.into();
+                    }
+                    row![
+                        pick,
+                        button(btn_icon("trash", 13.0, tk().text_muted))
+                            .style(icon_hover)
+                            .on_press(Message::RemoveSearchHistory(sug.clone()))
+                            .padding(5),
+                    ]
+                    .spacing(4)
+                    .align_y(iced::alignment::Vertical::Center)
                     .into()
                 })
                 .collect();
@@ -4777,7 +4796,10 @@ impl AppState {
                         .color(tk().accent)
                         .into(),
                 )
-            } else if has_query_rows && self.link_hits.is_empty() {
+            } else if has_query_rows
+                && self.link_hits.is_empty()
+                && !self.search_query.trim().is_empty()
+            {
                 // With a link row on top, Enter acts on it: the "Enter
                 // for all results" hint would lie.
                 Some(

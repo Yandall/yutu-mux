@@ -26,6 +26,7 @@ fail-subscribe = Subscribing to { $name } failed
 fail-unsubscribe = Unsubscribing from { $name } failed
 fail-hide-artist = Hiding { $name } from recommendations failed
 fail-unhide-artist = Recommending { $name } again failed
+fail-remove-search-history = Removing { $query } from search history failed
 lyrics-menu = Lyrics
 add-to-favorites = Add to favorites
 remove-from-favorites = Remove from favorites
