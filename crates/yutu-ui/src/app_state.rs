@@ -152,7 +152,7 @@ pub struct AppState {
     pub(crate) romaji_setup: RomajiSetup,
     /// Romanized lyric lines keyed by line text (`None`: nothing to
     /// romanize), filled when lyrics land, read by every lyrics view.
-    pub(crate) romaji_lines: HashMap<String, Option<String>>,
+    pub(crate) romaji_lines: HashMap<String, Option<crate::romaji::RomajiLine>>,
     /// Loaded analyzer (set up on first enable, see `romaji.rs`).
     #[cfg(feature = "romaji")]
     pub(crate) romanizer: Option<RomanizerHandle>,

@@ -322,10 +322,19 @@ pub(crate) fn parse_ttml(input: &str) -> Result<TtmlLyrics, String> {
             .map(|n| n.id());
         let new_stanza = !lines.is_empty() && block != last_block;
         last_block = block;
-        let roman = attr(p, "key")
-            .and_then(|k| romanized.get(k).cloned())
-            .or_else(|| Some(collapse_ws(&parts.roman)).filter(|r| !r.is_empty()))
-            .filter(|r| *r != text);
+        // The head's transliteration keeps its word timing; inline
+        // romanization spans are read untimed.
+        let (roman, roman_words) = match attr(p, "key").and_then(|k| romanized.get(k).cloned()) {
+            Some((r, w)) => (Some(r), w),
+            None => (
+                Some(collapse_ws(&parts.roman)).filter(|r| !r.is_empty()),
+                Vec::new(),
+            ),
+        };
+        let (roman, roman_words) = match roman.filter(|r| *r != text) {
+            Some(r) => (Some(r), roman_words),
+            None => (None, Vec::new()),
+        };
         lines.push(Read {
             start,
             line: LyricLine {
@@ -333,6 +342,7 @@ pub(crate) fn parse_ttml(input: &str) -> Result<TtmlLyrics, String> {
                 text,
                 words,
                 romanized: roman,
+                romanized_words: roman_words,
             },
             new_stanza,
         });
@@ -369,7 +379,7 @@ pub(crate) fn parse_ttml(input: &str) -> Result<TtmlLyrics, String> {
 
 /// Romanized line text by `itunes:key`, from the head's
 /// `<transliterations>` (first transliteration wins per key).
-fn transliterations(doc: &roxmltree::Document<'_>) -> HashMap<String, String> {
+fn transliterations(doc: &roxmltree::Document<'_>) -> HashMap<String, (String, Vec<LyricWord>)> {
     let mut out = HashMap::new();
     for t in doc
         .descendants()
@@ -381,9 +391,9 @@ fn transliterations(doc: &roxmltree::Document<'_>) -> HashMap<String, String> {
             };
             let mut parts = LineParts::default();
             collect_parts(item, &mut parts);
-            let (text, _) = assemble(&parts.pieces);
+            let (text, words) = assemble(&parts.pieces);
             if !text.is_empty() {
-                out.entry(key.to_string()).or_insert(text);
+                out.entry(key.to_string()).or_insert((text, words));
             }
         }
     }
@@ -710,6 +720,17 @@ mod tests {
         };
         assert_eq!(lines[0].text, "사랑");
         assert_eq!(lines[0].romanized.as_deref(), Some("sarang"));
+        // The transliteration keeps its own word timing.
+        let roman: Vec<(&str, u64, u64)> = lines[0]
+            .romanized_words
+            .iter()
+            .map(|w| (w.text.as_str(), w.start_ms, w.end_ms))
+            .collect();
+        assert_eq!(roman, vec![("sa", 1_000, 1_500), ("rang", 1_500, 2_000)]);
+        assert!(
+            lines[1].romanized_words.is_empty(),
+            "inline romanization is untimed"
+        );
         // Inline romanization: set aside, never part of the sung text.
         assert_eq!(lines[1].text, "해요");
         assert_eq!(lines[1].romanized.as_deref(), Some("haeyo"));

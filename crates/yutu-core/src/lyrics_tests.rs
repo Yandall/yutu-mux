@@ -296,6 +296,7 @@ fn sung_levels_sweep_a_soft_edge_through_the_current_word() {
             },
         ],
         romanized: None,
+        romanized_words: Vec::new(),
     };
     let at = |ms| line.sung_levels(ms, 2.0, 300.0).unwrap();
     assert_eq!(at(500).len(), 10, "one level per char");
@@ -329,6 +330,7 @@ fn sung_levels_sweep_a_soft_edge_through_the_current_word() {
             text: "I".into(),
         }],
         romanized: None,
+        romanized_words: Vec::new(),
     };
     let lit = |ms| quick.sung_levels(ms, 2.0, 300.0).unwrap()[0];
     assert!(lit(80) < 0.3, "not lit at the end of an 80ms word");
@@ -348,4 +350,39 @@ fn lyric_line_extras_stay_optional_on_disk() {
     assert!(old.words.is_empty() && old.romanized.is_none());
     let json = serde_json::to_string(&old).unwrap();
     assert_eq!(json, r#"{"start_ms":5,"text":"a"}"#);
+}
+
+#[test]
+fn romanized_words_fill_like_the_line() {
+    let line = LyricLine {
+        start_ms: 0,
+        text: "사랑".into(),
+        romanized: Some("sarang".into()),
+        romanized_words: vec![
+            LyricWord {
+                start_ms: 0,
+                end_ms: 400,
+                text: "sa".into(),
+            },
+            LyricWord {
+                start_ms: 400,
+                end_ms: 1_000,
+                text: "rang".into(),
+            },
+        ],
+        ..Default::default()
+    };
+    assert_eq!(
+        line.sung_levels(500, 1.0, 0.0),
+        None,
+        "the line itself is untimed"
+    );
+    let levels = line.romanized_sung_levels(500, 1.0, 0.0).unwrap();
+    assert_eq!(levels.len(), 6);
+    assert_eq!(levels[0], 1.0);
+    assert_eq!(levels[5], 0.0);
+    // Old disk entries (no field) still load.
+    let old: LyricLine =
+        serde_json::from_str(r#"{"start_ms":1,"text":"a","romanized":"b"}"#).unwrap();
+    assert!(old.romanized_words.is_empty());
 }

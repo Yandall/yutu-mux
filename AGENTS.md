@@ -289,6 +289,13 @@
   on screen and playing (`karaoke_running`) and only in the
   free-running clock state (drag, load, queued seek, seek hold and
   pause keep their own clocks). Line-timed providers look as before.
+  The current verse's romaji sweeps too (`romaji_sung_levels`): a
+  provider's timed transliteration on its own clock
+  (`LyricLine::romanized_words`), generated romaji following the
+  verse's fill word by word (`RomajiWord` char ranges from the
+  analyzer, `follow_levels`, sampled inside each word only). Each map
+  entry knows its source (`RomajiLine`, `RomajiSource`); `debug-panel`
+  builds tag romaji lines `[API]` / `[auto]`.
 - **Control socket** (`docs/CONTROL.md`): opt-in only (`--control` /
   `YUTU_CONTROL=1`), Unix socket `0600` in a `0700` dir, no TCP.
   Commands parse in `yutu_core::control` and execute in

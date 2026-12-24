@@ -183,6 +183,57 @@ pub struct Morpheme {
     /// Dictionary lemma (`だ` for `でしょ`, `居る` for `いた`).
     pub lemma: String,
     pub reading: Option<String>,
+    /// Char index of `surface` in the analyzed line (for
+    /// [`join_morphemes_aligned`]).
+    pub at: usize,
+}
+
+/// One word of a romaji line and the characters of the original line
+/// it reads (`from..to`, char indexes). The words' texts joined spell
+/// the romaji line exactly (separators ride on the word before them).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct RomajiWord {
+    pub text: String,
+    pub from: usize,
+    pub to: usize,
+}
+
+/// Fill levels for a romaji line that follows its original line's
+/// (`orig`, one per char of the original, see
+/// `LyricLine::sung_levels`): each romaji letter takes the level of the
+/// spot it reads, spread evenly over its word's original characters,
+/// so "muteki no" lights as 無敵の does. One level per char of the
+/// joined words.
+pub fn follow_levels(words: &[RomajiWord], orig: &[f32]) -> Vec<f32> {
+    let level_at = |x: f32| -> f32 {
+        if orig.is_empty() {
+            return 0.0;
+        }
+        let max = (orig.len() - 1) as f32;
+        let x = x.clamp(0.0, max);
+        let i = x.floor() as usize;
+        let j = (i + 1).min(orig.len() - 1);
+        let f = x - i as f32;
+        orig[i] + (orig[j] - orig[i]) * f
+    };
+    let mut out = Vec::new();
+    for w in words {
+        let chars = w.text.chars().count();
+        let letters = w.text.trim_end().chars().count().max(1);
+        let span = w.to.saturating_sub(w.from) as f32;
+        let mut last = 0.0;
+        for i in 0..chars {
+            if i < letters {
+                // Sampled inside the word's own characters only, so a
+                // word never borrows light from the one before it.
+                let x = w.from as f32 + (i as f32 + 0.5) / letters as f32 * span - 0.5;
+                let hi = w.to.saturating_sub(1).max(w.from) as f32;
+                last = level_at(x.clamp(w.from as f32, hi));
+            }
+            out.push(last);
+        }
+    }
+    out
 }
 
 impl Morpheme {
@@ -198,10 +249,20 @@ impl Morpheme {
 /// Join analyzed tokens into a readable romaji line (spacing rules in
 /// the module docs).
 pub fn join_morphemes(tokens: &[Morpheme]) -> String {
+    join_morphemes_aligned(tokens)
+        .iter()
+        .map(|w| w.text.as_str())
+        .collect()
+}
+
+/// [`join_morphemes`] word by word, each with the original characters
+/// its tokens cover (`Morpheme::at`).
+pub fn join_morphemes_aligned(tokens: &[Morpheme]) -> Vec<RomajiWord> {
     // Words collect kana (and literal text) first and convert once, so
     // sound changes across glued tokens survive (`マッ` + `テ` is
     // "matte", not "mate").
-    let mut words: Vec<String> = Vec::new();
+    // Each word: its kana, then the original chars it covers.
+    let mut words: Vec<(String, usize, usize)> = Vec::new();
     let mut spaced = true;
     // Set by a prefix or an opening bracket: the next token joins it.
     let mut glue_next = false;
@@ -218,13 +279,19 @@ pub fn join_morphemes(tokens: &[Morpheme]) -> String {
         if source.is_empty() {
             continue;
         }
+        let (from, to) = (t.at, t.at + t.surface.chars().count());
+        let grow = |w: &mut (String, usize, usize), s: &str| {
+            w.0.push_str(s);
+            w.1 = w.1.min(from);
+            w.2 = w.2.max(to);
+        };
         let punctuation =
             !line_needs_romaji(&t.surface) && !t.surface.chars().any(char::is_alphanumeric);
         let opening = punctuation && source.ends_with(['(', '[']);
         let prefix = t.pos == "接頭辞";
         if std::mem::take(&mut glue_next) {
             if let Some(word) = words.last_mut() {
-                word.push_str(&source);
+                grow(word, &source);
                 glue_next = opening || prefix;
                 spaced = false;
                 prev = Some(t);
@@ -232,7 +299,7 @@ pub fn join_morphemes(tokens: &[Morpheme]) -> String {
             }
         }
         if opening || prefix {
-            words.push(source);
+            words.push((source, from, to));
             glue_next = true;
             spaced = false;
             prev = Some(t);
@@ -243,19 +310,42 @@ pub fn join_morphemes(tokens: &[Morpheme]) -> String {
         let glue =
             punctuation || prev.is_some_and(|p| latin(p) && latin(t)) || glues_to_previous(t, prev);
         match words.last_mut() {
-            Some(word) if glue && !(spaced && !punctuation) => word.push_str(&source),
-            _ => words.push(source),
+            Some(word) if glue && !(spaced && !punctuation) => grow(word, &source),
+            _ => words.push((source, from, to)),
         }
         spaced = false;
         prev = Some(t);
     }
-    words
+    // Romaji words joined by one space, the ends trimmed like the line.
+    let n = words.len();
+    let mut out: Vec<RomajiWord> = words
         .iter()
-        .map(|w| kana::to_romaji(w))
-        .collect::<Vec<_>>()
-        .join(" ")
-        .trim()
-        .to_string()
+        .enumerate()
+        .map(|(i, (w, from, to))| RomajiWord {
+            text: kana::to_romaji(w) + if i + 1 < n { " " } else { "" },
+            from: *from,
+            to: *to,
+        })
+        .collect();
+    while let Some(first) = out.first_mut() {
+        let t = first.text.trim_start().to_string();
+        if t.is_empty() {
+            out.remove(0);
+        } else {
+            first.text = t;
+            break;
+        }
+    }
+    while let Some(last) = out.last_mut() {
+        let t = last.text.trim_end().to_string();
+        if t.is_empty() {
+            out.pop();
+        } else {
+            last.text = t;
+            break;
+        }
+    }
+    out
 }
 
 /// True when `t` belongs to the word before it (UniDic tags).
@@ -395,7 +485,10 @@ pub use analyzer::*;
 
 #[cfg(feature = "romaji")]
 mod analyzer {
-    use super::{common_reading, join_morphemes, line_needs_romaji, spell_long_vowels, Morpheme};
+    use super::{
+        common_reading, join_morphemes_aligned, line_needs_romaji, spell_long_vowels, Morpheme,
+        RomajiWord,
+    };
     use std::path::{Path, PathBuf};
 
     /// lindera's prebuilt UniDic for this lindera version (the release
@@ -452,6 +545,13 @@ mod analyzer {
         /// Romaji for one lyric line, `None` when it has nothing
         /// Japanese (or the analyzer fails on it).
         pub fn romanize_line(&self, line: &str) -> Option<String> {
+            let words = self.romanize_line_words(line)?;
+            Some(words.iter().map(|w| w.text.as_str()).collect())
+        }
+
+        /// [`Self::romanize_line`] word by word, each with the chars of
+        /// the trimmed `line` it reads (see [`RomajiWord`]).
+        pub fn romanize_line_words(&self, line: &str) -> Option<Vec<RomajiWord>> {
             let line = line.trim();
             if !line_needs_romaji(line) {
                 return None;
@@ -465,8 +565,22 @@ mod analyzer {
                     morphemes.push(Morpheme::blank());
                 }
                 let mut tokens = self.segmenter.segment(chunk.into()).ok()?;
+                // Where each token sits in the line (chars), found by
+                // walking its surfaces through the chunk.
+                let chunk_at = line[..chunk.as_ptr() as usize - line.as_ptr() as usize]
+                    .chars()
+                    .count();
+                let mut cursor = 0usize;
                 morphemes.extend(tokens.iter_mut().map(|t| {
                     let surface = t.surface.to_string();
+                    let at = match chunk[cursor..].find(surface.as_str()) {
+                        Some(rel) => {
+                            let start = cursor + rel;
+                            cursor = start + surface.len();
+                            chunk_at + chunk[..start].chars().count()
+                        }
+                        None => chunk_at + chunk[..cursor].chars().count(),
+                    };
                     let details = t.details();
                     let field = |i: usize| {
                         details
@@ -485,10 +599,11 @@ mod analyzer {
                         lemma: field(7).unwrap_or_default(),
                         reading,
                         surface,
+                        at,
                     }
                 }));
             }
-            let out = join_morphemes(&morphemes);
+            let out = join_morphemes_aligned(&morphemes);
             (!out.is_empty()).then_some(out)
         }
     }
@@ -592,12 +707,76 @@ mod tests {
             pos_sub: sub.into(),
             lemma: String::new(),
             reading: (!reading.is_empty()).then(|| reading.into()),
+            at: 0,
         }
     }
 
     fn with_lemma(mut t: Morpheme, lemma: &str) -> Morpheme {
         t.lemma = lemma.into();
         t
+    }
+
+    #[test]
+    fn aligned_words_know_the_characters_they_read() {
+        let at = |mut t: Morpheme, at: usize| {
+            t.at = at;
+            t
+        };
+        // 君の名は: one word per token.
+        let tokens = [
+            at(m("君", "名詞", "普通名詞", "キミ"), 0),
+            at(m("の", "助詞", "格助詞", "ノ"), 1),
+            at(m("名", "名詞", "普通名詞", "ナ"), 2),
+            at(m("は", "助詞", "係助詞", "ハ"), 3),
+        ];
+        let words = join_morphemes_aligned(&tokens);
+        let got: Vec<(&str, usize, usize)> = words
+            .iter()
+            .map(|w| (w.text.as_str(), w.from, w.to))
+            .collect();
+        assert_eq!(
+            got,
+            vec![("kimi ", 0, 1), ("no ", 1, 2), ("na ", 2, 3), ("wa", 3, 4)]
+        );
+        assert_eq!(join_morphemes(&tokens), "kimi no na wa");
+        // Glued tokens make one word spanning both (信じ + て).
+        let tokens = [
+            at(m("信じ", "動詞", "一般", "シンジ"), 0),
+            at(m("て", "助詞", "接続助詞", "テ"), 2),
+        ];
+        let words = join_morphemes_aligned(&tokens);
+        assert_eq!(words.len(), 1);
+        assert_eq!(
+            (words[0].text.as_str(), words[0].from, words[0].to),
+            ("shinjite", 0, 3)
+        );
+    }
+
+    #[test]
+    fn romaji_follows_its_original_lines_fill() {
+        let words = [
+            RomajiWord {
+                text: "muteki no ".into(),
+                from: 0,
+                to: 3,
+            },
+            RomajiWord {
+                text: "egao".into(),
+                from: 3,
+                to: 5,
+            },
+        ];
+        // 無敵の half sung, 笑顔 not yet.
+        let orig = [1.0, 1.0, 0.5, 0.0, 0.0];
+        let levels = follow_levels(&words, &orig);
+        assert_eq!(levels.len(), "muteki no egao".chars().count());
+        assert_eq!(levels[0], 1.0);
+        assert!(levels.windows(2).all(|w| w[1] <= w[0] + 1e-6), "{levels:?}");
+        assert!(levels[7] > 0.0 && levels[7] < 1.0, "mid word: partly lit");
+        assert_eq!(levels[10..], [0.0; 4]);
+        // A separator follows the letter before it.
+        assert_eq!(levels[9], levels[8]);
+        assert!(follow_levels(&words, &[]).iter().all(|l| *l == 0.0));
     }
 
     #[test]

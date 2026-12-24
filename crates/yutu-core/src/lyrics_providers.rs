@@ -301,6 +301,10 @@ pub struct LyricLine {
     /// The provider's own romanization of this line, when it has one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub romanized: Option<String>,
+    /// Word timing of `romanized` (same rule as `words`: the texts
+    /// joined spell it exactly). Empty when the romanization is untimed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub romanized_words: Vec<LyricWord>,
 }
 
 /// One timed word (or syllable) of a [`LyricLine`].
@@ -334,28 +338,50 @@ impl LyricLine {
         edge_chars: f32,
         min_fade_ms: f32,
     ) -> Option<Vec<f32>> {
-        if self.words.is_empty() {
-            return None;
-        }
-        let pos = position_ms as f32;
-        let mut out = Vec::with_capacity(self.text.len());
-        for w in &self.words {
-            let chars = w.text.chars().count();
-            let letters = w.text.trim_end().chars().count().max(1);
-            let span = w.end_ms.saturating_sub(w.start_ms) as f32;
-            let slice = span / letters as f32;
-            let fade = (slice * edge_chars).max(min_fade_ms).max(1.0);
-            let mut last = 0.0;
-            for i in 0..chars {
-                if i < letters {
-                    let begins = w.start_ms as f32 + slice * i as f32;
-                    last = ((pos - begins) / fade).clamp(0.0, 1.0);
-                }
-                out.push(last);
-            }
-        }
-        Some(out)
+        sung_levels_of(&self.words, position_ms, edge_chars, min_fade_ms)
     }
+
+    /// [`Self::sung_levels`] for the provider's romanization: one level
+    /// per char of `romanized`, `None` when it has no word timing.
+    pub fn romanized_sung_levels(
+        &self,
+        position_ms: u64,
+        edge_chars: f32,
+        min_fade_ms: f32,
+    ) -> Option<Vec<f32>> {
+        sung_levels_of(&self.romanized_words, position_ms, edge_chars, min_fade_ms)
+    }
+}
+
+/// The fill rules of [`LyricLine::sung_levels`] over any timed words:
+/// one level per char of the words' joined text.
+pub fn sung_levels_of(
+    words: &[LyricWord],
+    position_ms: u64,
+    edge_chars: f32,
+    min_fade_ms: f32,
+) -> Option<Vec<f32>> {
+    if words.is_empty() {
+        return None;
+    }
+    let pos = position_ms as f32;
+    let mut out = Vec::new();
+    for w in words {
+        let chars = w.text.chars().count();
+        let letters = w.text.trim_end().chars().count().max(1);
+        let span = w.end_ms.saturating_sub(w.start_ms) as f32;
+        let slice = span / letters as f32;
+        let fade = (slice * edge_chars).max(min_fade_ms).max(1.0);
+        let mut last = 0.0;
+        for i in 0..chars {
+            if i < letters {
+                let begins = w.start_ms as f32 + slice * i as f32;
+                last = ((pos - begins) / fade).clamp(0.0, 1.0);
+            }
+            out.push(last);
+        }
+    }
+    Some(out)
 }
 
 /// Lyrics for one track: plain text plus optional synced lines.

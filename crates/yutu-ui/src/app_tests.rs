@@ -9528,6 +9528,7 @@ fn layout_snapshots() {
         "nowplaying",
         "romaji",
         "karaoke",
+        "karaokeromaji",
         "history",
         "library",
         "queue",
@@ -9826,6 +9827,7 @@ fn layout_snapshots() {
                                     })
                                     .collect(),
                                 romanized: None,
+                                romanized_words: Vec::new(),
                             }
                         })
                         .collect();
@@ -9839,6 +9841,96 @@ fn layout_snapshots() {
                     );
                     // Midway through "lanterns": the soft edge shows.
                     s.position_secs = 26.4;
+                }
+                "karaokeromaji" => {
+                    use crate::romaji::{RomajiLine, RomajiSource};
+                    s.drawer_open = true;
+                    s.lyrics_romaji = true;
+                    let url = s.queue.current().and_then(|t| s.hero_art_for(t)).unwrap();
+                    fake_backdrop(&mut s, url);
+                    // Word-timed Japanese: the first verse carries Better
+                    // Lyrics' own timed romaji, the others generated
+                    // romaji that follows the verse. The current verse
+                    // (generated) is midway.
+                    let id = s.queue.current().unwrap().id.clone();
+                    type Verse<'a> = (&'a [&'a str], &'a [(&'a str, usize, usize)]);
+                    let verses: [Verse; 3] = [
+                        (
+                            &["無敵の", "笑顔で"],
+                            &[("muteki no ", 0, 3), ("egao de", 3, 6)],
+                        ),
+                        (
+                            &["知りたい", "その", "秘密"],
+                            &[("shiritai ", 0, 4), ("sono ", 4, 6), ("himitsu", 6, 8)],
+                        ),
+                        (
+                            &["完璧で", "嘘つきな", "君は"],
+                            &[
+                                ("kanpeki ", 0, 2),
+                                ("de ", 2, 3),
+                                ("usotsuki ", 3, 6),
+                                ("na ", 6, 7),
+                                ("kimi ", 7, 8),
+                                ("wa", 8, 9),
+                            ],
+                        ),
+                    ];
+                    let mut synced = Vec::new();
+                    for (i, (jp, roma)) in verses.iter().enumerate() {
+                        let start = i as u64 * 8_000;
+                        let step = 6_000 / jp.len() as u64;
+                        let timed = |k: usize, t: &str| yutu_core::LyricWord {
+                            start_ms: start + k as u64 * step,
+                            end_ms: start + (k as u64 + 1) * step,
+                            text: t.into(),
+                        };
+                        let text: String = jp.concat();
+                        let romaji: String = roma.iter().map(|r| r.0).collect();
+                        let provider = i == 0;
+                        synced.push(yutu_core::LyricLine {
+                            start_ms: start,
+                            text: text.clone(),
+                            words: jp.iter().enumerate().map(|(k, w)| timed(k, w)).collect(),
+                            romanized: provider.then(|| romaji.clone()),
+                            romanized_words: if provider {
+                                roma.iter()
+                                    .enumerate()
+                                    .map(|(k, r)| timed(k, r.0))
+                                    .collect()
+                            } else {
+                                Vec::new()
+                            },
+                        });
+                        s.romaji_lines.insert(
+                            text,
+                            Some(RomajiLine {
+                                text: romaji,
+                                source: if provider {
+                                    RomajiSource::Provider
+                                } else {
+                                    RomajiSource::Dictionary
+                                },
+                                words: roma
+                                    .iter()
+                                    .map(|(t, from, to)| yutu_core::romaji::RomajiWord {
+                                        text: (*t).into(),
+                                        from: *from,
+                                        to: *to,
+                                    })
+                                    .collect(),
+                            }),
+                        );
+                    }
+                    s.lyrics_cache.insert(
+                        (id, LyricsProvider::Lrclib),
+                        yutu_core::LyricsResult {
+                            plain: String::new(),
+                            synced,
+                            instrumental: false,
+                        },
+                    );
+                    // Midway through その.
+                    s.position_secs = 11.0;
                 }
                 "romaji" => {
                     s.drawer_open = true;
@@ -16845,6 +16937,7 @@ fn karaoke_state() -> AppState {
                     },
                 ],
                 romanized: None,
+                romanized_words: Vec::new(),
             }],
             instrumental: false,
         },
@@ -16981,4 +17074,97 @@ fn ctl_switches_the_better_lyrics_full_catalog() {
     // Bare toggles.
     control_call(&mut s, "lyrics full-catalog").unwrap();
     assert!(s.better_lyrics_full);
+}
+
+#[test]
+fn romaji_sweeps_with_its_own_timing_or_follows_the_verse() {
+    use crate::romaji::{RomajiLine, RomajiSource};
+    use yutu_core::romaji::RomajiWord;
+    use yutu_core::{LyricLine, LyricWord};
+    let word = |s: u64, e: u64, t: &str| LyricWord {
+        start_ms: s,
+        end_ms: e,
+        text: t.into(),
+    };
+    let mut s = test_state();
+    s.lyrics_romaji = true;
+    s.position_secs = 0.5;
+
+    // Better Lyrics sent timed romanization: it fills on its own clock.
+    let provider = LyricLine {
+        start_ms: 0,
+        text: "사랑".into(),
+        romanized: Some("sarang".into()),
+        romanized_words: vec![word(0, 400, "sa"), word(400, 1_000, "rang")],
+        ..Default::default()
+    };
+    s.romaji_lines.insert(
+        "사랑".into(),
+        Some(RomajiLine {
+            text: "sarang".into(),
+            source: RomajiSource::Provider,
+            words: Vec::new(),
+        }),
+    );
+    let levels = s.romaji_sung_levels(&provider, None).expect("own timing");
+    assert_eq!(levels.len(), 6);
+    assert!(levels[0] > levels[5]);
+
+    // Generated romaji follows the verse's fill, word by word.
+    let verse = LyricLine {
+        start_ms: 0,
+        text: "君の名は".into(),
+        words: vec![word(0, 500, "君の"), word(500, 1_000, "名は")],
+        ..Default::default()
+    };
+    s.romaji_lines.insert(
+        "君の名は".into(),
+        Some(RomajiLine {
+            text: "kimi no na wa".into(),
+            source: RomajiSource::Dictionary,
+            words: vec![
+                RomajiWord {
+                    text: "kimi ".into(),
+                    from: 0,
+                    to: 1,
+                },
+                RomajiWord {
+                    text: "no ".into(),
+                    from: 1,
+                    to: 2,
+                },
+                RomajiWord {
+                    text: "na ".into(),
+                    from: 2,
+                    to: 3,
+                },
+                RomajiWord {
+                    text: "wa".into(),
+                    from: 3,
+                    to: 4,
+                },
+            ],
+        }),
+    );
+    let verse_levels = verse.sung_levels(800, 1.0, 0.0).unwrap();
+    let levels = s
+        .romaji_sung_levels(&verse, Some(&verse_levels))
+        .expect("follows the verse");
+    assert_eq!(levels.len(), "kimi no na wa".chars().count());
+    assert_eq!(levels[0], verse_levels[0], "kimi lights with 君");
+    assert_eq!(levels[12], verse_levels[3], "wa lights with は");
+    // No verse timing: nothing to follow.
+    assert_eq!(s.romaji_sung_levels(&verse, None), None);
+    // Switch off: no romaji, no sweep.
+    s.lyrics_romaji = false;
+    assert_eq!(s.romaji_sung_levels(&verse, Some(&verse_levels)), None);
+}
+
+#[test]
+fn mini_wheel_rows_know_their_romaji() {
+    use crate::mini_player::{wheel_layout, wheel_rows};
+    let lines = wheel_layout(&["君の名は"], &[Some("kimi no na wa")], Some(0));
+    let rows = wheel_rows(&lines);
+    assert!(rows.iter().any(|r| !r.romaji && r.text == "君の名は"));
+    assert!(rows.iter().any(|r| r.romaji && r.text == "kimi no na wa"));
 }
