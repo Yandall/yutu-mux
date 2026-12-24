@@ -33,7 +33,7 @@ const SCROLL_GUTTER: f32 = 14.0;
 /// Scroll key of the content (scrollbar fade).
 pub(crate) const SETTINGS_SCROLL: &str = "settings-body";
 /// Content scrollable id (back to the top on a section change).
-const SETTINGS_SCROLL_ID: &str = "settings-scroll";
+pub(crate) const SETTINGS_SCROLL_ID: &str = "settings-scroll";
 /// Search field id (focused when the dialog opens).
 pub(crate) const SETTINGS_SEARCH_ID: &str = "settings-search";
 
@@ -193,13 +193,20 @@ pub(crate) struct SettingsUi {
     /// where the jump put it (a short section never reaches the read
     /// line, so tracking would light its neighbor): the jump's offset.
     pub(crate) pinned_at: Option<f32>,
-    /// The jump's own scroll event has yet to arrive (it is adopted as
-    /// the pinned offset, clamped or not).
-    pub(crate) jump_echo: bool,
+    /// Until then the jump's own scroll event may still arrive: other
+    /// offsets meanwhile are echoes from before it (a reopened list
+    /// reports its fresh 0), never the reader moving on.
+    pub(crate) jump_until: Option<std::time::Instant>,
+    /// Scrobbling secrets as the dialog opened: closing writes them to
+    /// the keychain only when they changed (a write per close would
+    /// stall every close on a slow or locked keychain).
+    pub(crate) secrets_at_open: Option<[String; 4]>,
 }
 
 /// Scroll drift that still counts as resting where a jump landed.
 const PIN_DRIFT: f32 = 2.0;
+/// How long a jump waits for its own scroll event.
+const JUMP_LAND: std::time::Duration = std::time::Duration::from_millis(500);
 
 /// Where each section sits in the scroll content.
 #[derive(Debug, Clone, PartialEq)]
@@ -395,6 +402,10 @@ impl AppState {
                 if !was_open {
                     // Opening lights the section it lands on at once.
                     self.settings.dim = self.settings_dim_targets();
+                    // A new dialog's list starts at the top.
+                    self.settings.offset = 0.0;
+                    self.settings.pinned_at = None;
+                    self.settings.secrets_at_open = Some(self.scrobble_secrets());
                 }
                 self.settings.open = true;
                 let focus =
@@ -407,8 +418,12 @@ impl AppState {
                 self.settings.open = false;
                 self.settings.query.clear();
                 self.settings.pinned_at = None;
-                // Scrobbling secrets go to the keychain once, on close.
-                self.persist_scrobble_secrets();
+                self.settings.jump_until = None;
+                // Scrobbling secrets go to the keychain once, on close,
+                // and only when edited.
+                if self.settings.secrets_at_open.take() != Some(self.scrobble_secrets()) {
+                    self.persist_scrobble_secrets();
+                }
             }
             SettingsMsg::Section(section) => {
                 self.close_menu();
@@ -445,13 +460,17 @@ impl AppState {
                 self.settings.offset = offset;
                 self.scroll_offsets.insert(SETTINGS_SCROLL, offset);
                 if let Some(at) = self.settings.pinned_at {
-                    if self.settings.jump_echo {
-                        // The jump landing (maybe clamped): stay pinned.
-                        self.settings.jump_echo = false;
-                        self.settings.pinned_at = Some(offset);
-                    } else if (offset - at).abs() > PIN_DRIFT {
+                    let landed = (offset - at).abs() <= PIN_DRIFT;
+                    let pending = self
+                        .settings
+                        .jump_until
+                        .is_some_and(|t| std::time::Instant::now() < t);
+                    if landed {
+                        self.settings.jump_until = None;
+                    } else if !pending {
                         // The reader scrolled on: track again.
                         self.settings.pinned_at = None;
+                        self.settings.jump_until = None;
                     }
                 }
                 if self.settings_searching() {
@@ -497,8 +516,7 @@ impl AppState {
         let Some(top) = self.settings.geom.as_ref().and_then(|g| g.top_of(section)) else {
             return iced::Task::none();
         };
-        // Already there: no scroll event will come to adopt.
-        self.settings.jump_echo = (self.settings.offset - top).abs() > PIN_DRIFT;
+        self.settings.jump_until = Some(std::time::Instant::now() + JUMP_LAND);
         self.settings.pinned_at = Some(top);
         self.settings.offset = top;
         iced::widget::operation::scroll_to(

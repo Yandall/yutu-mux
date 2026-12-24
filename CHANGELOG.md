@@ -177,6 +177,8 @@
 
 ### Fixed
 
+- Dialogs no longer drop their text field focus or scroll position as
+  they finish opening.
 - Reordering a playlist that has the same song twice now sticks and
   reaches YouTube Music, instead of being undone.
 - Newest first and Oldest first place each copy of a repeated song by

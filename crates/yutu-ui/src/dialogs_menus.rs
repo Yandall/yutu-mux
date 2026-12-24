@@ -121,7 +121,7 @@ impl AppState {
         card: iced::Element<'a, Message>,
         dismiss: Message,
     ) -> iced::Element<'a, Message> {
-        use iced::widget::{column, container, mouse_area, text, Space, Stack};
+        use iced::widget::{container, mouse_area, text, Stack};
         use iced::Fill;
         /// Card travel below center at entrance start, in px.
         const MODAL_RISE_PX: f32 = 48.0;
@@ -154,8 +154,16 @@ impl AppState {
             .on_press(Message::NoOp)
             .on_right_press(Message::NoOp)
             .into();
+        // The rise is top padding, never a spacer: a column drops a
+        // child of height 0 (iced's `Column::push` skips void sizes), so
+        // the card would change slots as the entrance ends and every
+        // widget in it would start over (scroll offset, input focus).
         let placed: iced::Element<'_, Message> = container(
-            column![Space::new().height(iced::Length::Fixed(rise)), card,]
+            container(card)
+                .padding(iced::Padding {
+                    top: rise,
+                    ..iced::Padding::ZERO
+                })
                 .align_x(iced::alignment::Horizontal::Center),
         )
         .width(Fill)
@@ -880,6 +888,17 @@ impl AppState {
     /// applies, so a locked/missing keychain only costs a re-entry next
     /// launch; only failures surface (success stays quiet to never
     /// clobber a progress status behind the dialog).
+    /// The scrobbling secrets as typed (ListenBrainz token, Last.fm
+    /// key, secret, session key).
+    pub(crate) fn scrobble_secrets(&self) -> [String; 4] {
+        [
+            self.scrobble_lb_token.clone(),
+            self.scrobble_fm_key.clone(),
+            self.scrobble_fm_secret.clone(),
+            self.scrobble_fm_sk.clone(),
+        ]
+    }
+
     pub(crate) fn persist_scrobble_secrets(&mut self) {
         let saves = [
             (yutu_core::SCROBBLE_LB_TOKEN, self.scrobble_lb_token.clone()),
@@ -1762,7 +1781,13 @@ impl AppState {
                 .on_scroll(|v| Message::Scrolled("select", v.absolute_offset().y))
                 .width(Fill),
         )
-        .style(card_bg)
+        // Inside the Settings dialog the card would match the dialog's
+        // own surface: there it takes the raised popup look.
+        .style(if self.settings.open {
+            raised_menu_bg
+        } else {
+            card_bg
+        })
         .padding(14)
         .width(width)
         .max_height(SELECT_MENU_MAX_H)

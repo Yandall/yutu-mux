@@ -312,6 +312,37 @@ fn a_picked_short_section_stays_lit_until_the_reader_scrolls() {
 }
 
 #[test]
+fn reopening_on_a_section_ignores_the_fresh_lists_zero() {
+    let geom = SectionGeom {
+        sections: vec![
+            (SettingsSection::Appearance, 0.0, 600.0),
+            (SettingsSection::Language, 640.0, 80.0),
+            (SettingsSection::Scrobbling, 760.0, 400.0),
+        ],
+        view_h: 500.0,
+    };
+    let mut s = test_state();
+    // Read once down at Language, then close: the old offset lingers.
+    open_settings(&mut s, None);
+    let _ = s.update(Message::Settings(SettingsMsg::Scrolled(640.0)));
+    let _ = s.update(Message::Settings(SettingsMsg::Close));
+    open_settings(&mut s, Some(SettingsSection::Language));
+    assert_eq!(s.settings.offset, 0.0, "a reopened list starts at the top");
+    let _ = s.update(Message::Settings(SettingsMsg::Measured {
+        geom: geom.clone(),
+        jump: Some(SettingsSection::Language),
+    }));
+    // The new list reports its 0 before the jump lands: not the reader.
+    let _ = s.update(Message::Settings(SettingsMsg::Scrolled(0.0)));
+    let _ = s.update(Message::Settings(SettingsMsg::Scrolled(640.0)));
+    let _ = s.update(Message::Settings(SettingsMsg::Measured {
+        geom,
+        jump: None,
+    }));
+    assert_eq!(s.settings.section, SettingsSection::Language);
+}
+
+#[test]
 fn volume_is_not_a_setting() {
     // The player bar owns the volume: no slider in Settings.
     let s = test_state();
@@ -488,4 +519,108 @@ fn esc_from_the_focused_search_closes_the_dialog() {
     open_settings(&mut s, None);
     let _ = s.update(msg);
     assert!(!s.settings.open);
+}
+
+/// Reads the Settings scroll offset and search focus out of a built
+/// interface.
+#[derive(Default)]
+struct ScrollRead {
+    offset: Option<f32>,
+    search_focused: bool,
+}
+
+impl iced::advanced::widget::Operation for ScrollRead {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation)) {
+        operate(self);
+    }
+
+    fn focusable(
+        &mut self,
+        id: Option<&iced::widget::Id>,
+        _bounds: iced::Rectangle,
+        state: &mut dyn iced::advanced::widget::operation::Focusable,
+    ) {
+        if id == Some(&iced::widget::Id::new(crate::settings::SETTINGS_SEARCH_ID)) {
+            self.search_focused = state.is_focused();
+        }
+    }
+
+    fn scrollable(
+        &mut self,
+        id: Option<&iced::widget::Id>,
+        _bounds: iced::Rectangle,
+        _content_bounds: iced::Rectangle,
+        translation: iced::Vector,
+        _state: &mut dyn iced::advanced::widget::operation::Scrollable,
+    ) {
+        if id == Some(&iced::widget::Id::new(crate::settings::SETTINGS_SCROLL_ID)) {
+            self.offset = Some(translation.y);
+        }
+    }
+}
+
+/// Frames of the real runtime: the widget tree persists between views
+/// (scroll offset, input focus), unlike `Simulator`, which starts over.
+struct Frames {
+    renderer: iced_test::renderer::Renderer,
+    cache: Option<iced_test::runtime::user_interface::Cache>,
+}
+
+impl Frames {
+    fn new() -> Self {
+        use iced::advanced::renderer::Headless;
+        let renderer = iced_test::futures::futures::executor::block_on(
+            iced_test::renderer::Renderer::new(iced::Font::DEFAULT, iced::Pixels(16.0), None),
+        )
+        .expect("headless renderer");
+        Self {
+            renderer,
+            cache: Some(Default::default()),
+        }
+    }
+
+    /// Build one frame of `s`, run `op` on it, keep its state.
+    fn frame(&mut self, s: &AppState, op: &mut dyn iced::advanced::widget::Operation) {
+        let mut ui = iced_test::runtime::UserInterface::build(
+            s.view(),
+            SIZE,
+            self.cache.take().unwrap_or_default(),
+            &mut self.renderer,
+        );
+        ui.operate(&self.renderer, op);
+        self.cache = Some(ui.into_cache());
+    }
+
+    fn read(&mut self, s: &AppState) -> ScrollRead {
+        let mut read = ScrollRead::default();
+        self.frame(s, &mut read);
+        read
+    }
+}
+
+#[test]
+fn the_settings_scroll_and_focus_survive_the_entrance() {
+    use iced::advanced::widget::operation::{focusable, scrollable};
+    let mut s = test_state();
+    open_settings(&mut s, None);
+    assert_eq!(s.modal_anim, 0.0, "the card rises in");
+    let mut f = Frames::new();
+    assert_eq!(f.read(&s).offset, Some(0.0));
+    let mut jump = scrollable::scroll_to::<()>(
+        iced::widget::Id::new(crate::settings::SETTINGS_SCROLL_ID),
+        scrollable::AbsoluteOffset {
+            x: None,
+            y: Some(500.0),
+        },
+    );
+    f.frame(&s, &mut jump);
+    let mut focus =
+        focusable::focus::<()>(iced::widget::Id::new(crate::settings::SETTINGS_SEARCH_ID));
+    f.frame(&s, &mut focus);
+    for anim in [0.5, 1.0] {
+        s.modal_anim = anim;
+        let read = f.read(&s);
+        assert_eq!(read.offset, Some(500.0), "the scroll stays at {anim}");
+        assert!(read.search_focused, "the search keeps focus at {anim}");
+    }
 }

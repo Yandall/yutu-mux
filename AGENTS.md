@@ -604,6 +604,10 @@
   of the chain**. Never insert `.padding` mid-chain inside `row!`/`column!`
   macros: it breaks macro parsing ("no rules expected `.`"). Never let
   scripted edits eat/restore legitimate `,`-terminated chain lines.
+- `Column`/`Row::push` silently drops a child whose width or height is
+  `Fixed(0.0)`: a spacer animated to 0 in front of siblings shifts them
+  a slot and rebuilds their state (scroll, focus). Animate padding
+  instead (`modal_frame`'s entrance rise).
 - Art placeholders must keep **full fixed dimensions**
   (`Length::Fixed(size)`, centered) so rows don't jump when art lands.
 - `scrollable.on_scroll(|v| ... v.absolute_offset().y ...)` is how sticky

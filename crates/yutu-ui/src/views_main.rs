@@ -5698,11 +5698,20 @@ impl AppState {
                     .into(),
             );
         }
-        // Settings dialog under every other dialog (scrobbling, the
-        // sign-out confirm and the rest open from it).
-        if let Some(dialog) = self.settings_dialog() {
-            layers.push(dialog);
-        }
+        // Settings dialog under every other dialog (the sign-out confirm
+        // and the rest open from it). It keeps a fixed slot: the layers
+        // under it (menus, tooltips, the status line) come and go, and
+        // a dialog that moved in the list would be rebuilt (scroll back
+        // to the top, search focus lost, an opening dropdown gone).
+        let below = Stack::with_children(std::mem::take(&mut layers))
+            .width(Fill)
+            .height(Fill)
+            .into();
+        layers.push(below);
+        layers.push(
+            self.settings_dialog()
+                .unwrap_or_else(|| iced::widget::Space::new().into()),
+        );
         // Playlist-delete confirm above everything else: same dimmed
         // frame, scrim/Esc keeps the playlist (safe default).
         if let Some(dialog) = self.playlist_delete_dialog() {
