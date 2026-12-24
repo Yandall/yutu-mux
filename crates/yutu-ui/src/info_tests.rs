@@ -117,6 +117,30 @@ fn song_info_shows_facts_then_credits() {
 }
 
 #[test]
+fn song_info_shows_the_audio_quality_once_played() {
+    let mut s = with_song();
+    let _ = s.update(Message::Info(InfoMsg::Open(InfoTarget::Song(
+        "BSTsnWoslP4".into(),
+    ))));
+    {
+        let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), SIZE, s.view());
+        assert!(sim.find("Audio").is_err(), "never played: no quality row");
+    }
+    let url = "https://rr1.googlevideo.com/videoplayback?itag=141&mime=audio%2Fmp4";
+    s.info.put_stream_format(
+        "BSTsnWoslP4",
+        yutu_core::AudioFormat::from_stream_url(url).unwrap(),
+    );
+    let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), SIZE, s.view());
+    assert!(sim.find("Audio").is_ok());
+    assert!(sim.find("AAC · 256 kbps · 44.1 kHz").is_ok());
+    assert_eq!(
+        s.control_info()["audio"],
+        serde_json::json!("AAC · 256 kbps · 44.1 kHz")
+    );
+}
+
+#[test]
 fn song_without_credits_says_so() {
     let mut s = with_song();
     let _ = s.update(Message::Info(InfoMsg::Open(InfoTarget::Song(

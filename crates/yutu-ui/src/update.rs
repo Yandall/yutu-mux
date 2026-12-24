@@ -4728,6 +4728,11 @@ impl AppState {
                         let Some(track) = self.queue.current().cloned() else {
                             return iced::Task::none();
                         };
+                        let format =
+                            yutu_core::AudioFormat::from_bytes(&bytes, track.duration_secs);
+                        if let (Some(format), Some(_)) = (format, &self.audio) {
+                            self.info.put_stream_format(&video_id, format);
+                        }
                         match &self.audio {
                             None => {
                                 self.pending_resume = None;

@@ -11,6 +11,8 @@
   YouTube Music searches, synced with your account (#206).
 - A trash button removes a search from your YouTube Music search
   history (also `ctl search-history remove`) (#206).
+- Song info shows the audio quality of songs played this session,
+  such as "AAC · 256 kbps · 44.1 kHz" (#212).
 - Autoplay switch in the queue panel: songs related to whatever you
   play (song, album, playlist, artist) follow the queue (`ctl autoplay`) (#211).
 - With Autoplay on, more related songs are added as the last one plays,

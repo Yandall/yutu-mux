@@ -2,6 +2,7 @@
 
 pub mod activation;
 pub mod app_log;
+pub mod audio_format;
 pub mod auth;
 pub mod backend;
 pub mod control;
@@ -124,6 +125,7 @@ pub(crate) fn ytm_client() -> ytmapi_rs::Client {
     ytmapi_rs::Client::new_from_reqwest_client(inner.clone())
 }
 
+pub use audio_format::{AudioCodec, AudioFormat};
 #[cfg(feature = "innertube")]
 pub use auth::{begin_google_login, poll_google_login, GoogleLogin, OAuthPersist};
 pub use auth::{AuthState, CookieAuth};
