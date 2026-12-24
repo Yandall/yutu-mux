@@ -334,7 +334,6 @@ animations-section = Animaciones
 enable-animations = Activar animaciones
 animation-duration = Duración de la animación: { $ms } ms
 scrobbling-section = Scrobble
-setup-scrobbling = Configurar scrobbling
 lyrics-section = Letra
 default-lyrics-provider = Proveedor de letras predeterminado
 lyrics-back-to-autoscroll = Volver al desplazamiento automático

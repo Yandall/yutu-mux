@@ -543,12 +543,17 @@
   opens a menu (dropdown `align_end`): the account, Settings, Sign in
   with Google / Sign out (the confirm dialog). Settings is a modal
   dialog, never a page (no `Route::Settings`; `ctl nav settings` opens
-  it): sections on the left (an icon strip on narrow cards), one
+  it): sections on the left (an icon strip on narrow cards), every
+  setting on the right in one continuous scroll; a section pick
+  scrolls there (`SectionProbe` measures the blocks, tail room lets
+  the last reach the top) and the section in view stays lit while the
+  others dim (`settings.dim` veils, eased on Animate). One
   `SettingItem` per setting with its section and search words (UI
-  language labels + section title, accents folded). An empty search
-  shows the picked section; a search shows every match grouped by
-  section. Other dialogs (scrobbling, sign-out) stack above it; Esc
-  closes an open dropdown in it first. New settings add a
+  language labels + section title, accents folded); a search shows
+  only the matches, grouped, nothing dimmed. No volume (player bar
+  only); scrobbling fields are inline, secrets saved on close. Other
+  dialogs (sign-out) stack above it; Esc closes an open dropdown in
+  it first. New settings add a
   `SettingItem` (keywords included); `ctl settings`, `ctl account-menu`.
 - **MPRIS**: `PlayerCommand` inbox drained on Tick (≤0.5s lag) +
   1Hz `PropertiesChanged` watch loop with `Rate`. Must support

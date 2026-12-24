@@ -1111,9 +1111,6 @@ impl Language {
     pub fn scrobbling_section(self) -> String {
         self.tr("scrobbling-section")
     }
-    pub fn setup_scrobbling(self) -> String {
-        self.tr("setup-scrobbling")
-    }
     pub fn enable_scrobbling(self) -> String {
         self.tr("enable-scrobbling")
     }

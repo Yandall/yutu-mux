@@ -1656,21 +1656,6 @@ impl AppState {
                     "Scrobbling disabled.".into()
                 };
             }
-            Message::OpenScrobbleModal => {
-                // Restart the entrance only when nothing is open: the
-                // ticker is shared, so resetting under a settled dialog
-                // would make its card jump down and re-rise.
-                if !self.scrobble_modal_open {
-                    self.modal_anim = 0.0;
-                }
-                self.scrobble_modal_open = true;
-                self.clear_hovers();
-                return Self::unfocus_task();
-            }
-            Message::CloseScrobbleModal => {
-                self.scrobble_modal_open = false;
-                self.persist_scrobble_secrets();
-            }
             Message::ScrobbleUserChanged(u) => {
                 self.scrobble_user = u.clone();
                 if let Ok(store) = LibraryStore::open(&self.library_path) {
@@ -2295,6 +2280,7 @@ impl AppState {
                     self.search_expand = self.search_expand_target();
                     self.pl_search_expand = self.pl_search_expand_target();
                     self.modal_anim = self.modal_target();
+                    self.step_settings_dim(None);
                     self.drag_gap = self.drag_gap_target();
                     for (_, o) in self.scroll_hint.values_mut() {
                         *o = 0.0;
@@ -2325,6 +2311,7 @@ impl AppState {
                         search_step,
                     );
                     self.modal_anim = ease_toward(self.modal_anim, self.modal_target(), unit_step);
+                    self.step_settings_dim(Some(unit_step));
                     self.drag_gap = ease_toward(self.drag_gap, self.drag_gap_target(), unit_step);
                     self.step_video_drawers(true);
                     // Scrollbar fades ease out after their idle delay (a
@@ -2920,14 +2907,6 @@ impl AppState {
                 #[cfg(feature = "innertube")]
                 if self.pending_signout {
                     self.pending_signout = false;
-                    return iced::Task::none();
-                }
-                // Topmost first: the scrobbling dialog renders above the
-                // cookie modal (pushed later), so Esc closes it first.
-                // Scrim/Esc closes it with edits kept.
-                if self.scrobble_modal_open {
-                    self.scrobble_modal_open = false;
-                    self.persist_scrobble_secrets();
                     return iced::Task::none();
                 }
                 // The Settings dialog sits under the dialogs above: a

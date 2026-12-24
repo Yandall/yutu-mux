@@ -660,7 +660,6 @@ pub struct AppState {
     /// Settings dialog (`settings.rs`).
     pub(crate) settings: crate::settings::SettingsUi,
     /// Scrobbling credentials dialog open (Settings button).
-    pub(crate) scrobble_modal_open: bool,
     /// Artwork by thumbnail URL (iced image handles) + in-flight set.
     /// In-memory artwork handles with their fetch time: entries older
     /// than the TTL read as missing (see [`art_mem`]); the count cap

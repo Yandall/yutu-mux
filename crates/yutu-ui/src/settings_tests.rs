@@ -6,7 +6,7 @@ use super::*;
 use crate::account::AccountMsg;
 #[cfg(feature = "innertube")]
 use crate::account::Profile;
-use crate::settings::{SettingItem, SettingsMsg, SettingsSection};
+use crate::settings::{SectionGeom, SettingItem, SettingsMsg, SettingsSection};
 #[allow(unused_imports)]
 use yutu_core::LibraryStore;
 
@@ -180,22 +180,84 @@ fn profile_answers_from_another_session_are_ignored() {
     assert_eq!(s.account.profile_gen, Some(s.session_gen));
 }
 
+fn geom() -> SectionGeom {
+    // Seven sections, 300px apart, 200px tall; a 500px view.
+    SectionGeom {
+        sections: SettingsSection::ALL
+            .into_iter()
+            .enumerate()
+            .map(|(i, sec)| (sec, i as f32 * 300.0, 200.0))
+            .collect(),
+        view_h: 500.0,
+    }
+}
+
 #[test]
-fn settings_open_on_a_section_and_picks_clear_the_search() {
+fn every_setting_shows_in_one_scroll() {
     let mut s = test_state();
     open_settings(&mut s, Some(SettingsSection::Lyrics));
-    assert!(s.settings.open);
-    assert!(s.modal_open());
-    assert_eq!(
-        s.settings_visible(),
-        vec![SettingItem::LyricsProvider, SettingItem::Romaji]
-    );
+    assert!(s.settings.open && s.modal_open());
+    assert_eq!(s.settings_visible(), s.settings_items());
+    assert!(!s.settings_visible().is_empty());
+}
+
+#[test]
+fn the_section_in_view_is_lit_and_the_rest_dim() {
+    let g = geom();
+    assert_eq!(g.active_at(0.0), Some(SettingsSection::Account));
+    assert_eq!(g.active_at(290.0), Some(SettingsSection::Playback));
+    assert_eq!(g.active_at(450.0), Some(SettingsSection::Playback));
+    assert_eq!(g.active_at(1800.0), Some(SettingsSection::About));
+    // The last section gets room to reach the top of the view.
+    assert_eq!(g.tail_room(), 300.0);
+
+    let mut s = test_state();
+    open_settings(&mut s, None);
+    let _ = s.update(Message::Settings(SettingsMsg::Scrolled(620.0)));
+    let _ = s.update(Message::Settings(SettingsMsg::Measured {
+        geom: geom(),
+        jump: None,
+    }));
+    assert_eq!(s.settings.section, SettingsSection::Lyrics);
+    let targets = s.settings_dim_targets();
+    assert_eq!(targets[2], 0.0, "lyrics lit");
+    assert!(targets.iter().enumerate().all(|(i, t)| i == 2 || *t == 1.0));
+    // The veils glide there on the Animate tick.
+    assert!(s.settings_dim_animating());
+    for _ in 0..200 {
+        let _ = s.update(Message::Animate);
+    }
+    assert_eq!(s.settings.dim, targets);
+    // A search dims nothing.
+    let _ = s.update(Message::Settings(SettingsMsg::Query("theme".into())));
+    assert_eq!(s.settings_dim_targets(), [0.0; 7]);
+}
+
+#[test]
+fn section_picks_scroll_there_and_clear_the_search() {
+    let mut s = test_state();
+    open_settings(&mut s, None);
+    let _ = s.update(Message::Settings(SettingsMsg::Measured {
+        geom: geom(),
+        jump: None,
+    }));
+    let _ = s.update(Message::Settings(SettingsMsg::Section(
+        SettingsSection::Appearance,
+    )));
+    assert_eq!(s.settings.section, SettingsSection::Appearance);
+    assert_eq!(s.settings.offset, 900.0, "scrolled to its top");
+    // From a search: cleared, then the measured list lands the section.
     let _ = s.update(Message::Settings(SettingsMsg::Query("volume".into())));
     let _ = s.update(Message::Settings(SettingsMsg::Section(
         SettingsSection::About,
     )));
     assert!(s.settings.query.is_empty());
+    let _ = s.update(Message::Settings(SettingsMsg::Measured {
+        geom: geom(),
+        jump: Some(SettingsSection::About),
+    }));
     assert_eq!(s.settings.section, SettingsSection::About);
+    assert_eq!(s.settings.offset, 1800.0);
     // The section list sends the same message.
     let msgs = sim_messages(&s, "Appearance");
     assert!(
@@ -205,10 +267,16 @@ fn settings_open_on_a_section_and_picks_clear_the_search() {
         )),
         "{msgs:?}"
     );
-    // Reopening without a section keeps the last one.
-    let _ = s.update(Message::Settings(SettingsMsg::Close));
-    open_settings(&mut s, None);
-    assert_eq!(s.settings.section, SettingsSection::About);
+}
+
+#[test]
+fn volume_is_not_a_setting() {
+    // The player bar owns the volume: no slider in Settings.
+    let s = test_state();
+    let label = crate::settings::fold(&s.language.volume(0.0));
+    for item in s.settings_items() {
+        assert!(!s.setting_keywords(item).contains(&label), "{item:?}");
+    }
 }
 
 #[test]
@@ -220,14 +288,17 @@ fn search_finds_settings_across_sections() {
         s.settings_visible()
     };
     assert_eq!(search(&mut s, "romaji"), vec![SettingItem::Romaji]);
-    let vol = search(&mut s, "VOLUME");
-    assert!(vol.contains(&SettingItem::Volume) && vol.contains(&SettingItem::Leveling));
+    assert_eq!(search(&mut s, "LEVEL"), vec![SettingItem::Leveling]);
     // A section title finds every setting in it.
     assert_eq!(
         search(&mut s, "lyrics"),
         vec![SettingItem::LyricsProvider, SettingItem::Romaji]
     );
     assert_eq!(search(&mut s, "last.fm"), vec![SettingItem::Scrobbling]);
+    assert_eq!(
+        search(&mut s, "listenbrainz token"),
+        vec![SettingItem::Scrobbling]
+    );
     assert!(search(&mut s, "zzz nothing").is_empty());
     let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), SIZE, s.view());
     assert!(sim
@@ -263,10 +334,14 @@ fn esc_closes_a_dropdown_then_the_dialog() {
     let _ = s.update(Message::CloseContext);
     assert!(s.sort_menu.is_none());
     assert!(s.settings.open, "the dropdown goes first");
-    // Scrobbling opens over Settings and closes first.
-    let _ = s.update(Message::OpenScrobbleModal);
-    let _ = s.update(Message::CloseContext);
-    assert!(!s.scrobble_modal_open && s.settings.open);
+    // The sign-out confirm opens over Settings and closes first.
+    #[cfg(feature = "innertube")]
+    {
+        s.cookie_logged_in = true;
+        let _ = s.update(Message::RequestSignOut);
+        let _ = s.update(Message::CloseContext);
+        assert!(!s.pending_signout && s.settings.open);
+    }
     let _ = s.update(Message::CloseContext);
     assert!(!s.settings.open);
 }

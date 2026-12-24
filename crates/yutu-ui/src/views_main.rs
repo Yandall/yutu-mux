@@ -5703,11 +5703,6 @@ impl AppState {
         if let Some(dialog) = self.settings_dialog() {
             layers.push(dialog);
         }
-        // Scrobbling dialog above everything else: same dimmed frame,
-        // scrim/Esc closes it with edits kept.
-        if let Some(dialog) = self.scrobble_dialog() {
-            layers.push(dialog);
-        }
         // Playlist-delete confirm above everything else: same dimmed
         // frame, scrim/Esc keeps the playlist (safe default).
         if let Some(dialog) = self.playlist_delete_dialog() {

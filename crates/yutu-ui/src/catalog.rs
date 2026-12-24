@@ -945,9 +945,6 @@ impl AppState {
     /// the dialog scrim never highlight or take focus (see
     /// [`Self::modal_freeze`]).
     pub(crate) fn modal_open(&self) -> bool {
-        if self.scrobble_modal_open {
-            return true;
-        }
         #[cfg(feature = "innertube")]
         if self.pending_signout || self.pending_import_choice.is_some() {
             return true;

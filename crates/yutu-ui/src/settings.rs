@@ -1,14 +1,15 @@
-//! The Settings dialog: sections on the left, the picked section's
-//! settings on the right, and a search box that filters every setting
-//! across sections.
+//! The Settings dialog: sections on the left, every setting on the
+//! right in one continuous scroll, and a search box that filters them.
 //!
 //! Opened from the header's account menu (`account.rs`), the Narrow
 //! library drawer, `ctl settings` and `ctl nav settings`. Each setting
 //! is one [`SettingItem`]: its section, the words a search matches
 //! (its labels in the UI language, plus the section title), and its
-//! view. An empty search shows the picked section; a search shows the
-//! matching settings of every section, grouped under their section
-//! titles. Picking a section clears the search.
+//! view. The section list scrolls to a section; the section the scroll
+//! is in (measured by [`SectionProbe`]) stays lit while the others dim
+//! (eased on the Animate tick). A search shows only the matching
+//! settings, grouped under their section titles, nothing dimmed; a
+//! section pick clears it.
 
 #[allow(unused_imports)]
 use super::*;
@@ -109,7 +110,6 @@ impl SettingsSection {
 pub(crate) enum SettingItem {
     SignIn,
     Sync,
-    Volume,
     Leveling,
     HideExplicit,
     Equalizer,
@@ -128,10 +128,9 @@ pub(crate) enum SettingItem {
 
 impl SettingItem {
     /// Every item in display order.
-    pub(crate) const ALL: [SettingItem; 17] = [
+    pub(crate) const ALL: [SettingItem; 16] = [
         SettingItem::SignIn,
         SettingItem::Sync,
-        SettingItem::Volume,
         SettingItem::Leveling,
         SettingItem::HideExplicit,
         SettingItem::Equalizer,
@@ -152,7 +151,7 @@ impl SettingItem {
         use SettingItem as I;
         match self {
             I::SignIn | I::Sync => SettingsSection::Account,
-            I::Volume | I::Leveling | I::HideExplicit | I::Equalizer => SettingsSection::Playback,
+            I::Leveling | I::HideExplicit | I::Equalizer => SettingsSection::Playback,
             I::LyricsProvider | I::Romaji => SettingsSection::Lyrics,
             I::Theme | I::Font | I::Scale | I::Animations => SettingsSection::Appearance,
             I::Language => SettingsSection::Language,
@@ -162,22 +161,163 @@ impl SettingItem {
     }
 }
 
+/// Dim veil strength over the sections the scroll is not in.
+const DIM_ALPHA: f32 = 0.62;
+/// How far below the content top a section may start and still count
+/// as the one being read (a jump lands it exactly at the top).
+const ACTIVE_SLACK: f32 = 24.0;
+/// Gap between sections in the continuous scroll.
+const SECTION_GAP: f32 = 36.0;
+
 #[derive(Default)]
 pub(crate) struct SettingsUi {
     pub(crate) open: bool,
+    /// The section being read (lit; the rest dim).
     pub(crate) section: SettingsSection,
     pub(crate) query: String,
+    /// Last measured section layout (see [`SectionProbe`]).
+    pub(crate) geom: Option<SectionGeom>,
+    /// Scroll offset of the content.
+    pub(crate) offset: f32,
+    /// Veil level per section (index of [`SettingsSection::ALL`]),
+    /// gliding toward 0 (lit) or 1 (dim).
+    pub(crate) dim: [f32; 7],
+}
+
+/// Where each section sits in the scroll content.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SectionGeom {
+    /// Section, top (from the content top) and height, in order.
+    pub(crate) sections: Vec<(SettingsSection, f32, f32)>,
+    /// Visible height of the scroll.
+    pub(crate) view_h: f32,
 }
 
 #[derive(Debug, Clone)]
 pub enum SettingsMsg {
-    /// Open the dialog (on a section when given; else where it was).
+    /// Open the dialog (scrolled to a section when given).
     Open(Option<SettingsSection>),
     Close,
-    /// Show a section (clears the search).
+    /// Scroll to a section (clears the search).
     Section(SettingsSection),
     /// Search field edits.
     Query(String),
+    /// The content scrolled.
+    Scrolled(f32),
+    /// Section layout measured; scroll to `jump` when set.
+    Measured {
+        geom: SectionGeom,
+        jump: Option<SettingsSection>,
+    },
+}
+
+/// Container id of a section's block in the scroll.
+fn section_id(s: SettingsSection) -> iced::widget::Id {
+    iced::widget::Id::from(format!("settings-sec-{}", s.word()))
+}
+
+/// Widget operation that finds the settings scrollable and the blocks
+/// of every section inside it (child bounds inside a scrollable are
+/// unscrolled, so a top is its y minus the content's y).
+pub(crate) struct SectionProbe {
+    scroll_id: iced::widget::Id,
+    ids: Vec<(SettingsSection, iced::widget::Id)>,
+    scroll: Option<(iced::Rectangle, iced::Rectangle)>,
+    found: Vec<(SettingsSection, iced::Rectangle)>,
+}
+
+impl SectionProbe {
+    fn new() -> Self {
+        Self {
+            scroll_id: iced::widget::Id::new(SETTINGS_SCROLL_ID),
+            ids: SettingsSection::ALL
+                .into_iter()
+                .map(|s| (s, section_id(s)))
+                .collect(),
+            scroll: None,
+            found: Vec::new(),
+        }
+    }
+}
+
+impl iced::advanced::widget::Operation<SectionGeom> for SectionProbe {
+    fn traverse(
+        &mut self,
+        operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation<SectionGeom>),
+    ) {
+        operate(self);
+    }
+
+    fn container(&mut self, id: Option<&iced::widget::Id>, bounds: iced::Rectangle) {
+        if self.scroll.is_none() {
+            return;
+        }
+        if let Some((s, _)) = self.ids.iter().find(|(_, i)| Some(i) == id) {
+            if !self.found.iter().any(|(f, _)| f == s) {
+                self.found.push((*s, bounds));
+            }
+        }
+    }
+
+    fn scrollable(
+        &mut self,
+        id: Option<&iced::widget::Id>,
+        bounds: iced::Rectangle,
+        content_bounds: iced::Rectangle,
+        _translation: iced::Vector,
+        _state: &mut dyn iced::advanced::widget::operation::Scrollable,
+    ) {
+        if self.scroll.is_none() && id == Some(&self.scroll_id) {
+            self.scroll = Some((bounds, content_bounds));
+        }
+    }
+
+    fn finish(&self) -> iced::advanced::widget::operation::Outcome<SectionGeom> {
+        use iced::advanced::widget::operation::Outcome;
+        let Some((bounds, content)) = self.scroll else {
+            return Outcome::None;
+        };
+        if self.found.is_empty() {
+            return Outcome::None;
+        }
+        let mut sections: Vec<(SettingsSection, f32, f32)> = self
+            .found
+            .iter()
+            .map(|(s, r)| (*s, r.y - content.y, r.height))
+            .collect();
+        sections.sort_by(|a, b| a.1.total_cmp(&b.1));
+        Outcome::Some(SectionGeom {
+            sections,
+            view_h: bounds.height,
+        })
+    }
+}
+
+impl SectionGeom {
+    /// The section being read at scroll `offset`: the last one that
+    /// starts at (or just below) the top of the view.
+    pub(crate) fn active_at(&self, offset: f32) -> Option<SettingsSection> {
+        self.sections
+            .iter()
+            .take_while(|(_, top, _)| *top <= offset + ACTIVE_SLACK)
+            .last()
+            .or_else(|| self.sections.first())
+            .map(|(s, _, _)| *s)
+    }
+
+    /// Room below the last section so it can scroll up to the top.
+    pub(crate) fn tail_room(&self) -> f32 {
+        self.sections
+            .last()
+            .map_or(0.0, |(_, _, h)| (self.view_h - h).max(0.0))
+    }
+
+    fn top_of(&self, s: SettingsSection) -> Option<f32> {
+        self.sections
+            .iter()
+            .find(|(x, _, _)| *x == s)
+            .map(|(_, top, _)| *top)
+    }
 }
 
 /// Lowercase, accents folded, only letters, digits and single spaces:
@@ -229,44 +369,145 @@ impl AppState {
                 self.clear_hovers();
                 // The Narrow drawer's Settings row opens it.
                 self.close_drawers();
+                let was_open = self.settings.open;
                 if let Some(section) = section {
                     self.settings.section = section;
                     self.settings.query.clear();
                 }
+                if !was_open {
+                    // Opening lights the section it lands on at once.
+                    self.settings.dim = self.settings_dim_targets();
+                }
                 self.settings.open = true;
-                return iced::widget::operation::focus(SETTINGS_SEARCH_ID)
-                    .chain(Self::focus_probe());
+                let focus =
+                    iced::widget::operation::focus(SETTINGS_SEARCH_ID).chain(Self::focus_probe());
+                let jump = section.or((!was_open).then_some(self.settings.section));
+                return iced::Task::batch([focus, Self::settings_probe(jump)]);
             }
             SettingsMsg::Close => {
                 self.close_menu();
                 self.settings.open = false;
                 self.settings.query.clear();
+                // Scrobbling secrets go to the keychain once, on close.
+                self.persist_scrobble_secrets();
             }
             SettingsMsg::Section(section) => {
                 self.close_menu();
                 self.settings.section = section;
+                let was_searching = !self.settings.query.trim().is_empty();
                 self.settings.query.clear();
-                self.scroll_offsets.remove(SETTINGS_SCROLL);
-                return iced::widget::operation::snap_to(
-                    SETTINGS_SCROLL_ID,
-                    iced::widget::scrollable::RelativeOffset::START,
-                );
+                // From a search the full list must lay out first; the
+                // probe then lands on the section.
+                if was_searching || self.settings.geom.is_none() {
+                    return Self::settings_probe(Some(section));
+                }
+                return self.settings_jump(section);
             }
             SettingsMsg::Query(query) => {
                 self.close_menu();
                 let was_empty = self.settings.query.trim().is_empty();
                 self.settings.query = query;
-                // A new search reads from the top.
-                if was_empty != self.settings.query.trim().is_empty() {
+                let now_empty = self.settings.query.trim().is_empty();
+                if was_empty && !now_empty {
+                    // A new search reads from the top.
                     self.scroll_offsets.remove(SETTINGS_SCROLL);
                     return iced::widget::operation::snap_to(
                         SETTINGS_SCROLL_ID,
                         iced::widget::scrollable::RelativeOffset::START,
                     );
                 }
+                if !was_empty && now_empty {
+                    // Back to the full list, where the reader was.
+                    return Self::settings_probe(Some(self.settings.section));
+                }
+            }
+            SettingsMsg::Scrolled(offset) => {
+                self.settings.offset = offset;
+                self.scroll_offsets.insert(SETTINGS_SCROLL, offset);
+                if self.settings_searching() {
+                    return iced::Task::none();
+                }
+                // Layout can change under the scroll (a note appears, a
+                // resize): measure again rather than trust the old tops.
+                return Self::settings_probe(None);
+            }
+            SettingsMsg::Measured { geom, jump } => {
+                if self.settings_searching() {
+                    return iced::Task::none();
+                }
+                self.settings.geom = Some(geom);
+                if let Some(section) = jump {
+                    return self.settings_jump(section);
+                }
+                if let Some(active) = self
+                    .settings
+                    .geom
+                    .as_ref()
+                    .and_then(|g| g.active_at(self.settings.offset))
+                {
+                    self.settings.section = active;
+                }
             }
         }
         iced::Task::none()
+    }
+
+    /// Measure the sections (see [`SectionProbe`]).
+    fn settings_probe(jump: Option<SettingsSection>) -> iced::Task<Message> {
+        iced::advanced::widget::operate(SectionProbe::new())
+            .map(move |geom| Message::Settings(SettingsMsg::Measured { geom, jump }))
+    }
+
+    /// Scroll the content so `section` starts at the top.
+    fn settings_jump(&mut self, section: SettingsSection) -> iced::Task<Message> {
+        self.settings.section = section;
+        let Some(top) = self.settings.geom.as_ref().and_then(|g| g.top_of(section)) else {
+            return iced::Task::none();
+        };
+        self.settings.offset = top;
+        iced::widget::operation::scroll_to(
+            SETTINGS_SCROLL_ID,
+            iced::advanced::widget::operation::scrollable::AbsoluteOffset {
+                x: None,
+                y: Some(top),
+            },
+        )
+    }
+
+    pub(crate) fn settings_searching(&self) -> bool {
+        !fold(&self.settings.query).is_empty()
+    }
+
+    /// Veil targets: the section being read lit, the rest dim (nothing
+    /// dims during a search or while the dialog is closed).
+    pub(crate) fn settings_dim_targets(&self) -> [f32; 7] {
+        let mut out = [0.0; 7];
+        if !self.settings.open || self.settings_searching() {
+            return out;
+        }
+        for (i, s) in SettingsSection::ALL.into_iter().enumerate() {
+            if s != self.settings.section {
+                out[i] = 1.0;
+            }
+        }
+        out
+    }
+
+    /// True while a section veil still glides.
+    pub(crate) fn settings_dim_animating(&self) -> bool {
+        self.settings.dim != self.settings_dim_targets()
+    }
+
+    /// One Animate step of the section veils (`unit_step` per tick, or
+    /// a snap with animations off).
+    pub(crate) fn step_settings_dim(&mut self, unit_step: Option<f32>) {
+        let targets = self.settings_dim_targets();
+        for (d, t) in self.settings.dim.iter_mut().zip(targets) {
+            *d = match unit_step {
+                Some(step) => ease_toward(*d, t, step),
+                None => t,
+            };
+        }
     }
 
     /// Items this build and session show (sync only signed in, the
@@ -302,7 +543,6 @@ impl AppState {
                 l.report_plays_label(),
                 l.report_plays_hint(),
             ]),
-            SettingItem::Volume => words.extend([l.volume(0.0), l.volume_muted(0.0)]),
             SettingItem::Leveling => {
                 words.extend([l.volume_leveling(), l.volume_leveling_hint()]);
             }
@@ -346,9 +586,14 @@ impl AppState {
             SettingItem::Language => {
                 words.extend(Language::ALL_LABELS.iter().map(|s| s.to_string()));
             }
-            SettingItem::Scrobbling => {
-                words.extend([l.setup_scrobbling(), "Last.fm ListenBrainz".into()])
-            }
+            SettingItem::Scrobbling => words.extend([
+                l.enable_scrobbling().to_string(),
+                l.scrobble_lb_placeholder().to_string(),
+                l.scrobble_fm_key_placeholder().to_string(),
+                l.scrobble_fm_secret_placeholder().to_string(),
+                l.scrobble_fm_sk_placeholder().to_string(),
+                "Last.fm ListenBrainz".into(),
+            ]),
             SettingItem::About => words.extend([
                 l.about_version(),
                 l.check_for_updates(),
@@ -366,19 +611,12 @@ impl AppState {
         fold(&words.join(" "))
     }
 
-    /// Items on screen: the picked section's, or every match of the
-    /// search.
+    /// Items on screen: all of them, or every match of the search.
     pub(crate) fn settings_visible(&self) -> Vec<SettingItem> {
         let query = fold(&self.settings.query);
         self.settings_items()
             .into_iter()
-            .filter(|item| {
-                if query.is_empty() {
-                    item.section() == self.settings.section
-                } else {
-                    matches(&self.setting_keywords(*item), &query)
-                }
-            })
+            .filter(|item| query.is_empty() || matches(&self.setting_keywords(*item), &query))
             .collect()
     }
 
@@ -480,39 +718,61 @@ impl AppState {
             }
         };
 
-        // Content: the section (title on top) or the grouped matches.
-        let mut content = column![].spacing(14).width(Fill);
-        if searching {
-            if visible.is_empty() {
-                content = content.push(
-                    text(self.language.settings_no_match(self.settings.query.trim()))
-                        .size(13)
-                        .color(tk().text_muted),
-                );
-            }
-            for s in SettingsSection::ALL {
-                let items: Vec<SettingItem> = visible
-                    .iter()
-                    .copied()
-                    .filter(|i| i.section() == s)
-                    .collect();
-                if items.is_empty() {
-                    continue;
-                }
-                content = content.push(text(s.title(self.language)).size(17).font(bold_font()));
-                for item in items {
-                    content = content.push(self.setting_view(item));
-                }
-            }
-        } else {
+        // Content: every section in one scroll (or the matches of a
+        // search), each a measured block with its title on top. Blocks
+        // other than the one being read sit under a fading veil.
+        let mut content = column![].spacing(SECTION_GAP).width(Fill);
+        if searching && visible.is_empty() {
             content = content.push(
-                text(self.settings.section.title(self.language))
-                    .size(18)
-                    .font(bold_font()),
+                text(self.language.settings_no_match(self.settings.query.trim()))
+                    .size(13)
+                    .color(tk().text_muted),
             );
-            for item in visible.iter().copied() {
-                content = content.push(self.setting_view(item));
+        }
+        for (i, s) in SettingsSection::ALL.into_iter().enumerate() {
+            let items: Vec<SettingItem> = visible
+                .iter()
+                .copied()
+                .filter(|it| it.section() == s)
+                .collect();
+            if items.is_empty() {
+                continue;
             }
+            let mut block = column![text(s.title(self.language)).size(18).font(bold_font())]
+                .spacing(14)
+                .width(Fill);
+            for item in items {
+                block = block.push(self.setting_view(item));
+            }
+            let block: iced::Element<'_, Message> =
+                container(block).id(section_id(s)).width(Fill).into();
+            let dim = if searching { 0.0 } else { self.settings.dim[i] };
+            content = content.push(if dim > 0.0 {
+                let veil = tk().surface;
+                Stack::with_children(vec![
+                    block,
+                    container(Space::new())
+                        .style(move |_: &iced::Theme| iced::widget::container::Style {
+                            background: Some(iced::Background::Color(iced::Color {
+                                a: DIM_ALPHA * dim,
+                                ..veil
+                            })),
+                            ..Default::default()
+                        })
+                        .width(Fill)
+                        .height(Fill)
+                        .into(),
+                ])
+                .into()
+            } else {
+                block
+            });
+        }
+        // Room after the last section so the list can land it on top.
+        if !searching {
+            let room = self.settings.geom.as_ref().map_or(0.0, |g| g.tail_room());
+            content = content
+                .push(Space::new().height(iced::Length::Fixed((room - SECTION_GAP).max(0.0))));
         }
         let body = scrollable(content.padding(iced::Padding {
             right: SCROLL_GUTTER,
@@ -522,7 +782,7 @@ impl AppState {
         .id(SETTINGS_SCROLL_ID)
         .direction(iced::widget::scrollable::Direction::Vertical(slim_bar()))
         .style(move |t, s| slim_scroll_alpha(t, s, self.scroll_opacity(SETTINGS_SCROLL)))
-        .on_scroll(|v| Message::Scrolled(SETTINGS_SCROLL, v.absolute_offset().y))
+        .on_scroll(|v| Message::Settings(SettingsMsg::Scrolled(v.absolute_offset().y)))
         .width(Fill)
         .height(Fill);
 
@@ -629,28 +889,6 @@ impl AppState {
                     .spacing(8)
                     .into()
             }
-            SettingItem::Volume => column![
-                text(if self.muted {
-                    l.volume_muted(self.volume * 100.0)
-                } else {
-                    l.volume(self.volume * 100.0)
-                })
-                .size(13),
-                settings_input(
-                    row![
-                        pointing_slider(0.0..=1.0, self.volume, Message::SetVolume)
-                            .step(0.01_f32)
-                            .style(themed_slider)
-                            .width(Fill),
-                        self.mute_button(),
-                    ]
-                    .spacing(6)
-                    .align_y(iced::alignment::Vertical::Center)
-                    .into(),
-                ),
-            ]
-            .spacing(4)
-            .into(),
             SettingItem::Leveling => column![
                 toggler(self.volume_leveling)
                     .label(l.volume_leveling())
@@ -743,12 +981,7 @@ impl AppState {
             SettingItem::Language => {
                 self.settings_select(SelectMenu::Language, l.label().to_string())
             }
-            SettingItem::Scrobbling => button(btn_text(l.setup_scrobbling(), 12))
-                .style(accent_button)
-                .on_press(Message::OpenScrobbleModal)
-                .padding([12, 16])
-                .height(iced::Length::Fixed(PILL_H))
-                .into(),
+            SettingItem::Scrobbling => settings_input(self.scrobble_fields()),
             SettingItem::About => column![
                 text(l.about_version()).size(13),
                 self.update_section(),

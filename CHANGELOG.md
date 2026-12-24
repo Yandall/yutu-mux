@@ -111,8 +111,10 @@
 
 ### Changed
 
-- Settings is now a dialog with sections (Account, Playback, Lyrics,
-  Appearance, Language, Scrobbling, About) instead of a page.
+- Settings is now a dialog instead of a page: all settings in one
+  scroll, the section list jumps to a section and the rest dim.
+- Scrobbling accounts are set up right in Settings (no extra dialog);
+  the volume slider lives only in the player bar now.
 - Menu buttons look the same everywhere: a "⋮" in a round outline on
   artist, album and playlist headers, and only on hover in song rows.
 - Unsynced lyrics now look like synced ones (same size, spacing and

@@ -330,7 +330,6 @@ impl AppState {
             info: Default::default(),
             account: Default::default(),
             settings: Default::default(),
-            scrobble_modal_open: false,
             artwork: HashMap::new(),
             artwork_loading: HashSet::new(),
             art_blur: HashMap::new(),

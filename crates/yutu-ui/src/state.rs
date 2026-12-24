@@ -878,10 +878,6 @@ pub enum Message {
     ScrobbleFmKeyChanged(String),
     ScrobbleFmSecretChanged(String),
     ScrobbleFmSkChanged(String),
-    /// Open the scrobbling credentials dialog (Settings).
-    OpenScrobbleModal,
-    /// Close the scrobbling credentials dialog (scrim/Esc keeps edits).
-    CloseScrobbleModal,
     ScrobbleSubmitted {
         target: String,
         result: Result<(), String>,

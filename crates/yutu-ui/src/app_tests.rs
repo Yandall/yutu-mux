@@ -4983,31 +4983,29 @@ fn discovery_play_all_empty_is_graceful() {
 }
 
 #[test]
-fn scrobble_modal_opens_closes_and_keeps_edits() {
+fn scrobble_fields_live_in_settings() {
     let mut s = test_state();
-    assert!(!s.scrobble_modal_open);
-    assert!(s.scrobble_dialog().is_none());
-    let _ = s.update(Message::OpenScrobbleModal);
-    assert!(s.scrobble_modal_open);
-    assert!(s.scrobble_dialog().is_some());
-    // Entrance restarts on open and eases up on ticks.
-    assert_eq!(s.modal_anim, 0.0);
-    let _ = s.update(Message::Animate);
-    assert!(s.modal_anim > 0.0);
-    // Edits inside the dialog stick around the close.
+    let _ = s.update(Message::Settings(crate::settings::SettingsMsg::Open(Some(
+        crate::settings::SettingsSection::Scrobbling,
+    ))));
+    // The section is below the fold until its scroll lands (probes do
+    // not run here): a search brings it to the top.
+    let _ = s.update(Message::Settings(crate::settings::SettingsMsg::Query(
+        "scrobbling".into(),
+    )));
+    {
+        let mut sim = iced_test::Simulator::with_size(
+            iced::Settings::default(),
+            iced::Size::new(1280.0, 4000.0),
+            s.view(),
+        );
+        // The ListenBrainz field sits right in the dialog.
+        assert!(sim.find(s.language.scrobble_lb_placeholder()).is_ok());
+    }
+    // Edits stick around the dialog close.
     let _ = s.update(Message::ScrobbleUserChanged("alice".into()));
-    let _ = s.update(Message::CloseScrobbleModal);
-    assert!(!s.scrobble_modal_open);
+    let _ = s.update(Message::Settings(crate::settings::SettingsMsg::Close));
     assert_eq!(s.scrobble_user, "alice");
-}
-
-#[test]
-fn scrobble_modal_dismissed_by_esc() {
-    let mut s = test_state();
-    let _ = s.update(Message::OpenScrobbleModal);
-    assert!(s.scrobble_modal_open);
-    let _ = s.update(Message::CloseContext);
-    assert!(!s.scrobble_modal_open);
 }
 
 #[test]
@@ -5017,9 +5015,9 @@ fn scrobble_toggle_and_user_survive_restart() {
     let _ = s.update(Message::ScrobbleUserChanged("alice".into()));
     // Secrets ride in memory for the session (the keychain is never
     // touched by unit builds) and survive the dialog close.
-    let _ = s.update(Message::OpenScrobbleModal);
+    let _ = s.update(Message::Settings(crate::settings::SettingsMsg::Open(None)));
     let _ = s.update(Message::ScrobbleLbTokenChanged("tok".into()));
-    let _ = s.update(Message::CloseScrobbleModal);
+    let _ = s.update(Message::Settings(crate::settings::SettingsMsg::Close));
     assert_eq!(s.scrobble_lb_token, "tok");
     // Non-secrets round-trip through SQLite; tokens do not.
     let (again, _) = AppState::with_library_path(s.library_path.clone());
