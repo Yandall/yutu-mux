@@ -14740,6 +14740,45 @@ fn romaji_dictionary_opens_only_for_japanese_lyrics() {
     assert!(s.romaji_queue.is_empty());
 }
 
+#[cfg(feature = "mpv")]
+#[test]
+fn video_buffers_only_after_the_first_video_pick() {
+    use crate::video_view::VideoMsg;
+    let mut s = japanese_lyrics_state();
+    s.drawer_open = true;
+    let song = s.queue.current().unwrap().id.clone();
+    let _ = s.update(Message::Video(VideoMsg::Found(
+        song.clone(),
+        Some(yutu_core::video_version::VideoVersion {
+            song_id: song.clone(),
+            video_id: "dQw4w9WgXcQ".into(),
+            segments: Vec::new(),
+            source: yutu_core::video_version::VersionSource::Search,
+        }),
+    )));
+    let _ = s.update(Message::NoOp);
+    assert!(s.video.resolving.is_none(), "the Song face buffers nothing");
+    assert!(s.video.player.is_none(), "no engine before a Video pick");
+    // The first pick starts the stream.
+    let _ = s.update(Message::Video(VideoMsg::Show(true)));
+    assert!(s
+        .video
+        .resolving
+        .as_ref()
+        .is_some_and(|(id, _)| *id == song));
+    assert!(s.video.picked.contains(&song));
+    // Back on the Song face, a picked song keeps buffering (instant
+    // switch next time).
+    let _ = s.update(Message::Video(VideoMsg::Show(false)));
+    s.video.resolving = None;
+    let _ = s.update(Message::NoOp);
+    assert!(s
+        .video
+        .resolving
+        .as_ref()
+        .is_some_and(|(id, _)| *id == song));
+}
+
 #[test]
 fn mini_ticker_fits_romaji_under_each_verse() {
     use crate::mini_player::{

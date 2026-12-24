@@ -173,6 +173,8 @@
 - Smaller playback buffer and fewer background threads.
 - Music videos free their memory 20 seconds after Now Playing, picture
   in picture and full screen are all closed.
+- A song's music video loads the first time you pick Video, instead of
+  in the background; switching back to it after that stays instant.
 - Reordering a playlist that has the same song twice now sticks and
   reaches YouTube Music, instead of being undone.
 - Newest first and Oldest first place each copy of a repeated song by

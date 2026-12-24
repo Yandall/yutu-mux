@@ -157,6 +157,9 @@ fn trim_c_heap() {
     }
 }
 
+/// Remembered Video picks (song ids) before the set starts over.
+pub(crate) const VIDEO_PICKED_CAP: usize = 500;
+
 /// Seconds with nothing able to show a video (Now Playing closed, no
 /// PiP, no full screen) before the video engine is released.
 pub(crate) const VIDEO_RELEASE_SECS: u64 = 20;
@@ -179,6 +182,10 @@ pub(crate) struct VideoUi {
     pub(crate) versions: HashMap<String, Option<VideoVersion>>,
     /// Lookups started (in flight or failed: never retried this run).
     pub(crate) looked_up: HashSet<String>,
+    /// Songs whose video was shown this run: only these buffer while
+    /// the Song face shows (instant switch back), see
+    /// `video_after_update`.
+    pub(crate) picked: HashSet<String>,
     /// Song the state follows (a change drops the buffered video).
     pub(crate) track: Option<String>,
     /// Song (and quality) whose stream is being resolved.
@@ -430,6 +437,18 @@ impl AppState {
         let Some(version) = self.video.version_of(&song.id).cloned() else {
             return iced::Task::none();
         };
+        // Buffer only once the video was asked for: the first Video
+        // pick of a song waits for its stream, later switches of that
+        // song are instant. The Song face alone never opens an engine
+        // (a buffered video is tens of MB plus the hardware decoder).
+        if self.video.face == NpFace::Video {
+            if self.video.picked.len() >= VIDEO_PICKED_CAP {
+                self.video.picked.clear();
+            }
+            self.video.picked.insert(song.id.clone());
+        } else if !self.video.picked.contains(&song.id) {
+            return iced::Task::none();
+        }
         let height = self.video.quality();
         let buffered = self
             .video
@@ -1971,6 +1990,8 @@ mod tests {
     fn stale_resolves_are_dropped() {
         let mut s = state();
         s.drawer_open = true;
+        // Videos buffer once picked (the Song face alone never does).
+        s.video.face = NpFace::Video;
         found(&mut s, "song1");
         let _ = s.update(Message::NoOp);
         assert_eq!(s.video.resolving, Some(("song1".to_string(), 720)));
@@ -2202,6 +2223,8 @@ mod tests {
     fn quality_change_reloads_the_video_at_the_new_height() {
         let mut s = state();
         s.drawer_open = true;
+        // Videos buffer once picked (the Song face alone never does).
+        s.video.face = NpFace::Video;
         found(&mut s, "song1");
         s.video.loaded = Some(LoadedVideo {
             song_id: "song1".into(),
