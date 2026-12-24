@@ -6,7 +6,10 @@
 
 - Add to playlist dialog: song and album menus open a searchable list
   of your playlists; tap one to check or uncheck it (`ctl save-to`).
-
+- The app now speaks Portuguese (Brazil), French, German, Italian,
+  Russian, Turkish, Indonesian, Japanese, Korean and Simplified Chinese (#217).
+- The language follows your system on first launch; Settings switches
+  it at any time.
 - Search history: focusing the empty search box lists your recent
   YouTube Music searches, synced with your account (#206).
 - A trash button removes a search from your YouTube Music search

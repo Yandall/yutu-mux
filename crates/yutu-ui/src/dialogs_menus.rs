@@ -317,7 +317,7 @@ impl AppState {
                 text(self.language.rename_playlist_title()).size(16),
                 self.edit_menu(
                     text_input(
-                        self.language.rename_playlist_placeholder(),
+                        &self.language.rename_playlist_placeholder(),
                         &self.rename_playlist_name
                     )
                     .style(rounded_input)
@@ -921,7 +921,7 @@ impl AppState {
                     .style(red_toggle),
                 self.edit_menu(
                     text_input(
-                        self.language.scrobble_user_placeholder(),
+                        &self.language.scrobble_user_placeholder(),
                         &self.scrobble_user
                     )
                     .style(rounded_input)
@@ -933,7 +933,7 @@ impl AppState {
                 ),
                 self.edit_menu(
                     text_input(
-                        self.language.scrobble_lb_placeholder(),
+                        &self.language.scrobble_lb_placeholder(),
                         &self.scrobble_lb_token
                     )
                     .style(rounded_input)
@@ -946,7 +946,7 @@ impl AppState {
                 ),
                 self.edit_menu(
                     text_input(
-                        self.language.scrobble_fm_key_placeholder(),
+                        &self.language.scrobble_fm_key_placeholder(),
                         &self.scrobble_fm_key
                     )
                     .style(rounded_input)
@@ -958,7 +958,7 @@ impl AppState {
                 ),
                 self.edit_menu(
                     text_input(
-                        self.language.scrobble_fm_secret_placeholder(),
+                        &self.language.scrobble_fm_secret_placeholder(),
                         &self.scrobble_fm_secret
                     )
                     .style(rounded_input)
@@ -971,7 +971,7 @@ impl AppState {
                 ),
                 self.edit_menu(
                     text_input(
-                        self.language.scrobble_fm_sk_placeholder(),
+                        &self.language.scrobble_fm_sk_placeholder(),
                         &self.scrobble_fm_sk
                     )
                     .style(rounded_input)
@@ -1645,13 +1645,13 @@ impl AppState {
                     })
                     .collect()
             }
-            SelectMenu::Language => Language::ALL_LABELS
+            SelectMenu::Language => Language::ALL
                 .iter()
-                .map(|name| {
+                .map(|lang| {
                     (
-                        name.to_string(),
-                        self.language.label() == *name,
-                        Message::LanguageChanged(Language::parse(name)),
+                        lang.label().to_string(),
+                        self.language == *lang,
+                        Message::LanguageChanged(*lang),
                     )
                 })
                 .collect(),

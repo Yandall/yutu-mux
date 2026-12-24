@@ -9432,10 +9432,10 @@ fn search_fields_grow_while_focused() {
     assert!(rest < full);
     // Collapsed widths fit the whole placeholder (measured text plus
     // the field chrome), never a share of the expanded width.
-    let ph = text_line_width(s.language.search_placeholder());
+    let ph = text_line_width(&s.language.search_placeholder());
     assert!(ph > 50.0, "placeholder measured {ph}");
     assert!((rest - (ph + SEARCH_PILL_CHROME)).abs() < 0.5);
-    let pl_ph = text_line_width(s.language.playlist_filter_placeholder());
+    let pl_ph = text_line_width(&s.language.playlist_filter_placeholder());
     assert!((s.pl_search_width() - (pl_ph + PL_SEARCH_CHROME)).abs() < 0.5);
     // Focus grows it to full width; blur collapses it again.
     let _ = s.update(Message::SearchFocused(true));
@@ -10108,7 +10108,7 @@ fn history_search_follows_the_playlist_search_rules() {
     s.navigate(Route::History);
     settle(&mut s);
     // Compact at rest: just the placeholder plus field chrome.
-    let ph = text_line_width(s.language.history_filter_placeholder());
+    let ph = text_line_width(&s.language.history_filter_placeholder());
     let rest = s.history_search_width();
     assert!((rest - (ph + PL_SEARCH_CHROME)).abs() < 0.5);
     // Typing counts as focus and grows it, within the content width.
@@ -10357,6 +10357,10 @@ fn layout_snapshots() {
             // Theme under test (`YUTU_SNAPSHOT_THEME=light`, any id).
             if let Ok(theme) = std::env::var("YUTU_SNAPSHOT_THEME") {
                 let _ = s.update(Message::ThemeSelected(theme));
+            }
+            // UI language under test (`YUTU_SNAPSHOT_LANG=de`, any code).
+            if let Ok(lang) = std::env::var("YUTU_SNAPSHOT_LANG") {
+                s.language = Language::parse(&lang);
             }
             let tracks: Vec<Track> = (0..14)
                 .map(|i| {

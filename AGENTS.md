@@ -659,7 +659,8 @@ cargo clippy -p yutu-ui --all-targets --no-default-features -- -D warnings
 cargo test --workspace
 cargo test -p yutu-ui --no-default-features
 # headless layout screenshots at every width (no display needed),
-# written to target/layout-snapshots (YUTU_SNAPSHOT_ONLY=home,queue):
+# written to target/layout-snapshots (YUTU_SNAPSHOT_ONLY=home,queue,
+# YUTU_SNAPSHOT_LANG=de for another UI language):
 cargo test -p yutu-ui --lib layout_snapshots -- --ignored
 # live (needs network + yt-dlp): YUTU_YTDLP_BIN=/path/to/yt-dlp cargo test -p yutu-ui --lib -- --ignored
 ```
@@ -769,10 +770,14 @@ cargo test -p yutu-ui --lib layout_snapshots -- --ignored
   `crates/yutu-ui/src/recognize.rs`: the run and its dialog.
 - `crates/yutu-ui/src/mini_player.rs`: mini player window (settings,
   pill view, progress ring, lyrics ticker, per-window dispatch).
-- `crates/yutu-ui/src/i18n.rs`: app `Language`, Fluent lookup with
-  English fallback, per-language failure markers.
+- `crates/yutu-ui/src/i18n.rs`: app `Language` (one `SPECS` row per
+  language), Fluent lookup with English fallback, plural-ready counts.
 - `crates/yutu-ui/assets/locales/<lang>/app.ftl`: UI strings per
-  language (translators edit these, never Rust; tests pin parity).
+  language (translators edit these, never Rust; tests pin keys,
+  placeables and failure verdicts (`failure-markers`) per message).
+- `scripts/i18n/verify_translations.py`: checks a catalog against
+  YouTube Music's own labels, Unicode CLDR and GNOME translations
+  (network); run it after any translation change.
 - `crates/yutu-ui/assets/icons/`: Lucide SVGs + attribution README.
 - `src/main.rs`: MPRIS serve + watch loop wiring, log init, panic hook,
   `ctl` subcommand dispatch (`src/ctl.rs` client).
