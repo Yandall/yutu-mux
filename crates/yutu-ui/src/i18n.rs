@@ -814,6 +814,9 @@ impl Language {
     pub fn fail_unsubscribe(self, name: &str) -> String {
         self.tr_args("fail-unsubscribe", &[("name", name)])
     }
+    pub fn fail_remove_search_history(self, query: &str) -> String {
+        self.tr_args("fail-remove-search-history", &[("query", query)])
+    }
     pub fn fail_hide_artist(self, name: &str) -> String {
         self.tr_args("fail-hide-artist", &[("name", name)])
     }
@@ -850,9 +853,6 @@ impl Language {
     pub fn remove_from_queue(self) -> String {
         self.tr("remove-from-queue")
     }
-    pub fn remove_from_autoplay(self) -> String {
-        self.tr("remove-from-autoplay")
-    }
     pub fn shuffle_play(self) -> String {
         self.tr("shuffle-play")
     }
@@ -877,20 +877,18 @@ impl Language {
             Self::Spanish => "Nuevo nombre…",
         }
     }
-    pub fn playlists_toggle(self, n: usize) -> String {
-        self.tr_args("playlists-toggle", &[("n", &n.to_string())])
-    }
     pub fn add_to_playlist(self) -> String {
         self.tr("add-to-playlist")
     }
-    pub fn flyout_tap_add(self) -> String {
-        self.tr("flyout-tap-add")
+    // Add to playlist dialog.
+    pub fn save_search(self) -> String {
+        self.tr("save-search")
     }
-    pub fn flyout_tap_remove(self) -> String {
-        self.tr("flyout-tap-remove")
+    pub fn save_no_match(self, query: &str) -> String {
+        self.tr_args("save-no-match", &[("query", query)])
     }
-    pub fn flyout_all_added(self) -> String {
-        self.tr("flyout-all-added")
+    pub fn save_done(self) -> String {
+        self.tr("save-done")
     }
     pub fn no_playlists_menu(self) -> String {
         self.tr("no-playlists-menu")
@@ -1936,6 +1934,9 @@ impl Language {
     }
     pub fn info_plays(self) -> String {
         self.tr("info-plays")
+    }
+    pub fn info_audio(self) -> String {
+        self.tr("info-audio")
     }
     pub fn info_type(self) -> String {
         self.tr("info-type")

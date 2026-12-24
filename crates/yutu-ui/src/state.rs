@@ -667,6 +667,8 @@ pub enum Message {
     Recognize(crate::recognize::RecognizeMsg),
     /// Song / album / artist info dialog (`info.rs`).
     Info(crate::info::InfoMsg),
+    /// Add to playlist dialog (`save_to_playlist.rs`).
+    Save(crate::save_to_playlist::SaveMsg),
     Navigate(Route),
     /// Open a URL in the system browser (About page links).
     OpenUrl(String),
@@ -833,7 +835,7 @@ pub enum Message {
         track_id: String,
     },
     /// Add every song of an album (displayed tracklist order) to a
-    /// playlist, skipping songs already in it (album menu flyout).
+    /// playlist, skipping songs already in it (Add to playlist dialog).
     AddAlbumToPlaylist {
         playlist_id: String,
         album_id: String,
@@ -934,7 +936,16 @@ pub enum Message {
     SetSearchFilter(SearchFilter),
     SuggestCompleted {
         gen: u64,
-        result: Result<Vec<String>, String>,
+        result: Result<Vec<yutu_core::Suggestion>, String>,
+    },
+    /// Trash button on a search-history row: drop it from the popup
+    /// and from the account's history.
+    RemoveSearchHistory(String),
+    /// The account's answer to a history removal (a failure only
+    /// surfaces a status line; the row stays gone locally).
+    SearchHistoryRemoved {
+        text: String,
+        result: Result<(), String>,
     },
     /// Click-to-play: replace the queue with this track + autoplay tail.
     PlayNow(String),
@@ -1223,14 +1234,6 @@ pub enum Message {
         index: usize,
         track_id: String,
     },
-    /// Toggle the playlist flyout for a track (menu stays open).
-    TogglePlaylistSubmenu(String),
-    /// Hover on the Playlists toggle row: enter opens the flyout (no
-    /// click needed), exit only clears the hot flag (the Tick grace
-    /// closes it once the panel is cold too).
-    SubmenuTriggerHot(Option<String>),
-    /// Hover on the flyout panel itself: feeds the same dismiss grace.
-    SubmenuFlyHot(bool),
     CursorMoved(iced::Point),
     /// The pointer left the main window or the window lost focus:
     /// hover-expanded rails collapse (no motion event would ever

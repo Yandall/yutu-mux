@@ -2,6 +2,7 @@
 
 pub mod activation;
 pub mod app_log;
+pub mod audio_format;
 pub mod auth;
 pub mod backend;
 pub mod control;
@@ -50,6 +51,8 @@ pub mod raw_queue;
 pub mod raw_search;
 #[cfg(all(test, feature = "innertube"))]
 mod raw_search_tests;
+#[cfg(feature = "innertube")]
+pub mod raw_suggest;
 #[cfg(feature = "recognize")]
 pub mod recognize;
 pub mod romaji;
@@ -135,6 +138,7 @@ pub(crate) fn ytm_client() -> ytmapi_rs::Client {
     ytmapi_rs::Client::new_from_reqwest_client(inner.clone())
 }
 
+pub use audio_format::{AudioCodec, AudioFormat};
 #[cfg(feature = "innertube")]
 pub use auth::{begin_google_login, poll_google_login, GoogleLogin, OAuthPersist};
 pub use auth::{AuthState, CookieAuth};
@@ -178,7 +182,7 @@ pub use models::{
     ArtistAbout, ArtistActions, ArtistPage, ArtistRecs, ArtistShelf, ArtistSongList, CreditGroup,
     HistoryEntry, HomeChip, HomePage, HomeShelf, Lyrics, LyricsLine, MixedRef, NewPlaylistSpec,
     Playlist, PlaylistHit, PlaylistPrivacy, QueueSnapshot, SearchAll, SearchResults, ShelfItem,
-    ShelfItemKind, ShelfMore, SongCredits, TopHit, TopKind, Track,
+    ShelfItemKind, ShelfMore, SongCredits, Suggestion, TopHit, TopKind, Track,
 };
 #[cfg(feature = "innertube")]
 pub use play_report::report_play;
@@ -188,6 +192,8 @@ pub use pot::{fetch_po_token, find_botguard_bin, parse_po_output, PoToken};
 pub use raw_search::{
     parse_search_all, raw_search_all, raw_search_filtered, SearchAuth, SearchFilterKind,
 };
+#[cfg(feature = "innertube")]
+pub use raw_suggest::{raw_search_suggestions, remove_search_history};
 pub use scrobble::{
     api_sig, build_listen_payload, build_scrobble_params, should_scrobble, Scrobble,
 };

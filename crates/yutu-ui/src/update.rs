@@ -35,6 +35,7 @@ impl AppState {
                 unreachable!("recognize messages are dispatched in update()")
             }
             Message::Info(_) => unreachable!("info messages are dispatched in update()"),
+            Message::Save(_) => unreachable!("save messages are dispatched in update()"),
             Message::PlayTrack(_) | Message::EnqueueTrack(_) => {
                 unreachable!("play actions are dispatched in update()")
             }
@@ -322,6 +323,18 @@ impl AppState {
             Message::PickSuggestion(q) => {
                 return self.apply_search_input(q, false);
             }
+            Message::RemoveSearchHistory(text) => {
+                return self.remove_search_history(text);
+            }
+            Message::SearchHistoryRemoved { text, result } => {
+                if let Err(e) = result {
+                    yutu_core::app_log::warn("yutu-sync", format!("remove search history: {e}"));
+                    // The next fetch shows it again: the account kept it.
+                    self.history_removed.remove(&text);
+                    let label = self.language.fail_remove_search_history(&text);
+                    self.status = Self::failure_status(label, &e);
+                }
+            }
             Message::SuggestMoveUp => {
                 self.move_suggest(false);
             }
@@ -336,9 +349,7 @@ impl AppState {
                     return iced::Task::none();
                 }
                 match result {
-                    Ok(texts) => {
-                        self.suggest = texts.into_iter().take(6).collect();
-                    }
+                    Ok(rows) => self.store_suggestions(rows),
                     Err(_) => {
                         self.suggest.clear();
                     }
@@ -1417,7 +1428,18 @@ impl AppState {
                 self.close_menu();
                 self.pl_hover = None;
                 self.pl_action_hover = None;
-                // One copy (or none): the plain remove, same as the flyout.
+                // That row is gone: the Add to playlist dialog's next
+                // remove takes the plain path.
+                if self
+                    .save
+                    .entry
+                    .as_ref()
+                    .is_some_and(|e| e.playlist_id == playlist_id && e.track_id == track_id)
+                {
+                    self.save.entry = None;
+                }
+                // One copy (or none): the plain remove, same as the
+                // Add to playlist dialog.
                 if copies.len() < 2 {
                     return self.update(Message::RemoveFromPlaylist {
                         playlist_id,
@@ -2479,57 +2501,6 @@ impl AppState {
                     }
                 }
             }
-            Message::TogglePlaylistSubmenu(id) => {
-                // Click-toggle kept as a dismiss path (hover opens, so a
-                // click on the open trigger closes). Only the open
-                // menu's own track can own the flyout.
-                if !self.submenu_owner_open(&id) {
-                    return iced::Task::none();
-                }
-                if self.submenu_playlists_for.as_deref() == Some(id.as_str()) {
-                    self.close_playlist_submenu();
-                } else {
-                    self.submenu_playlists_for = Some(id);
-                    self.submenu_trigger_hot = true;
-                    self.submenu_hot_at = Some(std::time::Instant::now());
-                    // Flyout covers are always on screen when open.
-                    let covers = self.sidebar_cover_tracks();
-                    let tasks = self.artwork_tasks(&covers);
-                    if !tasks.is_empty() {
-                        return iced::Task::batch(tasks);
-                    }
-                }
-            }
-            Message::SubmenuTriggerHot(hover) => {
-                match hover {
-                    Some(id) => {
-                        // Hover opens (no click needed); a foreign id
-                        // can never steal the open menu's flyout.
-                        if self.submenu_owner_open(&id) {
-                            let fresh = self.submenu_playlists_for.as_deref() != Some(id.as_str());
-                            self.submenu_playlists_for = Some(id);
-                            self.submenu_trigger_hot = true;
-                            self.submenu_hot_at = Some(std::time::Instant::now());
-                            if fresh {
-                                let covers = self.sidebar_cover_tracks();
-                                let tasks = self.artwork_tasks(&covers);
-                                if !tasks.is_empty() {
-                                    return iced::Task::batch(tasks);
-                                }
-                            }
-                        }
-                    }
-                    None => {
-                        self.submenu_trigger_hot = false;
-                    }
-                }
-            }
-            Message::SubmenuFlyHot(hot) => {
-                self.submenu_fly_hot = hot;
-                if hot {
-                    self.submenu_hot_at = Some(std::time::Instant::now());
-                }
-            }
             Message::OpenPlaylistMenu(id) => {
                 self.open_pl_menu(id.clone());
                 // Same hero-header contract as track menus: warm the
@@ -2874,6 +2845,11 @@ impl AppState {
                 // The info dialog sits right under it.
                 if self.info.open.is_some() {
                     self.info.open = None;
+                    return iced::Task::none();
+                }
+                // Then the Add to playlist dialog.
+                if self.save.open.is_some() {
+                    self.close_save_dialog();
                     return iced::Task::none();
                 }
                 // Topmost first: the confirm dialogs render above the
@@ -3620,7 +3596,12 @@ impl AppState {
             Message::FocusProbe => return Self::focus_probe(),
             Message::FocusSearch => return Self::focus_search_select_all(),
             Message::SearchFocused(f) => {
+                let gained = f && !self.search_focused;
                 self.search_focused = f;
+                if gained && !self.show_suggest {
+                    // Empty box just focused: recent searches.
+                    return self.open_search_history();
+                }
             }
             Message::PlaylistSearchFocused(f) => {
                 self.pl_search_focused = f;
@@ -4480,20 +4461,6 @@ impl AppState {
                 }) {
                     self.persist_eq();
                 }
-                // Playlist flyout hover grace: open on trigger hover,
-                // close once the cursor has left both the trigger and
-                // the panel past the grace (crossing the gap exits one
-                // before entering the other, so an immediate close
-                // would flicker mid-transit).
-                if self.submenu_playlists_for.is_some()
-                    && !self.submenu_trigger_hot
-                    && !self.submenu_fly_hot
-                    && self
-                        .submenu_hot_at
-                        .is_some_and(|at| now.duration_since(at) > SUBMENU_HOVER_GRACE)
-                {
-                    self.close_playlist_submenu();
-                }
                 if self.seek_drag.is_some() {
                     // Drag preview holds the display: no backend reads
                     // (paused) and no clock math until release commits.
@@ -4754,6 +4721,11 @@ impl AppState {
                         let Some(track) = self.queue.current().cloned() else {
                             return iced::Task::none();
                         };
+                        let format =
+                            yutu_core::AudioFormat::from_bytes(&bytes, track.duration_secs);
+                        if let (Some(format), Some(_)) = (format, &self.audio) {
+                            self.info.put_stream_format(&video_id, format);
+                        }
                         match &self.audio {
                             None => {
                                 self.pending_resume = None;

@@ -18,7 +18,7 @@ use yutu_core::control::CastArg;
 #[cfg(feature = "recognize")]
 use yutu_core::control::RecognizeArg;
 use yutu_core::control::{
-    Command, HomeArg, InfoArg, MiniArg, PlaylistSyncArg, RepeatArg, ThemeArg, VideoArg,
+    Command, HomeArg, InfoArg, MiniArg, PlaylistSyncArg, RepeatArg, SaveToArg, ThemeArg, VideoArg,
 };
 use yutu_core::Track;
 
@@ -215,6 +215,11 @@ impl AppState {
                 "searching": self.searching,
                 "filter": format!("{:?}", self.search_filter).to_ascii_lowercase(),
                 "tracks": self.control_search_tracks().len(),
+                "popup": self.suggest_open(),
+                "suggestions": self.suggest.iter().map(|s| json!({
+                    "text": s,
+                    "history": self.history_tokens.contains_key(s),
+                })).collect::<Vec<_>>(),
             },
             "panels": {
                 "now_playing": self.drawer_open,
@@ -229,6 +234,7 @@ impl AppState {
                 "new_playlist_dialog": self.new_playlist.is_some(),
                 "delete_confirm": self.pending_playlist_delete,
                 "rename_dialog": self.pending_playlist_rename,
+                "save_to_playlist": self.save.open.is_some(),
             },
             "lyrics": {
                 "romaji": self.lyrics_romaji,
@@ -640,6 +646,26 @@ impl AppState {
                     }
                 }
             }
+            Command::SearchHistory(None) => {
+                if !self.signed_in() {
+                    reply.err("search history needs a signed-in session");
+                    return iced::Task::none();
+                }
+                // Empty box, focused: recent searches, like a click in it.
+                vec![
+                    Message::HomeSearchChanged(String::new()),
+                    Message::FocusSearch,
+                ]
+            }
+            Command::SearchHistory(Some(query)) => {
+                if !self.history_tokens.contains_key(&query) {
+                    reply.err(format!(
+                        "`{query}` is not a search history row on screen (try `search-history`)"
+                    ));
+                    return iced::Task::none();
+                }
+                vec![Message::RemoveSearchHistory(query)]
+            }
             Command::Subscribe(channel, want) => {
                 let now = self
                     .artist_pages
@@ -895,6 +921,48 @@ impl AppState {
                 )]
             }
             Command::LyricsFollow => vec![Message::LyricsResumeFollow],
+            Command::SaveTo(arg) => {
+                use crate::save_to_playlist::{SaveMsg, SaveTarget};
+                let add = matches!(arg, SaveToArg::Add(_));
+                match arg {
+                    SaveToArg::Show => {
+                        reply.ok(self.control_save());
+                        return iced::Task::none();
+                    }
+                    SaveToArg::Close => vec![Message::Save(SaveMsg::Close)],
+                    SaveToArg::Song(Some(id)) => {
+                        vec![Message::Save(SaveMsg::Open(SaveTarget::Song(id)))]
+                    }
+                    SaveToArg::Song(None) => match self.queue.current() {
+                        Some(t) => {
+                            vec![Message::Save(SaveMsg::Open(SaveTarget::Song(t.id.clone())))]
+                        }
+                        None => {
+                            reply.err("nothing is playing (pass a song id)");
+                            return iced::Task::none();
+                        }
+                    },
+                    SaveToArg::Album(id) => {
+                        vec![Message::Save(SaveMsg::Open(SaveTarget::Album(id)))]
+                    }
+                    SaveToArg::Filter(text) => {
+                        if self.save.open.is_none() {
+                            reply.err("the Add to playlist dialog is not open");
+                            return iced::Task::none();
+                        }
+                        vec![Message::Save(SaveMsg::Filter(text))]
+                    }
+                    SaveToArg::Add(pl) | SaveToArg::Remove(pl) => {
+                        match self.control_save_press(&pl, add) {
+                            Ok(msg) => vec![msg],
+                            Err(e) => {
+                                reply.err(e);
+                                return iced::Task::none();
+                            }
+                        }
+                    }
+                }
+            }
             Command::Info(arg) => {
                 use crate::info::{InfoMsg, InfoTarget};
                 let target = match arg {

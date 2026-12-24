@@ -473,6 +473,9 @@ impl AppState {
         match &self.audio {
             Some(audio) => match audio.play_stream_url(url, t) {
                 Ok(()) => {
+                    if let Some(format) = yutu_core::AudioFormat::from_stream_url(url) {
+                        self.info.put_stream_format(&t.id, format);
+                    }
                     // Paused mid-load (play/pause while "Loading..."):
                     // the landing must honor it, not start the song.
                     let paused_mid_load = self.paused && !self.autoload;
