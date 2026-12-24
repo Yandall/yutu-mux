@@ -837,22 +837,80 @@ pub(crate) fn menu_item(
     label: impl Into<String>,
     msg: Message,
 ) -> iced::Element<'static, Message> {
+    menu_row(btn_icon(icon_name, 14.0, tk().text), label, msg)
+}
+
+/// Context-menu row with a custom icon (heart, thumbs-down): fixed
+/// `MENU_ROW_H` tall so flyout anchors never drift.
+pub(crate) fn menu_row<'a>(
+    icon: impl Into<iced::Element<'a, Message>>,
+    label: impl Into<String>,
+    msg: Message,
+) -> iced::Element<'a, Message> {
     use iced::widget::row;
     use iced::Fill;
     row_button(
-        row![
-            btn_icon(icon_name, 14.0, tk().text),
-            btn_text(label.into(), 14),
-        ]
-        .spacing(8)
-        .align_y(iced::alignment::Vertical::Center)
-        .width(Fill),
+        row![icon.into(), btn_text(label.into(), 14)]
+            .spacing(8)
+            .align_y(iced::alignment::Vertical::Center)
+            .width(Fill)
+            .height(Fill),
     )
     .style(hover_row)
     .on_press(msg)
     .padding(8)
     .width(Fill)
+    .height(iced::Length::Fixed(MENU_ROW_H))
     .into()
+}
+
+/// Thin line between context-menu groups, `MENU_DIVIDER_H` tall.
+pub(crate) fn menu_divider() -> iced::Element<'static, Message> {
+    let air = (MENU_DIVIDER_H - 1.0) / 2.0;
+    iced::widget::container(
+        iced::widget::container(
+            iced::widget::Space::new()
+                .height(iced::Length::Fixed(1.0))
+                .width(iced::Length::Fill),
+        )
+        .style(hairline),
+    )
+    .padding(iced::Padding {
+        top: air,
+        bottom: air,
+        left: 8.0,
+        right: 8.0,
+    })
+    .width(iced::Length::Fill)
+    .into()
+}
+
+/// Context-menu body: the groups in order, a divider between each
+/// pair, empty groups skipped (never two dividers in a row).
+pub(crate) fn menu_groups<'a>(
+    groups: Vec<Vec<iced::Element<'a, Message>>>,
+) -> iced::Element<'a, Message> {
+    let mut rows: Vec<iced::Element<'a, Message>> = Vec::new();
+    for group in groups.into_iter().filter(|g| !g.is_empty()) {
+        if !rows.is_empty() {
+            rows.push(menu_divider());
+        }
+        rows.extend(group);
+    }
+    iced::widget::Column::with_children(rows)
+        .spacing(0)
+        .width(iced::Length::Fill)
+        .into()
+}
+
+/// Top of row `idx` in group `group` of a `menu_groups` body, from
+/// the group sizes (`lens`): rows and dividers above it, matching
+/// `menu_groups` (empty groups add no divider).
+pub(crate) fn menu_row_y(lens: &[usize], group: usize, idx: usize) -> f32 {
+    let before = &lens[..group.min(lens.len())];
+    let rows: usize = before.iter().sum::<usize>() + idx;
+    let dividers = before.iter().filter(|n| **n > 0).count();
+    rows as f32 * MENU_ROW_H + dividers as f32 * MENU_DIVIDER_H
 }
 
 /// Dim backdrop over art for the hover play overlay: darkens the
@@ -873,3 +931,24 @@ pub(crate) fn art_dim(_: &iced::Theme) -> iced::widget::container::Style {
 /// padding 6 each side): spacers keep rows steady when actions hide.
 pub(crate) const ROW_ART: f32 = 40.0;
 pub(crate) const ROW_ACTION_W: f32 = 27.0;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn menu_row_y_counts_rows_and_dividers_above() {
+        // First row of the first group sits at the top.
+        assert_eq!(menu_row_y(&[4, 3, 2], 0, 0), 0.0);
+        // Third row of group 1: 4 rows + 1 divider + 2 rows above.
+        assert_eq!(
+            menu_row_y(&[4, 3, 2], 1, 2),
+            6.0 * MENU_ROW_H + MENU_DIVIDER_H
+        );
+        // Empty groups add no divider (menu_groups skips them).
+        assert_eq!(
+            menu_row_y(&[2, 0, 3], 2, 1),
+            3.0 * MENU_ROW_H + MENU_DIVIDER_H
+        );
+    }
+}

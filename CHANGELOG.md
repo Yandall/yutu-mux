@@ -109,6 +109,8 @@
 
 - Menu buttons look the same everywhere: a "⋮" in a round outline on
   artist, album and playlist headers, and only on hover in song rows.
+- Song, album, artist and playlist menus group their options (play,
+  library, go to, manage) with dividers between the groups.
 - Unsynced lyrics now look like synced ones (same size, spacing and
   stanza gaps), just without a highlighted line or edge fade.
 - Playlist covers show a grid of four album covers, like YouTube Music,

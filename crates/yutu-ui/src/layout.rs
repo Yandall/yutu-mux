@@ -53,6 +53,9 @@ pub(crate) const SORT_BUTTON_W: f32 = 144.0;
 /// 8px padding each side, rounded up): fixed so the playlist flyout
 /// anchor math can never drift from the laid-out rows.
 pub(crate) const MENU_ROW_H: f32 = 36.0;
+/// Divider between context menu groups (4px air, 1px line, 4px air):
+/// fixed for the same reason as `MENU_ROW_H`.
+pub(crate) const MENU_DIVIDER_H: f32 = 9.0;
 /// Selector menu cap (total card height incl. padding): long pickers
 /// (system fonts) stop here and scroll instead of stretching the
 /// overlay past the viewport.
