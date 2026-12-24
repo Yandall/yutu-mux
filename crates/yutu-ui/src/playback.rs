@@ -461,7 +461,7 @@ impl AppState {
         self.end_advanced = true;
         self.pending_seek = None;
         self.autoload = false;
-        self.status = Self::failure_status(self.language.fail_playback_tail(&title), &err);
+        self.status = self.failure_line(self.language.fail_playback_tail(&title), &err);
         self.publish_mpris();
         iced::Task::none()
     }
@@ -511,7 +511,7 @@ impl AppState {
                 }
                 Err(e) => {
                     self.pending_resume = None;
-                    self.status = Self::failure_status(self.language.fail_playback(&t.title), &e);
+                    self.status = self.failure_line(self.language.fail_playback(&t.title), &e);
                     false
                 }
             },

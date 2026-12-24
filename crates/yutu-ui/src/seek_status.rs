@@ -483,6 +483,18 @@ impl AppState {
     /// Every call site logs `detail` to the app log, so builds without
     /// the flag never surface provider internals (URLs, status codes,
     /// raw I/O errors) while diagnosis loses nothing.
+    /// [`Self::failure_status`] plus a plain-language cause when the
+    /// error has one users can act on (YouTube rate-limiting the
+    /// network: wait a few minutes).
+    pub(crate) fn failure_line(&self, label: String, detail: impl std::fmt::Display) -> String {
+        let detail = detail.to_string();
+        let label = self.language.with_failure_hint(label, &detail);
+        Self::failure_status(label, detail)
+    }
+
+    /// The failure line without a cause hint (see
+    /// [`Self::failure_line`], which every `self.language` label goes
+    /// through).
     pub(crate) fn failure_status(label: String, detail: impl std::fmt::Display) -> String {
         #[cfg(feature = "debug-panel")]
         {

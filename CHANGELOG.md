@@ -196,6 +196,11 @@
   and show their cover art (#190).
 - Playlist and album pages no longer stay empty after browsing for a
   while: the app stops reconnecting to YouTube Music on every page (#202).
+- Fewer "unusual traffic" blocks from YouTube: the app remembers its
+  YouTube Music visitor identity across restarts and keeps working on it
+  during a block (#178).
+- When YouTube rate-limits your network, the error now says so and
+  suggests trying again in a few minutes (#178).
 - Deleting a playlist also drops its unsent changes, and a list you had
   stopped syncing comes back from YouTube Music (#146).
 - Sync no longer signs you out when YouTube Music can't be reached (#146).

@@ -525,6 +525,7 @@ fail-signout = Sign-out failed
 fail-export = Export of { $title } failed
 fail-signin = Sign-in failed
 fail-check = Check failed
+fail-hint-rate-limited = YouTube is limiting this network, try again in a few minutes
 fail-update-check = Update check failed
 fail-update-download = Update download failed
 fail-update-install = Update install failed

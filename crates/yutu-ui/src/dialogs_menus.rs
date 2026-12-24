@@ -900,7 +900,7 @@ impl AppState {
         }
         if let Some(e) = first_err {
             yutu_core::app_log::warn("yutu-scrobble", format!("keychain save failed: {e}"));
-            self.status = Self::failure_status(self.language.fail_scrobble_save(), e);
+            self.status = self.failure_line(self.language.fail_scrobble_save(), e);
         }
     }
 
