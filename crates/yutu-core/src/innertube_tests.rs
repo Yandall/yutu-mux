@@ -477,7 +477,8 @@ fn tolerant_rows_parse_continuation_pages_and_reject_garbage() {
 
 /// YouTube Music's add time rides on each row (`voteSortValue`, Unix
 /// seconds, a string on the wire): first and continuation pages both
-/// yield it, rows without one or with a non-timestamp value are skipped.
+/// yield it, rows without one or with a non-timestamp value keep their
+/// slot as `None` (copies of a repeated song line up by row).
 #[test]
 fn playlist_added_times_read_vote_sort_values() {
     let row = |id: &str, v: serde_json::Value| {
@@ -499,15 +500,19 @@ fn playlist_added_times_read_vote_sort_values() {
     assert_eq!(
         playlist_added_times(&first.to_string(), now),
         vec![
-            ("newest00001".to_string(), 1797551957),
-            ("number00002".to_string(), 1797451629),
+            ("newest00001".to_string(), Some(1797551957)),
+            ("number00002".to_string(), Some(1797451629)),
+            ("votes000003".to_string(), None),
+            ("future00004".to_string(), None),
+            ("junk0000005".to_string(), None),
+            ("novalue0006".to_string(), None),
         ]
     );
     let appended = serde_json::json!({"onResponseReceivedActions": [{"appendContinuationItemsAction":
         {"continuationItems": [row("older000007", serde_json::json!("1702487846"))]}}]});
     assert_eq!(
         playlist_added_times(&appended.to_string(), now),
-        vec![("older000007".to_string(), 1702487846)]
+        vec![("older000007".to_string(), Some(1702487846))]
     );
     assert!(playlist_added_times("not json", now).is_empty());
     assert!(playlist_added_times("{}", now).is_empty());
@@ -615,6 +620,38 @@ fn playlist_order_moves_reach_the_target_order() {
             .map(|r| r.0.as_str())
             .filter(|id| *id != "x")
             .collect();
+        assert_eq!(got, target, "moves {moves:?}");
+    }
+}
+
+/// A song listed twice: its copies match by occurrence, so dragging the
+/// second copy moves that row (never the first one) and every target
+/// order with repeats still lands.
+#[test]
+fn playlist_order_moves_handle_repeated_songs() {
+    let server: Vec<(String, String)> = ["a", "d", "b", "d", "c"]
+        .iter()
+        .enumerate()
+        .map(|(i, id)| (id.to_string(), format!("S{i}")))
+        .collect();
+    let ids = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    assert!(playlist_order_moves(&server, &ids(&["a", "d", "b", "d", "c"])).is_empty());
+    // The second "d" to the end is one move that keeps S1 in place.
+    let mut rows = server.clone();
+    let moves = playlist_order_moves(&rows, &ids(&["a", "d", "b", "c", "d"]));
+    assert_eq!(moves.len(), 1, "moves {moves:?}");
+    apply_moves(&mut rows, &moves);
+    let sets: Vec<&str> = rows.iter().map(|r| r.1.as_str()).collect();
+    assert_eq!(sets, vec!["S0", "S1", "S2", "S4", "S3"]);
+    for target in [
+        ["d", "d", "a", "b", "c"],
+        ["c", "d", "b", "a", "d"],
+        ["b", "a", "c", "d", "d"],
+    ] {
+        let mut rows = server.clone();
+        let moves = playlist_order_moves(&rows, &ids(&target));
+        apply_moves(&mut rows, &moves);
+        let got: Vec<&str> = rows.iter().map(|r| r.0.as_str()).collect();
         assert_eq!(got, target, "moves {moves:?}");
     }
 }
@@ -1366,7 +1403,11 @@ async fn live_playlist_read_has_add_times() {
     let dated = read
         .tracks
         .iter()
-        .filter(|t| read.added.contains_key(&t.id))
+        .filter(|t| {
+            read.added
+                .get(&t.id)
+                .is_some_and(|v| v.iter().any(Option::is_some))
+        })
         .count();
     assert!(
         dated * 10 >= read.tracks.len() * 9,
@@ -1375,7 +1416,7 @@ async fn live_playlist_read_has_add_times() {
     );
     // Manual order, whatever sort the owner saved on the website.
     for t in read.tracks.iter().take(5) {
-        eprintln!("{}\t{}", t.id, read.added.get(&t.id).copied().unwrap_or(0));
+        eprintln!("{}\t{:?}", t.id, read.added.get(&t.id));
     }
 }
 

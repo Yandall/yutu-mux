@@ -146,6 +146,7 @@ pub use innertube::PlaylistRead;
 pub use innertube::ResolvedStream;
 #[cfg(feature = "innertube")]
 pub use innertube::ServerPlaylist;
+pub use library::AddedTimes;
 pub use library::LibraryStore;
 pub use library::{
     browse_playlist_id, canonical_playlist_id, edit_playlist_id, is_handle, parse_music_link,

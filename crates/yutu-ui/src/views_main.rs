@@ -2217,36 +2217,9 @@ impl AppState {
             // Not the playing song: static text in the unsynced style
             // (stanza gaps kept), no highlight and no click-to-seek
             // (that would seek the other song).
-            Some((_, cached)) if !cached.synced.is_empty() && !self.lyrics_is_live(id) => column(
-                cached
-                    .synced
-                    .iter()
-                    .map(|l| -> iced::Element<'_, Message> {
-                        let line = l.text.trim();
-                        if line.is_empty() {
-                            iced::widget::Space::new()
-                                .height(iced::Length::Fixed(10.0))
-                                .width(Fill)
-                                .into()
-                        } else {
-                            self.verse_with_romaji(
-                                text(line.to_string())
-                                    .size(PLAIN_LYRIC_SIZE)
-                                    .font(medium_font())
-                                    .color(tk().text.scale_alpha(0.72))
-                                    .align_x(align)
-                                    .width(Fill),
-                                line,
-                                PLAIN_LYRIC_SIZE,
-                                0.72,
-                                align,
-                            )
-                        }
-                    })
-                    .collect::<Vec<_>>(),
-            )
-            .spacing(6)
-            .into(),
+            Some((_, cached)) if !cached.synced.is_empty() && !self.lyrics_is_live(id) => {
+                self.static_lyrics(cached.synced.iter().map(|l| l.text.as_str()), col_w, align)
+            }
             Some((_, cached)) if !cached.synced.is_empty() => {
                 // Highlight reads through the shared cursor so the
                 // follow geometry can never disagree with it.
@@ -2347,32 +2320,9 @@ impl AppState {
                 }
                 column(rows).spacing(LYRIC_ROW_SPACING).into()
             }
-            // Unsynced: the whole text, centered and quiet (no line is
-            // current), as in the mini player.
-            Some((_, cached)) => column(
-                cached
-                    .plain
-                    .lines()
-                    .map(str::trim)
-                    .filter(|l| !l.is_empty())
-                    .map(|l| {
-                        self.verse_with_romaji(
-                            text(l.to_string())
-                                .size(PLAIN_LYRIC_SIZE)
-                                .font(medium_font())
-                                .color(tk().text.scale_alpha(0.72))
-                                .align_x(align)
-                                .width(Fill),
-                            l,
-                            PLAIN_LYRIC_SIZE,
-                            0.72,
-                            align,
-                        )
-                    })
-                    .collect::<Vec<_>>(),
-            )
-            .spacing(6)
-            .into(),
+            // Unsynced: the synced look (sizes, spacing, stanza gaps)
+            // with no line current: no highlight, no fade, no seek.
+            Some((_, cached)) => self.static_lyrics(cached.plain.lines(), col_w, align),
             None if self.lyrics_fetch_pending(id) => {
                 notice(self.language.loading_lyrics(self.lyrics_provider.label()))
             }
@@ -2384,6 +2334,51 @@ impl AppState {
             Some(credits) => column![body, credits].width(Fill).into(),
             None => body,
         }
+    }
+
+    /// Lyrics with no current line (unsynced text, or the synced
+    /// lines of a song that is not playing) in the synced view's look:
+    /// same size as a verse beside the current one, same row padding,
+    /// spacing and stanza gaps, same line breaks, but one even opacity
+    /// (no highlight, no edge fade) and no click-to-seek. Blank lines
+    /// become stanza gaps (runs collapsed, none at either end).
+    pub(crate) fn static_lyrics<'a>(
+        &'a self,
+        lines: impl Iterator<Item = &'a str>,
+        col_w: f32,
+        align: iced::alignment::Horizontal,
+    ) -> iced::Element<'a, Message> {
+        use iced::widget::{column, container, text};
+        use iced::Fill;
+        let (size, _, _) = crate::mini_player::verse_style(1.0);
+        let size = size * self.lyric_text_scale();
+        let alpha = STATIC_LYRIC_ALPHA;
+        let mut rows: Vec<iced::Element<'a, Message>> = Vec::new();
+        let mut gap = false;
+        for raw in lines {
+            let line = raw.trim();
+            if line.is_empty() {
+                gap = !rows.is_empty();
+                continue;
+            }
+            if std::mem::take(&mut gap) {
+                rows.push(
+                    iced::widget::Space::new()
+                        .height(iced::Length::Fixed(LYRIC_GAP_H))
+                        .width(Fill)
+                        .into(),
+                );
+            }
+            let main = text(self.lyric_verse_lines(line, col_w))
+                .size(size)
+                .font(medium_font())
+                .color(tk().text.scale_alpha(alpha))
+                .align_x(align)
+                .width(Fill);
+            let verse = self.verse_with_romaji_broken(main, line, size, alpha, col_w, align);
+            rows.push(container(verse).padding(4).width(Fill).into());
+        }
+        column(rows).spacing(LYRIC_ROW_SPACING).into()
     }
 
     /// Lyrics provider `< >` stepper (drawer + lyrics page): switches
