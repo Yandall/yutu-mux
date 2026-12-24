@@ -51,9 +51,9 @@
 - Songs you play now land in your YouTube Music history, so
   recommendations and your recap include them (off in Settings > Sync).
 - History shows your YouTube Music history while signed in, so plays
-  from your phone or the website appear here too.
+  from your phone or the website appear here too (#195).
 - History's Today and Yesterday follow your local clock, not UTC, so
-  they match YouTube Music's own history page.
+  they match YouTube Music's own history page (#195).
 - Mini player: drag the progress ring around the cover to seek (#166).
 - Paste a YouTube or YouTube Music link (or a video id) in search to see
   that song in the popup; Enter plays it, right-click opens its menu
@@ -151,7 +151,7 @@
   new order to YouTube Music too.
 - Artist "Show all" now lists every song of the artist's top songs,
   not just the first 100 (#194).
-- Songs over an hour long show their length as `1:02:26`, not `62:26`.
+- Songs over an hour long show their length as `1:02:26`, not `62:26` (#195).
 - One of your playlists opened from search or a pasted link now shows
   its full page (rename, delete, sort, search) like the sidebar (#185).
 - Other people's playlists show their length in hours and minutes
