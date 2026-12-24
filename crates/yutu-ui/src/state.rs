@@ -256,6 +256,21 @@ pub(crate) fn track_hover_key(scope: &str, id: &str) -> String {
     format!("{scope}:{id}")
 }
 
+/// Playlist page row hover key: the track key plus the row index, so a
+/// song the list holds twice lights only the row under the cursor.
+pub(crate) fn playlist_row_hover_key(id: &str, index: usize) -> String {
+    format!("{}#{index}", track_hover_key("playlist", id))
+}
+
+/// The copy of a song a playlist page menu was opened for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct PlaylistEntry {
+    pub(crate) playlist_id: String,
+    pub(crate) track_id: String,
+    /// Which copy of `track_id` in the playlist's stored order.
+    pub(crate) occurrence: usize,
+}
+
 /// Search page type filter (chip row above the results). The backend
 /// returns songs, albums, artists and community playlists, so those
 /// are the only chips: no empty categories.
@@ -798,6 +813,21 @@ pub enum Message {
     },
     RemoveFromPlaylist {
         playlist_id: String,
+        track_id: String,
+    },
+    /// Remove one copy of a song a playlist holds more than once (the
+    /// row the menu was opened from): `occurrence` counts the song's
+    /// copies in stored order. A single copy is a plain remove.
+    RemovePlaylistEntry {
+        playlist_id: String,
+        track_id: String,
+        occurrence: usize,
+    },
+    /// Song menu opened from a playlist page row: `index` is the row in
+    /// the displayed order, so the menu knows which copy it is for.
+    OpenPlaylistEntryMenu {
+        playlist_id: String,
+        index: usize,
         track_id: String,
     },
     /// Add every song of an album (displayed tracklist order) to a
@@ -1595,6 +1625,8 @@ pub enum PlaylistSyncOp {
     Remove {
         playlist_id: String,
         track_id: String,
+        /// One-copy removes: the pending row's `occurrence/keep` title.
+        copy: Option<String>,
     },
     Delete {
         playlist_id: String,

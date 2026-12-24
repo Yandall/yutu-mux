@@ -1663,3 +1663,21 @@ async fn artist_full_song_list_reads_past_one_page_live() {
     ids.dedup();
     assert_eq!(ids.len(), songs.len(), "duplicate rows");
 }
+
+#[test]
+fn removal_targets_drop_one_copy_only_while_extras_remain() {
+    let pairs: Vec<(String, String)> = [("a", "s1"), ("dup", "s2"), ("b", "s3"), ("dup", "s4")]
+        .iter()
+        .map(|(v, s)| (v.to_string(), s.to_string()))
+        .collect();
+    // No keep: every copy goes (the plain "remove from playlist").
+    assert_eq!(removal_targets(&pairs, "dup", None), ["s2", "s4"]);
+    let one = |occurrence, keep| Some(PlaylistKeep { occurrence, keep });
+    // One copy, the asked one; past the end clamps to the last copy.
+    assert_eq!(removal_targets(&pairs, "dup", one(1, 1)), ["s4"]);
+    assert_eq!(removal_targets(&pairs, "dup", one(0, 1)), ["s2"]);
+    assert_eq!(removal_targets(&pairs, "dup", one(9, 1)), ["s4"]);
+    // Already down to `keep` copies (a replayed push): nothing more.
+    assert!(removal_targets(&pairs, "dup", one(0, 2)).is_empty());
+    assert!(removal_targets(&pairs, "ghost", None).is_empty());
+}

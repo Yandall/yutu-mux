@@ -5228,6 +5228,37 @@ impl AppState {
                         .into(),
                     );
                 }
+                // Opened from a row of an own playlist: remove that row
+                // (one copy when the list holds the song twice).
+                let entry = self
+                    .context_entry
+                    .clone()
+                    .filter(|e| e.track_id == t.id)
+                    .filter(|e| self.user_playlists.iter().any(|p| p.id == e.playlist_id));
+                if let Some(e) = entry.clone() {
+                    items.push(
+                        row_button(
+                            row![
+                                btn_icon("trash", 14.0, tk().text),
+                                btn_text(self.language.remove_from_this_playlist(), 14)
+                            ]
+                            .spacing(8)
+                            .align_y(iced::alignment::Vertical::Center)
+                            .width(Fill)
+                            .height(Fill),
+                        )
+                        .style(hover_row)
+                        .on_press(Message::RemovePlaylistEntry {
+                            playlist_id: e.playlist_id,
+                            track_id: e.track_id,
+                            occurrence: e.occurrence,
+                        })
+                        .padding(8)
+                        .width(Fill)
+                        .height(iced::Length::Fixed(MENU_ROW_H))
+                        .into(),
+                    );
+                }
                 if let Some(ai) = self.autoplay.iter().position(|q| q.id == t.id) {
                     items.push(
                         row_button(
@@ -5327,12 +5358,25 @@ impl AppState {
                     let fly_rows: Vec<iced::Element<'_, Message>> = membership
                         .iter()
                         .map(|(pl_id, pl_title, in_pl)| {
+                            // The row's own playlist removes just that
+                            // row's copy (the list may hold the song twice).
+                            let own = entry.as_ref().filter(|e| {
+                                yutu_core::canonical_playlist_id(pl_id) == e.playlist_id
+                                    && self.playlist_copies(&e.playlist_id, &e.track_id) > 1
+                            });
                             let (sub, msg) = if *in_pl {
                                 (
                                     self.language.flyout_tap_remove(),
-                                    Message::RemoveFromPlaylist {
-                                        playlist_id: pl_id.clone(),
-                                        track_id: t.id.clone(),
+                                    match own {
+                                        Some(e) => Message::RemovePlaylistEntry {
+                                            playlist_id: e.playlist_id.clone(),
+                                            track_id: e.track_id.clone(),
+                                            occurrence: e.occurrence,
+                                        },
+                                        None => Message::RemoveFromPlaylist {
+                                            playlist_id: pl_id.clone(),
+                                            track_id: t.id.clone(),
+                                        },
                                     },
                                 )
                             } else {

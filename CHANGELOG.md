@@ -163,6 +163,8 @@
   reaches YouTube Music, instead of being undone.
 - Newest first and Oldest first place each copy of a repeated song by
   its own add date, like YouTube Music.
+- A song that appears twice in a playlist now highlights only the row
+  under the cursor, and removing it removes just that copy.
 - Home: Recap and other "Made for you" playlists open with their songs
   and show their cover art (#190).
 - Playlist and album pages no longer stay empty after browsing for a

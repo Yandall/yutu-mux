@@ -258,6 +258,9 @@ pub struct AppState {
     pub(crate) control_enabled: bool,
     /// Context menu open for this track id (None = closed).
     pub(crate) context_menu: Option<String>,
+    /// The playlist row copy the open song menu belongs to (set only by
+    /// playlist page rows), so removing acts on that copy alone.
+    pub(crate) context_entry: Option<PlaylistEntry>,
     /// Playlist menu open for this playlist id (None = closed).
     pub(crate) pl_menu: Option<String>,
     /// Selector menu open (None = closed): sort picks and settings picks

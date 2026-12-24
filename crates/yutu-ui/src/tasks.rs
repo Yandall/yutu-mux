@@ -914,6 +914,70 @@ impl AppState {
         )
     }
 
+    /// Remove one copy of a song a server playlist holds more than once
+    /// (best effort). `copy` is the pending row's `occurrence/keep`:
+    /// the server drops that copy only while more than `keep` remain.
+    #[cfg(feature = "innertube")]
+    pub(crate) fn playlist_remove_one_sync_task(
+        playlist_id: String,
+        track_id: String,
+        copy: String,
+    ) -> iced::Task<Message> {
+        if !Self::is_server_playlist(&playlist_id) || !Self::has_session() {
+            return iced::Task::none();
+        }
+        iced::Task::perform(
+            async move {
+                let result = match Self::session_backend().await {
+                    Ok(b) => Self::remove_copy(&b, &playlist_id, &track_id, Some(&copy)).await,
+                    Err(e) => Err(e),
+                };
+                (playlist_id, track_id, copy, result)
+            },
+            |(playlist_id, track_id, copy, result)| {
+                Self::removed_copy_msg(playlist_id, track_id, Some(copy), result)
+            },
+        )
+    }
+
+    /// `occurrence/keep` (a one-copy remove's pending title) as the
+    /// server's keep rule; anything else reads as no rule.
+    #[cfg(feature = "innertube")]
+    pub(crate) fn parse_remove_copy(copy: &str) -> Option<yutu_core::PlaylistKeep> {
+        let (occurrence, keep) = copy.split_once('/')?;
+        Some(yutu_core::PlaylistKeep {
+            occurrence: occurrence.trim().parse().ok()?,
+            keep: keep.trim().parse().ok()?,
+        })
+    }
+
+    /// Server remove for a pending or fresh row: every copy without
+    /// `copy`, one copy with it. A `copy` that does not parse removes
+    /// nothing (never every copy: the user asked for one).
+    #[cfg(feature = "innertube")]
+    pub(crate) async fn remove_copy(
+        backend: &yutu_core::InnertubeBackend,
+        playlist_id: &str,
+        track_id: &str,
+        copy: Option<&str>,
+    ) -> Result<(), String> {
+        match copy {
+            None => {
+                backend
+                    .remove_from_server_playlist(playlist_id, track_id)
+                    .await
+            }
+            Some(c) => match Self::parse_remove_copy(c) {
+                Some(keep) => {
+                    backend
+                        .remove_from_server_playlist_keeping(playlist_id, track_id, Some(keep))
+                        .await
+                }
+                None => Ok(()),
+            },
+        }
+    }
+
     /// Rename a server playlist (best effort).
     /// Sends `browse/edit_playlist` with `ACTION_SET_PLAYLIST_NAME`.
     #[cfg(feature = "innertube")]
@@ -1034,6 +1098,16 @@ impl AppState {
     /// Offline builds: server sync is a no-op (local state is the truth).
     #[cfg(not(feature = "innertube"))]
     pub(crate) fn playlist_delete_sync_task(_playlist_id: String) -> iced::Task<Message> {
+        iced::Task::none()
+    }
+
+    /// Offline builds: server sync is a no-op (local state is the truth).
+    #[cfg(not(feature = "innertube"))]
+    pub(crate) fn playlist_remove_one_sync_task(
+        _playlist_id: String,
+        _track_id: String,
+        _copy: String,
+    ) -> iced::Task<Message> {
         iced::Task::none()
     }
 
@@ -1288,9 +1362,10 @@ impl AppState {
                 Self::added_msg(pid, tid, result)
             }
             "remove" => {
+                // A title makes it a one-copy remove (`occurrence/keep`).
                 let (pid, tid) = (playlist_id?, track_id?);
-                let result = backend.remove_from_server_playlist(&pid, &tid).await;
-                Self::removed_msg(pid, tid, result)
+                let result = Self::remove_copy(backend, &pid, &tid, title.as_deref()).await;
+                Self::removed_copy_msg(pid, tid, title, result)
             }
             "delete" => {
                 let pid = playlist_id?;
@@ -1351,11 +1426,24 @@ impl AppState {
         track_id: String,
         result: Result<(), String>,
     ) -> Message {
+        Self::removed_copy_msg(playlist_id, track_id, None, result)
+    }
+
+    /// Result message for one server playlist remove, every copy
+    /// (`copy` None) or one copy (`occurrence/keep`).
+    #[cfg(feature = "innertube")]
+    pub(crate) fn removed_copy_msg(
+        playlist_id: String,
+        track_id: String,
+        copy: Option<String>,
+        result: Result<(), String>,
+    ) -> Message {
         Message::ServerPlaylistSynced {
             detail: format!("YouTube remove of {track_id} from {playlist_id} failed"),
             op: PlaylistSyncOp::Remove {
                 playlist_id,
                 track_id,
+                copy,
             },
             result,
         }

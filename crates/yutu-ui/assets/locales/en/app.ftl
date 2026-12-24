@@ -13,6 +13,7 @@ radio-of = Radio of { $title } - { $artist }
 start-mix = Start mix
 add-to-queue = Add to queue
 remove-from-queue = Remove from queue
+remove-from-this-playlist = Remove from this playlist
 remove-from-autoplay = Remove from autoplay
 show-all = Show all
 show-more-older = Show more ({ $n } older)

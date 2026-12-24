@@ -1095,3 +1095,57 @@ fn pending_order_push_is_one_per_playlist() {
     s.clear_pending_titled("order", "PL2", "x\ny").unwrap();
     assert!(!s.has_playlist_pending("PL2").unwrap());
 }
+
+#[test]
+fn removing_one_playlist_entry_keeps_the_other_copy() {
+    use crate::models::Track;
+    let s = LibraryStore::in_memory().unwrap();
+    let mk = |id: &str| Track {
+        id: id.into(),
+        title: format!("Song {id}"),
+        artist: "Someone".into(),
+        album: None,
+        album_id: None,
+        duration_secs: 200,
+        thumbnail_url: None,
+        thumbnail_large_url: None,
+        plays: None,
+        is_video: false,
+        explicit: false,
+    };
+    // Server lists may hold one song twice (sync mirrors them as is).
+    let tracks = [mk("a"), mk("dup"), mk("b"), mk("dup"), mk("c")];
+    s.sync_server_playlist("PLx", "Rock", &tracks).unwrap();
+    s.remove_playlist_entry("PLx", "dup", 1).unwrap();
+    let ids = |s: &LibraryStore| -> Vec<String> {
+        s.user_playlists().unwrap()[0]
+            .tracks
+            .iter()
+            .map(|t| t.id.clone())
+            .collect()
+    };
+    assert_eq!(ids(&s), ["a", "dup", "b", "c"]);
+    // Positions stay contiguous, so later adds and reorders still work.
+    s.add_to_playlist("PLx", &mk("d")).unwrap();
+    assert_eq!(ids(&s), ["a", "dup", "b", "c", "d"]);
+    // Past the last copy clamps to it; a missing song is a no-op.
+    s.remove_playlist_entry("PLx", "dup", 5).unwrap();
+    s.remove_playlist_entry("PLx", "ghost", 0).unwrap();
+    assert_eq!(ids(&s), ["a", "b", "c", "d"]);
+}
+
+#[test]
+fn one_copy_removes_stay_queued_and_clear_exactly() {
+    let s = LibraryStore::in_memory().unwrap();
+    s.record_pending("remove", Some("PLx"), Some("dup"), Some("0/2"))
+        .unwrap();
+    s.record_pending("remove", Some("PLx"), Some("dup"), Some("0/1"))
+        .unwrap();
+    assert_eq!(s.pending_ops().unwrap().len(), 2);
+    // A confirmed push clears only its own row.
+    s.clear_pending_exact("remove", Some("PLx"), Some("dup"), Some("0/2"))
+        .unwrap();
+    let left = s.pending_ops().unwrap();
+    assert_eq!(left.len(), 1);
+    assert_eq!(left[0].title.as_deref(), Some("0/1"));
+}

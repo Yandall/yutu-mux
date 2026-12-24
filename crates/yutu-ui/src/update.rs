@@ -1399,6 +1399,52 @@ impl AppState {
                     }
                 }
             }
+            Message::RemovePlaylistEntry {
+                playlist_id,
+                track_id,
+                occurrence,
+            } => {
+                let playlist_id = yutu_core::canonical_playlist_id(&playlist_id);
+                let Some(i) = self.user_playlists.iter().position(|p| p.id == playlist_id) else {
+                    self.status = self.language.playlist_readonly(&playlist_id);
+                    return iced::Task::none();
+                };
+                let copies: Vec<usize> = self.user_playlists[i]
+                    .tracks
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, t)| t.id == track_id)
+                    .map(|(k, _)| k)
+                    .collect();
+                self.close_menu();
+                self.pl_hover = None;
+                self.pl_action_hover = None;
+                // One copy (or none): the plain remove, same as the flyout.
+                if copies.len() < 2 {
+                    return self.update(Message::RemoveFromPlaylist {
+                        playlist_id,
+                        track_id,
+                    });
+                }
+                let at = copies
+                    .get(occurrence)
+                    .or(copies.last())
+                    .copied()
+                    .unwrap_or(0);
+                let occurrence = copies.iter().position(|&k| k == at).unwrap_or(0);
+                let keep = copies.len() - 1;
+                let title = self.user_playlists[i].title.clone();
+                self.user_playlists[i].tracks.remove(at);
+                self.persist_playlist_entry_removed(&playlist_id, &track_id, occurrence);
+                self.refresh_playlist_added(&playlist_id);
+                let copy = format!("{occurrence}/{keep}");
+                if Self::is_server_playlist(&playlist_id) {
+                    self.record_pending("remove", Some(&playlist_id), Some(&track_id), Some(&copy));
+                }
+                self.status = self.language.removed_track_playlist(&track_id, &title);
+                self.publish_mpris();
+                return Self::playlist_remove_one_sync_task(playlist_id, track_id, copy);
+            }
             Message::RequestDeletePlaylist(id) => {
                 self.close_menu();
                 // Same either-form rule as adds (see AddToPlaylist).
@@ -1878,19 +1924,7 @@ impl AppState {
                     // scoped key (`playlist:id` on this route); only it
                     // derives, so another list's hover never moves the
                     // detail highlight.
-                    if let (Some(id), Route::PlaylistDetail(pid)) = (
-                        h.as_deref().and_then(|k| k.strip_prefix("playlist:")),
-                        &self.route,
-                    ) {
-                        if let Some(p) = self.find_playlist(pid) {
-                            let ordered = self.playlist_ordered_tracks(&p);
-                            self.pl_hover = ordered.iter().position(|t| t.id == id);
-                        } else {
-                            self.pl_hover = None;
-                        }
-                    } else {
-                        self.pl_hover = None;
-                    }
+                    self.pl_hover = h.as_deref().and_then(|k| self.pl_hover_for_key(k));
                 }
                 // Entering a non-queue row drops stale queue hovers so a
                 // press there never arms a drag off old state.
@@ -1905,21 +1939,12 @@ impl AppState {
                 if self.hovered_track.as_deref() == Some(id.as_str()) {
                     self.hovered_track = None;
                 }
-                // Clear the derived playlist hover when its row exits.
-                if let Route::PlaylistDetail(pid) = &self.route {
-                    if let Some(p) = self.find_playlist(pid) {
-                        let ordered = self.playlist_ordered_tracks(&p);
-                        if self
-                            .pl_hover
-                            .and_then(|i| ordered.get(i))
-                            .is_some_and(|t| t.id == id)
-                        {
-                            self.pl_hover = None;
-                        }
-                    } else {
-                        self.pl_hover = None;
-                    }
-                } else if self.pl_hover.is_some() {
+                // Clear the derived playlist hover when its row exits
+                // (a fast move onto the next row may have set it already).
+                let off_page = !matches!(self.route, Route::PlaylistDetail(_));
+                if off_page
+                    || (self.pl_hover.is_some() && self.pl_hover == self.pl_hover_for_key(&id))
+                {
                     self.pl_hover = None;
                 }
             }
@@ -2433,6 +2458,17 @@ impl AppState {
                 self.lit_scroll(key);
                 self.scroll_offsets.insert(key, y.max(0.0));
                 return self.sweep_visible_art(key, false);
+            }
+            Message::OpenPlaylistEntryMenu {
+                playlist_id,
+                index,
+                track_id,
+            } => {
+                let task = self.update(Message::OpenContext(track_id.clone()));
+                self.context_entry = self
+                    .playlist_entry_at(&playlist_id, index)
+                    .filter(|e| e.track_id == track_id);
+                return task;
             }
             Message::OpenContext(id) => {
                 self.show_suggest = false;
@@ -4127,13 +4163,24 @@ impl AppState {
                     PlaylistSyncOp::Remove {
                         playlist_id,
                         track_id,
+                        copy,
                     } => {
                         if let Ok(store) = LibraryStore::open(&self.library_path) {
-                            let _ = store.clear_pending(
-                                "remove",
-                                Some(playlist_id.as_str()),
-                                Some(track_id.as_str()),
-                            );
+                            let _ = match copy {
+                                // Only this exact one-copy push: a newer
+                                // one for the same song stays queued.
+                                Some(copy) => store.clear_pending_exact(
+                                    "remove",
+                                    Some(playlist_id.as_str()),
+                                    Some(track_id.as_str()),
+                                    Some(copy.as_str()),
+                                ),
+                                None => store.clear_pending(
+                                    "remove",
+                                    Some(playlist_id.as_str()),
+                                    Some(track_id.as_str()),
+                                ),
+                            };
                         }
                     }
                     PlaylistSyncOp::Delete { playlist_id } => {
