@@ -49,7 +49,9 @@ Native Rust YouTube Music desktop app. Iced UI (no webview). Linux, macOS, and W
   tail, true shuffle, repeat, and drag-to-reorder.
 - **Fits your desktop**: MPRIS and media keys (Windows media flyout
   too), Last.fm and ListenBrainz scrobbling, a responsive layout from
-  phone-sized windows to ultrawide, English and Spanish UI, and in-app
+  phone-sized windows to ultrawide, a UI in 12 languages (English,
+  Spanish, Portuguese, French, German, Italian, Russian, Turkish,
+  Indonesian, Japanese, Korean and Simplified Chinese), and in-app
   updates.
 - **Scriptable**: an opt-in local control socket lets you drive the
   running app with `yutu-mux ctl` (see [docs/CONTROL.md](docs/CONTROL.md)).

@@ -92,7 +92,7 @@ impl AppState {
             // grows while focused.
             self.edit_menu(
                 pill_search_input(
-                    self.language.history_filter_placeholder(),
+                    &self.language.history_filter_placeholder(),
                     &self.history_filter,
                     Message::HistoryFilterChanged,
                     self.history_search_width(),
@@ -2865,7 +2865,7 @@ impl AppState {
             .search_full_width()
             .min(self.content_width())
             .max(160.0);
-        let collapsed = (text_line_width(self.language.history_filter_placeholder())
+        let collapsed = (text_line_width(&self.language.history_filter_placeholder())
             + PL_SEARCH_CHROME)
             .min(full);
         collapsed + (full - collapsed) * ease_in_out(self.pl_search_expand)
@@ -2901,7 +2901,7 @@ impl AppState {
         };
         let room = info_w - PILL_H - shuffle_w - 2.0 * 8.0 - menu_w - 4.0;
         let full = self.search_full_width().min(room.max(0.0));
-        let collapsed = (text_line_width(self.language.playlist_filter_placeholder())
+        let collapsed = (text_line_width(&self.language.playlist_filter_placeholder())
             + PL_SEARCH_CHROME)
             .min(full);
         collapsed + (full - collapsed) * ease_in_out(self.pl_search_expand)
@@ -2913,7 +2913,7 @@ impl AppState {
         // Collapsed at rest (just wide enough for the whole
         // placeholder), grows to full while focused (eased).
         let collapsed =
-            (text_line_width(self.language.search_placeholder()) + SEARCH_PILL_CHROME).min(full);
+            (text_line_width(&self.language.search_placeholder()) + SEARCH_PILL_CHROME).min(full);
         let w = collapsed + (full - collapsed) * ease_in_out(self.search_expand);
         let left = self.search_pill_left().clamp(0.0, ww.max(0.0));
         (left, w.min(ww).max(0.0))
@@ -2979,7 +2979,7 @@ impl AppState {
             row![
                 icon("search", 14.0, tk().text_muted),
                 self.edit_menu(
-                    text_input(self.language.search_placeholder(), &self.search_query)
+                    text_input(&self.language.search_placeholder(), &self.search_query)
                         .style(search_inner_input)
                         .id(SEARCH_INPUT_ID)
                         .on_input(Message::HomeSearchChanged)
@@ -4395,7 +4395,7 @@ impl AppState {
                         ),
                         self.edit_menu(
                             pill_search_input(
-                                self.language.playlist_filter_placeholder(),
+                                &self.language.playlist_filter_placeholder(),
                                 &self.playlist_filter,
                                 Message::PlaylistFilterChanged,
                                 self.pl_search_width(),

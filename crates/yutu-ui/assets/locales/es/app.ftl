@@ -518,6 +518,10 @@ reading-library = Leyendo la biblioteca y contactando YouTube Music…
 
 ## Errors (status bar, shown in all builds)
 
+# Lowercase words, comma separated: every failure message below (and
+# every other failure line) contains one, no info line does. Release
+# builds show only status lines that contain one.
+failure-markers = fall, error
 fail-search = Búsqueda fallida
 fail-mix = Error de mezcla
 fail-sync = Error de sincronización
