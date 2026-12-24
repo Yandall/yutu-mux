@@ -224,8 +224,8 @@ impl AppState {
             artist_pages: HashMap::new(),
             home_feed: Default::default(),
             home_backdrop: crate::home_backdrop::HomeGradient::random().glow(),
-            home_lava_t: 0.0,
-            home_lava_at: None,
+            lava_t: 0.0,
+            lava_at: None,
             main_focused: true,
             artist_pages_order: Vec::new(),
             artist_page_loading: None,
@@ -329,6 +329,7 @@ impl AppState {
             artwork_loading: HashSet::new(),
             art_blur: HashMap::new(),
             art_blur_tone: HashMap::new(),
+            art_lava: HashMap::new(),
             art_blur_loading: HashSet::new(),
             artwork_failed: HashMap::new(),
             hydrate_cooldown: HashMap::new(),
@@ -848,12 +849,10 @@ impl AppState {
         let frames = iced::window::frames().map(|_| Message::Frame(std::time::Instant::now()));
         #[cfg(not(feature = "debug-panel"))]
         let frames = iced::Subscription::none();
-        // Home glow lava lamp: only while it can be seen moving.
+        // Glow lava lamp: only while one can be seen moving.
         let lava = if self.lava_running() {
-            iced::time::every(std::time::Duration::from_millis(
-                crate::home_backdrop::LAVA_TICK_MS,
-            ))
-            .map(|_| Message::LavaTick)
+            iced::time::every(std::time::Duration::from_millis(crate::lava::LAVA_TICK_MS))
+                .map(|_| Message::LavaTick)
         } else {
             iced::Subscription::none()
         };

@@ -455,11 +455,11 @@ pub struct AppState {
     /// Home's top glow: a gradient picked once per launch
     /// (`home_backdrop.rs`), rastered once.
     pub(crate) home_backdrop: crate::home_backdrop::HomeGlow,
-    /// Lava lamp clock (seconds the Home glow has moved) and its last
-    /// tick (`home_backdrop.rs`).
-    pub(crate) home_lava_t: f32,
-    pub(crate) home_lava_at: Option<std::time::Instant>,
-    /// The main window has focus (the Home glow only moves then).
+    /// Lava lamp clock (seconds the glows' blobs have moved) and its
+    /// last tick (`lava.rs`).
+    pub(crate) lava_t: f32,
+    pub(crate) lava_at: Option<std::time::Instant>,
+    /// The main window has focus (the glows only move then).
     pub(crate) main_focused: bool,
     pub(crate) artist_pages_order: Vec<String>,
     /// In-flight shelf page fetch (channel id).
@@ -656,6 +656,8 @@ pub struct AppState {
     /// Light and dark tones of each decoded glow (`art_tones`), so the
     /// backdrop veils can keep text readable over bright or dark art.
     pub(crate) art_blur_tone: HashMap<String, (yutu_core::theme::Rgba, yutu_core::theme::Rgba)>,
+    /// Lava blobs drifting over each decoded glow (`lava.rs`).
+    pub(crate) art_lava: HashMap<String, crate::lava::Lava>,
     pub(crate) art_blur_loading: HashSet<String>,
     /// Failed artwork URLs with the failure instant: sketchy or removed
     /// covers are not refetched for a cooldown (stops retry loops when

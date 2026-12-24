@@ -128,15 +128,20 @@ pub(crate) fn blur(rgba: &[u8], px: u32) -> Vec<u8> {
 pub(crate) struct FavoritesCover {
     pub(crate) image: Handle,
     pub(crate) glow: Handle,
+    /// Lava blobs drifting over the glow.
+    pub(crate) lava: crate::lava::Lava,
 }
 
 impl FavoritesCover {
     pub(crate) fn build(spec: CoverSpec, glow_px: u32) -> Self {
         let rgba = render(spec);
         let glow = blur(&rgba, glow_px);
+        let lava = crate::lava::Lava::from_glow(&glow, glow_px)
+            .unwrap_or_else(|| crate::lava::Lava::new([[0; 3]; 3], crate::lava::LAVA_HOMES));
         Self {
             image: Handle::from_rgba(COVER_PX, COVER_PX, rgba),
             glow: Handle::from_rgba(glow_px, glow_px, glow),
+            lava,
         }
     }
 }

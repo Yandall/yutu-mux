@@ -619,6 +619,24 @@ impl AppState {
         self.artist_photo(&self.resolve_artist_name(route_id))
     }
 
+    /// Banner of an artist page: the wide header image of the
+    /// artist's YouTube Music page once it landed. While the page is
+    /// still loading the slot stays a placeholder (never the square
+    /// photo that the banner would replace a second later); a page
+    /// without one, offline or failed, falls back to the header photo.
+    pub(crate) fn artist_banner_url(&self, route_id: &str) -> Option<String> {
+        if let Some(url) = self
+            .artist_page(route_id)
+            .and_then(|p| p.thumbnail_url.as_deref())
+        {
+            return Some(yutu_core::banner_thumb_url(url, ARTIST_BANNER_FETCH_W));
+        }
+        if self.artist_header_loading(route_id) {
+            return None;
+        }
+        self.artist_header_photo(route_id)
+    }
+
     /// The channel behind an artist route is still being looked up,
     /// or its page or top songs are in flight.
     pub(crate) fn artist_header_loading(&self, route_id: &str) -> bool {

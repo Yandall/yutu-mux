@@ -33,6 +33,8 @@
 - Home has a soft color glow at the top, one color or two matching
   colors, picked fresh at each launch (#190). It drifts slowly, like a
   lava lamp, while Home is on screen (off with animations).
+- The cover glows on playlist, album and artist pages and behind Now
+  Playing drift like a lava lamp too, in the cover's own colors (#208).
 - Playlists show an info icon by the song count when YouTube Music counts
   songs that are private or removed, saying how many cannot play (#200).
 - Signing in over an existing library now asks first: keep your
@@ -101,6 +103,8 @@
   stanza gaps), just without a highlighted line or edge fade.
 - Playlist covers show a grid of four album covers, like YouTube Music,
   once a playlist has songs from four different albums (#203).
+- Artist pages open with a wide banner photo and the artist's name over
+  it, in place of the round picture (#208).
 - Artist pictures are round everywhere, like on YouTube Music (#190).
 - Album and artist pages show their total length like playlists
   ("1 h 58 min") instead of minutes and seconds (#202).

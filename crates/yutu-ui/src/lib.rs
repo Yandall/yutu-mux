@@ -78,6 +78,7 @@ mod home_backdrop;
 mod home_feed;
 #[cfg(all(test, feature = "innertube"))]
 mod home_feed_tests;
+mod lava;
 pub(crate) use explicit::*;
 mod library_ops;
 mod lifecycle;

@@ -3985,7 +3985,7 @@ impl AppState {
                         Message::StartRadio(seed.id.clone()),
                     ),
                 };
-                let photo = self.artist_header_photo(id);
+                let banner = self.artist_banner_url(id);
                 // Header numbers come from the server's full list (its
                 // stated song count and length); the local catalog
                 // counts only stand in offline or after a failed fetch.
@@ -4030,28 +4030,24 @@ impl AppState {
                         .padding(11)
                         .into(),
                 );
-                // Right-click anywhere on the header opens the same menu.
+                // Banner with the name over it, the actions below;
+                // right-click anywhere on the header opens the menu.
                 let header = mouse_area(
-                    self.hero_header(
-                        photo.as_deref(),
-                        160.0,
-                        true,
-                        column![
-                            text(self.language.artist_label())
-                                .size(12)
-                                .color(tk().text_muted),
-                            text(name.clone()).size(34).font(bold_font()),
-                            self.meta_line(pending || self.artist_songs_fetching(id), meta),
-                            iced::widget::Row::with_children(actions)
-                                .spacing(8)
-                                .align_y(iced::alignment::Vertical::Center)
-                                .wrap()
-                                .vertical_spacing(8),
-                        ]
-                        .spacing(6)
-                        .width(Fill)
-                        .into(),
-                    ),
+                    column![
+                        self.artist_banner(
+                            banner.as_deref(),
+                            name.clone(),
+                            pending || self.artist_songs_fetching(id),
+                            meta,
+                        ),
+                        iced::widget::Row::with_children(actions)
+                            .spacing(8)
+                            .align_y(iced::alignment::Vertical::Center)
+                            .wrap()
+                            .vertical_spacing(8),
+                    ]
+                    .spacing(12)
+                    .width(Fill),
                 )
                 .on_right_press(Message::OpenArtistMenu(menu_id));
                 column![header, self.popular_section(popular, show_all), below,]
@@ -5989,25 +5985,14 @@ impl AppState {
             .width(Fill)
             .height(Fill)
             .into()];
-        // Home: the lava lamp blobs drift over its gradient.
-        if self.route == Route::Home {
-            let glow = &self.home_backdrop;
-            let frames = glow.frames(self.home_lava_t, self.window_w(), PAGE_BACKDROP_H);
-            for (blob, f) in glow.blobs.iter().zip(frames) {
-                layers.push(
-                    pin(image(blob.handle.clone())
-                        .content_fit(iced::ContentFit::Fill)
-                        .filter_method(image::FilterMethod::Linear)
-                        .opacity(PAGE_BACKDROP_OPACITY)
-                        .width(iced::Length::Fixed(f.w))
-                        .height(iced::Length::Fixed(f.h)))
-                    .x(f.x)
-                    .y(f.y)
-                    .width(Fill)
-                    .height(Fill)
-                    .into(),
-                );
-            }
+        // The lava lamp blobs drift over the glow (`lava.rs`).
+        if let Some(lava) = self.page_lava() {
+            layers.extend(lava.layers(
+                self.lava_t,
+                self.window_w(),
+                PAGE_BACKDROP_H,
+                PAGE_BACKDROP_OPACITY,
+            ));
         }
         layers.push(
             container(Space::new())
@@ -6076,9 +6061,10 @@ impl AppState {
         .width(Fill)
         .height(Fill);
         let blur = self.queue.current().and_then(|t| self.track_blur(t));
-        // Fixed four slots (surface, glow, veil, content): a changing
-        // layer count would rebuild the content and reset the lyrics
-        // scroll on every song change.
+        let has_glow = blur.is_some();
+        // Fixed five slots (surface, glow, blobs, veil, content): a
+        // changing layer count would rebuild the content and reset the
+        // lyrics scroll on every song change.
         let (glow, veil): (iced::Element<'_, Message>, iced::Element<'_, Message>) = match blur {
             Some(handle) => (
                 image(handle)
@@ -6101,6 +6087,31 @@ impl AppState {
             ),
             None => (Space::new().into(), Space::new().into()),
         };
+        // Lava blobs over the glow, clipped to a box inset far enough
+        // (0.3 of the corner radius) to stay inside the rounded sheet.
+        let blobs: iced::Element<'_, Message> = match self.np_lava().filter(|_| has_glow) {
+            Some(lava) => {
+                let t = self.lava_t;
+                let inset = 0.3 * tk().shape.card;
+                container(iced::widget::responsive(move |size| {
+                    Stack::with_children(lava.layers(
+                        t,
+                        size.width,
+                        size.height,
+                        NP_BACKDROP_OPACITY,
+                    ))
+                    .width(Fill)
+                    .height(Fill)
+                    .into()
+                }))
+                .padding(inset)
+                .clip(true)
+                .width(Fill)
+                .height(Fill)
+                .into()
+            }
+            None => Space::new().into(),
+        };
         let layers: Vec<iced::Element<'_, Message>> = vec![
             container(Space::new())
                 .style(card_bg)
@@ -6108,6 +6119,7 @@ impl AppState {
                 .height(Fill)
                 .into(),
             glow,
+            blobs,
             veil,
             content.into(),
         ];

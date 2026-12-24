@@ -9783,11 +9783,11 @@ fn home_glow_moves_only_while_it_can_be_seen() {
     // Clock: real time between ticks, capped so a pause never jumps.
     let t0 = std::time::Instant::now();
     s.lava_tick(t0);
-    assert_eq!(s.home_lava_t, 0.0);
+    assert_eq!(s.lava_t, 0.0);
     s.lava_tick(t0 + std::time::Duration::from_millis(40));
-    assert!((s.home_lava_t - 0.04).abs() < 1e-4);
+    assert!((s.lava_t - 0.04).abs() < 1e-4);
     s.lava_tick(t0 + std::time::Duration::from_secs(60));
-    assert!(s.home_lava_t < 0.25, "{}", s.home_lava_t);
+    assert!(s.lava_t < 0.25, "{}", s.lava_t);
     // Window focus pauses it (and still drops the hover latch path).
     let _ = s.update(Message::MainFocus(false));
     assert!(!s.lava_running());
@@ -10006,7 +10006,7 @@ fn snapshot_artist_page() -> yutu_core::ArtistPage {
         about: Default::default(),
         actions: Default::default(),
         name: "Queen".into(),
-        thumbnail_url: None,
+        thumbnail_url: Some("https://example.invalid/banner=w2880-h1200-p-l90-rj".into()),
         shelves: vec![
             ArtistShelf {
                 title: "Albums".into(),
@@ -10152,7 +10152,7 @@ fn layout_snapshots() {
                     .unwrap_or_else(|| crate::home_backdrop::HomeGradient::duo(232.0, 0)),
             );
             // Lava lamp moment in seconds (`YUTU_SNAPSHOT_LAVA_T=12`).
-            s.home_lava_t = std::env::var("YUTU_SNAPSHOT_LAVA_T")
+            s.lava_t = std::env::var("YUTU_SNAPSHOT_LAVA_T")
                 .ok()
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(0.0);
@@ -10416,6 +10416,30 @@ fn layout_snapshots() {
                         channel_id: "UCq".into(),
                         result: Ok(snapshot_artist_page()),
                     });
+                    // A made-up banner photo (dark and bright bands),
+                    // so the fade under the name shows.
+                    if let Some(url) = s.artist_banner_url("Queen") {
+                        // Half the URL's size: the headless renderer drops
+                        // raw images this wide (the crop then clamps to
+                        // the whole image; `banner_crop` has unit tests).
+                        let (bw, bh) = (720u32, 300u32);
+                        let mut px = Vec::with_capacity((bw * bh * 4) as usize);
+                        for y in 0..bh {
+                            for x in 0..bw {
+                                let v = (110.0
+                                    + 90.0 * ((x as f32 / 54.0).sin() * (y as f32 / 69.0).cos()))
+                                    as u8;
+                                px.extend_from_slice(&[v, v, v.saturating_add(10), 255]);
+                            }
+                        }
+                        s.artwork.insert(
+                            url,
+                            (
+                                iced::widget::image::Handle::from_rgba(bw, bh, px),
+                                std::time::Instant::now(),
+                            ),
+                        );
+                    }
                     // Signed in: Subscribe pill plus the header menu
                     // (Copy link, Don't recommend) open.
                     #[cfg(feature = "innertube")]
@@ -15683,8 +15707,43 @@ fn blur_decode_records_cover_tones() {
         rgba: Some([250u8, 250, 250, 255].repeat(px)),
     });
     assert!(s.art_blur.contains_key(&url));
-    let (light, _) = s.art_blur_tone[&url];
-    assert_eq!(light, yutu_core::theme::Rgba::rgb(250, 250, 250));
+    // The lava blobs drift over the glow: the light tone is the
+    // brightest of the cover and its (lifted) blobs.
+    let lava = &s.art_lava[&url];
+    let (light, dark) = s.art_blur_tone[&url];
+    assert_eq!(light, lava.brightest());
+    assert!(light.luminance() >= yutu_core::theme::Rgba::rgb(250, 250, 250).luminance());
+    assert_eq!(dark, yutu_core::theme::Rgba::rgb(250, 250, 250));
+}
+
+#[test]
+fn cover_glows_drift_on_pages_and_now_playing() {
+    let mut s = test_state();
+    let _ = s.update(Message::WindowResized(iced::Size::new(1280.0, 800.0)));
+    let _ = s.update(Message::CreatePlaylist("Glow".into()));
+    let i = s
+        .user_playlists
+        .iter()
+        .position(|p| p.title == "Glow")
+        .unwrap();
+    let mut t = mk_track("g1", "First", "A");
+    t.thumbnail_url = Some("https://example.invalid/lava.jpg".into());
+    s.user_playlists[i].tracks = vec![t];
+    let pid = s.user_playlists[i].id.clone();
+    let _ = s.update(Message::OpenPlaylist(pid));
+    assert!(s.page_lava().is_none());
+    assert!(!s.lava_running());
+    let url = s.page_backdrop_url().unwrap();
+    let px = (ART_BLUR_PX * ART_BLUR_PX) as usize;
+    let _ = s.update(Message::ArtBlurReady {
+        url,
+        rgba: Some([30u8, 120, 200, 255].repeat(px)),
+    });
+    assert!(s.page_lava().is_some());
+    assert!(s.lava_running());
+    // Scrolled past the band and nothing playing: rests.
+    let _ = s.update(Message::Scrolled("body", PAGE_BACKDROP_H + 1.0));
+    assert!(!s.lava_running());
 }
 
 /// Opener guard: `open::that` blocks until the launched opener exits
@@ -18297,4 +18356,24 @@ fn artist_header_never_flashes_a_library_cover_while_loading() {
     assert!(s
         .artist_header_photo("Skillet")
         .is_some_and(|u| u.contains("album.jpg")));
+}
+
+#[test]
+fn artist_banner_prefers_the_page_header_image() {
+    let mut s = test_state();
+    s.artist_alias.insert("Queen".into(), "UCq".into());
+    // No page yet: the banner falls back to the header photo (none here).
+    assert_eq!(s.artist_banner_url("Queen"), s.artist_header_photo("Queen"));
+    let mut page = yutu_core::ArtistPage {
+        name: "Queen".into(),
+        thumbnail_url: Some("https://lh3.example/q=w2880-h1200-p-l90-rj".into()),
+        ..Default::default()
+    };
+    page.shelves.clear();
+    s.artist_pages.insert("UCq".into(), page);
+    // The wide header image, resized with its aspect kept.
+    assert_eq!(
+        s.artist_banner_url("Queen").as_deref(),
+        Some("https://lh3.example/q=w1440-h600-p-l90-rj")
+    );
 }

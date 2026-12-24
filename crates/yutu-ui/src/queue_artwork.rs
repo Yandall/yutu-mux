@@ -1019,13 +1019,14 @@ impl AppState {
             Route::Artist(id) => {
                 let name = self.resolve_artist_name(id);
                 let mut slots = Vec::new();
-                // Header photo (top of page).
-                if let Some(url) = self.artist_header_photo(id) {
+                // Header banner (top of page).
+                if let Some(url) = self.artist_banner_url(id) {
                     slots.push((url, BODY_PAD));
                 }
                 let popular: Vec<Track> =
                     self.artist_display_tracks(id).into_iter().take(5).collect();
-                let pop_y0 = BODY_PAD + 160.0 + 12.0 + SECTION_H;
+                // Banner, then the action pills row, then Popular.
+                let pop_y0 = BODY_PAD + self.artist_banner_h() + 12.0 + PILL_H + 12.0 + SECTION_H;
                 slots.extend(Self::track_row_slots(&popular, pop_y0, ROW_PITCH));
                 let below_y0 = pop_y0 + popular.len() as f32 * ROW_PITCH + 12.0;
                 let shelf_slots = self.artist_shelf_art_slots(id, below_y0);
