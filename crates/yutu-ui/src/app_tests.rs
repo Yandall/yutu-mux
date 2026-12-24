@@ -5877,8 +5877,9 @@ fn queue_slots_use_divider_pitch() {
 fn grid_cols_follow_center_width() {
     let mut s = test_state();
     let _ = s.update(Message::WindowResized(iced::Size::new(1280.0, 800.0)));
-    // (1280 - 16 - 235 - 8 - 285 - 8 - 40) capped at 1110, / 166.
-    assert_eq!(s.grid_cols(), 4);
+    // (1280 - 16 - 235 - 8 - 285 - 8 - 40) = 688, / (HOME_CARD_W + 10).
+    assert_eq!(s.content_width(), 688.0);
+    assert_eq!(s.grid_cols(), 3);
 }
 
 #[test]
