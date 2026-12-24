@@ -32,6 +32,8 @@ mod info;
 #[cfg(test)]
 mod info_tests;
 pub use info::{InfoMsg, InfoTarget};
+mod save_to_playlist;
+pub use save_to_playlist::{SaveMsg, SaveTarget};
 mod radio;
 #[cfg(feature = "recognize")]
 mod recognize;

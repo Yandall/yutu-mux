@@ -1689,53 +1689,69 @@ fn playlist_crud() {
 }
 
 #[test]
-fn playlist_submenu_toggles_and_closes_with_menu() {
+fn save_dialog_opens_from_the_song_menu_and_esc_closes_it() {
+    use crate::save_to_playlist::{SaveMsg, SaveTarget};
     let mut s = test_state();
     let _ = s.update(Message::OpenContext("m1".into()));
-    assert!(s.submenu_playlists_for.is_none());
-    let _ = s.update(Message::TogglePlaylistSubmenu("m1".into()));
-    assert_eq!(s.submenu_playlists_for.as_deref(), Some("m1"));
-    let _ = s.update(Message::TogglePlaylistSubmenu("m1".into()));
-    assert!(s.submenu_playlists_for.is_none());
-    // Dismissing the menu drops the flyout too.
-    let _ = s.update(Message::TogglePlaylistSubmenu("m1".into()));
-    let _ = s.update(Message::CloseContext);
+    let _ = s.update(Message::Save(SaveMsg::Open(SaveTarget::Song("m1".into()))));
+    // The menu closes behind the dialog.
     assert!(s.context_menu.is_none());
-    assert!(s.submenu_playlists_for.is_none());
-    // Closing the menu also drops hover state, so a stale hot
-    // flag can never pin the next menu's panel open.
-    assert!(!s.submenu_trigger_hot && !s.submenu_fly_hot);
-    assert!(s.submenu_hot_at.is_none());
+    assert_eq!(s.save.open, Some(SaveTarget::Song("m1".into())));
+    assert!(s.modal_open());
+    let _ = s.view();
+    // Esc closes it and drops the filter.
+    let _ = s.update(Message::Save(SaveMsg::Filter("gy".into())));
+    let _ = s.update(Message::CloseContext);
+    assert!(s.save.open.is_none());
+    assert!(s.save.filter.is_empty());
+    assert!(!s.modal_open());
 }
 
 #[test]
-fn playlist_submenu_hover_opens_and_grace_closes() {
-    use std::time::{Duration, Instant};
+fn save_dialog_filters_adds_and_removes_while_open() {
+    use crate::save_to_playlist::{SaveMsg, SaveTarget};
     let mut s = test_state();
-    let _ = s.update(Message::OpenContext("m1".into()));
-    // Hover opens with no click.
-    let _ = s.update(Message::SubmenuTriggerHot(Some("m1".into())));
-    assert_eq!(s.submenu_playlists_for.as_deref(), Some("m1"));
-    assert!(s.submenu_trigger_hot);
-    // Leaving the toggle keeps it open inside the grace (the gap
-    // transit exits one layer before entering the other).
-    let _ = s.update(Message::SubmenuTriggerHot(None));
-    let t0 = Instant::now();
-    let _ = s.update(Message::Tick(t0 + Duration::from_millis(100)));
-    assert_eq!(s.submenu_playlists_for.as_deref(), Some("m1"));
-    // Reaching the panel re-arms the grace.
-    let _ = s.update(Message::SubmenuFlyHot(true));
-    let _ = s.update(Message::SubmenuFlyHot(false));
-    let _ = s.update(Message::Tick(t0 + Duration::from_millis(200)));
-    assert_eq!(s.submenu_playlists_for.as_deref(), Some("m1"));
-    // Cold past the grace on both sides closes.
-    let _ = s.update(Message::Tick(
-        t0 + SUBMENU_HOVER_GRACE + Duration::from_millis(600),
-    ));
-    assert!(s.submenu_playlists_for.is_none());
-    // A foreign id can never steal the open menu's flyout.
-    let _ = s.update(Message::SubmenuTriggerHot(Some("m2".into())));
-    assert!(s.submenu_playlists_for.is_none());
+    let _ = s.update(Message::CreatePlaylist("Gym".into()));
+    let _ = s.update(Message::CreatePlaylist("Road trip".into()));
+    let gym = s
+        .user_playlists
+        .iter()
+        .find(|p| p.title == "Gym")
+        .unwrap()
+        .id
+        .clone();
+    let _ = s.update(Message::Save(SaveMsg::Open(SaveTarget::Song("m1".into()))));
+    // Favorites leads, then every playlist; nothing saved yet.
+    let titles: Vec<String> = s.save_rows().into_iter().map(|r| r.title).collect();
+    assert_eq!(titles[0], "Favorites");
+    assert!(titles.contains(&"Gym".to_string()) && titles.contains(&"Road trip".to_string()));
+    assert!(s.save_rows().iter().all(|r| !r.has));
+    // Case-insensitive title filter.
+    let _ = s.update(Message::Save(SaveMsg::Filter("ROAD".into())));
+    let titles: Vec<String> = s.save_rows().into_iter().map(|r| r.title).collect();
+    assert_eq!(titles, vec!["Road trip".to_string()]);
+    let _ = s.update(Message::Save(SaveMsg::Filter("zzz".into())));
+    assert!(s.save_rows().is_empty());
+    let _ = s.view();
+    let _ = s.update(Message::Save(SaveMsg::Filter(String::new())));
+    // Add: the row's button sends the existing message, the dialog
+    // stays open for the next pick.
+    let add = s.control_save_press("gym", true).unwrap();
+    let _ = s.update(add);
+    assert!(s.playlist_has(&gym, "m1"));
+    assert!(s.save.open.is_some());
+    assert!(s.save_rows().iter().any(|r| r.id == gym && r.has));
+    assert!(s.control_save_press(&gym, true).is_err());
+    let _ = s.view();
+    // Remove flips it back.
+    let remove = s.control_save_press(&gym, false).unwrap();
+    let _ = s.update(remove);
+    assert!(!s.playlist_has(&gym, "m1"));
+    assert!(s.save.open.is_some());
+    // Favorites maps to likes.
+    let fav = s.control_save_press("Favorites", true).unwrap();
+    let _ = s.update(fav);
+    assert!(s.liked.contains("m1"));
 }
 
 #[test]
@@ -10291,6 +10307,7 @@ fn layout_snapshots() {
         "library",
         "queue",
         "newplaylist",
+        "savetoplaylist",
         "importplaylist",
         "importsummary",
         "favorites",
@@ -10848,6 +10865,18 @@ fn layout_snapshots() {
                     s.recognize.levels = (0..24)
                         .map(|i| 0.35 + 0.3 * ((i as f32) * 0.9).sin().abs())
                         .collect();
+                }
+                "savetoplaylist" => {
+                    use crate::save_to_playlist::{SaveMsg, SaveTarget};
+                    s.navigate(Route::Home);
+                    let _ = s.register_tracks_mem(tracks.clone());
+                    let rave = s.user_playlists[1].id.clone();
+                    let _ = s.update(Message::AddToPlaylist {
+                        playlist_id: rave,
+                        track_id: "t2".into(),
+                    });
+                    let _ = s.update(Message::Save(SaveMsg::Open(SaveTarget::Song("t2".into()))));
+                    s.modal_anim = 1.0;
                 }
                 "newplaylist" => {
                     s.navigate(Route::Home);
@@ -14927,12 +14956,12 @@ fn album_menu_opens_from_page_and_adds_whole_album_to_playlist() {
     let (title, artist, _) = s.album_menu_info("MPREporf");
     assert_eq!(title, "Porfiado");
     assert_eq!(artist, "El Cuarteto de Nos");
-    // The flyout opens for the album key only.
-    let key = AppState::album_submenu_key("MPREporf");
-    let _ = s.update(Message::SubmenuTriggerHot(Some("al1".into())));
-    assert!(s.submenu_playlists_for.is_none());
-    let _ = s.update(Message::SubmenuTriggerHot(Some(key.clone())));
-    assert_eq!(s.submenu_playlists_for.as_deref(), Some(key.as_str()));
+    // The menu's entry opens the Add to playlist dialog for the album.
+    let _ = s.update(Message::Save(crate::save_to_playlist::SaveMsg::Open(
+        crate::save_to_playlist::SaveTarget::Album("MPREporf".into()),
+    )));
+    assert!(s.coll_menu.is_none());
+    assert!(s.save.open.is_some());
     let _ = s.view();
     // One song already in the list: the rest append in album order,
     // the menu stays open for multi-add.
@@ -14954,7 +14983,10 @@ fn album_menu_opens_from_page_and_adds_whole_album_to_playlist() {
         .collect();
     assert_eq!(ids, vec!["al2", "al1", "al3"]);
     assert!(s.album_in_playlist(&pid, &s.album_display_tracks("MPREporf")));
-    assert!(s.coll_menu.is_some());
+    // The dialog reads Added for it (nothing left to add).
+    assert!(s.save_rows().iter().any(|r| r.id == pid && r.has));
+    assert!(s.control_save_press(&pid, true).is_err());
+    let _ = s.view();
     // Again: nothing doubles.
     let _ = s.update(Message::AddAlbumToPlaylist {
         playlist_id: pid.clone(),

@@ -701,7 +701,7 @@ pub(crate) fn tab_underline(
     }
 }
 
-/// Latched-selected row (flyout toggle while its submenu is open).
+/// Latched-selected row (a row whose submenu or pick is open).
 pub(crate) fn selected_row(
     _: &iced::Theme,
     _: iced::widget::button::Status,
@@ -841,7 +841,7 @@ pub(crate) fn menu_item(
 }
 
 /// Context-menu row with a custom icon (heart, thumbs-down): fixed
-/// `MENU_ROW_H` tall so flyout anchors never drift.
+/// `MENU_ROW_H` tall so every menu keeps one row height.
 pub(crate) fn menu_row<'a>(
     icon: impl Into<iced::Element<'a, Message>>,
     label: impl Into<String>,
@@ -903,16 +903,6 @@ pub(crate) fn menu_groups<'a>(
         .into()
 }
 
-/// Top of row `idx` in group `group` of a `menu_groups` body, from
-/// the group sizes (`lens`): rows and dividers above it, matching
-/// `menu_groups` (empty groups add no divider).
-pub(crate) fn menu_row_y(lens: &[usize], group: usize, idx: usize) -> f32 {
-    let before = &lens[..group.min(lens.len())];
-    let rows: usize = before.iter().sum::<usize>() + idx;
-    let dividers = before.iter().filter(|n| **n > 0).count();
-    rows as f32 * MENU_ROW_H + dividers as f32 * MENU_DIVIDER_H
-}
-
 /// Dim backdrop over art for the hover play overlay: darkens the
 /// image so the white play icon reads on top.
 pub(crate) fn art_dim(_: &iced::Theme) -> iced::widget::container::Style {
@@ -931,24 +921,3 @@ pub(crate) fn art_dim(_: &iced::Theme) -> iced::widget::container::Style {
 /// padding 6 each side): spacers keep rows steady when actions hide.
 pub(crate) const ROW_ART: f32 = 40.0;
 pub(crate) const ROW_ACTION_W: f32 = 27.0;
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn menu_row_y_counts_rows_and_dividers_above() {
-        // First row of the first group sits at the top.
-        assert_eq!(menu_row_y(&[4, 3, 2], 0, 0), 0.0);
-        // Third row of group 1: 4 rows + 1 divider + 2 rows above.
-        assert_eq!(
-            menu_row_y(&[4, 3, 2], 1, 2),
-            6.0 * MENU_ROW_H + MENU_DIVIDER_H
-        );
-        // Empty groups add no divider (menu_groups skips them).
-        assert_eq!(
-            menu_row_y(&[2, 0, 3], 2, 1),
-            3.0 * MENU_ROW_H + MENU_DIVIDER_H
-        );
-    }
-}
