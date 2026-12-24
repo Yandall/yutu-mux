@@ -67,9 +67,55 @@ pub fn hires_thumb_url(url: &str, width: u32) -> String {
     format!("{}=w{width}-h{width}{}", &url[..eq], &h_digits[h_end..])
 }
 
+/// Banner art (wide artist header images) at `width`, keeping the
+/// image's own aspect ratio (`hires_thumb_url` would square it).
+/// URLs without a `=wN-hN` size come back unchanged.
+pub fn banner_thumb_url(url: &str, width: u32) -> String {
+    let Some(eq) = url.find("=w") else {
+        return url.to_owned();
+    };
+    let after_w = &url[eq + 2..];
+    let w_end = after_w
+        .find(|c: char| !c.is_ascii_digit())
+        .unwrap_or(after_w.len());
+    let Ok(w) = after_w[..w_end].parse::<u32>() else {
+        return url.to_owned();
+    };
+    let Some(h_digits) = after_w[w_end..].strip_prefix("-h") else {
+        return url.to_owned();
+    };
+    let h_end = h_digits
+        .find(|c: char| !c.is_ascii_digit())
+        .unwrap_or(h_digits.len());
+    let Ok(h) = h_digits[..h_end].parse::<u32>() else {
+        return url.to_owned();
+    };
+    if w == 0 {
+        return url.to_owned();
+    }
+    let height = (u64::from(width) * u64::from(h) / u64::from(w)).max(1);
+    format!("{}=w{width}-h{height}{}", &url[..eq], &h_digits[h_end..])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn banner_keeps_its_aspect_ratio() {
+        assert_eq!(
+            banner_thumb_url("https://lh3.example/abc=w2880-h1200-p-l90-rj", 1440),
+            "https://lh3.example/abc=w1440-h600-p-l90-rj"
+        );
+        assert_eq!(
+            banner_thumb_url("https://i.ytimg.com/vi/x/hq.jpg", 1440),
+            "https://i.ytimg.com/vi/x/hq.jpg"
+        );
+        assert_eq!(
+            banner_thumb_url("https://x/a=w0-h10", 100),
+            "https://x/a=w0-h10"
+        );
+    }
 
     #[test]
     fn hires_rewrites_ytm_sizes_and_keeps_suffix() {

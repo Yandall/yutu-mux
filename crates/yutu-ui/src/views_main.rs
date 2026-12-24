@@ -3985,7 +3985,7 @@ impl AppState {
                         Message::StartRadio(seed.id.clone()),
                     ),
                 };
-                let photo = self.artist_header_photo(id);
+                let banner = self.artist_banner_url(id);
                 // Header numbers come from the server's full list (its
                 // stated song count and length); the local catalog
                 // counts only stand in offline or after a failed fetch.
@@ -4030,28 +4030,24 @@ impl AppState {
                         .padding(11)
                         .into(),
                 );
-                // Right-click anywhere on the header opens the same menu.
+                // Banner with the name over it, the actions below;
+                // right-click anywhere on the header opens the menu.
                 let header = mouse_area(
-                    self.hero_header(
-                        photo.as_deref(),
-                        160.0,
-                        true,
-                        column![
-                            text(self.language.artist_label())
-                                .size(12)
-                                .color(tk().text_muted),
-                            text(name.clone()).size(34).font(bold_font()),
-                            self.meta_line(pending || self.artist_songs_fetching(id), meta),
-                            iced::widget::Row::with_children(actions)
-                                .spacing(8)
-                                .align_y(iced::alignment::Vertical::Center)
-                                .wrap()
-                                .vertical_spacing(8),
-                        ]
-                        .spacing(6)
-                        .width(Fill)
-                        .into(),
-                    ),
+                    column![
+                        self.artist_banner(
+                            banner.as_deref(),
+                            name.clone(),
+                            pending || self.artist_songs_fetching(id),
+                            meta,
+                        ),
+                        iced::widget::Row::with_children(actions)
+                            .spacing(8)
+                            .align_y(iced::alignment::Vertical::Center)
+                            .wrap()
+                            .vertical_spacing(8),
+                    ]
+                    .spacing(12)
+                    .width(Fill),
                 )
                 .on_right_press(Message::OpenArtistMenu(menu_id));
                 column![header, self.popular_section(popular, show_all), below,]

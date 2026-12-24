@@ -10006,7 +10006,7 @@ fn snapshot_artist_page() -> yutu_core::ArtistPage {
         about: Default::default(),
         actions: Default::default(),
         name: "Queen".into(),
-        thumbnail_url: None,
+        thumbnail_url: Some("https://example.invalid/banner=w2880-h1200-p-l90-rj".into()),
         shelves: vec![
             ArtistShelf {
                 title: "Albums".into(),
@@ -10416,6 +10416,27 @@ fn layout_snapshots() {
                         channel_id: "UCq".into(),
                         result: Ok(snapshot_artist_page()),
                     });
+                    // A made-up banner photo (dark and bright bands),
+                    // so the fade under the name shows.
+                    if let Some(url) = s.artist_banner_url("Queen") {
+                        let (bw, bh) = (240u32, 100u32);
+                        let mut px = Vec::with_capacity((bw * bh * 4) as usize);
+                        for y in 0..bh {
+                            for x in 0..bw {
+                                let v = (110.0
+                                    + 90.0 * ((x as f32 / 18.0).sin() * (y as f32 / 23.0).cos()))
+                                    as u8;
+                                px.extend_from_slice(&[v, v, v.saturating_add(10), 255]);
+                            }
+                        }
+                        s.artwork.insert(
+                            url,
+                            (
+                                iced::widget::image::Handle::from_rgba(bw, bh, px),
+                                std::time::Instant::now(),
+                            ),
+                        );
+                    }
                     // Signed in: Subscribe pill plus the header menu
                     // (Copy link, Don't recommend) open.
                     #[cfg(feature = "innertube")]
@@ -18332,4 +18353,24 @@ fn artist_header_never_flashes_a_library_cover_while_loading() {
     assert!(s
         .artist_header_photo("Skillet")
         .is_some_and(|u| u.contains("album.jpg")));
+}
+
+#[test]
+fn artist_banner_prefers_the_page_header_image() {
+    let mut s = test_state();
+    s.artist_alias.insert("Queen".into(), "UCq".into());
+    // No page yet: the banner falls back to the header photo (none here).
+    assert_eq!(s.artist_banner_url("Queen"), s.artist_header_photo("Queen"));
+    let mut page = yutu_core::ArtistPage {
+        name: "Queen".into(),
+        thumbnail_url: Some("https://lh3.example/q=w2880-h1200-p-l90-rj".into()),
+        ..Default::default()
+    };
+    page.shelves.clear();
+    s.artist_pages.insert("UCq".into(), page);
+    // The wide header image, resized with its aspect kept.
+    assert_eq!(
+        s.artist_banner_url("Queen").as_deref(),
+        Some("https://lh3.example/q=w1440-h600-p-l90-rj")
+    );
 }

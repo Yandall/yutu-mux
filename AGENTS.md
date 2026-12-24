@@ -96,7 +96,10 @@
 - Artist pictures are circles everywhere (cards, rows, headers,
   menus, search popup), like YouTube Music: render them with
   `artist_art` (or `art_or_artist` in shared helpers), never
-  `art_thumb`. Albums, playlists and songs stay square.
+  `art_thumb`. Albums, playlists and songs stay square. Exception:
+  the artist page header is a full-width banner (`artist_banner`,
+  `artist_banner_url`: the page's wide header image, else the photo
+  cropped), name over a bottom fade, actions below it.
 - Never write em dashes (neither in the UI nor in code comments/docs):
   use a hyphen, comma, colon, or the `·` separator instead.
 - Search-only UX: no video-ID paste field. The one paste field is the

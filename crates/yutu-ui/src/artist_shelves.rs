@@ -15,6 +15,73 @@ const STRIP_KEY: &str = "artist-strip";
 const POPULAR_HEAD_H: f32 = 32.0;
 
 impl AppState {
+    /// Artist page header: the banner image across the content width
+    /// (cropped to fit, fixed height so nothing jumps when it lands),
+    /// a fade toward the bottom, and the name and meta line over it in
+    /// `ART_FG`. A placeholder surface with a person glyph stands in
+    /// until the image is on disk.
+    pub(crate) fn artist_banner<'a>(
+        &'a self,
+        url: Option<&str>,
+        name: String,
+        pending: bool,
+        meta: String,
+    ) -> iced::Element<'a, Message> {
+        use iced::widget::{column, container, image, text, Space, Stack};
+        use iced::Fill;
+        let h = self.artist_banner_h();
+        let w = self.content_width();
+        let art: iced::Element<'a, Message> = match url.and_then(|u| self.art_handle(u)) {
+            Some(handle) => image(handle)
+                .content_fit(iced::ContentFit::Cover)
+                .border_radius(tk().shape.card)
+                .width(Fill)
+                .height(Fill)
+                .into(),
+            None => container(icon("user-round", 48.0, tk().text_muted))
+                .style(banner_bg)
+                .center(Fill)
+                .into(),
+        };
+        // Big like a poster, smaller for long names so they fit in two
+        // lines (a bold glyph runs about 0.55 of the size wide).
+        let pad = if w < HERO_STACK_BELOW { 16.0 } else { 28.0 };
+        let chars = name.chars().count().max(1) as f32;
+        let fit = 2.0 * (w - 2.0 * pad).max(0.0) / (0.55 * chars);
+        let size = (w * 0.065).clamp(30.0, 68.0).min(fit.max(24.0));
+        let meta: iced::Element<'a, Message> = if pending {
+            self.meta_line(true, meta)
+        } else {
+            text(meta).size(13).color(ART_FG.scale_alpha(0.85)).into()
+        };
+        let info = container(
+            column![
+                text(name)
+                    .size(size)
+                    .font(bold_font())
+                    .color(ART_FG)
+                    .wrapping(iced::widget::text::Wrapping::WordOrGlyph),
+                meta,
+            ]
+            .spacing(4),
+        )
+        .padding(pad)
+        .align_bottom(Fill)
+        .width(Fill);
+        Stack::with_children(vec![
+            art,
+            container(Space::new())
+                .style(banner_scrim)
+                .width(Fill)
+                .height(Fill)
+                .into(),
+            info.into(),
+        ])
+        .width(Fill)
+        .height(iced::Length::Fixed(h))
+        .into()
+    }
+
     /// One shelf card. Same press rules as every card: the whole card
     /// opens (album, artist, playlist) or plays (video, fresh queue);
     /// right click opens that kind's menu.

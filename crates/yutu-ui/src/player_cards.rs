@@ -619,6 +619,16 @@ impl AppState {
         self.artist_photo(&self.resolve_artist_name(route_id))
     }
 
+    /// Banner of an artist page: the wide header image of the
+    /// artist's YouTube Music page once it landed, else the header
+    /// photo (cropped to the banner, like the page does).
+    pub(crate) fn artist_banner_url(&self, route_id: &str) -> Option<String> {
+        self.artist_page(route_id)
+            .and_then(|p| p.thumbnail_url.as_deref())
+            .map(|u| yutu_core::banner_thumb_url(u, ARTIST_BANNER_FETCH_W))
+            .or_else(|| self.artist_header_photo(route_id))
+    }
+
     /// The channel behind an artist route is still being looked up,
     /// or its page or top songs are in flight.
     pub(crate) fn artist_header_loading(&self, route_id: &str) -> bool {

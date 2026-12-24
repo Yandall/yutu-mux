@@ -399,6 +399,12 @@ pub(crate) const MINI_SIDE_W: f32 = 40.0;
 /// stacked art size.
 pub(crate) const HERO_STACK_BELOW: f32 = 560.0;
 pub(crate) const HERO_STACKED_ART: f32 = 140.0;
+/// Artist banner: height as a share of the content width, clamped.
+pub(crate) const ARTIST_BANNER_RATIO: f32 = 0.34;
+pub(crate) const ARTIST_BANNER_MIN_H: f32 = 170.0;
+pub(crate) const ARTIST_BANNER_MAX_H: f32 = 360.0;
+/// Width the banner image is fetched at (its aspect kept).
+pub(crate) const ARTIST_BANNER_FETCH_W: u32 = 1440;
 /// Lyrics follow never resumes while the drawer sits within this many
 /// pixels of the top (the user scrolled up on purpose).
 pub(crate) const LYRIC_TOP_HOLD_PX: f32 = 8.0;
@@ -640,6 +646,11 @@ impl AppState {
     /// Album/artist headers stack art above the title when narrow.
     pub(crate) fn hero_stacked(&self) -> bool {
         self.content_width() < HERO_STACK_BELOW
+    }
+
+    /// Artist page banner height for the current content width.
+    pub(crate) fn artist_banner_h(&self) -> f32 {
+        (self.content_width() * ARTIST_BANNER_RATIO).clamp(ARTIST_BANNER_MIN_H, ARTIST_BANNER_MAX_H)
     }
 
     /// Single-column quick picks on narrow content.

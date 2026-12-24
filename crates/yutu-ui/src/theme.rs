@@ -206,6 +206,14 @@ pub(crate) const VIDEO_BG: iced::Color = iced::Color::BLACK;
 /// Buttons over the video: dark discs that read on any frame.
 pub(crate) const VIDEO_CHIP: iced::Color = iced::Color::from_rgba(0.0, 0.0, 0.0, 0.55);
 pub(crate) const VIDEO_CHIP_HOVER: iced::Color = iced::Color::from_rgba(0.0, 0.0, 0.0, 0.75);
+/// Bottom of the artist banner's fade: dark enough that `ART_FG` text
+/// reads over any photo.
+pub(crate) const BANNER_SCRIM: iced::Color = iced::Color {
+    r: 0.0,
+    g: 0.0,
+    b: 0.0,
+    a: 0.72,
+};
 /// Veil over art that shows a pending spinner: thicker than the hover
 /// dim, so the cover (or note placeholder) never competes with it.
 pub(crate) const PENDING_VEIL: iced::Color = iced::Color {
@@ -246,6 +254,31 @@ pub(crate) fn art_bg(_: &iced::Theme) -> iced::widget::container::Style {
     iced::widget::container::Style {
         background: Some(iced::Background::Color(tk().surface)),
         border: iced::Border::default().rounded(if art > 0.0 { art } else { tk().shape.card }),
+        ..Default::default()
+    }
+}
+
+/// Artist banner fade: clear at the top so the photo shows, darkening
+/// toward the bottom where the name sits. Same corners as the banner.
+pub(crate) fn banner_scrim(_: &iced::Theme) -> iced::widget::container::Style {
+    let at = |a: f32| iced::Color { a, ..BANNER_SCRIM };
+    iced::widget::container::Style {
+        background: Some(iced::Background::Gradient(iced::Gradient::Linear(
+            iced::gradient::Linear::new(iced::Radians(std::f32::consts::PI))
+                .add_stop(0.0, at(0.0))
+                .add_stop(0.45, at(0.12))
+                .add_stop(1.0, BANNER_SCRIM),
+        ))),
+        border: iced::Border::default().rounded(tk().shape.card),
+        ..Default::default()
+    }
+}
+
+/// Artist banner placeholder: the art surface with the banner corners.
+pub(crate) fn banner_bg(_: &iced::Theme) -> iced::widget::container::Style {
+    iced::widget::container::Style {
+        background: Some(iced::Background::Color(tk().surface)),
+        border: iced::Border::default().rounded(tk().shape.card),
         ..Default::default()
     }
 }
