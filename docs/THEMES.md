@@ -218,7 +218,7 @@ Names: `play`, `pause`, `skip-back`, `skip-forward`, `shuffle`,
 `repeat`, `repeat-1`, `square` (stop), `heart`, `heart-filled` (liked),
 `volume`, `volume-x`, `mic-vocal` (lyrics), `queue`, `radio`,
 `picture-in-picture-2` (mini player), `search`, `house`, `library`,
-`settings`, `menu`, `plus`, `x`, `music`, `ellipsis`, `chevron-left`,
+`settings`, `menu`, `plus`, `x`, `music`, `ellipsis-vertical` (menus), `chevron-left`,
 `chevron-right`, `panel-left`, `panel-right` (and the rest of the
 names in `crates/yutu-ui/src/icons.rs`). Limits: 256 icons of 256 KiB,
 a 16 MB picture, an 8 MB font.
