@@ -301,12 +301,14 @@ impl AppState {
             title: "Favorites",
             len: usize::from(first.is_some()) + liked.count(),
             first,
+            tracks: &[],
         }];
         out.extend(self.user_playlists.iter().map(|p| PlaylistHead {
             id: p.id.as_str(),
             title: p.title.as_str(),
             len: p.tracks.len(),
             first: p.tracks.first(),
+            tracks: &p.tracks,
         }));
         out
     }
@@ -1936,21 +1938,6 @@ impl AppState {
         let p = self.find_playlist(id)?;
         let first = p.tracks.first()?;
         Some(self.find_track(&first.id).unwrap_or_else(|| first.clone()))
-    }
-
-    /// Playlist header cover URL: the large art once it is loaded,
-    /// otherwise the first song's row art (already cached from the
-    /// lists), so the header never sits on a placeholder while the
-    /// large cover is missing, failed, or still on its way.
-    pub(crate) fn playlist_cover_url(&self, id: &str) -> Option<String> {
-        let t = self.playlist_cover_track(id)?;
-        let hero = self.hero_art_for(&t);
-        if hero.as_deref().and_then(|u| self.art_handle(u)).is_some() {
-            return hero;
-        }
-        self.art_url_for(&t, 40.0)
-            .filter(|u| self.art_handle(u).is_some())
-            .or(hero)
     }
 
     /// Album page cover, same rule as the search card: the album's

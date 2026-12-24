@@ -1859,13 +1859,4 @@ impl AppState {
             self.coll_menu = None;
         }
     }
-
-    /// Stored-row URL at a display size (shared threshold, one place).
-    pub(crate) fn cover_url_for(url: &str, size: f32) -> String {
-        if size >= Self::HIRES_MIN_PX {
-            yutu_core::hires_thumb_url(url, 544)
-        } else {
-            Self::row_art_url(url)
-        }
-    }
 }
