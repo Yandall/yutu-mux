@@ -909,6 +909,21 @@ impl AppState {
         })
         .with(self.event_window())
         .filter_map(|(main, (window, msg))| main.is_none_or(|m| m == Some(window)).then_some(msg));
+        // Settings focuses its search box, and a focused input captures
+        // Esc (to unfocus itself), so the app never hears it: while the
+        // dialog is open a captured Esc still closes it (an open
+        // dropdown first, like any Esc).
+        let settings_esc = if self.settings.open {
+            iced::event::listen_with(|event, status, window| {
+                crate::settings::captured_esc(&event, status).map(|m| (window, m))
+            })
+            .with(self.event_window())
+            .filter_map(|(main, (window, msg))| {
+                main.is_none_or(|m| m == Some(window)).then_some(msg)
+            })
+        } else {
+            iced::Subscription::none()
+        };
         let closed = iced::window::close_events().map(Message::WindowClosed);
         // OS light/dark switches (only matters while following system,
         // but cheap enough to always track).
@@ -1016,6 +1031,7 @@ impl AppState {
             lava,
             frames,
             focus,
+            settings_esc,
             closed,
             mini_moved,
             control,

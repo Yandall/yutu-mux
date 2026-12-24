@@ -461,3 +461,31 @@ fn clicking_a_selector_opens_its_menu() {
     let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), SIZE, s.view());
     assert!(sim.find("Español").is_ok(), "the menu shows its picks");
 }
+
+#[test]
+fn esc_from_the_focused_search_closes_the_dialog() {
+    use iced::keyboard::{key::Named, Event as K, Key, Location, Modifiers};
+    let press = |key: Key| {
+        iced::Event::Keyboard(K::KeyPressed {
+            key: key.clone(),
+            modified_key: key,
+            physical_key: iced::keyboard::key::Physical::Unidentified(
+                iced::keyboard::key::NativeCode::Unidentified,
+            ),
+            location: Location::Standard,
+            modifiers: Modifiers::default(),
+            text: None,
+            repeat: false,
+        })
+    };
+    let esc = press(Key::Named(Named::Escape));
+    let captured = iced::event::Status::Captured;
+    let msg = crate::settings::captured_esc(&esc, captured).expect("a captured Esc is ours");
+    // Only captured Escs: the app's key listener already hears the rest.
+    assert!(crate::settings::captured_esc(&esc, iced::event::Status::Ignored).is_none());
+    assert!(crate::settings::captured_esc(&press(Key::Character("a".into())), captured).is_none());
+    let mut s = test_state();
+    open_settings(&mut s, None);
+    let _ = s.update(msg);
+    assert!(!s.settings.open);
+}

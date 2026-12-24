@@ -1143,6 +1143,18 @@ impl AppState {
     }
 }
 
+/// A captured Esc (a focused input took it to unfocus) as the app's
+/// Esc, for the open Settings dialog; anything else is not ours.
+pub(crate) fn captured_esc(event: &iced::Event, status: iced::event::Status) -> Option<Message> {
+    match event {
+        iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
+            key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape),
+            ..
+        }) if status == iced::event::Status::Captured => Some(Message::CloseContext),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
