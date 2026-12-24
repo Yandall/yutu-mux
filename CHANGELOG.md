@@ -81,6 +81,8 @@
 
 ### Changed
 
+- Unsynced lyrics now look like synced ones (same size, spacing and
+  stanza gaps), just without a highlighted line or edge fade.
 - Playlist covers show a grid of four album covers, like YouTube Music,
   once a playlist has songs from four different albums (#203).
 - Artist pictures are round everywhere, like on YouTube Music (#190).
