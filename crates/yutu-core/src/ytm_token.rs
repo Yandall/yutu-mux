@@ -24,15 +24,19 @@
 //! rather than at connect (same connect-then-fail shape as upstream,
 //! with a less specific message).
 //!
-//! Page fetches are rare on purpose: the anonymous identity (visitor
-//! ID + client version) is kept for [`WEB_TTL_SECS`] in memory and on
-//! disk (`ytm_web.json` in [`crate::set_cache_dir`]), so the app shows
-//! up as one returning visitor instead of a new one per connect. Cookie
-//! sessions reuse the cached client version the same way. A failed
-//! fetch backs off ([`RETRY_AFTER_FAILURE_SECS`], or
-//! [`RETRY_AFTER_SORRY_SECS`] when Google answers with its "unusual
-//! traffic" page), serving the last known identity meanwhile. Those
-//! failures carry [`RATE_LIMITED`] so the UI can say so in words.
+//! Page reads are rare on purpose: every live page (playlist, album,
+//! mix, suggestions, lyrics, stream resolve) used to read
+//! music.youtube.com afresh as a brand-new visitor, and Google answered
+//! the bursts with its "sorry" bot check. The anonymous identity
+//! (visitor ID + client version) is kept for [`WEB_TTL_SECS`] in memory
+//! and on disk (`ytm_web.json` in [`crate::set_cache_dir`]), so the app
+//! shows up as one returning visitor; cookie sessions reuse the cached
+//! client version the same way (no page read per rotated cookie
+//! header). One read at a time: a burst of connects waits for it. After
+//! Google's "unusual traffic" answer, reads rest [`BLOCKED_REST_SECS`]
+//! and the last known identity is served meanwhile; plain network
+//! errors are not kept (the next connect reads again). Rate limits
+//! carry [`RATE_LIMITED`] so the UI can say so in words.
 //!
 //! Secrecy: cookie material is never logged. `ModernBrowserToken`'s
 //! `Debug` prints only a redacted marker (same discipline as
@@ -70,12 +74,9 @@ pub const RATE_LIMITED: &str = "YouTube is rate-limiting this network";
 /// reused before reading the page again (same as ytm-rs).
 pub const WEB_TTL_SECS: u64 = 24 * 3600;
 
-/// Pause after a failed page read (offline, timeout, HTTP error).
-pub const RETRY_AFTER_FAILURE_SECS: u64 = 30;
-
-/// Pause after Google's "unusual traffic" answer: retrying sooner
-/// only keeps the block going.
-pub const RETRY_AFTER_SORRY_SECS: u64 = 10 * 60;
+/// How long page reads rest after Google's "unusual traffic" answer:
+/// asking again at once only extends the block.
+pub const BLOCKED_REST_SECS: u64 = 60;
 
 /// Accepts YouTube's cookie consent, so the anonymous page read gets
 /// the real page instead of the consent interstitial (same value
@@ -135,31 +136,7 @@ impl ModernAnonymousToken {
     /// only one task reads the page at a time, the others wait for its
     /// answer instead of reading it again.
     pub async fn fetch() -> Result<Self, String> {
-        if let Some(token) = with_state(|s| s.cache.fresh_anonymous(now_secs())) {
-            return Ok(token);
-        }
-        let _one = REFRESH.lock().await;
-        let now = now_secs();
-        if let Some(token) = with_state(|s| s.cache.fresh_anonymous(now)) {
-            return Ok(token);
-        }
-        if let Some(error) = with_state(|s| s.backing_off(now)) {
-            return with_state(|s| s.cache.stale_anonymous()).ok_or(error);
-        }
-        match read_anonymous_page().await {
-            Ok(token) => {
-                with_state(|s| {
-                    s.cache.store_anonymous(&token, now_secs());
-                    s.failure = None;
-                    s.save();
-                });
-                Ok(token)
-            }
-            Err(error) => with_state(|s| {
-                s.record_failure(&error, now_secs());
-                s.cache.stale_anonymous().ok_or(error)
-            }),
-        }
+        WEB.anonymous(false, read_anonymous_page).await
     }
 }
 
@@ -185,42 +162,27 @@ async fn read_anonymous_page() -> Result<ModernAnonymousToken, String> {
     })
 }
 
+/// The anonymous visitor ID (`visitorData`) shared with the direct
+/// stream resolver, so it rides the same cache and rest as connects.
+/// `fresh` reads the page even while the cached one is fresh (a bot
+/// check refused it), still respecting a rate-limit rest.
+pub(crate) async fn anonymous_visitor(fresh: bool) -> Result<String, String> {
+    WEB.anonymous(fresh, read_anonymous_page)
+        .await
+        .map(|t| t.visitor_id)
+}
+
 /// Client version for a cookie session: the cached one while fresh,
 /// else read from the page as that session (the version is the same
-/// for everyone, so the anonymous read can supply it too). During a
-/// back-off the last known version is reused when there is one.
+/// for everyone, so the anonymous read can supply it too).
 async fn cookie_client_version(cookies: &str) -> Result<String, String> {
-    if let Some(version) = with_state(|s| s.cache.fresh_version(now_secs())) {
-        return Ok(version);
-    }
-    let _one = REFRESH.lock().await;
-    let now = now_secs();
-    if let Some(version) = with_state(|s| s.cache.fresh_version(now)) {
-        return Ok(version);
-    }
-    if let Some(error) = with_state(|s| s.backing_off(now)) {
-        return with_state(|s| s.cache.stale_version()).ok_or(error);
-    }
-    let read = async {
+    WEB.client_version(|| async {
         let page = fetch_login_page(Some(cookies)).await?;
         reject_block_page(&page)?;
         parse_client_version(&page)
             .ok_or_else(|| "login page changed (no client version found)".to_string())
-    };
-    match read.await {
-        Ok(version) => {
-            with_state(|s| {
-                s.cache.store_version(&version, now_secs());
-                s.failure = None;
-                s.save();
-            });
-            Ok(version)
-        }
-        Err(error) => with_state(|s| {
-            s.record_failure(&error, now_secs());
-            s.cache.stale_version().ok_or(error)
-        }),
-    }
+    })
+    .await
 }
 
 /// The page-read identity kept between connects (and runs). The
@@ -275,7 +237,7 @@ impl WebCache {
     }
 }
 
-/// A failed page read: no new read until `until` (unix seconds).
+/// A rate-limited page read: no new read until `until` (unix seconds).
 #[derive(Clone, Debug, PartialEq)]
 struct Failure {
     until: u64,
@@ -287,6 +249,9 @@ struct WebState {
     /// The disk copy was read (once per process, lazily).
     loaded: bool,
     failure: Option<Failure>,
+    /// Anonymous page reads stored this run (a forced read checks it
+    /// to see whether another task read the page while it waited).
+    reads: u64,
 }
 
 impl WebState {
@@ -300,6 +265,7 @@ impl WebState {
             },
             loaded: false,
             failure: None,
+            reads: 0,
         }
     }
 
@@ -311,14 +277,18 @@ impl WebState {
             .map(|f| f.error.clone())
     }
 
+    /// Only rate limits start a rest: a plain network error is not
+    /// kept, so the next connect reads again.
     fn record_failure(&mut self, error: &str, now: u64) {
-        let pause = if is_rate_limited(error) {
-            RETRY_AFTER_SORRY_SECS
-        } else {
-            RETRY_AFTER_FAILURE_SECS
-        };
+        if !is_rate_limited(error) {
+            return;
+        }
+        crate::app_log::warn(
+            "yutu-connect",
+            format_args!("YouTube Music rate limited the page read, resting {BLOCKED_REST_SECS}s"),
+        );
         self.failure = Some(Failure {
-            until: now + pause,
+            until: now + BLOCKED_REST_SECS,
             error: error.to_string(),
         });
     }
@@ -339,17 +309,114 @@ impl WebState {
     }
 }
 
-static STATE: Mutex<WebState> = Mutex::new(WebState::new());
+/// The shared identity plus its single-flight lock. One process-wide
+/// [`WEB`]; tests build their own so they never touch it.
+struct WebCell {
+    state: Mutex<WebState>,
+    /// One page read at a time: a burst of connects waits for it and
+    /// then takes its answer from the cache.
+    refresh: tokio::sync::Mutex<()>,
+}
 
-/// One page read at a time (single flight across connects).
-static REFRESH: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+static WEB: WebCell = WebCell::new();
 
-/// Run `f` on the shared state, disk copy loaded. Never held across an
-/// await.
-fn with_state<T>(f: impl FnOnce(&mut WebState) -> T) -> T {
-    let mut state = STATE.lock().unwrap_or_else(|e| e.into_inner());
-    state.load();
-    f(&mut state)
+impl WebCell {
+    const fn new() -> Self {
+        Self {
+            state: Mutex::new(WebState::new()),
+            refresh: tokio::sync::Mutex::const_new(()),
+        }
+    }
+
+    /// Run `f` on the state, disk copy loaded. Never held across an
+    /// await.
+    fn with<T>(&self, f: impl FnOnce(&mut WebState) -> T) -> T {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        state.load();
+        f(&mut state)
+    }
+
+    /// The anonymous identity: cached while fresh (unless `force`),
+    /// else read once by `read`. During a rest, or when the read fails,
+    /// the last known identity stands in when there is one.
+    async fn anonymous<F, Fut>(&self, force: bool, read: F) -> Result<ModernAnonymousToken, String>
+    where
+        F: FnOnce() -> Fut,
+        Fut: std::future::Future<Output = Result<ModernAnonymousToken, String>>,
+    {
+        if !force {
+            if let Some(token) = self.with(|s| s.cache.fresh_anonymous(now_secs())) {
+                return Ok(token);
+            }
+        }
+        let reads_before = self.with(|s| s.reads);
+        let _one = self.refresh.lock().await;
+        let now = now_secs();
+        // A forced read is satisfied only by a read made while it
+        // waited (the cached identity is the refused one).
+        if let Some(token) = self.with(|s| {
+            if force && s.reads == reads_before {
+                None
+            } else {
+                s.cache.fresh_anonymous(now)
+            }
+        }) {
+            return Ok(token);
+        }
+        if let Some(error) = self.with(|s| s.backing_off(now)) {
+            return self.with(|s| s.cache.stale_anonymous()).ok_or(error);
+        }
+        match read().await {
+            Ok(token) => {
+                self.with(|s| {
+                    s.cache.store_anonymous(&token, now_secs());
+                    s.reads += 1;
+                    s.failure = None;
+                    s.save();
+                });
+                Ok(token)
+            }
+            Err(error) => self.with(|s| {
+                s.record_failure(&error, now_secs());
+                s.cache.stale_anonymous().ok_or(error)
+            }),
+        }
+    }
+
+    /// The client version: cached while fresh, else read once by
+    /// `read`, with the same rest and stand-in rules as
+    /// [`Self::anonymous`].
+    async fn client_version<F, Fut>(&self, read: F) -> Result<String, String>
+    where
+        F: FnOnce() -> Fut,
+        Fut: std::future::Future<Output = Result<String, String>>,
+    {
+        if let Some(version) = self.with(|s| s.cache.fresh_version(now_secs())) {
+            return Ok(version);
+        }
+        let _one = self.refresh.lock().await;
+        let now = now_secs();
+        if let Some(version) = self.with(|s| s.cache.fresh_version(now)) {
+            return Ok(version);
+        }
+        if let Some(error) = self.with(|s| s.backing_off(now)) {
+            return self.with(|s| s.cache.stale_version()).ok_or(error);
+        }
+        match read().await {
+            Ok(version) => {
+                self.with(|s| {
+                    s.cache.store_version(&version, now_secs());
+                    s.failure = None;
+                    s.save();
+                });
+                Ok(version)
+            }
+            Err(error) => self.with(|s| {
+                s.record_failure(&error, now_secs());
+                s.cache.stale_version().ok_or(error)
+            }),
+        }
+    }
 }
 
 fn cache_path() -> Option<PathBuf> {
@@ -412,7 +479,7 @@ fn rate_limit_answer(status: reqwest::StatusCode, location: Option<&str>) -> Opt
 /// Fetch the YouTube Music homepage (the same document upstream parses
 /// for client version / visitor data). Errors name the failure, never
 /// cookie material. Anonymous reads carry the consent cookie.
-async fn fetch_login_page(cookies: Option<&str>) -> Result<String, String> {
+pub(crate) async fn fetch_login_page(cookies: Option<&str>) -> Result<String, String> {
     // One client for the process: each connect used to build its own
     // (root-cert parse plus a fresh TLS handshake). No cookie store, so
     // the per-request header below is the only credential sent.
@@ -437,6 +504,11 @@ async fn fetch_login_page(cookies: Option<&str>) -> Result<String, String> {
         .await
         .map_err(|e| format!("login page request failed: {}", e.without_url()))?;
     let status = resp.status();
+    // Google replaces session cookies on signed-in page loads: keep
+    // them for the next refresh of this session.
+    if let Some(cookies) = cookies {
+        crate::cookie_refresh::note_response(cookies, resp.headers());
+    }
     let location = resp
         .headers()
         .get(reqwest::header::LOCATION)
@@ -483,7 +555,7 @@ fn parse_sapisid(header: &str) -> Option<String> {
 
 /// `VISITOR_DATA` out of the login page `ytcfg` blob (same markers
 /// upstream scans for).
-fn parse_visitor_id(page: &str) -> Option<String> {
+pub(crate) fn parse_visitor_id(page: &str) -> Option<String> {
     let raw = page.split_once("ytcfg.set({")?.1.split_once("})")?.0.trim();
     let mut map: serde_json::Map<String, serde_json::Value> =
         serde_json::from_str(&format!("{{{raw}}}")).ok()?;
@@ -644,24 +716,116 @@ mod tests {
     }
 
     #[test]
-    fn failures_back_off_longer_when_rate_limited() {
+    fn only_rate_limits_start_a_rest() {
         let mut state = WebState::new();
         assert_eq!(state.backing_off(0), None);
+        // A plain network error is not kept: the next connect reads.
         state.record_failure("login page request failed: timed out", 100);
-        assert!(state.backing_off(100).is_some());
-        assert!(state
-            .backing_off(100 + RETRY_AFTER_FAILURE_SECS - 1)
-            .is_some());
-        assert_eq!(state.backing_off(100 + RETRY_AFTER_FAILURE_SECS), None);
+        assert_eq!(state.backing_off(100), None);
         let blocked = format!("{RATE_LIMITED} (HTTP 302)");
         state.record_failure(&blocked, 100);
         assert_eq!(
-            state
-                .backing_off(100 + RETRY_AFTER_SORRY_SECS - 1)
-                .as_deref(),
+            state.backing_off(100 + BLOCKED_REST_SECS - 1).as_deref(),
             Some(blocked.as_str())
         );
-        assert_eq!(state.backing_off(100 + RETRY_AFTER_SORRY_SECS), None);
+        assert_eq!(state.backing_off(100 + BLOCKED_REST_SECS), None);
+    }
+
+    fn test_cell() -> WebCell {
+        let cell = WebCell::new();
+        // Never read the real disk copy.
+        cell.state.lock().unwrap().loaded = true;
+        cell
+    }
+
+    #[tokio::test]
+    async fn a_burst_of_connects_reads_the_page_once() {
+        let cell = test_cell();
+        let reads = std::sync::atomic::AtomicU32::new(0);
+        let read = || async {
+            tokio::task::yield_now().await;
+            reads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(token("visitor", "1.2026"))
+        };
+        let (a, b, c) = tokio::join!(
+            cell.anonymous(false, read),
+            cell.anonymous(false, read),
+            cell.anonymous(false, read)
+        );
+        assert_eq!(reads.load(std::sync::atomic::Ordering::SeqCst), 1);
+        for t in [a, b, c] {
+            assert_eq!(t.unwrap().visitor_id, "visitor");
+        }
+        // The client version for a cookie session comes from that same
+        // read: no page load per cookie connect.
+        let version = cell
+            .client_version(|| async { panic!("read the page again") })
+            .await;
+        assert_eq!(version.as_deref(), Ok("1.2026"));
+    }
+
+    #[tokio::test]
+    async fn a_rate_limit_rests_and_serves_the_last_identity() {
+        let cell = test_cell();
+        let blocked = format!("{RATE_LIMITED} (HTTP 302)");
+        // No identity yet: the block answer comes back, and repeats
+        // during the rest without asking again.
+        let first = cell
+            .anonymous(false, || async { Err(blocked.clone()) })
+            .await;
+        assert_eq!(first.unwrap_err(), blocked);
+        let again = cell
+            .anonymous(false, || async { panic!("asked during the rest") })
+            .await;
+        assert_eq!(again.unwrap_err(), blocked);
+
+        // With an old identity, the block is bridged by it.
+        let cell = test_cell();
+        cell.with(|s| s.cache.store_anonymous(&token("old", "1.2025"), 1));
+        let bridged = cell
+            .anonymous(false, || async { Err(blocked.clone()) })
+            .await;
+        assert_eq!(bridged.unwrap().visitor_id, "old");
+        let resting = cell
+            .anonymous(true, || async { panic!("asked during the rest") })
+            .await;
+        assert_eq!(resting.unwrap().visitor_id, "old");
+    }
+
+    #[tokio::test]
+    async fn a_forced_read_replaces_a_fresh_identity() {
+        let cell = test_cell();
+        cell.with(|s| {
+            s.cache
+                .store_anonymous(&token("refused", "1.2026"), now_secs())
+        });
+        let fresh = cell
+            .anonymous(true, || async { Ok(token("new", "1.2026")) })
+            .await;
+        assert_eq!(fresh.unwrap().visitor_id, "new");
+        let cached = cell
+            .anonymous(false, || async { panic!("read the page again") })
+            .await;
+        assert_eq!(cached.unwrap().visitor_id, "new");
+
+        // Two songs refused at once: one fresh read serves both, even
+        // within the same second as the refused identity.
+        let cell = test_cell();
+        cell.with(|s| {
+            s.cache
+                .store_anonymous(&token("refused", "1.2026"), now_secs())
+        });
+        let reads = std::sync::atomic::AtomicU32::new(0);
+        let read = || async {
+            // Let the other refusal arrive while this read is out.
+            tokio::task::yield_now().await;
+            reads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(token("new", "1.2026"))
+        };
+        let (a, b) = tokio::join!(cell.anonymous(true, read), cell.anonymous(true, read));
+        assert_eq!(reads.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert_eq!(a.unwrap().visitor_id, "new");
+        assert_eq!(b.unwrap().visitor_id, "new");
     }
 
     #[test]

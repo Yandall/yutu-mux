@@ -36,6 +36,10 @@ rfd = { version = "0.18", optional = true }
 # tzdata on Unix). Default features carry the `clock` module; already in
 # the closure via ytmapi-rs, so this adds no new crates.
 chrono = "0.4"
+# The system's IANA zone name, sent with the YouTube Music history
+# request so its "Today" matches the local day (already in the closure
+# through chrono, so no new crates).
+iana-time-zone = "0.1"
 # Project Fluent localization: external .ftl catalogs per locale
 # (translators edit text files, never Rust). Pure Rust, no system
 # deps, so every build config stays green.
@@ -46,7 +50,7 @@ unic-langid = { version = "0.9", features = ["macros"] }
 # Default is the real app: live search/radio + scrobble submission + mpv
 # playback (seek/position/EQ). `--no-default-features` is the offline
 # compile check (empty states, rodio-only).
-default = ["submit", "innertube", "mpv", "lyrics", "update", "romaji", "file-picker", "cast"]
+default = ["submit", "innertube", "mpv", "lyrics", "update", "romaji", "file-picker", "cast", "recognize"]
 innertube = ["yutu-core/innertube", "dep:rfd"]
 # System file picker for Settings > Import theme (off in the offline
 # check, where the button is hidden).
@@ -61,6 +65,9 @@ romaji = ["yutu-core/romaji"]
 update = ["yutu-core/update"]
 # Cast playback to Google Cast and DLNA speakers on the LAN.
 cast = ["dep:yutu-cast"]
+# Recognize song: name what plays (this computer or the microphone)
+# through Shazam's endpoint, then find it on YouTube Music.
+recognize = ["innertube", "yutu-core/recognize"]
 # Opt-in debug UI in any build (error panel, cache census, full status
 # text): `cargo run --features debug-panel`. Debug builds show it
 # without the flag; release builds hide it without the flag.
@@ -69,6 +76,8 @@ debug-panel = []
 [dev-dependencies]
 # Headless renderer for the `layout_snapshots` screenshot test.
 iced_test = "0.14"
+# Validates the video surface's WGSL (same naga as iced's wgpu).
+naga = { version = "27", features = ["wgsl-in"] }
 tokio = { version = "1", features = ["rt", "macros"] }
 yutu-core = { path = "../yutu-core", features = ["test-fixtures"] }
 yutu-cast = { path = "../yutu-cast", features = ["test-fixtures"] }

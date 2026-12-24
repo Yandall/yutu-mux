@@ -8,3 +8,9 @@ rustflags = ["-L", "/opt/homebrew/lib"]
 
 [target.x86_64-apple-darwin]
 rustflags = ["-L", "/usr/local/lib"]
+
+# `cargo run` builds only the binary it runs: this runner builds the
+# sign-in window (`yutu-mux-login`) first, so plain `cargo run` has
+# Sign in with Google. Other binaries (tests) start unchanged.
+[target.'cfg(unix)']
+runner = "scripts/cargo-runner.sh"

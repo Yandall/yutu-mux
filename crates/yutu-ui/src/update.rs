@@ -29,6 +29,12 @@ impl AppState {
             Message::Control(_) => unreachable!("control calls are dispatched in update()"),
             #[cfg(feature = "cast")]
             Message::Cast(_) => unreachable!("cast messages are dispatched in update()"),
+            Message::Video(_) => unreachable!("video messages are dispatched in update()"),
+            #[cfg(feature = "recognize")]
+            Message::Recognize(_) => {
+                unreachable!("recognize messages are dispatched in update()")
+            }
+            Message::Info(_) => unreachable!("info messages are dispatched in update()"),
             Message::PlayTrack(_) | Message::EnqueueTrack(_) => {
                 unreachable!("play actions are dispatched in update()")
             }
@@ -53,6 +59,11 @@ impl AppState {
                 if let Err(e) = open::that_detached(&url) {
                     yutu_core::app_log::warn("yutu-ui", format!("open {url} failed: {e}"));
                 }
+            }
+            Message::CopyLink(url) => {
+                self.close_menu();
+                self.status = self.language.link_copied();
+                return iced::clipboard::write(url);
             }
             Message::NoOp => {}
             Message::CheckForUpdates => {
@@ -628,11 +639,13 @@ impl AppState {
                 self.cancel_pl_drag();
                 self.pl_hover = None;
                 self.pl_action_hover = None;
-                // Header cover: the first song's large art (same pick as
-                // the Home card), warmed here so it lands with the page.
-                let cover = self
-                    .playlist_cover_track(&id)
-                    .and_then(|t| self.large_art_task(&t));
+                // Header cover: every mosaic tile's large art (same pick
+                // as the Home card), warmed here so it lands with the page.
+                let cover: Vec<iced::Task<Message>> = self
+                    .playlist_mosaic_tracks(&id)
+                    .iter()
+                    .filter_map(|t| self.large_art_task(t))
+                    .collect();
                 self.go(Route::PlaylistDetail(id));
                 self.publish_mpris();
                 // Glow decode now (a frame later at most), not next Tick.
@@ -748,6 +761,10 @@ impl AppState {
                 return self.update(Message::SetLyricsProvider(next));
             }
             Message::SetLyricsRomaji(on) => return self.set_lyrics_romaji(on),
+            Message::SetReportPlays(on) => self.set_report_plays(on),
+            Message::SetHideExplicit(on) => self.set_hide_explicit(on),
+            Message::SetAutoplay(on) => self.set_autoplay(on),
+            Message::PlayReported { id, result } => self.on_play_reported(&id, result),
             #[cfg(feature = "romaji")]
             Message::RomajiReady(result) => self.romaji_ready(result),
             Message::MiniCoverReady { url, rgba } => self.mini_cover_ready(url, rgba),
@@ -758,9 +775,22 @@ impl AppState {
                     if self.art_blur.len() >= ART_BLUR_CAP {
                         self.art_blur.clear();
                         self.art_blur_tone.clear();
+                        self.art_lava.clear();
                     }
-                    if let Some(tones) = yutu_core::theme::art_tones(&rgba) {
-                        self.art_blur_tone.insert(url.clone(), tones);
+                    let lava = crate::lava::Lava::from_glow(&rgba, ART_BLUR_PX);
+                    if let Some((light, dark)) = yutu_core::theme::art_tones(&rgba) {
+                        // The blobs are the lightest thing over the glow:
+                        // the veil guards text against them too.
+                        let light = match &lava {
+                            Some(l) if l.brightest().luminance() > light.luminance() => {
+                                l.brightest()
+                            }
+                            _ => light,
+                        };
+                        self.art_blur_tone.insert(url.clone(), (light, dark));
+                    }
+                    if let Some(lava) = lava {
+                        self.art_lava.insert(url.clone(), lava);
                     }
                     let handle =
                         iced::widget::image::Handle::from_rgba(ART_BLUR_PX, ART_BLUR_PX, rgba);
@@ -837,6 +867,11 @@ impl AppState {
                     // metadata, so unknown seeds need no hydration first.
                     self.mix_gen = self.mix_gen.wrapping_add(1);
                     self.mix_from = self.queue.current().map(|t| t.id.clone());
+                    // A mix for the live song only refills the queue
+                    // around it (`play_mix`); any other seed starts it.
+                    let keeps_live =
+                        self.mix_from.as_deref() == Some(seed.as_str()) && self.playback_alive();
+                    self.begin_pending(PendingKind::Mix, &seed, !keeps_live);
                     self.status = match self.find_track(&seed) {
                         Some(t) => self.language.starting_mix(&t.title, &t.artist),
                         None => self.language.fetching_info(&seed),
@@ -854,9 +889,14 @@ impl AppState {
                 // Superseded mix, the queue was replaced meanwhile, or
                 // the user moved to another song while it loaded.
                 let cur = self.queue.current().map(|t| t.id.clone());
-                if gen != self.mix_gen || cur != self.mix_from {
+                if gen != self.mix_gen {
                     return iced::Task::none();
                 }
+                if cur != self.mix_from {
+                    self.cancel_pending(&[PendingKind::Mix]);
+                    return iced::Task::none();
+                }
+                self.finish_pending(PendingKind::Mix, &seed, result.is_ok());
                 match result {
                     Ok(tracks) => return self.play_mix(&seed, tracks),
                     Err(e) => {
@@ -1081,7 +1121,7 @@ impl AppState {
                 self.clear_queue();
                 self.autoplay.clear();
                 self.autoplay_for = None;
-                return self.queue_many_at(display, &label, start);
+                return self.queue_playlist_at(display, &label, start);
             }
             Message::PlaySearchPlaylist(id) => {
                 return self.play_search_playlist(id, false);
@@ -1097,17 +1137,26 @@ impl AppState {
             } => match result {
                 Ok(tracks) => {
                     let tracks = self.register_tracks(tracks);
+                    let kind = if shuffle {
+                        PendingKind::PlaylistShuffled
+                    } else {
+                        PendingKind::Playlist
+                    };
+                    self.finish_pending(kind, &id, !tracks.is_empty());
                     if tracks.is_empty() {
                         self.status = self.language.playlist_nothing_playable(&label);
                         return iced::Task::none();
                     }
-                    return self.play_fresh(
-                        tracks,
-                        &self.language.playlist_queue_label(&label),
-                        shuffle,
-                    );
+                    let label = self.language.playlist_queue_label(&label);
+                    return self.play_fresh_playlist(tracks, &label, shuffle);
                 }
                 Err(e) => {
+                    let kind = if shuffle {
+                        PendingKind::PlaylistShuffled
+                    } else {
+                        PendingKind::Playlist
+                    };
+                    self.finish_pending(kind, &id, false);
                     self.status = self.language.playlist_detail_error(&label, &id, &e);
                 }
             },
@@ -1127,13 +1176,55 @@ impl AppState {
                 self.clear_hovers();
                 return Self::unfocus_task();
             }
+            Message::OpenSaveQueue => {
+                self.close_menu();
+                if !self.queue_saveable() {
+                    self.status = self.save_queue_refusal();
+                    self.publish_mpris();
+                    return iced::Task::none();
+                }
+                if self.modal_target() == 0.0 {
+                    self.modal_anim = 0.0;
+                }
+                self.new_playlist = Some(NewPlaylistForm {
+                    title: self.playing_from.clone().unwrap_or_default(),
+                    saving_queue: true,
+                    seed: self.queue.items().to_vec(),
+                    seed_autoplay: self.autoplay.clone(),
+                    include_autoplay: true,
+                    ..NewPlaylistForm::default()
+                });
+                self.clear_hovers();
+                return Self::unfocus_task();
+            }
+            Message::SaveQueueAsPlaylist(title) => {
+                if !self.queue_saveable() {
+                    self.status = self.save_queue_refusal();
+                    self.publish_mpris();
+                    return iced::Task::none();
+                }
+                let seed: Vec<Track> = self
+                    .queue
+                    .items()
+                    .iter()
+                    .chain(&self.autoplay)
+                    .cloned()
+                    .collect();
+                return self.create_playlist(NewPlaylistSpec::titled(title), seed).1;
+            }
+            Message::SaveQueueIncludeAutoplay(on) => {
+                if let Some(f) = self.new_playlist.as_mut() {
+                    f.include_autoplay = on;
+                }
+            }
             Message::CloseNewPlaylist => {
                 self.new_playlist = None;
                 self.new_playlist_gen += 1;
             }
             Message::NewPlaylistModeChanged(mode) => {
                 if let Some(f) = self.new_playlist.as_mut() {
-                    if !f.busy {
+                    // A queue save is Create only.
+                    if !f.busy && !f.saving_queue {
                         f.mode = mode;
                         f.error = None;
                     }
@@ -1306,6 +1397,52 @@ impl AppState {
                     }
                 }
             }
+            Message::RemovePlaylistEntry {
+                playlist_id,
+                track_id,
+                occurrence,
+            } => {
+                let playlist_id = yutu_core::canonical_playlist_id(&playlist_id);
+                let Some(i) = self.user_playlists.iter().position(|p| p.id == playlist_id) else {
+                    self.status = self.language.playlist_readonly(&playlist_id);
+                    return iced::Task::none();
+                };
+                let copies: Vec<usize> = self.user_playlists[i]
+                    .tracks
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, t)| t.id == track_id)
+                    .map(|(k, _)| k)
+                    .collect();
+                self.close_menu();
+                self.pl_hover = None;
+                self.pl_action_hover = None;
+                // One copy (or none): the plain remove, same as the flyout.
+                if copies.len() < 2 {
+                    return self.update(Message::RemoveFromPlaylist {
+                        playlist_id,
+                        track_id,
+                    });
+                }
+                let at = copies
+                    .get(occurrence)
+                    .or(copies.last())
+                    .copied()
+                    .unwrap_or(0);
+                let occurrence = copies.iter().position(|&k| k == at).unwrap_or(0);
+                let keep = copies.len() - 1;
+                let title = self.user_playlists[i].title.clone();
+                self.user_playlists[i].tracks.remove(at);
+                self.persist_playlist_entry_removed(&playlist_id, &track_id, occurrence);
+                self.refresh_playlist_added(&playlist_id);
+                let copy = format!("{occurrence}/{keep}");
+                if Self::is_server_playlist(&playlist_id) {
+                    self.record_pending("remove", Some(&playlist_id), Some(&track_id), Some(&copy));
+                }
+                self.status = self.language.removed_track_playlist(&track_id, &title);
+                self.publish_mpris();
+                return Self::playlist_remove_one_sync_task(playlist_id, track_id, copy);
+            }
             Message::RequestDeletePlaylist(id) => {
                 self.close_menu();
                 // Same either-form rule as adds (see AddToPlaylist).
@@ -1454,6 +1591,17 @@ impl AppState {
                 self.user_playlists.retain(|p| p.id != id);
                 if self.user_playlists.len() < before {
                     self.persist_playlist_deleted(&id);
+                    // Nothing it queued may replay, and a stopped-syncing
+                    // record pointing at it dies with it.
+                    #[cfg(feature = "innertube")]
+                    {
+                        if let Ok(store) = LibraryStore::open(&self.library_path) {
+                            for server_id in store.forget_playlist(&id).unwrap_or_default() {
+                                self.unsynced_playlists.remove(&server_id);
+                            }
+                        }
+                        self.uploading_playlists.remove(&id);
+                    }
                     self.playlist_sorts.remove(&id);
                     self.playlist_added.remove(&id);
                     if let Ok(store) = LibraryStore::open(&self.library_path) {
@@ -1496,11 +1644,7 @@ impl AppState {
                 // Restart the entrance only when nothing is open: the
                 // ticker is shared, so resetting under a settled dialog
                 // would make its card jump down and re-rise.
-                #[cfg(feature = "innertube")]
-                let cookie_open = self.pending_cookie_cleanup.is_some();
-                #[cfg(not(feature = "innertube"))]
-                let cookie_open = false;
-                if !self.scrobble_modal_open && !cookie_open {
+                if !self.scrobble_modal_open {
                     self.modal_anim = 0.0;
                 }
                 self.scrobble_modal_open = true;
@@ -1620,21 +1764,20 @@ impl AppState {
                         self.playing_from = Some(self.language.radio_of(&t.title, &t.artist));
                         self.queue.push(t);
                         self.queue.jump_to(0);
-                        self.autoplay_for = Some(id.clone());
+                        // Off: no tail (see `autoplay.rs`).
+                        self.autoplay_for = self.autoplay_enabled.then(|| id.clone());
                         self.autoplay.clear();
                         self.apply_volume();
                         self.publish_mpris();
                         let play = self.play_current_task();
                         #[cfg(feature = "innertube")]
-                        {
+                        if self.autoplay_enabled {
                             let auto = Self::autoplay_task(id);
                             return iced::Task::batch([play, auto]);
                         }
                         #[cfg(not(feature = "innertube"))]
-                        {
-                            let _ = id;
-                            return play;
-                        }
+                        let _ = id;
+                        return play;
                     }
                 }
             }
@@ -1663,6 +1806,7 @@ impl AppState {
                                 t.id != seed
                                     && !known.contains(&t.id)
                                     && !self.disliked.contains(&t.id)
+                                    && !self.hides_track(t)
                             })
                             .collect();
                         if fresh.is_empty() {
@@ -1777,19 +1921,7 @@ impl AppState {
                     // scoped key (`playlist:id` on this route); only it
                     // derives, so another list's hover never moves the
                     // detail highlight.
-                    if let (Some(id), Route::PlaylistDetail(pid)) = (
-                        h.as_deref().and_then(|k| k.strip_prefix("playlist:")),
-                        &self.route,
-                    ) {
-                        if let Some(p) = self.find_playlist(pid) {
-                            let ordered = self.playlist_ordered_tracks(&p);
-                            self.pl_hover = ordered.iter().position(|t| t.id == id);
-                        } else {
-                            self.pl_hover = None;
-                        }
-                    } else {
-                        self.pl_hover = None;
-                    }
+                    self.pl_hover = h.as_deref().and_then(|k| self.pl_hover_for_key(k));
                 }
                 // Entering a non-queue row drops stale queue hovers so a
                 // press there never arms a drag off old state.
@@ -1804,21 +1936,12 @@ impl AppState {
                 if self.hovered_track.as_deref() == Some(id.as_str()) {
                     self.hovered_track = None;
                 }
-                // Clear the derived playlist hover when its row exits.
-                if let Route::PlaylistDetail(pid) = &self.route {
-                    if let Some(p) = self.find_playlist(pid) {
-                        let ordered = self.playlist_ordered_tracks(&p);
-                        if self
-                            .pl_hover
-                            .and_then(|i| ordered.get(i))
-                            .is_some_and(|t| t.id == id)
-                        {
-                            self.pl_hover = None;
-                        }
-                    } else {
-                        self.pl_hover = None;
-                    }
-                } else if self.pl_hover.is_some() {
+                // Clear the derived playlist hover when its row exits
+                // (a fast move onto the next row may have set it already).
+                let off_page = !matches!(self.route, Route::PlaylistDetail(_));
+                if off_page
+                    || (self.pl_hover.is_some() && self.pl_hover == self.pl_hover_for_key(&id))
+                {
                     self.pl_hover = None;
                 }
             }
@@ -2143,6 +2266,7 @@ impl AppState {
                 // Drag edge auto-scroll runs whatever the animation
                 // setting (an accessibility aid, not decoration).
                 let edge = self.drag_edge_scroll_task();
+                self.tick_pending(std::time::Instant::now());
                 if self.accent_glide.is_some() {
                     self.step_accent_glide();
                 }
@@ -2150,6 +2274,8 @@ impl AppState {
                     self.sidebar_w = self.sidebar_target();
                     self.right_w = self.right_target();
                     self.drawer_anim = if self.drawer_open { 1.0 } else { 0.0 };
+                    self.np_fs_anim = if self.np_fullscreen { 1.0 } else { 0.0 };
+                    self.np_fs_bar = self.np_fs_bar_target();
                     self.search_expand = self.search_expand_target();
                     self.pl_search_expand = self.pl_search_expand_target();
                     self.modal_anim = self.modal_target();
@@ -2157,6 +2283,7 @@ impl AppState {
                     for (_, o) in self.scroll_hint.values_mut() {
                         *o = 0.0;
                     }
+                    self.step_video_drawers(false);
                 } else {
                     // Duration-based steps with a 1px floor: each glide
                     // finishes near the slider ms, and short nudges still
@@ -2167,6 +2294,10 @@ impl AppState {
                     self.right_w = ease_toward(self.right_w, self.right_target(), right_step);
                     let target = if self.drawer_open { 1.0 } else { 0.0 };
                     self.drawer_anim = ease_toward(self.drawer_anim, target, unit_step);
+                    let fs = if self.np_fullscreen { 1.0 } else { 0.0 };
+                    self.np_fs_anim = ease_toward(self.np_fs_anim, fs, unit_step);
+                    let bar_step = ANIM_TICK_MS as f32 / NP_FS_BAR_MS;
+                    self.np_fs_bar = ease_toward(self.np_fs_bar, self.np_fs_bar_target(), bar_step);
                     // Search fields run on their own fixed clock (the
                     // eased curve is applied at render time).
                     let search_step = ANIM_TICK_MS as f32 / SEARCH_ANIM_MS;
@@ -2179,6 +2310,7 @@ impl AppState {
                     );
                     self.modal_anim = ease_toward(self.modal_anim, self.modal_target(), unit_step);
                     self.drag_gap = ease_toward(self.drag_gap, self.drag_gap_target(), unit_step);
+                    self.step_video_drawers(true);
                     // Scrollbar fades ease out after their idle delay (a
                     // real transition: bars light on motion, then fade).
                     for (at, o) in self.scroll_hint.values_mut() {
@@ -2188,19 +2320,12 @@ impl AppState {
                             *o = (*o - SCROLL_FADE_STEP).max(0.0);
                         }
                     }
-                    // Spinners advance while the pipeline runs or the
-                    // artist full shelf loads (the frame drives the
-                    // rotated glyphs; nothing else moves). Update probes
-                    // and downloads turn their own spinners the same way
-                    // on every build config.
-                    #[cfg(feature = "innertube")]
-                    if self.pipeline_busy() || self.artist_full_loading.is_some() {
-                        self.spin_frame = self.spin_frame.wrapping_add(1);
-                    }
-                    if self.update_checking || self.update_phase != UpdatePhase::Idle {
-                        self.spin_frame = self.spin_frame.wrapping_add(1);
-                    }
-                    if self.cast_spinning() {
+                    // Spinners advance one step per tick while anything
+                    // spins (the frame drives the rotated glyphs; nothing
+                    // else moves): the pipeline, the artist full shelf,
+                    // update probes and downloads, the cast picker, and
+                    // the play button while a song loads.
+                    if self.spinner_running() {
                         self.spin_frame = self.spin_frame.wrapping_add(1);
                     }
                     // While lines resize after a verse change, re-measure
@@ -2242,15 +2367,31 @@ impl AppState {
                     }
                 }
             }
+            Message::ToggleNpFullscreen => {
+                let on = !self.np_fullscreen;
+                let mut tasks = Vec::new();
+                if on && !self.drawer_open {
+                    tasks.push(self.update(Message::ToggleDrawer));
+                }
+                tasks.push(self.set_np_fullscreen(on));
+                return iced::Task::batch(tasks);
+            }
             Message::OpenMiniPlayer => return self.open_mini_player(),
             Message::ToggleMiniPlayer => return self.toggle_mini_player(),
-            Message::MiniClose => return self.close_mini_player(),
+            Message::MiniClose => return self.dismiss_mini_player(),
+            Message::MiniCloseYielded(id) => {
+                if self.mini.is_some_and(|m| m.id == id) {
+                    return self.close_mini_behind();
+                }
+            }
             Message::MiniRestore => return self.restore_from_mini(),
             Message::MiniToggleLyrics => return self.toggle_mini_lyrics(),
             Message::MiniHover(over) => self.mini_hover(over),
             Message::MiniDrag => return self.mini_drag(),
             Message::MiniMoved(at) => self.mini_moved(at),
             Message::MainMoved(at) => self.main_pos = Some(at),
+            Message::MainMaximized(max) => self.main_maximized = max,
+            Message::ShowMainWindow => return self.show_main_window(),
             Message::WindowClosed(id) => {
                 // The main window owns the session: closing it quits
                 // (the daemon would otherwise keep running headless).
@@ -2260,9 +2401,17 @@ impl AppState {
                     // Keep the mini player's spot for the next launch.
                     return self.close_mini_player().chain(iced::exit());
                 }
-                self.mini_window_closed(id);
+                self.video_window_closed(id);
+                return self.mini_window_closed(id);
             }
             Message::LyricRowMeasured(g) => return self.apply_lyric_row(g),
+            Message::LyricsResumeFollow => {
+                // Like a verse tap: follow back on, and a cleared verse
+                // record forces the glide to the live verse.
+                self.lyrics_follow = true;
+                self.lyrics_follow_at = None;
+                return self.lyric_follow_task();
+            }
             Message::DrawerScrolled(y, view_h, content_h) => {
                 self.drawer_scroll = y.max(0.0);
                 // Rows resizing (the verse glide grows and shrinks lines
@@ -2306,6 +2455,17 @@ impl AppState {
                 self.lit_scroll(key);
                 self.scroll_offsets.insert(key, y.max(0.0));
                 return self.sweep_visible_art(key, false);
+            }
+            Message::OpenPlaylistEntryMenu {
+                playlist_id,
+                index,
+                track_id,
+            } => {
+                let task = self.update(Message::OpenContext(track_id.clone()));
+                self.context_entry = self
+                    .playlist_entry_at(&playlist_id, index)
+                    .filter(|e| e.track_id == track_id);
+                return task;
             }
             Message::OpenContext(id) => {
                 self.show_suggest = false;
@@ -2405,6 +2565,20 @@ impl AppState {
             }
             Message::OpenArtistMenu(id) => {
                 self.open_coll_for(CollectionMenu::Artist(id.clone()));
+                let mut tasks = Vec::new();
+                // Signed in: the menu's Don't recommend reads its token
+                // from the artist page, so a card menu warms it.
+                // Its songs warm too (Shuffle play, Start mix), so the
+                // entries usually run at once.
+                #[cfg(feature = "innertube")]
+                if self.coll_menu.is_some() {
+                    if let Some(channel) = self.artist_channel_id(&id) {
+                        tasks.extend(self.artist_top_fetch(&channel));
+                        if self.signed_in() {
+                            tasks.extend(self.artist_page_fetch(&channel));
+                        }
+                    }
+                }
                 // Same contract (the menu reads the hit thumb at 544).
                 if let Some(url) = self
                     .artist_hit(&id)
@@ -2412,7 +2586,90 @@ impl AppState {
                     .map(|u| yutu_core::hires_thumb_url(&u, 544))
                 {
                     self.publish_mpris();
-                    return iced::Task::batch(self.artwork_tasks_for_urls(&[url]));
+                    tasks.extend(self.artwork_tasks_for_urls(&[url]));
+                }
+                return iced::Task::batch(tasks);
+            }
+            Message::AlbumMenu { album_id, action } => {
+                return self.album_menu_action(album_id, action, true);
+            }
+            Message::ArtistMenu { id, action } => {
+                return self.artist_menu_action(id, action, true);
+            }
+            Message::ToggleArtistSubscribe(channel_id) => {
+                let Some(now) = self
+                    .artist_pages
+                    .get(&channel_id)
+                    .and_then(|p| p.actions.subscribed)
+                else {
+                    return iced::Task::none();
+                };
+                if !self.signed_in() {
+                    return iced::Task::none();
+                }
+                let want = !now;
+                self.set_artist_subscribed(&channel_id, want);
+                return Self::artist_subscribe_task(channel_id, want);
+            }
+            Message::ArtistSubscribeSynced {
+                channel_id,
+                subscribed,
+                result,
+            } => {
+                if let Err(e) = result {
+                    yutu_core::app_log::warn(
+                        "yutu-sync",
+                        format!("subscribe={subscribed} {channel_id}: {e}"),
+                    );
+                    self.set_artist_subscribed(&channel_id, !subscribed);
+                    let name = self.resolve_artist_name(&channel_id);
+                    let label = if subscribed {
+                        self.language.fail_subscribe(&name)
+                    } else {
+                        self.language.fail_unsubscribe(&name)
+                    };
+                    self.status = self.failure_line(label, &e);
+                }
+            }
+            Message::ToggleArtistRecs(channel_id) => {
+                self.close_menu();
+                let Some(recs) = self
+                    .artist_pages
+                    .get(&channel_id)
+                    .and_then(|p| p.actions.recs.clone())
+                else {
+                    return iced::Task::none();
+                };
+                if !self.signed_in() {
+                    return iced::Task::none();
+                }
+                let hide = !recs.hidden;
+                let token = if hide {
+                    recs.hide_token
+                } else {
+                    recs.unhide_token
+                };
+                self.set_artist_recs_hidden(&channel_id, hide);
+                return Self::artist_recs_task(channel_id, hide, token);
+            }
+            Message::ArtistRecsSynced {
+                channel_id,
+                hidden,
+                result,
+            } => {
+                if let Err(e) = result {
+                    yutu_core::app_log::warn(
+                        "yutu-sync",
+                        format!("hide-recs={hidden} {channel_id}: {e}"),
+                    );
+                    self.set_artist_recs_hidden(&channel_id, !hidden);
+                    let name = self.resolve_artist_name(&channel_id);
+                    let label = if hidden {
+                        self.language.fail_hide_artist(&name)
+                    } else {
+                        self.language.fail_unhide_artist(&name)
+                    };
+                    self.status = self.failure_line(label, &e);
                 }
             }
             Message::OpenSearchPlaylistMenu(id) => {
@@ -2446,7 +2703,8 @@ impl AppState {
                 let title = p.title.clone();
                 let ordered = self.playlist_ordered_tracks(&p);
                 // queue_many resolves each row against the catalog itself.
-                let task = self.queue_many(ordered, self.language.playlist_queue_label(&title));
+                let label = self.language.playlist_queue_label(&title);
+                let task = self.queue_playlist_at(ordered, &label, 0);
                 self.publish_mpris();
                 return task;
             }
@@ -2481,6 +2739,8 @@ impl AppState {
                 self.status = self.language.playlist_queued(&title, n);
                 self.publish_mpris();
                 if was_empty {
+                    // The queue is just this playlist.
+                    self.playing_from_playlist = true;
                     self.queue.jump_to(0);
                     self.apply_volume();
                     return self.play_current_task();
@@ -2504,11 +2764,8 @@ impl AppState {
                 self.cancel_drag();
                 self.cancel_pl_drag();
                 // Shuffle ignores display order (always reshuffled).
-                return self.play_fresh(
-                    p.tracks.clone(),
-                    &self.language.playlist_queue_label(&title),
-                    true,
-                );
+                let label = self.language.playlist_queue_label(&title);
+                return self.play_fresh_playlist(p.tracks.clone(), &label, true);
             }
             Message::CursorMoved(p) => {
                 self.cursor = Some(p);
@@ -2593,11 +2850,30 @@ impl AppState {
                 return iced::Task::none();
             }
             Message::CloseContext => {
+                // Esc closes the video quality list, then leaves the
+                // full screen video.
+                if self.video.quality_open {
+                    self.video.quality_open = false;
+                    return iced::Task::none();
+                }
+                if self.video.fullscreen {
+                    return self.set_video_fullscreen(false);
+                }
                 // Topmost first: the cast picker renders above every
                 // other dialog.
                 #[cfg(feature = "cast")]
                 if self.cast.open {
                     self.cast.open = false;
+                    return iced::Task::none();
+                }
+                // The recognize dialog sits right under it.
+                #[cfg(feature = "recognize")]
+                if self.recognize.open {
+                    return self.update_recognize(crate::recognize::RecognizeMsg::Close);
+                }
+                // The info dialog sits right under it.
+                if self.info.open.is_some() {
+                    self.info.open = None;
                     return iced::Task::none();
                 }
                 // Topmost first: the confirm dialogs render above the
@@ -2619,6 +2895,12 @@ impl AppState {
                 }
                 // No update-modal arm here by design: Esc never
                 // dismisses it (an explicit action does).
+                // Library choice: Esc cancels the import (nothing cleared).
+                #[cfg(feature = "innertube")]
+                if self.pending_import_choice.is_some() {
+                    self.pending_import_choice = None;
+                    return iced::Task::none();
+                }
                 #[cfg(feature = "innertube")]
                 if self.pending_signout {
                     self.pending_signout = false;
@@ -2630,18 +2912,6 @@ impl AppState {
                 if self.scrobble_modal_open {
                     self.scrobble_modal_open = false;
                     self.persist_scrobble_secrets();
-                    return iced::Task::none();
-                }
-                // Topmost first: cookie cleanup modal, menus, popup,
-                // drag, drawer. Esc keeps the export file (safe default).
-                #[cfg(feature = "innertube")]
-                if self.pending_cookie_cleanup.is_some() {
-                    self.pending_cookie_cleanup = None;
-                    self.cookie_path.clear();
-                    if !self.import_active {
-                        self.status =
-                            "Signed in. Export file kept (delete it manually when ready).".into();
-                    }
                     return iced::Task::none();
                 }
                 // Topmost first: menus, popup, drag, drawer. Menus sit
@@ -2665,6 +2935,10 @@ impl AppState {
                     // Library/queue drawers float above the Now Playing
                     // sheet, so they close first.
                     self.close_drawers();
+                } else if self.np_fullscreen {
+                    // Fullscreen first: Esc steps back to the windowed
+                    // Now Playing, the next one closes it.
+                    return self.set_np_fullscreen(false);
                 } else if self.drawer_open {
                     self.drawer_open = false;
                 }
@@ -2672,6 +2946,15 @@ impl AppState {
             Message::CloseSuggest => {
                 self.show_suggest = false;
                 self.suggest_idx = None;
+            }
+            Message::LinkResolved { gen, id, tracks } => {
+                return self.link_resolved(gen, id, tracks);
+            }
+            Message::LinkDebounced { gen } => {
+                return self.link_fetch(gen);
+            }
+            Message::LinkCollectionResolved { gen, landed } => {
+                return self.link_collection_resolved(gen, landed);
             }
             Message::OpenTrackAlbum(id) => {
                 self.close_menu();
@@ -2715,6 +2998,7 @@ impl AppState {
             }
             Message::ToggleSidebarPin => {
                 self.sidebar_pinned = !self.sidebar_pinned;
+                self.persist_pin(SIDEBAR_PINNED_PREF, self.sidebar_pinned);
                 // Recompute the latch from the current cursor so unpinning
                 // with the cursor far away collapses immediately. Y-gated
                 // like CursorMoved so the player strip never expands.
@@ -2725,6 +3009,7 @@ impl AppState {
             }
             Message::ToggleRightPin => {
                 self.right_pinned = !self.right_pinned;
+                self.persist_pin(RIGHT_PINNED_PREF, self.right_pinned);
                 self.right_latched = self.right_pinned
                     || self.cursor.is_some_and(|p| {
                         self.edge_latch(false, p.x, !self.in_player_zone(p.y)) == Some(true)
@@ -2802,6 +3087,17 @@ impl AppState {
                 }
                 self.apply_theme();
                 return self.sync_mini_style(false);
+            }
+            Message::MainFocus(focused) => {
+                self.main_focused = focused;
+                return self.update(if focused {
+                    Message::ReloadThemes
+                } else {
+                    Message::HoverLost
+                });
+            }
+            Message::LavaTick => {
+                self.lava_tick(std::time::Instant::now());
             }
             Message::ReloadThemes => {
                 self.reload_themes();
@@ -2912,10 +3208,11 @@ impl AppState {
                             if let Some(evicted) = Self::capped_detail_insert(
                                 &mut self.artist_top,
                                 &mut self.artist_top_order,
-                                channel_id,
+                                channel_id.clone(),
                                 ids,
                             ) {
                                 self.artist_full.remove(&evicted);
+                                self.artist_full_count.remove(&evicted);
                             }
                         }
                     }
@@ -2933,6 +3230,21 @@ impl AppState {
                         }
                     }
                 }
+                if let Some(task) = self.settle_pending_artist_menu(&channel_id) {
+                    return task;
+                }
+            }
+            Message::HomeFeedLoaded { gen, more, result } => {
+                return self.on_home_feed_loaded(gen, more, result);
+            }
+            Message::HomeChip(params) => {
+                return self.pick_home_chip(params);
+            }
+            Message::ReloadHome => {
+                return self.home_feed_reload();
+            }
+            Message::PlayHomeShelf(index) => {
+                return self.play_home_shelf(index);
             }
             Message::ArtistPageLoaded { channel_id, result } => {
                 let watching = self.artist_page_loading.as_deref() == Some(channel_id.as_str());
@@ -2953,7 +3265,9 @@ impl AppState {
                         if !page.shelves.is_empty() {
                             self.store_artist_page(channel_id.clone(), page);
                             if self.route_shows_browse(&channel_id, true) {
-                                return self.ensure_visible_tasks();
+                                let mut tasks = vec![self.ensure_visible_tasks()];
+                                tasks.extend(self.settle_pending_artist_menu(&channel_id));
+                                return iced::Task::batch(tasks);
                             }
                         }
                     }
@@ -2969,6 +3283,9 @@ impl AppState {
                                 self.failure_line(self.language.fail_artist_shelves(), &e);
                         }
                     }
+                }
+                if let Some(task) = self.settle_pending_artist_menu(&channel_id) {
+                    return task;
                 }
             }
             Message::ArtistGridLoaded { key, result } => {
@@ -3032,15 +3349,16 @@ impl AppState {
                     self.artist_full_loading = None;
                 }
                 match result {
-                    Ok(tracks) => {
+                    Ok(list) => {
                         yutu_core::app_log::info(
                             "live-detail",
                             format_args!(
-                                "artist full arrived: {channel_id} ({} songs)",
-                                tracks.len()
+                                "artist full arrived: {channel_id} ({} songs, header {:?})",
+                                list.tracks.len(),
+                                list.total
                             ),
                         );
-                        let ids = self.merge_live_tracks(tracks);
+                        let ids = self.merge_live_tracks(list.tracks);
                         // Empty answers stay uncached (same retry rule
                         // as the head fetch).
                         if !ids.is_empty() {
@@ -3051,7 +3369,12 @@ impl AppState {
                                 ids,
                             ) {
                                 self.artist_full.remove(&evicted);
+                                self.artist_full_count.remove(&evicted);
                             }
+                            match list.total {
+                                Some(n) => self.artist_full_count.insert(channel_id.clone(), n),
+                                None => self.artist_full_count.remove(&channel_id),
+                            };
                             self.artist_full.insert(channel_id);
                         }
                     }
@@ -3116,6 +3439,7 @@ impl AppState {
                 // A home album action waiting on this list runs now
                 // (the cached songs stand in when the fetch failed).
                 tasks.extend(self.settle_pending_album(&key));
+                tasks.extend(self.settle_pending_album_menu(&key));
                 if !tasks.is_empty() {
                     return iced::Task::batch(tasks);
                 }
@@ -3148,6 +3472,8 @@ impl AppState {
                         }
                         #[cfg(feature = "innertube")]
                         tasks.extend(self.artist_page_fetch(&channel));
+                        #[cfg(feature = "innertube")]
+                        tasks.extend(self.artist_full_fetch(&channel));
                         if !tasks.is_empty() {
                             return iced::Task::batch(tasks);
                         }
@@ -3185,12 +3511,22 @@ impl AppState {
                         if self.album_owner(&route_id).is_none() {
                             Self::alias_insert(&mut self.album_alias, title, browse.clone());
                         }
+                        self.remember_album_link(&route_id, &browse);
                         Self::alias_insert(&mut self.album_alias, route_id, browse.clone());
                         if !self.album_live.contains_key(&browse) {
                             self.album_loading = Some(browse.clone());
+                            // A waiting Copy link runs now (it only
+                            // needed the browse id).
+                            let copy = self.settle_pending_album_menu(&key);
                             #[cfg(feature = "innertube")]
                             {
-                                return Self::album_live_task(browse);
+                                let mut tasks = vec![Self::album_live_task(browse)];
+                                tasks.extend(copy);
+                                return iced::Task::batch(tasks);
+                            }
+                            #[cfg(not(feature = "innertube"))]
+                            if let Some(task) = copy {
+                                return task;
                             }
                         }
                     }
@@ -3206,35 +3542,36 @@ impl AppState {
                 }
                 // Failed (or already cached) lists settle a waiting home
                 // album action; a launched fetch settles on arrival.
-                if let Some(task) = self.settle_pending_album(&key) {
-                    return task;
+                let mut tasks: Vec<iced::Task<Message>> = Vec::new();
+                tasks.extend(self.settle_pending_album(&key));
+                tasks.extend(self.settle_pending_album_menu(&key));
+                if !tasks.is_empty() {
+                    return iced::Task::batch(tasks);
                 }
             }
-            Message::ArtistTopExpand => {
-                self.artist_expanded = true;
+            Message::OpenArtistSongs(route_id) => {
+                self.close_menu();
+                // Own page (playlist layout), so the artist page keeps
+                // its shelves in place below the Popular head.
+                let channel = self.artist_channel_id(&route_id);
+                self.go(Route::ArtistSongs(route_id));
+                self.publish_mpris();
+                #[allow(unused_mut)]
+                let mut tasks = vec![self.ensure_visible_tasks()];
+                #[cfg(not(feature = "innertube"))]
+                let _ = channel;
                 #[cfg(feature = "innertube")]
                 {
-                    // Full shelf on demand (head already paints):
-                    // cached full lists expand instantly, otherwise the
-                    // raw shelf fetches behind a spinner beside Show
-                    // more.
-                    let channel = match &self.route {
-                        Route::Artist(rid) => self.artist_channel_id(rid),
-                        _ => None,
-                    };
+                    // The artist page already started the full list;
+                    // this covers routes opened directly (`ctl`) and a
+                    // retry after a failed fetch. Cached lists show
+                    // instantly, otherwise the head paints and the
+                    // rest loads behind skeleton rows.
                     if let Some(channel) = channel {
-                        if !self.artist_full.contains(&channel)
-                            && self.artist_full_loading.as_deref() != Some(channel.as_str())
-                        {
-                            self.artist_full_loading = Some(channel.clone());
-                            yutu_core::app_log::info(
-                                "live-detail",
-                                format_args!("artist full fetch: {channel}"),
-                            );
-                            return Self::artist_full_task(channel);
-                        }
+                        tasks.extend(self.artist_full_fetch(&channel));
                     }
                 }
+                return iced::Task::batch(tasks);
             }
             Message::RelaunchNow => {
                 // One-click restart for the pending font pick: the font
@@ -3300,79 +3637,154 @@ impl AppState {
             Message::HistoryMore => {
                 self.history_limit = self.history_limit.saturating_add(HISTORY_PAGE_SIZE);
             }
-            Message::CookiePathChanged(p) => {
-                self.cookie_path = p;
+            #[cfg(feature = "innertube")]
+            Message::SignInWithGoogle => {
+                if self.cookie_logged_in || self.login_busy || self.import_active {
+                    return iced::Task::none();
+                }
+                if self.sign_in_helper.is_none() {
+                    return iced::Task::none();
+                }
+                // Over a local library, ask what to keep before the
+                // window opens (the dialog's pick opens it).
+                if let Some(prompt) = self.import_choice_prompt() {
+                    self.pending_import_choice = Some(prompt);
+                    return iced::Task::none();
+                }
+                // Nothing local: still drop stale pushes on sign-in.
+                return self.open_sign_in_window(ImportChoice::StartFresh);
             }
             #[cfg(feature = "innertube")]
-            Message::CookieBrowse => {
-                return Self::cookie_browse_task();
-            }
-            #[cfg(feature = "innertube")]
-            Message::CookieFilePicked(picked) => {
-                // Cancelled dialogs leave the previous pick alone.
-                if let Some(p) = picked {
-                    if !p.trim().is_empty() {
-                        self.cookie_path = p;
+            Message::SignInWindowClosed(outcome) => {
+                use yutu_core::sign_in_window::Outcome;
+                self.sign_in_open = false;
+                // The window closed by itself (signed in or failed):
+                // bring the app back so the user sees the result. A
+                // cancel was the user's own close, so focus stays theirs.
+                let focus = if matches!(outcome, Outcome::Cancelled) {
+                    iced::Task::none()
+                } else {
+                    self.focus_main_window(crate::mini_player::MiniPlatform::detect().hyprland())
+                };
+                let choice = self.sign_in_choice.take();
+                match outcome {
+                    Outcome::Signed(header) => {
+                        match yutu_core::CookieAuth::from_header_str(&header) {
+                            Ok(auth) => {
+                                // The library choice lands only now: a
+                                // cancelled or failed window clears nothing.
+                                if let Some(choice) = choice {
+                                    self.reset_library_for_import(choice);
+                                }
+                                self.session_gen += 1;
+                                self.cookie_refresh_busy = false;
+                                self.cookie_refresh_at = None;
+                                self.import_active = true;
+                                self.sync_active = false;
+                                self.status = self.language.importing_library();
+                                self.publish_mpris();
+                                return iced::Task::batch([
+                                    focus,
+                                    Self::signed_in_import_task(auth, self.library_path.clone()),
+                                ]);
+                            }
+                            Err(e) => {
+                                self.login_busy = false;
+                                yutu_core::app_log::warn(
+                                    "yutu-login",
+                                    format!("sign-in window: {e}"),
+                                );
+                                self.status = self.failure_line(self.language.fail_signin(), &e);
+                            }
+                        }
+                    }
+                    Outcome::Cancelled => {
+                        self.login_busy = false;
+                        self.status.clear();
+                    }
+                    Outcome::Failed(e) => {
+                        self.login_busy = false;
+                        yutu_core::app_log::warn("yutu-login", format!("sign-in window: {e}"));
+                        self.status = self.failure_line(self.language.fail_signin(), &e);
                     }
                 }
+                self.publish_mpris();
+                return focus;
             }
-            Message::CookieImport => {
-                let path = self.cookie_path.trim().to_string();
-                #[cfg(feature = "innertube")]
-                {
-                    if path.is_empty() {
-                        self.status =
-                            "Choose your exported cookies file first (see the note below).".into();
-                    } else {
-                        self.login_busy = true;
-                        self.import_active = true;
-                        self.sync_active = false;
-                        self.status = self.language.reading_cookies();
-                        // Capture the source now: the modal decision later
-                        // must name the file actually imported, not
-                        // whatever the field holds when stages finish.
-                        self.pending_cookie_source = Some(path.clone());
-                        self.pending_cookie_cleanup = None;
+            #[cfg(feature = "innertube")]
+            Message::CookieRefreshed { gen, result } => {
+                use yutu_core::cookie_refresh::RefreshError;
+                // Signed out or signed in again since: not this session.
+                if gen != self.session_gen {
+                    return iced::Task::none();
+                }
+                self.cookie_refresh_busy = false;
+                if !self.cookie_logged_in {
+                    return iced::Task::none();
+                }
+                match result {
+                    Ok(Some(fresh)) => {
+                        yutu_core::app_log::info("yutu-login", "session cookies refreshed");
+                        return iced::Task::perform(
+                            async move {
+                                tokio::task::spawn_blocking(move || {
+                                    crate::storage::save_cookie_header(fresh.header_value())
+                                })
+                                .await
+                                .map_err(|e| e.to_string())
+                                .and_then(|r| r)
+                            },
+                            |saved| {
+                                if let Err(e) = saved {
+                                    yutu_core::app_log::warn(
+                                        "yutu-login",
+                                        format!("refreshed session not saved: {e}"),
+                                    );
+                                }
+                                Message::NoOp
+                            },
+                        );
+                    }
+                    Ok(None) => {}
+                    Err(RefreshError::Failed(e)) => {
+                        // Offline or a hiccup: the next interval retries.
+                        yutu_core::app_log::info("yutu-login", format!("cookie refresh: {e}"));
+                    }
+                    Err(RefreshError::Revoked) => {
+                        // Google ended the session: stop posing as
+                        // signed in and say so.
+                        yutu_core::app_log::warn("yutu-login", "Google ended the session");
+                        let _ = delete_cookie_session_secure();
+                        self.session_gen += 1;
+                        self.cookie_logged_in = false;
+                        self.status = self.language.session_revoked();
                         self.publish_mpris();
-                        return Self::cookie_import_task(path, self.library_path.clone());
                     }
-                }
-                #[cfg(not(feature = "innertube"))]
-                {
-                    let _ = path;
-                    self.status = self.language.needs_innertube_import_offline();
                 }
             }
             #[cfg(feature = "innertube")]
             Message::ImportStageReady { kind, result } => match result {
                 Ok(staged) => {
-                    // Connection succeeded and the session is stored:
-                    // offer to delete the plaintext export now, without
-                    // waiting for the playlist stages behind it.
-                    let mut tasks = vec![];
-                    if kind == ImportKind::Cookie && self.arm_cookie_cleanup() {
-                        self.clear_hovers();
-                        tasks.push(Self::unfocus_task());
-                    }
-                    tasks.push(self.begin_playlist_stages(kind, staged));
-                    return iced::Task::batch(tasks);
+                    return self.begin_playlist_stages(kind, staged);
                 }
                 Err(e) => {
                     self.login_busy = false;
                     self.import_active = false;
                     self.sync_active = false;
-                    // A failed fresh import owns no session: drop its
-                    // source so no modal can name it later.
-                    if kind == ImportKind::Cookie {
-                        self.pending_cookie_source = None;
-                    }
+                    // The keep-playlists pick belongs to this run only.
+                    self.import_keep_local = false;
                     // A dead saved session must not keep posing as signed
-                    // in: drop it so the panel goes back to the file picker.
+                    // in: drop it so the panel offers sign-in again.
+                    // Network trouble proves nothing about the cookies, so
+                    // the session stays (a dropped connection once signed
+                    // the user out mid-sync).
                     if matches!(kind, ImportKind::Cookie | ImportKind::Sync)
                         && e.contains("saved cookie session")
+                        && !yutu_core::connect_error_is_transient(&e)
                     {
                         let _ = delete_cookie_session_secure();
                         self.cookie_logged_in = false;
+                        self.session_gen += 1;
                     }
                     self.status = if kind == ImportKind::Sync {
                         yutu_core::app_log::warn("yutu-import", format!("sync: {e}"));
@@ -3427,7 +3839,7 @@ impl AppState {
                     s.import_active = false;
                     s.sync_active = false;
                     s.mark_synced();
-                    if kind == ImportKind::Cookie {
+                    if kind.signs_in() {
                         s.cookie_logged_in = cookie_session_exists();
                     }
                 };
@@ -3435,6 +3847,12 @@ impl AppState {
                     Ok(playlist) => {
                         let n = playlist.tracks.len();
                         let pid = playlist.id.clone();
+                        // YouTube Music's count includes private and
+                        // removed videos it sends no row for: remember
+                        // the gap so the header can explain it.
+                        if let Some(server) = count {
+                            self.note_playlist_unavailable(&pid, server, n);
+                        }
                         self.import_songs += n;
                         let tasks = self.merge_imported(Vec::new(), Vec::new(), vec![playlist]);
                         self.refresh_playlist_added(&pid);
@@ -3521,6 +3939,27 @@ impl AppState {
                 }
             }
             #[cfg(feature = "innertube")]
+            Message::ImportChoice(choice) => {
+                if self.pending_import_choice.take().is_none() {
+                    return iced::Task::none();
+                }
+                return self.open_sign_in_window(choice);
+            }
+            #[cfg(feature = "innertube")]
+            Message::CancelImportChoice => {
+                self.pending_import_choice = None;
+            }
+            #[cfg(feature = "innertube")]
+            Message::UploadPlaylist(id) => {
+                self.close_menu();
+                return self.upload_playlist(&id);
+            }
+            #[cfg(feature = "innertube")]
+            Message::StopPlaylistSync(id) => {
+                self.close_menu();
+                self.stop_playlist_sync(&id);
+            }
+            #[cfg(feature = "innertube")]
             Message::RequestSignOut => {
                 // Restart the entrance only when nothing is open: the
                 // ticker is shared, so resetting under a settled dialog
@@ -3539,6 +3978,10 @@ impl AppState {
             #[cfg(feature = "innertube")]
             Message::CookieLogout => {
                 self.pending_signout = false;
+                // Any refresh in flight belongs to the old session.
+                self.session_gen += 1;
+                self.cookie_refresh_busy = false;
+                self.cookie_refresh_at = None;
                 // Orphan in-flight playlist arrivals (generation bump).
                 self.import_gen += 1;
                 self.import_done = 0;
@@ -3549,8 +3992,6 @@ impl AppState {
                 self.import_shown = 0;
                 self.import_live.clear();
                 self.import_finished.clear();
-                self.pending_cookie_cleanup = None;
-                self.pending_cookie_source = None;
                 if cookie_session_exists() {
                     match delete_cookie_session_secure() {
                         Ok(()) => {
@@ -3565,48 +4006,6 @@ impl AppState {
                 } else {
                     self.cookie_logged_in = false;
                     self.status = self.language.cookie_cleared();
-                }
-            }
-            #[cfg(feature = "innertube")]
-            Message::CookieCleanupDelete => {
-                if let Some(src) = self.pending_cookie_cleanup.take() {
-                    self.cookie_path.clear();
-                    match std::fs::remove_file(&src) {
-                        Ok(()) => {
-                            yutu_core::app_log::info(
-                                "yutu-auth",
-                                format_args!("export file deleted"),
-                            );
-                            // Progress owns the status while playlists
-                            // load; confirm only once idle.
-                            if !self.import_active {
-                                self.status = self.language.export_deleted();
-                            }
-                        }
-                        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                            if !self.import_active {
-                                self.status = self.language.export_already_gone();
-                            }
-                        }
-                        Err(e) => {
-                            yutu_core::app_log::warn(
-                                "yutu-auth",
-                                format!("export delete failed: {e}"),
-                            );
-                            self.status = self.failure_line(self.language.fail_export_delete(), e);
-                            // Re-arm so the user can retry (file kept).
-                            self.pending_cookie_cleanup = Some(src);
-                        }
-                    }
-                }
-            }
-            #[cfg(feature = "innertube")]
-            Message::CookieCleanupKeep => {
-                self.pending_cookie_cleanup = None;
-                self.cookie_path.clear();
-                if !self.import_active {
-                    self.status =
-                        "Signed in. Export file kept (delete it manually when ready).".into();
                 }
             }
             #[cfg(feature = "innertube")]
@@ -3650,6 +4049,7 @@ impl AppState {
                 result,
             } => match result {
                 Ok(server_id) => {
+                    self.uploading_playlists.remove(&local_id);
                     let seeded: HashSet<&str> = seeded.iter().map(String::as_str).collect();
                     // The create row clears first (by shell id), then any
                     // add/remove rows recorded mid-flight move shell id to
@@ -3657,6 +4057,7 @@ impl AppState {
                     if let Ok(store) = LibraryStore::open(&self.library_path) {
                         let _ = store.clear_pending("create", Some(&local_id), None);
                         let _ = store.repoint_pending(&local_id, &server_id);
+                        let _ = store.relink_unsynced(&local_id, &server_id);
                     }
                     // Migrate the local shell to the real server id, in
                     // memory and in SQLite, so later edits sync. Tracks
@@ -3733,6 +4134,7 @@ impl AppState {
                     );
                 }
                 Err(e) => {
+                    self.uploading_playlists.remove(&local_id);
                     yutu_core::app_log::warn("yutu-sync", format!("create {title}: {e}"));
                     self.status = self.failure_line(self.language.fail_created_local(&title), &e);
                 }
@@ -3755,13 +4157,24 @@ impl AppState {
                     PlaylistSyncOp::Remove {
                         playlist_id,
                         track_id,
+                        copy,
                     } => {
                         if let Ok(store) = LibraryStore::open(&self.library_path) {
-                            let _ = store.clear_pending(
-                                "remove",
-                                Some(playlist_id.as_str()),
-                                Some(track_id.as_str()),
-                            );
+                            let _ = match copy {
+                                // Only this exact one-copy push: a newer
+                                // one for the same song stays queued.
+                                Some(copy) => store.clear_pending_exact(
+                                    "remove",
+                                    Some(playlist_id.as_str()),
+                                    Some(track_id.as_str()),
+                                    Some(copy.as_str()),
+                                ),
+                                None => store.clear_pending(
+                                    "remove",
+                                    Some(playlist_id.as_str()),
+                                    Some(track_id.as_str()),
+                                ),
+                            };
                         }
                     }
                     PlaylistSyncOp::Delete { playlist_id } => {
@@ -3772,6 +4185,14 @@ impl AppState {
                     PlaylistSyncOp::Rename { playlist_id, title } => {
                         if let Ok(store) = LibraryStore::open(&self.library_path) {
                             let _ = store.clear_pending_rename(playlist_id, title);
+                        }
+                    }
+                    PlaylistSyncOp::Order { playlist_id, order } => {
+                        // Only the row of this exact order: a newer
+                        // reorder recorded meanwhile stays queued.
+                        if let Ok(store) = LibraryStore::open(&self.library_path) {
+                            let _ =
+                                store.clear_pending_titled("order", playlist_id, &order.join("\n"));
                         }
                     }
                 },
@@ -3897,7 +4318,53 @@ impl AppState {
             }
             #[cfg(feature = "innertube")]
             Message::SyncNow => {
+                // Sync now also re-reads the history (next Tick on the
+                // History page).
+                self.server_history_tried = None;
                 return self.start_sync(false);
+            }
+            #[cfg(feature = "innertube")]
+            Message::ServerHistoryLoaded {
+                gen,
+                fetched_at,
+                result,
+            } => {
+                self.server_history_busy = false;
+                if gen != self.session_gen {
+                    return iced::Task::none();
+                }
+                match result {
+                    Ok(entries) => {
+                        // An empty page next to a non-empty copy reads as a
+                        // layout change, not a wiped history: keep the copy.
+                        if entries.is_empty()
+                            && self
+                                .server_history
+                                .as_ref()
+                                .is_some_and(|s| s.gen == gen && !s.rows.is_empty())
+                        {
+                            return iced::Task::none();
+                        }
+                        let rows: Vec<(yutu_core::ServerPeriod, String)> = entries
+                            .iter()
+                            .map(|e| (yutu_core::server_period(&e.period), e.track.id.clone()))
+                            .collect();
+                        self.merge_live_tracks(entries.into_iter().map(|e| e.track).collect());
+                        self.server_history = Some(ServerHistorySnap {
+                            gen,
+                            fetched_at,
+                            rows,
+                        });
+                        self.server_history_failed = None;
+                        return self.ensure_visible_tasks();
+                    }
+                    Err(e) => {
+                        // The page keeps its last copy, or stops waiting
+                        // and falls back to the local log.
+                        self.server_history_failed = Some(gen);
+                        yutu_core::app_log::warn("yutu-ui", format!("history fetch failed: {e}"));
+                    }
+                }
             }
             #[cfg(feature = "innertube")]
             Message::AutoSyncToggled(on) => {
@@ -3927,6 +4394,8 @@ impl AppState {
                 // Desktop transport commands first (widget / media keys).
                 let mut tasks = vec![
                     self.drain_player_commands(),
+                    // Keeps a paused music video on the song's frame.
+                    self.video_sync(),
                     self.art_blur_task(),
                     self.mini_cover_task(),
                     self.art_accent_task(),
@@ -3940,7 +4409,7 @@ impl AppState {
                 // fetch itself skips cached, in-flight and cooled URLs),
                 // so a cover that missed the open warm still lands.
                 if let Route::PlaylistDetail(id) = &self.route {
-                    if let Some(t) = self.playlist_cover_track(&id.clone()) {
+                    for t in self.playlist_mosaic_tracks(&id.clone()) {
                         tasks.extend(self.large_art_task(&t));
                     }
                 }
@@ -3951,6 +4420,10 @@ impl AppState {
                     self.lazy_init_done = true;
                     tasks.push(self.ensure_visible_tasks());
                 }
+                // History page open while signed in: keep the account's
+                // YouTube Music history fresh (paced, one at a time).
+                #[cfg(feature = "innertube")]
+                tasks.push(self.server_history_tick(now));
                 // Lengths for rows whose source sent none (search All,
                 // artist top songs, some playlists): batched probes,
                 // throttled since the scan walks whole lists.
@@ -3967,6 +4440,11 @@ impl AppState {
                 // keystrokes stay cheap while data stays fresh.
                 if matches!(self.route, Route::Home | Route::Discovery) {
                     self.refresh_home_shelves_if_stale(now);
+                }
+                // YouTube Music home feed: first sight, aged out, or
+                // another session (see `home_feed.rs`).
+                if self.route == Route::Home {
+                    tasks.push(self.home_feed_tick(now));
                 }
                 // Position clock: manual advance while a user seek settles
                 // (the backend reports the stale pre-seek position for a
@@ -4085,6 +4563,9 @@ impl AppState {
                     self.heard_audio = true;
                     self.stream_opened_at = None;
                 }
+                // YouTube Music play report (once per load, after real
+                // listening; see `play_report.rs`).
+                tasks.push(self.play_report_tick(dt));
                 // Length learning: a playing track whose metadata had no
                 // duration takes the backend's (only once audio is heard
                 // for this load, so a stale previous file never counts).
@@ -4098,6 +4579,13 @@ impl AppState {
                 // take the normal retry/skip path (fresh resolve).
                 if self.stream_open_failed(now) {
                     if let Some((_, id)) = self.stream_opened_at.take() {
+                        // The URL may have come from a direct resolver:
+                        // rest both so the retry asks yt-dlp instead.
+                        #[cfg(feature = "innertube")]
+                        {
+                            yutu_core::direct_player::back_off("mpv never opened a stream");
+                            yutu_core::premium_player::back_off("mpv never opened a stream");
+                        }
                         self.url_cache.remove(&id);
                         if self.prefetched.as_ref().is_some_and(|(p, _)| p == &id) {
                             self.prefetched = None;
@@ -4108,11 +4596,11 @@ impl AppState {
                         ));
                     }
                 }
-                // Prefetch the next song 2s before the current one ends,
-                // so the advance lands on a warm URL. One attempt per
-                // track: failures stay silent until the advance, which
-                // retries with its own budget.
-                if let Some(id) = self.prefetch_due(self.position_secs, duration) {
+                // Prefetch the next song early in the current one, so
+                // skips and the advance land on a warm URL. One attempt
+                // per track: failures stay silent until the advance,
+                // which retries with its own budget.
+                if let Some(id) = self.prefetch_due(self.position_secs) {
                     if self.prefetch_attempted.as_deref() != Some(id.as_str()) {
                         self.prefetch_attempted = Some(id.clone());
                         tasks.push(Self::prefetch_task(id));
@@ -4178,6 +4666,11 @@ impl AppState {
                     {
                         tasks.push(self.start_sync(true));
                     }
+                    // Keep the cookie session fresh, like an open
+                    // YouTube tab does.
+                    if self.cookie_refresh_due(now) {
+                        tasks.push(self.start_cookie_refresh(now));
+                    }
                 }
                 self.publish_mpris();
                 return iced::Task::batch(tasks);
@@ -4208,20 +4701,7 @@ impl AppState {
                         return self.retry_or_skip_failed(track_id, e);
                     }
                     Ok(url) => {
-                        if let Some(expires) = url_expiry(&url) {
-                            // Sweep dead entries first (URLs expire in
-                            // hours), then cap: unbounded sessions must
-                            // not pin a URL per song ever played.
-                            let now = now_unix() as u64;
-                            self.url_cache.retain(|_, (_, exp)| *exp > now);
-                            if self.url_cache.len() >= URL_CACHE_CAP {
-                                if let Some(key) = self.url_cache.keys().next().cloned() {
-                                    self.url_cache.remove(&key);
-                                }
-                            }
-                            self.url_cache
-                                .insert(track_id.clone(), (url.clone(), expires));
-                        }
+                        self.cache_stream_url(&track_id, &url);
                         if let Some(t) = self.queue.current().cloned() {
                             if t.id == track_id && !self.try_play_url(&url, &t) {
                                 // Stream play failed: fall back to bytes.
@@ -4234,9 +4714,11 @@ impl AppState {
                 }
             }
             Message::UrlPrefetched { track_id, result } => {
-                // Keep it only if it is still the upcoming track.
-                if self.peek_next_id().as_deref() == Some(track_id.as_str()) {
-                    if let Ok(url) = result {
+                if let Ok(url) = result {
+                    // Cached either way: a queue edit can bring it back.
+                    self.cache_stream_url(&track_id, &url);
+                    // The slot only holds the upcoming track.
+                    if self.peek_next_id().as_deref() == Some(track_id.as_str()) {
                         self.prefetched = Some((track_id, url));
                     }
                 }

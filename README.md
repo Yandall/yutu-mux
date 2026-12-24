@@ -13,6 +13,7 @@ Native Rust YouTube Music desktop app. Iced UI (no webview). Linux, macOS, and W
   - [Manual development build](#manual-development-build)
 - [Sign in](#sign-in)
 - [Cast to speakers](#cast-to-speakers)
+- [Recognize song](#recognize-song)
 - [Mini player](#mini-player)
 - [Disclaimer of use](#disclaimer-of-use)
 - [Layout](#layout)
@@ -30,12 +31,18 @@ Native Rust YouTube Music desktop app. Iced UI (no webview). Linux, macOS, and W
   Playing, the Lyrics page and the mini player, with optional romaji
   under Japanese lyrics so you can sing along.
 - **Mini player**: a small floating, always-on-top window with controls,
-  a progress ring tinted by the cover and a rolling lyrics ticker.
+  a progress ring tinted by the cover and a rolling lyrics ticker. It
+  stands in for the main window, which comes back when you open or
+  close the mini player.
+- **Music videos**: switch Now Playing from the song to its music video
+  without a break in the sound, then go full screen or picture in
+  picture.
 - **Bring your playlists**: import from YouTube Music, Spotify, Apple
   Music or Deezer links, or a CSV export. Music videos are swapped for
   their song versions, and any playlist exports back to CSV.
-- **Your library, in sync**: sign in by importing a cookie file to get
-  your playlists, likes and history with two-way sync.
+- **Your library, in sync**: sign in with Google to get your
+  playlists and likes with two-way sync; what you play lands in your
+  YouTube Music history (recommendations and recap, can be off).
 - **Better sound**: a 10-band graphic EQ and volume leveling so quiet
   songs play as loud as the rest.
 - **Smart queue**: a manual queue kept apart from the autoplay radio
@@ -53,9 +60,9 @@ Native Rust YouTube Music desktop app. Iced UI (no webview). Linux, macOS, and W
   shuffle/repeat, lyrics (LRCLIB), user playlists, likes/history
 - 10-band graphic EQ (mpv-only, honest fallback message on rodio)
 - Local file scan, scrobble (Last.fm + ListenBrainz), live MPRIS
-- Cookie import sign-in with two-way library sync
-- Higher quality audio with YouTube Premium: sign in by importing the
-  cookies of a Premium account and songs stream at 256 kbps AAC
+- Sign in with Google with two-way library sync
+- Higher quality audio with YouTube Premium: sign in with a Premium
+  account and songs stream at 256 kbps AAC
   instead of the free tier's 128 kbps
 - Themes: built-in light/dark and popular palettes, your own theme
   files, accent from album art, classic Winamp skins with a Winamp
@@ -66,6 +73,8 @@ Native Rust YouTube Music desktop app. Iced UI (no webview). Linux, macOS, and W
   own with [docs/CREATING_A_THEME.md](docs/CREATING_A_THEME.md))
 - Cast to speakers (experimental): play on Google Cast (Chromecast,
   Nest, Google TV) and DLNA speakers (Sonos, smart TVs, AV receivers)
+- Recognize song (experimental): name the song playing in another app
+  or near your microphone and search for it here
 
 ## Screenshots
 
@@ -117,10 +126,11 @@ Rust 1.99+ via `mise use -g rust@stable`. System deps:
 
 ```sh
 # Arch
-sudo pacman -S mpv alsa-lib sqlite openssl yt-dlp
+sudo pacman -S mpv alsa-lib sqlite openssl yt-dlp webkit2gtk-4.1
 # Debian/Ubuntu
 sudo apt install libasound2-dev pkg-config libx11-dev libwayland-dev \
-  libxkbcommon-dev libsqlite3-dev libssl-dev libmpv-dev yt-dlp
+  libxkbcommon-dev libsqlite3-dev libssl-dev libmpv-dev yt-dlp \
+  libgtk-3-dev libwebkit2gtk-4.1-dev
 # macOS
 brew install mpv yt-dlp
 ```
@@ -139,11 +149,12 @@ the portable tarball, `docs/TROUBLESHOOTING.md` for common failures.
 
 ## Sign in
 
-Settings imports a Netscape `cookies.txt` (private window, export via a
-"Get cookies.txt" extension). The file picker reads it, the app never
-shows its contents, the session is stored at 0600. Never paste cookie
-contents anywhere. With a Premium account, songs stream in 256 kbps
-AAC (needs a JS runtime for yt-dlp, e.g. `deno`). Details and ToS notes
+Settings > Account > **Sign in with Google** opens Google's sign-in
+page in its own window (the system web engine: WebKitGTK on Linux).
+Your password goes only to Google; the app keeps the YouTube Music
+session in the OS keychain. Never paste cookie contents anywhere.
+With a Premium account, songs stream in 256 kbps
+AAC (needs Deno or Node 20+ installed). Details and ToS notes
 in `docs/AUTH.md`.
 
 ## Cast to speakers
@@ -167,6 +178,27 @@ AirPlay 2 speakers such as the HomePod) and Alexa / Echo (Amazon offers
 no local casting protocol to third-party apps). Echo speakers still work
 over Bluetooth from your system's sound settings.
 
+## Recognize song
+
+The listen button in the search bar names the song that is playing and
+searches YouTube Music for it as soon as it is recognized. Pick the
+source in its dialog:
+
+- **This computer**: what your computer plays (a browser tab, a video,
+  another player). On Linux this records the default output's monitor
+  through `parec` (pulseaudio-utils / libpulse) or `pw-record`
+  (PipeWire); on Windows and macOS 14.2+ the system audio directly
+  (macOS asks for the audio recording permission once).
+- **Microphone**: music playing in the room.
+
+yutu-mux pauses its own song while listening and resumes it after. The
+recording stays on your computer: the app computes a fingerprint (the
+peaks of the sound, which can't be played back) and sends only that to
+Shazam's recognition service, with random ids and no location. Shazam's
+endpoint is unofficial, so the feature is experimental and may stop
+working without notice. Also `yutu-mux ctl recognize` (see
+`docs/CONTROL.md`).
+
 ## Disclaimer of use
 
 Unofficial, not affiliated with YouTube or Google. For personal and
@@ -176,9 +208,11 @@ resolution, which may violate YouTube's Terms of Service and risks
 account action, including suspension or termination. Use at your own
 risk: the software is provided as is, without warranty of any kind, and
 the author accepts no liability for account actions, data loss, or any
-other damages. Streaming only: the app keeps no offline copies. Cookie
-sessions are stored locally at `0600`; never share your `cookies.txt`
-or paste its contents anywhere. System package installation via the
+other damages. Recognize song calls Shazam's unofficial recognition
+endpoint, which may violate Shazam's terms and can stop working at any
+time. Streaming only: the app keeps no offline copies. Cookie
+sessions are stored in the OS keychain (or locally at `0600`); never
+share or paste cookie contents anywhere. System package installation via the
 installer script uses `sudo` on Linux and Homebrew on macOS; review
 `packaging/install.sh` (or run with `--dry-run`) before piping it to a
 shell.

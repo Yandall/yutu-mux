@@ -124,6 +124,8 @@ pub enum SearchFilterKind {
     Albums,
     Artists,
     Playlists,
+    /// Videos tab (the music video lookup).
+    Videos,
 }
 
 impl SearchFilterKind {
@@ -135,6 +137,7 @@ impl SearchFilterKind {
             SearchFilterKind::Albums => "EgWKAQIYAWoMEA4QChADEAQQCRAF",
             SearchFilterKind::Artists => "EgWKAQIgAWoMEA4QChADEAQQCRAF",
             SearchFilterKind::Playlists => "EgeKAQQoAEABagwQDhAKEAMQBBAJEAU%3D",
+            SearchFilterKind::Videos => "EgWKAQIQAWoMEA4QChADEAQQCRAF",
         }
     }
 }
@@ -255,10 +258,12 @@ pub fn parse_search_all(text: &str) -> Result<SearchAll, String> {
     let mut out = SearchAll::default();
     let mut rows: Vec<TrackRow> = Vec::new();
     let mut top_art: Option<(Option<String>, Option<String>)> = None;
+    let mut top_explicit = false;
     for section in sections {
         if let Some(card) = section.get("musicCardShelfRenderer") {
             if let Some(top) = parse_top_card(card) {
                 top_art = Some(thumbs(card));
+                top_explicit = crate::innertube::has_explicit_badge(card);
                 out.top = Some(top);
             }
         } else if let Some(item) = section.get("itemSectionRenderer") {
@@ -276,7 +281,7 @@ pub fn parse_search_all(text: &str) -> Result<SearchAll, String> {
         // Carousels, podcasts, episodes, profiles: skipped by design.
     }
     prefer_song_versions(&mut out, &rows);
-    synthesize_top_hit(&mut out, top_art);
+    synthesize_top_hit(&mut out, top_art, top_explicit);
     Ok(out)
 }
 
@@ -300,6 +305,7 @@ pub(crate) fn section_contents(root: &Value) -> Option<&Vec<Value>> {
 pub(crate) fn synthesize_top_hit(
     out: &mut SearchAll,
     top_art: Option<(Option<String>, Option<String>)>,
+    explicit: bool,
 ) {
     let Some(top) = &out.top else { return };
     if top.id.is_empty() {
@@ -319,11 +325,13 @@ pub(crate) fn synthesize_top_hit(
                     title: top.title.clone(),
                     artist: top.artist.clone(),
                     album: None,
+                    album_id: None,
                     duration_secs: 0,
                     thumbnail_url: small,
                     thumbnail_large_url: large,
                     plays: top.plays.clone(),
                     is_video: top.kind == TopKind::Video,
+                    explicit,
                 },
             );
         }
@@ -432,7 +440,9 @@ pub(crate) fn token_kind(token: &str) -> Option<u8> {
         }
         "video" | "vídeo" | "vidéo" => Some(1),
         "artist" | "artista" | "artiste" | "künstler" | "kunstler" => Some(2),
-        "album" | "álbum" | "single" | "sencillo" | "singolo" => Some(3),
+        // EPs are albums too ("EP • Artist • 2026"): without the token
+        // the artist slot would read "EP".
+        "album" | "álbum" | "single" | "sencillo" | "singolo" | "ep" => Some(3),
         "playlist" | "lista" | "liste" => Some(4),
         _ => None,
     }
@@ -458,7 +468,7 @@ pub(crate) fn segments(runs: &[String]) -> Vec<String> {
 /// preference needs both to drop dup videos cleanly).
 pub(crate) struct TrackRow {
     song: bool,
-    track: Track,
+    pub(crate) track: Track,
     mixed_pos: usize,
 }
 
@@ -692,12 +702,16 @@ pub(crate) fn push_item(
             id: video_id.clone(),
             title: title.clone(),
             artist: b.first().cloned().unwrap_or_default(),
+            album_id: album
+                .as_ref()
+                .and_then(|_| crate::innertube::row_album_id(item)),
             album,
             duration_secs: duration,
             thumbnail_url: art.0,
             thumbnail_large_url: art.1,
             plays: third_col_plays(item),
             is_video: false,
+            explicit: crate::innertube::has_explicit_badge(item),
         }
     } else {
         Track {
@@ -705,11 +719,13 @@ pub(crate) fn push_item(
             title: title.clone(),
             artist: b.first().cloned().unwrap_or_default(),
             album: None,
+            album_id: None,
             duration_secs: b.get(2).map(|d| parse_duration_secs(d)).unwrap_or(0),
             thumbnail_url: art.0,
             thumbnail_large_url: art.1,
             plays: b.get(1).cloned().filter(|v| !v.is_empty()),
             is_video: true,
+            explicit: crate::innertube::has_explicit_badge(item),
         }
     };
     rows.push(TrackRow {

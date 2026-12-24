@@ -23,7 +23,6 @@ use yutu_player::{EqPreset, Queue, RodioBackend, BAND_COUNT, MAX_GAIN_DB, MIN_GA
 /// Search input debounce: both the live search and the suggestion
 /// fetch wait this long after the last keystroke, so typing or
 /// deleting characters one by one fires nothing until the user pauses.
-#[cfg(feature = "innertube")]
 pub(crate) const SEARCH_DEBOUNCE: std::time::Duration = std::time::Duration::from_millis(300);
 
 impl AppState {
@@ -72,6 +71,49 @@ impl AppState {
                 (channel_id, result)
             },
             |(channel_id, result)| Message::ArtistTopLoaded { channel_id, result },
+        )
+    }
+
+    /// First page of the YouTube Music home feed (raw browse as the
+    /// session, in the UI language; `chip` = a mood chip's params).
+    #[cfg(feature = "innertube")]
+    pub(crate) fn home_feed_task(
+        gen: u64,
+        chip: Option<String>,
+        hl: &'static str,
+    ) -> iced::Task<Message> {
+        iced::Task::perform(
+            async move {
+                // Signed-in sessions get their personalized feed.
+                let auth = Self::session_search_auth();
+                yutu_core::raw_home::raw_home(chip.as_deref(), hl, &auth).await
+            },
+            move |result| Message::HomeFeedLoaded {
+                gen,
+                more: false,
+                result,
+            },
+        )
+    }
+
+    /// The next home feed page behind a continuation token.
+    #[cfg(feature = "innertube")]
+    pub(crate) fn home_feed_more_task(
+        gen: u64,
+        token: String,
+        visitor: Option<String>,
+        hl: &'static str,
+    ) -> iced::Task<Message> {
+        iced::Task::perform(
+            async move {
+                let auth = Self::session_search_auth();
+                yutu_core::raw_home::raw_home_more(&token, visitor.as_deref(), hl, &auth).await
+            },
+            move |result| Message::HomeFeedLoaded {
+                gen,
+                more: true,
+                result,
+            },
         )
     }
 
@@ -200,8 +242,14 @@ impl AppState {
         iced::Task::perform(
             async move {
                 let result = async {
+                    // The owner narrows the search to that artist's
+                    // albums (a bare title is crowded by namesakes).
+                    let query = match owner.as_deref() {
+                        Some(o) if !o.trim().is_empty() => format!("{title} {o}"),
+                        _ => title.clone(),
+                    };
                     let bundle = raw_search_filtered(
-                        &title,
+                        &query,
                         &SearchAuth::anonymous(),
                         SearchFilterKind::Albums,
                     )
@@ -457,9 +505,9 @@ impl AppState {
     }
 
     /// Auth headers for raw search, mirroring [`Self::session_backend`]
-    /// precedence (OAuth file, else cookie file, else anonymous). The
-    /// server personalizes ranking for signed-in sessions, like the
-    /// logged-in web client.
+    /// precedence (OAuth file, else the saved cookie session, else
+    /// anonymous). The server personalizes ranking for signed-in
+    /// sessions, like the logged-in web client.
     #[cfg(feature = "innertube")]
     pub(crate) fn session_search_auth() -> yutu_core::SearchAuth {
         use yutu_core::SearchAuth;
@@ -560,6 +608,52 @@ impl AppState {
         )
     }
 
+    /// The History page shows the account's YouTube Music history while
+    /// signed in: fetch it when the page is open and the copy is from
+    /// another session or older than [`SERVER_HISTORY_REFRESH_SECS`]
+    /// (failures wait the same interval; one fetch at a time).
+    #[cfg(feature = "innertube")]
+    pub(crate) fn server_history_tick(&mut self, now: std::time::Instant) -> iced::Task<Message> {
+        if self.route != Route::History
+            || !(self.logged_in || self.cookie_logged_in)
+            || self.server_history_busy
+        {
+            return iced::Task::none();
+        }
+        let other_session = self
+            .server_history
+            .as_ref()
+            .is_some_and(|s| s.gen != self.session_gen);
+        let stale = self
+            .server_history_tried
+            .is_none_or(|at| now.duration_since(at).as_secs() >= SERVER_HISTORY_REFRESH_SECS);
+        if !other_session && !stale {
+            return iced::Task::none();
+        }
+        self.server_history_busy = true;
+        self.server_history_tried = Some(now);
+        Self::server_history_task(self.session_gen)
+    }
+
+    /// Read the account's YouTube Music history (see
+    /// [`Self::server_history_tick`]).
+    #[cfg(feature = "innertube")]
+    pub(crate) fn server_history_task(gen: u64) -> iced::Task<Message> {
+        iced::Task::perform(
+            async move {
+                let fetched_at = now_unix();
+                let auth = Self::session_search_auth();
+                let result = yutu_core::fetch_server_history(&auth, &local_client_clock()).await;
+                (fetched_at, result)
+            },
+            move |(fetched_at, result)| Message::ServerHistoryLoaded {
+                gen,
+                fetched_at,
+                result,
+            },
+        )
+    }
+
     /// Push one dislike/clear ("don't recommend") to YouTube Music
     /// (best effort, same local-first contract as [`Self::like_sync_task`]).
     /// Sends `like/dislike` vs `like/removelike` with a `videoId` target.
@@ -579,6 +673,54 @@ impl AppState {
             |(track_id, disliked, result)| Message::DislikeSynced {
                 track_id,
                 disliked,
+                result,
+            },
+        )
+    }
+
+    /// Subscribe to (or unsubscribe from) an artist channel as the
+    /// session; the answer may revert the optimistic button state.
+    #[cfg(feature = "innertube")]
+    pub(crate) fn artist_subscribe_task(
+        channel_id: String,
+        subscribe: bool,
+    ) -> iced::Task<Message> {
+        iced::Task::perform(
+            async move {
+                let result = match Self::session_backend().await {
+                    Ok(b) if subscribe => b.subscribe_artist(&channel_id).await,
+                    Ok(b) => {
+                        b.unsubscribe_artists(std::slice::from_ref(&channel_id))
+                            .await
+                    }
+                    Err(e) => Err(e),
+                };
+                (channel_id, subscribe, result)
+            },
+            |(channel_id, subscribed, result)| Message::ArtistSubscribeSynced {
+                channel_id,
+                subscribed,
+                result,
+            },
+        )
+    }
+
+    /// Send the artist page's hide/unhide recommendations token.
+    #[cfg(feature = "innertube")]
+    pub(crate) fn artist_recs_task(
+        channel_id: String,
+        hidden: bool,
+        token: String,
+    ) -> iced::Task<Message> {
+        iced::Task::perform(
+            async move {
+                let auth = Self::session_search_auth();
+                let result = yutu_core::raw_artist::raw_feedback(&token, &auth).await;
+                (channel_id, hidden, result)
+            },
+            |(channel_id, hidden, result)| Message::ArtistRecsSynced {
+                channel_id,
+                hidden,
                 result,
             },
         )
@@ -726,14 +868,7 @@ impl AppState {
                 };
                 (playlist_id, track_id, result)
             },
-            |(playlist_id, track_id, result)| Message::ServerPlaylistSynced {
-                detail: format!("YouTube add of {track_id} to {playlist_id} failed"),
-                op: PlaylistSyncOp::Add {
-                    playlist_id: playlist_id.clone(),
-                    track_id: track_id.clone(),
-                },
-                result,
-            },
+            |(playlist_id, track_id, result)| Self::added_msg(playlist_id, track_id, result),
         )
     }
 
@@ -752,13 +887,7 @@ impl AppState {
                 };
                 (playlist_id, result)
             },
-            |(playlist_id, result)| Message::ServerPlaylistSynced {
-                detail: format!("YouTube delete of {playlist_id} failed"),
-                op: PlaylistSyncOp::Delete {
-                    playlist_id: playlist_id.clone(),
-                },
-                result,
-            },
+            |(playlist_id, result)| Self::deleted_msg(playlist_id, result),
         )
     }
 
@@ -781,15 +910,72 @@ impl AppState {
                 };
                 (playlist_id, track_id, result)
             },
-            |(playlist_id, track_id, result)| Message::ServerPlaylistSynced {
-                detail: format!("YouTube remove of {track_id} from {playlist_id} failed"),
-                op: PlaylistSyncOp::Remove {
-                    playlist_id: playlist_id.clone(),
-                    track_id: track_id.clone(),
-                },
-                result,
+            |(playlist_id, track_id, result)| Self::removed_msg(playlist_id, track_id, result),
+        )
+    }
+
+    /// Remove one copy of a song a server playlist holds more than once
+    /// (best effort). `copy` is the pending row's `occurrence/keep`:
+    /// the server drops that copy only while more than `keep` remain.
+    #[cfg(feature = "innertube")]
+    pub(crate) fn playlist_remove_one_sync_task(
+        playlist_id: String,
+        track_id: String,
+        copy: String,
+    ) -> iced::Task<Message> {
+        if !Self::is_server_playlist(&playlist_id) || !Self::has_session() {
+            return iced::Task::none();
+        }
+        iced::Task::perform(
+            async move {
+                let result = match Self::session_backend().await {
+                    Ok(b) => Self::remove_copy(&b, &playlist_id, &track_id, Some(&copy)).await,
+                    Err(e) => Err(e),
+                };
+                (playlist_id, track_id, copy, result)
+            },
+            |(playlist_id, track_id, copy, result)| {
+                Self::removed_copy_msg(playlist_id, track_id, Some(copy), result)
             },
         )
+    }
+
+    /// `occurrence/keep` (a one-copy remove's pending title) as the
+    /// server's keep rule; anything else reads as no rule.
+    #[cfg(feature = "innertube")]
+    pub(crate) fn parse_remove_copy(copy: &str) -> Option<yutu_core::PlaylistKeep> {
+        let (occurrence, keep) = copy.split_once('/')?;
+        Some(yutu_core::PlaylistKeep {
+            occurrence: occurrence.trim().parse().ok()?,
+            keep: keep.trim().parse().ok()?,
+        })
+    }
+
+    /// Server remove for a pending or fresh row: every copy without
+    /// `copy`, one copy with it. A `copy` that does not parse removes
+    /// nothing (never every copy: the user asked for one).
+    #[cfg(feature = "innertube")]
+    pub(crate) async fn remove_copy(
+        backend: &yutu_core::InnertubeBackend,
+        playlist_id: &str,
+        track_id: &str,
+        copy: Option<&str>,
+    ) -> Result<(), String> {
+        match copy {
+            None => {
+                backend
+                    .remove_from_server_playlist(playlist_id, track_id)
+                    .await
+            }
+            Some(c) => match Self::parse_remove_copy(c) {
+                Some(keep) => {
+                    backend
+                        .remove_from_server_playlist_keeping(playlist_id, track_id, Some(keep))
+                        .await
+                }
+                None => Ok(()),
+            },
+        }
     }
 
     /// Rename a server playlist (best effort).
@@ -810,20 +996,78 @@ impl AppState {
                 };
                 (playlist_id, title, result)
             },
-            |(playlist_id, title, result)| Message::ServerPlaylistSynced {
-                detail: format!("YouTube rename of {playlist_id} failed"),
-                op: PlaylistSyncOp::Rename {
-                    playlist_id: playlist_id.clone(),
-                    title: title.clone(),
-                },
-                result,
-            },
+            |(playlist_id, title, result)| Self::renamed_msg(playlist_id, title, result),
         )
+    }
+
+    /// Push a playlist's manual order (best effort): moves planned
+    /// against the server's current order, `browse/edit_playlist` with
+    /// `ACTION_MOVE_VIDEO_BEFORE`.
+    #[cfg(feature = "innertube")]
+    pub(crate) fn playlist_order_sync_task(
+        playlist_id: String,
+        order: Vec<String>,
+    ) -> iced::Task<Message> {
+        if !Self::is_server_playlist(&playlist_id) || !Self::has_session() {
+            return iced::Task::none();
+        }
+        iced::Task::perform(
+            async move {
+                let result = match Self::session_backend().await {
+                    Ok(b) => b.reorder_server_playlist(&playlist_id, &order).await,
+                    Err(e) => Err(e),
+                };
+                (playlist_id, order, result)
+            },
+            |(playlist_id, order, result)| Self::ordered_msg(playlist_id, order, result),
+        )
+    }
+
+    /// Result message for one server playlist reorder.
+    #[cfg(feature = "innertube")]
+    pub(crate) fn ordered_msg(
+        playlist_id: String,
+        order: Vec<String>,
+        result: Result<(), String>,
+    ) -> Message {
+        Message::ServerPlaylistSynced {
+            detail: format!("YouTube reorder of {playlist_id} failed"),
+            op: PlaylistSyncOp::Order { playlist_id, order },
+            result,
+        }
+    }
+
+    /// Offline builds: server sync is a no-op (local state is the truth).
+    #[cfg(not(feature = "innertube"))]
+    pub(crate) fn playlist_order_sync_task(
+        _playlist_id: String,
+        _order: Vec<String>,
+    ) -> iced::Task<Message> {
+        iced::Task::none()
     }
 
     /// Offline builds: server sync is a no-op (local state is the truth).
     #[cfg(not(feature = "innertube"))]
     pub(crate) fn like_sync_task(_track_id: String, _liked: bool) -> iced::Task<Message> {
+        iced::Task::none()
+    }
+
+    /// Offline builds: no session, nothing to send.
+    #[cfg(not(feature = "innertube"))]
+    pub(crate) fn artist_subscribe_task(
+        _channel_id: String,
+        _subscribe: bool,
+    ) -> iced::Task<Message> {
+        iced::Task::none()
+    }
+
+    /// Offline builds: no session, nothing to send.
+    #[cfg(not(feature = "innertube"))]
+    pub(crate) fn artist_recs_task(
+        _channel_id: String,
+        _hidden: bool,
+        _token: String,
+    ) -> iced::Task<Message> {
         iced::Task::none()
     }
 
@@ -854,6 +1098,16 @@ impl AppState {
     /// Offline builds: server sync is a no-op (local state is the truth).
     #[cfg(not(feature = "innertube"))]
     pub(crate) fn playlist_delete_sync_task(_playlist_id: String) -> iced::Task<Message> {
+        iced::Task::none()
+    }
+
+    /// Offline builds: server sync is a no-op (local state is the truth).
+    #[cfg(not(feature = "innertube"))]
+    pub(crate) fn playlist_remove_one_sync_task(
+        _playlist_id: String,
+        _track_id: String,
+        _copy: String,
+    ) -> iced::Task<Message> {
         iced::Task::none()
     }
 
@@ -996,74 +1250,227 @@ impl AppState {
 
     /// Re-fire every pending push (sync replays leftovers before the
     /// pull reads; successes clear their rows, failures stay queued).
-    /// Each task no-ops without a session on its own.
+    /// One task over one connection, pushes applied in record order:
+    /// firing one login per row (hundreds after a long offline stretch)
+    /// overran the connection and every push failed at once. A failed
+    /// connect pushes nothing (the rows stay queued for the next sync).
+    /// Rows a push would ignore anyway (local lists, gone shells) are
+    /// skipped up front. Results arrive as the usual per-push messages.
     #[cfg(feature = "innertube")]
     pub(crate) fn replay_pending_tasks(&self) -> iced::Task<Message> {
+        if !Self::has_session() {
+            return iced::Task::none();
+        }
         let Ok(store) = LibraryStore::open(&self.library_path) else {
             return iced::Task::none();
         };
-        let ops = store.pending_ops().unwrap_or_default();
-        let mut tasks = Vec::with_capacity(ops.len());
-        for op in ops {
-            match op.op.as_str() {
-                "like" => {
-                    if let Some(id) = op.track_id {
-                        tasks.push(Self::like_sync_task(id, true));
-                    }
-                }
-                "unlike" => {
-                    if let Some(id) = op.track_id {
-                        tasks.push(Self::like_sync_task(id, false));
-                    }
-                }
-                "dislike" => {
-                    if let Some(id) = op.track_id {
-                        tasks.push(Self::dislike_sync_task(id, true));
-                    }
-                }
-                "undislike" => {
-                    if let Some(id) = op.track_id {
-                        tasks.push(Self::dislike_sync_task(id, false));
-                    }
-                }
-                "add" => {
-                    if let (Some(pid), Some(tid)) = (op.playlist_id, op.track_id) {
-                        tasks.push(Self::playlist_add_sync_task(pid, tid));
-                    }
-                }
-                "remove" => {
-                    if let (Some(pid), Some(tid)) = (op.playlist_id, op.track_id) {
-                        tasks.push(Self::playlist_remove_sync_task(pid, tid));
-                    }
-                }
-                "create" => {
-                    // Only while the shell still exists locally.
-                    if let (Some(local), Some(title)) = (op.playlist_id, op.title) {
-                        if self.user_playlists.iter().any(|p| p.id == local) {
-                            tasks.push(Self::playlist_create_sync_task(
-                                local,
-                                NewPlaylistSpec::titled(title),
-                            ));
-                        }
-                    }
-                }
-                "rename" => {
-                    // Only while the list still exists locally.
-                    if let (Some(pid), Some(title)) = (op.playlist_id, op.title) {
-                        if self.user_playlists.iter().any(|p| p.id == pid) {
-                            tasks.push(Self::playlist_rename_sync_task(pid, title));
-                        }
-                    }
-                }
-                "delete" => {
-                    if let Some(pid) = op.playlist_id {
-                        tasks.push(Self::playlist_delete_sync_task(pid));
-                    }
-                }
-                _ => {}
-            }
+        let ops: Vec<yutu_core::PendingOp> = store
+            .pending_ops()
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|op| self.replayable(op))
+            .collect();
+        if ops.is_empty() {
+            return iced::Task::none();
         }
-        iced::Task::batch(tasks)
+        iced::Task::perform(
+            async move {
+                let backend = match Self::session_backend().await {
+                    Ok(b) => b,
+                    Err(e) => {
+                        yutu_core::app_log::warn(
+                            "yutu-sync",
+                            format!("replay of {} pending changes skipped: {e}", ops.len()),
+                        );
+                        return Vec::new();
+                    }
+                };
+                let mut out = Vec::with_capacity(ops.len());
+                for op in ops {
+                    if let Some(msg) = Self::run_pending_op(&backend, op).await {
+                        out.push(msg);
+                    }
+                }
+                out
+            },
+            std::convert::identity,
+        )
+        .then(|msgs: Vec<Message>| iced::Task::batch(msgs.into_iter().map(iced::Task::done)))
+    }
+
+    /// Whether a pending row would push anything: rates always, list
+    /// edits only for server lists, create/rename only while the list
+    /// still exists locally (same gates the single-push tasks apply).
+    #[cfg(feature = "innertube")]
+    pub(crate) fn replayable(&self, op: &yutu_core::PendingOp) -> bool {
+        let pid = op.playlist_id.as_deref();
+        let exists = |id: &str| self.user_playlists.iter().any(|p| p.id == id);
+        match op.op.as_str() {
+            "like" | "unlike" | "dislike" | "undislike" => op.track_id.is_some(),
+            "add" | "remove" => op.track_id.is_some() && pid.is_some_and(Self::is_server_playlist),
+            "delete" => pid.is_some_and(Self::is_server_playlist),
+            "rename" => {
+                op.title.is_some()
+                    && pid.is_some_and(|id| Self::is_server_playlist(id) && exists(id))
+            }
+            "create" => op.title.is_some() && pid.is_some_and(exists),
+            "order" => {
+                op.title.is_some()
+                    && pid.is_some_and(|id| Self::is_server_playlist(id) && exists(id))
+            }
+            _ => false,
+        }
+    }
+
+    /// Push one pending row over a shared backend and build the same
+    /// result message its single-push task would.
+    #[cfg(feature = "innertube")]
+    pub(crate) async fn run_pending_op(
+        backend: &yutu_core::InnertubeBackend,
+        op: yutu_core::PendingOp,
+    ) -> Option<Message> {
+        let yutu_core::PendingOp {
+            op,
+            playlist_id,
+            track_id,
+            title,
+        } = op;
+        Some(match op.as_str() {
+            "like" | "unlike" => {
+                let track_id = track_id?;
+                let liked = op == "like";
+                let result = backend.rate_like(&track_id, liked).await;
+                Message::LikeSynced {
+                    track_id,
+                    liked,
+                    result,
+                }
+            }
+            "dislike" | "undislike" => {
+                let track_id = track_id?;
+                let disliked = op == "dislike";
+                let result = backend.rate_dislike(&track_id, disliked).await;
+                Message::DislikeSynced {
+                    track_id,
+                    disliked,
+                    result,
+                }
+            }
+            "add" => {
+                let (pid, tid) = (playlist_id?, track_id?);
+                let result = backend.add_to_server_playlist(&pid, &tid).await;
+                Self::added_msg(pid, tid, result)
+            }
+            "remove" => {
+                // A title makes it a one-copy remove (`occurrence/keep`).
+                let (pid, tid) = (playlist_id?, track_id?);
+                let result = Self::remove_copy(backend, &pid, &tid, title.as_deref()).await;
+                Self::removed_copy_msg(pid, tid, title, result)
+            }
+            "delete" => {
+                let pid = playlist_id?;
+                let result = backend.delete_server_playlist(&pid).await;
+                Self::deleted_msg(pid, result)
+            }
+            "rename" => {
+                let (pid, title) = (playlist_id?, title?);
+                let result = backend.rename_server_playlist(&pid, &title).await;
+                Self::renamed_msg(pid, title, result)
+            }
+            "order" => {
+                // The order to push rides in `title`, one id per line.
+                let pid = playlist_id?;
+                let order: Vec<String> = title?.lines().map(str::to_string).collect();
+                let result = backend.reorder_server_playlist(&pid, &order).await;
+                Self::ordered_msg(pid, order, result)
+            }
+            "create" => {
+                let (local_id, title) = (playlist_id?, title?);
+                let spec = NewPlaylistSpec::titled(title.clone());
+                let (result, seeded) = match backend.create_server_playlist(&spec).await {
+                    Ok((id, landed)) => (Ok(id), landed),
+                    Err(e) => (Err(e), Vec::new()),
+                };
+                Message::ServerPlaylistCreated {
+                    local_id,
+                    title,
+                    seeded,
+                    result,
+                }
+            }
+            _ => return None,
+        })
+    }
+
+    /// Result message for one server playlist add.
+    #[cfg(feature = "innertube")]
+    pub(crate) fn added_msg(
+        playlist_id: String,
+        track_id: String,
+        result: Result<(), String>,
+    ) -> Message {
+        Message::ServerPlaylistSynced {
+            detail: format!("YouTube add of {track_id} to {playlist_id} failed"),
+            op: PlaylistSyncOp::Add {
+                playlist_id,
+                track_id,
+            },
+            result,
+        }
+    }
+
+    /// Result message for one server playlist remove.
+    #[cfg(feature = "innertube")]
+    pub(crate) fn removed_msg(
+        playlist_id: String,
+        track_id: String,
+        result: Result<(), String>,
+    ) -> Message {
+        Self::removed_copy_msg(playlist_id, track_id, None, result)
+    }
+
+    /// Result message for one server playlist remove, every copy
+    /// (`copy` None) or one copy (`occurrence/keep`).
+    #[cfg(feature = "innertube")]
+    pub(crate) fn removed_copy_msg(
+        playlist_id: String,
+        track_id: String,
+        copy: Option<String>,
+        result: Result<(), String>,
+    ) -> Message {
+        Message::ServerPlaylistSynced {
+            detail: format!("YouTube remove of {track_id} from {playlist_id} failed"),
+            op: PlaylistSyncOp::Remove {
+                playlist_id,
+                track_id,
+                copy,
+            },
+            result,
+        }
+    }
+
+    /// Result message for one server playlist delete.
+    #[cfg(feature = "innertube")]
+    pub(crate) fn deleted_msg(playlist_id: String, result: Result<(), String>) -> Message {
+        Message::ServerPlaylistSynced {
+            detail: format!("YouTube delete of {playlist_id} failed"),
+            op: PlaylistSyncOp::Delete { playlist_id },
+            result,
+        }
+    }
+
+    /// Result message for one server playlist rename.
+    #[cfg(feature = "innertube")]
+    pub(crate) fn renamed_msg(
+        playlist_id: String,
+        title: String,
+        result: Result<(), String>,
+    ) -> Message {
+        Message::ServerPlaylistSynced {
+            detail: format!("YouTube rename of {playlist_id} failed"),
+            op: PlaylistSyncOp::Rename { playlist_id, title },
+            result,
+        }
     }
 
     /// Record a completed pull (any kind) for the scheduler + label.
@@ -1105,11 +1512,393 @@ impl AppState {
     /// keystrokes clear the old rows and schedule the debounced live
     /// search, so the live payload is the only paint (no premature
     /// catalog snapshot that the server order then replaces).
+    /// Pasted links and ids (songs, albums, artists, playlists,
+    /// `@handle`s) and `@name` artist searches: a link (never a useful
+    /// query) skips the text search and only looks up what it names; a
+    /// bare id also searches as text, and the lookup adds its row on
+    /// top once it proves real.
     pub(crate) fn apply_search_input(
         &mut self,
         q: String,
         popup_open: bool,
     ) -> iced::Task<Message> {
+        self.link_gen = self.link_gen.wrapping_add(1);
+        self.link_hits.clear();
+        self.link_lookup = None;
+        self.link_missing = false;
+        self.link_enter_pending = false;
+        let found = yutu_core::parse_music_link(&q);
+        if let Some(link) = found.clone().filter(|l| l.link) {
+            self.search_query = q;
+            self.search_gen = self.search_gen.wrapping_add(1);
+            self.suggest_gen = self.suggest_gen.wrapping_add(1);
+            self.suggest_idx = None;
+            self.suggest.clear();
+            self.results = SearchResults::default();
+            self.all_results = SearchAll::default();
+            self.searching = false;
+            self.show_suggest = true;
+            return self.start_link_lookup(link);
+        }
+        let task = self.apply_search_query(q, popup_open);
+        match found {
+            Some(link) => iced::Task::batch([task, self.start_link_lookup(link)]),
+            None => task,
+        }
+    }
+
+    /// Find what a link / id names: known songs, albums, artists and
+    /// playlists answer at once, else one lookup
+    /// ([`Message::LinkResolved`] / [`Message::LinkCollectionResolved`]).
+    /// `@name` searches wait out the typing debounce first.
+    pub(crate) fn start_link_lookup(&mut self, link: yutu_core::MusicLink) -> iced::Task<Message> {
+        use yutu_core::LinkKind;
+        let known = match link.kind {
+            LinkKind::Video => self
+                .find_track(&link.id)
+                .filter(|t| !t.title.is_empty())
+                .map(LinkHit::Song),
+            LinkKind::Album => self.album_hit(&link.id).cloned().map(LinkHit::Album),
+            LinkKind::Artist => self.artist_hit(&link.id).cloned().map(LinkHit::Artist),
+            LinkKind::Playlist => self.remote_playlist_hit(&link.id).map(LinkHit::Playlist),
+            LinkKind::AlbumPlaylist | LinkKind::Handle | LinkKind::ArtistSearch => None,
+        };
+        if let Some(hit) = known {
+            self.link_hits = vec![hit];
+            self.suggest_idx = None;
+            return iced::Task::batch(self.popup_art_tasks());
+        }
+        let gen = self.link_gen;
+        let id = link.id.clone();
+        let kind = link.kind;
+        self.link_lookup = Some(link);
+        match kind {
+            LinkKind::Video => iced::Task::perform(
+                async move { (hydrate_one(id.clone()).await, id) },
+                move |(tracks, id)| Message::LinkResolved { gen, id, tracks },
+            ),
+            LinkKind::ArtistSearch => {
+                // The timer is built inside the task (it needs the runtime).
+                iced::Task::perform(
+                    async { tokio::time::sleep(SEARCH_DEBOUNCE).await },
+                    move |()| Message::LinkDebounced { gen },
+                )
+            }
+            _ => self.link_fetch(gen),
+        }
+    }
+
+    /// The pending lookup's network half (album / artist / playlist /
+    /// handle / `@name`). Offline builds browse nothing: links say so.
+    pub(crate) fn link_fetch(&mut self, gen: u64) -> iced::Task<Message> {
+        if gen != self.link_gen {
+            return iced::Task::none();
+        }
+        let Some(link) = self.link_lookup.clone() else {
+            return iced::Task::none();
+        };
+        #[cfg(feature = "innertube")]
+        {
+            Self::link_collection_task(gen, link.kind, link.id, self.language.hl())
+        }
+        #[cfg(not(feature = "innertube"))]
+        {
+            let _ = link;
+            self.link_finished(Vec::new())
+        }
+    }
+
+    /// Album / artist / playlist / handle / `@name` lookup. Album
+    /// playlists (`OLAK5uy_`) open as their album, like YouTube Music
+    /// does, and fall back to a plain playlist when no album shows.
+    #[cfg(feature = "innertube")]
+    fn link_collection_task(
+        gen: u64,
+        kind: yutu_core::LinkKind,
+        id: String,
+        hl: &'static str,
+    ) -> iced::Task<Message> {
+        use yutu_core::raw_browse::{raw_album_browse_id, raw_resolve_handle};
+        use yutu_core::LinkKind;
+        async fn album(id: String) -> LinkLanded {
+            let result = async {
+                let backend = AppState::detail_backend().await?;
+                backend.album_tracklist(&id).await
+            }
+            .await;
+            LinkLanded::Album { id, result }
+        }
+        async fn playlist(id: String) -> LinkLanded {
+            let title = async {
+                let backend = AppState::detail_backend().await?;
+                backend.playlist_title(&id).await
+            }
+            .await
+            .ok()
+            .filter(|t| !t.trim().is_empty());
+            let result = live_playlist_tracks(&id).await;
+            LinkLanded::Playlist { id, title, result }
+        }
+        async fn artist(id: String, hl: &'static str) -> LinkLanded {
+            let auth = AppState::session_search_auth();
+            let result = yutu_core::raw_artist::raw_artist_page(&id, hl, &auth).await;
+            LinkLanded::Artist { id, result }
+        }
+        async fn artist_search(name: String, hl: &'static str) -> LinkLanded {
+            let auth = AppState::session_search_auth();
+            let (channel, found) = tokio::join!(
+                async {
+                    if yutu_core::is_handle(&name) {
+                        raw_resolve_handle(&name).await.ok().flatten()
+                    } else {
+                        None
+                    }
+                },
+                yutu_core::raw_search_filtered(&name, &auth, yutu_core::SearchFilterKind::Artists),
+            );
+            let artists = found.map(|r| r.artists);
+            // The exact handle leads; its page is fetched only when the
+            // search did not already bring its card.
+            let listed = |ch: &str| {
+                artists
+                    .as_ref()
+                    .is_ok_and(|list| list.iter().any(|a| a.id == ch))
+            };
+            let page = match &channel {
+                Some(ch) if !listed(ch) => yutu_core::raw_artist::raw_artist_page(ch, hl, &auth)
+                    .await
+                    .ok(),
+                _ => None,
+            };
+            LinkLanded::Artists {
+                channel,
+                page,
+                artists,
+            }
+        }
+        iced::Task::perform(
+            async move {
+                match kind {
+                    LinkKind::Album => album(id).await,
+                    LinkKind::AlbumPlaylist => match raw_album_browse_id(&id).await {
+                        Ok(browse) => album(browse).await,
+                        Err(_) => playlist(id).await,
+                    },
+                    LinkKind::Artist => artist(id, hl).await,
+                    LinkKind::Handle => match raw_resolve_handle(&id).await {
+                        Ok(Some(channel)) => artist(channel, hl).await,
+                        Ok(None) => LinkLanded::Artist {
+                            id,
+                            result: Err("no channel for this handle".into()),
+                        },
+                        Err(e) => LinkLanded::Artist { id, result: Err(e) },
+                    },
+                    LinkKind::ArtistSearch => artist_search(id, hl).await,
+                    LinkKind::Playlist | LinkKind::Video => playlist(id).await,
+                }
+            },
+            move |landed| Message::LinkCollectionResolved { gen, landed },
+        )
+    }
+
+    /// A song lookup came back: the song becomes the popup's first
+    /// row; a link that names nothing says so, a bare id just stays a
+    /// text query.
+    pub(crate) fn link_resolved(
+        &mut self,
+        gen: u64,
+        id: String,
+        tracks: Vec<Track>,
+    ) -> iced::Task<Message> {
+        if gen != self.link_gen || self.link_lookup.as_ref().is_none_or(|v| v.id != id) {
+            return iced::Task::none();
+        }
+        let hits = match tracks.into_iter().find(|t| t.id == id) {
+            Some(t) => {
+                let tracks = self.register_tracks_mem(vec![t]);
+                self.cache_tracks_background(tracks.clone());
+                tracks.into_iter().map(LinkHit::Song).collect()
+            }
+            None => Vec::new(),
+        };
+        self.link_finished(hits)
+    }
+
+    /// An album / artist / playlist / handle / `@name` lookup came
+    /// back: its cards head the popup, and what it fetched lands in
+    /// the same caches the pages read (the page opens with no second
+    /// fetch, and its right-click menu knows it).
+    pub(crate) fn link_collection_resolved(
+        &mut self,
+        gen: u64,
+        landed: LinkLanded,
+    ) -> iced::Task<Message> {
+        if gen != self.link_gen || self.link_lookup.is_none() {
+            return iced::Task::none();
+        }
+        let mut tasks = Vec::new();
+        let hits: Vec<LinkHit> = match landed {
+            LinkLanded::Album { id, result } => {
+                let album = result.as_ref().ok().and_then(|tracks| {
+                    let first = tracks.first()?;
+                    let title = first.album.clone().filter(|t| !t.is_empty())?;
+                    Some(Album {
+                        id: id.clone(),
+                        title,
+                        artist: first.artist.clone(),
+                        year: None,
+                        thumbnail_url: Self::album_art_from_tracks(tracks),
+                    })
+                });
+                if let Some(a) = &album {
+                    self.album_meta.insert(id.clone(), a.clone());
+                    self.absorb_page_entities([], [a.clone()]);
+                    tasks.push(self.update(Message::AlbumLiveLoaded {
+                        album_id: id,
+                        result,
+                    }));
+                }
+                album.map(LinkHit::Album).into_iter().collect()
+            }
+            LinkLanded::Artist { id, result } => match result {
+                Ok(page) if !page.name.is_empty() => {
+                    let artist = self.adopt_link_artist(id, page, &mut tasks);
+                    vec![LinkHit::Artist(artist)]
+                }
+                _ => Vec::new(),
+            },
+            LinkLanded::Artists {
+                channel,
+                page,
+                artists,
+            } => {
+                let mut list = artists.unwrap_or_default();
+                match (channel, page) {
+                    (Some(ch), Some(page)) if !page.name.is_empty() => {
+                        let artist = self.adopt_link_artist(ch, page, &mut tasks);
+                        list.retain(|a| a.id != artist.id);
+                        list.insert(0, artist);
+                    }
+                    (Some(ch), _) => {
+                        if let Some(pos) = list.iter().position(|a| a.id == ch) {
+                            let artist = list.remove(pos);
+                            list.insert(0, artist);
+                        }
+                    }
+                    _ => {}
+                }
+                list.truncate(POPUP_HITS);
+                for a in &list {
+                    self.artist_meta.insert(a.id.clone(), a.clone());
+                }
+                self.absorb_page_entities(list.clone(), []);
+                list.into_iter().map(LinkHit::Artist).collect()
+            }
+            LinkLanded::Playlist { id, title, result } => {
+                let tracks = result.as_ref().map(Vec::as_slice).unwrap_or_default();
+                match title {
+                    Some(title) if !tracks.is_empty() => {
+                        let hit = PlaylistHit {
+                            id: id.clone(),
+                            title,
+                            author: String::new(),
+                            detail: self.language.song_count(tracks.len()),
+                            thumbnail_url: Self::album_art_from_tracks(tracks),
+                        };
+                        self.remote_playlist_meta.insert(id.clone(), hit.clone());
+                        tasks.push(self.update(Message::RemotePlaylistLoaded { id, result }));
+                        vec![LinkHit::Playlist(hit)]
+                    }
+                    _ => Vec::new(),
+                }
+            }
+        };
+        tasks.push(self.link_finished(hits));
+        iced::Task::batch(tasks)
+    }
+
+    /// Register an artist a link named (its page feeds the page cache).
+    fn adopt_link_artist(
+        &mut self,
+        id: String,
+        page: yutu_core::ArtistPage,
+        tasks: &mut Vec<iced::Task<Message>>,
+    ) -> Artist {
+        let artist = Artist {
+            id: id.clone(),
+            name: page.name.clone(),
+            thumbnail_url: page.thumbnail_url.clone(),
+        };
+        self.artist_meta.insert(id.clone(), artist.clone());
+        self.absorb_page_entities([artist.clone()], []);
+        tasks.push(self.update(Message::ArtistPageLoaded {
+            channel_id: id,
+            result: Ok(page),
+        }));
+        artist
+    }
+
+    /// Settle the pending lookup: its rows replace the skeleton (the
+    /// first is the default pick), or a link says nothing was found.
+    /// An Enter pressed while it loaded acts now: the first row plays
+    /// or opens; a bare id that named nothing searches as text.
+    fn link_finished(&mut self, hits: Vec<LinkHit>) -> iced::Task<Message> {
+        let Some(link) = self.link_lookup.take() else {
+            return iced::Task::none();
+        };
+        let enter = std::mem::take(&mut self.link_enter_pending);
+        if hits.is_empty() {
+            self.link_missing = link.link;
+            if enter && !link.link {
+                return self.update(Message::SearchStay);
+            }
+            return iced::Task::none();
+        }
+        self.link_hits = hits;
+        // The new rows are the default pick: earlier highlights
+        // indexed the list without them.
+        self.suggest_idx = None;
+        let mut tasks = self.popup_art_tasks();
+        if enter {
+            self.show_suggest = false;
+            let msg = self.link_hits[0].open_message();
+            tasks.push(self.update(msg));
+        }
+        iced::Task::batch(tasks)
+    }
+
+    /// Skeleton rows stand in for a link still loading.
+    pub(crate) fn link_loading(&self) -> bool {
+        self.link_lookup.as_ref().is_some_and(|l| l.link)
+    }
+
+    /// Top results under the suggestions: the server's mixed order
+    /// (top hit first, then songs, artists, albums and playlists as
+    /// ranked), or the song rows alone before a mixed answer lands.
+    pub(crate) fn popup_hits(&self) -> Vec<SearchHit<'_>> {
+        // Hidden explicit songs never surface (one list feeds both the
+        // rows and the keyboard selection, so they stay in step).
+        let shown = |h: &SearchHit<'_>| !matches!(h, SearchHit::Song(t) if self.hides_track(t));
+        if all_empty(&self.all_results) {
+            return self
+                .results
+                .tracks
+                .iter()
+                .map(SearchHit::Song)
+                .filter(shown)
+                .take(POPUP_HITS)
+                .collect();
+        }
+        top_hero(&self.all_results)
+            .into_iter()
+            .chain(order_all_hits(&self.all_results))
+            .filter(shown)
+            .take(POPUP_HITS)
+            .collect()
+    }
+
+    /// The text-query half of [`Self::apply_search_input`].
+    fn apply_search_query(&mut self, q: String, popup_open: bool) -> iced::Task<Message> {
         self.search_query = q.clone();
         let trimmed = q.trim().to_string();
         self.search_gen = self.search_gen.wrapping_add(1);
@@ -1208,13 +1997,19 @@ impl AppState {
         iced::widget::operation::focus(iced::widget::Id::new("__yutu_modal_unfocus"))
     }
 
-    /// Rows behind the open suggest popup: text suggestions first,
-    /// then the top-track rows. Zero when the popup is closed.
+    /// Rows behind the open suggest popup: link rows, text
+    /// suggestions, then the top results. Zero when the popup is closed.
     pub(crate) fn suggest_count(&self) -> usize {
         if !self.suggest_open() {
             return 0;
         }
-        self.suggest.len() + self.results.tracks.iter().take(5).count()
+        self.link_hits.len() + self.suggest.len() + self.popup_hits().len()
+    }
+
+    /// The query is a pasted link (not a bare id): Enter never searches
+    /// it as text.
+    pub(crate) fn query_is_link(&self) -> bool {
+        yutu_core::parse_music_link(&self.search_query).is_some_and(|l| l.link)
     }
 
     /// Same gate as the popup layer: the query is searchable and there
@@ -1223,7 +2018,12 @@ impl AppState {
         let qnow = self.search_query.trim().to_string();
         self.show_suggest
             && qnow.len() >= 2
-            && (!self.suggest.is_empty() || !self.results.tracks.is_empty())
+            && (!self.suggest.is_empty()
+                || !self.results.tracks.is_empty()
+                || !all_empty(&self.all_results)
+                || !self.link_hits.is_empty()
+                || self.link_loading()
+                || self.link_missing)
     }
 
     /// Arrow-key step over the open popup (wraps both ends). Dead
@@ -1251,25 +2051,51 @@ impl AppState {
         });
     }
 
-    /// Enter with the popup open: text suggestions search, track rows
-    /// play instantly, and no highlight submits the raw query. Fired
-    /// from the input submit (single path, never doubled) when the
-    /// popup is open; a closed popup submits normally.
+    /// Enter with the popup open: text suggestions search, result rows
+    /// play (songs) or open (the rest), and no highlight submits the
+    /// raw query. A pasted link acts instead: its row plays or opens,
+    /// or, still loading, it acts once it lands. Fired from the input
+    /// submit (single path, never doubled) when the popup is open; a
+    /// closed popup submits normally.
     pub(crate) fn pick_suggest(&mut self) -> iced::Task<Message> {
+        let lo = self.link_hits.len();
+        if lo > 0 {
+            let pick = match self.suggest_idx {
+                _ if !self.suggest_open() => Some(0),
+                None => Some(0),
+                Some(i) if i < lo => Some(i),
+                Some(_) => None,
+            };
+            if let Some(i) = pick {
+                let msg = self.link_hits[i].open_message();
+                self.suggest_idx = None;
+                self.show_suggest = false;
+                return self.update(msg);
+            }
+        } else if self.link_lookup.is_some() && self.suggest_idx.is_none() {
+            // Still loading: act once it lands (`link_finished`).
+            self.link_enter_pending = true;
+            return iced::Task::none();
+        } else if self.query_is_link() {
+            // Nothing found: a URL is no query.
+            self.suggest_idx = None;
+            return iced::Task::none();
+        }
         if !self.suggest_open() {
             self.suggest_idx = None;
             return self.update(Message::SearchStay);
         }
         let n_text = self.suggest.len();
-        match self.suggest_idx {
+        match self.suggest_idx.map(|i| i - lo) {
             Some(i) if i < n_text => {
                 let sug = self.suggest[i].clone();
                 self.apply_search_input(sug, false)
             }
-            Some(i) => match self.results.tracks.get(i - n_text).map(|t| t.id.clone()) {
-                Some(id) => {
+            Some(i) => match self.popup_hits().get(i - n_text).map(hit_message) {
+                Some(msg) => {
                     self.suggest_idx = None;
-                    self.update(Message::PlayNow(id))
+                    self.show_suggest = false;
+                    self.update(msg)
                 }
                 None => iced::Task::none(),
             },
@@ -1299,23 +2125,6 @@ impl AppState {
                 (seed, result)
             },
             |(seed, result)| Message::AutoplayReady { seed, result },
-        )
-    }
-
-    /// System file picker for the cookies.txt export (portal on Linux,
-    /// native panel on macOS). Cancellation is `None`, never an error.
-    #[cfg(feature = "innertube")]
-    pub(crate) fn cookie_browse_task() -> iced::Task<Message> {
-        iced::Task::perform(
-            async move {
-                rfd::AsyncFileDialog::new()
-                    .set_title("Choose cookies.txt export")
-                    .add_filter("Text", &["txt"])
-                    .pick_file()
-                    .await
-                    .map(|h| h.path().to_string_lossy().into_owned())
-            },
-            Message::CookieFilePicked,
         )
     }
 
@@ -1363,55 +2172,115 @@ impl AppState {
         )
     }
 
-    /// Cookie import, base stage: connect, stash the session securely,
-    /// fetch songs + liked + playlist headers. The user logs into
-    /// music.youtube.com in their own browser and exports cookies to a
-    /// file (no OAuth client needed). Playlist tracks stream in next, one
-    /// task per list, so progress shows instead of one silent future.
+    /// Import with the session a "Sign in with Google" window handed
+    /// back: validate, stash in the keychain, then the staged pull.
     #[cfg(feature = "innertube")]
-    pub(crate) fn cookie_import_task(path: String, library_path: String) -> iced::Task<Message> {
+    pub(crate) fn signed_in_import_task(
+        auth: yutu_core::CookieAuth,
+        library_path: String,
+    ) -> iced::Task<Message> {
+        iced::Task::perform(Self::import_cookie_header(auth, library_path), |result| {
+            Message::ImportStageReady {
+                kind: ImportKind::SignIn,
+                result,
+            }
+        })
+    }
+
+    /// Shared fresh-sign-in base stage: connect, pull the library, then
+    /// stash the session in the OS keychain (0600 file fallback) only
+    /// once that worked, so failures leave no session behind.
+    #[cfg(feature = "innertube")]
+    async fn import_cookie_header(
+        auth: yutu_core::CookieAuth,
+        library_path: String,
+    ) -> Result<StagedImport, String> {
+        let backend =
+            yutu_core::InnertubeBackend::connect_with_cookie_str(auth.header_value()).await?;
+        let base = Self::fetch_base(&backend).await?;
+        if base.tracks.is_empty() && base.headers.is_empty() {
+            return Err("library is empty: like songs or make a playlist on music.youtube.com, then import again".to_string());
+        }
+        let stash = yutu_core::save_cookie_session(
+            auth.header_value(),
+            std::path::Path::new(&cookie_session_path()),
+            std::path::Path::new(&cookie_keyring_marker_path()),
+        );
+        match stash {
+            Ok(yutu_core::SecureBackend::File) => {
+                crate::storage::mark_session_unlocked();
+                yutu_core::app_log::warn(
+                    "yutu-login",
+                    "keychain unavailable: session saved to file",
+                );
+            }
+            Ok(yutu_core::SecureBackend::Keyring) => crate::storage::mark_session_unlocked(),
+            Err(e) => {
+                yutu_core::app_log::error("yutu-login", format_args!("session stash failed: {e}"));
+            }
+        }
+        Self::persist_base_pull(&library_path, &base);
+        Ok(Self::staged_of(backend, base))
+    }
+
+    /// A cookie refresh is due: signed in with a cookie session, the
+    /// keychain already read this run (a refresh never causes a password
+    /// prompt), none in flight, and the interval passed since the last.
+    #[cfg(feature = "innertube")]
+    pub(crate) fn cookie_refresh_due(&self, now: std::time::Instant) -> bool {
+        refresh_due(
+            self.cookie_logged_in && !self.cookie_refresh_busy,
+            crate::storage::session_unlocked(),
+            self.cookie_refresh_at,
+            now,
+        )
+    }
+
+    /// Start a cookie refresh (see [`Self::cookie_refresh_due`]).
+    #[cfg(feature = "innertube")]
+    pub(crate) fn start_cookie_refresh(&mut self, now: std::time::Instant) -> iced::Task<Message> {
+        self.cookie_refresh_busy = true;
+        self.cookie_refresh_at = Some(now);
+        Self::cookie_refresh_task(self.session_gen)
+    }
+
+    /// Refresh the saved session's cookies (see
+    /// [`yutu_core::cookie_refresh`]): read it, rotate, hand back the new
+    /// header when Google replaced any (saved by the handler, which
+    /// knows whether the user signed out meanwhile).
+    #[cfg(feature = "innertube")]
+    pub(crate) fn cookie_refresh_task(gen: u64) -> iced::Task<Message> {
+        use yutu_core::cookie_refresh::{refresh, RefreshError};
         iced::Task::perform(
             async move {
-                let backend = yutu_core::InnertubeBackend::connect_with_cookie_file(
-                    std::path::Path::new(&path),
-                )
-                .await?;
-                let base = Self::fetch_base(&backend).await?;
-                if base.tracks.is_empty() && base.headers.is_empty() {
-                    return Err("library is empty: like songs or make a playlist on music.youtube.com, then import again".to_string());
+                let header = load_cookie_header().map_err(RefreshError::Failed)?;
+                match refresh(&header).await? {
+                    Some(new) => yutu_core::CookieAuth::from_header_str(&new)
+                        .map(Some)
+                        .map_err(RefreshError::Failed),
+                    None => Ok(None),
                 }
-                // Stay signed in: stash the normalised header in the OS
-                // keychain (0600 file fallback) only for a validated
-                // import, so failures leave no session.
-                if let Ok(auth) = yutu_core::CookieAuth::from_file(std::path::Path::new(&path)) {
-                    let stash = yutu_core::save_cookie_session(
-                        auth.header_value(),
-                        std::path::Path::new(&cookie_session_path()),
-                        std::path::Path::new(&cookie_keyring_marker_path()),
-                    );
-                    match stash {
-                        Ok(yutu_core::SecureBackend::File) => {
-                            yutu_core::app_log::warn(
-                                "yutu-login",
-                                "keychain unavailable: session saved to file",
-                            );
-                        }
-                        Ok(yutu_core::SecureBackend::Keyring) => {}
-                        Err(e) => {
-                            yutu_core::app_log::error(
-                                "yutu-login",
-                                format_args!("session stash failed: {e}"),
-                            );
-                        }
-                    }
-                }
-                Self::persist_base_pull(&library_path, &base);
-                Ok(Self::staged_of(backend, base))
             },
-            |result| Message::ImportStageReady {
-                kind: ImportKind::Cookie,
-                result,
+            move |result| Message::CookieRefreshed { gen, result },
+        )
+    }
+
+    /// Open the "Sign in with Google" window (the `yutu-mux-login`
+    /// helper) and wait for it on a worker thread: the UI keeps running
+    /// while the user signs in.
+    #[cfg(feature = "innertube")]
+    pub(crate) fn sign_in_window_task(
+        helper: std::path::PathBuf,
+        title: String,
+    ) -> iced::Task<Message> {
+        use yutu_core::sign_in_window::{run, Outcome};
+        iced::Task::perform(
+            async move {
+                tokio::task::spawn_blocking(move || run(&helper, &title))
+                    .await
+                    .unwrap_or_else(|e| Outcome::Failed(format!("sign-in window: {e}")))
             },
+            Message::SignInWindowClosed,
         )
     }
 
@@ -1422,9 +2291,7 @@ impl AppState {
         let header = load_cookie_header()?;
         yutu_core::InnertubeBackend::connect_with_cookie_str(&header)
             .await
-            .map_err(|e| {
-                format!("saved cookie session failed ({e}): import your cookies file again")
-            })
+            .map_err(|e| format!("saved cookie session failed ({e}): sign in again"))
     }
 
     /// Re-import base stage via the saved cookie session (no file picker
@@ -1510,11 +2377,12 @@ impl AppState {
                 let count = backend.playlist_details_count(&header.id).await.ok();
                 let _ = tick_tx.send((0usize, count));
                 let result = backend
-                    .playlist_tracks_live(&header.id, |arrived| {
+                    .playlist_read_live(&header.id, |arrived| {
                         let _ = tick_tx.send((arrived, count));
                     })
                     .await
-                    .map(|tracks| {
+                    .map(|read| {
+                        let yutu_core::PlaylistRead { tracks, added } = read;
                         // Disk first (off the GUI thread): the handler only
                         // touches memory, so arrivals never stall events.
                         // Lists with unpushed edits are not persisted:
@@ -1536,6 +2404,11 @@ impl AppState {
                                 &[],
                                 std::slice::from_ref(&playlist),
                             );
+                            // YouTube Music's add times, so Newest/Oldest
+                            // first match the website.
+                            if let Ok(store) = LibraryStore::open(&library_path) {
+                                let _ = store.apply_server_added_times(&playlist.id, &added);
+                            }
                         }
                         playlist
                     });
@@ -1632,5 +2505,15 @@ impl AppState {
                 result,
             },
         )
+    }
+}
+
+/// This machine's clock for YouTube (offset + IANA zone), so the
+/// history's "Today" is the local day (see `yutu_core::ClientClock`).
+#[cfg(feature = "innertube")]
+pub(crate) fn local_client_clock() -> yutu_core::ClientClock {
+    yutu_core::ClientClock {
+        utc_offset_minutes: chrono::Local::now().offset().local_minus_utc() / 60,
+        time_zone: iana_time_zone::get_timezone().ok(),
     }
 }

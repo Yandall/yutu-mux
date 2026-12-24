@@ -15,7 +15,11 @@ use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};
 #[cfg(feature = "cast")]
 use yutu_core::control::CastArg;
-use yutu_core::control::{Command, MiniArg, RepeatArg, ThemeArg};
+#[cfg(feature = "recognize")]
+use yutu_core::control::RecognizeArg;
+use yutu_core::control::{
+    Command, HomeArg, InfoArg, MiniArg, PlaylistSyncArg, RepeatArg, ThemeArg, VideoArg,
+};
 use yutu_core::Track;
 
 /// What the handler sends back to the socket task.
@@ -79,6 +83,7 @@ fn track_json(t: &Track) -> Value {
         "album": t.album,
         "duration_secs": t.duration_secs,
         "is_video": t.is_video,
+        "explicit": t.explicit,
     })
 }
 
@@ -109,6 +114,7 @@ pub(crate) fn route_word(r: &Route) -> String {
         Route::PlaylistDetail(id) => format!("playlist:{id}"),
         Route::RemotePlaylist(id) => format!("remote-playlist:{id}"),
         Route::ArtistShelf { channel, shelf } => format!("artist-more:{channel}:{shelf}"),
+        Route::ArtistSongs(id) => format!("artist-songs:{id}"),
         Route::Lyrics(id) => format!("lyrics:{id}"),
     }
 }
@@ -133,6 +139,30 @@ impl AppState {
             || self.album_resolving.is_some()
             || self.remote_playlist_loading.is_some()
             || self.control_cast_busy()
+            || self.control_recognize_busy()
+    }
+
+    /// A recognize run in flight (`--wait` waits for its answer).
+    fn control_recognize_busy(&self) -> bool {
+        #[cfg(feature = "recognize")]
+        {
+            self.recognize.listening()
+        }
+        #[cfg(not(feature = "recognize"))]
+        {
+            false
+        }
+    }
+
+    fn control_recognize_state(&self) -> Value {
+        #[cfg(feature = "recognize")]
+        {
+            self.control_recognize()
+        }
+        #[cfg(not(feature = "recognize"))]
+        {
+            Value::Null
+        }
     }
 
     /// A cast scan or connect in flight (`--wait` waits for it).
@@ -188,6 +218,7 @@ impl AppState {
             },
             "panels": {
                 "now_playing": self.drawer_open,
+                "fullscreen": self.np_fullscreen,
                 "library_pinned": self.sidebar_pinned,
                 "library_open": self.sidebar_latched,
                 "queue_pinned": self.right_pinned,
@@ -203,8 +234,22 @@ impl AppState {
                 "romaji": self.lyrics_romaji,
                 "romaji_setup": format!("{:?}", self.romaji_setup).to_ascii_lowercase(),
             },
+            "report_plays": self.report_plays,
+            "hide_explicit": self.hide_explicit,
+            "autoplay": self.autoplay_enabled,
             "theme": self.control_theme(),
             "cast": self.control_cast_state(),
+            "recognize": self.control_recognize_state(),
+            "account": self.control_account(),
+            "video": {
+                "available": self.current_video().is_some(),
+                "id": self.current_video().map(|v| v.video_id.clone()),
+                "showing": self.video.face == crate::video_view::NpFace::Video,
+                "ready": self.video.ready(),
+                "fullscreen": self.video.fullscreen,
+                "pip": self.video.pip.is_some(),
+                "quality": self.video.quality(),
+            },
             "mini": {
                 "open": self.mini.is_some(),
                 "lyrics": self.mini.map_or(self.mini_lyrics_pref, |m| m.lyrics),
@@ -212,6 +257,23 @@ impl AppState {
                 "position": self.mini_pos.map(|p| json!({"x": p.x, "y": p.y})),
             },
         })
+    }
+
+    /// Sign-in state: a saved session, the sign-in window, the helper.
+    fn control_account(&self) -> Value {
+        #[cfg(feature = "innertube")]
+        {
+            json!({
+                "signed_in": self.cookie_logged_in || self.logged_in,
+                "sign_in_window": self.sign_in_open,
+                "sign_in_available": self.sign_in_helper.is_some(),
+                "importing": self.import_active,
+            })
+        }
+        #[cfg(not(feature = "innertube"))]
+        {
+            Value::Null
+        }
     }
 
     fn control_cast_state(&self) -> Value {
@@ -233,14 +295,15 @@ impl AppState {
                 .map(|p| self.playlist_ordered_tracks(&p))
                 .unwrap_or_default(),
             Route::RemotePlaylist(id) => self.remote_playlist_tracks(id),
-            Route::Artist(id) => self.artist_display_tracks(id),
+            Route::Artist(id) | Route::ArtistSongs(id) => self.artist_display_tracks(id),
             Route::Album(id) => self.album_display_tracks(id),
             Route::History => self
-                .history_full
-                .iter()
-                .filter_map(|e| self.find_track(&e.track_id))
+                .history_rows(now_unix())
+                .into_iter()
+                .filter_map(|(_, id)| self.find_track(id))
                 .take(self.history_limit)
                 .collect(),
+            Route::Home if self.home_feed_showing() => self.home_feed_tracks(),
             Route::Home => self.home_pick_tracks(),
             _ => Vec::new(),
         };
@@ -271,12 +334,62 @@ impl AppState {
             "title": "Favorites",
             "tracks": self.favorite_tracks().len(),
         })];
-        out.extend(
-            self.user_playlists
-                .iter()
-                .map(|p| json!({ "id": p.id, "title": p.title, "tracks": p.tracks.len() })),
-        );
+        out.extend(self.user_playlists.iter().map(|p| {
+            json!({
+                "id": p.id,
+                "title": p.title,
+                "tracks": p.tracks.len(),
+                "sync": self.control_sync_word(&p.id),
+            })
+        }));
         Value::Array(out)
+    }
+
+    /// `synced` / `uploading` / `local` (offline builds: always local).
+    fn control_sync_word(&self, id: &str) -> &'static str {
+        #[cfg(feature = "innertube")]
+        {
+            self.playlist_sync_state(id).map_or("local", |s| s.word())
+        }
+        #[cfg(not(feature = "innertube"))]
+        {
+            let _ = id;
+            "local"
+        }
+    }
+
+    /// `playlist-sync <id> upload|stop`: validated here so the caller
+    /// gets an honest error instead of a silent no-op, then dispatched
+    /// as the playlist menu's own messages.
+    fn control_playlist_sync(
+        &self,
+        id: &str,
+        action: PlaylistSyncArg,
+    ) -> Result<Vec<Message>, String> {
+        #[cfg(feature = "innertube")]
+        {
+            let id = yutu_core::canonical_playlist_id(id);
+            let Some(state) = self.playlist_sync_state(&id) else {
+                return Err(format!("no playlist `{id}` (see `playlists`)"));
+            };
+            match (action, state) {
+                (PlaylistSyncArg::Upload, PlaylistSyncState::Local) => {
+                    if !self.signed_in() {
+                        return Err("sign in first (cookies) to upload playlists".into());
+                    }
+                    Ok(vec![Message::UploadPlaylist(id)])
+                }
+                (PlaylistSyncArg::Stop, PlaylistSyncState::Synced) => {
+                    Ok(vec![Message::StopPlaylistSync(id)])
+                }
+                (_, state) => Err(format!("playlist `{id}` is {}", state.word())),
+            }
+        }
+        #[cfg(not(feature = "innertube"))]
+        {
+            let _ = (id, action);
+            Err("playlist sync needs the online build".into())
+        }
     }
 
     fn control_queue(&self) -> Value {
@@ -303,6 +416,8 @@ impl AppState {
     fn control_main_window(&self) -> iced::Task<Option<iced::window::Id>> {
         match self.main_window {
             Some(id) => iced::Task::done(Some(id)),
+            // The mini player closed it: never fall back to the mini.
+            None if self.main_closed => iced::Task::done(None),
             None => iced::window::latest(),
         }
     }
@@ -335,6 +450,7 @@ impl AppState {
                     .ok_or_else(|| "usage: nav artist-more:<channel>:<shelf>".to_string())?;
                 vec![Message::OpenArtistShelfMore { channel, shelf }]
             }
+            ("artist-songs", Some(id)) => vec![Message::OpenArtistSongs(id)],
             ("album", Some(id)) => vec![Message::OpenAlbum(id)],
             ("playlist", Some(id)) => {
                 if self.find_playlist(&id).is_some() {
@@ -500,6 +616,10 @@ impl AppState {
             }
             Command::Remove(id) => vec![Message::RemoveFromQueue(id)],
             Command::ClearQueue => vec![Message::QueueClear],
+            Command::SaveQueue(title) => vec![match title {
+                Some(t) => Message::SaveQueueAsPlaylist(t),
+                None => Message::OpenSaveQueue,
+            }],
             Command::Like(id) => match id.or_else(|| self.queue.current().map(|t| t.id.clone())) {
                 Some(id) => vec![Message::Like(id)],
                 None => {
@@ -507,6 +627,60 @@ impl AppState {
                     return iced::Task::none();
                 }
             },
+            Command::Link(id) => {
+                let Some(id) = id.or_else(|| self.queue.current().map(|t| t.id.clone())) else {
+                    reply.err("nothing is playing; pass a track id");
+                    return iced::Task::none();
+                };
+                match yutu_core::share::song_link(&id) {
+                    Some(url) => vec![Message::CopyLink(url)],
+                    None => {
+                        reply.err(format!("`{id}` is not a YouTube video id"));
+                        return iced::Task::none();
+                    }
+                }
+            }
+            Command::Subscribe(channel, want) => {
+                let now = self
+                    .artist_pages
+                    .get(&channel)
+                    .and_then(|p| p.actions.subscribed);
+                match now {
+                    _ if !self.signed_in() => {
+                        reply.err("subscribing needs a signed-in session");
+                        return iced::Task::none();
+                    }
+                    None => {
+                        reply.err(format!(
+                            "open the artist page first (`nav artist:{channel}`)"
+                        ));
+                        return iced::Task::none();
+                    }
+                    Some(now) if want == Some(now) => vec![],
+                    Some(_) => vec![Message::ToggleArtistSubscribe(channel)],
+                }
+            }
+            Command::HideArtist(channel, want) => {
+                let now = self
+                    .artist_pages
+                    .get(&channel)
+                    .and_then(|p| p.actions.recs.as_ref())
+                    .map(|r| r.hidden);
+                match now {
+                    _ if !self.signed_in() => {
+                        reply.err("hiding an artist needs a signed-in session");
+                        return iced::Task::none();
+                    }
+                    None => {
+                        reply.err(format!(
+                            "open the artist page first (`nav artist:{channel}`)"
+                        ));
+                        return iced::Task::none();
+                    }
+                    Some(now) if want == Some(now) => vec![],
+                    Some(_) => vec![Message::ToggleArtistRecs(channel)],
+                }
+            }
             Command::Nav(page) => match self.control_nav(&page) {
                 Ok(m) => m,
                 Err(e) => {
@@ -519,6 +693,13 @@ impl AppState {
                     vec![]
                 } else {
                     vec![Message::ToggleDrawer]
+                }
+            }
+            Command::Fullscreen(want) => {
+                if want.is_some_and(|w| w == self.np_fullscreen) {
+                    vec![]
+                } else {
+                    vec![Message::ToggleNpFullscreen]
                 }
             }
             Command::Library(want) => {
@@ -589,6 +770,42 @@ impl AppState {
                 reply.err("float needs a Hyprland session");
                 return iced::Task::none();
             }
+            Command::SignIn(library) => {
+                #[cfg(feature = "innertube")]
+                {
+                    let refused = if self.cookie_logged_in {
+                        Some("already signed in")
+                    } else if self.sign_in_helper.is_none() {
+                        Some("the sign-in window (yutu-mux-login) is not installed")
+                    } else if self.pipeline_busy() {
+                        Some("a sign-in or import is already running")
+                    } else {
+                        None
+                    };
+                    if let Some(why) = refused {
+                        reply.err(why);
+                        return iced::Task::none();
+                    }
+                    // Over a local library SignInWithGoogle arms the
+                    // library choice; a given choice answers it at once
+                    // (with nothing local it is ignored: the window is
+                    // already open).
+                    let mut msgs = vec![Message::SignInWithGoogle];
+                    if let Some(library) = library {
+                        msgs.push(Message::ImportChoice(match library {
+                            yutu_core::control::SignInLibrary::Keep => ImportChoice::KeepPlaylists,
+                            yutu_core::control::SignInLibrary::Fresh => ImportChoice::StartFresh,
+                        }));
+                    }
+                    msgs
+                }
+                #[cfg(not(feature = "innertube"))]
+                {
+                    let _ = library;
+                    reply.err("sign-in needs the innertube feature");
+                    return iced::Task::none();
+                }
+            }
             Command::Quit => {
                 // Same savers a manual quit relies on; a failed save
                 // keeps the app open instead of losing the session.
@@ -608,6 +825,13 @@ impl AppState {
                         .then(|_| iced::exit()),
                 );
             }
+            Command::PlaylistSync(id, action) => match self.control_playlist_sync(&id, action) {
+                Ok(m) => m,
+                Err(e) => {
+                    reply.err(e);
+                    return iced::Task::none();
+                }
+            },
             Command::Cast(arg) => {
                 #[cfg(feature = "cast")]
                 {
@@ -637,9 +861,93 @@ impl AppState {
                     return iced::Task::none();
                 }
             }
+            Command::Recognize(arg) => {
+                #[cfg(feature = "recognize")]
+                {
+                    use crate::recognize::RecognizeMsg;
+                    use yutu_player::capture::CaptureSource;
+                    match arg {
+                        RecognizeArg::Show => {
+                            reply.ok(self.control_recognize());
+                            return iced::Task::none();
+                        }
+                        RecognizeArg::Listen(source) => {
+                            let mut msgs = Vec::new();
+                            if let Some(s) = source.and_then(CaptureSource::parse) {
+                                msgs.push(Message::Recognize(RecognizeMsg::SetSource(s)));
+                            }
+                            msgs.push(Message::Recognize(RecognizeMsg::Open));
+                            msgs
+                        }
+                        RecognizeArg::Stop => vec![Message::Recognize(RecognizeMsg::Stop)],
+                    }
+                }
+                #[cfg(not(feature = "recognize"))]
+                {
+                    let _ = arg;
+                    reply.err("this build has no recognize support");
+                    return iced::Task::none();
+                }
+            }
             Command::LyricsRomaji(want) => {
                 vec![Message::SetLyricsRomaji(
                     want.unwrap_or(!self.lyrics_romaji),
+                )]
+            }
+            Command::LyricsFollow => vec![Message::LyricsResumeFollow],
+            Command::Info(arg) => {
+                use crate::info::{InfoMsg, InfoTarget};
+                let target = match arg {
+                    InfoArg::Show => {
+                        reply.ok(self.control_info());
+                        return iced::Task::none();
+                    }
+                    InfoArg::Close => None,
+                    InfoArg::Song(Some(id)) => Some(InfoTarget::Song(id)),
+                    InfoArg::Song(None) => match self.queue.current() {
+                        Some(t) => Some(InfoTarget::Song(t.id.clone())),
+                        None => {
+                            reply.err("nothing is playing (pass a song id)");
+                            return iced::Task::none();
+                        }
+                    },
+                    InfoArg::Album(id) => Some(InfoTarget::Album(id)),
+                    InfoArg::Artist(id) => Some(InfoTarget::Artist(id)),
+                };
+                match target {
+                    Some(t) => vec![Message::Info(InfoMsg::Open(t))],
+                    None => vec![Message::Info(InfoMsg::Close)],
+                }
+            }
+            Command::Home(HomeArg::Reload) => vec![Message::ReloadHome],
+            Command::Home(HomeArg::Chip(None)) => vec![Message::HomeChip(None)],
+            Command::Home(HomeArg::Chip(Some(name))) => {
+                let Some(chip) = self
+                    .home_feed
+                    .page
+                    .chips
+                    .iter()
+                    .find(|c| c.title.eq_ignore_ascii_case(&name))
+                else {
+                    reply.err(format!("no home chip named `{name}`"));
+                    return iced::Task::none();
+                };
+                // Already on: keep it (`HomeChip` would toggle it off).
+                if self.home_feed.chip.as_deref() == Some(chip.params.as_str()) {
+                    vec![Message::ReloadHome]
+                } else {
+                    vec![Message::HomeChip(Some(chip.params.clone()))]
+                }
+            }
+            Command::ReportPlays(want) => {
+                vec![Message::SetReportPlays(want.unwrap_or(!self.report_plays))]
+            }
+            Command::Autoplay(want) => {
+                vec![Message::SetAutoplay(want.unwrap_or(!self.autoplay_enabled))]
+            }
+            Command::HideExplicit(want) => {
+                vec![Message::SetHideExplicit(
+                    want.unwrap_or(!self.hide_explicit),
                 )]
             }
             Command::EqPreamp(db) => vec![Message::SetEqPreamp(db)],
@@ -665,6 +973,7 @@ impl AppState {
                 )],
                 ThemeArg::SkinSize(k) => vec![Message::SkinScaleSelected(k)],
             },
+            Command::Show => vec![Message::ShowMainWindow],
             Command::Mini(arg) => match arg {
                 MiniArg::Toggle => vec![Message::ToggleMiniPlayer],
                 MiniArg::Open => vec![Message::OpenMiniPlayer],
@@ -687,6 +996,32 @@ impl AppState {
                     return control_screenshot(Some(mini.id), path, reply);
                 }
             },
+            Command::Video(arg) => {
+                use crate::video_view::{NpFace, VideoMsg};
+                if self.current_video().is_none()
+                    && !matches!(
+                        arg,
+                        VideoArg::Fullscreen(Some(false))
+                            | VideoArg::Pip(Some(false))
+                            | VideoArg::Quality(_)
+                    )
+                {
+                    reply.err("this song has no video (open Now Playing to look one up)");
+                    return iced::Task::none();
+                }
+                match arg {
+                    VideoArg::Show(want) => vec![Message::Video(VideoMsg::Show(
+                        want.unwrap_or(self.video.face == NpFace::Song),
+                    ))],
+                    VideoArg::Fullscreen(want) => vec![Message::Video(VideoMsg::Fullscreen(
+                        want.unwrap_or(!self.video.fullscreen),
+                    ))],
+                    VideoArg::Pip(want) => vec![Message::Video(VideoMsg::Pip(
+                        want.unwrap_or(self.video.pip.is_none()),
+                    ))],
+                    VideoArg::Quality(h) => vec![Message::Video(VideoMsg::Quality(h))],
+                }
+            }
             Command::Screenshot(path) => {
                 let path = path.unwrap_or_else(yutu_core::control::default_screenshot_path);
                 return self

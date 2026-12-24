@@ -21,17 +21,19 @@ static TEST_DB_SEQ: AtomicU64 = AtomicU64::new(0);
 
 /// Isolated state per test: never touches the real library.db.
 /// Fabricated track (no fixtures needed for most update-logic tests).
-fn mk_track(id: &str, title: &str, artist: &str) -> Track {
+pub(crate) fn mk_track(id: &str, title: &str, artist: &str) -> Track {
     Track {
         id: id.into(),
         title: title.into(),
         artist: artist.into(),
         album: None,
+        album_id: None,
         duration_secs: 200,
         thumbnail_url: None,
         thumbnail_large_url: None,
         plays: None,
         is_video: false,
+        explicit: false,
     }
 }
 
@@ -55,6 +57,16 @@ fn test_state() -> AppState {
     // completions explicitly, and a perpetually-checking flag would
     // pin `animating()` on for every animation test.
     s.update_checking = false;
+    // The sign-in helper is whatever this machine has on PATH: tests
+    // that need one set it themselves.
+    // Same for a saved session: tests start signed out (a developer's
+    // own sign-in would flip the History page to its YouTube copy).
+    #[cfg(feature = "innertube")]
+    {
+        s.sign_in_helper = None;
+        s.logged_in = false;
+        s.cookie_logged_in = false;
+    }
     // Unit-test scaffolding: seed the catalog so id-based flows resolve.
     // User-visible views never read fixtures.
     for t in yutu_core::MockBackend::fixture_tracks() {
@@ -176,12 +188,14 @@ fn search_preserves_play_counts() {
     let mut wide = mk_track("v9", &long, &long);
     wide.plays = Some("1B plays".into());
     let _ = s.view();
-    let _ = s.suggest_track_row(&wide, false);
+    let _ = s.suggest_track_row_in("suggest", &wide, false);
     let _ = s.track_row("search", &wide);
     let _ = s.queue_row(0);
     // Queue text boxes hold 2 title lines + 1 artist line always.
-    let _ = AppState::track_text(&long, &long, 12, tk().text);
-    let _ = AppState::track_text_single(&long, &long, 14, tk().text);
+    for explicit in [false, true] {
+        let _ = AppState::track_text(&long, &long, 12, tk().text, explicit);
+        let _ = AppState::track_text_single(&long, &long, 14, tk().text, explicit);
+    }
     // Home pick strip renders with real picks (long names truncate).
     s.history.push("m1".into());
     s.history.push("m2".into());
@@ -595,6 +609,174 @@ fn mix_ready_queues_youtube_mix_without_navigating() {
     });
     assert!(s.status.contains("Mix failed"));
     assert_eq!(s.queue.len(), 3);
+}
+
+/// Move the pending action's clocks `ms` into the past, then tick.
+fn age_pending(s: &mut AppState, ms: u64) {
+    let back = std::time::Duration::from_millis(ms);
+    if let Some(p) = s.pending.as_mut() {
+        p.since -= back;
+        if let Some(at) = p.shown_at.as_mut() {
+            *at -= back;
+        }
+        if let Some((at, _)) = p.outcome.as_mut() {
+            *at -= back;
+        }
+    }
+    s.tick_pending(std::time::Instant::now());
+}
+
+#[test]
+fn pending_feedback_waits_lingers_and_flashes_failures() {
+    let mut s = test_state();
+    s.begin_pending(PendingKind::Playlist, "PL1", true);
+    // Fast actions never flash: nothing shows before the delay.
+    assert!(s.animating(), "the delay needs ticks");
+    s.tick_pending(std::time::Instant::now());
+    assert_eq!(s.pending_look(PendingKind::Playlist, "PL1"), None);
+    assert!(!s.pending_plays());
+    s.finish_pending(PendingKind::Playlist, "PL1", true);
+    assert!(s.pending.is_none(), "an unseen success just drops");
+    // Shown: the pill and play button spin, other targets stay calm.
+    s.begin_pending(PendingKind::Playlist, "PL1", true);
+    age_pending(&mut s, PENDING_SHOW_DELAY_MS);
+    let msg = Message::PlaySearchPlaylist("PL1".into());
+    assert_eq!(s.pending_look_for(&msg), Some(PendingLook::Spin));
+    assert_eq!(
+        s.pending_look_for(&Message::PlaySearchPlaylist("PL2".into())),
+        None
+    );
+    assert_eq!(
+        s.pending_look_for(&Message::PlaySearchPlaylistShuffled("PL1".into())),
+        None
+    );
+    assert!(s.pending_plays() && s.spinner_running());
+    // A success right after showing lingers up to the minimum.
+    s.finish_pending(PendingKind::Playlist, "PL1", true);
+    s.tick_pending(std::time::Instant::now());
+    assert_eq!(s.pending_look_for(&msg), Some(PendingLook::Spin));
+    age_pending(&mut s, PENDING_MIN_SHOWN_MS);
+    assert!(s.pending.is_none());
+    // A failure flashes a cross even when it never showed, then goes.
+    s.begin_pending(PendingKind::Playlist, "PL1", true);
+    s.finish_pending(PendingKind::Playlist, "PL1", false);
+    assert_eq!(s.pending_look_for(&msg), Some(PendingLook::Failed));
+    assert!(!s.pending_plays(), "a failed action never spins play");
+    age_pending(&mut s, PENDING_FAIL_MS);
+    assert!(s.pending.is_none());
+    assert!(!s.animating());
+}
+
+#[cfg(feature = "innertube")]
+#[test]
+fn starting_a_mix_spins_its_source_and_fills_autoplay_placeholders() {
+    let mut s = test_state();
+    let _ = s.update(Message::StartRadio("m1".into()));
+    age_pending(&mut s, PENDING_SHOW_DELAY_MS);
+    let msg = Message::StartRadio("m1".into());
+    assert_eq!(s.pending_look_for(&msg), Some(PendingLook::Spin));
+    assert!(s.mix_loading());
+    assert!(s.pending_plays(), "nothing plays m1 yet: the mix starts it");
+    // The queue panel shows the Autoplay heading over placeholders.
+    {
+        let size = iced::Size::new(1280.0, 800.0);
+        let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), size, s.view());
+        assert!(sim.find("Autoplay").is_ok());
+    }
+    let gen = s.mix_gen;
+    let _ = s.update(Message::MixReady {
+        gen,
+        seed: "m1".into(),
+        result: Ok(vec![mk_track("v9", "Come Together", "The Beatles")]),
+    });
+    assert!(!s.mix_loading(), "real rows replace the placeholders");
+    age_pending(&mut s, PENDING_MIN_SHOWN_MS);
+    assert!(s.pending.is_none());
+    // A mix for the live song only refills the queue: play stays put.
+    let _ = s.update(Message::StartRadio("m1".into()));
+    age_pending(&mut s, PENDING_SHOW_DELAY_MS);
+    assert!(s.mix_loading());
+    assert!(!s.pending_plays());
+    // A failed mix flashes the cross on its source.
+    let gen = s.mix_gen;
+    let _ = s.update(Message::MixReady {
+        gen,
+        seed: "m1".into(),
+        result: Err("offline".into()),
+    });
+    assert_eq!(s.pending_look_for(&msg), Some(PendingLook::Failed));
+}
+
+#[test]
+fn loading_pages_show_pulsing_skeletons_until_data_lands() {
+    let mut s = test_state();
+    // Search: a query in flight with nothing to show yet.
+    s.search_query = "queen".into();
+    s.navigate(Route::Search);
+    s.results = Default::default();
+    s.all_results = Default::default();
+    s.searching = true;
+    assert!(s.skeleton_showing() && s.animating());
+    let f0 = s.spin_frame;
+    let _ = s.update(Message::Animate);
+    assert_eq!(s.spin_frame, f0 + 1, "the pulse needs the frame");
+    s.searching = false;
+    assert!(!s.skeleton_showing());
+    // Album tracklist resolving.
+    s.navigate(Route::Album("A Night at the Opera".into()));
+    s.album_resolving = Some("A Night at the Opera".into());
+    assert!(s.skeleton_showing());
+    {
+        let size = iced::Size::new(1280.0, 800.0);
+        let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), size, s.view());
+        assert!(
+            sim.find("0 songs").is_err(),
+            "no empty counts while loading"
+        );
+    }
+    s.album_resolving = None;
+    assert!(!s.skeleton_showing());
+    // Remote playlist songs on their way.
+    s.navigate(Route::RemotePlaylist("PLmix".into()));
+    s.remote_playlist_loading = Some("PLmix".into());
+    assert!(s.skeleton_showing());
+    s.remote_playlist_loading = None;
+    assert!(!s.skeleton_showing());
+    // Artist top songs resolving.
+    s.navigate(Route::Artist("Queen".into()));
+    s.artist_resolving = Some("Queen".into());
+    assert!(s.skeleton_showing());
+    // Other pages never pulse.
+    s.navigate(Route::Home);
+    assert!(!s.skeleton_showing());
+}
+
+#[cfg(feature = "innertube")]
+#[test]
+fn replacing_the_queue_drops_a_loading_mix_spinner() {
+    let mut s = test_state();
+    let _ = s.update(Message::StartRadio("m1".into()));
+    age_pending(&mut s, PENDING_SHOW_DELAY_MS);
+    assert!(s.mix_loading());
+    let _ = s.update(Message::PlayNow("m2".into()));
+    assert!(s.pending.is_none(), "the mix will never land");
+}
+
+#[cfg(feature = "innertube")]
+#[test]
+fn search_playlist_play_spins_until_its_songs_land() {
+    let mut s = test_state();
+    let _ = s.update(Message::PlaySearchPlaylistShuffled("PLx".into()));
+    age_pending(&mut s, PENDING_SHOW_DELAY_MS);
+    assert_eq!(s.pending_playlist_look("PLx"), Some(PendingLook::Spin));
+    assert!(s.pending_plays());
+    let _ = s.update(Message::SearchPlaylistReady {
+        id: "PLx".into(),
+        label: "Mixtape".into(),
+        shuffle: true,
+        result: Err("offline".into()),
+    });
+    assert_eq!(s.pending_playlist_look("PLx"), Some(PendingLook::Failed));
 }
 
 // Offline builds never start a mix (StartRadio only reports).
@@ -1785,6 +1967,88 @@ fn playlist_search_click_queues_the_full_playlist() {
     assert!(s.playlist_filter.is_empty());
 }
 
+/// Songs added in the same second (YouTube Music bulk adds share one
+/// add time) keep their manual order in both directions, like the
+/// website does.
+#[test]
+fn playlist_sort_ties_keep_manual_order() {
+    let mut s = test_state();
+    let tracks: Vec<Track> = ["a", "b", "c"]
+        .iter()
+        .map(|id| mk_track(id, id, "Someone"))
+        .collect();
+    s.user_playlists.push(Playlist {
+        id: "u1".into(),
+        title: "Bulk".into(),
+        tracks,
+    });
+    s.playlist_added.insert(
+        "u1".into(),
+        [
+            ("a".to_string(), vec![100]),
+            ("b".to_string(), vec![100]),
+            ("c".to_string(), vec![50]),
+        ]
+        .into_iter()
+        .collect(),
+    );
+    let p = s.find_playlist("u1").expect("playlist");
+    let ids = |v: Vec<Track>| v.into_iter().map(|t| t.id).collect::<Vec<_>>();
+    assert_eq!(
+        ids(s.playlist_ordered_tracks_with(&p, PlaylistSort::NewestFirst)),
+        vec!["a", "b", "c"]
+    );
+    assert_eq!(
+        ids(s.playlist_ordered_tracks_with(&p, PlaylistSort::OldestFirst)),
+        vec!["c", "a", "b"]
+    );
+}
+
+/// A song listed twice sorts each copy by its own add date (YouTube
+/// Music keeps one per row), not both by the first copy's.
+#[test]
+fn playlist_sort_places_each_copy_of_a_repeated_song() {
+    let mut s = test_state();
+    let tracks: Vec<Track> = ["new", "dup", "mid", "dup"]
+        .iter()
+        .map(|id| mk_track(id, id, "Artist"))
+        .collect();
+    s.user_playlists.push(Playlist {
+        id: "u1".into(),
+        title: "Rock".into(),
+        tracks,
+    });
+    s.playlist_added.insert(
+        "u1".into(),
+        [
+            ("new".to_string(), vec![400]),
+            ("dup".to_string(), vec![300, 100]),
+            ("mid".to_string(), vec![200]),
+        ]
+        .into_iter()
+        .collect(),
+    );
+    let p = s.find_playlist("u1").expect("playlist");
+    let ids = |v: Vec<Track>| v.into_iter().map(|t| t.id).collect::<Vec<_>>();
+    assert_eq!(
+        ids(s.playlist_ordered_tracks_with(&p, PlaylistSort::OldestFirst)),
+        vec!["dup", "mid", "dup", "new"]
+    );
+    assert_eq!(
+        ids(s.playlist_ordered_tracks_with(&p, PlaylistSort::NewestFirst)),
+        vec!["new", "dup", "mid", "dup"]
+    );
+    // Oldest first shows the second stored copy (added at 100) on top:
+    // its menu names that copy, never the first one.
+    assert_eq!(
+        s.playlist_display_rows(&p, PlaylistSort::OldestFirst),
+        vec![3, 2, 1, 0]
+    );
+    s.persist_playlist_sort("u1", PlaylistSort::OldestFirst);
+    assert_eq!(s.playlist_entry_at("u1", 0).map(|e| e.occurrence), Some(1));
+    assert_eq!(s.playlist_entry_at("u1", 2).map(|e| e.occurrence), Some(0));
+}
+
 #[test]
 fn playlist_sort_orders_tracks_all_picks() {
     let mut s = test_state();
@@ -1805,9 +2069,9 @@ fn playlist_sort_orders_tracks_all_picks() {
     s.playlist_added.insert(
         "u1".into(),
         [
-            ("t1".to_string(), 10),
-            ("t2".to_string(), 20),
-            ("t3".to_string(), 30),
+            ("t1".to_string(), vec![10]),
+            ("t2".to_string(), vec![20]),
+            ("t3".to_string(), vec![30]),
         ]
         .into_iter()
         .collect(),
@@ -1866,7 +2130,7 @@ fn playlist_sort_pick_persists_and_play_follows_it() {
     });
     s.playlist_added.insert(
         "u1".into(),
-        [("t1".to_string(), 1), ("t2".to_string(), 2)]
+        [("t1".to_string(), vec![1]), ("t2".to_string(), vec![2])]
             .into_iter()
             .collect(),
     );
@@ -2004,6 +2268,53 @@ fn playlist_manual_drag_reorders_and_persists() {
         index: 0,
     });
     assert!(s.pl_drag.is_none());
+}
+
+/// Reordering a YouTube Music playlist queues an `order` push (so a
+/// sync cannot undo it before it lands); only a push of the current
+/// order clears it, a stale one keeps it queued.
+#[cfg(feature = "innertube")]
+#[test]
+fn server_playlist_drag_queues_an_order_push() {
+    let mut s = test_state();
+    let pid = "PLorder123".to_string();
+    let tracks: Vec<Track> = ["t0", "t1", "t2"]
+        .iter()
+        .map(|id| mk_track(id, id, "A"))
+        .collect();
+    LibraryStore::open(&s.library_path)
+        .unwrap()
+        .sync_server_playlist(&pid, "Road", &tracks)
+        .unwrap();
+    s.user_playlists.push(Playlist {
+        id: pid.clone(),
+        title: "Road".into(),
+        tracks,
+    });
+    s.refresh_playlist_added(&pid);
+    let _ = s.update(Message::PlDragStart {
+        playlist_id: pid.clone(),
+        index: 0,
+    });
+    let _ = s.update(Message::PlDragSlot(3));
+    let _ = s.update(Message::DragEnd);
+    assert!(s.has_pending_op("order", Some(&pid), None));
+    assert!(
+        s.playlist_has_pending(&pid),
+        "sync must keep the local order"
+    );
+    let synced = |order: &[&str]| Message::ServerPlaylistSynced {
+        detail: String::new(),
+        op: PlaylistSyncOp::Order {
+            playlist_id: pid.clone(),
+            order: order.iter().map(|id| id.to_string()).collect(),
+        },
+        result: Ok(()),
+    };
+    let _ = s.update(synced(&["t0", "t1", "t2"]));
+    assert!(s.has_pending_op("order", Some(&pid), None), "stale push");
+    let _ = s.update(synced(&["t1", "t2", "t0"]));
+    assert!(!s.has_pending_op("order", Some(&pid), None));
 }
 
 #[test]
@@ -2214,6 +2525,50 @@ fn search_playlist_ready_queues_or_reports() {
 }
 
 #[test]
+fn own_playlist_found_elsewhere_opens_its_library_page() {
+    let mut s = test_state();
+    s.user_playlists.push(yutu_core::Playlist {
+        id: "PLmine123".into(),
+        title: "Rocksito".into(),
+        tracks: vec![mk_track("m1", "Song", "Someone")],
+    });
+    // Search hit or pasted link, either id form: the editable page.
+    let _ = s.update(Message::OpenSearchPlaylist("PLmine123".into()));
+    assert_eq!(s.route, Route::PlaylistDetail("PLmine123".into()));
+    s.route = Route::Home;
+    let _ = s.update(Message::OpenSearchPlaylist("VLPLmine123".into()));
+    assert_eq!(s.route, Route::PlaylistDetail("PLmine123".into()));
+    // Liked Music is the Favorites page.
+    let _ = s.update(Message::OpenSearchPlaylist("VLLM".into()));
+    assert_eq!(
+        s.route,
+        Route::PlaylistDetail(AppState::FAVORITES_ID.into())
+    );
+    // Someone else's playlist stays read-only.
+    let _ = s.update(Message::OpenSearchPlaylist("PLtheirs456".into()));
+    assert_eq!(s.route, Route::RemotePlaylist("PLtheirs456".into()));
+}
+
+#[test]
+fn remote_playlist_header_shows_hours_and_minutes() {
+    let mut s = test_state();
+    let _ = s.update(Message::OpenSearchPlaylist("PLlong".into()));
+    let mut long = mk_track("l1", "Long", "Someone");
+    long.duration_secs = 2 * 3600 + 5 * 60;
+    let _ = s.update(Message::RemotePlaylistLoaded {
+        id: "PLlong".into(),
+        result: Ok(vec![long]),
+    });
+    let total: u32 = s
+        .remote_playlist_tracks("PLlong")
+        .iter()
+        .map(|t| s.track_secs(t))
+        .sum();
+    assert_eq!(fmt_total(u64::from(total)), "2 h 5 min");
+    let _ = s.view();
+}
+
+#[test]
 fn search_playlist_opens_its_page_instead_of_playing() {
     let mut s = test_state();
     s.results.playlists.push(PlaylistHit {
@@ -2285,15 +2640,74 @@ fn artist_album_sub_skips_empty_parts() {
 }
 
 #[test]
-fn artist_top_expand_and_reset() {
+fn artist_show_more_opens_own_page_and_back_returns() {
     let mut s = test_state();
-    assert!(!s.artist_expanded);
-    let _ = s.update(Message::ArtistTopExpand);
-    assert!(s.artist_expanded);
-    // Every page open collapses (cached list keeps the expand free).
+    s.page_artists.push(Artist {
+        id: "UCx".into(),
+        name: "Queen".into(),
+        thumbnail_url: None,
+    });
     let _ = s.update(Message::OpenArtist("UCx".into()));
-    assert!(!s.artist_expanded);
-    assert!(matches!(s.route, Route::Artist(_)));
+    // The full list (and the server's song count) starts loading with
+    // the artist page, so "Show all" usually opens at once.
+    #[cfg(feature = "innertube")]
+    assert_eq!(s.artist_full_loading.as_deref(), Some("UCx"));
+    // "Show all" opens a separate page (the artist page never grows,
+    // so its shelves stay put); back returns to the artist.
+    let _ = s.update(Message::OpenArtistSongs("UCx".into()));
+    assert_eq!(s.route, Route::ArtistSongs("UCx".into()));
+    assert_eq!(
+        control::route_word(&s.route),
+        "artist-songs:UCx".to_string()
+    );
+    let _ = s.view();
+    let _ = s.update(Message::NavBack);
+    assert_eq!(s.route, Route::Artist("UCx".into()));
+}
+
+#[test]
+fn artist_page_popular_stays_at_five_rows() {
+    let mut s = test_state();
+    s.page_artists.push(Artist {
+        id: "UCq".into(),
+        name: "Queen".into(),
+        thumbnail_url: None,
+    });
+    let full: Vec<Track> = (0..9)
+        .map(|i| mk_track(&format!("v{i}"), &format!("Song {i}"), "Queen"))
+        .collect();
+    s.artist_full_loading = Some("UCq".into());
+    let _ = s.update(Message::ArtistFullLoaded {
+        channel_id: "UCq".into(),
+        result: Ok(yutu_core::ArtistSongList {
+            tracks: full,
+            total: Some(12),
+        }),
+    });
+    let _ = s.update(Message::OpenArtist("UCq".into()));
+    let size = iced::Size::new(1280.0, 800.0);
+    {
+        // The artist page renders the head only, never all 9 rows.
+        let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), size, s.view());
+        assert!(sim.find("Song 4").is_ok());
+        assert!(sim.find("Song 5").is_err());
+        // The header states the server's song count, not the local
+        // catalog's (no albums count: the server gives none).
+        assert!(sim.find("12 songs · 30 min").is_ok());
+        let _ = sim.click("Show all");
+        let msgs: Vec<Message> = sim.into_messages().collect();
+        assert!(
+            msgs.iter()
+                .any(|m| matches!(m, Message::OpenArtistSongs(id) if id == "UCq")),
+            "{msgs:?}"
+        );
+    }
+    // The songs page lists every song.
+    let _ = s.update(Message::OpenArtistSongs("UCq".into()));
+    let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), size, s.view());
+    assert!(sim.find("Song 8").is_ok());
+    // Same server count on the songs page header.
+    assert!(sim.find("12 songs · 30 min").is_ok());
 }
 
 #[test]
@@ -2450,6 +2864,47 @@ fn pick_helpers_match_exact_only() {
 }
 
 #[test]
+fn album_resolve_accepts_the_owners_edition() {
+    let album = |id: &str, title: &str, artist: &str| Album {
+        id: id.into(),
+        title: title.into(),
+        artist: artist.into(),
+        year: None,
+        thumbnail_url: None,
+    };
+    // Live shape: the reissue leads, namesakes by others follow.
+    let albums = vec![
+        album(
+            "MPREb_lp20",
+            "Hybrid Theory (20th Anniversary Edition)",
+            "Linkin Park",
+        ),
+        album(
+            "MPREb_live",
+            "Hybrid Theory Live Around the World",
+            "Linkin Park",
+        ),
+        album("MPREb_other", "Hybrid Theory", "Unconscious Selection"),
+    ];
+    assert_eq!(
+        AppState::pick_album_browse(&albums, "Hybrid Theory", Some("linkin park")).as_deref(),
+        Some("MPREb_lp20")
+    );
+    // An exact title by the owner still wins over its edition.
+    let mut with_exact = albums.clone();
+    with_exact.push(album("MPREb_lp", "Hybrid Theory", "Linkin Park"));
+    assert_eq!(
+        AppState::pick_album_browse(&with_exact, "Hybrid Theory", Some("Linkin Park")).as_deref(),
+        Some("MPREb_lp")
+    );
+    // Without an owner only exact titles count (case aside).
+    assert_eq!(
+        AppState::pick_album_browse(&albums, "hybrid theory", None).as_deref(),
+        Some("MPREb_other")
+    );
+}
+
+#[test]
 fn artist_resolve_chains_into_top_fetch() {
     let mut s = test_state();
     s.artist_resolving = Some("Queen".into());
@@ -2546,10 +3001,15 @@ fn artist_full_arrival_replaces_head_and_marks_full() {
     });
     assert!(!s.artist_full.contains("UCq"));
     assert_eq!(s.artist_display_tracks("UCq").len(), 1);
-    // Loading state renders the button with a spinner beside it
-    // (no text row, no panic) before the full shelf lands.
-    s.route = Route::Artist("Queen".into());
-    s.artist_expanded = true;
+    // Loading state renders the songs page with skeleton rows below
+    // the head (no panic) before the full shelf lands.
+    let _ = s.update(Message::OpenArtist("Queen".into()));
+    let _ = s.update(Message::OpenArtistSongs("Queen".into()));
+    assert_eq!(s.route, Route::ArtistSongs("Queen".into()));
+    #[cfg(feature = "innertube")]
+    assert_eq!(s.artist_full_loading.as_deref(), Some("UCq"));
+    #[cfg(feature = "innertube")]
+    assert!(s.skeleton_showing());
     s.artist_full_loading = Some("UCq".into());
     let _ = s.view();
     // The ticker runs for the fetch: the spinner turns one frame
@@ -2560,7 +3020,7 @@ fn artist_full_arrival_replaces_head_and_marks_full() {
         let _ = s.update(Message::Animate);
         assert_eq!(s.spin_frame, f0 + 1);
     }
-    // "Show more" fetch swaps in the full ranked shelf.
+    // "Show all" fetch swaps in the full ranked shelf.
     let full: Vec<Track> = (0..8)
         .map(|i| {
             let mut t = mk_track(&format!("v{i}"), &format!("Song {i}"), "Queen");
@@ -2570,7 +3030,10 @@ fn artist_full_arrival_replaces_head_and_marks_full() {
         .collect();
     let _ = s.update(Message::ArtistFullLoaded {
         channel_id: "UCq".into(),
-        result: Ok(full),
+        result: Ok(yutu_core::ArtistSongList {
+            tracks: full,
+            total: None,
+        }),
     });
     assert_eq!(s.artist_full_loading, None);
     assert!(s.artist_full.contains("UCq"));
@@ -3106,6 +3569,174 @@ fn history_page_groups_by_recency() {
     assert_eq!(ids, vec!["h1", "h2", "h3", "h4", "h5", "h6", "h7"]);
 }
 
+#[cfg(feature = "innertube")]
+fn server_snap(s: &AppState, fetched_at: i64, rows: &[(&str, &str)]) -> ServerHistorySnap {
+    ServerHistorySnap {
+        gen: s.session_gen,
+        fetched_at,
+        rows: rows
+            .iter()
+            .map(|(period, id)| (yutu_core::server_period(period), (*id).to_string()))
+            .collect(),
+    }
+}
+
+#[cfg(feature = "innertube")]
+#[test]
+fn history_page_shows_the_account_history_when_signed_in() {
+    let mut s = test_state();
+    for id in ["local", "fresh", "phone", "web", "old"] {
+        s.catalog.insert(id.into(), mk_track(id, id, "A"));
+    }
+    let fetched = HIST_NOW - 600;
+    // Local log: one play after the fetch (not on YouTube's list yet),
+    // and an older one YouTube already lists as "phone".
+    s.history_full = vec![
+        hist_entry("fresh", HIST_NOW - 60),
+        hist_entry("local", HIST_NOW - 7_200),
+    ];
+    s.server_history = Some(server_snap(
+        &s,
+        fetched,
+        &[
+            ("Hoy", "phone"),
+            ("Hoy", "fresh"),
+            ("Last week", "web"),
+            ("noviembre de 2026", "old"),
+        ],
+    ));
+    // Signed out: the local log, as before.
+    s.logged_in = false;
+    s.cookie_logged_in = false;
+    let (groups, total) = s.history_groups(HIST_NOW, usize::MAX);
+    assert_eq!(total, 2);
+    assert!(!s.history_is_synced());
+    assert_eq!(groups[0].0, "Today");
+
+    s.cookie_logged_in = true;
+    assert!(s.history_is_synced());
+    let (groups, total) = s.history_groups(HIST_NOW, usize::MAX);
+    let flat: Vec<(&str, Vec<&str>)> = groups
+        .iter()
+        .map(|(h, rows)| (h.as_str(), rows.iter().map(|t| t.id.as_str()).collect()))
+        .collect();
+    // The new play tops the list and is not repeated below; "Hoy"
+    // merges with the local Today; the local-only older play is gone
+    // (YouTube's list is the source); month names pass through.
+    assert_eq!(
+        flat,
+        vec![
+            ("Today", vec!["fresh", "phone"]),
+            ("Last week", vec!["web"]),
+            ("noviembre de 2026", vec!["old"]),
+        ]
+    );
+    assert_eq!(total, 4);
+
+    // A copy from another session never shows: the new one is awaited.
+    s.session_gen += 1;
+    assert!(!s.history_is_synced());
+    assert!(s.history_server_pending());
+    assert_eq!(s.history_groups(HIST_NOW, usize::MAX).1, 0);
+}
+
+#[cfg(feature = "innertube")]
+#[test]
+fn history_page_waits_on_a_skeleton_not_the_local_log() {
+    let mut s = test_state();
+    s.catalog
+        .insert("local".into(), mk_track("local", "Local", "A"));
+    s.history_full = vec![hist_entry("local", HIST_NOW - 60)];
+    s.route = Route::History;
+    // Signed out: the local log, no skeleton.
+    s.logged_in = false;
+    s.cookie_logged_in = false;
+    assert!(!s.history_server_pending());
+    assert_eq!(s.history_groups(HIST_NOW, usize::MAX).1, 1);
+    // Signed in, first fetch pending: no rows (never the local log
+    // swapped out a moment later), and the skeleton pulses.
+    s.cookie_logged_in = true;
+    assert!(s.history_server_pending());
+    assert!(s.skeleton_showing());
+    assert_eq!(s.history_groups(HIST_NOW, usize::MAX).1, 0);
+    assert!(s.history_rows(HIST_NOW).is_empty());
+    let _ = s.history_view();
+    // The first fetch fails: stop waiting, show the local log.
+    let _ = s.update(Message::ServerHistoryLoaded {
+        gen: s.session_gen,
+        fetched_at: HIST_NOW,
+        result: Err("offline".into()),
+    });
+    assert!(!s.history_server_pending());
+    assert_eq!(s.history_groups(HIST_NOW, usize::MAX).1, 1);
+    // A later success takes over.
+    let _ = s.update(Message::ServerHistoryLoaded {
+        gen: s.session_gen,
+        fetched_at: HIST_NOW - 600,
+        result: Ok(vec![yutu_core::ServerHistoryEntry {
+            period: "Today".into(),
+            track: mk_track("srv", "Server", "A"),
+        }]),
+    });
+    assert!(s.history_is_synced());
+    assert!(!s.history_server_pending());
+}
+
+#[cfg(feature = "innertube")]
+#[test]
+fn server_history_fetch_is_paced_and_only_on_the_history_page() {
+    let mut s = test_state();
+    s.cookie_logged_in = true;
+    let t0 = std::time::Instant::now();
+    s.route = Route::Home;
+    let _ = s.server_history_tick(t0);
+    assert!(!s.server_history_busy, "other pages never fetch");
+    s.route = Route::History;
+    let _ = s.server_history_tick(t0);
+    assert!(s.server_history_busy);
+    // A stale answer (old session) is dropped; a current one lands.
+    let entry = yutu_core::ServerHistoryEntry {
+        period: "Today".into(),
+        track: mk_track("srv", "Server Song", "A"),
+    };
+    let _ = s.update(Message::ServerHistoryLoaded {
+        gen: s.session_gen + 1,
+        fetched_at: HIST_NOW,
+        result: Ok(vec![entry.clone()]),
+    });
+    assert!(!s.server_history_busy);
+    assert!(s.server_history.is_none());
+    // Within the interval nothing refires.
+    let _ = s.server_history_tick(t0 + std::time::Duration::from_secs(5));
+    assert!(!s.server_history_busy);
+    let _ = s.update(Message::ServerHistoryLoaded {
+        gen: s.session_gen,
+        fetched_at: HIST_NOW,
+        result: Ok(vec![entry]),
+    });
+    assert!(s.catalog.contains_key("srv"));
+    assert_eq!(s.server_history.as_ref().unwrap().rows.len(), 1);
+    // A failure keeps the copy.
+    let _ = s.update(Message::ServerHistoryLoaded {
+        gen: s.session_gen,
+        fetched_at: HIST_NOW,
+        result: Err("offline".into()),
+    });
+    assert_eq!(s.server_history.as_ref().unwrap().rows.len(), 1);
+    // Past the interval it refreshes.
+    let later = t0 + std::time::Duration::from_secs(SERVER_HISTORY_REFRESH_SECS);
+    let _ = s.server_history_tick(later);
+    assert!(s.server_history_busy);
+}
+
+#[test]
+fn times_past_an_hour_show_hours() {
+    assert_eq!(fmt_time(215.0), "3:35");
+    assert_eq!(fmt_time(3_599.0), "59:59");
+    assert_eq!(fmt_time(3_746.0), "1:02:26");
+    assert_eq!(fmt_time(-4.0), "0:00");
+}
+
 #[test]
 fn history_hover_is_per_row_not_per_track() {
     // Repeat plays share a track id: hovering one row must not
@@ -3297,11 +3928,13 @@ fn shelf_track(id: &str, title: &str, artist: &str, album: Option<&str>) -> Trac
         title: title.into(),
         artist: artist.into(),
         album: album.map(str::to_string),
+        album_id: None,
         duration_secs: 200,
         thumbnail_url: Some(format!("https://example.invalid/{id}.jpg")),
         thumbnail_large_url: None,
         plays: None,
         is_video: false,
+        explicit: false,
     }
 }
 
@@ -3716,7 +4349,6 @@ fn failure_filter_matches_in_both_languages() {
             es.fail_kept_locally("add x"),
             false,
         ),
-        (en.fail_export_delete(), es.fail_export_delete(), false),
         (en.queued_tracks("Q", 2), es.queued_tracks("Q", 2), false),
         (
             en.history_section(&S::Older {
@@ -3900,6 +4532,7 @@ fn queue_restore_drops_unknown_ids() {
             volume: 0.8,
             muted: false,
             playing_from: None,
+            playing_from_playlist: false,
         })
         .unwrap();
     let (s, _) = AppState::with_library_path(path);
@@ -4371,20 +5004,6 @@ fn scrobble_modal_dismissed_by_esc() {
     assert!(!s.scrobble_modal_open);
 }
 
-#[cfg(feature = "innertube")]
-#[test]
-fn esc_closes_topmost_scrobble_modal_first() {
-    let mut s = test_state();
-    s.pending_cookie_cleanup = Some("/tmp/cookies.txt".into());
-    // Settled cookie entrance survives opening scrobble on top.
-    s.modal_anim = 1.0;
-    let _ = s.update(Message::OpenScrobbleModal);
-    assert_eq!(s.modal_anim, 1.0);
-    let _ = s.update(Message::CloseContext);
-    assert!(!s.scrobble_modal_open);
-    assert!(s.pending_cookie_cleanup.is_some());
-}
-
 #[test]
 fn scrobble_toggle_and_user_survive_restart() {
     let mut s = test_state();
@@ -4636,11 +5255,13 @@ fn queue_many_merges_catalog_art() {
             title: "M1".into(),
             artist: "A".into(),
             album: None,
+            album_id: None,
             duration_secs: 1,
             thumbnail_url: Some("https://example.invalid/cover".into()),
             thumbnail_large_url: None,
             plays: None,
             is_video: false,
+            explicit: false,
         },
     );
     let _ = s2.update(Message::CreatePlaylist("Gym".into()));
@@ -4650,11 +5271,13 @@ fn queue_many_merges_catalog_art() {
         title: "M1".into(),
         artist: "A".into(),
         album: None,
+        album_id: None,
         duration_secs: 1,
         thumbnail_url: None,
         thumbnail_large_url: None,
         plays: None,
         is_video: false,
+        explicit: false,
     });
     let _ = s2.update(Message::PlayPlaylist(pid));
     assert_eq!(
@@ -4708,11 +5331,13 @@ fn favorites_survive_restart_without_search() {
         title: "Stone Cold Crazy".into(),
         artist: "Queen".into(),
         album: Some("Sheer Heart Attack".into()),
+        album_id: None,
         duration_secs: 135,
         thumbnail_url: Some("https://example.invalid/s".into()),
         thumbnail_large_url: Some("https://example.invalid/l".into()),
         plays: None,
         is_video: false,
+        explicit: false,
     };
     s.catalog.insert(liked.id.clone(), liked.clone());
     let _ = s.update(Message::AddToPlaylist {
@@ -4752,11 +5377,13 @@ fn hydrated_tracks_register_cache_and_warm() {
         title: "Hydra Song".into(),
         artist: "Queen".into(),
         album: None,
+        album_id: None,
         duration_secs: 200,
         thumbnail_url: Some("https://example.invalid/s".into()),
         thumbnail_large_url: None,
         plays: None,
         is_video: false,
+        explicit: false,
     };
     let _ = s.update(Message::TracksHydrated {
         requested: vec!["hydra".into()],
@@ -4842,11 +5469,13 @@ fn navigation_hydrates_playlist_head_only() {
             title: format!("Song {i}"),
             artist: "Someone".into(),
             album: None,
+            album_id: None,
             duration_secs: 200,
             thumbnail_url: None,
             thumbnail_large_url: None,
             plays: None,
             is_video: false,
+            explicit: false,
         })
         .collect();
     s.user_playlists.push(Playlist {
@@ -4902,11 +5531,13 @@ fn menu_open_warms_the_hero_header_key() {
         title: "Menu Hero".into(),
         artist: "Someone".into(),
         album: None,
+        album_id: None,
         duration_secs: 200,
         thumbnail_url: Some("https://example.invalid/ms=w60-h60-l90-rj".into()),
         thumbnail_large_url: Some("https://example.invalid/ml=w120-h120-l90-rj".into()),
         plays: None,
         is_video: false,
+        explicit: false,
     };
     let hero = yutu_core::hires_thumb_url(t.thumbnail_large_url.as_deref().unwrap(), 544);
     s.catalog.insert(t.id.clone(), t);
@@ -4929,11 +5560,13 @@ fn failed_hero_cools_down_like_failed_thumbs() {
         title: "Dead Hero".into(),
         artist: "Someone".into(),
         album: None,
+        album_id: None,
         duration_secs: 200,
         thumbnail_url: Some(url.clone()),
         thumbnail_large_url: None,
         plays: None,
         is_video: false,
+        explicit: false,
     };
     s.catalog.insert(t.id.clone(), t.clone());
     let hero = yutu_core::hires_thumb_url(&url, 544);
@@ -4955,11 +5588,13 @@ fn lazy_warmer_covers_hero_keys_for_home_cards() {
         title: "Hero Card".into(),
         artist: "Someone".into(),
         album: None,
+        album_id: None,
         duration_secs: 200,
         thumbnail_url: Some("https://example.invalid/s=w60-h60-l90-rj".into()),
         thumbnail_large_url: Some("https://example.invalid/l=w120-h120-l90-rj".into()),
         plays: None,
         is_video: false,
+        explicit: false,
     };
     let hero = yutu_core::hires_thumb_url(t.thumbnail_large_url.as_deref().unwrap(), 544);
     s.catalog.insert(t.id.clone(), t);
@@ -4984,11 +5619,13 @@ fn failed_artwork_cools_down_against_chained_rescans() {
         title: "Dead Art".into(),
         artist: "Someone".into(),
         album: None,
+        album_id: None,
         duration_secs: 200,
         thumbnail_url: Some(url.clone()),
         thumbnail_large_url: None,
         plays: None,
         is_video: false,
+        explicit: false,
     };
     s.catalog.insert(t.id.clone(), t);
     s.history.push("dead-art".into());
@@ -5023,11 +5660,13 @@ fn artwork_ready_chains_the_capped_remainder() {
                 title: format!("Chain {i}"),
                 artist: "Someone".into(),
                 album: None,
+                album_id: None,
                 duration_secs: 200,
                 thumbnail_url: Some(format!("https://example.invalid/c{i}.jpg")),
                 thumbnail_large_url: None,
                 plays: None,
                 is_video: false,
+                explicit: false,
             },
         );
         s.history.push(id);
@@ -5079,11 +5718,13 @@ fn art_track(id: &str) -> Track {
         title: id.into(),
         artist: "A".into(),
         album: None,
+        album_id: None,
         duration_secs: 200,
         thumbnail_url: Some(format!("https://example.invalid/{id}.jpg=w60-h60-l90-rj")),
         thumbnail_large_url: None,
         plays: None,
         is_video: false,
+        explicit: false,
     }
 }
 
@@ -5503,10 +6144,11 @@ fn save_artwork_replaces_sibling_extensions() {
 
 /// Synced fixture: two verses, a stanza gap, then a third verse.
 /// `position_secs` picks the highlight; geometry is hand-checked
-/// below (window 1280x800, default sidebars).
+/// below (window 1230x800, default sidebars: the stacked Now Playing,
+/// just under the two-column width, with the full 560px lyrics column).
 fn synced_state(pos_secs: f64) -> AppState {
     let mut s = test_state();
-    let _ = s.update(Message::WindowResized(iced::Size::new(1280.0, 800.0)));
+    let _ = s.update(Message::WindowResized(iced::Size::new(1230.0, 800.0)));
     s.queue.push(mk_track("m1", "T", "A"));
     s.lyrics_cache.insert(
         ("m1".into(), LyricsProvider::Lrclib),
@@ -5539,26 +6181,133 @@ fn synced_state(pos_secs: f64) -> AppState {
 }
 
 #[test]
+fn now_playing_verses_fade_toward_the_viewport_edges() {
+    let mut s = synced_state(1.0);
+    s.drawer_view_h = Some(400.0);
+    s.drawer_scroll = 100.0;
+    // The follow anchor (100 + a third of 400) is full; both edges
+    // keep the floor.
+    let anchor = 100.0 + 400.0 * LYRIC_ANCHOR_FRAC;
+    assert_eq!(s.lyric_edge_fade(anchor, None), 1.0);
+    let edge = s.lyric_edge_fade(100.0, None);
+    assert!((edge - LYRIC_FADE_FLOOR).abs() < 1e-4, "got {edge}");
+    assert!((s.lyric_edge_fade(500.0, None) - edge).abs() < 1e-4);
+    assert_eq!(s.lyric_edge_fade(900.0, None), edge);
+    // Fades steadily on the way out, scaled by the room on each side
+    // (twice as much below the anchor as above it).
+    let near = s.lyric_edge_fade(anchor + 100.0, None);
+    let far = s.lyric_edge_fade(anchor + 160.0, None);
+    assert!(1.0 > near && near > far && far > edge);
+    assert!((near - s.lyric_edge_fade(anchor - 50.0, None)).abs() < 1e-4);
+    // An anchor (the live verse while follow runs) moves the center:
+    // a verse near the top stays full when it is the live one.
+    assert_eq!(s.lyric_edge_fade(120.0, Some(120.0)), 1.0);
+    // The view builds with the fade on (both layouts).
+    let _ = s.lyrics_content_in("m1", 560.0, Some(LYRIC_HERO_H + LYRIC_LIST_GAP));
+    let _ = s.drawer_view();
+}
+
+#[test]
+fn two_column_lyrics_scroll_under_a_fixed_stepper() {
+    // Wide enough for art beside lyrics: the provider stepper sits
+    // above the scroll, so the lyrics start under the head pad only.
+    let mut s = synced_state(1.0);
+    let _ = s.update(Message::WindowResized(iced::Size::new(1600.0, 900.0)));
+    assert!(s.np_two_col());
+    s.drawer_view_h = Some(500.0);
+    let col_w = s.lyrics_col_w();
+    let h0 = s.lyric_row_h("aaa", None, 0, col_w);
+    let head = s.lyric_head_pad();
+    assert_eq!(s.lyric_list_top(), head);
+    let y0 = s.lyric_center_y("m1", 0).expect("verse 0 targets");
+    assert!(
+        (y0 - (head + h0 / 2.0 - 500.0 / 3.0)).abs() < 0.5,
+        "got {y0}"
+    );
+    let _ = s.drawer_view();
+}
+
+#[test]
+fn first_two_column_verse_reaches_the_follow_anchor() {
+    // Room above the lyrics lets the first (single-line) verse center
+    // on the anchor, like the tail pad does for the last one: its
+    // target lands at the top (zero), never below the floor.
+    let mut s = synced_state(1.0);
+    let _ = s.update(Message::WindowResized(iced::Size::new(1600.0, 900.0)));
+    s.drawer_view_h = Some(540.0);
+    let head = s.lyric_head_pad();
+    assert!(head > 100.0 && head < 180.0, "got {head}");
+    let y0 = s.lyric_center_y("m1", 0).expect("verse 0 targets");
+    assert!(y0.abs() < 0.5, "got {y0}");
+    // The pad follows the viewport only, never the live verse.
+    let mut s1 = synced_state(6.0);
+    let _ = s1.update(Message::WindowResized(iced::Size::new(1600.0, 900.0)));
+    s1.drawer_view_h = Some(540.0);
+    assert_eq!(s1.lyric_head_pad(), head);
+    // One column: the hero sits above, no head pad.
+    let _ = s.update(Message::WindowResized(iced::Size::new(700.0, 900.0)));
+    assert!(!s.np_two_col());
+    assert_eq!(s.lyric_head_pad(), 0.0);
+    assert_eq!(s.lyric_list_top(), LYRIC_HERO_H + LYRIC_LIST_GAP);
+}
+
+#[test]
+fn fullscreen_resume_pill_sits_above_the_bar_reveal_band() {
+    let mut s = synced_state(1.0);
+    let _ = s.update(Message::WindowResized(iced::Size::new(1600.0, 900.0)));
+    // Windowed: no lift.
+    assert_eq!(s.resume_pill_lift(), 0.0);
+    s.np_fullscreen = true;
+    s.np_fs_anim = 1.0;
+    // Fullscreen: the lyrics reach the window edge (no padding), and
+    // the pill (16px off it) clears the band that reveals the bar.
+    assert_eq!(s.np_edge_pad(), 0.0);
+    let pill_bottom = 900.0 - 16.0 - s.resume_pill_lift();
+    assert!(pill_bottom < 900.0 - s.player_zone_h() - NP_FULLSCREEN_BAR_SLACK);
+    s.cursor = Some(iced::Point::new(800.0, pill_bottom - 10.0));
+    assert!(!s.np_fullscreen_bar_shown());
+}
+
+#[test]
+fn resume_pill_follows_the_lyrics_alignment() {
+    // Two columns: left-aligned verses, the pill centers a third in.
+    let mut s = synced_state(1.0);
+    let _ = s.update(Message::WindowResized(iced::Size::new(1600.0, 900.0)));
+    assert!(s.np_two_col());
+    let pad = s.resume_pill_right_pad();
+    assert!((pad - s.lyrics_col_w() * RESUME_PILL_RIGHT_FRAC).abs() < 0.01);
+    // One column: centered verses, centered pill.
+    let _ = s.update(Message::WindowResized(iced::Size::new(700.0, 900.0)));
+    assert_eq!(s.resume_pill_right_pad(), 0.0);
+}
+
+#[test]
 fn lyric_follow_centers_each_verse() {
-    // col 560, viewport 540, mini player sizes x1.12 at line height
-    // 1.3 plus 8px padding: current row 38.58, one away 28.38, two
-    // away 25.47; rows 6 apart; stanza gap 16.
+    // col 560, viewport 540 (anchor a third down, 180), mini player
+    // sizes x1.35 at line height 1.3 plus 8px padding: current row
+    // 36.96, one away 34.33, two away 32.57; rows 40 apart; stanza
+    // gap 50.
     let s = synced_state(1.0);
     assert_eq!(s.lyric_cursor_at("m1"), Some(0));
-    // Verse 0 top 444, center 444 + 19.29 - 270.
+    // Verse 0 top 460, center 460 + 18.48 - 180.
     let y0 = s.lyric_follow_y("m1", 0).expect("verse 0 targets");
-    assert!((y0 - 193.29).abs() < 1.0, "got {y0}");
-    // Verse 1 sits past a stanza gap: top 494.4, taller current row.
+    assert!((y0 - 298.48).abs() < 1.0, "got {y0}");
+    // Verse 1 sits past a stanza gap: top 584.33, taller current row.
     let s = synced_state(6.0);
     assert_eq!(s.lyric_cursor_at("m1"), Some(1));
     let y1 = s.lyric_follow_y("m1", 1).expect("verse 1 targets");
-    assert!((y1 - 243.67).abs() < 1.0, "got {y1}");
+    assert!((y1 - 422.80).abs() < 1.0, "got {y1}");
     assert!(y1 > y0);
     // Verse 2 advances again (rows above shrink with distance).
     let s = synced_state(11.0);
     let y2 = s.lyric_follow_y("m1", 2).expect("verse 2 targets");
-    assert!((y2 - 275.14).abs() < 1.0, "got {y2}");
+    assert!((y2 - 495.37).abs() < 1.0, "got {y2}");
     assert!(y2 > y1);
+    // Room under the lyrics lets the last verse reach the anchor: two
+    // thirds of the viewport.
+    let mut s = synced_state(11.0);
+    s.drawer_view_h = Some(540.0);
+    assert!((s.lyric_tail_pad() - 360.0).abs() < 0.01);
     // No highlight (position before the first timestamp): no target.
     let mut s = synced_state(0.0);
     s.lyrics_cache
@@ -5608,7 +6357,7 @@ fn lyric_follow_centers_in_the_measured_viewport() {
     let tall = s.lyric_follow_y("m1", 2).unwrap();
     let _ = s.update(Message::DrawerScrolled(0.0, 200.0, 0.0));
     let short = s.lyric_follow_y("m1", 2).unwrap();
-    assert!((short - tall - 200.0).abs() < 0.01);
+    assert!((short - tall - 400.0 / 3.0).abs() < 0.01);
     // Zero heights (tests, unknown bounds) keep the last measurement.
     let _ = s.update(Message::DrawerScrolled(0.0, 0.0, 0.0));
     assert_eq!(s.drawer_view_h, Some(200.0));
@@ -5620,7 +6369,7 @@ fn lyric_follow_centers_in_the_measured_viewport() {
     let _ = s.update(Message::DrawerScrolled(s.drawer_scroll, 260.0, 0.0));
     assert!(s.lyrics_follow_at.is_none());
     let _ = s.lyric_follow_task();
-    assert!((s.lyrics_target - (short - 30.0)).abs() < 0.01);
+    assert!((s.lyrics_target - (short - 20.0)).abs() < 0.01);
 }
 
 #[test]
@@ -5638,22 +6387,22 @@ fn lyric_follow_takes_the_measured_row_center() {
         view_h: 200.0,
         max_y: 5000.0,
     };
-    // The live layout wins over the estimate: row center minus half
-    // the viewport (wrapped rows and short windows land exactly).
+    // The live layout wins over the estimate: row center minus a
+    // third of the viewport (wrapped rows and short windows land exactly).
     let _ = s.update(Message::LyricRowMeasured(geom("m1", 2)));
-    assert!((s.lyrics_target - 830.0).abs() < 0.01);
+    assert!((s.lyrics_target - (930.0 - 200.0 / 3.0)).abs() < 0.01);
     assert!((s.lyrics_target - estimate).abs() > 1.0);
     assert_eq!(s.drawer_view_h, Some(200.0));
     // Stale probes (other verse or track) never move the target.
     let _ = s.update(Message::LyricRowMeasured(geom("m1", 1)));
     let _ = s.update(Message::LyricRowMeasured(geom("ghost", 2)));
-    assert!((s.lyrics_target - 830.0).abs() < 0.01);
+    assert!((s.lyrics_target - (930.0 - 200.0 / 3.0)).abs() < 0.01);
     // A manual takeover ignores measurements until follow resumes.
     s.lyrics_follow = false;
     let mut far = geom("m1", 2);
     far.top = 1500.0;
     let _ = s.update(Message::LyricRowMeasured(far.clone()));
-    assert!((s.lyrics_target - 830.0).abs() < 0.01);
+    assert!((s.lyrics_target - (930.0 - 200.0 / 3.0)).abs() < 0.01);
     // Centers clamp to the scrollable range at both ends.
     far.max_y = 1000.0;
     assert!((far.center_y() - 1000.0).abs() < 0.01);
@@ -5817,6 +6566,121 @@ fn lyric_follow_snaps_takeover_and_resumes() {
 }
 
 #[test]
+fn back_to_autoscroll_shows_after_a_manual_scroll_and_resumes() {
+    let mut s = synced_state(6.0);
+    // Let the drawer slide finish (it renders off-screen until then).
+    for _ in 0..80 {
+        let _ = s.update(Message::Animate);
+    }
+    let _ = s.lyric_follow_task();
+    assert!(s.lyrics_follow);
+    assert!(!s.resume_follow_shown("m1"), "hidden while following");
+    let size = iced::Size::new(1230.0, 800.0);
+    {
+        let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), size, s.view());
+        assert!(sim.find("Back to autoscroll").is_err());
+    }
+    // A manual scroll away takes over: the pill shows up.
+    let _ = s.update(Message::DrawerScrolled(900.0, 0.0, 0.0));
+    assert!(!s.lyrics_follow);
+    assert!(s.resume_follow_shown("m1"));
+    let msgs: Vec<Message> = {
+        let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), size, s.view());
+        sim.click("Back to autoscroll")
+            .expect("the pill is on screen");
+        sim.into_messages().collect()
+    };
+    assert!(
+        msgs.iter()
+            .any(|m| matches!(m, Message::LyricsResumeFollow)),
+        "pill sent {msgs:?}"
+    );
+    // Pressing it re-engages follow and retargets the live verse.
+    let _ = s.update(Message::LyricsResumeFollow);
+    assert!(s.lyrics_follow);
+    let live = s.lyric_cursor_at("m1").expect("synced verse");
+    assert_eq!(s.lyrics_follow_at, Some(("m1".into(), live)));
+    assert!(!s.resume_follow_shown("m1"));
+    // It glides from where the user left it (no jump to the top or
+    // to the verse), and its own echoes never take over again.
+    let target = s.clamp_follow(s.lyrics_target);
+    assert!(target < 900.0 && s.lyrics_gliding());
+    let mut last = 900.0;
+    for _ in 0..80 {
+        let _ = s.update(Message::Animate);
+        let cmd = s.lyrics_cmds[0];
+        assert!(cmd <= last && cmd >= target - 0.5, "{cmd} after {last}");
+        assert!(last - cmd < 900.0 - target || last == 900.0 && cmd > target);
+        last = cmd;
+        let _ = s.update(Message::DrawerScrolled(cmd, 0.0, 0.0));
+        assert!(s.lyrics_follow, "own glide echo took over");
+        if !s.lyrics_gliding() {
+            break;
+        }
+    }
+    assert!((s.drawer_scroll - target).abs() <= 1.5);
+    assert!(!s.resume_follow_shown("m1"));
+    // Plain (unsynced) lyrics have nothing to follow: never shown.
+    s.lyrics_follow = false;
+    s.lyrics_cache
+        .get_mut(&("m1".to_string(), LyricsProvider::Lrclib))
+        .unwrap()
+        .synced
+        .clear();
+    assert!(!s.resume_follow_shown("m1"));
+}
+
+/// Tree paths of every scrollable in a view: iced keeps widget state
+/// (the scroll offset) by tree position, so these must not move.
+fn scrollable_paths(view: &iced::Element<'_, Message>) -> Vec<Vec<usize>> {
+    use iced::advanced::widget::Tree;
+    fn walk(
+        t: &Tree,
+        tag: iced::advanced::widget::tree::Tag,
+        at: &mut Vec<usize>,
+        out: &mut Vec<Vec<usize>>,
+    ) {
+        if t.tag == tag {
+            out.push(at.clone());
+        }
+        for (i, c) in t.children.iter().enumerate() {
+            at.push(i);
+            walk(c, tag, at, out);
+            at.pop();
+        }
+    }
+    let probe: iced::Element<'_, Message> =
+        iced::widget::scrollable(iced::widget::Space::new()).into();
+    let tag = Tree::new(probe.as_widget()).tag;
+    let mut out = Vec::new();
+    walk(&Tree::new(view.as_widget()), tag, &mut Vec::new(), &mut out);
+    out
+}
+
+#[test]
+fn back_to_autoscroll_keeps_the_lyrics_scroll_position() {
+    // Showing or hiding the pill must not move the lyrics scrollable
+    // in the widget tree: that reset the offset to the top on every
+    // manual scroll and on every press.
+    for size in [
+        iced::Size::new(1230.0, 800.0),
+        iced::Size::new(600.0, 800.0),
+    ] {
+        let mut s = synced_state(6.0);
+        let _ = s.update(Message::WindowResized(size));
+        for _ in 0..80 {
+            let _ = s.update(Message::Animate);
+        }
+        let following = scrollable_paths(&s.view());
+        s.lyrics_follow = false;
+        assert!(s.resume_follow_shown("m1"));
+        let shown = scrollable_paths(&s.view());
+        assert!(!following.is_empty());
+        assert_eq!(following, shown, "at {size:?}");
+    }
+}
+
+#[test]
 fn lyric_follow_snaps_instantly_without_animations() {
     let mut s = synced_state(1.0);
     s.animations_enabled = false;
@@ -5939,11 +6803,13 @@ async fn live_click_to_play_real_song() {
             title: "live-proof".into(),
             artist: "yutu".into(),
             album: None,
+            album_id: None,
             duration_secs: 200,
             thumbnail_url: None,
             thumbnail_large_url: None,
             plays: None,
             is_video: false,
+            explicit: false,
         },
     );
     let _ = s.update(Message::EnqueueTrack(video.clone()));
@@ -6064,6 +6930,37 @@ fn browser_back_forward_walk_history() {
 }
 
 #[test]
+fn navigation_scroll_is_per_page_like_a_browser() {
+    let mut s = test_state();
+    let _ = s.update(Message::Scrolled("body", 800.0));
+    // A new page opens at the top, never at the old page's offset.
+    let _ = s.update(Message::Navigate(Route::Search));
+    assert_eq!(s.body_scroll(), 0.0);
+    assert!(s.body_scroll_to.is_none(), "update applies the jump");
+    let _ = s.update(Message::Scrolled("body", 300.0));
+    let _ = s.update(Message::Navigate(Route::Discovery));
+    assert_eq!(s.body_scroll(), 0.0);
+    // Back/Forward restore each page's own offset.
+    let _ = s.update(Message::NavBack);
+    assert_eq!(s.route, Route::Search);
+    assert_eq!(s.body_scroll(), 300.0);
+    let _ = s.update(Message::NavBack);
+    assert_eq!(s.route, Route::Home);
+    assert_eq!(s.body_scroll(), 800.0);
+    let _ = s.update(Message::NavForward);
+    assert_eq!(s.body_scroll(), 300.0);
+    let _ = s.update(Message::NavForward);
+    assert_eq!(s.route, Route::Discovery);
+    assert_eq!(s.body_scroll(), 0.0);
+    // Re-selecting the page already shown keeps its scroll.
+    let _ = s.update(Message::Scrolled("body", 120.0));
+    let _ = s.update(Message::Navigate(Route::Discovery));
+    assert_eq!(s.body_scroll(), 120.0);
+    assert_eq!(s.nav_back.len(), s.nav_back_scroll.len());
+    assert_eq!(s.nav_forward.len(), s.nav_forward_scroll.len());
+}
+
+#[test]
 fn home_search_stays_home_until_navigation() {
     let mut s = test_state();
     let _ = s.update(Message::HomeSearchChanged("beatles".into()));
@@ -6162,6 +7059,20 @@ fn sidebar_and_right_tabs_switch() {
     assert!(s.right_pinned);
     let _ = s.update(Message::ToggleRightPin);
     assert!(!s.right_pinned);
+}
+
+#[test]
+fn panel_pins_survive_restarts() {
+    let mut s = test_state();
+    let _ = s.update(Message::ToggleSidebarPin);
+    let (reopened, _) = AppState::with_library_path(s.library_path.clone());
+    assert!(!reopened.sidebar_pinned && !reopened.sidebar_latched);
+    assert!(reopened.right_pinned && reopened.right_latched);
+    let _ = s.update(Message::ToggleSidebarPin);
+    let _ = s.update(Message::ToggleRightPin);
+    let (reopened, _) = AppState::with_library_path(s.library_path.clone());
+    assert!(reopened.sidebar_pinned && reopened.sidebar_latched);
+    assert!(!reopened.right_pinned && !reopened.right_latched);
 }
 
 #[cfg(feature = "innertube")]
@@ -6423,6 +7334,29 @@ fn new_load_resets_position_and_marks_loading() {
 }
 
 #[test]
+fn loading_song_keeps_its_title_and_spins_the_play_button() {
+    let mut s = test_state();
+    let _ = s.update(Message::PlayNow("m1".into()));
+    assert!(s.loading_track.is_some());
+    // The bar names the loading song: no "Loading…" stand-in title.
+    let title = s.queue.current().map(|t| t.title.clone()).unwrap();
+    let size = iced::Size::new(1280.0, 800.0);
+    {
+        let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), size, s.view());
+        assert!(sim.find(title.as_str()).is_ok(), "{title}");
+        assert!(sim.find("Loading…").is_err());
+    }
+    // The play button's loader turns on Animate ticks, one step each.
+    assert!(s.spinner_running() && s.animating());
+    let f0 = s.spin_frame;
+    let _ = s.update(Message::Animate);
+    assert_eq!(s.spin_frame, f0 + 1);
+    // Loaded: the spinner stops (play/pause glyph is back).
+    s.loading_track = None;
+    assert!(!s.spinner_running());
+}
+
+#[test]
 fn play_next_inserts_after_current() {
     let mut s = test_state();
     // Empty queue: behaves like enqueue-and-play.
@@ -6632,8 +7566,6 @@ fn pill_search_button_matches_enter() {
 #[test]
 fn cookie_import_validates_and_merges() {
     let mut s = test_state();
-    let _ = s.update(Message::CookiePathChanged("/tmp/x.txt".into()));
-    assert_eq!(s.cookie_path, "/tmp/x.txt");
     let _ = s.update(Message::ImportStageReady {
         kind: ImportKind::Cookie,
         result: Ok(staged(
@@ -6657,214 +7589,124 @@ fn cookie_import_validates_and_merges() {
 
 #[cfg(feature = "innertube")]
 #[test]
-fn cookie_import_success_arms_cleanup_modal() {
-    let n = TEST_DB_SEQ.fetch_add(1, Ordering::SeqCst);
-    let src =
-        std::env::temp_dir().join(format!("yutu-cleanup-modal-{}-{n}.txt", std::process::id()));
-    std::fs::write(&src, "SID=x; SAPISID=y").unwrap();
+fn sync_remembers_songs_youtube_music_counts_but_cannot_play() {
+    use yutu_core::Playlist;
     let mut s = test_state();
-    // Simulate the dispatch capture: the modal must name the file
-    // actually imported, not the live path field.
-    s.pending_cookie_source = Some(src.to_string_lossy().into_owned());
     let _ = s.update(Message::ImportStageReady {
-        kind: ImportKind::Cookie,
-        result: Ok(staged(
-            vec![mk_track("c1", "Cookie Song", "Someone")],
-            vec!["c1".into()],
-            vec![],
-        )),
+        kind: ImportKind::Sync,
+        result: Ok(staged(Vec::new(), Vec::new(), vec![("PLgap", "Gap")])),
     });
-    assert_eq!(
-        s.pending_cookie_cleanup.as_deref(),
-        Some(src.to_string_lossy().as_ref())
-    );
-    // Entrance restarts on arm and eases up on ticks.
-    assert_eq!(s.modal_anim, 0.0);
-    let _ = s.update(Message::Animate);
-    assert!(s.modal_anim > 0.0);
-    let _ = std::fs::remove_file(&src);
-}
-
-#[cfg(feature = "innertube")]
-#[test]
-fn cookie_modal_shows_on_connect_before_playlists_finish() {
-    let n = TEST_DB_SEQ.fetch_add(1, Ordering::SeqCst);
-    let src =
-        std::env::temp_dir().join(format!("yutu-cleanup-early-{}-{n}.txt", std::process::id()));
-    std::fs::write(&src, "SID=x; SAPISID=y").unwrap();
-    let mut s = test_state();
-    s.pending_cookie_source = Some(src.to_string_lossy().into_owned());
+    let gen = s.import_gen;
+    let imported = |tracks: Vec<Track>, count: Option<usize>| Message::PlaylistImported {
+        kind: ImportKind::Sync,
+        gen,
+        title: "Gap".into(),
+        index: 0,
+        total: 1,
+        count,
+        result: Ok(Playlist {
+            id: "PLgap".into(),
+            title: "Gap".into(),
+            tracks,
+        }),
+    };
+    // Header says 5, only 3 playable rows came back: 2 unavailable.
+    let three: Vec<Track> = (0..3)
+        .map(|i| mk_track(&format!("g{i}"), "Song", "Band"))
+        .collect();
+    let _ = s.update(imported(three.clone(), Some(5)));
+    assert_eq!(s.playlist_unavailable.get("PLgap"), Some(&2));
+    // Saved: a fresh state on the same library reads it back.
+    let (again, _) = AppState::with_library_path(s.library_path.clone());
+    assert_eq!(again.playlist_unavailable.get("PLgap"), Some(&2));
+    // A later sync where the counts agree clears it (and the pref).
     let _ = s.update(Message::ImportStageReady {
-        kind: ImportKind::Cookie,
-        result: Ok(staged(
-            vec![mk_track("c1", "Cookie Song", "Someone")],
-            vec!["c1".into()],
-            vec![("PLserver1", "Road Trip")],
-        )),
+        kind: ImportKind::Sync,
+        result: Ok(staged(Vec::new(), Vec::new(), vec![("PLgap", "Gap")])),
     });
-    // Playlists still loading, but the modal is already up: the
-    // connection (and the secure stash) succeeded.
-    assert!(s.import_active);
-    assert_eq!(
-        s.pending_cookie_cleanup.as_deref(),
-        Some(src.to_string_lossy().as_ref())
-    );
-    let _ = std::fs::remove_file(&src);
+    let gen2 = s.import_gen;
+    let _ = s.update(Message::PlaylistImported {
+        kind: ImportKind::Sync,
+        gen: gen2,
+        title: "Gap".into(),
+        index: 0,
+        total: 1,
+        count: Some(3),
+        result: Ok(Playlist {
+            id: "PLgap".into(),
+            title: "Gap".into(),
+            tracks: three,
+        }),
+    });
+    assert!(s.playlist_unavailable.is_empty());
+    let (again, _) = AppState::with_library_path(s.library_path.clone());
+    assert!(again.playlist_unavailable.is_empty());
 }
 
 #[cfg(feature = "innertube")]
 #[test]
-fn cookie_session_reimport_never_arms_cleanup() {
+fn unknown_server_count_keeps_the_last_known_gap() {
+    use yutu_core::Playlist;
     let mut s = test_state();
-    assert!(s.pending_cookie_source.is_none());
+    s.playlist_unavailable.insert("PLgap".into(), 4);
     let _ = s.update(Message::ImportStageReady {
-        kind: ImportKind::Cookie,
-        result: Ok(staged(
-            vec![mk_track("c1", "Cookie Song", "Someone")],
-            vec!["c1".into()],
-            vec![],
-        )),
+        kind: ImportKind::Sync,
+        result: Ok(staged(Vec::new(), Vec::new(), vec![("PLgap", "Gap")])),
     });
-    assert!(s.pending_cookie_cleanup.is_none());
+    let _ = s.update(Message::PlaylistImported {
+        kind: ImportKind::Sync,
+        gen: s.import_gen,
+        title: "Gap".into(),
+        index: 0,
+        total: 1,
+        count: None,
+        result: Ok(Playlist {
+            id: "PLgap".into(),
+            title: "Gap".into(),
+            tracks: vec![mk_track("g0", "Song", "Band")],
+        }),
+    });
+    assert_eq!(s.playlist_unavailable.get("PLgap"), Some(&4));
 }
 
-#[cfg(feature = "innertube")]
 #[test]
-fn cookie_import_dispatch_captures_source() {
-    let n = TEST_DB_SEQ.fetch_add(1, Ordering::SeqCst);
-    let src = std::env::temp_dir().join(format!(
-        "yutu-cleanup-dispatch-{}-{n}.txt",
-        std::process::id()
-    ));
-    std::fs::write(&src, "SID=x; SAPISID=y").unwrap();
+fn playlist_header_keeps_its_count_beside_the_unavailable_icon() {
     let mut s = test_state();
-    s.cookie_path = src.to_string_lossy().into_owned();
-    let _ = s.update(Message::CookieImport);
-    assert_eq!(
-        s.pending_cookie_source.as_deref(),
-        Some(src.to_string_lossy().as_ref())
-    );
-    assert!(s.pending_cookie_cleanup.is_none());
-    let _ = std::fs::remove_file(&src);
+    let _ = s.update(Message::CreatePlaylist("Gym".into()));
+    let pid = s.user_playlists[0].id.clone();
+    for tid in ["m1", "m2"] {
+        let _ = s.update(Message::AddToPlaylist {
+            playlist_id: pid.clone(),
+            track_id: tid.into(),
+        });
+    }
+    s.playlist_unavailable.insert(pid.clone(), 5);
+    s.route = Route::PlaylistDetail(pid);
+    let size = iced::Size::new(1280.0, 800.0);
+    let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), size, s.view());
+    let p = &s.user_playlists[0];
+    let total: u64 = p.tracks.iter().map(|t| u64::from(s.track_secs(t))).sum();
+    let meta = s.language.playlist_meta(p.tracks.len(), &fmt_total(total));
+    assert!(sim.find(meta.as_str()).is_ok(), "{meta}");
 }
 
-#[cfg(feature = "innertube")]
 #[test]
-fn cookie_file_picked_sets_path_and_cancel_keeps() {
-    let mut s = test_state();
-    assert!(s.cookie_path.is_empty());
-    let _ = s.update(Message::CookieFilePicked(Some("/tmp/cookies.txt".into())));
-    assert_eq!(s.cookie_path, "/tmp/cookies.txt");
-    let _ = s.update(Message::CookieFilePicked(None));
-    assert_eq!(s.cookie_path, "/tmp/cookies.txt");
-    let _ = s.update(Message::CookieFilePicked(Some("   ".into())));
-    assert_eq!(s.cookie_path, "/tmp/cookies.txt");
+fn playlist_unavailable_pref_parses_and_skips_junk() {
+    let map = AppState::parse_playlist_unavailable("PLa\t5\nbroken\nPLb\t0\nPLc\tx\nPLd\t1");
+    assert_eq!(map.len(), 2);
+    assert_eq!(map.get("PLa"), Some(&5));
+    assert_eq!(map.get("PLd"), Some(&1));
 }
 
-#[cfg(feature = "innertube")]
 #[test]
-fn trim_cookie_path_tails_long_paths() {
-    assert_eq!(
-        trim_cookie_path("/a/cookies.txt", COOKIE_PATH_SHOWN),
-        "/a/cookies.txt"
-    );
-    assert_eq!(trim_cookie_path("abc", 0), "abc");
-    let long = "/home/someone/very/long/nested/download/folder/with/extra/dirs/cookies.txt";
-    let shown = trim_cookie_path(long, COOKIE_PATH_SHOWN);
-    assert_eq!(shown.chars().count(), COOKIE_PATH_SHOWN);
-    assert!(shown.starts_with("..."));
-    assert!(shown.ends_with("cookies.txt"));
-    // Multi-byte names never split mid-codepoint.
-    let wide = format!("/h/{}/cookies.txt", "é".repeat(100));
-    let shown_wide = trim_cookie_path(&wide, COOKIE_PATH_SHOWN);
-    assert_eq!(shown_wide.chars().count(), COOKIE_PATH_SHOWN);
-    assert!(shown_wide.ends_with("cookies.txt"));
-}
-
-#[cfg(feature = "innertube")]
-#[test]
-fn cookie_row_roomy_needs_field_plus_import() {
-    assert!(cookie_row_roomy(SETTINGS_INPUT_W + COOKIE_IMPORT_ROOM));
-    assert!(cookie_row_roomy(2000.0));
-    assert!(!cookie_row_roomy(
-        SETTINGS_INPUT_W + COOKIE_IMPORT_ROOM - 1.0
-    ));
-    assert!(!cookie_row_roomy(400.0));
-}
-
-#[cfg(feature = "innertube")]
-#[test]
-fn cookie_path_budget_follows_field_width() {
-    assert_eq!(cookie_path_budget(SETTINGS_INPUT_W), COOKIE_PATH_SHOWN);
-    assert_eq!(cookie_path_budget(2000.0), COOKIE_PATH_SHOWN);
-    // Narrow field: fitted budget, still tail-trimmed by the caller.
-    assert_eq!(cookie_path_budget(400.0), 51);
-    // Tiny field: floor keeps short names whole.
-    assert_eq!(cookie_path_budget(0.0), 24);
-    assert_eq!(cookie_path_budget(100.0), 24);
-}
-
-#[cfg(feature = "innertube")]
-#[test]
-fn cookie_pick_valid_needs_txt() {
-    assert!(cookie_pick_valid("/tmp/cookies.txt"));
-    assert!(cookie_pick_valid("/tmp/COOKIES.TXT"));
-    assert!(!cookie_pick_valid(""));
-    assert!(!cookie_pick_valid("   "));
-    assert!(!cookie_pick_valid("/tmp/cookies.json"));
-    assert!(!cookie_pick_valid("/tmp/txt-backup"));
-}
-
-#[cfg(feature = "innertube")]
-#[test]
-fn cookie_cleanup_delete_removes_export() {
-    let n = TEST_DB_SEQ.fetch_add(1, Ordering::SeqCst);
-    let src = std::env::temp_dir().join(format!(
-        "yutu-cleanup-delete-{}-{n}.txt",
-        std::process::id()
-    ));
-    std::fs::write(&src, "SID=x; SAPISID=y").unwrap();
-    let mut s = test_state();
-    s.cookie_path = src.to_string_lossy().into_owned();
-    s.pending_cookie_cleanup = Some(src.to_string_lossy().into_owned());
-    s.import_active = false;
-    let _ = s.update(Message::CookieCleanupDelete);
-    assert!(s.pending_cookie_cleanup.is_none());
-    assert!(s.cookie_path.is_empty());
-    assert!(!src.exists());
-    assert!(s.status.contains("deleted"));
-}
-
-#[cfg(feature = "innertube")]
-#[test]
-fn cookie_cleanup_keep_preserves_export() {
-    let n = TEST_DB_SEQ.fetch_add(1, Ordering::SeqCst);
-    let src =
-        std::env::temp_dir().join(format!("yutu-cleanup-keep-{}-{n}.txt", std::process::id()));
-    std::fs::write(&src, "SID=x; SAPISID=y").unwrap();
-    let mut s = test_state();
-    s.cookie_path = src.to_string_lossy().into_owned();
-    s.pending_cookie_cleanup = Some(src.to_string_lossy().into_owned());
-    s.import_active = false;
-    let _ = s.update(Message::CookieCleanupKeep);
-    assert!(s.pending_cookie_cleanup.is_none());
-    assert!(src.exists());
-    let _ = std::fs::remove_file(&src);
-}
-
-#[cfg(feature = "innertube")]
-#[test]
-fn cleanup_modal_dismissed_by_esc_as_keep() {
-    let n = TEST_DB_SEQ.fetch_add(1, Ordering::SeqCst);
-    let src = std::env::temp_dir().join(format!("yutu-cleanup-esc-{}-{n}.txt", std::process::id()));
-    std::fs::write(&src, "SID=x; SAPISID=y").unwrap();
-    let mut s = test_state();
-    s.pending_cookie_cleanup = Some(src.to_string_lossy().into_owned());
-    s.import_active = false;
-    let _ = s.update(Message::CloseContext);
-    assert!(s.pending_cookie_cleanup.is_none());
-    assert!(src.exists());
-    let _ = std::fs::remove_file(&src);
+fn playlist_unavailable_tooltip_counts_in_both_languages() {
+    assert!(Language::English
+        .playlist_unavailable(1)
+        .starts_with("1 more song in this playlist"));
+    let en = Language::English.playlist_unavailable(5);
+    assert!(en.contains("5 more songs") && en.contains("private"));
+    let es = Language::Spanish.playlist_unavailable(5);
+    assert!(es.contains("5 canciones más") && es.contains("privados"));
 }
 
 #[cfg(feature = "innertube")]
@@ -7139,8 +7981,9 @@ fn import_banner_tracks_active_imports() {
     // Idle: no banner, layout untouched.
     assert!(s.import_banner_view().is_none());
     // Trigger shows the banner in base stage (totals unknown yet).
-    s.cookie_path = "/tmp/x.txt".into();
-    let _ = s.update(Message::CookieImport);
+    let _ = s.update(Message::SignInWindowClosed(
+        yutu_core::sign_in_window::Outcome::Signed("SID=a; SAPISID=b".into()),
+    ));
     assert!(s.import_active);
     assert!(s.import_banner_view().is_some());
     // Base stage with playlists keeps it up with counts.
@@ -7434,10 +8277,10 @@ fn menu_pos_anchors_at_cursor_and_clamps() {
         menu_pos(Some(iced::Point::new(100.0, 120.0)), win),
         (100.0, 120.0)
     );
-    // Near the bottom-right: clamped so 300x510 stays visible.
+    // Near the bottom-right: clamped so 300x560 stays visible.
     assert_eq!(
         menu_pos(Some(iced::Point::new(1200.0, 700.0)), win),
-        (980.0, 290.0)
+        (980.0, 240.0)
     );
     // Unknown cursor/window: sane on-screen default.
     assert_eq!(menu_pos(None, None), (200.0, 150.0));
@@ -7682,7 +8525,10 @@ fn hover_rails_collapse_when_the_window_loses_the_pointer() {
         iced::Event::Window(Win::Unfocused),
     ] {
         let msg = || AppState::main_event_message(lost.clone()).expect("mapped");
-        assert!(matches!(msg(), Message::HoverLost));
+        assert!(matches!(
+            msg(),
+            Message::HoverLost | Message::MainFocus(false)
+        ));
         for width in [1280.0, 1000.0] {
             let mut s = test_state();
             let _ = s.update(Message::ToggleSidebarPin);
@@ -8167,11 +9013,13 @@ fn shuffle_playlist_plays_shuffled_from_top() {
             title: id.into(),
             artist: "A".into(),
             album: None,
+            album_id: None,
             duration_secs: 1,
             thumbnail_url: None,
             thumbnail_large_url: None,
             plays: None,
             is_video: false,
+            explicit: false,
         });
     }
     let _ = s.update(Message::ShufflePlaylist(pid.clone()));
@@ -8317,11 +9165,13 @@ fn album_ax_id_resolves_tracks() {
             title: "One".into(),
             artist: "A".into(),
             album: Some("Test Album XYZ".into()),
+            album_id: None,
             duration_secs: 1,
             thumbnail_url: None,
             thumbnail_large_url: None,
             plays: None,
             is_video: false,
+            explicit: false,
         },
     );
     s.catalog.insert(
@@ -8331,11 +9181,13 @@ fn album_ax_id_resolves_tracks() {
             title: "Two".into(),
             artist: "A".into(),
             album: Some("Test Album XYZ".into()),
+            album_id: None,
             duration_secs: 1,
             thumbnail_url: None,
             thumbnail_large_url: None,
             plays: None,
             is_video: false,
+            explicit: false,
         },
     );
     assert_eq!(s.resolve_album_title("ax-Test Album XYZ"), "Test Album XYZ");
@@ -8352,11 +9204,13 @@ fn hero_uses_catalog_art_when_row_is_stale() {
             title: "M1".into(),
             artist: "A".into(),
             album: None,
+            album_id: None,
             duration_secs: 1,
             thumbnail_url: Some("https://example.invalid/s".into()),
             thumbnail_large_url: None,
             plays: None,
             is_video: false,
+            explicit: false,
         },
     );
     let stale = Track {
@@ -8364,11 +9218,13 @@ fn hero_uses_catalog_art_when_row_is_stale() {
         title: "M1".into(),
         artist: "A".into(),
         album: None,
+        album_id: None,
         duration_secs: 1,
         thumbnail_url: None,
         thumbnail_large_url: None,
         plays: None,
         is_video: false,
+        explicit: false,
     };
     assert!(s.hero_art_for(&stale).is_some());
 }
@@ -8604,7 +9460,12 @@ fn center_width_is_window_minus_panels_and_gaps() {
     assert!((s.center_width() - 728.0).abs() < 0.01);
     // Body: capped center minus 2 x 20 padding.
     assert!((s.content_width() - 688.0).abs() < 0.01);
-    assert!((s.lyrics_col_w() - 560.0).abs() < 0.01);
+    // Two-column Now Playing: 64px gaps around the cover (sheet edge,
+    // lyrics) and on the right, the cover 40% of the sheet less them.
+    let w = 728.0 - 2.0 * NP_SHEET_PAD;
+    let art = w * NP_HERO_SHARE - 48.0 - 60.0;
+    assert!((s.np_art_size() - art).abs() < 0.01);
+    assert!((s.lyrics_col_w() - (w - (48.0 + art + 60.0) - 48.0)).abs() < 0.01);
 }
 
 fn settle(s: &mut AppState) {
@@ -8681,6 +9542,33 @@ fn click_view(s: &AppState, size: iced::Size, at: iced::Point) -> Vec<Message> {
     sim.point_at(at);
     let _ = sim.simulate(iced_test::simulator::click());
     sim.into_messages().collect()
+}
+
+#[test]
+fn player_bar_blank_space_toggles_now_playing() {
+    let mut s = test_state();
+    let _ = s.update(Message::WindowResized(iced::Size::new(1280.0, 800.0)));
+    let size = iced::Size::new(1280.0, 90.0);
+    let click_bar = |s: &AppState, at: iced::Point| -> Vec<Message> {
+        let mut sim =
+            iced_test::Simulator::with_size(iced::Settings::default(), size, s.player_view());
+        sim.point_at(at);
+        let _ = sim.simulate(iced_test::simulator::click());
+        sim.into_messages().collect()
+    };
+    let toggles = |m: &[Message]| m.iter().any(|m| matches!(m, Message::ToggleDrawer));
+    // Nothing playing: the bar is inert.
+    assert!(!toggles(&click_bar(&s, iced::Point::new(640.0, 3.0))));
+    s.queue.push(mk_track("m1", "T", "A"));
+    // Blank padding at the top of the bar opens Now Playing.
+    let msgs = click_bar(&s, iced::Point::new(640.0, 3.0));
+    assert!(toggles(&msgs), "blank click missed: {msgs:?}");
+    // The play button keeps its own press: pause only, no drawer.
+    let play = (0..90)
+        .map(|y| click_bar(&s, iced::Point::new(640.0, y as f32)))
+        .find(|m| m.iter().any(|m| matches!(m, Message::TogglePause)))
+        .expect("play button found down the bar's center");
+    assert!(!toggles(&play), "play click leaked: {play:?}");
 }
 
 #[test]
@@ -8766,18 +9654,53 @@ fn content_adapts_to_width() {
     assert_eq!(s.quick_picks_cols(), 2);
     assert!(s.rows_show_heart());
     assert!(!s.hero_stacked());
-    assert!(!s.np_two_col());
+    // Art and lyrics already fit side by side here.
+    assert!(s.np_two_col());
+    assert!(s.lyrics_col_w() >= NP_LYRICS_MIN_W);
     assert_eq!(row_title_budget(s.content_width()), 45);
     assert_eq!(s.content_cap(), CENTER_MAX_W);
+    // Too short for the fixed hero: stacked again.
+    let _ = s.update(Message::WindowResized(iced::Size::new(1280.0, 560.0)));
+    settle(&mut s);
+    assert!(!s.np_two_col());
     // Wide: raised cap, side-by-side Now Playing.
     let _ = s.update(Message::WindowResized(iced::Size::new(1920.0, 1000.0)));
     settle(&mut s);
     assert_eq!(s.content_cap(), CENTER_MAX_W_WIDE);
     assert!(s.np_two_col());
-    assert!(s.lyrics_col_w() <= 640.0 && s.lyrics_col_w() >= 280.0);
+    // Now Playing grows to fill the room: cover, gap and lyrics
+    // column scale together, and the three always fit the content.
+    let k = s.np_scale();
+    assert!((1.0..=NP_SCALE_MAX).contains(&k));
+    assert!(s.lyrics_col_w() >= NP_LYRICS_MIN_W);
+    // Fixed gaps at every size: cover column and lyrics share fill the
+    // sheet, the cover sits 64px from the edge and the lyric text (the
+    // rows pad 4px), and the lyrics column ends 64px from the right.
+    assert!((s.np_hero_w() + s.np_lyrics_region_w() - s.np_width()).abs() < 0.01);
+    assert_eq!(s.np_art_margins(), (48.0, 60.0));
+    assert!((s.np_hero_w() - (48.0 + s.np_art_size() + 60.0)).abs() < 0.01);
+    assert_eq!(s.lyrics_align(Some(0.0)), iced::alignment::Horizontal::Left);
+    assert_eq!(s.lyrics_align(None), iced::alignment::Horizontal::Center);
+    assert!((s.np_lyrics_region_w() - s.lyrics_col_w() - 48.0).abs() < 0.01);
+    assert!(
+        s.np_art_size() > NP_ART * k,
+        "cover grows past the old size"
+    );
     let _ = s.update(Message::WindowResized(iced::Size::new(2560.0, 1080.0)));
     settle(&mut s);
     assert!((s.content_width() - (CENTER_MAX_W_WIDE - 2.0 * BODY_PAD_X)).abs() < 0.01);
+    let wide = s.np_scale();
+    assert!(wide > 1.0 && wide >= k, "{wide} vs {k}");
+    assert!(s.lyrics_col_w() <= s.np_lyrics_region_w() + 0.5);
+    // Taller windows grow it further (height was the limit), capped.
+    let _ = s.update(Message::WindowResized(iced::Size::new(2560.0, 1600.0)));
+    settle(&mut s);
+    assert!(s.np_scale() >= wide && s.np_scale() <= NP_SCALE_MAX);
+    // The base size keeps the old look exactly.
+    let _ = s.update(Message::WindowResized(iced::Size::new(1280.0, 800.0)));
+    settle(&mut s);
+    assert_eq!(s.np_scale(), 1.0);
+    assert_eq!(s.lyric_text_scale(), LYRICS_VIEW_SCALE);
 }
 
 #[test]
@@ -8835,6 +9758,40 @@ fn playlist_cover_is_the_first_song() {
 }
 
 #[test]
+fn playlist_cover_is_a_mosaic_of_four_different_albums() {
+    let s = test_state();
+    let art = |id: &str, album: Option<&str>, url: &str| {
+        let mut t = mk_track(id, id, "A");
+        t.album_id = album.map(Into::into);
+        t.thumbnail_url = Some(format!("https://example.invalid/{url}.jpg"));
+        t
+    };
+    let ids = |v: Vec<Track>| v.into_iter().map(|t| t.id).collect::<Vec<_>>();
+    // Same album or same cover never takes a second tile; songs
+    // without art are skipped.
+    let rows = vec![
+        art("a1", Some("MPREa"), "a"),
+        art("a2", Some("MPREa"), "a2"),
+        art("b1", None, "b"),
+        art("b2", None, "b"),
+        mk_track("none", "none", "A"),
+        art("c1", Some("MPREc"), "c"),
+        art("d1", Some("MPREd"), "d"),
+        art("e1", Some("MPREe"), "e"),
+    ];
+    assert_eq!(ids(s.mosaic_tracks(&rows)), ["a1", "b1", "c1", "d1"]);
+    // Fewer than four different covers: the first song alone.
+    assert_eq!(ids(s.mosaic_tracks(&rows[..4])), ["a1"]);
+    assert!(s.mosaic_tracks(&[]).is_empty());
+    // Header-size tiles show the large art, sidebar tiles the row art.
+    assert_eq!(s.cover_tile_url(&rows[0], 90.0), s.hero_art_for(&rows[0]));
+    assert_eq!(
+        s.cover_tile_url(&rows[0], 20.0),
+        s.art_url_for(&rows[0], 20.0)
+    );
+}
+
+#[test]
 fn page_backdrop_follows_collection_pages() {
     let mut s = test_state();
     assert!(s.page_backdrop_url().is_none());
@@ -8886,6 +9843,39 @@ fn page_backdrop_scrolls_away_with_the_page() {
 }
 
 #[test]
+fn home_glow_moves_only_while_it_can_be_seen() {
+    let mut s = test_state();
+    s.route = Route::Home;
+    assert!(s.lava_running());
+    assert!(s.page_backdrop_layer().is_some());
+    // Clock: real time between ticks, capped so a pause never jumps.
+    let t0 = std::time::Instant::now();
+    s.lava_tick(t0);
+    assert_eq!(s.lava_t, 0.0);
+    s.lava_tick(t0 + std::time::Duration::from_millis(40));
+    assert!((s.lava_t - 0.04).abs() < 1e-4);
+    s.lava_tick(t0 + std::time::Duration::from_secs(60));
+    assert!(s.lava_t < 0.25, "{}", s.lava_t);
+    // Window focus pauses it (and still drops the hover latch path).
+    let _ = s.update(Message::MainFocus(false));
+    assert!(!s.lava_running());
+    let _ = s.update(Message::MainFocus(true));
+    assert!(s.lava_running());
+    // Animations off, scrolled away, Now Playing open, other pages.
+    s.animations_enabled = false;
+    assert!(!s.lava_running());
+    s.animations_enabled = true;
+    let _ = s.update(Message::Scrolled("body", PAGE_BACKDROP_H + 1.0));
+    assert!(!s.lava_running());
+    let _ = s.update(Message::Scrolled("body", 0.0));
+    s.drawer_anim = 1.0;
+    assert!(!s.lava_running());
+    s.drawer_anim = 0.0;
+    s.route = Route::Search;
+    assert!(!s.lava_running());
+}
+
+#[test]
 fn playlist_cover_falls_back_to_row_art() {
     let mut s = test_state();
     let _ = s.update(Message::CreatePlaylist("Fallback".into()));
@@ -8897,9 +9887,8 @@ fn playlist_cover_falls_back_to_row_art() {
     let mut t = mk_track("f1", "First", "A");
     t.thumbnail_url = Some("https://example.invalid/f1.jpg".into());
     s.user_playlists[i].tracks = vec![t.clone()];
-    let pid = s.user_playlists[i].id.clone();
     // Neither loaded: the large URL (placeholder until it lands).
-    assert_eq!(s.playlist_cover_url(&pid), s.hero_art_for(&t));
+    assert_eq!(s.cover_tile_url(&t, 180.0), s.hero_art_for(&t));
     // Only the row art is cached: the header uses it meanwhile.
     let small = s.art_url_for(&t, 40.0).unwrap();
     s.artwork.insert(
@@ -8909,7 +9898,7 @@ fn playlist_cover_falls_back_to_row_art() {
             std::time::Instant::now(),
         ),
     );
-    assert_eq!(s.playlist_cover_url(&pid), Some(small));
+    assert_eq!(s.cover_tile_url(&t, 180.0), Some(small));
 }
 
 #[test]
@@ -9077,12 +10066,15 @@ fn snapshot_artist_page() -> yutu_core::ArtistPage {
                 subtitle: sub.to_string(),
                 year: None,
                 thumbnail_url: Some(format!("https://example.invalid/{prefix}{i}.jpg")),
+                artist: None,
             })
             .collect()
     };
     yutu_core::ArtistPage {
+        about: Default::default(),
+        actions: Default::default(),
         name: "Queen".into(),
-        thumbnail_url: None,
+        thumbnail_url: Some("https://example.invalid/banner=w2880-h1200-p-l90-rj".into()),
         shelves: vec![
             ArtistShelf {
                 title: "Albums".into(),
@@ -9164,14 +10156,23 @@ fn layout_snapshots() {
     ];
     let names = [
         "home",
+        "homefeed",
         "search",
         "playlist",
         "album",
         "artist",
         "artistmore",
+        "artistmenu",
         "settings",
         "fontmenu",
         "nowplaying",
+        "npswitch",
+        "npvideo",
+        "npinpip",
+        "videofull",
+        "videopip",
+        "npfullscreen",
+        "npfsmid",
         "romaji",
         "history",
         "library",
@@ -9180,7 +10181,16 @@ fn layout_snapshots() {
         "importplaylist",
         "importsummary",
         "favorites",
+        "importchoice",
         "cast",
+        "recognize",
+        "searchpopup",
+        "linkloading",
+        "pending",
+        "searchloading",
+        "albumloading",
+        "artistloading",
+        "playlistloading",
     ];
     for (w, h) in sizes {
         for name in names {
@@ -9201,6 +10211,19 @@ fn layout_snapshots() {
                 copy_dir(std::path::Path::new(&src), &dst);
                 let _ = s.update(Message::ReloadThemes);
             }
+            // Home glow: a fixed pick (random per launch in the app),
+            // or `YUTU_SNAPSHOT_HOME_GRADIENT=mono:220` / `duo:270:160`.
+            s.set_home_gradient(
+                std::env::var("YUTU_SNAPSHOT_HOME_GRADIENT")
+                    .ok()
+                    .and_then(|v| crate::home_backdrop::parse_override(&v))
+                    .unwrap_or_else(|| crate::home_backdrop::HomeGradient::duo(232.0, 0)),
+            );
+            // Lava lamp moment in seconds (`YUTU_SNAPSHOT_LAVA_T=12`).
+            s.lava_t = std::env::var("YUTU_SNAPSHOT_LAVA_T")
+                .ok()
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(0.0);
             // Theme under test (`YUTU_SNAPSHOT_THEME=light`, any id).
             if let Ok(theme) = std::env::var("YUTU_SNAPSHOT_THEME") {
                 let _ = s.update(Message::ThemeSelected(theme));
@@ -9215,6 +10238,8 @@ fn layout_snapshots() {
                     t.album = Some("A Rather Long Album Title".into());
                     t.thumbnail_url = Some(format!("https://example.invalid/t{i}.jpg"));
                     t.plays = Some("220K plays".into());
+                    // A few explicit rows show the "E" label.
+                    t.explicit = i % 5 == 1;
                     t
                 })
                 .collect();
@@ -9235,9 +10260,200 @@ fn layout_snapshots() {
             }
             let _ = s.update(Message::WindowResized(iced::Size::new(w, h)));
             match name {
+                "homefeed" => {
+                    // The YouTube Music home: chips, a song grid with a
+                    // strapline, and a card strip with header art.
+                    use yutu_core::{HomeChip, HomePage, HomeShelf, ShelfItem, ShelfItemKind};
+                    let card = |kind, id: &str, title: &str, sub: &str| ShelfItem {
+                        kind,
+                        id: id.into(),
+                        title: title.into(),
+                        subtitle: sub.into(),
+                        year: None,
+                        thumbnail_url: Some(format!("https://example.invalid/{id}.jpg")),
+                        artist: None,
+                    };
+                    let shelf = |title: &str, strap: Option<&str>, cards, songs| HomeShelf {
+                        title: title.into(),
+                        strapline: strap.map(str::to_string),
+                        thumbnail_url: None,
+                        cards,
+                        songs,
+                        rows: 4,
+                    };
+                    let albums = (0..8)
+                        .map(|i| {
+                            card(
+                                ShelfItemKind::Album,
+                                &format!("MPRE{i}"),
+                                &format!("Album number {i}"),
+                                "Album \u{b7} Queen",
+                            )
+                        })
+                        .collect();
+                    let mixes = (0..6)
+                        .map(|i| {
+                            card(
+                                ShelfItemKind::Playlist,
+                                &format!("RDTMAK{i}"),
+                                &format!("My Mix {i}"),
+                                "Queen, ABBA, Bee Gees",
+                            )
+                        })
+                        .collect();
+                    let page = HomePage {
+                        chips: ["Relax", "Sleep", "Energize", "Sad", "Romance", "Party"]
+                            .iter()
+                            .map(|t| HomeChip {
+                                title: (*t).into(),
+                                params: format!("p{t}"),
+                            })
+                            .collect(),
+                        shelves: vec![
+                            shelf(
+                                "Quick picks",
+                                Some("START RADIO FROM A SONG"),
+                                Vec::new(),
+                                tracks[..10].to_vec(),
+                            ),
+                            HomeShelf {
+                                thumbnail_url: Some("https://example.invalid/queen.jpg".into()),
+                                ..shelf("Queen", Some("SIMILAR TO"), albums, Vec::new())
+                            },
+                            shelf(
+                                "Artists you might like",
+                                None,
+                                (0..6)
+                                    .map(|i| {
+                                        card(
+                                            ShelfItemKind::Artist,
+                                            &format!("UCart{i}"),
+                                            &format!("Artist {i}"),
+                                            "1.2M subscribers",
+                                        )
+                                    })
+                                    .collect(),
+                                Vec::new(),
+                            ),
+                            shelf("Mixed for you", None, mixes, Vec::new()),
+                        ],
+                        continuation: None,
+                        visitor: None,
+                    };
+                    let _ = s.home_feed_reload();
+                    let gen = s.home_feed.gen;
+                    let _ = s.update(Message::HomeFeedLoaded {
+                        gen,
+                        more: false,
+                        result: Ok(page),
+                    });
+                    s.home_feed.chip = Some("pRelax".into());
+                    // Solid covers for one artist and one album: the
+                    // artist photo clips to a circle, the album stays
+                    // square.
+                    for id in ["UCart0", "MPRE0"] {
+                        let url = yutu_core::hires_thumb_url(
+                            &format!("https://example.invalid/{id}.jpg"),
+                            544,
+                        );
+                        s.artwork.insert(
+                            url,
+                            (
+                                iced::widget::image::Handle::from_rgba(
+                                    4,
+                                    4,
+                                    [200u8, 60, 60, 255].repeat(16),
+                                ),
+                                std::time::Instant::now(),
+                            ),
+                        );
+                    }
+                    s.navigate(Route::Home);
+                }
                 "search" => {
                     s.search_query = "song".into();
                     s.navigate(Route::Search);
+                }
+                "searchpopup" => {
+                    // Mixed top results: the artist leads, an album and
+                    // songs follow, under two text suggestions.
+                    let _ = s.update(Message::HomeSearchChanged("queen".into()));
+                    s.suggest = vec![
+                        "queen bohemian rhapsody".into(),
+                        "queen greatest hits".into(),
+                    ];
+                    s.all_results.top = Some(yutu_core::TopHit {
+                        kind: TopKind::Artist,
+                        id: "UCq".into(),
+                        title: "Queen".into(),
+                        artist: String::new(),
+                        thumbnail_url: None,
+                        plays: None,
+                    });
+                    s.all_results.artists = vec![Artist {
+                        id: "UCq".into(),
+                        name: "Queen".into(),
+                        thumbnail_url: None,
+                    }];
+                    s.all_results.albums = vec![Album {
+                        id: "MPREb_q".into(),
+                        title: "A Night at the Opera".into(),
+                        artist: "Queen".into(),
+                        year: Some(1975),
+                        thumbnail_url: None,
+                    }];
+                    s.all_results.tracks = tracks[..3].to_vec();
+                    s.all_results.mixed = [(1, "UCq"), (0, "t0"), (2, "MPREb_q"), (0, "t1")]
+                        .into_iter()
+                        .map(|(kind, id)| yutu_core::MixedRef {
+                            kind,
+                            id: id.into(),
+                        })
+                        .collect();
+                    s.searching = false;
+                }
+                "linkloading" => {
+                    // An `@name` artist search still loading: skeletons.
+                    let _ = s.update(Message::HomeSearchChanged("@queen".into()));
+                }
+                // Pulsing placeholders while each page's data fetches.
+                "searchloading" => {
+                    s.search_query = "queen".into();
+                    s.navigate(Route::Search);
+                    s.results = Default::default();
+                    s.all_results = Default::default();
+                    s.searching = true;
+                }
+                "albumloading" => {
+                    s.navigate(Route::Album("A Night at the Opera".into()));
+                    s.album_resolving = Some("A Night at the Opera".into());
+                }
+                "artistloading" => {
+                    s.page_artists.push(Artist {
+                        id: "UCqueen".into(),
+                        name: "Queen".into(),
+                        thumbnail_url: None,
+                    });
+                    s.navigate(Route::Artist("UCqueen".into()));
+                    s.artist_resolving = Some("UCqueen".into());
+                    s.artist_page_loading = Some("UCqueen".into());
+                }
+                "playlistloading" => {
+                    s.navigate(Route::RemotePlaylist("PLmix".into()));
+                    s.remote_playlist_loading = Some("PLmix".into());
+                }
+                "pending" => {
+                    // A mix loading from a search row: its art, the
+                    // play button and Autoplay placeholders.
+                    s.user_playlists[1].tracks = tracks.clone();
+                    let pid = s.user_playlists[1].id.clone();
+                    let _ = s.update(Message::OpenPlaylist(pid));
+                    while s.queue.len() > 3 {
+                        s.queue.remove_id(&format!("t{}", s.queue.len() - 1));
+                    }
+                    s.begin_pending(PendingKind::Mix, "t3", true);
+                    s.spin_frame = 3;
+                    age_pending(&mut s, PENDING_SHOW_DELAY_MS);
                 }
                 "playlist" => {
                     s.user_playlists[1].tracks = tracks.clone();
@@ -9254,7 +10470,7 @@ fn layout_snapshots() {
                     s.album_resolving = None;
                     s.hovered_track = Some(track_hover_key("album", "t4"));
                 }
-                "artist" | "artistmore" => {
+                "artist" | "artistmore" | "artistmenu" => {
                     // Live top songs plus every server shelf (offline:
                     // the page lands by hand).
                     let ids: Vec<String> = tracks.iter().map(|t| t.id.clone()).collect();
@@ -9268,6 +10484,45 @@ fn layout_snapshots() {
                         channel_id: "UCq".into(),
                         result: Ok(snapshot_artist_page()),
                     });
+                    // A made-up banner photo (dark and bright bands),
+                    // so the fade under the name shows.
+                    if let Some(url) = s.artist_banner_url("Queen") {
+                        // Half the URL's size: the headless renderer drops
+                        // raw images this wide (the crop then clamps to
+                        // the whole image; `banner_crop` has unit tests).
+                        let (bw, bh) = (720u32, 300u32);
+                        let mut px = Vec::with_capacity((bw * bh * 4) as usize);
+                        for y in 0..bh {
+                            for x in 0..bw {
+                                let v = (110.0
+                                    + 90.0 * ((x as f32 / 54.0).sin() * (y as f32 / 69.0).cos()))
+                                    as u8;
+                                px.extend_from_slice(&[v, v, v.saturating_add(10), 255]);
+                            }
+                        }
+                        s.artwork.insert(
+                            url,
+                            (
+                                iced::widget::image::Handle::from_rgba(bw, bh, px),
+                                std::time::Instant::now(),
+                            ),
+                        );
+                    }
+                    // Signed in: Subscribe pill plus the header menu
+                    // (Copy link, Don't recommend) open.
+                    #[cfg(feature = "innertube")]
+                    if name == "artistmenu" {
+                        s.cookie_logged_in = true;
+                        if let Some(page) = s.artist_pages.get_mut("UCq") {
+                            page.actions = yutu_core::ArtistActions {
+                                subscribed: Some(false),
+                                subscribers: Some("19.2M".into()),
+                                recs: Some(yutu_core::ArtistRecs::default()),
+                            };
+                        }
+                        s.cursor = Some(iced::Point::new(w * 0.45, 260.0));
+                        let _ = s.update(Message::OpenArtistMenu("UCq".into()));
+                    }
                     if name == "artistmore" {
                         let _ = s.update(Message::OpenArtistShelfMore {
                             channel: "UCq".into(),
@@ -9296,8 +10551,16 @@ fn layout_snapshots() {
                     s.sort_menu = Some(SelectMenu::FontFamily);
                 }
                 "history" => s.navigate(Route::History),
-                "nowplaying" => {
+                "nowplaying" | "npfullscreen" | "npfsmid" | "npswitch" | "npvideo" | "npinpip"
+                | "videofull" | "videopip" => {
                     s.drawer_open = true;
+                    // Fullscreen, or halfway there (chrome sliding off).
+                    s.np_fullscreen = name != "nowplaying";
+                    s.np_fs_anim = match name {
+                        "npfullscreen" => 1.0,
+                        "npfsmid" => 0.5,
+                        _ => 0.0,
+                    };
                     let url = s.queue.current().and_then(|t| s.hero_art_for(t)).unwrap();
                     fake_backdrop(&mut s, url);
                     // Made-up synced lyrics: the mini player's look in
@@ -9328,6 +10591,47 @@ fn layout_snapshots() {
                         },
                     );
                     s.position_secs = 25.0;
+                    // Opening Now Playing engages follow (the fade
+                    // centers on the live verse).
+                    s.lyrics_follow = true;
+                    // The song has a music video: the Song / Video
+                    // switch on top (npvideo: the Video face, still
+                    // buffering).
+                    if name != "nowplaying" {
+                        let song = s.queue.current().unwrap().id.clone();
+                        let _ = s.update(Message::Video(crate::video_view::VideoMsg::Found(
+                            song.clone(),
+                            Some(yutu_core::video_version::VideoVersion {
+                                song_id: song,
+                                video_id: "dQw4w9WgXcQ".into(),
+                                segments: Vec::new(),
+                                source: yutu_core::video_version::VersionSource::Search,
+                            }),
+                        )));
+                        if name == "npvideo" {
+                            let _ =
+                                s.update(Message::Video(crate::video_view::VideoMsg::Show(true)));
+                        }
+                        // The video in the PiP window (npinpip: Now
+                        // Playing's note; videopip: the window, hovered).
+                        if name == "npinpip" || name == "videopip" {
+                            let _ =
+                                s.update(Message::Video(crate::video_view::VideoMsg::Pip(true)));
+                            s.video.pip_hovered = true;
+                        }
+                        // Full screen with its controls and quality list.
+                        if name == "videofull" {
+                            let _ = s.update(Message::Video(
+                                crate::video_view::VideoMsg::Fullscreen(true),
+                            ));
+                            let _ = s.update(Message::Video(crate::video_view::VideoMsg::Motion));
+                            let _ = s.update(Message::Video(
+                                crate::video_view::VideoMsg::QualityMenu(true),
+                            ));
+                        }
+                        // Drawers fully in.
+                        s.step_video_drawers(false);
+                    }
                 }
                 "romaji" => {
                     s.drawer_open = true;
@@ -9393,6 +10697,16 @@ fn layout_snapshots() {
                     }
                     let _ = s.update(Message::OpenPlaylist(AppState::FAVORITES_ID.into()));
                 }
+                #[cfg(feature = "innertube")]
+                "importchoice" => {
+                    s.navigate(Route::Settings);
+                    for t in &tracks[..5] {
+                        s.like_id(&t.id);
+                    }
+                    s.cookie_logged_in = false;
+                    s.sign_in_helper = Some("/nonexistent/yutu-mux-login".into());
+                    let _ = s.update(Message::SignInWithGoogle);
+                }
                 // Cast picker: casting to one fake speaker, another listed.
                 #[cfg(feature = "cast")]
                 "cast" => {
@@ -9409,6 +10723,18 @@ fn layout_snapshots() {
                     )));
                     s.cast.open = true;
                     s.modal_anim = 1.0;
+                }
+                // Recognize song: listening, meter mid-run.
+                #[cfg(feature = "recognize")]
+                "recognize" => {
+                    s.navigate(Route::Home);
+                    s.recognize.open = true;
+                    s.modal_anim = 1.0;
+                    s.recognize.phase = crate::recognize::Phase::Listening;
+                    s.recognize.paused_playback = true;
+                    s.recognize.levels = (0..24)
+                        .map(|i| 0.35 + 0.3 * ((i as f32) * 0.9).sin().abs())
+                        .collect();
                 }
                 "newplaylist" => {
                     s.navigate(Route::Home);
@@ -9465,6 +10791,10 @@ fn layout_snapshots() {
             for _ in 0..80 {
                 let _ = s.update(Message::Animate);
             }
+            // Fullscreen caught halfway (the ticks above settle it).
+            if name == "npfsmid" {
+                s.np_fs_anim = 0.5;
+            }
             let settings = iced::Settings {
                 fonts: vec![include_bytes!("../assets/fonts/AdwaitaSans-Regular.ttf")
                     .as_slice()
@@ -9473,8 +10803,20 @@ fn layout_snapshots() {
                 ..iced::Settings::default()
             };
             let theme = s.theme();
-            let mut sim =
-                iced_test::Simulator::with_size(settings, iced::Size::new(w, h), s.view());
+            let root = match name {
+                "videofull" => s.video_fullscreen_view(),
+                "videopip" => s.video_pip_view(),
+                _ => s.view(),
+            };
+            let (w, h) = if name == "videopip" {
+                (
+                    crate::video_view::PIP_SIZE.width,
+                    crate::video_view::PIP_SIZE.height,
+                )
+            } else {
+                (w, h)
+            };
+            let mut sim = iced_test::Simulator::with_size(settings, iced::Size::new(w, h), root);
             let snap = sim.snapshot(&theme).unwrap();
             // The renderer suffixes the file name (e.g. `-wgpu`), and an
             // existing file is compared instead of rewritten: clear both.
@@ -9594,11 +10936,13 @@ fn art_url_threshold_picks_hero_above_64() {
         title: "M1".into(),
         artist: "A".into(),
         album: None,
+        album_id: None,
         duration_secs: 1,
         thumbnail_url: Some("https://example.invalid/s".into()),
         thumbnail_large_url: None,
         plays: None,
         is_video: false,
+        explicit: false,
     };
     s.catalog.insert("m1".into(), t.clone());
     let small = s.art_url_for(&t, 40.0).expect("small");
@@ -9625,11 +10969,13 @@ fn hero_url_derives_hires() {
         title: "T".into(),
         artist: "A".into(),
         album: None,
+        album_id: None,
         duration_secs: 1,
         thumbnail_url: Some("https://yt3.googleusercontent.com/x=w60-h60-l90-rj".into()),
         thumbnail_large_url: Some("https://yt3.googleusercontent.com/x=w120-h120-l90-rj".into()),
         plays: None,
         is_video: false,
+        explicit: false,
     };
     let url = AppState::hero_art_url(&t).expect("hero");
     assert!(url.contains("=w544-h544"), "{url}");
@@ -10403,25 +11749,65 @@ fn prefetch_is_kept_only_for_the_upcoming_track() {
 }
 
 #[test]
-fn prefetch_due_fires_two_seconds_before_end() {
+fn prefetch_due_fires_early_in_the_song() {
     let mut s = test_state();
     s.queue.push(mk_track("m1", "One", "A"));
     s.queue.push(mk_track("m2", "Two", "A"));
-    // Window opens exactly 2s before the end (inclusive).
-    assert_eq!(s.prefetch_due(198.0, 200.0).as_deref(), Some("m2"));
-    assert_eq!(s.prefetch_due(197.9, 200.0), None);
-    // Unknown/short durations never time an end.
-    assert_eq!(s.prefetch_due(0.0, 0.0), None);
-    assert_eq!(s.prefetch_due(0.0, 2.0), None);
+    // Due once the song has played a few seconds, not near its end.
+    assert_eq!(s.prefetch_due(PREFETCH_AFTER_SECS).as_deref(), Some("m2"));
+    assert_eq!(s.prefetch_due(PREFETCH_AFTER_SECS - 0.1), None);
     // Busy states hold their fire.
     s.paused = true;
-    assert_eq!(s.prefetch_due(199.0, 200.0), None);
+    assert_eq!(s.prefetch_due(30.0), None);
     s.paused = false;
-    s.prefetched = Some(("m2".into(), "https://example.invalid/x".into()));
-    assert_eq!(s.prefetch_due(199.0, 200.0), None);
-    s.prefetched = None;
     s.loading_track = Some("m1".into());
-    assert_eq!(s.prefetch_due(199.0, 200.0), None);
+    assert_eq!(s.prefetch_due(30.0), None);
+    s.loading_track = None;
+    // Already warm: in the slot or freshly cached.
+    s.prefetched = Some(("m2".into(), "https://example.invalid/x".into()));
+    assert_eq!(s.prefetch_due(30.0), None);
+    s.prefetched = None;
+    let far = now_unix() as u64 + 3600;
+    s.url_cache
+        .insert("m2".into(), ("https://example.invalid/m2".into(), far));
+    assert_eq!(s.prefetch_due(30.0), None);
+    // A nearly expired cache entry does not count as warm.
+    let soon = now_unix() as u64 + 10;
+    s.url_cache
+        .insert("m2".into(), ("https://example.invalid/m2".into(), soon));
+    assert_eq!(s.prefetch_due(30.0).as_deref(), Some("m2"));
+}
+
+#[test]
+fn prefetch_reaims_when_the_next_song_changes() {
+    let mut s = test_state();
+    let _ = s.update(Message::EnqueueTrack("m1".into()));
+    let _ = s.update(Message::EnqueueTrack("m2".into()));
+    let _ = s.update(Message::EnqueueTrack("m3".into()));
+    let _ = s.update(Message::QueueJump(0));
+    s.loading_track = None;
+    s.prefetched = Some(("m2".into(), "https://example.invalid/m2".into()));
+    assert_eq!(s.prefetch_due(30.0), None);
+    // m2 leaves the queue: m3 is next now and gets its own prefetch.
+    s.queue.remove_id("m2");
+    assert_eq!(s.prefetch_due(30.0).as_deref(), Some("m3"));
+}
+
+#[test]
+fn prefetched_urls_land_in_the_url_cache() {
+    let mut s = test_state();
+    let _ = s.update(Message::EnqueueTrack("m1".into()));
+    let _ = s.update(Message::EnqueueTrack("m2".into()));
+    let _ = s.update(Message::QueueJump(0));
+    let exp = now_unix() as u64 + 3600;
+    let url = format!("https://rr1.googlevideo.com/videoplayback?expire={exp}");
+    // Not the upcoming track (queue changed mid-prefetch): cached only.
+    let _ = s.update(Message::UrlPrefetched {
+        track_id: "zzz".into(),
+        result: Ok(url.clone()),
+    });
+    assert_eq!(s.url_cache.get("zzz"), Some(&(url.clone(), exp)));
+    assert!(s.prefetched.is_none());
 }
 
 /// Failed loads retry the same track, then skip forward.
@@ -11401,6 +12787,101 @@ fn new_playlist_dialog_creates_and_opens_the_list() {
 }
 
 #[test]
+fn save_queue_dialog_saves_the_mix_with_its_autoplay_tail() {
+    let mut s = test_state();
+    // Nothing queued: no dialog, just a failure line.
+    let _ = s.update(Message::OpenSaveQueue);
+    assert!(s.new_playlist.is_none());
+    let a = mk_track("aaaaaaaaaaa", "A", "X");
+    let b = mk_track("bbbbbbbbbbb", "B", "X");
+    let c = mk_track("ccccccccccc", "C", "Y");
+    s.queue.push(a.clone());
+    s.queue.push(b.clone());
+    s.queue.jump_to(0);
+    // A repeat of a queued song in autoplay is saved once.
+    s.autoplay = vec![c.clone(), b.clone()];
+    s.playing_from = Some("Mix of A".into());
+    let _ = s.update(Message::OpenSaveQueue);
+    let form = s.new_playlist.as_ref().unwrap();
+    assert_eq!(form.title, "Mix of A");
+    assert!(form.include_autoplay);
+    assert_eq!(form.seed_tracks().len(), 3);
+    // Create only: the Import tab cannot be picked.
+    let _ = s.update(Message::NewPlaylistModeChanged(NewPlaylistMode::Import));
+    assert_eq!(
+        s.new_playlist.as_ref().unwrap().mode,
+        NewPlaylistMode::Create
+    );
+    let _ = s.update(Message::SubmitNewPlaylist);
+    assert!(s.new_playlist.is_none());
+    assert_eq!(s.user_playlists.len(), 1);
+    let pl = &s.user_playlists[0];
+    assert_eq!(pl.title, "Mix of A");
+    let ids: Vec<&str> = pl.tracks.iter().map(|t| t.id.as_str()).collect();
+    assert_eq!(ids, [a.id.as_str(), b.id.as_str(), c.id.as_str()]);
+    // Saving never touches playback.
+    assert_eq!(s.queue.len(), 2);
+    assert_eq!(s.autoplay.len(), 2);
+}
+
+#[test]
+fn save_queue_can_leave_the_autoplay_tail_out() {
+    let mut s = test_state();
+    s.queue.push(mk_track("aaaaaaaaaaa", "A", "X"));
+    s.queue.jump_to(0);
+    s.autoplay = vec![mk_track("ccccccccccc", "C", "Y")];
+    let _ = s.update(Message::OpenSaveQueue);
+    let _ = s.update(Message::NewPlaylistTitleChanged("Just A".into()));
+    let _ = s.update(Message::SaveQueueIncludeAutoplay(false));
+    assert_eq!(s.new_playlist.as_ref().unwrap().seed_tracks().len(), 1);
+    let _ = s.update(Message::SubmitNewPlaylist);
+    let ids: Vec<&str> = s.user_playlists[0]
+        .tracks
+        .iter()
+        .map(|t| t.id.as_str())
+        .collect();
+    assert_eq!(ids, ["aaaaaaaaaaa"]);
+}
+
+#[test]
+fn save_queue_is_not_offered_for_a_playlist_queue() {
+    let mut s = test_state();
+    let _ = s.update(Message::CreatePlaylist("Gym".into()));
+    let pid = s.user_playlists[0].id.clone();
+    s.user_playlists[0]
+        .tracks
+        .push(mk_track("aaaaaaaaaaa", "A", "X"));
+    let _ = s.update(Message::PlayPlaylist(pid));
+    assert!(!s.queue.is_empty());
+    assert!(s.playing_from_playlist);
+    assert!(!s.queue_saveable());
+    // Neither the dialog nor the ctl path copies it.
+    let _ = s.update(Message::OpenSaveQueue);
+    assert!(s.new_playlist.is_none());
+    let _ = s.update(Message::SaveQueueAsPlaylist("Copy".into()));
+    assert_eq!(s.user_playlists.len(), 1);
+    // The tag survives a restart.
+    assert!(s.queue_snapshot().playing_from_playlist);
+    // Replacing the queue drops the tag: a mix played next can be saved.
+    let _ = s.update(Message::QueueClear);
+    assert!(!s.playing_from_playlist);
+    s.queue.push(mk_track("bbbbbbbbbbb", "B", "X"));
+    s.queue.jump_to(0);
+    assert!(s.queue_saveable());
+}
+
+#[test]
+fn save_queue_with_a_title_creates_right_away() {
+    let mut s = test_state();
+    s.queue.push(mk_track("aaaaaaaaaaa", "A", "X"));
+    s.queue.jump_to(0);
+    let _ = s.update(Message::SaveQueueAsPlaylist("Kept".into()));
+    assert!(s.new_playlist.is_none());
+    assert_eq!(s.user_playlists.len(), 1);
+    assert_eq!(s.user_playlists[0].tracks.len(), 1);
+}
+
+#[test]
 fn new_playlist_dialog_closes_on_esc_and_cancel() {
     let mut s = test_state();
     let _ = s.update(Message::OpenNewPlaylist);
@@ -12146,6 +13627,64 @@ fn mini_player_opens_once_toggles_lyrics_and_closes() {
     assert!(s.mini.is_none());
 }
 
+/// Any press on the pill outside a button drags the window (not just
+/// the art and title); presses on buttons only send their action.
+#[test]
+fn mini_pill_drags_from_any_empty_space() {
+    use crate::mini_player::{
+        MiniPlatform, MINI_CHIPS_GAP, MINI_CHIPS_H, MINI_MARGIN, MINI_PILL_H, MINI_W,
+    };
+    let mut s = test_state();
+    s.queue.push(mk_track("m1", "T", "A"));
+    let _ = s.update(Message::OpenMiniPlayer);
+    s.mini.as_mut().unwrap().platform = MiniPlatform::X11;
+    let size = crate::mini_player::mini_content_size(false, MiniPlatform::X11);
+    let top = MINI_MARGIN + MINI_CHIPS_H + MINI_CHIPS_GAP;
+    let click = |x: f32, y: f32| -> Vec<String> {
+        let mut sim =
+            iced_test::Simulator::with_size(iced::Settings::default(), size, s.mini_view());
+        sim.point_at(iced::Point::new(x, y));
+        let _ = sim.simulate(iced_test::simulator::click());
+        sim.into_messages()
+            .map(|m| format!("{m:?}"))
+            .filter(|m| !m.starts_with("MiniHover"))
+            .collect()
+    };
+    let mut seen = std::collections::BTreeSet::new();
+    for y in [top + MINI_PILL_H / 2.0] {
+        let mut x = MINI_MARGIN + 2.0;
+        while x < MINI_MARGIN + MINI_W - 2.0 {
+            let got = click(x, y);
+            // The progress ring seeks: a click is one preview + release.
+            let is_seek =
+                got.len() == 2 && got[0].starts_with("SeekPreview(") && got[1] == "SeekRelease";
+            if is_seek {
+                seen.insert("Seek".to_string());
+            } else {
+                assert_eq!(got.len(), 1, "({x}, {y}) sent {got:?}");
+                seen.insert(got[0].clone());
+            }
+            x += 4.0;
+        }
+    }
+    for want in [
+        "MiniDrag",
+        "Seek",
+        "Prev",
+        "TogglePause",
+        "Next",
+        "MiniToggleLyrics",
+    ] {
+        assert!(seen.contains(want), "{want} never sent: {seen:?}");
+    }
+    // The top and bottom rims of the pill drag too.
+    assert_eq!(click(MINI_MARGIN + MINI_W - 40.0, top + 2.0), ["MiniDrag"]);
+    assert_eq!(
+        click(MINI_MARGIN + 150.0, top + MINI_PILL_H - 2.0),
+        ["MiniDrag"]
+    );
+}
+
 #[test]
 fn mini_window_closed_from_outside_is_forgotten() {
     let mut s = test_state();
@@ -12365,14 +13904,14 @@ fn mini_ticker_glides_on_a_line_change_and_jumps_otherwise() {
 #[test]
 fn now_playing_lyrics_share_the_mini_player_look_and_glide() {
     use crate::mini_player::verse_style;
-    // One scale for every lyrics view: current 21 bold white, one away
-    // 14 at 72%, further 12 at 50%, blended in between.
-    assert_eq!(verse_style(0.0), (21.0, 1.0, true));
-    assert_eq!(verse_style(1.0), (14.0, 0.72, false));
-    assert_eq!(verse_style(-2.0), (12.0, 0.5, false));
-    assert_eq!(verse_style(5.0), (12.0, 0.5, false));
+    // One scale for every lyrics view: current 16.5 bold white, one
+    // away 15 at 72%, further 14 at 50%, blended in between.
+    assert_eq!(verse_style(0.0), (16.5, 1.0, true));
+    assert_eq!(verse_style(1.0), (15.0, 0.72, false));
+    assert_eq!(verse_style(-2.0), (14.0, 0.5, false));
+    assert_eq!(verse_style(5.0), (14.0, 0.5, false));
     let (mid, _, bold) = verse_style(0.5);
-    assert!(mid < 21.0 && mid > 14.0 && !bold);
+    assert!(mid < 16.5 && mid > 15.0 && !bold);
     // The drawer tracks the current line like the mini player does,
     // even with the mini player closed.
     let mut s = synced_state(1.0);
@@ -12589,49 +14128,123 @@ fn mini_ticker_long_lines_stay_inside_their_slots() {
 }
 
 #[test]
-fn mini_position_is_remembered_across_opens_and_restarts() {
-    use crate::mini_player::{format_mini_pos, mini_window_settings, parse_mini_pos, MiniPlatform};
+fn mini_player_always_opens_centered_on_the_main_window() {
+    use crate::mini_player::{mini_open_position, mini_window_settings, MiniPlatform};
+    let mini = iced::Size::new(380.0, 112.0);
+    let main_at = Some(iced::Point::new(100.0, 50.0));
+    let main = Some(iced::Size::new(1280.0, 720.0));
+    for p in [
+        MiniPlatform::X11,
+        MiniPlatform::MacOs,
+        MiniPlatform::Windows,
+    ] {
+        assert_eq!(
+            mini_open_position(main_at, main, mini, p),
+            Some(iced::Point::new(550.0, 354.0))
+        );
+    }
+    // Wayland clients cannot place windows (Hyprland goes via hyprctl).
     assert_eq!(
-        parse_mini_pos(&format_mini_pos(iced::Point::new(12.4, -30.6))),
-        Some(iced::Point::new(12.0, -31.0))
+        mini_open_position(main_at, main, mini, MiniPlatform::Hyprland),
+        None
     );
-    assert_eq!(parse_mini_pos("nope"), None);
-    assert_eq!(parse_mini_pos("1,NaN"), None);
-    // No saved spot: the first placement (top-right); saved: exactly it.
+    assert_eq!(
+        mini_open_position(main_at, main, mini, MiniPlatform::Wayland),
+        None
+    );
+    // Main window not placed yet: the platform's fallback spot.
+    assert_eq!(
+        mini_open_position(None, main, mini, MiniPlatform::X11),
+        None
+    );
     assert!(matches!(
-        mini_window_settings(iced::Size::new(380.0, 112.0), None, MiniPlatform::X11).position,
+        mini_window_settings(mini, None, MiniPlatform::X11).position,
         iced::window::Position::SpecificWith(_)
     ));
     assert!(matches!(
-        mini_window_settings(
-            iced::Size::new(380.0, 112.0),
-            Some(iced::Point::new(5.0, 6.0)),
-            MiniPlatform::X11
-        ).position,
+        mini_window_settings(mini, Some(iced::Point::new(5.0, 6.0)), MiniPlatform::X11).position,
         iced::window::Position::Specific(p) if p == iced::Point::new(5.0, 6.0)
     ));
+    // Moving the mini does not change where the next open lands.
     let mut s = test_state();
+    s.main_pos = main_at;
+    s.window = main;
     let _ = s.update(Message::OpenMiniPlayer);
-    let _ = s.update(Message::MiniMoved(iced::Point::new(700.0, 40.0)));
     let _ = s.update(Message::MiniMoved(iced::Point::new(800.0, 50.0)));
     assert_eq!(s.mini_pos, Some(iced::Point::new(800.0, 50.0)));
-    let _ = s.update(Message::MiniClose);
-    // Saved on close, back after a restart.
+    let _ = s.update(Message::MiniRestore);
     let (again, _) = AppState::with_library_path(s.library_path.clone());
-    assert_eq!(again.mini_pos, Some(iced::Point::new(800.0, 50.0)));
-    // A position read back after close (Hyprland) is saved at once.
-    let _ = s.update(Message::MiniMoved(iced::Point::new(90.0, 60.0)));
-    let (again, _) = AppState::with_library_path(s.library_path.clone());
-    assert_eq!(again.mini_pos, Some(iced::Point::new(90.0, 60.0)));
-    // Quitting (main window closed) with the mini open keeps its spot.
+    assert_eq!(again.mini_pos, None, "never persisted");
+}
+
+#[test]
+fn closing_mini_window_draws_nothing_until_it_is_gone() {
+    let mut s = test_state();
+    s.main_window = Some(iced::window::Id::unique());
+    let _ = s.update(Message::OpenMiniPlayer);
+    let mini = s.mini.unwrap().id;
+    let _ = s.update(Message::MiniRestore);
+    // Closed but not unmapped yet: blank, not the main view squeezed in.
+    assert_eq!(s.mini_closing.map(|(id, _)| id), Some(mini));
+    let main = s.main_window.unwrap();
+    let _ = s.update(Message::WindowClosed(mini));
+    assert_eq!(s.mini_closing, None);
+    assert_eq!(s.main_window, Some(main), "the main window stays");
+}
+
+#[test]
+fn mini_player_closes_the_main_window_and_open_brings_it_back() {
+    let mut s = test_state();
     let main = iced::window::Id::unique();
     s.main_window = Some(main);
+    s.window = Some(iced::Size::new(1000.0, 700.0));
     let _ = s.update(Message::OpenMiniPlayer);
-    let _ = s.update(Message::MiniMoved(iced::Point::new(300.0, 20.0)));
+    assert!(s.mini.is_some());
+    assert!(s.main_closed);
+    assert_eq!(s.main_window, None);
+    // The main window's own close event does not quit: the mini player
+    // stays up and the app keeps running.
+    let _ = s.update(Message::MainMaximized(true));
     let _ = s.update(Message::WindowClosed(main));
+    assert!(s.mini.is_some());
+    // Open: the mini player closes, a new main window opens.
+    let _ = s.update(Message::MiniRestore);
     assert!(s.mini.is_none());
-    let (again, _) = AppState::with_library_path(s.library_path.clone());
-    assert_eq!(again.mini_pos, Some(iced::Point::new(300.0, 20.0)));
+    assert!(!s.main_closed);
+    assert!(s.main_window.is_some_and(|id| id != main));
+    assert!(s.main_maximized, "reopens maximized like it was");
+    // Close puts the main window back too (never windowless: a Dock
+    // click could not bring it back).
+    let _ = s.update(Message::OpenMiniPlayer);
+    assert!(s.main_closed);
+    let _ = s.update(Message::MiniClose);
+    assert!(s.mini.is_none());
+    assert!(!s.main_closed && s.main_window.is_some());
+    // So does the mini window closed from outside (compositor, Alt+F4).
+    let _ = s.update(Message::OpenMiniPlayer);
+    let mini = s.mini.unwrap().id;
+    let _ = s.update(Message::WindowClosed(mini));
+    assert!(s.mini.is_none());
+    assert!(!s.main_closed && s.main_window.is_some());
+    // A second launch (or `ctl show`) shows it with the mini still up.
+    let _ = s.update(Message::OpenMiniPlayer);
+    let _ = s.update(Message::ShowMainWindow);
+    assert!(s.mini.is_some());
+    assert!(!s.main_closed && s.main_window.is_some());
+    // Showing a visible main window only focuses it (no new window).
+    let shown = s.main_window;
+    let _ = s.update(Message::ShowMainWindow);
+    assert_eq!(s.main_window, shown);
+}
+
+#[test]
+fn mpris_raise_reopens_the_main_window() {
+    let mut s = test_state();
+    s.main_window = Some(iced::window::Id::unique());
+    let _ = s.update(Message::OpenMiniPlayer);
+    assert!(s.main_closed);
+    let _ = s.apply_player_command(yutu_desktop::PlayerCommand::Raise);
+    assert!(!s.main_closed && s.main_window.is_some());
 }
 
 #[test]
@@ -13052,8 +14665,9 @@ fn non_japanese_lyrics_have_no_romaji_toggle() {
 
 #[test]
 fn romaji_rows_estimate_taller() {
-    let plain = AppState::lyric_row_h("abcdefghij", None, 0, 600.0);
-    let with = AppState::lyric_row_h("abcdefghij", Some("abcdefghijkl"), 0, 600.0);
+    let s0 = test_state();
+    let plain = s0.lyric_row_h("abcdefghij", None, 0, 600.0);
+    let with = s0.lyric_row_h("abcdefghij", Some("abcdefghijkl"), 0, 600.0);
     assert!(with > plain + 10.0, "{with} vs {plain}");
     // The follow math reads romaji only while the option is on.
     let mut s = japanese_lyrics_state();
@@ -13341,18 +14955,19 @@ fn lyric_rows_keep_their_line_breaks_at_every_distance() {
     let long = "and every word we never said is drifting down the river \
                 past the porch light and the lanterns and the morning";
     let col_w = 360.0;
-    let broken = AppState::lyric_verse_lines(long, col_w);
+    let s = test_state();
+    let broken = s.lyric_verse_lines(long, col_w);
     let rows = broken.lines().count();
     assert!(rows > 1);
     // Row height counts the same rows at every distance: only the
     // line height scales, so heights shrink monotonically.
     let h: Vec<f32> = (0..4)
-        .map(|d| AppState::lyric_row_h(long, None, d, col_w))
+        .map(|d| s.lyric_row_h(long, None, d, col_w))
         .collect();
     assert!(h.windows(2).all(|w| w[0] >= w[1]), "{h:?}");
     let pad = LYRIC_BTN_PAD;
     let ratio = (h[0] - pad) / (h[2] - pad);
-    assert!((ratio - 21.0 / 12.0).abs() < 0.01, "{ratio}");
+    assert!((ratio - 16.5 / 14.0).abs() < 0.01, "{ratio}");
 }
 
 #[test]
@@ -13371,6 +14986,376 @@ fn mini_wheel_keeps_the_incoming_verse_lines_through_the_glide() {
         let l = f.iter().find(|l| l.index == 1).unwrap();
         assert_eq!(l.text, target, "frame {step}");
     }
+}
+
+/// A server list mirrored in memory and on disk (sync-state tests).
+#[cfg(feature = "innertube")]
+fn seed_server_list(s: &mut AppState, id: &str, title: &str) {
+    let tracks = vec![mk_track("m1", "Song", "Someone")];
+    LibraryStore::open(&s.library_path)
+        .unwrap()
+        .sync_server_playlist(id, title, &tracks)
+        .unwrap();
+    s.user_playlists.push(yutu_core::Playlist {
+        id: id.into(),
+        title: title.into(),
+        tracks,
+    });
+}
+
+#[cfg(feature = "innertube")]
+#[test]
+fn sign_in_over_a_local_library_asks_first() {
+    let mut s = sign_in_ready();
+    s.like_id("m1");
+    let _ = s.update(Message::CreatePlaylist("Gym".into()));
+    let _ = s.update(Message::SignInWithGoogle);
+    // Nothing opens or clears until the user picks.
+    let prompt = s.pending_import_choice.clone().unwrap();
+    assert_eq!((prompt.favorites, prompt.playlists), (1, 1));
+    assert!(!s.sign_in_open && !s.login_busy);
+    assert!(s.modal_open());
+    // Esc cancels: the library stays exactly as it was.
+    let _ = s.update(Message::CloseContext);
+    assert!(s.pending_import_choice.is_none());
+    assert!(s.liked.contains("m1"));
+    assert_eq!(s.user_playlists.len(), 1);
+    assert!(!s.sign_in_open);
+}
+
+/// Pick `choice` in the library dialog, then let the window sign in.
+#[cfg(feature = "innertube")]
+fn sign_in_with_choice(s: &mut AppState, choice: ImportChoice) {
+    use yutu_core::sign_in_window::Outcome;
+    let _ = s.update(Message::SignInWithGoogle);
+    let _ = s.update(Message::ImportChoice(choice));
+    assert!(s.pending_import_choice.is_none());
+    assert!(s.sign_in_open, "the pick opens the window");
+    let _ = s.update(Message::SignInWindowClosed(Outcome::Signed(
+        "SID=a; SAPISID=b".into(),
+    )));
+}
+
+#[cfg(feature = "innertube")]
+#[test]
+fn cancelled_sign_in_after_a_pick_clears_nothing() {
+    use yutu_core::sign_in_window::Outcome;
+    let mut s = sign_in_ready();
+    s.like_id("m1");
+    s.persist_like("m1", true);
+    let _ = s.update(Message::SignInWithGoogle);
+    let _ = s.update(Message::ImportChoice(ImportChoice::StartFresh));
+    let _ = s.update(Message::SignInWindowClosed(Outcome::Cancelled));
+    assert!(s.liked.contains("m1"));
+    assert!(s.sign_in_choice.is_none(), "the pick dies with the window");
+    assert!(LibraryStore::open(&s.library_path)
+        .unwrap()
+        .liked_ids()
+        .unwrap()
+        .contains(&"m1".to_string()));
+}
+
+#[cfg(feature = "innertube")]
+#[test]
+fn start_fresh_clears_library_and_stale_pushes_then_imports() {
+    let mut s = sign_in_ready();
+    s.like_id("m1");
+    s.persist_like("m1", true);
+    seed_server_list(&mut s, "PLold1", "Old");
+    let store = LibraryStore::open(&s.library_path).unwrap();
+    // The live failure: queued unlikes and real list deletes replayed
+    // against the new sign-in.
+    store
+        .record_pending("unlike", None, Some("m9"), None)
+        .unwrap();
+    store
+        .record_pending("delete", Some("PLold1"), None, None)
+        .unwrap();
+    // A list the user once stopped syncing (its copy dies with the
+    // reset): the fresh import must bring it back.
+    seed_server_list(&mut s, "PLstopped1", "Rave");
+    let _ = s.update(Message::StopPlaylistSync("PLstopped1".into()));
+    sign_in_with_choice(&mut s, ImportChoice::StartFresh);
+    assert!(s.liked.is_empty() && s.liked_order.is_empty());
+    assert!(s.user_playlists.is_empty());
+    assert!(!s.import_keep_local);
+    assert!(s.import_active, "the import starts right after the reset");
+    let store = LibraryStore::open(&s.library_path).unwrap();
+    assert!(store.pending_ops().unwrap().is_empty());
+    assert!(store.liked_ids().unwrap().is_empty());
+    assert!(store.user_playlists().unwrap().is_empty());
+    assert!(store.unsynced_playlists().unwrap().is_empty());
+    let _ = s.update(Message::ImportStageReady {
+        kind: ImportKind::SignIn,
+        result: Ok(staged(vec![], vec![], vec![("PLstopped1", "Rave")])),
+    });
+    // The header passes the skip filter: its fetch is under way.
+    assert_eq!(
+        s.import_total, 1,
+        "a stopped list comes back on a fresh start"
+    );
+}
+
+#[cfg(feature = "innertube")]
+#[test]
+fn keep_playlists_turns_lists_missing_from_the_account_into_local_copies() {
+    let mut s = sign_in_ready();
+    s.like_id("m1");
+    seed_server_list(&mut s, "PLgone", "Gone");
+    seed_server_list(&mut s, "PLkept", "Kept");
+    let _ = s.update(Message::CreatePlaylist("Mine".into()));
+    LibraryStore::open(&s.library_path)
+        .unwrap()
+        .record_pending("remove", Some("PLkept"), Some("m1"), None)
+        .unwrap();
+    sign_in_with_choice(&mut s, ImportChoice::KeepPlaylists);
+    assert!(s.import_keep_local);
+    assert!(s.liked.is_empty(), "favorites come from the account");
+    assert_eq!(s.user_playlists.len(), 3);
+    assert!(LibraryStore::open(&s.library_path)
+        .unwrap()
+        .pending_ops()
+        .unwrap()
+        .is_empty());
+    let _ = s.update(Message::ImportStageReady {
+        kind: ImportKind::SignIn,
+        result: Ok(staged(vec![], vec![], vec![("PLkept", "Kept")])),
+    });
+    assert!(!s.import_keep_local, "the pick is consumed by this run");
+    // Still on the account: stays synced. Gone from it: kept locally.
+    assert_eq!(
+        s.playlist_sync_state("PLkept"),
+        Some(PlaylistSyncState::Synced)
+    );
+    let gone = s.user_playlists.iter().find(|p| p.title == "Gone").unwrap();
+    assert_eq!(
+        s.playlist_sync_state(&gone.id),
+        Some(PlaylistSyncState::Local)
+    );
+    assert_eq!(gone.tracks.len(), 1);
+    let mine = s.user_playlists.iter().find(|p| p.title == "Mine").unwrap();
+    assert_eq!(
+        s.playlist_sync_state(&mine.id),
+        Some(PlaylistSyncState::Local)
+    );
+    // Disk agrees (restarts keep the copy).
+    let stored = LibraryStore::open(&s.library_path)
+        .unwrap()
+        .user_playlists()
+        .unwrap();
+    assert!(stored.iter().any(|p| p.title == "Gone" && p.id == gone.id));
+}
+
+#[cfg(feature = "innertube")]
+#[test]
+fn fresh_sign_in_with_nothing_local_still_drops_stale_pushes() {
+    use yutu_core::sign_in_window::Outcome;
+    let mut s = sign_in_ready();
+    LibraryStore::open(&s.library_path)
+        .unwrap()
+        .record_pending("delete", Some("PLreal"), None, None)
+        .unwrap();
+    let _ = s.update(Message::SignInWithGoogle);
+    assert!(s.pending_import_choice.is_none(), "nothing to ask about");
+    assert!(s.sign_in_open);
+    let _ = s.update(Message::SignInWindowClosed(Outcome::Signed(
+        "SID=a; SAPISID=b".into(),
+    )));
+    assert!(s.import_active);
+    assert!(LibraryStore::open(&s.library_path)
+        .unwrap()
+        .pending_ops()
+        .unwrap()
+        .is_empty());
+}
+
+#[cfg(feature = "innertube")]
+#[test]
+fn ctl_sign_in_answers_the_library_choice() {
+    let mut s = sign_in_ready();
+    s.like_id("m1");
+    control_call(&mut s, "sign-in keep").unwrap();
+    assert!(s.pending_import_choice.is_none());
+    assert!(s.sign_in_open);
+    assert_eq!(s.sign_in_choice, Some(ImportChoice::KeepPlaylists));
+}
+
+#[cfg(feature = "innertube")]
+#[test]
+fn deleting_a_stopped_copy_forgets_its_record_and_pushes() {
+    let mut s = test_state();
+    seed_server_list(&mut s, "PLserver1", "Road");
+    let _ = s.update(Message::StopPlaylistSync("PLserver1".into()));
+    let local = s.user_playlists[0].id.clone();
+    LibraryStore::open(&s.library_path)
+        .unwrap()
+        .record_pending("create", Some(&local), None, Some("Road"))
+        .unwrap();
+    let _ = s.update(Message::DeletePlaylist(local.clone()));
+    assert!(s.user_playlists.is_empty());
+    assert!(!s.unsynced_playlists.contains("PLserver1"));
+    let store = LibraryStore::open(&s.library_path).unwrap();
+    assert!(store.unsynced_playlists().unwrap().is_empty());
+    assert!(store.pending_ops().unwrap().is_empty(), "nothing replays");
+    // The next sync imports the server list again.
+    let _ = s.update(Message::ImportStageReady {
+        kind: ImportKind::Sync,
+        result: Ok(staged(vec![], vec![], vec![("PLserver1", "Road")])),
+    });
+    assert_eq!(s.import_total, 1);
+}
+
+#[cfg(feature = "innertube")]
+#[test]
+fn an_uploaded_copy_carries_its_stopped_sync_record() {
+    let mut s = test_state();
+    seed_server_list(&mut s, "PLserver1", "Road");
+    let _ = s.update(Message::StopPlaylistSync("PLserver1".into()));
+    let local = s.user_playlists[0].id.clone();
+    let _ = s.update(Message::ServerPlaylistCreated {
+        local_id: local,
+        title: "Road".into(),
+        seeded: vec!["m1".into()],
+        result: Ok("PLuploaded1".into()),
+    });
+    // Still skipped while the uploaded copy lives...
+    assert!(s.unsynced_playlists.contains("PLserver1"));
+    // ...and freed once it is deleted.
+    let _ = s.update(Message::DeletePlaylist("PLuploaded1".into()));
+    assert!(!s.unsynced_playlists.contains("PLserver1"));
+    assert!(LibraryStore::open(&s.library_path)
+        .unwrap()
+        .unsynced_playlists()
+        .unwrap()
+        .is_empty());
+}
+
+#[cfg(feature = "innertube")]
+#[test]
+fn stop_syncing_keeps_a_local_copy_and_syncs_skip_the_server_list() {
+    let mut s = test_state();
+    seed_server_list(&mut s, "PLserver1", "Road");
+    s.go(Route::PlaylistDetail("PLserver1".into()));
+    let _ = s.update(Message::StopPlaylistSync("PLserver1".into()));
+    let copy = s.user_playlists.iter().find(|p| p.title == "Road").unwrap();
+    let local = copy.id.clone();
+    assert_ne!(local, "PLserver1");
+    assert_eq!(copy.tracks.len(), 1);
+    assert_eq!(
+        s.playlist_sync_state(&local),
+        Some(PlaylistSyncState::Local)
+    );
+    // The open page follows the list (no dead route).
+    assert_eq!(s.route, Route::PlaylistDetail(local.clone()));
+    assert!(s.unsynced_playlists.contains("PLserver1"));
+    let store = LibraryStore::open(&s.library_path).unwrap();
+    assert_eq!(store.unsynced_playlists().unwrap(), vec!["PLserver1"]);
+    // A later sync never pulls the server list back as a twin.
+    let _ = s.update(Message::ImportStageReady {
+        kind: ImportKind::Sync,
+        result: Ok(staged(
+            vec![],
+            vec![],
+            vec![("PLserver1", "Road"), ("PLother1", "A")],
+        )),
+    });
+    assert_eq!(s.import_total, 1);
+    assert!(s.user_playlists.iter().all(|p| p.id != "PLserver1"));
+    assert!(s.user_playlists.iter().any(|p| p.id == local));
+    // Restarts remember the skip list.
+    let (again, _) = AppState::with_library_path(s.library_path.clone());
+    assert!(again.unsynced_playlists.contains("PLserver1"));
+    // Stopping a local list is a no-op.
+    let before = s.user_playlists.clone();
+    let _ = s.update(Message::StopPlaylistSync(local));
+    assert_eq!(s.user_playlists, before);
+}
+
+#[cfg(feature = "innertube")]
+#[test]
+fn upload_state_clears_when_the_create_replies() {
+    let mut s = test_state();
+    let _ = s.update(Message::CreatePlaylist("Mine".into()));
+    let id = s.user_playlists[0].id.clone();
+    s.uploading_playlists.insert(id.clone());
+    assert_eq!(
+        s.playlist_sync_state(&id),
+        Some(PlaylistSyncState::Uploading)
+    );
+    // Uploading lists never upload twice.
+    let _ = s.update(Message::UploadPlaylist(id.clone()));
+    assert_eq!(s.uploading_playlists.len(), 1);
+    let _ = s.update(Message::ServerPlaylistCreated {
+        local_id: id.clone(),
+        title: "Mine".into(),
+        seeded: vec![],
+        result: Err("offline".into()),
+    });
+    assert!(s.uploading_playlists.is_empty());
+    assert_eq!(s.playlist_sync_state(&id), Some(PlaylistSyncState::Local));
+    let _ = s.update(Message::ServerPlaylistCreated {
+        local_id: id.clone(),
+        title: "Mine".into(),
+        seeded: vec![],
+        result: Ok("PLcreated1".into()),
+    });
+    assert_eq!(
+        s.playlist_sync_state("PLcreated1"),
+        Some(PlaylistSyncState::Synced)
+    );
+    // Favorites syncs as likes, never as a list.
+    assert_eq!(s.playlist_sync_state(AppState::FAVORITES_ID), None);
+}
+
+#[cfg(feature = "innertube")]
+#[test]
+fn replay_skips_rows_that_would_push_nothing() {
+    let mut s = test_state();
+    let _ = s.update(Message::CreatePlaylist("Mine".into()));
+    let shell = s.user_playlists[0].id.clone();
+    let op = |op: &str, pid: Option<&str>, tid: Option<&str>, title: Option<&str>| {
+        yutu_core::PendingOp {
+            op: op.into(),
+            playlist_id: pid.map(String::from),
+            track_id: tid.map(String::from),
+            title: title.map(String::from),
+        }
+    };
+    assert!(s.replayable(&op("unlike", None, Some("m1"), None)));
+    assert!(s.replayable(&op("remove", Some("PLremote1"), Some("m1"), None)));
+    assert!(s.replayable(&op("create", Some(&shell), None, Some("Mine"))));
+    // Local shells never take list edits; gone shells never create.
+    assert!(!s.replayable(&op("add", Some(&shell), Some("m1"), None)));
+    assert!(!s.replayable(&op("create", Some("u999"), None, Some("Gone"))));
+    assert!(!s.replayable(&op("rename", Some("PLremote1"), None, Some("T"))));
+    assert!(!s.replayable(&op("bogus", None, None, None)));
+}
+
+#[cfg(feature = "innertube")]
+#[test]
+fn control_playlist_sync_reports_state_and_refuses_honestly() {
+    let mut s = test_state();
+    seed_server_list(&mut s, "PLserver1", "Road");
+    let _ = s.update(Message::CreatePlaylist("Mine".into()));
+    let local = s.user_playlists[1].id.clone();
+    let lists = control_call(&mut s, "playlists").unwrap();
+    let sync_of = |lists: &serde_json::Value, id: &str| {
+        lists
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["id"] == id)
+            .map(|p| p["sync"].clone())
+    };
+    assert_eq!(sync_of(&lists, "PLserver1").unwrap(), "synced");
+    assert_eq!(sync_of(&lists, &local).unwrap(), "local");
+    s.cookie_logged_in = false;
+    s.logged_in = false;
+    assert!(control_call(&mut s, &format!("playlist-sync {local} upload")).is_err());
+    assert!(control_call(&mut s, &format!("playlist-sync {local} stop")).is_err());
+    assert!(control_call(&mut s, "playlist-sync nope stop").is_err());
+    control_call(&mut s, "playlist-sync PLserver1 stop").unwrap();
+    assert!(s.unsynced_playlists.contains("PLserver1"));
 }
 
 #[test]
@@ -13790,8 +15775,43 @@ fn blur_decode_records_cover_tones() {
         rgba: Some([250u8, 250, 250, 255].repeat(px)),
     });
     assert!(s.art_blur.contains_key(&url));
-    let (light, _) = s.art_blur_tone[&url];
-    assert_eq!(light, yutu_core::theme::Rgba::rgb(250, 250, 250));
+    // The lava blobs drift over the glow: the light tone is the
+    // brightest of the cover and its (lifted) blobs.
+    let lava = &s.art_lava[&url];
+    let (light, dark) = s.art_blur_tone[&url];
+    assert_eq!(light, lava.brightest());
+    assert!(light.luminance() >= yutu_core::theme::Rgba::rgb(250, 250, 250).luminance());
+    assert_eq!(dark, yutu_core::theme::Rgba::rgb(250, 250, 250));
+}
+
+#[test]
+fn cover_glows_drift_on_pages_and_now_playing() {
+    let mut s = test_state();
+    let _ = s.update(Message::WindowResized(iced::Size::new(1280.0, 800.0)));
+    let _ = s.update(Message::CreatePlaylist("Glow".into()));
+    let i = s
+        .user_playlists
+        .iter()
+        .position(|p| p.title == "Glow")
+        .unwrap();
+    let mut t = mk_track("g1", "First", "A");
+    t.thumbnail_url = Some("https://example.invalid/lava.jpg".into());
+    s.user_playlists[i].tracks = vec![t];
+    let pid = s.user_playlists[i].id.clone();
+    let _ = s.update(Message::OpenPlaylist(pid));
+    assert!(s.page_lava().is_none());
+    assert!(!s.lava_running());
+    let url = s.page_backdrop_url().unwrap();
+    let px = (ART_BLUR_PX * ART_BLUR_PX) as usize;
+    let _ = s.update(Message::ArtBlurReady {
+        url,
+        rgba: Some([30u8, 120, 200, 255].repeat(px)),
+    });
+    assert!(s.page_lava().is_some());
+    assert!(s.lava_running());
+    // Scrolled past the band and nothing playing: rests.
+    let _ = s.update(Message::Scrolled("body", PAGE_BACKDROP_H + 1.0));
+    assert!(!s.lava_running());
 }
 
 /// Opener guard: `open::that` blocks until the launched opener exits
@@ -14453,8 +16473,9 @@ right = ["queue", "radio", "volume"]
     ] {
         assert!(seen.iter().any(|m| m == want), "{want} missing: {seen:?}");
     }
-    // Left out of the theme: no like, shuffle, repeat, lyrics.
-    for gone in ["Like", "ToggleShuffle", "CycleRepeat", "ToggleDrawer"] {
+    // Left out of the theme: no like, shuffle, repeat. (ToggleDrawer
+    // is not checked: the bar's blank space sends it on purpose.)
+    for gone in ["Like", "ToggleShuffle", "CycleRepeat"] {
         assert!(
             !seen.iter().any(|m| m == gone),
             "{gone} still there: {seen:?}"
@@ -14762,6 +16783,282 @@ fn no_widget_swallows_mouse_side_buttons() {
     }
 }
 
+/// A state where "Sign in with Google" can run: signed out, a helper
+/// path set (never spawned: tests drive the messages directly).
+#[cfg(feature = "innertube")]
+fn sign_in_ready() -> AppState {
+    let mut s = test_state();
+    s.cookie_logged_in = false;
+    s.logged_in = false;
+    s.sign_in_helper = Some(std::path::PathBuf::from("/nonexistent/yutu-mux-login"));
+    s
+}
+
+#[cfg(feature = "innertube")]
+#[test]
+fn sign_in_window_needs_its_helper_and_a_signed_out_idle_app() {
+    use yutu_core::sign_in_window::Outcome;
+    let mut s = sign_in_ready();
+    s.sign_in_helper = None;
+    let _ = s.update(Message::SignInWithGoogle);
+    assert!(!s.sign_in_open && !s.login_busy, "no helper, no window");
+
+    let mut s = sign_in_ready();
+    s.cookie_logged_in = true;
+    let _ = s.update(Message::SignInWithGoogle);
+    assert!(!s.sign_in_open, "already signed in");
+
+    let mut s = sign_in_ready();
+    s.import_active = true;
+    let _ = s.update(Message::SignInWithGoogle);
+    assert!(!s.sign_in_open, "an import is running");
+
+    let mut s = sign_in_ready();
+    let _ = s.update(Message::SignInWithGoogle);
+    assert!(s.sign_in_open && s.login_busy);
+    // A second press while the window is open opens nothing more.
+    let _ = s.update(Message::SignInWithGoogle);
+    assert!(s.sign_in_open);
+    let _ = s.update(Message::SignInWindowClosed(Outcome::Cancelled));
+    assert!(!s.sign_in_open && !s.login_busy);
+    assert!(!s.import_active, "cancel imports nothing");
+}
+
+#[cfg(feature = "innertube")]
+#[test]
+fn sign_in_window_session_starts_the_import() {
+    use yutu_core::sign_in_window::Outcome;
+    let mut s = sign_in_ready();
+    let _ = s.update(Message::SignInWithGoogle);
+    let _ = s.update(Message::SignInWindowClosed(Outcome::Signed(
+        "SID=a; SAPISID=b".into(),
+    )));
+    assert!(!s.sign_in_open);
+    assert!(s.login_busy && s.import_active, "the import runs");
+    // The base stage lands under the sign-in name.
+    let _ = s.update(Message::ImportStageReady {
+        kind: ImportKind::SignIn,
+        result: Ok(staged(
+            vec![mk_track("g1", "Signed Song", "Someone")],
+            vec!["g1".into()],
+            vec![],
+        )),
+    });
+    assert!(s.liked.contains("g1"));
+    assert!(s.status.contains("Sign-in"), "{}", s.status);
+}
+
+#[cfg(feature = "innertube")]
+#[test]
+fn sign_in_window_failures_read_as_sign_in_failures() {
+    use yutu_core::sign_in_window::Outcome;
+    // The window failed (no web engine, a crash).
+    let mut s = sign_in_ready();
+    let _ = s.update(Message::SignInWithGoogle);
+    let _ = s.update(Message::SignInWindowClosed(Outcome::Failed(
+        "could not start the system web view".into(),
+    )));
+    assert!(!s.login_busy && !s.import_active);
+    #[cfg(not(feature = "debug-panel"))]
+    assert_eq!(s.status, "Sign-in failed");
+    #[cfg(feature = "debug-panel")]
+    assert!(s.status.contains("system web view"), "{}", s.status);
+    assert!(s.language.is_failure_line(&s.status));
+
+    // A header the cookie checks refuse never starts an import.
+    let mut s = sign_in_ready();
+    let _ = s.update(Message::SignInWithGoogle);
+    let _ = s.update(Message::SignInWindowClosed(Outcome::Signed("SID=a".into())));
+    assert!(!s.login_busy && !s.import_active);
+    assert!(s.status.starts_with("Sign-in failed"), "{}", s.status);
+
+    // The library pull behind a good session failed.
+    let mut s = sign_in_ready();
+    let _ = s.update(Message::SignInWindowClosed(Outcome::Signed(
+        "SID=a; SAPISID=b".into(),
+    )));
+    let _ = s.update(Message::ImportStageReady {
+        kind: ImportKind::SignIn,
+        result: Err("boom".into()),
+    });
+    assert!(!s.login_busy && !s.import_active);
+    assert!(s.status.starts_with("Sign-in failed"), "{}", s.status);
+}
+
+#[cfg(feature = "innertube")]
+#[test]
+fn sign_in_window_closing_by_itself_refocuses_the_app() {
+    use yutu_core::sign_in_window::Outcome;
+    let main = iced::window::Id::unique();
+    // Failed: the window closed on its own, the app comes back (with
+    // nothing else to run, the focus work is all the task holds).
+    let mut s = sign_in_ready();
+    s.main_window = Some(main);
+    let t = s.update(Message::SignInWindowClosed(Outcome::Failed("x".into())));
+    assert!(t.units() >= 2, "un-minimize + focus");
+    // Signed in: the focus rides along with the library import.
+    let mut s = sign_in_ready();
+    s.main_window = Some(main);
+    let t = s.update(Message::SignInWindowClosed(Outcome::Signed(
+        "SID=a; SAPISID=b".into(),
+    )));
+    let import_only = {
+        let mut s = sign_in_ready();
+        s.update(Message::SignInWindowClosed(Outcome::Signed(
+            "SID=a; SAPISID=b".into(),
+        )))
+        .units()
+    };
+    assert!(t.units() >= import_only + 2, "focus joins the import");
+    // Cancelled: the user closed it themselves, focus stays theirs.
+    let mut s = sign_in_ready();
+    s.main_window = Some(main);
+    let t = s.update(Message::SignInWindowClosed(Outcome::Cancelled));
+    assert_eq!(t.units(), 0);
+}
+
+#[cfg(feature = "innertube")]
+#[test]
+fn settings_offers_google_sign_in_only_with_the_helper() {
+    let size = iced::Size::new(1280.0, 4000.0);
+    let mut s = sign_in_ready();
+    let _ = s.update(Message::WindowResized(size));
+    let _ = s.update(Message::Navigate(Route::Settings));
+    let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), size, s.view());
+    sim.click("Sign in with Google")
+        .expect("the button shows with the helper");
+    let msgs: Vec<Message> = sim.into_messages().collect();
+    assert!(
+        msgs.iter().any(|m| matches!(m, Message::SignInWithGoogle)),
+        "{msgs:?}"
+    );
+    // The Google button is the only login: no cookie file picker.
+    {
+        let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), size, s.view());
+        assert!(sim.find("Choose cookies.txt file…").is_err());
+    }
+
+    s.sign_in_helper = None;
+    let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), size, s.view());
+    assert!(
+        sim.find("Sign in with Google").is_err(),
+        "no helper, no button"
+    );
+    assert!(sim.find("Choose cookies.txt file…").is_err());
+    assert!(
+        sim.find(s.language.sign_in_unavailable().as_str()).is_ok(),
+        "no helper: say the window is missing"
+    );
+}
+
+#[cfg(feature = "innertube")]
+#[test]
+fn control_sign_in_opens_the_window_or_says_why_not() {
+    let mut s = sign_in_ready();
+    s.sign_in_helper = None;
+    let err = control_call(&mut s, "sign-in").unwrap_err();
+    assert!(err.contains("not installed"), "{err}");
+    let st = control_call(&mut s, "state").unwrap();
+    assert_eq!(st["account"]["sign_in_available"], false);
+
+    let mut s = sign_in_ready();
+    control_call(&mut s, "sign-in").unwrap();
+    assert!(s.sign_in_open);
+    let st = control_call(&mut s, "state").unwrap();
+    assert_eq!(st["account"]["sign_in_window"], true);
+    assert_eq!(st["account"]["signed_in"], false);
+    let err = control_call(&mut s, "sign-in").unwrap_err();
+    assert!(err.contains("already running"), "{err}");
+
+    let mut s = sign_in_ready();
+    s.cookie_logged_in = true;
+    let err = control_call(&mut s, "sign-in").unwrap_err();
+    assert!(err.contains("already signed in"), "{err}");
+}
+
+#[cfg(feature = "innertube")]
+#[test]
+fn cookie_refresh_waits_for_the_keychain_and_its_interval() {
+    use std::time::{Duration, Instant};
+    let now = Instant::now();
+    let interval = Duration::from_secs(yutu_core::cookie_refresh::REFRESH_INTERVAL_SECS);
+    // Right away once signed in and the keychain was read this run.
+    assert!(refresh_due(true, true, None, now));
+    // Never the reason for a keychain prompt, never while signed out
+    // or while one is in flight.
+    assert!(!refresh_due(true, false, None, now));
+    assert!(!refresh_due(false, true, None, now));
+    // Then once per interval.
+    let last = now - interval + Duration::from_secs(1);
+    assert!(!refresh_due(true, true, Some(last), now));
+    assert!(refresh_due(true, true, Some(now - interval), now));
+}
+
+#[cfg(feature = "innertube")]
+#[test]
+fn cookie_refresh_answers_belong_to_their_session() {
+    use yutu_core::cookie_refresh::RefreshError;
+    let mut s = test_state();
+    s.cookie_logged_in = true;
+    s.cookie_refresh_busy = true;
+    let gen = s.session_gen;
+
+    // A hiccup keeps the session; the next interval retries.
+    let _ = s.update(Message::CookieRefreshed {
+        gen,
+        result: Err(RefreshError::Failed("offline".into())),
+    });
+    assert!(s.cookie_logged_in && !s.cookie_refresh_busy);
+    assert!(!s.language.is_failure_line(&s.status), "{}", s.status);
+
+    // Nothing replaced: nothing to do.
+    s.cookie_refresh_busy = true;
+    let _ = s.update(Message::CookieRefreshed {
+        gen,
+        result: Ok(None),
+    });
+    assert!(s.cookie_logged_in && !s.cookie_refresh_busy);
+
+    // A sign-out in between: the old session's answer changes nothing,
+    // not even a revocation.
+    let _ = s.update(Message::CookieLogout);
+    assert_ne!(s.session_gen, gen);
+    s.cookie_logged_in = true; // signed in again since
+    let _ = s.update(Message::CookieRefreshed {
+        gen,
+        result: Err(RefreshError::Revoked),
+    });
+    assert!(
+        s.cookie_logged_in,
+        "a stale answer signed the new session out"
+    );
+
+    // Google ended the current session: signed out, and it says so.
+    let gen = s.session_gen;
+    let _ = s.update(Message::CookieRefreshed {
+        gen,
+        result: Err(RefreshError::Revoked),
+    });
+    assert!(!s.cookie_logged_in);
+    assert!(s.language.is_failure_line(&s.status), "{}", s.status);
+    assert_ne!(s.session_gen, gen, "later answers of it are stale too");
+}
+
+#[cfg(feature = "innertube")]
+#[test]
+fn a_new_sign_in_drops_refreshes_of_the_old_session() {
+    use yutu_core::sign_in_window::Outcome;
+    let mut s = sign_in_ready();
+    s.cookie_refresh_busy = true;
+    let gen = s.session_gen;
+    let _ = s.update(Message::SignInWithGoogle);
+    let _ = s.update(Message::SignInWindowClosed(Outcome::Signed(
+        "SID=a; SAPISID=b".into(),
+    )));
+    assert_ne!(s.session_gen, gen);
+    assert!(!s.cookie_refresh_busy);
+}
+
 fn edge_view(offset_y: f32, content_h: f32) -> ScrollView {
     ScrollView {
         bounds: iced::Rectangle::new(
@@ -14889,4 +17186,1476 @@ fn held_queue_drag_keeps_the_hover_expanded_panel_open() {
     assert!(s.right_latched);
     let _ = s.update(Message::CursorMoved(iced::Point::new(400.0, 300.0)));
     assert!(!s.right_latched);
+}
+
+#[test]
+fn play_report_counts_real_listening_once_per_load() {
+    let mut s = test_state();
+    s.audio = None;
+    s.report_plays = true;
+    s.queue.push(mk_track("dQw4w9WgXcQ", "One", "A"));
+    // Loading or unheard: no time counts.
+    s.loading_track = Some("dQw4w9WgXcQ".into());
+    let _ = s.play_report_tick(2.0);
+    s.loading_track = None;
+    let _ = s.play_report_tick(2.0);
+    assert_eq!(s.report_listened, 0.0, "nothing heard yet");
+    s.heard_audio = true;
+    // Paused time never counts.
+    s.paused = true;
+    let _ = s.play_report_tick(2.0);
+    assert_eq!(s.report_listened, 0.0);
+    s.paused = false;
+    for _ in 0..14 {
+        let _ = s.play_report_tick(2.0);
+    }
+    assert!(!s.report_sent, "28s is not a play yet");
+    let _ = s.play_report_tick(2.0);
+    assert!(s.report_sent, "30s of a 200s song is a play");
+    // Once per load: more listening adds nothing.
+    let _ = s.play_report_tick(2.0);
+    assert_eq!(s.report_listened, 30.0);
+    // A new load starts over.
+    s.reset_play_report();
+    assert!(!s.report_sent);
+    assert_eq!(s.report_listened, 0.0);
+}
+
+#[test]
+fn report_plays_switch_persists_and_defaults_on() {
+    let mut s = test_state();
+    assert!(s.report_plays, "on until the user turns it off");
+    let _ = s.update(Message::SetReportPlays(false));
+    assert!(!s.report_plays);
+    let (reloaded, _) = AppState::with_library_path(s.library_path.clone());
+    assert!(!reloaded.report_plays, "an explicit off survives restarts");
+    let _ = s.update(Message::SetReportPlays(true));
+    let (reloaded, _) = AppState::with_library_path(s.library_path.clone());
+    assert!(reloaded.report_plays);
+}
+
+#[test]
+fn mini_ring_math_maps_angles_to_song_fractions() {
+    use crate::mini_player::{ring_drag_frac, ring_frac, ring_hit, ring_secs};
+    // Clockwise from 12 o'clock (screen y grows down).
+    assert!(ring_frac(0.0, -24.0).abs() < 1e-4);
+    assert!((ring_frac(24.0, 0.0) - 0.25).abs() < 1e-4);
+    assert!((ring_frac(0.0, 24.0) - 0.5).abs() < 1e-4);
+    assert!((ring_frac(-24.0, 0.0) - 0.75).abs() < 1e-4);
+    // The ring band hits; the art center and far corners do not.
+    assert!(ring_hit(0.0, -24.5));
+    assert!(ring_hit(19.0, 0.0));
+    assert!(!ring_hit(0.0, 0.0));
+    assert!(!ring_hit(10.0, 5.0));
+    assert!(!ring_hit(31.0, 0.0));
+    // Crossing 12 o'clock pins to the end the drag came from.
+    assert_eq!(ring_drag_frac(0.95, 0.02), 1.0);
+    assert_eq!(ring_drag_frac(0.03, 0.97), 0.0);
+    assert_eq!(ring_drag_frac(0.40, 0.45), 0.45);
+    // Whole seconds, clamped to the song.
+    assert_eq!(ring_secs(0.25, 200.0), 50.0);
+    assert_eq!(ring_secs(1.2, 200.0), 200.0);
+    assert_eq!(ring_secs(0.5, 0.0), 0.0);
+}
+
+/// Pressing the mini player's progress ring previews a seek to that
+/// point and release commits; the art inside still drags the window.
+#[test]
+fn mini_ring_drags_to_seek() {
+    let (mut s, dir) = theme_test_state();
+    let mut t = mk_track("r1", "Title", "Artist");
+    t.duration_secs = 200;
+    s.queue.push(t);
+    s.queue.jump_to(0);
+    s.position_secs = 30.0;
+    let _ = s.update(Message::OpenMiniPlayer);
+    let platform = crate::mini_player::MiniPlatform::X11;
+    if let Some(m) = s.mini.as_mut() {
+        m.platform = platform;
+    }
+    let size = crate::mini_player::mini_window_size(false, 1.0, platform);
+    // Ring center: margin + half the 60px ring canvas (the header's
+    // left pad is taken by the canvas's knob room); vertically margin
+    // + chip row + gap + half the 60px pill.
+    let center = iced::Point::new(10.0 + 30.0, 10.0 + 26.0 + 6.0 + 30.0);
+    let run = |at: iced::Point| {
+        let mut sim =
+            iced_test::Simulator::with_size(iced::Settings::default(), size, s.mini_view());
+        sim.point_at(at);
+        let _ = sim.simulate(iced_test::simulator::click());
+        sim.into_messages()
+            .map(|m| format!("{m:?}"))
+            .collect::<Vec<_>>()
+    };
+    // 3 o'clock on the ring: a quarter of the 200s song.
+    let got = run(iced::Point::new(center.x + 24.0, center.y));
+    assert!(got.iter().any(|m| m == "SeekPreview(50.0)"), "{got:?}");
+    assert!(got.iter().any(|m| m == "SeekRelease"), "{got:?}");
+    assert!(!got.iter().any(|m| m == "MiniDrag"), "{got:?}");
+    // The art center still drags the window and never seeks.
+    let got = run(center);
+    assert!(got.iter().any(|m| m == "MiniDrag"), "{got:?}");
+    assert!(!got.iter().any(|m| m.starts_with("Seek")), "{got:?}");
+    // The messages land as a real seek.
+    let _ = s.update(Message::SeekPreview(50.0));
+    let _ = s.update(Message::SeekRelease);
+    assert!((s.position_secs - 50.0).abs() < 1e-6);
+    assert!(s.seek_drag.is_none());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn pasted_link_shows_its_song_and_enter_plays_it() {
+    let mut s = test_state();
+    let id = "dQw4w9WgXcQ";
+    let _ = s.update(Message::HomeSearchChanged(format!(
+        "https://music.youtube.com/watch?v={id}&si=x"
+    )));
+    // A link never searches as text: popup open on a skeleton row.
+    assert!(!s.searching);
+    assert!(s.suggest.is_empty());
+    assert!(s.suggest_open());
+    assert!(s.link_loading());
+    assert!(s.link_lookup.as_ref().is_some_and(|v| v.id == id));
+    let _ = s.view();
+    // Stale answers (older query) are dropped.
+    let gen = s.link_gen;
+    let _ = s.update(Message::LinkResolved {
+        gen: gen.wrapping_sub(1),
+        id: id.into(),
+        tracks: vec![mk_track(id, "Never Gonna Give You Up", "Rick Astley")],
+    });
+    assert!(s.link_hits.is_empty());
+    let _ = s.update(Message::LinkResolved {
+        gen,
+        id: id.into(),
+        tracks: vec![
+            mk_track("other", "Other", "X"),
+            mk_track(id, "Never Gonna Give You Up", "Rick Astley"),
+        ],
+    });
+    assert!(matches!(s.link_hits.first(), Some(LinkHit::Song(t)) if t.id == id));
+    assert_eq!(s.suggest_count(), 1);
+    // The catalog knows it, so the row's right-click menu works.
+    assert!(s.find_track(id).is_some());
+    let _ = s.update(Message::OpenContext(id.into()));
+    assert!(s.context_menu.is_some());
+    let _ = s.update(Message::CloseContext);
+    let _ = s.view();
+    // Enter plays it and closes the popup.
+    let _ = s.update(Message::SuggestPick);
+    assert!(!s.show_suggest);
+    assert_eq!(s.queue.current().map(|t| t.id.as_str()), Some(id));
+}
+
+#[test]
+fn bare_video_id_searches_and_adds_its_song_on_top() {
+    let mut s = test_state();
+    let id = "JWW8KK8kd1I";
+    let _ = s.update(Message::HomeSearchChanged(id.into()));
+    // A bare id could be a word: it still searches as text.
+    #[cfg(feature = "innertube")]
+    assert!(s.searching);
+    assert!(s
+        .link_lookup
+        .as_ref()
+        .is_some_and(|v| v.id == id && !v.link));
+    let _ = s.update(Message::SuggestCompleted {
+        gen: s.suggest_gen,
+        result: Ok(vec!["some text".into()]),
+    });
+    let _ = s.update(Message::LinkResolved {
+        gen: s.link_gen,
+        id: id.into(),
+        tracks: vec![mk_track(id, "Song", "Artist")],
+    });
+    assert_eq!(s.suggest_count(), 2);
+    // Arrows walk the song row first, then the text suggestion.
+    let _ = s.update(Message::SuggestMoveDown);
+    assert_eq!(s.suggest_idx, Some(0));
+    let _ = s.update(Message::SuggestMoveDown);
+    assert_eq!(s.suggest_idx, Some(1));
+    let _ = s.view();
+    // Enter on the text suggestion searches it (link row skipped).
+    let _ = s.update(Message::SuggestPick);
+    assert_eq!(s.search_query, "some text");
+    assert!(s.link_hits.is_empty());
+    assert!(s.queue.current().is_none());
+    // Back to the id: no highlight, Enter plays its song.
+    let _ = s.update(Message::HomeSearchChanged(id.into()));
+    let _ = s.update(Message::LinkResolved {
+        gen: s.link_gen,
+        id: id.into(),
+        tracks: vec![mk_track(id, "Song", "Artist")],
+    });
+    let _ = s.update(Message::SuggestPick);
+    assert_eq!(s.queue.current().map(|t| t.id.as_str()), Some(id));
+}
+
+#[test]
+fn bare_id_that_is_no_video_stays_a_query() {
+    let mut s = test_state();
+    let _ = s.update(Message::HomeSearchChanged("Beethoven-9".into()));
+    let gen = s.link_gen;
+    let _ = s.update(Message::LinkResolved {
+        gen,
+        id: "Beethoven-9".into(),
+        tracks: Vec::new(),
+    });
+    assert!(s.link_hits.is_empty());
+    assert!(!s.link_missing);
+    // Enter submits the text search like any query.
+    let _ = s.update(Message::SuggestPick);
+    assert_eq!(s.route, Route::Search);
+}
+
+#[test]
+fn link_that_names_nothing_says_so() {
+    let mut s = test_state();
+    let _ = s.update(Message::HomeSearchChanged(
+        "https://youtu.be/AAAAAAAAAAA".into(),
+    ));
+    let _ = s.update(Message::LinkResolved {
+        gen: s.link_gen,
+        id: "AAAAAAAAAAA".into(),
+        tracks: Vec::new(),
+    });
+    assert!(s.link_missing);
+    assert!(s.suggest_open());
+    let _ = s.view();
+    let _ = s.update(Message::SuggestPick);
+    assert!(s.queue.current().is_none());
+    // Clearing the field drops it.
+    let _ = s.update(Message::HomeSearchChanged(String::new()));
+    assert!(!s.link_missing);
+    assert!(!s.suggest_open());
+}
+
+// Offline builds browse nothing (the link says so at once).
+#[cfg(feature = "innertube")]
+#[test]
+fn pasted_album_link_shows_the_album_and_enter_opens_it() {
+    let mut s = test_state();
+    let id = "MPREb_LQwx7Jq6u9H";
+    let _ = s.update(Message::HomeSearchChanged(format!(
+        "https://music.youtube.com/browse/{id}"
+    )));
+    assert!(!s.searching);
+    assert!(s.suggest_open());
+    let mut t1 = mk_track("a1", "Come Together", "The Beatles");
+    t1.album = Some("Abbey Road".into());
+    let mut t2 = mk_track("a2", "Something", "The Beatles");
+    t2.album = Some("Abbey Road".into());
+    let _ = s.update(Message::LinkCollectionResolved {
+        gen: s.link_gen,
+        landed: LinkLanded::Album {
+            id: id.into(),
+            result: Ok(vec![t1, t2]),
+        },
+    });
+    let Some(LinkHit::Album(a)) = s.link_hits.first() else {
+        panic!("no album card: {:?}", s.link_hits);
+    };
+    assert_eq!(
+        (a.title.as_str(), a.artist.as_str()),
+        ("Abbey Road", "The Beatles")
+    );
+    // The tracklist already sits in the album cache (no refetch on open).
+    assert!(s.album_live.contains_key(id));
+    let _ = s.view();
+    // Right-click opens the album menu.
+    let _ = s.update(Message::OpenAlbumMenu(id.into()));
+    assert!(s.coll_menu.is_some());
+    let _ = s.update(Message::CloseContext);
+    // Enter opens the album page (no playback).
+    let _ = s.update(Message::SuggestPick);
+    assert_eq!(s.route, Route::Album(id.into()));
+    assert!(!s.show_suggest);
+    assert!(s.queue.current().is_none());
+}
+
+// Offline builds browse nothing (the link says so at once).
+#[cfg(feature = "innertube")]
+#[test]
+fn pasted_artist_and_playlist_links_open_their_pages() {
+    let mut s = test_state();
+    let channel = "UCc4K7bAqpdBP8jh1j9XZAww";
+    let _ = s.update(Message::HomeSearchChanged(format!(
+        "https://music.youtube.com/channel/{channel}"
+    )));
+    let _ = s.update(Message::LinkCollectionResolved {
+        gen: s.link_gen,
+        landed: LinkLanded::Artist {
+            id: channel.into(),
+            result: Ok(yutu_core::ArtistPage {
+                about: Default::default(),
+                actions: Default::default(),
+                name: "The Beatles".into(),
+                thumbnail_url: None,
+                shelves: Vec::new(),
+            }),
+        },
+    });
+    assert!(matches!(s.link_hits.first(), Some(LinkHit::Artist(a)) if a.name == "The Beatles"));
+    let _ = s.view();
+    let _ = s.update(Message::OpenArtistMenu(channel.into()));
+    assert!(s.coll_menu.is_some());
+    let _ = s.update(Message::CloseContext);
+    let _ = s.update(Message::SuggestPick);
+    assert_eq!(s.route, Route::Artist(channel.into()));
+
+    let pl = "PLabcdefghijkl";
+    let _ = s.update(Message::HomeSearchChanged(format!(
+        "https://music.youtube.com/playlist?list={pl}"
+    )));
+    assert!(s.suggest_open());
+    let _ = s.update(Message::LinkCollectionResolved {
+        gen: s.link_gen,
+        landed: LinkLanded::Playlist {
+            id: pl.into(),
+            title: Some("Road trip".into()),
+            result: Ok(vec![mk_track("p1", "One", "A"), mk_track("p2", "Two", "B")]),
+        },
+    });
+    assert!(matches!(s.link_hits.first(), Some(LinkHit::Playlist(p)) if p.title == "Road trip"));
+    assert!(s.remote_playlist_live.contains_key(pl));
+    let _ = s.view();
+    let _ = s.update(Message::OpenSearchPlaylistMenu(pl.into()));
+    assert!(s.coll_menu.is_some());
+    let _ = s.update(Message::CloseContext);
+    let _ = s.update(Message::SuggestPick);
+    assert_eq!(s.route, Route::RemotePlaylist(pl.into()));
+    assert!(s.queue.current().is_none());
+}
+
+#[test]
+fn collection_link_that_names_nothing_says_so() {
+    let mut s = test_state();
+    let _ = s.update(Message::HomeSearchChanged(
+        "https://music.youtube.com/playlist?list=PLnothinghere1".into(),
+    ));
+    let gen = s.link_gen;
+    // An older answer is dropped.
+    let _ = s.update(Message::LinkCollectionResolved {
+        gen: gen.wrapping_sub(1),
+        landed: LinkLanded::Playlist {
+            id: "PLnothinghere1".into(),
+            title: Some("Old".into()),
+            result: Ok(vec![mk_track("p1", "One", "A")]),
+        },
+    });
+    assert!(s.link_hits.is_empty());
+    let _ = s.update(Message::LinkCollectionResolved {
+        gen,
+        landed: LinkLanded::Playlist {
+            id: "PLnothinghere1".into(),
+            title: None,
+            result: Err("gone".into()),
+        },
+    });
+    assert!(s.link_hits.is_empty());
+    assert!(s.link_missing);
+    let _ = s.update(Message::SuggestPick);
+    assert_ne!(s.route, Route::Search);
+}
+
+#[test]
+fn enter_while_a_link_loads_acts_once_it_lands() {
+    // Song: Enter early, then it plays when the lookup lands.
+    let mut s = test_state();
+    let id = "dQw4w9WgXcQ";
+    let _ = s.update(Message::HomeSearchChanged(format!("https://youtu.be/{id}")));
+    let _ = s.update(Message::SuggestPick);
+    assert!(s.link_enter_pending);
+    assert!(s.queue.current().is_none());
+    assert_ne!(s.route, Route::Search);
+    let _ = s.update(Message::LinkResolved {
+        gen: s.link_gen,
+        id: id.into(),
+        tracks: vec![mk_track(id, "Song", "Artist")],
+    });
+    assert!(!s.link_enter_pending);
+    assert!(!s.show_suggest);
+    assert_eq!(s.queue.current().map(|t| t.id.as_str()), Some(id));
+
+    // Typing again drops a pending Enter.
+    let _ = s.update(Message::HomeSearchChanged(
+        "https://youtu.be/AAAAAAAAAAA".into(),
+    ));
+    let _ = s.update(Message::SuggestPick);
+    assert!(s.link_enter_pending);
+    let _ = s.update(Message::HomeSearchChanged(
+        "https://youtu.be/BBBBBBBBBBB".into(),
+    ));
+    assert!(!s.link_enter_pending);
+
+    // A link that names nothing: the early Enter does nothing.
+    let _ = s.update(Message::SuggestPick);
+    let _ = s.update(Message::LinkResolved {
+        gen: s.link_gen,
+        id: "BBBBBBBBBBB".into(),
+        tracks: Vec::new(),
+    });
+    assert!(s.link_missing);
+    assert_eq!(s.queue.current().map(|t| t.id.as_str()), Some(id));
+    assert_ne!(s.route, Route::Search);
+
+    // A bare id that names nothing: the early Enter searches it.
+    let _ = s.update(Message::HomeSearchChanged("Beethoven-9".into()));
+    let _ = s.update(Message::SuggestPick);
+    assert!(s.link_enter_pending);
+    let _ = s.update(Message::LinkResolved {
+        gen: s.link_gen,
+        id: "Beethoven-9".into(),
+        tracks: Vec::new(),
+    });
+    assert_eq!(s.route, Route::Search);
+}
+
+#[cfg(feature = "innertube")]
+#[test]
+fn enter_while_an_artist_link_loads_opens_the_page() {
+    let mut s = test_state();
+    let _ = s.update(Message::HomeSearchChanged(
+        "https://music.youtube.com/@staticx".into(),
+    ));
+    assert!(s.link_loading());
+    let _ = s.view();
+    let _ = s.update(Message::SuggestPick);
+    assert!(s.link_enter_pending);
+    let channel = "UC78hVSliukmLMdERG-FvwCw";
+    let _ = s.update(Message::LinkCollectionResolved {
+        gen: s.link_gen,
+        landed: LinkLanded::Artist {
+            id: channel.into(),
+            result: Ok(yutu_core::ArtistPage {
+                about: Default::default(),
+                actions: Default::default(),
+                name: "Static-X".into(),
+                thumbnail_url: None,
+                shelves: Vec::new(),
+            }),
+        },
+    });
+    assert_eq!(s.route, Route::Artist(channel.into()));
+    assert!(!s.show_suggest);
+}
+
+#[cfg(feature = "innertube")]
+#[test]
+fn at_name_searches_artists_with_the_handle_first() {
+    let mut s = test_state();
+    let _ = s.update(Message::HomeSearchChanged("@staticx".into()));
+    // Never a text search: artist skeletons until the debounce runs.
+    assert!(!s.searching);
+    assert!(s.link_loading());
+    assert!(s.suggest_open());
+    let _ = s.view();
+    // A stale debounce (older keystroke) fetches nothing.
+    let gen = s.link_gen;
+    let _ = s.update(Message::LinkDebounced {
+        gen: gen.wrapping_sub(1),
+    });
+    let artist = |id: &str, name: &str| Artist {
+        id: id.into(),
+        name: name.into(),
+        thumbnail_url: None,
+    };
+    let _ = s.update(Message::LinkCollectionResolved {
+        gen,
+        landed: LinkLanded::Artists {
+            channel: Some("UC78hVSliukmLMdERG-FvwCw".into()),
+            page: None,
+            artists: Ok(vec![
+                artist("UCaaaaaaaaaaaaaaaaaaaaaa", "Static Major"),
+                artist("UC78hVSliukmLMdERG-FvwCw", "Static-X"),
+            ]),
+        },
+    });
+    // The exact handle leads.
+    let names: Vec<&str> = s
+        .link_hits
+        .iter()
+        .map(|h| match h {
+            LinkHit::Artist(a) => a.name.as_str(),
+            _ => "",
+        })
+        .collect();
+    assert_eq!(names, ["Static-X", "Static Major"]);
+    assert_eq!(s.suggest_count(), 2);
+    let _ = s.view();
+    // Arrows reach the second row; Enter opens it.
+    let _ = s.update(Message::SuggestMoveDown);
+    let _ = s.update(Message::SuggestMoveDown);
+    let _ = s.update(Message::SuggestPick);
+    assert_eq!(s.route, Route::Artist("UCaaaaaaaaaaaaaaaaaaaaaa".into()));
+    // The rows' artists are known, so their right-click menu works.
+    let _ = s.update(Message::OpenArtistMenu("UC78hVSliukmLMdERG-FvwCw".into()));
+    assert!(s.coll_menu.is_some());
+}
+
+#[cfg(feature = "innertube")]
+#[test]
+fn at_name_handle_missing_from_results_is_fetched_and_leads() {
+    let mut s = test_state();
+    let _ = s.update(Message::HomeSearchChanged("@staticx".into()));
+    let _ = s.update(Message::LinkCollectionResolved {
+        gen: s.link_gen,
+        landed: LinkLanded::Artists {
+            channel: Some("UC78hVSliukmLMdERG-FvwCw".into()),
+            page: Some(yutu_core::ArtistPage {
+                about: Default::default(),
+                actions: Default::default(),
+                name: "Static-X".into(),
+                thumbnail_url: None,
+                shelves: Vec::new(),
+            }),
+            artists: Err("search failed".into()),
+        },
+    });
+    assert!(matches!(s.link_hits.first(), Some(LinkHit::Artist(a)) if a.name == "Static-X"));
+    let _ = s.update(Message::SuggestPick);
+    assert_eq!(s.route, Route::Artist("UC78hVSliukmLMdERG-FvwCw".into()));
+}
+
+#[test]
+fn popup_top_results_mix_artists_with_songs() {
+    let mut s = test_state();
+    let _ = s.update(Message::HomeSearchChanged("queen".into()));
+    let tracks = vec![
+        mk_track("q1", "Bohemian Rhapsody", "Queen"),
+        mk_track("q2", "Don't Stop Me Now", "Queen"),
+    ];
+    let artists = vec![Artist {
+        id: "UCqueen".into(),
+        name: "Queen".into(),
+        thumbnail_url: None,
+    }];
+    let mixed = |kind: u8, id: &str| yutu_core::MixedRef {
+        kind,
+        id: id.into(),
+    };
+    // The server ranks the artist first, then the songs.
+    let all = SearchBundle {
+        all: SearchAll {
+            top: Some(yutu_core::TopHit {
+                kind: TopKind::Artist,
+                id: "UCqueen".into(),
+                title: "Queen".into(),
+                artist: String::new(),
+                thumbnail_url: None,
+                plays: None,
+            }),
+            tracks: tracks.clone(),
+            artists: artists.clone(),
+            albums: Vec::new(),
+            playlists: Vec::new(),
+            mixed: vec![mixed(1, "UCqueen"), mixed(0, "q1"), mixed(0, "q2")],
+        },
+        filtered: SearchResults {
+            tracks,
+            albums: Vec::new(),
+            artists,
+            playlists: Vec::new(),
+        },
+    };
+    let _ = s.update(Message::SearchCompleted {
+        query: "queen".into(),
+        result: Ok(Box::new(all)),
+    });
+    assert!(s.suggest_open());
+    let hits = s.popup_hits();
+    assert!(matches!(hits.first(), Some(SearchHit::Artist(a)) if a.name == "Queen"));
+    assert!(hits.iter().any(|h| matches!(h, SearchHit::Song(_))));
+    let _ = s.view();
+    // Arrow onto the artist row and Enter opens the artist page.
+    let _ = s.update(Message::SuggestMoveDown);
+    let _ = s.update(Message::SuggestPick);
+    assert_eq!(s.route, Route::Artist("UCqueen".into()));
+}
+
+#[test]
+fn copy_link_closes_menus_and_resolves_share_ids() {
+    let mut s = test_state();
+    s.context_menu = Some("v1".into());
+    s.coll_menu = Some(CollectionMenu::Album("MPREb_x".into()));
+    let _ = s.update(Message::CopyLink(
+        "https://music.youtube.com/watch?v=dQw4w9WgXcQ".into(),
+    ));
+    assert!(s.context_menu.is_none() && s.coll_menu.is_none());
+    // Real ids pass straight through.
+    assert_eq!(
+        s.album_share_link("MPREb_tox").as_deref(),
+        Some("https://music.youtube.com/browse/MPREb_tox")
+    );
+    assert_eq!(
+        s.artist_share_link("UCqueen1").as_deref(),
+        Some("https://music.youtube.com/channel/UCqueen1")
+    );
+    // Synthetic routes stay hidden until an alias names the real id.
+    let route = AppState::album_route("Toxicity", "System of a Down");
+    assert_eq!(s.album_share_link(&route), None);
+    s.album_alias.insert(route.clone(), "MPREb_tox".into());
+    assert_eq!(
+        s.album_share_link(&route).as_deref(),
+        Some("https://music.youtube.com/browse/MPREb_tox")
+    );
+    assert_eq!(s.artist_share_link("Queen"), None);
+    s.artist_alias.insert("Queen".into(), "UCqueen1".into());
+    assert_eq!(
+        s.artist_share_link("Queen").as_deref(),
+        Some("https://music.youtube.com/channel/UCqueen1")
+    );
+}
+
+/// Signed-in artist page with the header actions the server offers.
+#[cfg(feature = "innertube")]
+fn artist_page_with_actions() -> AppState {
+    let mut s = test_state();
+    s.cookie_logged_in = true;
+    s.artist_alias.insert("Queen".into(), "UCq".into());
+    let _ = s.update(Message::OpenArtist("Queen".into()));
+    s.artist_loading = None;
+    s.artist_page_loading = None;
+    let mut page = snapshot_artist_page();
+    page.actions = yutu_core::ArtistActions {
+        subscribed: Some(false),
+        subscribers: Some("19.2M".into()),
+        recs: Some(yutu_core::ArtistRecs {
+            hide_token: "HIDE".into(),
+            unhide_token: "UNHIDE".into(),
+            hidden: false,
+        }),
+    };
+    let _ = s.update(Message::ArtistPageLoaded {
+        channel_id: "UCq".into(),
+        result: Ok(page),
+    });
+    s
+}
+
+#[test]
+#[cfg(feature = "innertube")]
+fn artist_subscribe_flips_at_once_and_reverts_on_failure() {
+    let mut s = artist_page_with_actions();
+    let _ = s.view();
+    let _ = s.update(Message::ToggleArtistSubscribe("UCq".into()));
+    assert_eq!(s.artist_pages["UCq"].actions.subscribed, Some(true));
+    let _ = s.view();
+    let _ = s.update(Message::ArtistSubscribeSynced {
+        channel_id: "UCq".into(),
+        subscribed: true,
+        result: Err("boom".into()),
+    });
+    assert_eq!(s.artist_pages["UCq"].actions.subscribed, Some(false));
+    assert!(s.language.is_failure_line(&s.status));
+    // Signed out: the button is gone and the message does nothing.
+    s.cookie_logged_in = false;
+    s.logged_in = false;
+    let _ = s.update(Message::ToggleArtistSubscribe("UCq".into()));
+    assert_eq!(s.artist_pages["UCq"].actions.subscribed, Some(false));
+}
+
+#[test]
+#[cfg(feature = "innertube")]
+fn artist_menu_opens_from_its_page_and_hides_recommendations() {
+    let mut s = artist_page_with_actions();
+    // Header button / right-click send the channel id.
+    let _ = s.update(Message::OpenArtistMenu("UCq".into()));
+    assert_eq!(s.coll_menu, Some(CollectionMenu::Artist("UCq".into())));
+    let _ = s.view();
+    let _ = s.update(Message::ToggleArtistRecs("UCq".into()));
+    assert!(s.coll_menu.is_none());
+    assert!(s.artist_pages["UCq"].actions.recs.as_ref().unwrap().hidden);
+    let _ = s.update(Message::ArtistRecsSynced {
+        channel_id: "UCq".into(),
+        hidden: true,
+        result: Err("boom".into()),
+    });
+    assert!(!s.artist_pages["UCq"].actions.recs.as_ref().unwrap().hidden);
+    assert!(s.language.is_failure_line(&s.status));
+    // A name route with no channel still opens its own menu.
+    let mut s = test_state();
+    s.navigate(Route::Artist("Nobody Known".into()));
+    let _ = s.update(Message::OpenArtistMenu("Nobody Known".into()));
+    assert_eq!(
+        s.coll_menu,
+        Some(CollectionMenu::Artist("Nobody Known".into()))
+    );
+    let _ = s.view();
+}
+
+/// Search album whose tracklist is not fetched yet.
+#[cfg(feature = "innertube")]
+fn album_menu_without_tracks() -> AppState {
+    let mut s = test_state();
+    s.album_meta.insert(
+        "MPREb_new".into(),
+        Album {
+            id: "MPREb_new".into(),
+            title: "Fresh".into(),
+            artist: "Band".into(),
+            year: None,
+            thumbnail_url: None,
+        },
+    );
+    let _ = s.update(Message::OpenAlbumMenu("MPREb_new".into()));
+    assert!(s.coll_menu.is_some());
+    // The menu opened the tracklist fetch.
+    assert_eq!(s.album_loading.as_deref(), Some("MPREb_new"));
+    s
+}
+
+#[test]
+#[cfg(feature = "innertube")]
+fn album_menu_entries_wait_for_the_tracklist_then_run() {
+    let mut s = album_menu_without_tracks();
+    let _ = s.view();
+    let _ = s.update(Message::AlbumMenu {
+        album_id: "MPREb_new".into(),
+        action: AlbumMenuAction::Queue,
+    });
+    assert!(s.coll_menu.is_none());
+    assert!(s.pending_menu.is_some());
+    let before = s.queue.len();
+    let mut a = mk_track("a1", "One", "Band");
+    a.album = Some("Fresh".into());
+    let mut b = mk_track("a2", "Two", "Band");
+    b.album = Some("Fresh".into());
+    let _ = s.update(Message::AlbumLiveLoaded {
+        album_id: "MPREb_new".into(),
+        result: Ok(vec![a, b]),
+    });
+    assert!(s.pending_menu.is_none());
+    assert_eq!(s.queue.len(), before + 2);
+    // A failed fetch settles once, with a status (never a retry loop).
+    let mut s = album_menu_without_tracks();
+    let _ = s.update(Message::AlbumMenu {
+        album_id: "MPREb_new".into(),
+        action: AlbumMenuAction::Play,
+    });
+    let _ = s.update(Message::AlbumLiveLoaded {
+        album_id: "MPREb_new".into(),
+        result: Err("boom".into()),
+    });
+    assert!(s.pending_menu.is_none());
+    assert!(s.album_loading.is_none());
+}
+
+#[test]
+#[cfg(feature = "innertube")]
+fn album_copy_link_waits_for_the_resolve() {
+    let mut s = test_state();
+    let mut t = mk_track("h1", "Papercut", "Linkin Park");
+    t.album = Some("Hybrid Theory".into());
+    s.merge_live_tracks(vec![t]);
+    let route = AppState::album_route("Hybrid Theory", "Linkin Park");
+    let _ = s.update(Message::OpenAlbumMenu(route.clone()));
+    assert!(s.coll_menu.is_some());
+    assert_eq!(s.album_resolving.as_deref(), Some(route.as_str()));
+    let _ = s.update(Message::AlbumMenu {
+        album_id: route.clone(),
+        action: AlbumMenuAction::CopyLink,
+    });
+    assert!(s.pending_menu.is_some());
+    let _ = s.update(Message::AlbumBrowseResolved {
+        route_id: route.clone(),
+        title: "Hybrid Theory".into(),
+        result: Ok("MPREb_lp20".into()),
+    });
+    // Copied as soon as the browse id is known (tracklist still loading).
+    assert!(s.pending_menu.is_none());
+    assert_eq!(s.status, s.language.link_copied());
+    // No album on YouTube Music: a failure line instead of a link.
+    let mut s = test_state();
+    let mut t = mk_track("y1", "Song", "Juna Field");
+    t.album = Some("Lost".into());
+    s.merge_live_tracks(vec![t]);
+    let route = AppState::album_route("Lost", "Juna Field");
+    let _ = s.update(Message::OpenAlbumMenu(route.clone()));
+    let _ = s.update(Message::AlbumMenu {
+        album_id: route.clone(),
+        action: AlbumMenuAction::CopyLink,
+    });
+    let _ = s.update(Message::AlbumBrowseResolved {
+        route_id: route,
+        title: "Lost".into(),
+        result: Err("no album titled Lost".into()),
+    });
+    assert!(s.pending_menu.is_none());
+    assert!(s.language.is_failure_line(&s.status));
+}
+
+#[test]
+fn album_ids_on_songs_make_album_menus_instant() {
+    let mut s = test_state();
+    let mut t = mk_track("h1", "Papercut", "Linkin Park");
+    t.album = Some("Hybrid Theory".into());
+    t.album_id = Some("MPREb_lp20".into());
+    s.merge_live_tracks(vec![t.clone()]);
+    let route = AppState::album_route("Hybrid Theory", "Linkin Park");
+    // The id came with the song: no title lookup, the link is ready.
+    assert_eq!(s.album_browse_id(&route).as_deref(), Some("MPREb_lp20"));
+    assert_eq!(
+        s.album_share_link(&route).as_deref(),
+        Some("https://music.youtube.com/browse/MPREb_lp20")
+    );
+    let _ = s.update(Message::OpenAlbumMenu(route.clone()));
+    assert!(s.album_resolving.is_none());
+    let _ = s.update(Message::AlbumMenu {
+        album_id: route.clone(),
+        action: AlbumMenuAction::CopyLink,
+    });
+    assert!(s.pending_menu.is_none());
+    assert_eq!(s.status, s.language.link_copied());
+    // A later row without the id never forgets it.
+    let mut bare = t;
+    bare.album_id = None;
+    s.merge_live_tracks(vec![bare.clone()]);
+    let _ = s.resolve_for_play_mem(&bare);
+    assert_eq!(s.album_browse_id(&route).as_deref(), Some("MPREb_lp20"));
+    // Another artist's same-titled album never borrows it.
+    let other = AppState::album_route("Hybrid Theory", "Someone Else");
+    assert_ne!(s.album_browse_id(&other).as_deref(), Some("MPREb_lp20"));
+}
+
+#[test]
+#[cfg(feature = "innertube")]
+fn artist_menu_dont_recommend_waits_for_the_page() {
+    let mut s = test_state();
+    s.cookie_logged_in = true;
+    s.artist_meta.insert(
+        "UCnew".into(),
+        Artist {
+            id: "UCnew".into(),
+            name: "Band".into(),
+            thumbnail_url: None,
+        },
+    );
+    let _ = s.update(Message::OpenArtistMenu("UCnew".into()));
+    assert!(s.coll_menu.is_some());
+    // Opening the menu warmed the songs and the page.
+    assert_eq!(s.artist_loading.as_deref(), Some("UCnew"));
+    assert_eq!(s.artist_page_loading.as_deref(), Some("UCnew"));
+    let _ = s.view();
+    let _ = s.update(Message::ArtistMenu {
+        id: "UCnew".into(),
+        action: ArtistMenuAction::Recs,
+    });
+    assert!(s.pending_menu.is_some());
+    let mut page = snapshot_artist_page();
+    page.actions.recs = Some(yutu_core::ArtistRecs {
+        hide_token: "HIDE".into(),
+        unhide_token: "UNHIDE".into(),
+        hidden: false,
+    });
+    let _ = s.update(Message::ArtistPageLoaded {
+        channel_id: "UCnew".into(),
+        result: Ok(page),
+    });
+    assert!(s.pending_menu.is_none());
+    assert!(
+        s.artist_pages["UCnew"]
+            .actions
+            .recs
+            .as_ref()
+            .unwrap()
+            .hidden
+    );
+}
+
+#[test]
+fn library_album_ids_are_saved_once_found() {
+    let mut s = test_state();
+    let route = AppState::album_route("yaxzerothree", "Juna Field");
+    s.album_resolving = Some(route.clone());
+    let _ = s.update(Message::AlbumBrowseResolved {
+        route_id: route.clone(),
+        title: "yaxzerothree".into(),
+        result: Ok("MPREb_HL2QTRAh5qM".into()),
+    });
+    let store = yutu_core::LibraryStore::open(&s.library_path).unwrap();
+    let raw = store.get_pref(ALBUM_LINKS_PREF).unwrap().unwrap();
+    assert_eq!(
+        AppState::parse_album_links(&raw),
+        vec![(route.clone(), "MPREb_HL2QTRAh5qM".to_string())]
+    );
+    // Saving again replaces, never duplicates.
+    s.remember_album_link(&route, "MPREb_other");
+    let raw = store.get_pref(ALBUM_LINKS_PREF).unwrap().unwrap();
+    assert_eq!(AppState::parse_album_links(&raw).len(), 1);
+    // A fresh start knows it: the link is instant, no lookup.
+    let (fresh, _) = AppState::with_library_path(s.library_path.clone());
+    assert_eq!(
+        fresh.album_share_link(&route).as_deref(),
+        Some("https://music.youtube.com/browse/MPREb_other")
+    );
+    // Only library routes with a real album id are kept.
+    let parsed = AppState::parse_album_links(
+        r#"[["ax-A\u001fB","MPREb_ok"],["MPREb_x","MPREb_y"],["ax-C","not an id"]]"#,
+    );
+    assert_eq!(
+        parsed,
+        vec![("ax-A\u{1f}B".to_string(), "MPREb_ok".to_string())]
+    );
+    assert!(AppState::parse_album_links("garbage").is_empty());
+}
+
+/// Explicit twin of [`mk_track`].
+fn mk_explicit(id: &str, title: &str, artist: &str) -> Track {
+    Track {
+        explicit: true,
+        ..mk_track(id, title, artist)
+    }
+}
+
+#[test]
+fn hide_explicit_switch_defaults_off_and_persists() {
+    let mut s = test_state();
+    assert!(
+        !s.hide_explicit,
+        "explicit songs show until the user hides them"
+    );
+    let _ = s.update(Message::SetHideExplicit(true));
+    assert!(s.hide_explicit);
+    let (reloaded, _) = AppState::with_library_path(s.library_path.clone());
+    assert!(reloaded.hide_explicit, "the switch survives restarts");
+    let _ = s.update(Message::SetHideExplicit(false));
+    let (reloaded, _) = AppState::with_library_path(s.library_path.clone());
+    assert!(!reloaded.hide_explicit);
+}
+
+#[test]
+fn explicit_flag_is_sticky_in_the_catalog() {
+    let mut s = test_state();
+    s.register_tracks_mem(vec![mk_explicit("e1", "Loud", "A")]);
+    // A source without the badge (radio fallback, old row) keeps it.
+    let back = s.register_tracks_mem(vec![mk_track("e1", "Loud", "A")]);
+    assert!(back[0].explicit);
+    assert!(s.is_explicit(&mk_track("e1", "Loud", "A")));
+    assert!(!s.is_explicit(&mk_track("c1", "Clean", "A")));
+    // Off: nothing hides.
+    assert!(!s.hides_track(&back[0]));
+    s.hide_explicit = true;
+    assert!(s.hides_track(&back[0]));
+}
+
+#[test]
+fn hidden_explicit_songs_stay_out_of_autoplay_and_bulk_plays() {
+    let mut s = test_state();
+    s.audio = None;
+    let _ = s.update(Message::SetHideExplicit(true));
+    s.autoplay_for = Some("seed".into());
+    let _ = s.update(Message::AutoplayReady {
+        seed: "seed".into(),
+        result: Ok(vec![
+            mk_explicit("e1", "Loud", "A"),
+            mk_track("c1", "Clean", "A"),
+        ]),
+    });
+    assert!(!s.autoplay.iter().any(|t| t.id == "e1"));
+    assert!(s.autoplay.iter().any(|t| t.id == "c1"));
+    // Play from the third row: the hidden song between is skipped and
+    // playback starts on the clicked song.
+    let _ = s.queue_many_at(
+        vec![
+            mk_track("c2", "One", "B"),
+            mk_explicit("e2", "Two", "B"),
+            mk_track("c3", "Three", "B"),
+        ],
+        "List",
+        2,
+    );
+    let ids: Vec<&str> = s.queue.items().iter().map(|t| t.id.as_str()).collect();
+    assert_eq!(ids, ["c2", "c3"]);
+    assert_eq!(s.queue.current().map(|t| t.id.as_str()), Some("c3"));
+    // Add to queue drops them too; an all-explicit add queues nothing.
+    let _ = s.append_tracks(vec![mk_explicit("e3", "Three", "C")], "Album");
+    assert!(!s.queue.items().iter().any(|t| t.id == "e3"));
+    // Switch off: explicit songs ride along again.
+    let _ = s.update(Message::SetHideExplicit(false));
+    let _ = s.append_tracks(vec![mk_explicit("e3", "Three", "C")], "Album");
+    assert!(s.queue.items().iter().any(|t| t.id == "e3"));
+}
+
+#[test]
+fn turning_the_switch_on_prunes_the_autoplay_tail() {
+    let mut s = test_state();
+    s.autoplay = vec![mk_explicit("e1", "Loud", "A"), mk_track("c1", "Clean", "A")];
+    let _ = s.update(Message::SetHideExplicit(true));
+    let ids: Vec<&str> = s.autoplay.iter().map(|t| t.id.as_str()).collect();
+    assert_eq!(ids, ["c1"]);
+}
+
+#[test]
+fn explicit_songs_carry_the_label_and_hide_from_lists() {
+    let mut s = test_state();
+    s.page_artists.push(Artist {
+        id: "UCe".into(),
+        name: "Band".into(),
+        thumbnail_url: None,
+    });
+    s.artist_full_loading = Some("UCe".into());
+    let _ = s.update(Message::ArtistFullLoaded {
+        channel_id: "UCe".into(),
+        result: Ok(yutu_core::ArtistSongList {
+            tracks: vec![
+                mk_explicit("e1", "Loud Song", "Band"),
+                mk_track("c1", "Clean Song", "Band"),
+            ],
+            total: None,
+        }),
+    });
+    let _ = s.update(Message::OpenArtistSongs("UCe".into()));
+    let size = iced::Size::new(1280.0, 800.0);
+    {
+        let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), size, s.view());
+        assert!(sim.find("Loud Song").is_ok());
+        assert!(sim.find("E").is_ok(), "explicit rows show the label");
+    }
+    let _ = s.update(Message::SetHideExplicit(true));
+    let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), size, s.view());
+    assert!(
+        sim.find("Loud Song").is_err(),
+        "hidden while the switch is on"
+    );
+    assert!(sim.find("Clean Song").is_ok());
+    assert!(sim.find("E").is_err(), "no explicit row left to label");
+}
+
+#[test]
+fn hidden_explicit_songs_leave_user_playlists_but_stay_stored() {
+    let mut s = test_state();
+    s.user_playlists.push(Playlist {
+        id: "u1".into(),
+        title: "Mine".into(),
+        tracks: vec![
+            mk_explicit("e1", "Loud Song", "Band"),
+            mk_track("c1", "Clean Song", "Band"),
+        ],
+    });
+    let _ = s.update(Message::SetHideExplicit(true));
+    let _ = s.update(Message::OpenPlaylist("u1".into()));
+    let size = iced::Size::new(1280.0, 800.0);
+    let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), size, s.view());
+    assert!(sim.find("Loud Song").is_err());
+    assert!(sim.find("Clean Song").is_ok());
+    let pl = s.user_playlists.iter().find(|p| p.id == "u1").unwrap();
+    assert_eq!(pl.tracks.len(), 2, "hiding never edits the playlist");
+}
+
+#[test]
+fn now_playing_fullscreen_follows_the_drawer() {
+    let mut s = test_state();
+    let _ = s.update(Message::WindowResized(iced::Size::new(1280.0, 800.0)));
+    let windowed = s.center_width();
+    // Turning it on opens Now Playing; the window goes fullscreen right
+    // away, the chrome slides off over a few frames.
+    let _ = s.update(Message::ToggleNpFullscreen);
+    assert!(s.np_fullscreen && s.drawer_open && s.np_window_full);
+    let _ = s.update(Message::Animate);
+    let mid = s.center_width();
+    assert!(mid > windowed && s.np_fs_anim < 1.0);
+    settle(&mut s);
+    assert_eq!(s.np_fs_anim, 1.0);
+    assert!(s.center_width() > mid);
+    assert!(s.np_two_col());
+    // Edge to edge: no window padding, square sheet corners.
+    assert_eq!(s.center_width(), 1280.0);
+    assert_eq!(s.np_edge_pad(), 0.0);
+    assert_eq!(s.np_top_pad(16.0), 0.0);
+    assert_eq!(s.np_sheet_r(), 0.0);
+    // Esc leaves fullscreen first: the chrome slides back before the
+    // window leaves fullscreen mode.
+    let _ = s.update(Message::CloseContext);
+    assert!(!s.np_fullscreen && s.drawer_open);
+    let _ = s.update(Message::Animate);
+    assert!(
+        s.np_window_full,
+        "window restored before the chrome returned"
+    );
+    settle(&mut s);
+    assert!(!s.np_window_full && s.np_fs_anim == 0.0);
+    assert_eq!(s.center_width(), windowed);
+    // The next Esc closes Now Playing.
+    let _ = s.update(Message::CloseContext);
+    assert!(!s.drawer_open);
+    // Anything that closes the drawer leaves fullscreen too.
+    let _ = s.update(Message::ToggleNpFullscreen);
+    let _ = s.update(Message::ToggleDrawer);
+    assert!(!s.np_fullscreen && !s.drawer_open);
+    let _ = s.update(Message::ToggleNpFullscreen);
+    s.navigate(Route::Settings);
+    let _ = s.update(Message::Animate);
+    assert!(!s.np_fullscreen);
+    settle(&mut s);
+    assert!(!s.np_window_full);
+}
+
+#[test]
+fn now_playing_fullscreen_reentry_keeps_the_window() {
+    // Back on before the chrome finished returning: the window never
+    // left fullscreen, the chrome just slides away again.
+    let mut s = test_state();
+    let _ = s.update(Message::WindowResized(iced::Size::new(1280.0, 800.0)));
+    let _ = s.update(Message::ToggleNpFullscreen);
+    settle(&mut s);
+    let _ = s.update(Message::ToggleNpFullscreen);
+    let _ = s.update(Message::Animate);
+    let _ = s.update(Message::ToggleNpFullscreen);
+    assert!(s.np_fullscreen && s.np_window_full);
+    settle(&mut s);
+    assert_eq!(s.np_fs_anim, 1.0);
+}
+
+#[test]
+fn now_playing_fullscreen_bar_slides_on_hover() {
+    let mut s = test_state();
+    let size = iced::Size::new(1280.0, 800.0);
+    let _ = s.update(Message::WindowResized(size));
+    s.queue.push(mk_track("m1", "T", "A"));
+    let _ = iced_test::Simulator::with_size(iced::Settings::default(), size, s.view());
+    let _ = s.update(Message::ToggleNpFullscreen);
+    settle(&mut s);
+    // Hidden until the cursor nears the bottom edge, then it glides.
+    let _ = s.update(Message::CursorMoved(iced::Point::new(640.0, 300.0)));
+    settle(&mut s);
+    assert_eq!(s.np_fs_bar, 0.0);
+    let _ = s.update(Message::CursorMoved(iced::Point::new(640.0, 790.0)));
+    assert!(s.animating());
+    let _ = s.update(Message::Animate);
+    assert!(s.np_fs_bar > 0.0 && s.np_fs_bar < 1.0);
+    let _ = iced_test::Simulator::with_size(iced::Settings::default(), size, s.view());
+    settle(&mut s);
+    assert_eq!(s.np_fs_bar, 1.0);
+    // And back down once the cursor leaves.
+    let _ = s.update(Message::CursorMoved(iced::Point::new(640.0, 300.0)));
+    let _ = s.update(Message::Animate);
+    assert!(s.np_fs_bar > 0.0 && s.np_fs_bar < 1.0);
+    settle(&mut s);
+    assert_eq!(s.np_fs_bar, 0.0);
+    // Mid-transition layouts render too.
+    let _ = s.update(Message::CloseContext);
+    let _ = s.update(Message::Animate);
+    let _ = iced_test::Simulator::with_size(iced::Settings::default(), size, s.view());
+}
+
+#[test]
+fn fullscreen_keys_toggle() {
+    use iced::keyboard::{key::Named, Key, Modifiers};
+    for key in [Key::Character("f".into()), Key::Named(Named::F11)] {
+        assert!(matches!(
+            AppState::key_message(&key, Modifiers::empty()),
+            Some(Message::ToggleNpFullscreen)
+        ));
+    }
+}
+
+#[test]
+fn artist_page_reads_the_same_by_song_spelling_or_channel() {
+    // Song rows capitalize the artist one way, the channel another:
+    // "Go to artist" (song spelling) and a search hit (channel id)
+    // must show the same name, photo and library counts.
+    let mut s = test_state();
+    let mut a = mk_track("v1", "Chop Suey!", "System Of A Down");
+    a.album = Some("Toxicity".into());
+    a.thumbnail_url = Some("https://example.com/album.jpg".into());
+    s.catalog.insert("v1".into(), a);
+    let mut b = mk_track("v2", "B.Y.O.B.", "System Of A Down");
+    b.album = Some("Mezmerize".into());
+    s.catalog.insert("v2".into(), b);
+    s.page_artists.push(Artist {
+        id: "UCsoad".into(),
+        name: "System of A Down".into(),
+        thumbnail_url: Some("https://example.com/band.jpg".into()),
+    });
+    assert_eq!(
+        s.artist_channel_id("System Of A Down").as_deref(),
+        Some("UCsoad")
+    );
+    for route in ["System Of A Down", "UCsoad"] {
+        let name = s.resolve_artist_name(route);
+        assert_eq!(name, "System of A Down", "{route}");
+        assert_eq!(s.artist_tracks(&name).len(), 2, "{route}");
+        assert_eq!(s.artist_albums(&name).len(), 2, "{route}");
+        assert!(
+            s.artist_photo(&name)
+                .is_some_and(|u| u.contains("band.jpg")),
+            "{route}"
+        );
+    }
+    // Synthetic album cards keep the songs' own spelling, so their
+    // album pages still find the tracks.
+    let album = s.artist_albums("System of A Down").remove(0);
+    assert_eq!(s.album_tracks(&album.id).len(), 1);
+}
+
+#[test]
+fn artist_header_never_flashes_a_library_cover_while_loading() {
+    // A name route ("Go to artist") paints before its channel is
+    // known: the header waits for the channel's own photo instead of
+    // showing a library album cover the real photo then replaces.
+    let mut s = test_state();
+    let mut t = mk_track("v1", "Monster", "Skillet");
+    t.thumbnail_url = Some("https://example.com/album.jpg".into());
+    s.catalog.insert("v1".into(), t);
+    s.route = Route::Artist("Skillet".into());
+    // Channel lookup in flight.
+    s.artist_resolving = Some("Skillet".into());
+    assert_eq!(s.artist_header_photo("Skillet"), None);
+    // Channel known, its page still loading.
+    s.artist_resolving = None;
+    s.artist_alias.insert("Skillet".into(), "UCsk".into());
+    s.artist_page_loading = Some("UCsk".into());
+    assert_eq!(s.artist_header_photo("Skillet"), None);
+    // The page lands: the channel's own photo, never the cover.
+    s.artist_page_loading = None;
+    s.store_artist_page(
+        "UCsk".into(),
+        yutu_core::ArtistPage {
+            name: "Skillet".into(),
+            thumbnail_url: Some("https://example.com/band.jpg".into()),
+            ..Default::default()
+        },
+    );
+    assert!(s
+        .artist_header_photo("Skillet")
+        .is_some_and(|u| u.contains("band.jpg")));
+    // Nothing loading and no channel (offline): the fallback fills in.
+    s.artist_alias.clear();
+    s.artist_meta.clear();
+    s.page_artists.clear();
+    s.artist_pages.clear();
+    assert!(s
+        .artist_header_photo("Skillet")
+        .is_some_and(|u| u.contains("album.jpg")));
+}
+
+#[test]
+fn artist_banner_prefers_the_page_header_image() {
+    let mut s = test_state();
+    s.artist_alias.insert("Queen".into(), "UCq".into());
+    // No page yet: the banner falls back to the header photo (none here).
+    assert_eq!(s.artist_banner_url("Queen"), s.artist_header_photo("Queen"));
+    let mut page = yutu_core::ArtistPage {
+        name: "Queen".into(),
+        thumbnail_url: Some("https://lh3.example/q=w2880-h1200-p-l90-rj".into()),
+        ..Default::default()
+    };
+    page.shelves.clear();
+    s.artist_pages.insert("UCq".into(), page);
+    // The wide header image, resized with its aspect kept.
+    assert_eq!(
+        s.artist_banner_url("Queen").as_deref(),
+        Some("https://lh3.example/q=w1440-h600-p-l90-rj")
+    );
+}
+
+/// A server playlist holding one song twice (sync mirrors it as is),
+/// stored and loaded, with the detail page open.
+fn state_with_duplicate_playlist() -> (AppState, String) {
+    let mut s = test_state();
+    let pid = "PLdup1".to_string();
+    let tracks = vec![
+        mk_track("a", "A", "X"),
+        mk_track("dup", "Twice", "X"),
+        mk_track("b", "B", "X"),
+        mk_track("dup", "Twice", "X"),
+    ];
+    let store = LibraryStore::open(&s.library_path).unwrap();
+    store.sync_server_playlist(&pid, "Rock", &tracks).unwrap();
+    s.user_playlists.push(yutu_core::Playlist {
+        id: pid.clone(),
+        title: "Rock".into(),
+        tracks,
+    });
+    s.route = Route::PlaylistDetail(pid.clone());
+    (s, pid)
+}
+
+#[test]
+fn duplicate_playlist_rows_hover_one_at_a_time() {
+    let (mut s, _) = state_with_duplicate_playlist();
+    let _ = s.update(Message::TrackHover(Some(playlist_row_hover_key("dup", 3))));
+    assert_eq!(s.pl_hover, Some(3));
+    // The other copy's key is a different hover, never the same row.
+    assert_ne!(
+        playlist_row_hover_key("dup", 1),
+        playlist_row_hover_key("dup", 3)
+    );
+    // Entering the other copy, then leaving the first, keeps the new one.
+    let _ = s.update(Message::TrackHover(Some(playlist_row_hover_key("dup", 1))));
+    let _ = s.update(Message::TrackExit(playlist_row_hover_key("dup", 3)));
+    assert_eq!(s.pl_hover, Some(1));
+    // Leaving the hovered row clears it.
+    let _ = s.update(Message::TrackExit(playlist_row_hover_key("dup", 1)));
+    assert!(s.pl_hover.is_none());
+    // A stale index (list changed under the cursor) names no row.
+    let _ = s.update(Message::TrackHover(Some(playlist_row_hover_key("dup", 2))));
+    assert!(s.pl_hover.is_none());
+}
+
+#[test]
+fn removing_a_duplicate_playlist_row_keeps_the_other_copy() {
+    let (mut s, pid) = state_with_duplicate_playlist();
+    let _ = s.update(Message::OpenPlaylistEntryMenu {
+        playlist_id: pid.clone(),
+        index: 3,
+        track_id: "dup".into(),
+    });
+    assert_eq!(s.context_menu.as_deref(), Some("dup"));
+    let entry = s.context_entry.clone().expect("menu knows its row");
+    assert_eq!(entry.occurrence, 1);
+    let _ = s.update(Message::RemovePlaylistEntry {
+        playlist_id: entry.playlist_id,
+        track_id: entry.track_id,
+        occurrence: entry.occurrence,
+    });
+    let ids = |s: &AppState| -> Vec<String> {
+        s.user_playlists[0]
+            .tracks
+            .iter()
+            .map(|t| t.id.clone())
+            .collect()
+    };
+    assert_eq!(ids(&s), ["a", "dup", "b"]);
+    assert!(s.context_menu.is_none());
+    // The store dropped one row too, and the server push removes one
+    // copy only while two remain (a replay never takes the second).
+    let store = LibraryStore::open(&s.library_path).unwrap();
+    let stored: Vec<String> = store
+        .user_playlists()
+        .unwrap()
+        .into_iter()
+        .find(|p| p.id == pid)
+        .unwrap()
+        .tracks
+        .into_iter()
+        .map(|t| t.id)
+        .collect();
+    assert_eq!(stored, ["a", "dup", "b"]);
+    // Offline builds push nothing, so they record no pending row.
+    #[cfg(feature = "innertube")]
+    {
+        let pending = store.pending_ops().unwrap();
+        assert!(pending
+            .iter()
+            .any(|p| p.op == "remove" && p.title.as_deref() == Some("1/1")));
+    }
+    // The last copy left is a plain remove.
+    let _ = s.update(Message::RemovePlaylistEntry {
+        playlist_id: pid.clone(),
+        track_id: "dup".into(),
+        occurrence: 0,
+    });
+    assert_eq!(ids(&s), ["a", "b"]);
+}
+
+#[test]
+fn menus_from_other_lists_carry_no_playlist_row() {
+    let (mut s, pid) = state_with_duplicate_playlist();
+    let _ = s.update(Message::OpenPlaylistEntryMenu {
+        playlist_id: pid,
+        index: 1,
+        track_id: "dup".into(),
+    });
+    assert!(s.context_entry.is_some());
+    // Any other row's menu forgets it (no remove of a stale copy).
+    let _ = s.update(Message::OpenContext("dup".into()));
+    assert!(s.context_entry.is_none());
+}
+
+#[cfg(feature = "innertube")]
+#[test]
+fn one_copy_remove_titles_parse() {
+    let k = AppState::parse_remove_copy("1/2").unwrap();
+    assert_eq!((k.occurrence, k.keep), (1, 2));
+    assert!(AppState::parse_remove_copy("junk").is_none());
+    assert!(AppState::parse_remove_copy("1/").is_none());
+}
+
+#[test]
+fn autoplay_switch_persists_and_off_drops_the_tail() {
+    let mut s = test_state();
+    s.audio = None;
+    assert!(s.autoplay_enabled, "autoplay starts on");
+    let _ = s.update(Message::PlayNow("m1".into()));
+    let _ = s.update(Message::AutoplayReady {
+        seed: "m1".into(),
+        result: Ok(vec![mk_track("a1", "Next", "X")]),
+    });
+    assert_eq!(s.autoplay.len(), 1);
+    let _ = s.update(Message::SetAutoplay(false));
+    assert!(s.autoplay.is_empty(), "off empties the Autoplay list");
+    assert_eq!(s.autoplay_for, None);
+    let (reloaded, _) = AppState::with_library_path(s.library_path.clone());
+    assert!(!reloaded.autoplay_enabled, "the switch survives restarts");
+    // Off: a click plays without asking for a tail, and a late answer
+    // for an earlier seed lands nowhere.
+    let _ = s.update(Message::PlayNow("m2".into()));
+    assert_eq!(s.autoplay_for, None);
+    assert_eq!(s.autoplay_seed(), None);
+    let _ = s.update(Message::AutoplayReady {
+        seed: "m1".into(),
+        result: Ok(vec![mk_track("a2", "Late", "X")]),
+    });
+    assert!(s.autoplay.is_empty());
+    let _ = s.update(Message::SetAutoplay(true));
+    let (reloaded, _) = AppState::with_library_path(s.library_path.clone());
+    assert!(reloaded.autoplay_enabled);
+}
+
+#[test]
+fn autoplay_seeds_from_the_queue_end_for_any_source() {
+    let mut s = test_state();
+    s.audio = None;
+    // A list played as a whole (album, playlist, artist) gets a tail
+    // seeded by its last song.
+    let _ = s.play_fresh(
+        vec![
+            mk_track("p1", "One", "A"),
+            mk_track("p2", "Two", "A"),
+            mk_track("p3", "Three", "A"),
+        ],
+        "Album",
+        false,
+    );
+    assert_eq!(s.autoplay_seed().as_deref(), Some("p3"));
+    #[cfg(feature = "innertube")]
+    {
+        let _ = s.update(Message::Tick(std::time::Instant::now()));
+        assert_eq!(s.autoplay_for.as_deref(), Some("p3"));
+        // One request per seed: nothing new comes back, no retry loop.
+        let _ = s.update(Message::AutoplayReady {
+            seed: "p3".into(),
+            result: Ok(vec![mk_track("p2", "Two", "A")]),
+        });
+        assert!(s.autoplay.is_empty());
+        assert_eq!(s.autoplay_seed(), None);
+    }
+}
+
+#[test]
+#[cfg(feature = "innertube")]
+fn autoplay_refills_once_the_last_song_of_the_queue_plays() {
+    let mut s = test_state();
+    s.audio = None;
+    let _ = s.update(Message::PlayNow("m1".into()));
+    let _ = s.update(Message::AutoplayReady {
+        seed: "m1".into(),
+        result: Ok(vec![mk_track("a1", "Next", "X")]),
+    });
+    assert_eq!(s.autoplay_seed(), None, "a tail is waiting");
+    // The tail's last song moves in and plays: the queue is about to
+    // run dry, so its mix is asked for.
+    assert!(s.advance_queue());
+    assert_eq!(s.queue.current().map(|t| t.id.as_str()), Some("a1"));
+    assert!(s.autoplay.is_empty());
+    let _ = s.update(Message::Tick(std::time::Instant::now()));
+    assert_eq!(s.autoplay_for.as_deref(), Some("a1"));
+    let _ = s.update(Message::AutoplayReady {
+        seed: "a1".into(),
+        result: Ok(vec![mk_track("a2", "More", "Y")]),
+    });
+    assert_eq!(s.peek_next_id().as_deref(), Some("a2"));
 }

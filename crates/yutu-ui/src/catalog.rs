@@ -154,6 +154,12 @@ impl AppState {
         query: &str,
         bundle: SearchBundle,
     ) -> iced::Task<Message> {
+        #[cfg(feature = "recognize")]
+        let bundle = {
+            let mut bundle = bundle;
+            self.pin_recognized(query, &mut bundle);
+            bundle
+        };
         let n = bundle.filtered.tracks.len();
         let m = bundle.filtered.playlists.len();
         let (bundle, tasks) = self.stage_search(bundle);
@@ -221,6 +227,10 @@ impl AppState {
                     full.duration_secs = t.duration_secs;
                     healed = true;
                 }
+                if full.album_id.is_none() && t.album_id.is_some() && full.album == t.album {
+                    full.album_id = t.album_id.clone();
+                    healed = true;
+                }
                 if healed {
                     self.catalog.insert(full.id.clone(), full.clone());
                 }
@@ -283,7 +293,7 @@ impl AppState {
             Route::PlaylistDetail(id) => {
                 self.find_playlist(id).map(|p| p.tracks).unwrap_or_default()
             }
-            Route::Artist(id) => self.artist_display_tracks(id),
+            Route::Artist(id) | Route::ArtistSongs(id) => self.artist_display_tracks(id),
             Route::Album(id) => self.album_display_tracks(id),
             Route::RemotePlaylist(id) => self
                 .remote_playlist_live
@@ -291,10 +301,10 @@ impl AppState {
                 .map(|ids| ids.iter().filter_map(|i| self.find_track(i)).collect())
                 .unwrap_or_default(),
             Route::History => self
-                .history_full
-                .iter()
+                .history_rows(now_unix())
+                .into_iter()
                 .take(CAP)
-                .filter_map(|e| self.find_track(&e.track_id))
+                .filter_map(|(_, id)| self.find_track(id))
                 .collect(),
             _ => Vec::new(),
         };
@@ -456,16 +466,16 @@ impl AppState {
                 ids
             }
             Route::History => self
-                .history_full
-                .iter()
+                .history_rows(now_unix())
+                .into_iter()
                 .take(CAP)
-                .map(|e| e.track_id.clone())
+                .map(|(_, id)| id.to_string())
                 .collect(),
             Route::PlaylistDetail(id) => self
                 .find_playlist(id)
                 .map(|p| p.tracks.iter().take(15).map(|t| t.id.clone()).collect())
                 .unwrap_or_default(),
-            Route::Artist(id) => self
+            Route::Artist(id) | Route::ArtistSongs(id) => self
                 .artist_display_tracks(id)
                 .into_iter()
                 .take(CAP)
@@ -540,17 +550,20 @@ impl AppState {
         }
     }
 
-    /// Sidebar playlist covers (first track of the first playlists):
-    /// disk-cached art shows instantly via [`Self::art_handle`]; this
-    /// warms only covers missing from both memory and disk.
+    /// Sidebar playlist covers (every mosaic tile of the first
+    /// playlists): disk-cached art shows instantly via
+    /// [`Self::art_handle`]; this warms only covers missing from both
+    /// memory and disk.
     pub(crate) fn sidebar_cover_tracks(&self) -> Vec<Track> {
         self.playlist_heads()
             .into_iter()
             .take(8)
-            .filter_map(|p| {
-                let first = p.first?;
-                // Catalog row wins (fresh art); stored row is the fallback.
-                Some(self.find_track(&first.id).unwrap_or_else(|| first.clone()))
+            .flat_map(|p| match p.first {
+                Some(first) if p.tracks.is_empty() => {
+                    // Favorites: its first liked song (catalog row).
+                    vec![self.find_track(&first.id).unwrap_or_else(|| first.clone())]
+                }
+                _ => self.mosaic_tracks(p.tracks),
             })
             .collect()
     }
@@ -560,8 +573,23 @@ impl AppState {
         if !self.suggest_open() {
             return Vec::new();
         }
-        let tracks: Vec<Track> = self.results.tracks.iter().take(5).cloned().collect();
-        self.artwork_tasks(&tracks)
+        let hits: Vec<SearchHit<'_>> = self
+            .link_hits
+            .iter()
+            .map(LinkHit::as_hit)
+            .chain(self.popup_hits())
+            .collect();
+        let tracks: Vec<Track> = hits
+            .iter()
+            .filter_map(|h| match h {
+                SearchHit::Song(t) => Some((*t).clone()),
+                _ => None,
+            })
+            .collect();
+        let urls: Vec<String> = hits.iter().filter_map(|h| self.popup_hit_art(h)).collect();
+        let mut tasks = self.artwork_tasks(&tracks);
+        tasks.extend(self.artwork_tasks_for_urls(&urls));
+        tasks
     }
 
     /// Lazy batch for what is on screen right now: metadata probes for
@@ -622,13 +650,8 @@ impl AppState {
             let mut strip_art: Vec<Track> = self
                 .home_strip_playlists()
                 .into_iter()
-                .filter_map(|p| {
-                    p.tracks
-                        .first()
-                        .and_then(|t| self.find_track(&t.id))
-                        .or_else(|| p.tracks.first().cloned())
-                })
                 .take(12)
+                .flat_map(|p| self.mosaic_tracks(&p.tracks))
                 .collect();
             strip_art.extend(
                 self.home_shelves
@@ -813,9 +836,15 @@ impl AppState {
                     if t.thumbnail_large_url.is_none() {
                         t.thumbnail_large_url = known.thumbnail_large_url.clone();
                     }
+                    if t.album_id.is_none() && (t.album.is_none() || t.album == known.album) {
+                        t.album_id = known.album_id.clone();
+                    }
                     if t.album.is_none() {
                         t.album = known.album.clone();
                     }
+                    // Sticky like the cache: sources without the badge
+                    // (radio fallbacks, old rows) never clear it.
+                    t.explicit |= known.explicit;
                 }
                 self.catalog.insert(t.id.clone(), t.clone());
                 t
@@ -911,42 +940,16 @@ impl AppState {
                 .sum::<usize>()
     }
 
-    /// Move the captured fresh-import source into the cleanup modal once
-    /// the connection succeeds (base stage). Missing files arm nothing;
-    /// session re-imports and syncs never capture a source, so they
-    /// never prompt. Reports whether the modal armed (the caller drops
-    /// background focus then, like every other modal arming).
-    #[cfg(feature = "innertube")]
-    pub(crate) fn arm_cookie_cleanup(&mut self) -> bool {
-        if let Some(src) = self.pending_cookie_source.take() {
-            if !src.is_empty() && std::path::Path::new(&src).exists() {
-                self.pending_cookie_cleanup = Some(src);
-                // Restart the entrance so the card rises from below
-                // (unless the scrobbling dialog is already settled on
-                // the shared ticker).
-                if !self.scrobble_modal_open {
-                    self.modal_anim = 0.0;
-                }
-                return true;
-            }
-        }
-        false
-    }
-
     /// True while any dialog modal is open (delete/rename/update
-    /// confirms, scrobbling, sign-out, cookie cleanup). Rows behind
+    /// confirms, scrobbling, sign-out). Rows behind
     /// the dialog scrim never highlight or take focus (see
     /// [`Self::modal_freeze`]).
     pub(crate) fn modal_open(&self) -> bool {
-        #[cfg(feature = "innertube")]
-        if self.pending_cookie_cleanup.is_some() {
-            return true;
-        }
         if self.scrobble_modal_open {
             return true;
         }
         #[cfg(feature = "innertube")]
-        if self.pending_signout {
+        if self.pending_signout || self.pending_import_choice.is_some() {
             return true;
         }
         if self.pending_playlist_delete.is_some() {
@@ -963,6 +966,13 @@ impl AppState {
         }
         #[cfg(feature = "cast")]
         if self.cast.open {
+            return true;
+        }
+        #[cfg(feature = "recognize")]
+        if self.recognize.open {
+            return true;
+        }
+        if self.info.open.is_some() {
             return true;
         }
         false
@@ -1010,7 +1020,7 @@ impl AppState {
         kind: ImportKind,
         staged: StagedImport,
     ) -> iced::Task<Message> {
-        if kind == ImportKind::Cookie {
+        if kind.signs_in() {
             self.cookie_logged_in = cookie_session_exists();
         }
         // Never resurrect lists the user deleted locally but hasn't
@@ -1021,6 +1031,7 @@ impl AppState {
             .filter(|h| {
                 !self.playlist_has_pending(&h.id)
                     && !self.has_pending_op("delete", Some(&h.id), None)
+                    && !self.unsynced_playlists.contains(&h.id)
             })
             .cloned()
             .collect();
@@ -1079,6 +1090,8 @@ impl AppState {
         staged: &StagedImport,
         headers: &[yutu_core::ServerPlaylist],
     ) -> Vec<iced::Task<Message>> {
+        // "Keep my playlists" belongs to this run only.
+        let keep_local = std::mem::take(&mut self.import_keep_local);
         let tracks = self.register_tracks_mem(staged.tracks.clone());
         if staged.library_ok {
             self.liked = staged.liked_ids.iter().cloned().collect();
@@ -1109,7 +1122,12 @@ impl AppState {
                 })
                 .map(|p| p.id.clone())
                 .collect();
-            if !pruned.is_empty() {
+            if !pruned.is_empty() && keep_local {
+                // Kept lists the account lacks stay as device-only copies.
+                for id in &pruned {
+                    self.detach_to_local(id);
+                }
+            } else if !pruned.is_empty() {
                 if let Ok(store) = LibraryStore::open(&self.library_path) {
                     for id in &pruned {
                         let _ = store.delete_playlist(id);

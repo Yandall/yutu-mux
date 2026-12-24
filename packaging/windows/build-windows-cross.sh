@@ -79,6 +79,12 @@ export RUSTFLAGS="${RUSTFLAGS:-} -L $MPV_LIB_DIR"
     --config 'target.x86_64-pc-windows-gnu.linker="x86_64-w64-mingw32-gcc"' \
     ${CARGO_FLAGS:-})
 BIN="$ROOT/target/x86_64-pc-windows-gnu/release/yutu-mux.exe"
+# The Sign in with Google window (WebView2), from the same build.
+HELPER="$ROOT/target/x86_64-pc-windows-gnu/release/yutu-mux-login.exe"
+[ -x "$HELPER" ] || {
+    echo "error: sign-in helper missing at $HELPER" >&2
+    exit 1
+}
 [ -x "$BIN" ] || {
     echo "error: release binary missing at $BIN" >&2
     exit 1
@@ -90,7 +96,7 @@ mkdir -p "$STAGE"
 curl --proto '=https' --tlsv1.2 -fsSL -o "$STAGE/yt-dlp.exe" "$YTDLP_URL"
 
 echo "==> staging bundle"
-cp "$BIN" "$STAGE/"
+cp "$BIN" "$HELPER" "$STAGE/"
 cp "$LIBMPV_DLL" "$STAGE/"
 ICO="$ROOT/packaging/windows/yutu-mux.ico"
 [ -f "$ICO" ] && cp "$ICO" "$STAGE/"
@@ -103,7 +109,7 @@ cp "$ROOT/README.md" "$STAGE/"
 # stays out. A missing sysroot DLL fails loudly instead of shipping a
 # bundle that dies on launch.
 SYSROOT="$(x86_64-w64-mingw32-gcc -print-sysroot)"
-for target in "$STAGE/yutu-mux.exe" "$STAGE/libmpv-2.dll"; do
+for target in "$STAGE/yutu-mux.exe" "$STAGE/yutu-mux-login.exe" "$STAGE/libmpv-2.dll"; do
     needed="$(x86_64-w64-mingw32-objdump -p "$target" | awk '/DLL Name:/{print tolower($3)}')"
     for dll in $needed; do
         if [ -f "$STAGE/$dll" ]; then

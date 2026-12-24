@@ -37,7 +37,7 @@ Notes from real hardware: `dx12` is the supported path; `gl` opens but
 can corrupt icon rendering (upstream wgpu-GL texture quirk, not app
 artwork); an explicit `WGPU_BACKEND` always wins over the default.
 
-## Cookie expired
+## Session expired
 
-Re-export `cookies.txt` from a fresh private window (see `docs/AUTH.md`),
-re-import in Settings, restart.
+Sign in again: Settings > Account > Sign in with Google (see
+`docs/AUTH.md`).

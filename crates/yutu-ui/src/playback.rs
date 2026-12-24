@@ -48,6 +48,8 @@ impl AppState {
             Route::PlaylistDetail(id) if id == Self::FAVORITES_ID => {
                 self.favorites_cover().map(|c| c.glow.clone())
             }
+            // Home glows from its generated gradient (`home_backdrop.rs`).
+            Route::Home => Some(self.home_backdrop.base.clone()),
             Route::PlaylistDetail(id) => self
                 .playlist_cover_track(id)
                 .and_then(|t| self.track_blur(&t)),
@@ -76,6 +78,8 @@ impl AppState {
     ) -> Option<(yutu_core::theme::Rgba, yutu_core::theme::Rgba)> {
         match &self.route {
             Route::PlaylistDetail(id) if id == Self::FAVORITES_ID => None,
+            // Generated mid-tone gradients: the veil's base floor fits.
+            Route::Home => None,
             Route::PlaylistDetail(id) => self
                 .playlist_cover_track(id)
                 .and_then(|t| self.track_blur_tone(&t)),
@@ -113,7 +117,8 @@ impl AppState {
                 .and_then(|t| self.blur_source_url(&t).or_else(|| self.hero_art_for(&t))),
             Route::Album(id) => self.album_header_cover(id),
             Route::RemotePlaylist(id) => self.remote_playlist_cover(id),
-            Route::Artist(id) => self.artist_photo(&self.resolve_artist_name(id)),
+            Route::Artist(id) => self.artist_banner_url(id),
+            Route::ArtistSongs(id) => self.artist_header_photo(id),
             _ => None,
         }
     }
@@ -289,6 +294,7 @@ impl AppState {
         self.prefetch_attempted = None;
         self.resolve_attempts = 0;
         self.heard_audio = false;
+        self.reset_play_report();
         self.stream_opened_at = None;
         self.loading_track = Some(t.id.clone());
         self.end_advanced = false;
@@ -320,14 +326,15 @@ impl AppState {
         // Prefetched URL: instant, unless its expiry passed while we
         // sat paused (a stale URL fails slow in mpv; re-resolve fast).
         if let Some((_, url)) = self.prefetched.take() {
-            let fresh = url_expiry(&url).is_none_or(|exp| exp > now_unix() as u64 + 60);
+            let fresh =
+                url_expiry(&url).is_none_or(|exp| exp > now_unix() as u64 + URL_FRESH_MARGIN_SECS);
             if fresh && self.try_play_url(&url, &t) {
                 return iced::Task::batch(follow_tasks);
             }
         }
         // Fresh cached URL: instant (back/prev/replay never re-resolve).
         if let Some((url, expires)) = self.url_cache.get(&t.id).cloned() {
-            if expires > now_unix() as u64 + 60 && self.try_play_url(&url, &t) {
+            if expires > now_unix() as u64 + URL_FRESH_MARGIN_SECS && self.try_play_url(&url, &t) {
                 return iced::Task::batch(follow_tasks);
             }
         }
@@ -357,6 +364,7 @@ impl AppState {
         self.prefetch_attempted = None;
         self.resolve_attempts = 0;
         self.heard_audio = false;
+        self.reset_play_report();
         self.stream_opened_at = None;
         self.loading_track = Some(t.id.clone());
         self.end_advanced = false;
@@ -605,9 +613,11 @@ impl AppState {
     pub(crate) fn clear_queue(&mut self) {
         self.queue.clear();
         self.playing_from = None;
+        self.playing_from_playlist = false;
         // A newer fresh play wins over a deferred album action.
         self.pending_album = None;
         self.mix_gen = self.mix_gen.wrapping_add(1);
+        self.cancel_pending(&[PendingKind::Mix, PendingKind::Album]);
     }
 
     /// Whether the current queue entry holds a live session: loading,
@@ -641,7 +651,8 @@ impl AppState {
             seq.push(t);
         }
         for t in tracks {
-            if !self.disliked.contains(&t.id) && seen.insert(t.id.clone()) {
+            if !self.disliked.contains(&t.id) && !self.hides_track(&t) && seen.insert(t.id.clone())
+            {
                 seq.push(t);
             }
         }
@@ -688,7 +699,43 @@ impl AppState {
             None => self.play_fresh(seq, &label, false),
         };
         self.playing_from = Some(label);
+        self.playing_from_playlist = false;
         self.publish_mpris();
+        task
+    }
+
+    /// Tag the queue as a playlist played as-is when `label` (a
+    /// `playlist_queue_label`) is what it now plays from: called after
+    /// a playlist play path, so a refused play (nothing playable) never
+    /// tags the old queue.
+    pub(crate) fn mark_playlist_source(&mut self, label: &str) {
+        if self.playing_from.as_deref() == Some(label) {
+            self.playing_from_playlist = true;
+        }
+    }
+
+    /// [`Self::play_fresh`] for a playlist played as-is (tagged, so the
+    /// queue panel offers no "Save as playlist").
+    pub(crate) fn play_fresh_playlist(
+        &mut self,
+        tracks: Vec<Track>,
+        label: &str,
+        shuffle: bool,
+    ) -> iced::Task<Message> {
+        let task = self.play_fresh(tracks, label, shuffle);
+        self.mark_playlist_source(label);
+        task
+    }
+
+    /// [`Self::queue_many_at`] for a playlist played as-is (tagged).
+    pub(crate) fn queue_playlist_at(
+        &mut self,
+        tracks: Vec<Track>,
+        label: &str,
+        start: usize,
+    ) -> iced::Task<Message> {
+        let task = self.queue_many_at(tracks, label, start);
+        self.mark_playlist_source(label);
         task
     }
 
@@ -791,21 +838,48 @@ impl AppState {
         }
     }
 
-    /// Next-song prefetch due check (pure for tests): the last 2s of
-    /// a known-length song with nothing loading and nothing warmed.
-    /// Fires once per track (see `prefetch_attempted`); failures stay
-    /// silent until the advance, which retries with its own budget.
-    pub(crate) fn prefetch_due(&self, position_secs: f64, duration_secs: f64) -> Option<String> {
-        if self.paused
-            || !duration_secs.is_finite()
-            || duration_secs <= 2.0
-            || self.prefetched.is_some()
-            || self.loading_track.is_some()
-            || position_secs < duration_secs - 2.0
+    /// Next-song prefetch due check (pure for tests): once the current
+    /// song has played [`PREFETCH_AFTER_SECS`] (songs skipped past in
+    /// a flick never fire), with nothing loading and the next song not
+    /// already warm (prefetch slot or a fresh cached URL). A queue edit
+    /// that changes the next song makes it due again. Fires once per
+    /// track (see `prefetch_attempted`); failures stay silent until the
+    /// advance, which retries with its own budget.
+    pub(crate) fn prefetch_due(&self, position_secs: f64) -> Option<String> {
+        if self.paused || self.loading_track.is_some() || position_secs < PREFETCH_AFTER_SECS {
+            return None;
+        }
+        let next = self.peek_next_id()?;
+        if self.prefetched.as_ref().is_some_and(|(id, _)| *id == next) {
+            return None;
+        }
+        let now = now_unix() as u64;
+        if self
+            .url_cache
+            .get(&next)
+            .is_some_and(|(_, expires)| *expires > now + URL_FRESH_MARGIN_SECS)
         {
             return None;
         }
-        self.peek_next_id()
+        Some(next)
+    }
+
+    /// Remember a resolved stream URL until its `expire=` stamp (URLs
+    /// without one are not cached). Dead entries are swept first, then
+    /// the cap holds: unbounded sessions must not pin a URL per song.
+    pub(crate) fn cache_stream_url(&mut self, track_id: &str, url: &str) {
+        let Some(expires) = url_expiry(url) else {
+            return;
+        };
+        let now = now_unix() as u64;
+        self.url_cache.retain(|_, (_, exp)| *exp > now);
+        if self.url_cache.len() >= URL_CACHE_CAP && !self.url_cache.contains_key(track_id) {
+            if let Some(key) = self.url_cache.keys().next().cloned() {
+                self.url_cache.remove(&key);
+            }
+        }
+        self.url_cache
+            .insert(track_id.to_string(), (url.to_string(), expires));
     }
 
     /// Open-failure watchdog predicate (pure, Tick-tested): a stream

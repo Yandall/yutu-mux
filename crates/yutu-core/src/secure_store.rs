@@ -266,9 +266,8 @@ fn remove_marker(path: &Path) {
 /// Returns the header either way; a failed migration keeps the file.
 #[cfg(feature = "innertube")]
 fn load_from_fallback_file(fallback: &Path, marker: &Path) -> Result<String, String> {
-    let auth = crate::auth::CookieAuth::from_file(fallback).map_err(|e| {
-        format!("saved cookie session failed ({e}): import your cookies file again")
-    })?;
+    let auth = crate::auth::CookieAuth::from_file(fallback)
+        .map_err(|e| format!("saved cookie session failed ({e}): sign in again"))?;
     let header = auth.header_value().to_string();
     cache_set(&header);
     // One-time migration: legacy file into the keychain, then drop the

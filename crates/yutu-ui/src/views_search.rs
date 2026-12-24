@@ -10,9 +10,9 @@ use row_button::row_button;
 use std::collections::{HashMap, HashSet};
 #[allow(unused_imports)]
 use yutu_core::{
-    forgotten_favorites, history_section, should_scrobble, weekly_mix, Album, Artist, HistoryEntry,
-    HistorySection, LibraryStore, LyricsProvider, LyricsResult, Playlist, PlaylistHit,
-    QueueSnapshot, SearchAll, SearchResults, TopKind, Track,
+    forgotten_favorites, history_section, history_section_local, should_scrobble, weekly_mix,
+    Album, Artist, HistoryEntry, HistorySection, LibraryStore, LyricsProvider, LyricsResult,
+    Playlist, PlaylistHit, QueueSnapshot, SearchAll, SearchResults, TopKind, Track,
 };
 #[cfg(feature = "mpv")]
 #[allow(unused_imports)]
@@ -87,7 +87,13 @@ impl AppState {
                         .style(accent_button)
                         .on_press(Message::PlayNow(t.id.clone()))
                         .padding(6),
-                    Self::track_text_single(&t.title, &t.artist, 14, tk().text),
+                    Self::track_text_single(
+                        &t.title,
+                        &t.artist,
+                        14,
+                        tk().text,
+                        self.is_explicit(t)
+                    ),
                     song_meta_text(self.row_plays(t), self.track_secs(t)),
                     self.row_heart(t),
                     button(btn_icon("ellipsis", 15.0, tk().text_muted))
@@ -122,9 +128,15 @@ impl AppState {
     ) -> iced::Element<'_, Message> {
         use iced::widget::{button, container, mouse_area, row, text};
         use iced::Fill;
-        let hover_id = track_hover_key("playlist", &t.id);
+        // Row-indexed: a song the list holds twice lights only this row.
+        let hover_id = playlist_row_hover_key(&t.id, index);
         let hovered = self.hovered_track.as_deref() == Some(hover_id.as_str())
             || self.pl_hover == Some(index);
+        let open_menu = Message::OpenPlaylistEntryMenu {
+            playlist_id: playlist_id.to_string(),
+            index,
+            track_id: t.id.clone(),
+        };
         let play_here = Message::PlayPlaylistAt {
             playlist_id: playlist_id.to_string(),
             index,
@@ -146,7 +158,8 @@ impl AppState {
                         &t.title,
                         &t.artist,
                         14,
-                        tk().text
+                        tk().text,
+                        self.is_explicit(t)
                     ))
                     .style(row_click)
                     .on_press(play_here_text)
@@ -158,7 +171,7 @@ impl AppState {
                     self.row_heart(t),
                     button(btn_icon("ellipsis", 15.0, tk().text_muted))
                         .style(icon_hover)
-                        .on_press(Message::OpenContext(t.id.clone()))
+                        .on_press(open_menu.clone())
                         .padding(6),
                 ]
                 .spacing(8)
@@ -171,7 +184,7 @@ impl AppState {
             .clip(true)
             .align_y(iced::alignment::Vertical::Center),
         )
-        .on_right_press(Message::OpenContext(t.id.clone()))
+        .on_right_press(open_menu)
         .on_enter(Message::TrackHover(Some(hover_id.clone())))
         .on_exit(Message::TrackExit(hover_id))
         .into()
@@ -201,9 +214,15 @@ impl AppState {
         // No live-origin branch: while live-dragging the origin is held by
         // the floating ghost and the list shows a gap instead, so this
         // always renders the plain row.
-        let hover_id = track_hover_key("playlist", &t.id);
+        // Row-indexed: a song the list holds twice lights only this row.
+        let hover_id = playlist_row_hover_key(&t.id, index);
         let hovered = self.hovered_track.as_deref() == Some(hover_id.as_str())
             || self.pl_hover == Some(index);
+        let open_menu = Message::OpenPlaylistEntryMenu {
+            playlist_id: playlist_id.to_string(),
+            index,
+            track_id: t.id.clone(),
+        };
         // No inner play buttons: plain visuals let the press reach the
         // outer row area from art, text, gaps, or duration (only the
         // heart and ellipsis buttons own their press, guarded below). A
@@ -214,7 +233,7 @@ impl AppState {
         let more_btn: iced::Element<'_, Message> =
             button(btn_icon("ellipsis", 15.0, tk().text_muted))
                 .style(icon_hover)
-                .on_press(Message::OpenContext(t.id.clone()))
+                .on_press(open_menu.clone())
                 .padding(6)
                 .into();
         let heart_cell: iced::Element<'_, Message> = mouse_area(heart_btn)
@@ -233,7 +252,8 @@ impl AppState {
                         &t.title,
                         &t.artist,
                         14,
-                        tk().text
+                        tk().text,
+                        self.is_explicit(t)
                     ))
                     .padding(3)
                     .width(Fill),
@@ -258,7 +278,7 @@ impl AppState {
             playlist_id: pid,
             index,
         })
-        .on_right_press(Message::OpenContext(t.id.clone()))
+        .on_right_press(open_menu)
         .on_enter(Message::TrackHover(Some(hover_id.clone())))
         .on_exit(Message::TrackExit(hover_id))
         .into()
@@ -302,30 +322,46 @@ impl AppState {
     /// play; right-click opens the context menu. Fixed height plus a
     /// clipped text column so long names cut instead of painting over
     /// the play count.
-    pub(crate) fn suggest_track_row(
+    ///
+    /// `scope` keys the hover (the link row can show the same song as
+    /// a top-result row below it).
+    pub(crate) fn suggest_track_row_in(
         &self,
+        scope: &str,
         t: &Track,
         selected: bool,
     ) -> iced::Element<'_, Message> {
         use iced::widget::text::Wrapping;
         use iced::widget::{column, container, mouse_area, row};
         use iced::Fill;
-        let hover_id = track_hover_key("suggest", &t.id);
+        let hover_id = track_hover_key(scope, &t.id);
         let hovered = self.hovered_track.as_deref() == Some(hover_id.as_str());
         let play_id = t.id.clone();
         let menu_id = t.id.clone();
         let plays = t.plays.as_deref().map(str::trim).filter(|s| !s.is_empty());
         let meta = song_meta(plays, self.track_secs(t));
+        let explicit = self.is_explicit(t);
+        let title = btn_text(
+            truncate_title(
+                &t.title,
+                if explicit {
+                    30 - EXPLICIT_TITLE_CHARS
+                } else {
+                    30
+                },
+            ),
+            13,
+        )
+        .color(tk().text)
+        .wrapping(Wrapping::None);
+        let title = if explicit { title } else { title.width(Fill) };
         mouse_area(
             container(
                 row_button(
                     row![
                         self.thumb_sized(t, 32.0),
                         column![
-                            btn_text(truncate_title(&t.title, 30), 13)
-                                .color(tk().text)
-                                .width(Fill)
-                                .wrapping(Wrapping::None),
+                            with_explicit_badge(title, explicit),
                             btn_text(truncate_title(&t.artist, 28), 11)
                                 .color(tk().text_muted)
                                 .width(Fill)
@@ -356,6 +392,130 @@ impl AppState {
         .on_right_press(Message::OpenContext(menu_id))
         .on_enter(Message::TrackHover(Some(hover_id.clone())))
         .on_exit(Message::TrackExit(hover_id))
+        .into()
+    }
+
+    /// Playlist subtitle: pasted-link playlists come with no author.
+    pub(crate) fn playlist_sub_for(&self, p: &PlaylistHit) -> String {
+        if p.author.is_empty() {
+            self.language.playlist_sub_detail(&p.detail)
+        } else {
+            self.language.playlist_sub_full(&p.author, &p.detail)
+        }
+    }
+
+    /// Row-size art key for a popup result (songs warm their own).
+    pub(crate) fn popup_hit_art(&self, hit: &SearchHit) -> Option<String> {
+        match hit {
+            SearchHit::Song(_) => None,
+            SearchHit::Album(a) => self.album_row_cover(a),
+            SearchHit::Artist(a) => a.thumbnail_url.as_deref().map(Self::row_art_url),
+            SearchHit::Playlist(p) => Self::playlist_row_art(p),
+        }
+    }
+
+    /// One compact search-popup row for any result: songs play, albums,
+    /// artists and playlists open their page; right-click opens the
+    /// matching menu (row-click rule: no inline buttons).
+    pub(crate) fn suggest_hit_row(
+        &self,
+        scope: &str,
+        hit: &SearchHit,
+        selected: bool,
+    ) -> iced::Element<'_, Message> {
+        let (id, title, sub, menu) = match hit {
+            SearchHit::Song(t) => return self.suggest_track_row_in(scope, t, selected),
+            SearchHit::Album(a) => (
+                a.id.clone(),
+                a.title.clone(),
+                match a.year {
+                    Some(y) => self.language.album_sub_year(&a.artist, y),
+                    None => self.language.album_sub(&a.artist),
+                },
+                Message::OpenAlbumMenu(a.id.clone()),
+            ),
+            SearchHit::Artist(a) => (
+                a.id.clone(),
+                a.name.clone(),
+                self.language.artist_label(),
+                Message::OpenArtistMenu(a.id.clone()),
+            ),
+            SearchHit::Playlist(p) => (
+                p.id.clone(),
+                p.title.clone(),
+                self.playlist_sub_for(p),
+                Message::OpenSearchPlaylistMenu(p.id.clone()),
+            ),
+        };
+        let art = self.popup_hit_art(hit);
+        self.suggest_entity_row(
+            &track_hover_key(scope, &id),
+            art,
+            matches!(hit, SearchHit::Artist(_)),
+            &title,
+            &sub,
+            selected,
+            hit_message(hit),
+            menu,
+        )
+    }
+
+    /// Compact popup row for an album / artist / playlist: same frame
+    /// as [`Self::suggest_track_row_in`] (32px art, two lines, fixed
+    /// height).
+    #[allow(clippy::too_many_arguments)]
+    fn suggest_entity_row(
+        &self,
+        hover_id: &str,
+        art: Option<String>,
+        round: bool,
+        title: &str,
+        sub: &str,
+        selected: bool,
+        press: Message,
+        menu: Message,
+    ) -> iced::Element<'_, Message> {
+        use iced::widget::text::Wrapping;
+        use iced::widget::{column, container, mouse_area, row};
+        use iced::Fill;
+        let hovered = self.hovered_track.as_deref() == Some(hover_id);
+        mouse_area(
+            container(
+                row_button(
+                    row![
+                        self.art_or_artist(art.as_deref(), 32.0, round),
+                        column![
+                            btn_text(truncate_title(title, 30), 13)
+                                .color(tk().text)
+                                .width(Fill)
+                                .wrapping(Wrapping::None),
+                            btn_text(truncate_title(sub, 34), 11)
+                                .color(tk().text_muted)
+                                .width(Fill)
+                                .wrapping(Wrapping::None),
+                        ]
+                        .spacing(2)
+                        .width(Fill)
+                        .clip(true),
+                    ]
+                    .spacing(8)
+                    .align_y(iced::alignment::Vertical::Center)
+                    .padding(4),
+                )
+                .style(row_click)
+                .on_press(press)
+                .padding(0)
+                .width(Fill),
+            )
+            .style(row_bg(hovered || selected))
+            .width(Fill)
+            .height(iced::Length::Fixed(SUGGEST_ROW_H))
+            .clip(true)
+            .align_y(iced::alignment::Vertical::Center),
+        )
+        .on_right_press(menu)
+        .on_enter(Message::TrackHover(Some(hover_id.to_string())))
+        .on_exit(Message::TrackExit(hover_id.to_string()))
         .into()
     }
 
@@ -425,24 +585,6 @@ impl AppState {
         .spacing(8)
         .width(Fill)
         .wrap()
-        .into()
-    }
-
-    /// Loading state for the search page: text plus an animated
-    /// ellipsis (the 500ms Tick repaints it, so no extra state).
-    pub(crate) fn search_loading(&self) -> iced::Element<'_, Message> {
-        use iced::widget::{column, text};
-        use iced::Fill;
-        let dots = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| (d.as_millis() / 500 % 4) as usize)
-            .unwrap_or(0);
-        column![text(self.language.searching(dots))
-            .size(15)
-            .color(tk().text_muted),]
-        .spacing(10)
-        .width(Fill)
-        .align_x(iced::alignment::Horizontal::Center)
         .into()
     }
 
@@ -530,7 +672,7 @@ impl AppState {
                         text(self.language.top_result())
                             .size(12)
                             .color(tk().text_muted),
-                        text(t.title.clone()).size(20),
+                        with_explicit_badge(text(t.title.clone()).size(20), self.is_explicit(t)),
                         text(Self::hero_song_subtitle(
                             t.is_video,
                             &t.artist,
@@ -540,7 +682,7 @@ impl AppState {
                         .size(13)
                         .color(tk().text_muted),
                         row![
-                            Self::play_pill(Message::PlayNow(t.id.clone())),
+                            self.play_pill(Message::PlayNow(t.id.clone())),
                             button(heart_icon(self.liked.contains(&t.id), 15.0, heart_color))
                                 .style(icon_hover)
                                 .on_press(Message::Like(t.id.clone()))
@@ -587,14 +729,11 @@ impl AppState {
                 .into();
         let mut pills: Vec<iced::Element<'_, Message>> = Vec::new();
         if let Some(seed) = tracks.first().map(|t| t.id.clone()) {
-            pills.push(Self::shuffle_pill(
+            pills.push(self.shuffle_pill(
                 self.language.shuffle_label(),
                 Message::PlayAlbumShuffled(a.id.clone()),
             ));
-            pills.push(Self::mix_pill(
-                self.language.mix_pill_label(),
-                Message::StartRadio(seed),
-            ));
+            pills.push(self.mix_pill(self.language.mix_pill_label(), Message::StartRadio(seed)));
         }
         pills.push(more);
         let actions: iced::Element<'_, Message> = row(pills)
@@ -647,11 +786,11 @@ impl AppState {
         } else {
             let seed = tracks.first().map(|t| t.id.clone()).unwrap_or_default();
             row![
-                Self::shuffle_pill(
+                self.shuffle_pill(
                     self.language.shuffle_label(),
                     Message::PlayArtistShuffled(a.name.clone())
                 ),
-                Self::mix_pill(self.language.mix_pill_label(), Message::StartRadio(seed)),
+                self.mix_pill(self.language.mix_pill_label(), Message::StartRadio(seed)),
             ]
             .spacing(8)
             .align_y(iced::alignment::Vertical::Center)
@@ -661,7 +800,7 @@ impl AppState {
         };
         container(
             self.search_card(
-                row_button(self.art_thumb(photo.as_deref(), 96.0))
+                row_button(self.artist_art(photo.as_deref(), 96.0))
                     .style(row_click)
                     .on_press(Message::OpenArtist(a.id.clone()))
                     .padding(0),
@@ -719,7 +858,8 @@ impl AppState {
                         &t.title,
                         &format!("{} · {}", self.language.track_kind(t.is_video), t.artist),
                         14,
-                        tk().text
+                        tk().text,
+                        self.is_explicit(t)
                     ),
                     song_meta_text(self.row_plays(t), self.track_secs(t)),
                     heart,
@@ -812,7 +952,7 @@ impl AppState {
         mouse_area(
             container(
                 row![
-                    row_button(self.art_thumb(photo.as_deref(), 40.0))
+                    row_button(self.artist_art(photo.as_deref(), 40.0))
                         .style(row_click)
                         .on_press(Message::OpenArtist(a.id.clone()))
                         .padding(0),
@@ -890,8 +1030,8 @@ impl AppState {
                         .width(Fill),
                     text(sub).size(13).color(tk().text_muted),
                     row![
-                        Self::play_pill(Message::PlaySearchPlaylist(p.id.clone())),
-                        Self::shuffle_pill(
+                        self.play_pill(Message::PlaySearchPlaylist(p.id.clone())),
+                        self.shuffle_pill(
                             self.language.shuffle_label(),
                             Message::PlaySearchPlaylistShuffled(p.id.clone())
                         ),
@@ -917,7 +1057,7 @@ impl AppState {
         use iced::widget::text::Wrapping;
         use iced::widget::{column, container, mouse_area, row};
         use iced::Fill;
-        let sub = self.language.playlist_sub_full(&p.author, &p.detail);
+        let sub = self.playlist_sub_for(p);
         let hovered = self.hovered_search_playlist.as_deref() == Some(p.id.as_str());
         mouse_area(
             container(
@@ -966,23 +1106,106 @@ impl AppState {
     /// YTM-style sidebar: Home + Search nav, playlist search, inline
     /// new-playlist creation, and an expand/collapse rail.
     /// Queue/Recent live in the right panel; Settings lives in the header.
+    /// The History page's rows before filtering, newest first, as
+    /// (header, track id). Signed in with a fetched copy of the
+    /// account's YouTube Music history, that copy is the source (plays
+    /// from every device, one row per song like YouTube's own page),
+    /// topped by this app's plays since the fetch, which YouTube has
+    /// not listed yet (a song played again moves up, never repeats).
+    /// Otherwise the local play log, bucketed by date.
+    pub(crate) fn history_rows(&self, now: i64) -> Vec<(HistoryHeader, &str)> {
+        // Waiting on the first fetch: nothing (the page shows a
+        // skeleton), never the local log swapped out a moment later.
+        if self.history_server_pending() {
+            return Vec::new();
+        }
+        let offset = history_utc_offset();
+        #[cfg(feature = "innertube")]
+        if let Some(snap) = self
+            .server_history
+            .as_ref()
+            .filter(|s| s.gen == self.session_gen && (self.logged_in || self.cookie_logged_in))
+        {
+            let mut seen: HashSet<&str> = HashSet::new();
+            let mut out = Vec::with_capacity(snap.rows.len());
+            for e in self
+                .history_full
+                .iter()
+                .take_while(|e| e.played_at_unix > snap.fetched_at)
+            {
+                if seen.insert(e.track_id.as_str()) {
+                    out.push((
+                        HistoryHeader::Bucket(history_section_local(e.played_at_unix, now, offset)),
+                        e.track_id.as_str(),
+                    ));
+                }
+            }
+            for (period, id) in &snap.rows {
+                if seen.insert(id.as_str()) {
+                    out.push((HistoryHeader::from_server(period), id.as_str()));
+                }
+            }
+            return out;
+        }
+        self.history_full
+            .iter()
+            .map(|e| {
+                (
+                    HistoryHeader::Bucket(history_section_local(e.played_at_unix, now, offset)),
+                    e.track_id.as_str(),
+                )
+            })
+            .collect()
+    }
+
+    /// Signed in, but this session's YouTube Music history has not
+    /// arrived yet (and its first fetch has not failed): the History
+    /// page shows a skeleton until it lands.
+    pub(crate) fn history_server_pending(&self) -> bool {
+        #[cfg(feature = "innertube")]
+        {
+            (self.logged_in || self.cookie_logged_in)
+                && !self.history_is_synced()
+                && self.server_history_failed != Some(self.session_gen)
+        }
+        #[cfg(not(feature = "innertube"))]
+        {
+            false
+        }
+    }
+
+    /// The History page reads the account's YouTube Music history (see
+    /// [`Self::history_rows`]): its rows are songs, not plays.
+    pub(crate) fn history_is_synced(&self) -> bool {
+        #[cfg(feature = "innertube")]
+        {
+            self.server_history.as_ref().is_some_and(|s| {
+                s.gen == self.session_gen && (self.logged_in || self.cookie_logged_in)
+            })
+        }
+        #[cfg(not(feature = "innertube"))]
+        {
+            false
+        }
+    }
+
     /// Grouped history for the page: (section header, rows) plus the
-    /// total match count, newest first. Only the `limit` newest
-    /// matches resolve (clone) tracks; counting the rest is
-    /// borrow-only, so scanning a multi-thousand log stays cheap.
-    /// The log stays newest-first, so equal sections run together;
-    /// empty groups never materialize.
+    /// total match count, newest first (rows from
+    /// [`Self::history_rows`]). Only the `limit` newest matches resolve
+    /// (clone) tracks; counting the rest is borrow-only, so scanning a
+    /// multi-thousand log stays cheap. Rows stay newest-first, so equal
+    /// sections run together; empty groups never materialize.
     pub(crate) fn history_groups(
         &self,
         now: i64,
         limit: usize,
     ) -> (Vec<(String, Vec<Track>)>, usize) {
         let q = self.history_filter.to_lowercase();
-        let mut groups: Vec<(HistorySection, Vec<Track>)> = Vec::new();
+        let mut groups: Vec<(HistoryHeader, Vec<Track>)> = Vec::new();
         let mut shown = 0usize;
         let mut total = 0usize;
-        for e in &self.history_full {
-            let Some(t) = self.catalog.get(&e.track_id) else {
+        for (header, id) in self.history_rows(now) {
+            let Some(t) = self.catalog.get(id) else {
                 continue;
             };
             if !q.is_empty()
@@ -996,16 +1219,48 @@ impl AppState {
                 continue;
             }
             shown += 1;
-            let section = history_section(e.played_at_unix, now);
             match groups.last_mut() {
-                Some((s, rows)) if *s == section => rows.push(t.clone()),
-                _ => groups.push((section, vec![t.clone()])),
+                Some((h, rows)) if *h == header => rows.push(t.clone()),
+                _ => groups.push((header, vec![t.clone()])),
             }
         }
         let groups = groups
             .into_iter()
-            .map(|(s, rows)| (self.language.history_section(&s), rows))
+            .map(|(h, rows)| (self.language.history_header(&h), rows))
             .collect();
         (groups, total)
+    }
+}
+
+/// The local UTC offset (secs, east positive) the History page buckets
+/// plays by, so its days match the wall clock and YouTube Music's page.
+/// One offset per build (a play across a DST change can sit an hour
+/// off). Tests pin UTC so their buckets never depend on the machine.
+pub(crate) fn history_utc_offset() -> i64 {
+    if cfg!(test) {
+        return 0;
+    }
+    i64::from(chrono::Local::now().offset().local_minus_utc())
+}
+
+/// A History page section header: a date bucket (local plays, and the
+/// server periods that mean the same), "Last week", or a server period
+/// shown as YouTube wrote it (month names).
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(not(feature = "innertube"), allow(dead_code))]
+pub(crate) enum HistoryHeader {
+    Bucket(HistorySection),
+    LastWeek,
+    Named(String),
+}
+
+impl HistoryHeader {
+    #[cfg(feature = "innertube")]
+    pub(crate) fn from_server(period: &yutu_core::ServerPeriod) -> Self {
+        match period {
+            yutu_core::ServerPeriod::Known(s) => Self::Bucket(*s),
+            yutu_core::ServerPeriod::LastWeek => Self::LastWeek,
+            yutu_core::ServerPeriod::Other(name) => Self::Named(name.clone()),
+        }
     }
 }

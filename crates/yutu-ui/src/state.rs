@@ -22,6 +22,60 @@ use yutu_player::MpvBackend;
 #[allow(unused_imports)]
 use yutu_player::{EqPreset, Queue, RodioBackend, BAND_COUNT, MAX_GAIN_DB, MIN_GAIN_DB};
 
+/// What a pasted link in the search field turned out to name: the
+/// popup's first row.
+#[derive(Debug, Clone, PartialEq)]
+pub enum LinkHit {
+    Song(Track),
+    Album(Album),
+    Artist(Artist),
+    Playlist(PlaylistHit),
+}
+
+impl LinkHit {
+    /// Enter / click: a song plays, the rest open their page.
+    pub(crate) fn open_message(&self) -> Message {
+        hit_message(&self.as_hit())
+    }
+
+    /// The same row as a search result (one popup row renderer).
+    pub(crate) fn as_hit(&self) -> SearchHit<'_> {
+        match self {
+            LinkHit::Song(t) => SearchHit::Song(t),
+            LinkHit::Album(a) => SearchHit::Album(a),
+            LinkHit::Artist(a) => SearchHit::Artist(a),
+            LinkHit::Playlist(p) => SearchHit::Playlist(p),
+        }
+    }
+}
+
+/// A pasted album / artist / playlist link's lookup (see
+/// [`Message::LinkCollectionResolved`]).
+#[derive(Debug, Clone)]
+pub enum LinkLanded {
+    Album {
+        id: String,
+        result: Result<Vec<Track>, String>,
+    },
+    Artist {
+        id: String,
+        result: Result<yutu_core::ArtistPage, String>,
+    },
+    Playlist {
+        id: String,
+        title: Option<String>,
+        result: Result<Vec<Track>, String>,
+    },
+    /// `@name` search: artist results, the channel the exact handle
+    /// names (it leads) and that channel's page when the results did
+    /// not bring it.
+    Artists {
+        channel: Option<String>,
+        page: Option<yutu_core::ArtistPage>,
+        artists: Result<Vec<Artist>, String>,
+    },
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum Route {
     #[default]
@@ -42,6 +96,9 @@ pub enum Route {
         channel: String,
         shelf: usize,
     },
+    /// Every top song of an artist (Popular's "Show more"), laid out
+    /// like a playlist page: artist route id.
+    ArtistSongs(String),
     Lyrics(String),
 }
 
@@ -147,6 +204,8 @@ pub(crate) struct PlaylistHead<'a> {
     pub(crate) len: usize,
     /// Stored first row (Favorites: first resolvable liked track).
     pub(crate) first: Option<&'a Track>,
+    /// Stored rows in order (empty for Favorites): the cover mosaic.
+    pub(crate) tracks: &'a [Track],
 }
 
 /// Click behavior for a numbered song row: plain `PlayNow`, or play
@@ -195,6 +254,21 @@ impl RowPlay {
 /// reveal-on-hover actions) on the row under the cursor only.
 pub(crate) fn track_hover_key(scope: &str, id: &str) -> String {
     format!("{scope}:{id}")
+}
+
+/// Playlist page row hover key: the track key plus the row index, so a
+/// song the list holds twice lights only the row under the cursor.
+pub(crate) fn playlist_row_hover_key(id: &str, index: usize) -> String {
+    format!("{}#{index}", track_hover_key("playlist", id))
+}
+
+/// The copy of a song a playlist page menu was opened for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct PlaylistEntry {
+    pub(crate) playlist_id: String,
+    pub(crate) track_id: String,
+    /// Which copy of `track_id` in the playlist's stored order.
+    pub(crate) occurrence: usize,
 }
 
 /// Search page type filter (chip row above the results). The backend
@@ -325,8 +399,34 @@ pub enum SelectMenu {
 #[cfg(feature = "innertube")]
 pub enum ImportKind {
     Cookie,
+    /// "Sign in with Google": a cookie session from the sign-in window
+    /// (no export file, so no cleanup prompt).
+    SignIn,
     Library,
     Sync,
+}
+
+/// Library-choice dialog armed by a fresh cookie import over an
+/// existing local library: the import waits for the user's pick.
+/// Counts are captured when it arms (the dialog body names them).
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg(feature = "innertube")]
+pub(crate) struct ImportChoicePrompt {
+    pub(crate) favorites: usize,
+    pub(crate) playlists: usize,
+}
+
+/// What a fresh cookie import does with the existing local library.
+/// Both drop favorites, dislikes and stale pending pushes (YouTube
+/// Music's favorites replace them); they differ on playlists.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg(feature = "innertube")]
+pub enum ImportChoice {
+    /// Delete every local playlist, then import.
+    StartFresh,
+    /// Keep every playlist: lists still on the account stay synced,
+    /// the rest become device-only copies (never pushed, never pruned).
+    KeepPlaylists,
 }
 
 /// One in-flight playlist fetch for the banner bar: cumulative arrived
@@ -340,10 +440,17 @@ pub(crate) struct PlaylistLive {
 
 #[cfg(feature = "innertube")]
 impl ImportKind {
+    /// A fresh sign-in (cookie file or the sign-in window): it saves
+    /// the session that marks the app signed in.
+    pub(crate) fn signs_in(self) -> bool {
+        matches!(self, ImportKind::Cookie | ImportKind::SignIn)
+    }
+
     /// Short source name for failure lines ("Cookie import failed").
     pub(crate) fn label(self) -> &'static str {
         match self {
             ImportKind::Cookie => "Cookie",
+            ImportKind::SignIn => "Sign-in",
             ImportKind::Library => "Library",
             ImportKind::Sync => "Sync",
         }
@@ -443,6 +550,34 @@ pub(crate) struct NewPlaylistForm {
     pub(crate) error: Option<String>,
     /// Import done with notes to show (replaces the form until closed).
     pub(crate) summary: Option<ImportSummary>,
+    /// Save-queue dialog (queue panel "Save as playlist"): Create
+    /// only (no Import tab), the playlist starts with `seed`.
+    pub(crate) saving_queue: bool,
+    /// Save-queue dialog: the manual queue's songs, in order.
+    pub(crate) seed: Vec<Track>,
+    /// Save-queue dialog: the autoplay tail, saved after the queue
+    /// while `include_autoplay` is on.
+    pub(crate) seed_autoplay: Vec<Track>,
+    pub(crate) include_autoplay: bool,
+}
+
+impl NewPlaylistForm {
+    /// Songs a queue save keeps: the queue, then the autoplay tail when
+    /// included, repeats dropped.
+    pub(crate) fn seed_tracks(&self) -> Vec<Track> {
+        let tail: &[Track] = if self.include_autoplay {
+            &self.seed_autoplay
+        } else {
+            &[]
+        };
+        let mut seen = std::collections::HashSet::new();
+        self.seed
+            .iter()
+            .chain(tail)
+            .filter(|t| seen.insert(t.id.as_str()))
+            .cloned()
+            .collect()
+    }
 }
 
 /// What a home album card action does once the album's real
@@ -465,6 +600,46 @@ pub(crate) struct PendingAlbum {
     pub(crate) intent: AlbumIntent,
 }
 
+/// Album menu action. Every entry shows the moment the menu opens;
+/// one pressed before the tracklist (or the album's browse id, for
+/// Copy link) is known waits for it (see [`PendingMenu`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AlbumMenuAction {
+    Play,
+    Shuffle,
+    Queue,
+    Radio,
+    CopyLink,
+    /// Flyout press: add the whole album to this playlist (the menu
+    /// stays open for more adds).
+    AddToPlaylist(String),
+}
+
+/// Artist menu action, same instant-menu rule: songs (Shuffle, Start
+/// mix) or the page's feedback token (Don't recommend) are waited for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ArtistMenuAction {
+    Shuffle,
+    Radio,
+    Recs,
+}
+
+/// A menu action waiting on the fetch it needs: runs when that fetch
+/// settles (landed or failed), never waits twice. Offline builds
+/// fetch no artist data, so nothing waits on an artist there.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(not(feature = "innertube"), allow(dead_code))]
+pub(crate) enum PendingMenu {
+    Album {
+        route: String,
+        action: AlbumMenuAction,
+    },
+    Artist {
+        id: String,
+        action: ArtistMenuAction,
+    },
+}
+
 /// Collection menu target: which search album/artist hit,
 /// community playlist, or home recommended-album group the open menu
 /// belongs to (track menus and user playlist menus keep their own
@@ -484,9 +659,20 @@ pub enum Message {
     /// Cast picker and session (`cast.rs`).
     #[cfg(feature = "cast")]
     Cast(crate::cast::CastMsg),
+    /// Now Playing's Song / Video switch and video windows
+    /// (`video_view.rs`).
+    Video(crate::video_view::VideoMsg),
+    /// Recognize song dialog and runs (`recognize.rs`).
+    #[cfg(feature = "recognize")]
+    Recognize(crate::recognize::RecognizeMsg),
+    /// Song / album / artist info dialog (`info.rs`).
+    Info(crate::info::InfoMsg),
     Navigate(Route),
     /// Open a URL in the system browser (About page links).
     OpenUrl(String),
+    /// Context menu "Copy link": put this YouTube Music link on the
+    /// system clipboard and close the menu.
+    CopyLink(String),
     /// Explicit no-op (non-dismissing modal scrims eat clicks with
     /// this instead of a dismiss message).
     NoOp,
@@ -555,6 +741,18 @@ pub enum Message {
     /// Romaji under Japanese lyrics on/off (Settings toggle, lyrics
     /// stepper quick toggle, `ctl lyrics romaji`).
     SetLyricsRomaji(bool),
+    /// Report plays to YouTube Music on/off (Sync toggle,
+    /// `ctl report-plays`).
+    SetReportPlays(bool),
+    /// Hide explicit songs on/off (Settings toggle, `ctl hide-explicit`).
+    SetHideExplicit(bool),
+    /// Autoplay on/off (queue panel switch, `ctl autoplay`).
+    SetAutoplay(bool),
+    /// A play report finished (logged only).
+    PlayReported {
+        id: String,
+        result: Result<(), String>,
+    },
     /// Romaji dictionary setup finished (analyzer or failure text).
     #[cfg(feature = "romaji")]
     RomajiReady(Result<RomanizerHandle, String>),
@@ -572,6 +770,14 @@ pub enum Message {
     },
     /// Library "New playlist" button: opens the create/import dialog.
     OpenNewPlaylist,
+    /// Queue panel "Save as playlist": opens the create dialog seeded
+    /// with the queue and autoplay songs, titled after "Playing from".
+    OpenSaveQueue,
+    /// Create a playlist from the queue and autoplay songs right away
+    /// (`ctl save-queue <title>`).
+    SaveQueueAsPlaylist(String),
+    /// Save-queue dialog "Include autoplay" toggle.
+    SaveQueueIncludeAutoplay(bool),
     /// Scrim/Esc/Cancel: closes the dialog (an import in flight is
     /// dropped when it lands).
     CloseNewPlaylist,
@@ -609,6 +815,21 @@ pub enum Message {
     },
     RemoveFromPlaylist {
         playlist_id: String,
+        track_id: String,
+    },
+    /// Remove one copy of a song a playlist holds more than once (the
+    /// row the menu was opened from): `occurrence` counts the song's
+    /// copies in stored order. A single copy is a plain remove.
+    RemovePlaylistEntry {
+        playlist_id: String,
+        track_id: String,
+        occurrence: usize,
+    },
+    /// Song menu opened from a playlist page row: `index` is the row in
+    /// the displayed order, so the menu knows which copy it is for.
+    OpenPlaylistEntryMenu {
+        playlist_id: String,
+        index: usize,
         track_id: String,
     },
     /// Add every song of an album (displayed tracklist order) to a
@@ -852,12 +1073,16 @@ pub enum Message {
     Animate,
     /// Bottom drawer open/close.
     ToggleDrawer,
+    /// Now Playing fullscreen on/off (opens the drawer when needed).
+    ToggleNpFullscreen,
     /// Open the picture-in-picture mini player (focus it when open).
     OpenMiniPlayer,
     /// Player bar button: open the mini player, or close it if open.
     ToggleMiniPlayer,
     /// Close the mini player window (playback continues).
     MiniClose,
+    /// macOS: the app gave up activation, now close the mini window.
+    MiniCloseYielded(iced::window::Id),
     /// Close the mini player and bring the main window forward.
     MiniRestore,
     /// Grow/shrink the mini player's lyrics ticker.
@@ -873,10 +1098,19 @@ pub enum Message {
     MainMoved(iced::Point),
     /// A window closed (the main one quits the app).
     WindowClosed(iced::window::Id),
+    /// Whether the main window was maximized when the mini player
+    /// closed it (it reopens the same way).
+    MainMaximized(bool),
+    /// Bring the main window back (reopen it when the mini player
+    /// closed it): a second launch, MPRIS Raise, `ctl show`.
+    ShowMainWindow,
     /// Drawer lyrics scroll offset (sticky header past 200px), the
     /// viewport height it was measured in and the content height
     /// (0 = unknown, for both).
     DrawerScrolled(f32, f32, f32),
+    /// "Back to autoscroll": re-engage lyrics follow after a manual
+    /// scroll and glide back to the current verse.
+    LyricsResumeFollow,
     /// Live layout of the followed lyric row (see [`LyricRowProbe`]):
     /// replaces the estimated follow target with the exact center.
     LyricRowMeasured(LyricRowGeom),
@@ -903,6 +1137,22 @@ pub enum Message {
     CloseContext,
     /// Dismiss the search popup only (scrim outside the input).
     CloseSuggest,
+    /// Lookup for a pasted song link / video id came back (`gen` drops
+    /// answers for an older query).
+    LinkResolved {
+        gen: u64,
+        id: String,
+        tracks: Vec<Track>,
+    },
+    /// The `@name` typing debounce ran out (stale `gen` drops it).
+    LinkDebounced {
+        gen: u64,
+    },
+    /// Lookup for a pasted album / artist / playlist link came back.
+    LinkCollectionResolved {
+        gen: u64,
+        landed: LinkLanded,
+    },
     /// Clear every row hover (scrims swallow hovers so nothing behind
     /// a popup or menu highlights).
     ClearHovers,
@@ -919,6 +1169,36 @@ pub enum Message {
     /// as the track and playlist menus.
     OpenAlbumMenu(String),
     OpenArtistMenu(String),
+    /// Album menu entry (album route or browse id); see
+    /// [`AlbumMenuAction`].
+    AlbumMenu {
+        album_id: String,
+        action: AlbumMenuAction,
+    },
+    /// Artist menu entry (artist route or channel id); see
+    /// [`ArtistMenuAction`].
+    ArtistMenu {
+        id: String,
+        action: ArtistMenuAction,
+    },
+    /// Artist header Subscribe button (channel id): flips the shown
+    /// state at once, the server call reverts it on failure.
+    ToggleArtistSubscribe(String),
+    /// Server answer for [`Message::ToggleArtistSubscribe`].
+    ArtistSubscribeSynced {
+        channel_id: String,
+        subscribed: bool,
+        result: Result<(), String>,
+    },
+    /// Artist menu "Don't recommend" / "Recommend again" (channel id):
+    /// sends the page's hide/unhide feedback token, same revert rule.
+    ToggleArtistRecs(String),
+    /// Server answer for [`Message::ToggleArtistRecs`].
+    ArtistRecsSynced {
+        channel_id: String,
+        hidden: bool,
+        result: Result<(), String>,
+    },
     OpenSearchPlaylistMenu(String),
     /// Play a playlist from the top (clears the queue first).
     PlayPlaylist(String),
@@ -956,6 +1236,11 @@ pub enum Message {
     /// hover-expanded rails collapse (no motion event would ever
     /// tell them the cursor is gone).
     HoverLost,
+    /// Main window gained (true) or lost focus: theme reload on gain,
+    /// hover loss on loss, and the Home glow pauses while unfocused.
+    MainFocus(bool),
+    /// One Home glow lava lamp frame (`home_backdrop.rs`).
+    LavaTick,
     WindowResized(iced::Size),
     /// Context menu: jump to this track's album/artist detail.
     OpenTrackAlbum(String),
@@ -1026,6 +1311,20 @@ pub enum Message {
     /// One-click restart for a pending font pick (Appearance shows
     /// the button only while the pick differs from the live font).
     RelaunchNow,
+    /// One page of the YouTube Music home feed arrived (`more`: a
+    /// continuation page; `gen` drops answers of older requests).
+    HomeFeedLoaded {
+        gen: u64,
+        more: bool,
+        result: Result<yutu_core::HomePage, String>,
+    },
+    /// Pick a home mood chip by its params (the selected one again, or
+    /// `None`, goes back to the plain feed).
+    HomeChip(Option<String>),
+    /// Fetch the home feed again now.
+    ReloadHome,
+    /// Play every song of a home song shelf (by shelf index).
+    PlayHomeShelf(usize),
     /// Every shelf of an artist page arrived (raw browse).
     ArtistPageLoaded {
         channel_id: String,
@@ -1057,7 +1356,7 @@ pub enum Message {
     /// the page is expanded.
     ArtistFullLoaded {
         channel_id: String,
-        result: Result<Vec<Track>, String>,
+        result: Result<yutu_core::ArtistSongList, String>,
     },
     /// Live album tracklist arrived (`track_no` order with counts).
     AlbumLiveLoaded {
@@ -1078,9 +1377,9 @@ pub enum Message {
         title: String,
         result: Result<String, String>,
     },
-    /// Artist page "Show all": expand Popular to the full server-ranked
-    /// list (one-way; navigating away and back collapses).
-    ArtistTopExpand,
+    /// Artist page "Show more": open the full server-ranked top songs
+    /// on their own page (artist route id), fetching the shelf once.
+    OpenArtistSongs(String),
     HistoryFilterChanged(String),
     /// Playlist detail search text (filters rows only; a click still
     /// queues the whole playlist from that song on).
@@ -1096,14 +1395,23 @@ pub enum Message {
     PlaylistSearchFocused(bool),
     /// History page: render the next window of older plays.
     HistoryMore,
-    CookiePathChanged(String),
-    CookieImport,
-    /// Open the system file picker for the cookies.txt export.
+    /// Open the "Sign in with Google" window (Settings button, `ctl
+    /// sign-in`). Ignored while signed in or while a sign-in or an
+    /// import is already running.
     #[cfg(feature = "innertube")]
-    CookieBrowse,
-    /// File picker result (`None` = cancelled, path unchanged).
+    SignInWithGoogle,
+    /// The sign-in window closed: signed in, cancelled or failed.
     #[cfg(feature = "innertube")]
-    CookieFilePicked(Option<String>),
+    SignInWindowClosed(yutu_core::sign_in_window::Outcome),
+    /// A cookie refresh finished: `Some` carries the session with
+    /// Google's replaced cookies (redacted `Debug`), `None` means
+    /// nothing changed. `gen` drops answers from before a sign-out or
+    /// a new sign-in.
+    #[cfg(feature = "innertube")]
+    CookieRefreshed {
+        gen: u64,
+        result: Result<Option<yutu_core::CookieAuth>, yutu_core::cookie_refresh::RefreshError>,
+    },
     /// First import stage done (songs + liked + playlist headers).
     #[cfg(feature = "innertube")]
     ImportStageReady {
@@ -1205,12 +1513,22 @@ pub enum Message {
     /// Dismiss the sign-out confirm (scrim/Esc/stay: safe default).
     #[cfg(feature = "innertube")]
     CancelSignOut,
-    /// Delete the just-imported `cookies.txt` export (secure session kept).
+    /// Pick for the library-choice dialog (fresh cookie import over an
+    /// existing local library): reset as chosen, then import.
     #[cfg(feature = "innertube")]
-    CookieCleanupDelete,
-    /// Keep the just-imported `cookies.txt` export on disk.
+    ImportChoice(ImportChoice),
+    /// Dismiss the library-choice dialog (scrim/Esc/Cancel): nothing is
+    /// cleared and nothing is imported (safe default).
     #[cfg(feature = "innertube")]
-    CookieCleanupKeep,
+    CancelImportChoice,
+    /// Create a device-only playlist on YouTube Music with its songs
+    /// (playlist menu); the local list moves to the new server id.
+    #[cfg(feature = "innertube")]
+    UploadPlaylist(String),
+    /// Stop syncing a YouTube Music playlist (playlist menu): it stays
+    /// as a device-only copy and syncs skip the server list from then on.
+    #[cfg(feature = "innertube")]
+    StopPlaylistSync(String),
     /// Manual refresh from Settings: replays pending pushes, then pulls
     /// web changes (likes, playlist songs/titles, deletions) via the
     /// saved session. Same pipeline as imports, "Sync" wording.
@@ -1219,6 +1537,14 @@ pub enum Message {
     /// Scheduled-sync master toggle (Settings).
     #[cfg(feature = "innertube")]
     AutoSyncToggled(bool),
+    /// The account's YouTube Music history arrived (History page):
+    /// `gen` is the session it was asked for, `fetched_at` when.
+    #[cfg(feature = "innertube")]
+    ServerHistoryLoaded {
+        gen: u64,
+        fetched_at: i64,
+        result: Result<Vec<yutu_core::ServerHistoryEntry>, String>,
+    },
     /// Best-effort server like/unlike result (local state is already
     /// applied: only failures report, so the row never lies).
     #[cfg(feature = "innertube")]
@@ -1301,6 +1627,8 @@ pub enum PlaylistSyncOp {
     Remove {
         playlist_id: String,
         track_id: String,
+        /// One-copy removes: the pending row's `occurrence/keep` title.
+        copy: Option<String>,
     },
     Delete {
         playlist_id: String,
@@ -1308,5 +1636,11 @@ pub enum PlaylistSyncOp {
     Rename {
         playlist_id: String,
         title: String,
+    },
+    /// Manual order push: `order` is the order sent, so a stale push
+    /// cannot clear a newer reorder.
+    Order {
+        playlist_id: String,
+        order: Vec<String>,
     },
 }

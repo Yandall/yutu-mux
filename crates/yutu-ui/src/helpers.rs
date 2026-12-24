@@ -53,12 +53,27 @@ pub(crate) fn sync_due(
     }
 }
 
+/// True when a cookie refresh is due (pure, unit-tested): `ready` is
+/// signed in with a cookie session and none in flight, `unlocked` the
+/// keychain already read this run; then at once, and every
+/// [`yutu_core::cookie_refresh::REFRESH_INTERVAL_SECS`] after.
+#[cfg(feature = "innertube")]
+pub(crate) fn refresh_due(
+    ready: bool,
+    unlocked: bool,
+    last: Option<std::time::Instant>,
+    now: std::time::Instant,
+) -> bool {
+    let interval = yutu_core::cookie_refresh::REFRESH_INTERVAL_SECS;
+    ready && unlocked && last.is_none_or(|t| now.duration_since(t).as_secs() >= interval)
+}
+
 /// Context-menu origin from the last cursor position, clamped so the
 /// 300px menu never runs off screen. Falls back to a sane default when
 /// the cursor/window are still unknown (e.g. keyboard-opened).
 pub(crate) fn menu_pos(cursor: Option<iced::Point>, window: Option<iced::Size>) -> (f32, f32) {
     pub(crate) const MENU_W: f32 = 300.0;
-    pub(crate) const MENU_H: f32 = 510.0;
+    pub(crate) const MENU_H: f32 = 560.0;
     let (cx, cy) = cursor.map(|p| (p.x, p.y)).unwrap_or((200.0, 150.0));
     let (ww, hh) = window
         .map(|s| (s.width, s.height))

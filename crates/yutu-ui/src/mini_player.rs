@@ -2,13 +2,17 @@
 //! frameless, transparent, always-on-top window holding only the live
 //! song and the transport. The capsule glows with the cover's colors
 //! (the same 8x8 downscale as the Now Playing glow), progress is a
-//! ring around the round art, and a lyrics toggle grows the window
-//! downward into a five-line synced ticker.
+//! ring around the round art (drag it to seek), and a lyrics toggle
+//! grows the window downward into a five-line synced ticker.
 //!
 //! Rules:
-//!   - The main window keeps running untouched: opening the mini
-//!     player never minimizes or hides it (Wayland cannot restore a
-//!     minimized window from the app, so nothing would bring it back).
+//!   - The mini player stands in for the main window: opening it
+//!     closes the main window (never minimize or hide: Wayland can
+//!     restore neither), app state stays. Open and Close both reopen
+//!     it, so the app is never left windowless.
+//!   - Close reopens the main window without raising it (macOS hands
+//!     activation to the app behind it and waits for that first, see
+//!     [`MiniPlatform::yield_on_close`]); Open brings it forward.
 //!   - Window actions (Open, Close) float above the capsule only while
 //!     the pointer is over the mini window. Wayland only: the leave the
 //!     compositor's move grab sends as a drag starts is ignored.
@@ -17,7 +21,8 @@
 //!     focus, Wayland size-hint re-pin and grab leave, client positions
 //!     on X11, macOS and Windows, macOS layer gravity (no stretched
 //!     frame while the lyrics toggle resizes the window).
-//!   - The art and title are the drag handle (no title bar). macOS:
+//!   - The whole capsule is the drag handle (no title bar): any press
+//!     outside a button moves the window. macOS:
 //!     the drag starts from the held press, so a click that focuses
 //!     the window never grabs it by its top-left corner.
 //!   - Sizes are logical units times the UI scale, so the window always
@@ -25,13 +30,16 @@
 //!   - Its own app id ([`MINI_APP_ID`], Linux) so compositor rules can
 //!     target it. Hyprland: the app strips the frame itself (no
 //!     border, shadow, blur), the README rule adds float + pin.
-//!   - Position: reopens where the user left it (`mini_pos` pref) where
-//!     the platform reports moves (X11, macOS, Windows). Wayland clients
-//!     cannot read or set their position, so under Hyprland the app
-//!     asks `hyprctl` instead (also to keep the top edge fixed when the
-//!     lyrics grow, since Hyprland keeps a resized window's center);
-//!     other Wayland compositors place it themselves. The first open
-//!     (nothing saved) centers it on the main window.
+//!   - Position: every open centers it on the main window
+//!     (`mini_open_position`) where clients place windows (X11, macOS,
+//!     Windows). Wayland clients cannot read or set their position, so
+//!     under Hyprland the app asks `hyprctl` instead (also to keep the
+//!     top edge fixed when the lyrics grow, since Hyprland keeps a
+//!     resized window's center); other Wayland compositors place it
+//!     themselves.
+//!   - Closing it never shows another view in its window: until the
+//!     compositor unmaps it, the closing window draws nothing
+//!     (`mini_closing`), never the main view squeezed into the capsule.
 //!   - The synced ticker is a wheel picker: the current line sits on
 //!     the center band and the wheel glides (ease-out, 450ms) to the
 //!     next line; far seeks, new songs and disabled animations jump.
@@ -50,7 +58,6 @@ use super::*;
 /// Pref remembering whether the ticker was open ("1") last time.
 pub(crate) const MINI_LYRICS_PREF: &str = "mini_lyrics";
 /// Pref remembering where the mini window was last left ("x,y").
-pub(crate) const MINI_POS_PREF: &str = "mini_pos";
 /// Linux app id (Wayland) / class of the mini window, for compositor
 /// rules. Equal to `yutu_desktop::hyprland::MINI_CLASS` (a test pins
 /// it); spelled out here because that module is Linux-only.
@@ -71,6 +78,12 @@ pub(crate) const MINI_MARGIN: f32 = 10.0;
 /// Round art diameter and the progress ring box around it.
 const MINI_ART: f32 = 40.0;
 const MINI_RING: f32 = 52.0;
+/// Room around the ring for its seek knob (which sits on the stroke
+/// and would clip at the ring box edge). The canvas is this much
+/// larger on every side; the header's left pad and the gap to the
+/// title shrink by the same amount, so the ring never moves.
+const MINI_RING_PAD: f32 = 4.0;
+const MINI_RING_BOX: f32 = MINI_RING + 2.0 * MINI_RING_PAD;
 /// Ring stroke width.
 const MINI_RING_W: f32 = 3.0;
 /// Ring cover raster: the 544px hero downscaled once with a Triangle
@@ -125,16 +138,19 @@ pub struct MiniPlayer {
 /// the move grab's (it lands within a few frames of the press).
 pub(crate) const MINI_GRAB_LEAVE_MS: u128 = 400;
 
-/// Parse the `mini_pos` pref ("x,y", finite numbers).
-pub(crate) fn parse_mini_pos(s: &str) -> Option<iced::Point> {
-    let (x, y) = s.split_once(',')?;
-    let (x, y): (f32, f32) = (x.trim().parse().ok()?, y.trim().parse().ok()?);
-    (x.is_finite() && y.is_finite()).then(|| iced::Point::new(x, y))
-}
-
-/// Format a position for the `mini_pos` pref (whole pixels).
-pub(crate) fn format_mini_pos(at: iced::Point) -> String {
-    format!("{},{}", at.x.round(), at.y.round())
+/// Where the mini window opens: centered on the main window, on
+/// platforms where a client places its windows (Hyprland centers it
+/// through `hyprctl`, other Wayland compositors decide).
+pub(crate) fn mini_open_position(
+    main_at: Option<iced::Point>,
+    main: Option<iced::Size>,
+    mini: iced::Size,
+    platform: MiniPlatform,
+) -> Option<iced::Point> {
+    platform
+        .client_positions()
+        .then(|| Some(centered_on(main_at?, main?, mini)))
+        .flatten()
 }
 
 /// Windows: corner radius of the opaque capsule window (matches the
@@ -184,8 +200,8 @@ pub(crate) fn centered_on(main_at: iced::Point, main: iced::Size, mini: iced::Si
 
 /// Window settings for the mini player: frameless, transparent (the
 /// capsule is the visible shape), not resizable, kept above other
-/// windows where the platform allows it, at the saved spot when there
-/// is one.
+/// windows where the platform allows it, at `saved` (centered on the
+/// main window) when known.
 pub(crate) fn mini_window_settings(
     size: iced::Size,
     saved: Option<iced::Point>,
@@ -259,6 +275,35 @@ fn macos_drag(id: iced::window::Id) -> iced::Task<Message> {
     .discard()
 }
 
+/// macOS: how many times Close checks that the app gave up activation
+/// (every [`MINI_YIELD_POLL_MS`]) before closing anyway.
+#[cfg(target_os = "macos")]
+const MINI_YIELD_TRIES: u8 = 15;
+#[cfg(target_os = "macos")]
+const MINI_YIELD_POLL_MS: u64 = 20;
+
+/// macOS: send `done` once the app is no longer active (activation
+/// moves asynchronously), or after [`MINI_YIELD_TRIES`] checks of
+/// window `id` (the window about to close).
+#[cfg(target_os = "macos")]
+pub(crate) fn wait_until_inactive(id: iced::window::Id, done: Message) -> iced::Task<Message> {
+    poll_inactive(id, MINI_YIELD_TRIES, done)
+}
+
+#[cfg(target_os = "macos")]
+fn poll_inactive(id: iced::window::Id, tries: u8, done: Message) -> iced::Task<Message> {
+    iced::window::run(id, |_| yutu_desktop::macos_window::app_is_active()).then(move |active| {
+        if !active || tries == 0 {
+            return iced::Task::done(done.clone());
+        }
+        let done = done.clone();
+        iced::Task::future(tokio::time::sleep(std::time::Duration::from_millis(
+            MINI_YIELD_POLL_MS,
+        )))
+        .then(move |_| poll_inactive(id, tries - 1, done.clone()))
+    })
+}
+
 /// Windows only: ask DWM for rounded corners on the opaque capsule
 /// window (Windows 11; older versions keep square corners).
 #[cfg(target_os = "windows")]
@@ -271,7 +316,9 @@ fn windows_round_corners(id: iced::window::Id) -> iced::Task<Message> {
 
 /// Run a blocking helper (`hyprctl`) off the UI thread.
 #[cfg(target_os = "linux")]
-async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+pub(crate) async fn blocking<T: Send + 'static>(
+    f: impl FnOnce() -> T + Send + 'static,
+) -> Option<T> {
     tokio::task::spawn_blocking(f).await.ok()
 }
 
@@ -362,6 +409,16 @@ impl MiniPlatform {
     /// window would otherwise grab it by its top-left corner).
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub(crate) fn appkit_drag(self) -> bool {
+        self == Self::MacOs
+    }
+
+    /// macOS: closing the key mini window makes AppKit promote the
+    /// main window (key and frontmost) while the app stays active, so
+    /// the Close action first hands activation to the app whose window
+    /// is right below, waits until ours is inactive, then closes: the
+    /// main window stays put.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub(crate) fn yield_on_close(self) -> bool {
         self == Self::MacOs
     }
 
@@ -508,17 +565,19 @@ pub(crate) fn ticker_lines(
 /// Synced lyric line look by its (continuous) distance from the
 /// current line: text size, white opacity, bold. One scale for every
 /// lyrics view (mini player wheel, Now Playing, Lyrics page): the
-/// current line 21px bold, its neighbors 14px at 72%, the rest 12px
-/// at 50%, blended in between while a glide runs.
+/// current line 16.5px bold, its neighbors 15px at 72%, the rest 14px
+/// at 50%, blended in between while a glide runs. Sizes stay close on
+/// purpose: weight and opacity mark the current line, so a line change
+/// reads as a subtle shift, not a jump.
 pub(crate) fn verse_style(distance: f32) -> (f32, f32, bool) {
     let x = distance.abs();
     let mix = |a: f32, b: f32, t: f32| a + (b - a) * t;
     let (size, alpha) = if x <= 1.0 {
-        (mix(21.0, 14.0, x), mix(1.0, 0.72, x))
+        (mix(16.5, 15.0, x), mix(1.0, 0.72, x))
     } else if x <= 2.0 {
-        (mix(14.0, 12.0, x - 1.0), mix(0.72, 0.5, x - 1.0))
+        (mix(15.0, 14.0, x - 1.0), mix(0.72, 0.5, x - 1.0))
     } else {
-        (12.0, 0.5)
+        (14.0, 0.5)
     };
     (size, alpha, x < 0.5)
 }
@@ -785,17 +844,157 @@ pub(crate) fn ticker_window(len: usize, at: Option<usize>) -> Vec<(usize, i32)> 
 }
 
 /// Progress ring around the round art (white arc on a faint track,
-/// starting at 12 o'clock).
+/// starting at 12 o'clock). It is also the seek control: press on the
+/// ring (not the art, which drags the window) previews that point of
+/// the song, dragging around it slides the preview, release commits
+/// (`SeekPreview` / `SeekRelease`, the player bar's own path, so the
+/// held-drag contracts apply unchanged).
 struct ProgressRing {
     frac: f32,
+    /// Song length in seconds (0 while unknown: the ring stays inert).
+    max: f32,
+}
+
+/// Ring drag state: held, the last previewed fraction (so a drag that
+/// crosses 12 o'clock pins to the end it came from instead of jumping
+/// to the other one), and hover (knob shown).
+#[derive(Default)]
+struct RingState {
+    dragging: bool,
+    last: f32,
+    hovered: bool,
+}
+
+/// Pointer distance band from the ring center that counts as the
+/// ring: a little into the art edge, 1px past the ring box (the stroke
+/// alone is 3px, too thin to hit). The knob room beyond stays the
+/// pill's drag space.
+const MINI_RING_HIT: (f32, f32) = (MINI_ART / 2.0 - 2.0, MINI_RING / 2.0 + 1.0);
+/// Knob radius drawn at the arc end on hover and while dragging.
+const MINI_RING_KNOB: f32 = 4.5;
+// The knob must stay inside the canvas (it clipped at the ring box
+// edge), and the canvas inside the pill.
+const _: () = assert!(MINI_RING / 2.0 - MINI_RING_W / 2.0 + MINI_RING_KNOB <= MINI_RING_BOX / 2.0);
+const _: () = assert!(MINI_RING_BOX <= MINI_PILL_H);
+
+/// Whether a point (relative to the ring center) lands on the ring.
+pub(crate) fn ring_hit(dx: f32, dy: f32) -> bool {
+    let d = dx.hypot(dy);
+    (MINI_RING_HIT.0..=MINI_RING_HIT.1).contains(&d)
+}
+
+/// Fraction 0..1 of a point around the ring center, clockwise from
+/// 12 o'clock (screen y grows downward).
+pub(crate) fn ring_frac(dx: f32, dy: f32) -> f32 {
+    let a = dx.atan2(-dy);
+    let f = a / std::f32::consts::TAU;
+    if f < 0.0 {
+        f + 1.0
+    } else {
+        f
+    }
+}
+
+/// Drag continuity: a jump of more than half a turn crossed 12 o'clock,
+/// so pin to the end the drag came from (0 or 1) instead of wrapping.
+pub(crate) fn ring_drag_frac(last: f32, raw: f32) -> f32 {
+    if (raw - last).abs() > 0.5 {
+        if last > 0.5 {
+            1.0
+        } else {
+            0.0
+        }
+    } else {
+        raw
+    }
+}
+
+/// Ring fraction to a whole-second position (the seek bar's 1s steps).
+pub(crate) fn ring_secs(frac: f32, max: f32) -> f32 {
+    (frac.clamp(0.0, 1.0) * max)
+        .round()
+        .clamp(0.0, max.max(0.0))
 }
 
 impl iced::widget::canvas::Program<Message> for ProgressRing {
-    type State = ();
+    type State = RingState;
+
+    fn update(
+        &self,
+        state: &mut Self::State,
+        event: &iced::widget::canvas::Event,
+        bounds: iced::Rectangle,
+        cursor: iced::mouse::Cursor,
+    ) -> Option<iced::widget::canvas::Action<Message>> {
+        use iced::mouse::{Button, Event as M};
+        use iced::widget::canvas::{Action, Event};
+        let center = bounds.center();
+        let rel = |p: iced::Point| (p.x - center.x, p.y - center.y);
+        let preview = |state: &mut RingState, frac: f32| {
+            state.last = frac;
+            Action::publish(Message::SeekPreview(ring_secs(frac, self.max))).and_capture()
+        };
+        match event {
+            Event::Mouse(M::ButtonPressed(Button::Left)) => {
+                if self.max <= 0.0 {
+                    return None;
+                }
+                let (dx, dy) = rel(cursor.position_over(bounds)?);
+                if !ring_hit(dx, dy) {
+                    return None;
+                }
+                state.dragging = true;
+                Some(preview(state, ring_frac(dx, dy)))
+            }
+            Event::Mouse(M::CursorMoved { .. }) => {
+                if state.dragging {
+                    // Off the ring (or the window edge) mid-drag keeps
+                    // following the angle.
+                    let (dx, dy) = rel(cursor.position()?);
+                    let frac = ring_drag_frac(state.last, ring_frac(dx, dy));
+                    return Some(preview(state, frac));
+                }
+                let over = self.max > 0.0
+                    && cursor.position_over(bounds).is_some_and(|p| {
+                        let (dx, dy) = rel(p);
+                        ring_hit(dx, dy)
+                    });
+                if over != state.hovered {
+                    state.hovered = over;
+                    return Some(Action::request_redraw());
+                }
+                None
+            }
+            Event::Mouse(M::CursorLeft) if state.hovered && !state.dragging => {
+                state.hovered = false;
+                Some(Action::request_redraw())
+            }
+            Event::Mouse(M::ButtonReleased(Button::Left)) if state.dragging => {
+                state.dragging = false;
+                Some(Action::publish(Message::SeekRelease).and_capture())
+            }
+            _ => None,
+        }
+    }
+
+    fn mouse_interaction(
+        &self,
+        state: &Self::State,
+        _bounds: iced::Rectangle,
+        _cursor: iced::mouse::Cursor,
+    ) -> iced::mouse::Interaction {
+        // Only on the ring itself: the art inside keeps the window
+        // drag's Grab (the mouse area's vote wins over None).
+        if state.dragging || state.hovered {
+            iced::mouse::Interaction::Pointer
+        } else {
+            iced::mouse::Interaction::None
+        }
+    }
 
     fn draw(
         &self,
-        _state: &Self::State,
+        state: &Self::State,
         renderer: &iced::Renderer,
         _theme: &iced::Theme,
         bounds: iced::Rectangle,
@@ -804,7 +1003,7 @@ impl iced::widget::canvas::Program<Message> for ProgressRing {
         use iced::widget::canvas::{path::Arc, Frame, LineCap, Path, Stroke};
         let mut frame = Frame::new(renderer, bounds.size());
         let center = frame.center();
-        let radius = bounds.width.min(bounds.height) / 2.0 - MINI_RING_W / 2.0;
+        let radius = MINI_RING / 2.0 - MINI_RING_W / 2.0;
         frame.stroke(
             &Path::circle(center, radius),
             Stroke::default()
@@ -812,8 +1011,8 @@ impl iced::widget::canvas::Program<Message> for ProgressRing {
                 .with_color(ART_FG.scale_alpha(0.18)),
         );
         let frac = self.frac.clamp(0.0, 1.0);
+        let start = -std::f32::consts::FRAC_PI_2;
         if frac > 0.0 {
-            let start = -std::f32::consts::FRAC_PI_2;
             let arc = Path::new(|b| {
                 b.arc(Arc {
                     center,
@@ -829,6 +1028,11 @@ impl iced::widget::canvas::Program<Message> for ProgressRing {
                     .with_color(ART_FG)
                     .with_line_cap(LineCap::Round),
             );
+        }
+        if state.dragging || state.hovered {
+            let a = start + std::f32::consts::TAU * frac;
+            let knob = iced::Point::new(center.x + radius * a.cos(), center.y + radius * a.sin());
+            frame.fill(&Path::circle(knob, MINI_RING_KNOB), ART_FG);
         }
         vec![frame.into_geometry()]
     }
@@ -940,19 +1144,18 @@ impl AppState {
         if let Some(mini) = self.mini {
             return iced::window::gain_focus(mini.id);
         }
+        // One floating window at a time: the mini player replaces the
+        // video's picture-in-picture window.
+        let close_pip = self.set_video_pip(false);
         let lyrics = self.mini_lyrics_pref;
         let platform = MiniPlatform::detect();
-        // Only client positions go to the window settings (Hyprland's
-        // are layout coordinates, and Wayland ignores them anyway).
-        // First open: centered on the main window where its position
-        // is known.
+        // Centered on the main window (only client positions go to the
+        // window settings: Hyprland's are layout coordinates, and
+        // Wayland ignores them anyway).
         let classic = self.classic_active();
         let size = self.mini_size(lyrics, classic, platform);
-        let saved = self
-            .mini_pos
-            .or_else(|| Some(centered_on(self.main_pos?, self.window?, size)))
-            .filter(|_| platform.client_positions());
-        let (id, open) = iced::window::open(mini_window_settings(size, saved, platform));
+        let at = mini_open_position(self.main_pos, self.window, size, platform);
+        let (id, open) = iced::window::open(mini_window_settings(size, at, platform));
         self.mini = Some(MiniPlayer {
             id,
             lyrics,
@@ -975,12 +1178,11 @@ impl AppState {
             open = open.chain(macos_pin_layers(id));
         }
         // Hyprland: once it is mapped, strip the compositor frame
-        // (border, shadow, blur: no user rule needed) and move it back
-        // where it was, or (first open) center it on the main window.
+        // (border, shadow, blur: no user rule needed) and center it on
+        // the main window (still mapped: it closes after this).
         #[cfg(target_os = "linux")]
         if platform.hyprland() {
             use yutu_desktop::hyprland as hl;
-            let saved = self.mini_pos;
             open = open.chain(iced::Task::perform(
                 blocking(move || {
                     let w = hl::wait_class_window(
@@ -989,16 +1191,13 @@ impl AppState {
                         std::time::Duration::from_secs(2),
                     )?;
                     let frame = hl::strip_frame(&w.address);
-                    let at = match saved {
-                        Some(at) => Some(at),
-                        None => hl::own_window().ok().map(|main| {
-                            centered_on(
-                                iced::Point::new(main.at.0 as f32, main.at.1 as f32),
-                                iced::Size::new(main.size.0 as f32, main.size.1 as f32),
-                                iced::Size::new(w.size.0 as f32, w.size.1 as f32),
-                            )
-                        }),
-                    };
+                    let at = hl::own_window().ok().map(|main| {
+                        centered_on(
+                            iced::Point::new(main.at.0 as f32, main.at.1 as f32),
+                            iced::Size::new(main.size.0 as f32, main.size.1 as f32),
+                            iced::Size::new(w.size.0 as f32, w.size.1 as f32),
+                        )
+                    });
                     if let Some(at) = at {
                         hl::move_window(&w.address, at.x as i64, at.y as i64)?;
                     }
@@ -1012,7 +1211,12 @@ impl AppState {
                 },
             ));
         }
-        let mut tasks = vec![open];
+        // The mini player stands in for the app: the main window closes
+        // once the mini one is up (after Hyprland centered it on the
+        // main window). Closed, not minimized or hidden: Wayland can
+        // neither restore a minimized window nor hide one.
+        let open = open.chain(self.close_main_for_mini());
+        let mut tasks = vec![close_pip, open];
         // The ring shows the hero cover (sharp at any scale): warm it
         // when a restored session never started the track.
         if let Some(t) = self.queue.current().cloned() {
@@ -1024,48 +1228,49 @@ impl AppState {
         iced::Task::batch(tasks)
     }
 
-    /// Close the mini player window (playback keeps going), keeping
-    /// its position for the next open.
+    /// Close the mini player window at once (playback keeps going).
+    /// Until the compositor unmaps it, the window draws nothing.
     pub(crate) fn close_mini_player(&mut self) -> iced::Task<Message> {
         let Some(mini) = self.mini.take() else {
             return iced::Task::none();
         };
-        self.save_mini_pos();
-        let close = iced::window::close::<Message>(mini.id);
-        // Hyprland: read where the user left it before it goes away
-        // (the answer lands after close and is saved then).
-        #[cfg(target_os = "linux")]
-        if mini.platform.hyprland() {
-            let id = mini.id;
-            return hypr_mini_window().then(move |w| {
-                let close = iced::window::close(id);
-                match w {
-                    Some(w) => iced::Task::done(Message::MiniMoved(iced::Point::new(
-                        w.at.0 as f32,
-                        w.at.1 as f32,
-                    )))
-                    .chain(close),
-                    None => close,
-                }
-            });
-        }
-        close
+        self.mini_closing = Some((mini.id, mini.platform));
+        iced::window::close::<Message>(mini.id)
     }
 
-    /// The mini window moved (or Hyprland reported where it is).
+    /// The mini player's own Close action: close it and put the main
+    /// window back without bringing it forward (Open is
+    /// `restore_from_mini`), so the app is never left windowless (a
+    /// Dock click could not bring it back).
+    pub(crate) fn dismiss_mini_player(&mut self) -> iced::Task<Message> {
+        #[cfg(target_os = "macos")]
+        if let Some(mini) = self.mini.filter(|m| m.platform.yield_on_close()) {
+            // The window stays (and keeps drawing the pill) until the
+            // app is really inactive; `MiniCloseYielded` closes it.
+            let id = mini.id;
+            return iced::window::run(id, |_| yutu_desktop::macos_window::yield_activation())
+                .then(move |_| wait_until_inactive(id, Message::MiniCloseYielded(id)));
+        }
+        self.close_mini_behind()
+    }
+
+    /// Close the mini player and reopen the main window it closed,
+    /// unfocused where the platform allows it: macOS has already
+    /// handed activation to the app behind (`yield_on_close`), so the
+    /// new window does not take it back; other platforms leave focus
+    /// to the window manager.
+    pub(crate) fn close_mini_behind(&mut self) -> iced::Task<Message> {
+        let close = self.close_mini_player();
+        if self.main_closed {
+            close.chain(self.reopen_main_window())
+        } else {
+            close
+        }
+    }
+
+    /// The mini window moved (reported in `ctl state`).
     pub(crate) fn mini_moved(&mut self, at: iced::Point) {
         self.mini_pos = Some(at);
-        // Moves stream in while dragging: persist only once closed.
-        if self.mini.is_none() {
-            self.save_mini_pos();
-        }
-    }
-
-    fn save_mini_pos(&self) {
-        let Some(at) = self.mini_pos else { return };
-        if let Ok(store) = yutu_core::LibraryStore::open(&self.library_path) {
-            let _ = store.set_pref(MINI_POS_PREF, &format_mini_pos(at));
-        }
     }
 
     /// Pointer over / off the mini window. Wayland only: a leave right
@@ -1216,40 +1421,94 @@ impl AppState {
             .into()
     }
 
-    /// Player bar button: open the mini player, or close it when it is
-    /// already open.
+    /// Player bar button: open the mini player, or (`ctl mini toggle`)
+    /// hand back to the main window when it is already open.
     pub(crate) fn toggle_mini_player(&mut self) -> iced::Task<Message> {
         if self.mini.is_some() {
-            self.close_mini_player()
+            self.restore_from_mini()
         } else {
             self.open_mini_player()
         }
     }
 
-    /// Close the mini player and bring the main window forward. Most
-    /// platforms honor the focus request; Hyprland ignores it unless
-    /// `misc:focus_on_activate` is set, so there the app asks the
-    /// compositor to focus its main window (switching workspace too).
+    /// The mini player's Open: close it and bring the main window back
+    /// (reopened when the mini player closed it).
     pub(crate) fn restore_from_mini(&mut self) -> iced::Task<Message> {
-        #[cfg_attr(not(target_os = "linux"), allow(unused_variables))]
         let platform = self.mini.map(|m| m.platform);
         let close = self.close_mini_player();
+        let show = if self.main_closed {
+            self.reopen_main_window()
+        } else {
+            self.focus_main_window(platform.is_some_and(MiniPlatform::hyprland))
+        };
+        close.chain(show)
+    }
+
+    /// Bring the main window forward, reopening it when the mini player
+    /// closed it (a second launch, MPRIS Raise, `ctl show`). The mini
+    /// player stays open then: only its own Open closes it.
+    pub(crate) fn show_main_window(&mut self) -> iced::Task<Message> {
+        if self.main_closed {
+            self.reopen_main_window()
+        } else {
+            self.focus_main_window(MiniPlatform::detect().hyprland())
+        }
+    }
+
+    /// Close the main window while the mini player stands in for it
+    /// (the session lives on: every page, scroll and queue stays in
+    /// state for the reopen). The close event then finds no main
+    /// window, so it does not quit.
+    fn close_main_for_mini(&mut self) -> iced::Task<Message> {
+        let Some(main) = self.main_window.take() else {
+            return iced::Task::none();
+        };
+        self.main_closed = true;
+        iced::window::is_maximized(main).then(move |max| {
+            iced::Task::done(Message::MainMaximized(max)).chain(iced::window::close(main))
+        })
+    }
+
+    /// Open the main window again where it was: same size and
+    /// maximized state, same position where the platform lets a client
+    /// place windows (X11, macOS, Windows; Wayland compositors decide).
+    fn reopen_main_window(&mut self) -> iced::Task<Message> {
+        let mut settings = window_settings();
+        if let Some(size) = self.window {
+            settings.size = size;
+        }
+        if let Some(at) = self
+            .main_pos
+            .filter(|_| MiniPlatform::detect().client_positions())
+        {
+            settings.position = iced::window::Position::Specific(at);
+        }
+        settings.maximized = self.main_maximized;
+        self.open_main_window(settings)
+    }
+
+    /// Bring the main window forward: un-minimize, then ask for focus.
+    /// `hyprland` adds the compositor dispatch (Hyprland ignores a
+    /// client's own request unless `misc:focus_on_activate` is set).
+    /// Nothing before the main window exists.
+    pub(crate) fn focus_main_window(&self, hyprland: bool) -> iced::Task<Message> {
         let Some(main) = self.main_window else {
-            return close;
+            return iced::Task::none();
         };
         #[cfg_attr(not(target_os = "linux"), allow(unused_mut))]
         let mut tasks = vec![
-            close,
             iced::window::minimize(main, false),
             iced::window::gain_focus(main),
         ];
         #[cfg(target_os = "linux")]
-        if platform.is_some_and(MiniPlatform::hyprland) {
+        if hyprland {
             tasks.push(iced::Task::perform(
                 blocking(yutu_desktop::hyprland::focus_main),
                 |_| Message::NoOp,
             ));
         }
+        #[cfg(not(target_os = "linux"))]
+        let _ = hyprland;
         iced::Task::batch(tasks)
     }
 
@@ -1318,13 +1577,19 @@ impl AppState {
         Vec::new()
     }
 
-    /// The mini window was closed from outside (compositor shortcut):
-    /// forget it so the bar button opens a fresh one.
-    pub(crate) fn mini_window_closed(&mut self, id: iced::window::Id) {
+    /// A window closed that is not the main one: the mini player closed
+    /// from outside (compositor, Alt+F4) puts the main window back too.
+    pub(crate) fn mini_window_closed(&mut self, id: iced::window::Id) -> iced::Task<Message> {
+        if self.mini_closing.is_some_and(|(c, _)| c == id) {
+            self.mini_closing = None;
+        }
         if self.mini.is_some_and(|m| m.id == id) {
             self.mini = None;
-            self.save_mini_pos();
+            if self.main_closed {
+                return self.reopen_main_window();
+            }
         }
+        iced::Task::none()
     }
 
     /// Window title per window (the mini player names itself so task
@@ -1332,6 +1597,12 @@ impl AppState {
     pub fn title_for(&self, window: iced::window::Id) -> String {
         if self.mini.is_some_and(|m| m.id == window) {
             format!("{} · {}", self.language.mini_player(), self.window_title())
+        } else if self.video.pip == Some(window) {
+            format!(
+                "{} · {}",
+                self.language.video_pip_title(),
+                self.window_title()
+            )
         } else {
             self.window_title()
         }
@@ -1341,6 +1612,8 @@ impl AppState {
     pub fn theme_for(&self, window: iced::window::Id) -> iced::Theme {
         if let Some(mini) = self.mini.filter(|m| m.id == window) {
             mini_theme(mini.platform)
+        } else if let Some((_, platform)) = self.mini_closing.filter(|(c, _)| *c == window) {
+            mini_theme(platform)
         } else {
             self.theme()
         }
@@ -1351,6 +1624,12 @@ impl AppState {
     pub fn view_for(&self, window: iced::window::Id) -> iced::Element<'_, Message> {
         if self.mini.is_some_and(|m| m.id == window) {
             self.mini_view()
+        } else if self.video.pip == Some(window) {
+            self.video_pip_view()
+        } else if self.video.fullscreen {
+            self.video_fullscreen_view()
+        } else if self.mini_closing.is_some_and(|(c, _)| c == window) {
+            iced::widget::Space::new().into()
         } else {
             self.view()
         }
@@ -1402,7 +1681,14 @@ impl AppState {
         } else {
             MINI_PILL_H
         };
-        let capsule = self.mini_capsule(body.into(), radius, body_h, !opaque);
+        // The whole capsule is the drag handle: buttons and the seek
+        // ring capture their own presses first, so only empty space
+        // (art, title, gaps, lyrics) starts a move.
+        let capsule: iced::Element<'_, Message> =
+            mouse_area(self.mini_capsule(body.into(), radius, body_h, !opaque))
+                .on_press(Message::MiniDrag)
+                .interaction(iced::mouse::Interaction::Grab)
+                .into();
         // Opaque window (Windows): the window is the capsule itself, no
         // chip row or shadow margin (they would paint black).
         let content: iced::Element<'_, Message> = if opaque {
@@ -1534,19 +1820,14 @@ impl AppState {
             .into()
     }
 
-    /// Header row: ring art and title (the drag handle), transport,
+    /// Header row: ring art and title, transport,
     /// lyrics toggle; with `inline_chips` (opaque window, hovered) the
     /// Open/Close actions as icon buttons in place of the title.
     fn mini_header_row(&self, lyrics_open: bool, inline_chips: bool) -> iced::Element<'_, Message> {
-        use iced::widget::{button, column, container, mouse_area, row, text, text::Wrapping};
+        use iced::widget::{button, column, container, row, text, text::Wrapping};
         use iced::Fill;
         let current = self.queue.current();
-        let loading = self.loading_track.is_some();
-        let title = if loading {
-            self.language.loading_ellipsis()
-        } else {
-            current.map(|t| t.title.clone()).unwrap_or_default()
-        };
+        let title = current.map(|t| t.title.clone()).unwrap_or_default();
         let artist = current.map(|t| t.artist.clone()).unwrap_or_default();
         let duration = self.audio_duration();
         let frac = if duration > 0.0 {
@@ -1554,6 +1835,7 @@ impl AppState {
         } else {
             0.0
         };
+        let max = duration.max(0.0) as f32;
         // Inline chips (opaque window, hovered) take the title's place,
         // so neither is squeezed; the title is back once the pointer
         // leaves. The space around them still drags the window.
@@ -1583,12 +1865,11 @@ impl AppState {
             .into()
         };
         let handle = row![
-            self.mini_ring_art(frac),
+            self.mini_ring_art(frac, max),
             container(info).width(Fill).clip(true),
         ]
-        .spacing(10)
+        .spacing(10.0 - MINI_RING_PAD)
         .align_y(iced::alignment::Vertical::Center);
-        let play_icon = if self.paused { "play" } else { "pause" };
         let lyrics_btn: iced::Element<'_, Message> = if lyrics_open {
             button(ctrl_box(btn_icon("mic-vocal", 14.0, ART_FG)))
                 .style(accent_button)
@@ -1599,11 +1880,9 @@ impl AppState {
             mini_icon_button("mic-vocal", Message::MiniToggleLyrics).into()
         };
         let controls = row![
-            mouse_area(handle)
-                .on_press(Message::MiniDrag)
-                .interaction(iced::mouse::Interaction::Grab),
+            handle,
             mini_icon_button("skip-back", Message::Prev),
-            button(ctrl_box(btn_icon(play_icon, 16.0, MINI_PLAY_GLYPH)))
+            button(ctrl_box(self.play_glyph(16.0, MINI_PLAY_GLYPH)))
                 .style(mini_play_button)
                 .on_press(Message::TogglePause)
                 .padding(9),
@@ -1617,7 +1896,7 @@ impl AppState {
                 top: 0.0,
                 right: 10.0,
                 bottom: 0.0,
-                left: 4.0,
+                left: 4.0 - MINI_RING_PAD,
             })
             .height(iced::Length::Fixed(MINI_PILL_H))
             .align_y(iced::alignment::Vertical::Center)
@@ -1681,7 +1960,7 @@ impl AppState {
     /// until the art lands, so the row never jumps). The filtered hero
     /// downscale (`mini_cover`) keeps it sharp on hidpi screens; the
     /// 120px row raster is only the fallback until it lands.
-    fn mini_ring_art(&self, frac: f32) -> iced::Element<'_, Message> {
+    fn mini_ring_art(&self, frac: f32, max: f32) -> iced::Element<'_, Message> {
         use iced::widget::{canvas, container, image, Stack};
         let handle = self.queue.current().and_then(|t| {
             let hero = self.hero_art_for(t);
@@ -1714,17 +1993,17 @@ impl AppState {
                 .into(),
         };
         Stack::with_children(vec![
-            canvas(ProgressRing { frac })
-                .width(iced::Length::Fixed(MINI_RING))
-                .height(iced::Length::Fixed(MINI_RING))
+            canvas(ProgressRing { frac, max })
+                .width(iced::Length::Fixed(MINI_RING_BOX))
+                .height(iced::Length::Fixed(MINI_RING_BOX))
                 .into(),
             container(art)
-                .center_x(iced::Length::Fixed(MINI_RING))
-                .center_y(iced::Length::Fixed(MINI_RING))
+                .center_x(iced::Length::Fixed(MINI_RING_BOX))
+                .center_y(iced::Length::Fixed(MINI_RING_BOX))
                 .into(),
         ])
-        .width(iced::Length::Fixed(MINI_RING))
-        .height(iced::Length::Fixed(MINI_RING))
+        .width(iced::Length::Fixed(MINI_RING_BOX))
+        .height(iced::Length::Fixed(MINI_RING_BOX))
         .into()
     }
 
@@ -1752,6 +2031,7 @@ impl AppState {
                         l,
                         13.0,
                         0.72,
+                        iced::alignment::Horizontal::Center,
                     )
                 }
             })

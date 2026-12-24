@@ -23,7 +23,9 @@ sha1 = { version = "0.10", optional = true }
 # `reqwest` only unlocks `Client::new_from_reqwest_client` (one shared
 # pool instead of a fresh client, and root-cert parse, per connect).
 ytmapi-rs = { version = "=0.3.3", optional = true, features = ["reqwest"] }
-tokio = { version = "1", features = ["rt", "macros", "sync"], optional = true }
+tokio = { version = "1", features = ["rt", "macros", "sync", "time", "process", "io-util"], optional = true }
+# Stream URL query rewriting (`premium_player`); already in the tree.
+url = { version = "2", optional = true }
 futures = { version = "0.3", optional = true }
 reqwest = { version = "0.13", default-features = false, features = [
     "default-tls",
@@ -52,9 +54,13 @@ lindera = { version = "=7.0.0", default-features = false, features = ["mmap"], o
 zip = { version = "=9.0.0", default-features = false, features = ["deflate-flate2", "legacy-zip"] }
 # Winamp .wsz skins (`winamp.rs`): their sprite sheets are BMPs.
 image = { version = "0.25", default-features = false, features = ["bmp"] }
+# Recognize song (`recognize/`): the signature's data URI and the
+# request's random ids. Both already in the tree.
+base64 = { version = "0.22", optional = true }
+getrandom = { version = "0.3", optional = true }
 
 [features]
-innertube = ["dep:ytmapi-rs", "dep:tokio", "dep:reqwest", "dep:futures", "dep:sha1"]
+innertube = ["dep:ytmapi-rs", "dep:tokio", "dep:reqwest", "dep:futures", "dep:sha1", "dep:url"]
 lyrics = ["dep:reqwest", "dep:tokio"]
 submit = ["dep:reqwest", "dep:tokio"]
 # Self-update check (latest GitHub release tag vs this build) plus the
@@ -66,6 +72,8 @@ update = ["dep:reqwest", "dep:tokio", "dep:sha2", "dep:tar"]
 # fetched on first use.
 # flate2 picks the zlib backend (rust_backend) zip inflates with.
 romaji = ["dep:lindera", "dep:reqwest", "dep:tokio", "dep:sha2"]
+# Recognize song: fingerprint what plays and ask Shazam's endpoint.
+recognize = ["dep:reqwest", "dep:tokio", "dep:base64", "dep:getrandom"]
 # Test-only mock backend + fixtures (never in release binaries): enabled
 # via dev-dependencies by crates whose tests use `MockBackend`.
 test-fixtures = []

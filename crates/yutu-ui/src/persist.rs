@@ -33,6 +33,7 @@ impl AppState {
             volume: self.volume,
             muted: self.muted,
             playing_from: self.playing_from.clone(),
+            playing_from_playlist: self.playing_from_playlist,
         }
     }
 
@@ -124,6 +125,7 @@ impl AppState {
         self.position_secs = 0.0;
         self.paused = true;
         self.playing_from = snap.playing_from.clone();
+        self.playing_from_playlist = snap.playing_from_playlist;
         self.queue_saved = Some(snap);
         // Mirror the forced shuffle-off so the first Tick does not see
         // a phantom identity change (one redundant rewrite per launch).
@@ -142,6 +144,13 @@ impl AppState {
                 self.queue.len()
             )
         };
+    }
+
+    /// Save a panel pin (`SIDEBAR_PINNED_PREF` / `RIGHT_PINNED_PREF`).
+    pub(crate) fn persist_pin(&self, key: &str, pinned: bool) {
+        if let Ok(store) = LibraryStore::open(&self.library_path) {
+            let _ = store.set_pref(key, if pinned { "1" } else { "0" });
+        }
     }
 
     pub(crate) fn persist_like(&self, id: &str, liked: bool) {
@@ -234,6 +243,20 @@ impl AppState {
             return;
         };
         let _ = store.remove_from_playlist(playlist_id, track_id);
+    }
+
+    /// Persist a one-copy remove (the `occurrence`-th copy of a song the
+    /// playlist holds more than once).
+    pub(crate) fn persist_playlist_entry_removed(
+        &self,
+        playlist_id: &str,
+        track_id: &str,
+        occurrence: usize,
+    ) {
+        let Ok(store) = LibraryStore::open(&self.library_path) else {
+            return;
+        };
+        let _ = store.remove_playlist_entry(playlist_id, track_id, occurrence);
     }
 
     /// Persist a manual reorder (positions only, `added_at` untouched).
@@ -359,6 +382,8 @@ impl AppState {
             self.lyrics_loading.insert(key);
             tasks.push(Self::lyrics_task(t.clone(), provider));
         }
+        // Credits ride along: the lyrics views end with them.
+        tasks.extend(self.credits_fetch(&t.id));
         tasks
     }
 
