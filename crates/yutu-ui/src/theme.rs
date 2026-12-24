@@ -250,6 +250,16 @@ pub(crate) fn art_bg(_: &iced::Theme) -> iced::widget::container::Style {
     }
 }
 
+/// Round art placeholder (artist photos): the art surface as a circle
+/// of `size`, whatever the theme's art radius.
+pub(crate) fn art_bg_round(size: f32) -> impl Fn(&iced::Theme) -> iced::widget::container::Style {
+    move |_| iced::widget::container::Style {
+        background: Some(iced::Background::Color(tk().surface)),
+        border: iced::Border::default().rounded(size / 2.0),
+        ..Default::default()
+    }
+}
+
 /// Modal backdrop: dims the app behind the dialog so it stands out.
 /// Alpha-only (no layout), same overlay idiom as `art_dim`.
 pub(crate) fn modal_dim(_: &iced::Theme) -> iced::widget::container::Style {

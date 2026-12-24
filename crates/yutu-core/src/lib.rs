@@ -1,5 +1,6 @@
 //! yutu-core: models, backend trait, auth + library store.
 
+pub mod activation;
 pub mod app_log;
 pub mod auth;
 pub mod backend;
@@ -34,6 +35,14 @@ mod raw_artist_tests;
 #[cfg(feature = "innertube")]
 pub mod raw_browse;
 #[cfg(feature = "innertube")]
+pub mod raw_home;
+#[cfg(all(test, feature = "innertube"))]
+mod raw_home_tests;
+#[cfg(feature = "innertube")]
+pub mod raw_info;
+#[cfg(all(test, feature = "innertube"))]
+mod raw_info_tests;
+#[cfg(feature = "innertube")]
 pub mod raw_lyrics;
 #[cfg(feature = "innertube")]
 pub mod raw_queue;
@@ -41,10 +50,16 @@ pub mod raw_queue;
 pub mod raw_search;
 #[cfg(all(test, feature = "innertube"))]
 mod raw_search_tests;
+#[cfg(feature = "recognize")]
+pub mod recognize;
 pub mod romaji;
 pub mod scrobble;
 pub mod secure_store;
 pub mod security;
+#[cfg(feature = "innertube")]
+pub mod server_history;
+#[cfg(feature = "innertube")]
+pub use server_history::{fetch_server_history, ClientClock};
 pub mod share;
 pub mod sign_in_window;
 pub mod song_match;
@@ -67,7 +82,7 @@ pub mod ytdlp;
 /// `#[tokio::test]` has its own runtime, and a connection pooled by a
 /// finished test fails the next one ("error sending request"), so test
 /// builds keep no idle connections.
-#[cfg(any(feature = "innertube", feature = "lyrics"))]
+#[cfg(any(feature = "innertube", feature = "lyrics", feature = "recognize"))]
 pub(crate) fn static_client_builder() -> reqwest::ClientBuilder {
     let builder = reqwest::Client::builder();
     #[cfg(test)]
@@ -115,13 +130,18 @@ pub use backend::MockBackend;
 pub use backend::MusicBackend;
 pub use discovery::{forgotten_favorites, weekly_mix};
 pub use history::{
-    history_date, history_day, history_hhmm, history_section, history_section_label, history_week,
-    history_ymd, month_name, HistorySection,
+    history_date, history_day, history_hhmm, history_section, history_section_label,
+    history_section_local, history_week, history_ymd, month_name, server_period, HistorySection,
+    ServerHistoryEntry, ServerPeriod,
 };
+#[cfg(feature = "innertube")]
+pub use innertube::connect_error_is_transient;
 #[cfg(feature = "innertube")]
 pub use innertube::split_library_status;
 #[cfg(feature = "innertube")]
 pub use innertube::InnertubeBackend;
+#[cfg(feature = "innertube")]
+pub use innertube::PlaylistRead;
 #[cfg(feature = "innertube")]
 pub use innertube::ResolvedStream;
 #[cfg(feature = "innertube")]
@@ -138,10 +158,11 @@ pub use lyrics_providers::{
     ytm_timed_to_result, LyricLine, LyricsProvider, LyricsResult, MatchCandidate, MatchQuery,
 };
 pub use models::{
-    hires_thumb_url, Album, Artist, ArtistActions, ArtistPage, ArtistRecs, ArtistShelf,
-    HistoryEntry, Lyrics, LyricsLine, MixedRef, NewPlaylistSpec, Playlist, PlaylistHit,
+    hires_thumb_url, AboutText, Album, AlbumAbout, Artist, ArtistAbout, ArtistActions, ArtistPage,
+    ArtistRecs, ArtistShelf, ArtistSongList, CreditGroup, HistoryEntry, HomeChip, HomePage,
+    HomeShelf, Lyrics, LyricsLine, MixedRef, NewPlaylistSpec, Playlist, PlaylistHit,
     PlaylistPrivacy, QueueSnapshot, SearchAll, SearchResults, ShelfItem, ShelfItemKind, ShelfMore,
-    TopHit, TopKind, Track,
+    SongCredits, TopHit, TopKind, Track,
 };
 #[cfg(feature = "innertube")]
 pub use play_report::report_play;

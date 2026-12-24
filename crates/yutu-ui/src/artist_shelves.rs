@@ -11,6 +11,9 @@ use yutu_core::{ShelfItem, ShelfItemKind};
 /// keeps its own key).
 const STRIP_KEY: &str = "artist-strip";
 
+/// Height of the artist Popular heading row (title + "Show all").
+const POPULAR_HEAD_H: f32 = 32.0;
+
 impl AppState {
     /// One shelf card. Same press rules as every card: the whole card
     /// opens (album, artist, playlist) or plays (video, fresh queue);
@@ -54,7 +57,11 @@ impl AppState {
         };
         self.home_card(
             self.pending_art(
-                self.art_thumb(art.as_deref(), HOME_PICK_ART),
+                self.art_or_artist(
+                    art.as_deref(),
+                    HOME_PICK_ART,
+                    item.kind == ShelfItemKind::Artist,
+                ),
                 busy,
                 HOME_PICK_ART,
                 24.0,
@@ -85,6 +92,39 @@ impl AppState {
             .into(),
             None => title.into(),
         }
+    }
+
+    /// Artist page Popular section: the heading row carries "Show all"
+    /// at its far end (when the full list can hold more), and gets a
+    /// little more air above and below than a plain section title. The
+    /// row height is fixed, so the list never shifts when the button
+    /// comes or goes.
+    pub(crate) fn popular_section<'a>(
+        &self,
+        rows: Vec<iced::Element<'a, Message>>,
+        show_all: Option<iced::Element<'a, Message>>,
+    ) -> iced::Element<'a, Message> {
+        use iced::widget::{column, row, text};
+        use iced::Fill;
+        let mut head = row![text(self.language.popular()).size(19).width(Fill)]
+            .align_y(iced::alignment::Vertical::Center)
+            .height(iced::Length::Fixed(POPULAR_HEAD_H))
+            .width(Fill);
+        if let Some(button) = show_all {
+            head = head.push(button);
+        }
+        let list: iced::Element<'a, Message> = if rows.is_empty() {
+            text(self.language.section_empty())
+                .size(12)
+                .color(tk().text_muted)
+                .into()
+        } else {
+            column(rows).spacing(2).into()
+        };
+        column![head, list]
+            .spacing(10)
+            .padding(iced::Padding::ZERO.top(6.0))
+            .into()
     }
 
     /// Every server shelf of the artist page, in server order, each a
@@ -175,6 +215,24 @@ impl AppState {
         .into()
     }
 
+    /// Header numbers from the server once the full list has landed:
+    /// the song count its header states (the rows when it gave none)
+    /// and the list's total length. `None` before that, offline, or
+    /// after a failed fetch (callers fall back to the local catalog).
+    pub(crate) fn artist_server_meta(&self, route_id: &str) -> Option<(usize, u32)> {
+        let channel = self.artist_channel_id(route_id)?;
+        if !self.artist_full.contains(channel.as_str()) {
+            return None;
+        }
+        let songs = self.artist_live_tracks(route_id)?;
+        let total: u32 = songs.iter().map(|t| self.track_secs(t)).sum();
+        let count = self
+            .artist_full_count
+            .get(channel.as_str())
+            .map_or(songs.len(), |&n| n as usize);
+        Some((count, total))
+    }
+
     /// Full fetch of this artist's ranked shelf still in flight.
     pub(crate) fn artist_songs_fetching(&self, route_id: &str) -> bool {
         self.artist_channel_id(route_id).is_some_and(|c| {
@@ -183,7 +241,7 @@ impl AppState {
         })
     }
 
-    /// Popular's "Show more" page: every ranked top song laid out like
+    /// Popular's "Show all" page: every ranked top song laid out like
     /// a playlist page (artist photo header, play/shuffle, numbered
     /// rows). The head paints at once; skeleton rows stand in below it
     /// while the full shelf loads.
@@ -197,20 +255,25 @@ impl AppState {
         let total: u32 = songs.iter().map(|t| self.track_secs(t)).sum();
         let mut rows: Vec<iced::Element<'_, Message>> = songs
             .iter()
+            .filter(|t| !self.hides_track(t))
             .enumerate()
             .map(|(i, t)| self.artist_top_row(t, i + 1, route_id))
             .collect();
         if fetching || pending {
             rows.extend(self.skeleton_rows(5, SkelRow::SONG));
         }
+        let (count, total) = self
+            .artist_server_meta(route_id)
+            .unwrap_or((songs.len(), total));
         let meta = self
             .language
-            .playlist_meta(songs.len(), &fmt_time(total as f64));
-        let photo = self.artist_photo(&name);
+            .playlist_meta(count, &fmt_total(u64::from(total)));
+        let photo = self.artist_header_photo(route_id);
         column![
             self.hero_header(
                 photo.as_deref(),
                 160.0,
+                true,
                 column![
                     text(self.language.popular())
                         .size(12)

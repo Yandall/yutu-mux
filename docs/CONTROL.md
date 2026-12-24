@@ -36,6 +36,7 @@ yutu-mux ctl nav settings
 yutu-mux ctl resize 900 700
 yutu-mux ctl screenshot shot.png         # captures the real (main) window
 yutu-mux ctl mini open                   # mini player: open|close|restore
+yutu-mux ctl show                        # main window back (the mini player closes it)
 yutu-mux ctl mini lyrics on              # its lyrics ticker
 yutu-mux ctl mini screenshot mini.png    # captures the mini window
 yutu-mux ctl video                       # Now Playing: switch song / music video
@@ -45,6 +46,9 @@ yutu-mux ctl video quality 1080          # music video quality (1080|720|480|360
 yutu-mux ctl lyrics romaji on            # romaji under Japanese lyrics
 yutu-mux ctl lyrics follow               # back to autoscroll after a manual scroll
 yutu-mux ctl report-plays on             # add plays to the YouTube Music history
+yutu-mux ctl home reload                 # fetch the YouTube Music home again
+yutu-mux ctl home chip relax             # pick a home mood chip (off: plain feed)
+yutu-mux ctl hide-explicit on            # hide songs marked explicit (E)
 yutu-mux ctl theme                       # themes, picks, failures
 yutu-mux ctl theme set nord              # a theme id, or `system`
 yutu-mux ctl theme reload                # re-read the themes folder
@@ -53,8 +57,17 @@ yutu-mux ctl theme size 2                # Winamp skin mini player scale (1 to 4
 yutu-mux ctl eq preamp 3                 # EQ preamp in dB (-12 to 12)
 yutu-mux ctl cast scan --wait            # look for speakers (then `ctl cast` lists them)
 yutu-mux ctl cast "Living Room" --wait   # play on a speaker; `cast off` returns here
+yutu-mux ctl --wait recognize            # listen to this computer, search the song
+yutu-mux ctl recognize mic               # listen through the microphone instead
+yutu-mux ctl info                        # song info + credits of the song playing
+yutu-mux ctl info artist UCiMhD4jzUqG-IgPzUmmytRQ   # artist info (album <id> too)
+yutu-mux ctl info show                   # what the open info dialog loaded
 yutu-mux ctl sign-in                     # open the Sign in with Google window
+yutu-mux ctl sign-in keep                # same, keeping this device's playlists
 yutu-mux ctl save-queue "Road trip"      # save the queue as a playlist
+yutu-mux ctl playlists                   # ids, titles, sync state
+yutu-mux ctl playlist-sync u3 upload     # device-only list to YouTube Music
+yutu-mux ctl playlist-sync PLabc stop    # stop syncing (keeps a local copy)
 yutu-mux ctl help                        # full command list
 ```
 

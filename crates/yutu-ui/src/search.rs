@@ -698,13 +698,32 @@ pub(crate) fn all_from_filtered(filtered: &SearchResults) -> SearchAll {
     }
 }
 
-/// Fetch one search-result playlist (community or featured) into playable
-/// tracks: the click path behind playlist heroes and rows.
+/// Fetch one remote playlist (search result, Home card) into playable
+/// tracks: the click path behind playlist heroes, rows and cards. As the
+/// saved session first, so private "Made for you" lists (Recaps, mixes)
+/// read like on YouTube Music; anonymous when signed out, or when the
+/// session read fails or comes back empty.
 #[cfg(feature = "innertube")]
 pub(crate) async fn live_playlist_tracks(id: &str) -> Result<Vec<Track>, String> {
     use yutu_core::InnertubeBackend;
-    let backend = InnertubeBackend::connect_anonymous().await?;
-    backend.playlist_tracks(id).await
+    let signed = match crate::AppState::session_backend().await {
+        Ok(backend) => Some(backend.playlist_tracks(id).await),
+        Err(_) => None,
+    };
+    match signed {
+        Some(Ok(tracks)) if !tracks.is_empty() => Ok(tracks),
+        signed => {
+            let anon = InnertubeBackend::connect_anonymous().await?;
+            match anon.playlist_tracks(id).await {
+                Ok(tracks) if tracks.is_empty() => signed.unwrap_or(Ok(tracks)),
+                Ok(tracks) => Ok(tracks),
+                Err(e) => match signed {
+                    Some(Ok(tracks)) => Ok(tracks),
+                    _ => Err(e),
+                },
+            }
+        }
+    }
 }
 
 /// Hydrate one bare id (liked/history rows from installs that only

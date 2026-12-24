@@ -39,6 +39,8 @@ impl AppState {
         start: usize,
     ) -> iced::Task<Message> {
         let label = label.into();
+        // Hidden explicit songs never ride along.
+        let (tracks, start) = self.drop_hidden(tracks, start);
         let n = tracks.len();
         if n == 0 {
             self.status = self.language.nothing_to_queue(&label);
@@ -80,7 +82,16 @@ impl AppState {
     /// hijacks playback, absorbs matching autoplay ids, and starts
     /// playing only when the queue was empty.
     pub(crate) fn append_tracks(&mut self, tracks: Vec<Track>, label: &str) -> iced::Task<Message> {
+        // Hidden explicit songs stay out of bulk adds.
+        let tracks: Vec<Track> = tracks
+            .into_iter()
+            .filter(|t| !self.hides_track(t))
+            .collect();
         let n = tracks.len();
+        if n == 0 {
+            self.status = self.language.nothing_to_queue(label);
+            return iced::Task::none();
+        }
         let was_empty = self.queue.is_empty();
         let incoming: std::collections::HashSet<&str> =
             tracks.iter().map(|t| t.id.as_str()).collect();
@@ -424,7 +435,7 @@ impl AppState {
                 break;
             }
             if seen.insert(id.clone()) {
-                if let Some(t) = self.find_track(id) {
+                if let Some(t) = self.find_track(id).filter(|t| !self.hides_track(t)) {
                     recent.push(t);
                 }
             }
@@ -432,7 +443,12 @@ impl AppState {
         // Liked tracks fill an empty history so the grid is alive
         // (add order, deterministic even past 8).
         if recent.is_empty() {
-            recent = self.favorite_tracks().into_iter().take(8).collect();
+            recent = self
+                .favorite_tracks()
+                .into_iter()
+                .filter(|t| !self.hides_track(t))
+                .take(8)
+                .collect();
         }
         recent
     }
@@ -477,6 +493,7 @@ impl AppState {
         ranked
             .into_iter()
             .filter_map(|(id, _, _)| self.find_track(id))
+            .filter(|t| !self.hides_track(t))
             .take(n)
             .collect()
     }
@@ -513,7 +530,7 @@ impl AppState {
         let mut tracks: Vec<(&Track, usize)> = self
             .catalog
             .values()
-            .filter(|t| t.artist == artist)
+            .filter(|t| t.artist == artist && !self.hides_track(t))
             .map(|t| (t, counts.get(t.id.as_str()).copied().unwrap_or(0)))
             .collect();
         tracks.sort_by(|a, b| a.0.title.cmp(&b.0.title));
@@ -785,10 +802,10 @@ impl AppState {
                 const PITCH: f32 = 58.0;
                 let mut slots = Vec::new();
                 for (i, pl) in self.playlist_heads().into_iter().enumerate() {
-                    if let Some(t) = pl.first {
-                        let t = self.find_track(&t.id).unwrap_or_else(|| t.clone());
-                        slots.extend(Self::track_row_slots(&[t], i as f32 * PITCH, PITCH));
-                    }
+                    // Every mosaic tile sits on the same row.
+                    let covers = self.mosaic_tracks(pl.tracks);
+                    let y = i as f32 * PITCH;
+                    slots.extend(Self::track_row_slots(&covers, y, 0.0));
                 }
                 slots
             }
@@ -805,6 +822,7 @@ impl AppState {
         const HERO_H: f32 = 124.0;
         const SECTION_H: f32 = 32.0;
         match &self.route {
+            Route::Home if self.home_feed_showing() => self.home_feed_art_slots(BODY_PAD),
             Route::Home => {
                 // Vertical page scrolls under the "body" key (the "home"
                 // key belongs to the horizontal strip, which needs no
@@ -1002,7 +1020,7 @@ impl AppState {
                 let name = self.resolve_artist_name(id);
                 let mut slots = Vec::new();
                 // Header photo (top of page).
-                if let Some(url) = self.artist_photo(&name) {
+                if let Some(url) = self.artist_header_photo(id) {
                     slots.push((url, BODY_PAD));
                 }
                 let popular: Vec<Track> =
@@ -1109,6 +1127,43 @@ impl AppState {
         self.lazy_image(url, size)
     }
 
+    /// Artist photo: a circle everywhere (cards, rows, headers, menus),
+    /// like YouTube Music, with a person glyph until the photo lands.
+    /// Same fixed footprint as [`Self::art_thumb`].
+    pub(crate) fn artist_art(&self, url: Option<&str>, size: f32) -> iced::Element<'_, Message> {
+        use iced::widget::{container, image};
+        let body: iced::Element<'_, Message> = match url.and_then(|u| self.art_handle(u)) {
+            Some(handle) => image(handle.clone())
+                .width(size)
+                .height(size)
+                .border_radius(size / 2.0)
+                .into(),
+            None => icon("user-round", size * 0.4, tk().text_muted),
+        };
+        container(body)
+            .style(art_bg_round(size))
+            .padding(0)
+            .width(iced::Length::Fixed(size))
+            .height(iced::Length::Fixed(size))
+            .align_x(iced::alignment::Horizontal::Center)
+            .align_y(iced::alignment::Vertical::Center)
+            .into()
+    }
+
+    /// Art for a picture that is an artist (`round`) or not.
+    pub(crate) fn art_or_artist(
+        &self,
+        url: Option<&str>,
+        size: f32,
+        round: bool,
+    ) -> iced::Element<'_, Message> {
+        if round {
+            self.artist_art(url, size)
+        } else {
+            self.art_thumb(url, size)
+        }
+    }
+
     /// 40px artwork for rows/panel, music-note placeholder until loaded.
     /// A mix loading from this song spins on its art in every row that
     /// shows it (the menu that started it is gone).
@@ -1128,6 +1183,7 @@ impl AppState {
         artist: &str,
         title_size: u16,
         color: iced::Color,
+        explicit: bool,
     ) -> iced::Element<'a, Message> {
         use iced::widget::text::{LineHeight, Wrapping};
         use iced::widget::{column, text};
@@ -1135,23 +1191,33 @@ impl AppState {
         // Explicit 1.25 line height keeps 1- and 2-line titles compact.
         const LH: f32 = 1.25;
         let artist_px = f32::from(title_size.saturating_sub(2).max(11));
-        column![
-            text(truncate_title(title, 40))
-                .size(f32::from(title_size))
-                .color(color)
-                .width(Fill)
-                .line_height(LineHeight::Relative(LH)),
-            text(truncate_title(artist, 32))
-                .size(artist_px)
-                .color(tk().text_muted)
-                .width(Fill)
-                .wrapping(Wrapping::None)
-                .line_height(LineHeight::Relative(LH)),
-        ]
-        .spacing(2)
-        .width(Fill)
-        .clip(true)
-        .into()
+        let title = text(truncate_title(title, 40))
+            .size(f32::from(title_size))
+            .color(color)
+            .width(Fill)
+            .line_height(LineHeight::Relative(LH));
+        let artist = text(truncate_title(artist, 32))
+            .size(artist_px)
+            .color(tk().text_muted)
+            .width(Fill)
+            .wrapping(Wrapping::None)
+            .line_height(LineHeight::Relative(LH));
+        // The title wraps to two lines here, so the label leads the
+        // one-line artist instead: the title keeps its full width and
+        // the row its height.
+        let artist: iced::Element<'a, Message> = if explicit {
+            iced::widget::row![explicit_badge(), artist]
+                .spacing(6)
+                .align_y(iced::alignment::Vertical::Center)
+                .into()
+        } else {
+            artist.into()
+        };
+        column![title, artist]
+            .spacing(2)
+            .width(Fill)
+            .clip(true)
+            .into()
     }
 
     /// Single-line song label for wide lists (search, library, radio,
@@ -1164,8 +1230,9 @@ impl AppState {
         artist: &str,
         title_size: u16,
         color: iced::Color,
+        explicit: bool,
     ) -> iced::Element<'a, Message> {
-        Self::track_text_weighted(title, artist, title_size, color, false)
+        Self::track_text_weighted(title, artist, title_size, color, false, explicit)
     }
 
     /// Button-row variant of [`track_text_single`]: same two-line
@@ -1175,8 +1242,9 @@ impl AppState {
         artist: &str,
         title_size: u16,
         color: iced::Color,
+        explicit: bool,
     ) -> iced::Element<'a, Message> {
-        Self::track_text_weighted(title, artist, title_size, color, true)
+        Self::track_text_weighted(title, artist, title_size, color, true, explicit)
     }
 
     /// Two-line title/artist cell shared by both variants above.
@@ -1186,20 +1254,31 @@ impl AppState {
         title_size: u16,
         color: iced::Color,
         bold: bool,
+        explicit: bool,
     ) -> iced::Element<'a, Message> {
         use iced::widget::text::Wrapping;
         use iced::widget::{column, text};
         use iced::Fill;
-        let title = text(truncate_title(title, row_title_chars()))
+        let budget = if explicit {
+            row_title_chars()
+                .saturating_sub(EXPLICIT_TITLE_CHARS)
+                .max(1)
+        } else {
+            row_title_chars()
+        };
+        let title = text(truncate_title(title, budget))
             .size(f32::from(title_size))
             .color(color)
-            .width(Fill)
             .wrapping(Wrapping::None);
+        // Fill without the label (the row's old shape, pixel for
+        // pixel); shrink with it, so the label sits right after.
+        let title = if explicit { title } else { title.width(Fill) };
         let title = if bold {
             title.font(medium_font())
         } else {
             title
         };
+        let title = with_explicit_badge(title, explicit);
         let artist = text(truncate_title(artist, row_title_chars().min(40)))
             .size(f32::from(title_size.saturating_sub(2).max(11)))
             .color(tk().text_muted)

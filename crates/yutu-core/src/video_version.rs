@@ -322,6 +322,7 @@ mod tests {
             plays: None,
             is_video: video,
             album_id: None,
+            explicit: false,
         }
     }
 

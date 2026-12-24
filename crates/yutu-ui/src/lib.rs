@@ -6,11 +6,13 @@ mod favorites_cover;
 mod i18n;
 mod input_menu;
 mod pointing_slider;
+mod reveal;
 mod row_button;
 mod seek_bar;
 
 pub use i18n::Language;
 
+mod activation;
 mod app;
 mod app_state;
 mod catalog;
@@ -26,7 +28,15 @@ mod layout;
 mod playback_sink;
 #[cfg(feature = "cast")]
 pub use cast::CastMsg;
+mod info;
+#[cfg(test)]
+mod info_tests;
+pub use info::{InfoMsg, InfoTarget};
 mod radio;
+#[cfg(feature = "recognize")]
+mod recognize;
+#[cfg(feature = "recognize")]
+pub use recognize::RecognizeMsg;
 mod romaji;
 mod search;
 mod state;
@@ -63,6 +73,12 @@ mod artist_shelves;
 #[cfg(test)]
 mod artist_shelves_tests;
 mod dialogs_menus;
+mod explicit;
+mod home_backdrop;
+mod home_feed;
+#[cfg(all(test, feature = "innertube"))]
+mod home_feed_tests;
+pub(crate) use explicit::*;
 mod library_ops;
 mod lifecycle;
 #[cfg(target_os = "macos")]
@@ -73,7 +89,12 @@ mod pending;
 mod persist;
 mod play_report;
 mod playback;
+#[cfg(feature = "innertube")]
+mod playlist_sync;
+#[cfg(feature = "innertube")]
+pub(crate) use playlist_sync::PlaylistSyncState;
 mod player_cards;
+mod playlist_mosaic;
 mod queue_artwork;
 mod seek_status;
 mod skeleton;

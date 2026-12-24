@@ -36,7 +36,9 @@
 use std::path::Path;
 
 use ytmapi_rs::auth::oauth::OAuthToken;
-use ytmapi_rs::common::{AlbumID, ArtistChannelID, PlaylistID, Thumbnail, VideoID, YoutubeID};
+use ytmapi_rs::common::{
+    AlbumID, ArtistChannelID, Explicit, PlaylistID, Thumbnail, VideoID, YoutubeID,
+};
 use ytmapi_rs::parse::{
     AlbumSong, ArtistSong, PlaylistItem, SearchResultAlbum, SearchResultArtist,
     SearchResultFeaturedPlaylist, SearchResultPlaylist, SearchResultSong, TableListSong,
@@ -347,10 +349,14 @@ impl InnertubeBackend {
     /// counts (`track_no`-style rank, durations, albums, and thumbs;
     /// see [`crate::raw_browse`]). The typed shelf behind
     /// [`Self::artist_top_songs`] only carries 5 songs; the shelf's
-    /// own browse id resolves the whole list (100 rows). Anonymous
-    /// (global counts, no personalization). Falls back to the typed
-    /// 5-song shelf when the raw list comes back empty.
-    pub async fn artist_top_full(&self, channel_id: &str) -> Result<Vec<Track>, String> {
+    /// own browse id resolves the whole list (every page) plus the
+    /// header's song count. Anonymous (global counts, no
+    /// personalization). Falls back to the typed 5-song shelf (no
+    /// count) when the raw list comes back empty.
+    pub async fn artist_top_full(
+        &self,
+        channel_id: &str,
+    ) -> Result<crate::models::ArtistSongList, String> {
         let browse_id = match &self.inner {
             Inner::Anonymous(client) => client
                 .get_artist(ArtistChannelID::from_raw(channel_id))
@@ -376,12 +382,15 @@ impl InnertubeBackend {
         };
         if let Some(browse) = browse_id {
             if let Ok(full) = crate::raw_browse::raw_shelf_tracklist(&browse).await {
-                if !full.is_empty() {
+                if !full.tracks.is_empty() {
                     return Ok(full);
                 }
             }
         }
-        self.artist_top_songs(channel_id).await
+        Ok(crate::models::ArtistSongList {
+            tracks: self.artist_top_songs(channel_id).await?,
+            total: None,
+        })
     }
 
     /// Live album tracklist in `track_no` order with play counts (see
@@ -516,17 +525,37 @@ impl InnertubeBackend {
     /// Playlist tracks with per-page progress (see
     /// [`Self::playlist_tracks`]): `on_page` runs after each mapped page
     /// with the cumulative track count, so importers can move a progress
-    /// bar song by song instead of jumping 0 to 100 at the end. Typed
-    /// pages first (exact mapping); any typed failure restarts tolerantly
-    /// over raw page JSON, keeping typed-mapped rows and appending only
-    /// new ids. Errors when the list is empty or a page still fails after
-    /// retries: a partial read must never pass for the whole playlist
-    /// (sync would save the shorter list over the stored one).
+    /// bar song by song instead of jumping 0 to 100 at the end. Same read
+    /// as [`Self::playlist_read_live`], add times dropped.
     pub async fn playlist_tracks_live<F>(
         &self,
         playlist_id: &str,
-        mut on_page: F,
+        on_page: F,
     ) -> Result<Vec<Track>, String>
+    where
+        F: FnMut(usize) + Send,
+    {
+        self.playlist_read_live(playlist_id, on_page)
+            .await
+            .map(|read| read.tracks)
+    }
+
+    /// Playlist rows plus the time each was added on YouTube Music (see
+    /// [`PlaylistRead`]), with per-page progress like
+    /// [`Self::playlist_tracks_live`]. Every page is fetched once as raw
+    /// JSON (retried per page, see [`raw_playlist_pages`]) and mapped by
+    /// the typed parser (exact mapping); a page the typed parser rejects
+    /// is mapped tolerantly instead ([`tolerant_playlist_rows`], rows
+    /// already read kept, only new ids appended), so one odd row cannot
+    /// sink the list. Errors when a page still fails after retries, or
+    /// when a tolerant read found nothing: a partial read must never pass
+    /// for the whole playlist (sync would save the shorter list over the
+    /// stored one).
+    pub async fn playlist_read_live<F>(
+        &self,
+        playlist_id: &str,
+        mut on_page: F,
+    ) -> Result<PlaylistRead, String>
     where
         F: FnMut(usize) + Send,
     {
@@ -534,42 +563,22 @@ impl InnertubeBackend {
         // Reads go to `browse`, which wants the `VL`-prefixed browse id.
         let browse = crate::library::browse_playlist_id(playlist_id);
         let query = GetPlaylistTracksQuery::new(PlaylistID::from_raw(browse.as_str()));
-        let mut out: Vec<Track> = Vec::new();
-        // Typed pages first (exact mapping), reporting each page the
-        // moment it arrives: buffering all pages before reporting
-        // bunches every tick microseconds before completion, so the bar
-        // would still teleport 0 to 100%.
-        let failed = match &self.inner {
+        let mut read = PlaylistRead::default();
+        let tolerant = match &self.inner {
             Inner::Anonymous(client) => {
-                stream_typed_tracks(client, &query, &mut on_page, &mut out).await
+                read_playlist_pages(client, &query, &mut on_page, &mut read).await
             }
             Inner::Cookie(client) => {
-                stream_typed_tracks(client, &query, &mut on_page, &mut out).await
+                read_playlist_pages(client, &query, &mut on_page, &mut read).await
             }
             Inner::OAuth(client) => {
-                stream_typed_tracks(client, &query, &mut on_page, &mut out).await
+                read_playlist_pages(client, &query, &mut on_page, &mut read).await
             }
-        };
-        if !failed {
-            return Ok(out);
-        }
-        crate::app_log::warn(
-            "yutu-import",
-            "playlist tracks: typed parse failed, retrying tolerantly",
-        );
-        match &self.inner {
-            Inner::Anonymous(client) => {
-                stream_raw_tracks(client, &query, &mut on_page, &mut out).await
-            }
-            Inner::Cookie(client) => {
-                stream_raw_tracks(client, &query, &mut on_page, &mut out).await
-            }
-            Inner::OAuth(client) => stream_raw_tracks(client, &query, &mut on_page, &mut out).await,
         }?;
-        if out.is_empty() {
+        if tolerant && read.tracks.is_empty() {
             return Err("playlist tracks failed: empty playlist".to_string());
         }
-        Ok(out)
+        Ok(read)
     }
 
     /// Best-effort total track count for progress bars: leading integer
@@ -849,6 +858,54 @@ impl InnertubeBackend {
     ///
     /// Auth: all backends attempt it (private lists fail server-side).
     /// Errors only when zero pairs survive.
+    /// Reorder a server playlist to `order` (video ids, the app's manual
+    /// order) with `ACTION_MOVE_VIDEO_BEFORE` moves planned by
+    /// [`playlist_order_moves`] against the server's current manual
+    /// order. Already in order: no request. Requires login.
+    pub async fn reorder_server_playlist(
+        &self,
+        playlist_id: &str,
+        order: &[String],
+    ) -> Result<(), String> {
+        if matches!(self.inner, Inner::Anonymous(_)) {
+            return Err("reorder_server_playlist requires login (cookie or Google OAuth)".into());
+        }
+        let server = self.playlist_set_video_map(playlist_id).await?;
+        let moves = playlist_order_moves(&server, order);
+        let edit = crate::library::edit_playlist_id(playlist_id);
+        for chunk in moves.chunks(MOVES_PER_REQUEST) {
+            let actions = chunk
+                .iter()
+                .map(|(set, successor)| {
+                    let mut action = serde_json::json!({
+                        "action": "ACTION_MOVE_VIDEO_BEFORE",
+                        "setVideoId": set,
+                    });
+                    if let Some(next) = successor {
+                        action["movedSetVideoIdSuccessor"] = next.clone().into();
+                    }
+                    action
+                })
+                .collect();
+            let query = RawEditPlaylistQuery {
+                playlist_id: edit.clone(),
+                actions,
+            };
+            let raw = match &self.inner {
+                Inner::Anonymous(_) => {
+                    return Err("reorder_server_playlist requires login".into());
+                }
+                Inner::Cookie(client) => client.raw_json_query(query).await,
+                Inner::OAuth(client) => client.raw_json_query(query).await,
+            }
+            .map_err(|e| format!("reorder playlist failed: {e}"))?;
+            if !raw.contains("STATUS_SUCCEEDED") {
+                return Err("reorder playlist failed: server returned failure".into());
+            }
+        }
+        Ok(())
+    }
+
     pub async fn playlist_set_video_map(
         &self,
         playlist_id: &str,
@@ -864,7 +921,7 @@ impl InnertubeBackend {
             Inner::OAuth(client) => collect_set_video_pairs(client, &query, &mut out).await,
         }?;
         if out.is_empty() {
-            return Err("playlist setVideoIds failed: empty playlist".to_string());
+            return Err(format!("playlist setVideoIds failed: {EMPTY_PLAYLIST_ERR}"));
         }
         Ok(out)
     }
@@ -874,7 +931,8 @@ impl InnertubeBackend {
     ///
     /// Resolves the per-membership `setVideoId` first via
     /// [`Self::playlist_set_video_map`], then removes all matching
-    /// memberships. Auth: cookie OR Google OAuth.
+    /// memberships. Auth: cookie OR Google OAuth. Idempotent: a video
+    /// that is no longer on the list (or an emptied list) succeeds.
     pub async fn remove_from_server_playlist(
         &self,
         playlist_id: &str,
@@ -882,14 +940,22 @@ impl InnertubeBackend {
     ) -> Result<(), String> {
         use ytmapi_rs::common::SetVideoID;
         use ytmapi_rs::common::YoutubeID as _;
-        let map = self.playlist_set_video_map(playlist_id).await?;
+        let map = match self.playlist_set_video_map(playlist_id).await {
+            Ok(map) => map,
+            Err(e) if e.ends_with(EMPTY_PLAYLIST_ERR) => return Ok(()),
+            Err(e) => return Err(e),
+        };
         let targets: Vec<SetVideoID<'_>> = map
             .iter()
             .filter(|(vid, _)| vid == video_id)
             .map(|(_, set)| SetVideoID::from_raw(set.as_str()))
             .collect();
+        // Already gone (removed on the web, or an earlier push landed
+        // before its reply): the wanted state holds, so this succeeds.
+        // An error here kept the pending row alive and failed again on
+        // every sync, forever.
         if targets.is_empty() {
-            return Err(format!("video {video_id} is not on playlist {playlist_id}"));
+            return Ok(());
         }
         // Removal posts to `browse/edit_playlist`: edit (raw) form.
         let edit = crate::library::edit_playlist_id(playlist_id);
@@ -1151,22 +1217,15 @@ impl InnertubeBackend {
     ///
     /// Auth: works on ALL backends including anonymous
     /// (`GetWatchPlaylistQuery` is `impl<A: AuthToken>` upstream).
+    ///
+    /// Read raw, then parsed by upstream: the typed rows drop the
+    /// explicit badge, so it is taken from the raw page first.
     pub async fn recommendations_for(&self, video_id: &str) -> Result<Vec<Track>, String> {
-        let tracks = match &self.inner {
-            Inner::Anonymous(client) => client
-                .get_watch_playlist_from_video_id(VideoID::from_raw(video_id))
-                .await
-                .map_err(|e| format!("recommendations failed: {e}"))?,
-            Inner::Cookie(client) => client
-                .get_watch_playlist_from_video_id(VideoID::from_raw(video_id))
-                .await
-                .map_err(|e| format!("recommendations failed: {e}"))?,
-            Inner::OAuth(client) => client
-                .get_watch_playlist_from_video_id(VideoID::from_raw(video_id))
-                .await
-                .map_err(|e| format!("recommendations failed: {e}"))?,
-        };
-        Ok(tracks.iter().map(watch_track_to_track).collect())
+        match &self.inner {
+            Inner::Anonymous(client) => watch_playlist(client, video_id).await,
+            Inner::Cookie(client) => watch_playlist(client, video_id).await,
+            Inner::OAuth(client) => watch_playlist(client, video_id).await,
+        }
     }
 
     /// YouTube Music lyrics for `video_id` as plain text lines.
@@ -1444,6 +1503,16 @@ impl InnertubeBackend {
     }
 }
 
+/// One playlist read with add times ([`InnertubeBackend::playlist_read_live`]).
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct PlaylistRead {
+    /// Rows in the order YouTube Music lists them.
+    pub tracks: Vec<Track>,
+    /// When each song was added to the playlist on YouTube Music, Unix
+    /// seconds, by video id. Rows the server sent no time for are absent.
+    pub added: std::collections::HashMap<String, i64>,
+}
+
 /// Resolved audio URL plus an optional session token for `&pot=` retry.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ResolvedStream {
@@ -1451,41 +1520,275 @@ pub struct ResolvedStream {
     pub pot_token: Option<String>,
 }
 
-/// Typed pages mapped + reported as each arrives (see
-/// [`InnertubeBackend::playlist_tracks_live`]). Returns true when a
-/// page failed (upstream stops the stream there).
-async fn stream_typed_tracks<A, F>(
+/// One page read of [`InnertubeBackend::playlist_read_live`]: each raw
+/// page goes through the typed parser, falling back to the tolerant
+/// mapping for that page alone, and its add times are collected. Returns
+/// true when any page needed the tolerant mapping.
+async fn read_playlist_pages<A, F>(
     client: &YtMusic<A>,
     query: &ytmapi_rs::query::GetPlaylistTracksQuery<'_>,
     on_page: &mut F,
-    out: &mut Vec<Track>,
-) -> bool
+    read: &mut PlaylistRead,
+) -> Result<bool, String>
 where
     A: ytmapi_rs::auth::AuthToken,
     F: FnMut(usize) + Send,
 {
-    use futures::StreamExt as _;
-    let stream = client.stream(query);
-    futures::pin_mut!(stream);
-    let mut failed = false;
-    while let Some(page) = stream.next().await {
-        match page {
-            Ok(items) => {
-                out.extend(items.iter().filter_map(playlist_item_to_track));
-                on_page(out.len());
-            }
+    use ytmapi_rs::query::GetContinuationsQuery;
+    use ytmapi_rs::query::GetPlaylistTracksQuery;
+    let mut first = true;
+    let mut tolerant = false;
+    raw_playlist_pages(client, query, "playlist tracks", |json| {
+        // Continuation params only matter for sending: parsing a page we
+        // already hold needs just the query's type.
+        let typed = if first {
+            ytmapi_rs::process_json::<GetPlaylistTracksQuery, A>(json.to_string(), query)
+        } else {
+            ytmapi_rs::process_json::<GetContinuationsQuery<GetPlaylistTracksQuery>, A>(
+                json.to_string(),
+                GetContinuationsQuery::new_mock_unchecked(query),
+            )
+        };
+        first = false;
+        match typed {
+            Ok(items) => read
+                .tracks
+                .extend(items.iter().filter_map(playlist_item_to_track)),
             Err(e) => {
-                failed = true;
+                tolerant = true;
                 crate::app_log::warn(
                     "yutu-import",
-                    format_args!("playlist tracks page failed: {e}"),
+                    format_args!("playlist tracks: typed parse failed ({e}), reading tolerantly"),
                 );
-                break;
+                for t in tolerant_playlist_rows(json) {
+                    if !read.tracks.iter().any(|x| x.id == t.id) {
+                        read.tracks.push(t);
+                    }
+                }
             }
         }
-    }
-    failed
+        for (id, at) in playlist_added_times(json, unix_now()) {
+            // A song listed twice keeps its first row's time, like the
+            // store keeps its first row.
+            read.added.entry(id).or_insert(at);
+        }
+        on_page(read.tracks.len());
+    })
+    .await?;
+    Ok(tolerant)
 }
+
+/// Current Unix time in seconds (0 if the clock reads before 1970).
+fn unix_now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+/// Earliest plausible add time (2005-01-01, before YouTube existed):
+/// anything lower is not a timestamp (collaborative "Top voted" lists
+/// may carry vote counts in the same field).
+const MIN_PLAUSIBLE_ADDED: i64 = 1_104_537_600;
+
+/// `(video_id, added)` for every row of one raw playlist page that
+/// carries its add time: `playlistItemData.voteSortValue`, Unix seconds
+/// (YouTube Music's own Newest/Oldest first sort by it). Values outside
+/// 2005..`now` + 1 day are skipped (see [`MIN_PLAUSIBLE_ADDED`]), as are
+/// rows without it; unparseable JSON yields nothing.
+pub(crate) fn playlist_added_times(raw: &str, now: i64) -> Vec<(String, i64)> {
+    let value: serde_json::Value = match serde_json::from_str(raw) {
+        Ok(v) => v,
+        Err(_) => return Vec::new(),
+    };
+    let rows = value
+        .pointer("/contents/twoColumnBrowseResultsRenderer/secondaryContents/sectionListRenderer/contents/0/musicPlaylistShelfRenderer/contents")
+        .or_else(|| {
+            value.pointer("/onResponseReceivedActions/0/appendContinuationItemsAction/continuationItems")
+        })
+        .and_then(serde_json::Value::as_array);
+    let Some(rows) = rows else {
+        return Vec::new();
+    };
+    rows.iter()
+        .filter_map(|row| {
+            let data = row.pointer("/musicResponsiveListItemRenderer/playlistItemData")?;
+            let id = data.get("videoId")?.as_str().filter(|v| !v.is_empty())?;
+            let at = match data.get("voteSortValue")? {
+                serde_json::Value::String(s) => s.trim().parse::<i64>().ok()?,
+                serde_json::Value::Number(n) => n.as_i64()?,
+                _ => return None,
+            };
+            (MIN_PLAUSIBLE_ADDED..=now + 86_400)
+                .contains(&at)
+                .then(|| (id.to_string(), at))
+        })
+        .collect()
+}
+
+/// Browse `params` of a playlist's "Default ordering" (its manual
+/// order), the same for every playlist: read from the sort menu's
+/// `NO_SORT` reload token (field 3 of the browse request).
+pub(crate) const MANUAL_ORDER_PARAMS: &str = "oAYBwgYCIgDaCAA=";
+
+/// True when a first playlist page shows a saved sort other than the
+/// manual order: its sort menu has a selected entry whose command key
+/// does not name `NO_SORT`. Pages without a sort menu (Liked Music,
+/// mixes) and unparseable JSON read as unsorted.
+pub(crate) fn playlist_page_sorted(raw: &str) -> bool {
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(raw) else {
+        return false;
+    };
+    let Some(items) = value
+        .pointer("/contents/twoColumnBrowseResultsRenderer/secondaryContents/sectionListRenderer/contents/0/musicPlaylistShelfRenderer/header/musicSideAlignedItemRenderer/startItems")
+        .and_then(serde_json::Value::as_array)
+    else {
+        return false;
+    };
+    items
+        .iter()
+        .filter_map(|i| i.pointer("/sortFilterSubMenuRenderer/subMenuItems"))
+        .filter_map(serde_json::Value::as_array)
+        .flatten()
+        .filter(|item| item.get("selected").and_then(serde_json::Value::as_bool) == Some(true))
+        .filter_map(|item| {
+            item.pointer("/navigationEndpoint/executeEntityCommand/commandEntityKey")
+                .and_then(serde_json::Value::as_str)
+        })
+        .any(|key| {
+            let key = key.replace("%3D", "=").replace("%3d", "=");
+            let decoded = decode_base64(&key).unwrap_or_default();
+            !String::from_utf8_lossy(&decoded).contains("_NO_SORT")
+        })
+}
+
+/// Lenient base64 (standard or URL-safe alphabet, padding optional).
+/// `None` on any other character.
+pub(crate) fn decode_base64(text: &str) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(text.len() * 3 / 4);
+    let (mut acc, mut bits) = (0u32, 0u32);
+    for c in text.bytes().filter(|c| *c != b'=') {
+        let v = match c {
+            b'A'..=b'Z' => c - b'A',
+            b'a'..=b'z' => c - b'a' + 26,
+            b'0'..=b'9' => c - b'0' + 52,
+            b'+' | b'-' => 62,
+            b'/' | b'_' => 63,
+            _ => return None,
+        };
+        acc = (acc << 6) | u32::from(v);
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((acc >> bits) as u8);
+            acc &= (1 << bits) - 1;
+        }
+    }
+    Some(out)
+}
+
+/// Moves that turn a server playlist into `target` order, for
+/// `ACTION_MOVE_VIDEO_BEFORE`: `(setVideoId, successor setVideoId)`,
+/// `None` = to the end. `server` is the manual order as
+/// `(video_id, set_video_id)` rows; `target` the wanted video order.
+/// Ids on only one side are left alone (a song added here and not yet
+/// pushed, or added elsewhere), and a song listed twice moves its first
+/// row only. Keeps the longest run already in order and moves the rest,
+/// back to front, each right before its wanted successor: one drag is
+/// one move, and replaying a pushed order is no move at all.
+pub(crate) fn playlist_order_moves(
+    server: &[(String, String)],
+    target: &[String],
+) -> Vec<(String, Option<String>)> {
+    let mut first_row: std::collections::HashMap<&str, (usize, &str)> =
+        std::collections::HashMap::new();
+    for (i, (vid, set)) in server.iter().enumerate() {
+        first_row.entry(vid.as_str()).or_insert((i, set.as_str()));
+    }
+    let mut seen = std::collections::HashSet::new();
+    let rows: Vec<(usize, &str)> = target
+        .iter()
+        .filter(|id| seen.insert(id.as_str()))
+        .filter_map(|id| first_row.get(id.as_str()).copied())
+        .collect();
+    let keep = longest_increasing(&rows.iter().map(|r| r.0).collect::<Vec<_>>());
+    let mut moves = Vec::new();
+    for i in (0..rows.len()).rev() {
+        if !keep[i] {
+            let successor = rows.get(i + 1).map(|r| r.1.to_string());
+            moves.push((rows[i].1.to_string(), successor));
+        }
+    }
+    moves
+}
+
+/// Membership mask of one longest strictly increasing subsequence.
+fn longest_increasing(values: &[usize]) -> Vec<bool> {
+    // Patience sorting with back links: `tails[k]` = index of the
+    // smallest tail of an increasing run of length k + 1.
+    let mut tails: Vec<usize> = Vec::new();
+    let mut prev = vec![usize::MAX; values.len()];
+    for (i, &v) in values.iter().enumerate() {
+        let k = tails.partition_point(|&t| values[t] < v);
+        if k > 0 {
+            prev[i] = tails[k - 1];
+        }
+        if k == tails.len() {
+            tails.push(i);
+        } else {
+            tails[k] = i;
+        }
+    }
+    let mut keep = vec![false; values.len()];
+    let mut at = tails.last().copied();
+    while let Some(i) = at {
+        keep[i] = true;
+        at = (prev[i] != usize::MAX).then_some(prev[i]);
+    }
+    keep
+}
+
+/// `browse/edit_playlist` with raw actions (moves have no typed query
+/// upstream). Read with `raw_json_query`; success is checked on the
+/// JSON (`status: STATUS_SUCCEEDED`).
+struct RawEditPlaylistQuery {
+    playlist_id: String,
+    actions: Vec<serde_json::Value>,
+}
+
+/// Output marker for [`RawEditPlaylistQuery`] (never parsed into).
+#[derive(Debug)]
+struct RawEditOutcome;
+
+impl ytmapi_rs::query::PostQuery for RawEditPlaylistQuery {
+    fn header(&self) -> serde_json::Map<String, serde_json::Value> {
+        let mut body = serde_json::Map::new();
+        body.insert("playlistId".into(), self.playlist_id.clone().into());
+        body.insert("actions".into(), self.actions.clone().into());
+        body
+    }
+    fn params(&self) -> Vec<(&str, std::borrow::Cow<'_, str>)> {
+        Vec::new()
+    }
+    fn path(&self) -> &str {
+        "browse/edit_playlist"
+    }
+}
+
+impl<A: ytmapi_rs::auth::AuthToken> ytmapi_rs::query::Query<A> for RawEditPlaylistQuery {
+    type Output = RawEditOutcome;
+    type Method = ytmapi_rs::query::PostMethod;
+}
+
+impl ytmapi_rs::parse::ParseFrom<RawEditPlaylistQuery> for RawEditOutcome {
+    fn parse_from(p: ytmapi_rs::ProcessedResult<RawEditPlaylistQuery>) -> ytmapi_rs::Result<Self> {
+        let _ = p;
+        Ok(RawEditOutcome)
+    }
+}
+
+/// Moves sent per `edit_playlist` request.
+const MOVES_PER_REQUEST: usize = 50;
 
 /// First page of a playlist read as raw JSON (see [`raw_playlist_pages`]).
 ///
@@ -1494,7 +1797,12 @@ where
 /// continuation token and every raw reader stopped at the first 100
 /// rows. This query wraps the same `browse` request; the token is read
 /// straight from the page JSON ([`playlist_continuation_token`]).
-struct TolerantPlaylistQuery<'q, 'a>(&'q ytmapi_rs::query::GetPlaylistTracksQuery<'a>);
+///
+/// `params` (see [`MANUAL_ORDER_PARAMS`]) picks a sort for the read.
+struct TolerantPlaylistQuery<'q, 'a> {
+    base: &'q ytmapi_rs::query::GetPlaylistTracksQuery<'a>,
+    params: Option<&'static str>,
+}
 
 /// Output marker for the raw playlist queries: pages are read with
 /// `raw_json_query`, so nothing is ever parsed into it.
@@ -1503,13 +1811,17 @@ struct RawPlaylistPage;
 
 impl ytmapi_rs::query::PostQuery for TolerantPlaylistQuery<'_, '_> {
     fn header(&self) -> serde_json::Map<String, serde_json::Value> {
-        self.0.header()
+        let mut body = self.base.header();
+        if let Some(params) = self.params {
+            body.insert("params".into(), params.into());
+        }
+        body
     }
     fn params(&self) -> Vec<(&str, std::borrow::Cow<'_, str>)> {
-        self.0.params()
+        self.base.params()
     }
     fn path(&self) -> &str {
-        self.0.path()
+        self.base.path()
     }
 }
 
@@ -1543,9 +1855,16 @@ impl<'q, 'a> ytmapi_rs::continuations::ParseFromContinuable<TolerantPlaylistQuer
 /// `None` on the last page or unparseable JSON.
 pub(crate) fn playlist_continuation_token(raw: &str) -> Option<String> {
     let value: serde_json::Value = serde_json::from_str(raw).ok()?;
-    let shelf = value.pointer(
-        "/contents/twoColumnBrowseResultsRenderer/secondaryContents/sectionListRenderer/contents/0/musicPlaylistShelfRenderer",
-    );
+    let shelf = value
+        .pointer(
+            "/contents/twoColumnBrowseResultsRenderer/secondaryContents/sectionListRenderer/contents/0/musicPlaylistShelfRenderer",
+        )
+        .or_else(|| {
+            // Artist song shelves can come in the single-column layout.
+            value.pointer(
+                "/contents/singleColumnBrowseResultsRenderer/tabs/0/tabRenderer/content/sectionListRenderer/contents/0/musicPlaylistShelfRenderer",
+            )
+        });
     let rows = shelf
         .and_then(|s| s.get("contents"))
         .or_else(|| {
@@ -1621,6 +1940,28 @@ impl<'q, 'a> ytmapi_rs::continuations::ParseFromContinuable<TolerantContinuation
 /// end the read, and the shorter list was saved as the whole playlist.
 pub(crate) const PAGE_TRIES: u32 = 3;
 
+/// True when a cookie connect failed on the way to YouTube Music (no
+/// connection, dropped or garbled reply, server busy) rather than on
+/// the cookies themselves. Such a failure says nothing about the saved
+/// session, so callers must keep it and retry later: a burst of
+/// parallel logins once failed this way and signed the user out.
+pub fn connect_error_is_transient(e: &str) -> bool {
+    const TRANSPORT: [&str; 3] = [
+        "login page request failed",
+        "login page read failed",
+        "login http client failed",
+    ];
+    if TRANSPORT.iter().any(|m| e.contains(m)) {
+        return true;
+    }
+    // Server-side trouble, not a rejected cookie.
+    e.contains("login page returned HTTP 429") || e.contains("login page returned HTTP 5")
+}
+
+/// Tail of the set-video map error for a list with no songs (a remove
+/// against it has nothing left to do, so it succeeds).
+const EMPTY_PLAYLIST_ERR: &str = "empty playlist";
+
 /// Every raw page of a playlist in order, each handed to `on_page`
 /// (paging and retries in [`page_with_retries`]).
 async fn raw_playlist_pages<A>(
@@ -1636,10 +1977,32 @@ where
     // closures defeat the `Send` proof of the iced tasks awaiting this.
     let fetch = |token: Option<String>| async move {
         match token {
-            None => client
-                .raw_json_query::<TolerantPlaylistQuery>(TolerantPlaylistQuery(query))
-                .await
-                .map_err(|e| e.to_string()),
+            None => {
+                let first = |params| {
+                    client.raw_json_query::<TolerantPlaylistQuery>(TolerantPlaylistQuery {
+                        base: query,
+                        params,
+                    })
+                };
+                let page = first(None).await.map_err(|e| e.to_string())?;
+                // The owner's saved sort (Newest first, Title...) applies
+                // to every reader: ask again for the manual order, so the
+                // stored order and the Manual pick match YouTube Music.
+                if !playlist_page_sorted(&page) {
+                    return Ok(page);
+                }
+                match first(Some(MANUAL_ORDER_PARAMS)).await {
+                    Ok(manual) if !playlist_page_sorted(&manual) => Ok(manual),
+                    Ok(_) => {
+                        crate::app_log::warn(
+                            "yutu-import",
+                            "playlist manual order refused, keeping the sorted view",
+                        );
+                        Ok(page)
+                    }
+                    Err(e) => Err(e.to_string()),
+                }
+            }
             Some(token) => client
                 .raw_json_query::<TolerantContinuationQuery>(TolerantContinuationQuery {
                     base: query,
@@ -1650,6 +2013,31 @@ where
         }
     };
     page_with_retries(fetch, what, 500, on_page).await
+}
+
+/// Watch playlist (radio) for `video_id` with explicit flags (see
+/// [`InnertubeBackend::recommendations_for`]).
+async fn watch_playlist<A>(client: &YtMusic<A>, video_id: &str) -> Result<Vec<Track>, String>
+where
+    A: ytmapi_rs::auth::AuthToken,
+{
+    type Q<'a> = ytmapi_rs::query::GetWatchPlaylistQuery<VideoID<'a>>;
+    let query = Q::new_from_video_id(VideoID::from_raw(video_id));
+    let raw = client
+        .raw_json_query::<Q>(&query)
+        .await
+        .map_err(|e| format!("recommendations failed: {e}"))?;
+    let explicit = explicit_watch_ids(&raw);
+    let tracks = ytmapi_rs::process_json::<Q, A>(raw, &query)
+        .map_err(|e| format!("recommendations failed: {e}"))?;
+    Ok(tracks
+        .iter()
+        .map(|t| {
+            let mut track = watch_track_to_track(t);
+            track.explicit = explicit.contains(&track.id);
+            track
+        })
+        .collect())
 }
 
 /// Paging loop over `fetch` (token `None` = first page): each page goes
@@ -1698,30 +2086,6 @@ where
         }
     }
     Ok(())
-}
-
-/// Raw pages mapped tolerantly + reported as each arrives, deduping
-/// against typed-mapped rows kept from the failed pass. Errors when a
-/// page cannot be loaded (see [`raw_playlist_pages`]).
-async fn stream_raw_tracks<A, F>(
-    client: &YtMusic<A>,
-    query: &ytmapi_rs::query::GetPlaylistTracksQuery<'_>,
-    on_page: &mut F,
-    out: &mut Vec<Track>,
-) -> Result<(), String>
-where
-    A: ytmapi_rs::auth::AuthToken,
-    F: FnMut(usize) + Send,
-{
-    raw_playlist_pages(client, query, "playlist tracks", |json| {
-        for t in tolerant_playlist_rows(json) {
-            if !out.iter().any(|x| x.id == t.id) {
-                out.push(t);
-            }
-        }
-        on_page(out.len());
-    })
-    .await
 }
 
 /// Raw pages scanned for `(video_id, set_video_id)` pairs (see
@@ -2124,6 +2488,7 @@ pub(crate) fn song_to_track(song: &SearchResultSong) -> Track {
         thumbnail_large_url: pick_large_thumb_url(&song.thumbnails),
         plays: is_play_count(&song.plays).then(|| song.plays.clone()),
         is_video: false,
+        explicit: song.explicit == Explicit::IsExplicit,
     }
 }
 
@@ -2204,6 +2569,7 @@ pub(crate) fn artist_song_to_track(song: &ArtistSong) -> Track {
         thumbnail_large_url: None,
         plays: is_play_count(&song.plays).then(|| song.plays.clone()),
         is_video: false,
+        explicit: song.explicit == Explicit::IsExplicit,
     }
 }
 
@@ -2223,6 +2589,7 @@ pub(crate) fn album_song_to_track(song: &AlbumSong, artist: &str, album: &str) -
         thumbnail_large_url: None,
         plays: is_play_count(&song.plays).then(|| song.plays.clone()),
         is_video: false,
+        explicit: song.explicit == Explicit::IsExplicit,
     }
 }
 
@@ -2241,6 +2608,7 @@ pub(crate) fn table_song_to_track(song: &TableListSong) -> Track {
         thumbnail_large_url: pick_large_thumb_url(&song.thumbnails),
         plays: None,
         is_video: false,
+        explicit: song.explicit == Explicit::IsExplicit,
     }
 }
 
@@ -2260,6 +2628,7 @@ pub(crate) fn playlist_item_to_track(item: &PlaylistItem) -> Option<Track> {
             thumbnail_large_url: pick_large_thumb_url(&song.thumbnails),
             plays: None,
             is_video: false,
+            explicit: song.explicit == Explicit::IsExplicit,
         }),
         PlaylistItem::Video(video) => Some(Track {
             id: video.video_id.get_raw().to_string(),
@@ -2272,6 +2641,7 @@ pub(crate) fn playlist_item_to_track(item: &PlaylistItem) -> Option<Track> {
             thumbnail_large_url: pick_large_thumb_url(&video.thumbnails),
             plays: None,
             is_video: true,
+            explicit: false,
         }),
         PlaylistItem::UploadSong(song) => Some(Track {
             id: song.video_id.get_raw().to_string(),
@@ -2288,6 +2658,7 @@ pub(crate) fn playlist_item_to_track(item: &PlaylistItem) -> Option<Track> {
             thumbnail_large_url: None,
             plays: None,
             is_video: false,
+            explicit: false,
         }),
         PlaylistItem::Episode(_) => None,
     }
@@ -2307,6 +2678,7 @@ pub(crate) fn watch_track_to_track(track: &WatchPlaylistTrack) -> Track {
         thumbnail_large_url: pick_large_thumb_url(&track.thumbnails),
         plays: None,
         is_video: false,
+        explicit: false,
     }
 }
 
@@ -2414,7 +2786,51 @@ pub(crate) fn tolerant_row_to_track(item: &serde_json::Value) -> Option<Track> {
         thumbnail_large_url: large,
         plays: None,
         is_video,
+        explicit: has_explicit_badge(r),
     })
+}
+
+/// True when a raw renderer (list row, two-row card, top card, radio
+/// panel row) carries YouTube Music's explicit badge: an inline badge
+/// whose icon is `MUSIC_EXPLICIT_BADGE`, under `badges` or
+/// `subtitleBadges`.
+pub(crate) fn has_explicit_badge(r: &serde_json::Value) -> bool {
+    ["badges", "subtitleBadges"]
+        .iter()
+        .filter_map(|k| r.get(*k).and_then(serde_json::Value::as_array))
+        .flatten()
+        .any(|b| {
+            b.pointer("/musicInlineBadgeRenderer/icon/iconType")
+                .and_then(serde_json::Value::as_str)
+                == Some("MUSIC_EXPLICIT_BADGE")
+        })
+}
+
+/// Video ids of every explicit radio row in a raw watch-playlist
+/// response (`playlistPanelVideoRenderer`, wrapped or not). Upstream's
+/// typed watch rows drop the badge, so this reads it from the raw page.
+pub(crate) fn explicit_watch_ids(raw: &str) -> std::collections::HashSet<String> {
+    fn walk(v: &serde_json::Value, out: &mut std::collections::HashSet<String>) {
+        match v {
+            serde_json::Value::Object(map) => {
+                if let Some(row) = map.get("playlistPanelVideoRenderer") {
+                    if has_explicit_badge(row) {
+                        if let Some(id) = row.get("videoId").and_then(serde_json::Value::as_str) {
+                            out.insert(id.to_string());
+                        }
+                    }
+                }
+                map.values().for_each(|c| walk(c, out));
+            }
+            serde_json::Value::Array(items) => items.iter().for_each(|c| walk(c, out)),
+            _ => {}
+        }
+    }
+    let mut out = std::collections::HashSet::new();
+    if let Ok(v) = serde_json::from_str::<serde_json::Value>(raw) {
+        walk(&v, &mut out);
+    }
+    out
 }
 
 /// All run texts of flex column `col` (empty when absent).

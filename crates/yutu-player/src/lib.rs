@@ -3,6 +3,7 @@
 
 pub mod align;
 pub mod backend;
+pub mod capture;
 pub mod controller;
 pub mod eq;
 pub mod local;

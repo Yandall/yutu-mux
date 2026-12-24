@@ -33,6 +33,11 @@ pub struct Track {
     /// for old caches and non-search sources.
     #[serde(default)]
     pub is_video: bool,
+    /// True when YouTube Music marks the song explicit (the "E" badge).
+    /// Defaults to false for old caches and sources without the badge
+    /// (uploads, plain videos).
+    #[serde(default)]
+    pub explicit: bool,
 }
 
 /// Rewrite a YTM `=wNN-hNN` thumbnail URL to the requested width (same
@@ -224,6 +229,11 @@ pub struct ShelfItem {
     pub year: Option<u16>,
     /// Largest thumbnail the server sent.
     pub thumbnail_url: Option<String>,
+    /// Artist names linked in the subtitle ("Song · Artist"), when
+    /// any: a video card on Home plays under this name, an album card
+    /// records it. `None` on old caches and artist-less cards.
+    #[serde(default)]
+    pub artist: Option<String>,
 }
 
 /// Where a shelf's "More" button leads. Only targets that work
@@ -246,6 +256,16 @@ pub struct ArtistShelf {
     pub more: Option<ShelfMore>,
 }
 
+/// An artist's full top songs list (every page of the shelf) and the
+/// song count its header states ("150 songs"): the server's own total,
+/// which can be a little above the rows (songs it cannot play are left
+/// out). `None` when the header gave no count.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ArtistSongList {
+    pub tracks: Vec<Track>,
+    pub total: Option<u32>,
+}
+
 /// Every carousel of an artist page plus its header (name, photo).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ArtistPage {
@@ -256,6 +276,64 @@ pub struct ArtistPage {
     /// empty on old caches and pages that offer none.
     #[serde(default)]
     pub actions: ArtistActions,
+    /// The page's About block (biography, views, monthly audience):
+    /// empty on old caches and pages without one.
+    #[serde(default)]
+    pub about: ArtistAbout,
+}
+
+/// Prose from YouTube Music (artist biography, album notes), split
+/// into the text itself and its source line ("From Wikipedia under
+/// Creative Commons Attribution CC-BY-SA 3.0"), whose link opens
+/// `source_url`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AboutText {
+    pub body: String,
+    pub attribution: Option<String>,
+    pub source_url: Option<String>,
+}
+
+/// An artist page's About block, as the server words it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArtistAbout {
+    pub description: Option<AboutText>,
+    /// Lifetime views (e.g. `"11,695,203,861 views"`).
+    pub views: Option<String>,
+    /// Monthly audience (e.g. `"152M monthly audience"`).
+    pub audience: Option<String>,
+}
+
+/// An album page's header facts, as the server words them.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AlbumAbout {
+    pub title: String,
+    pub artist: String,
+    /// Release type and year (e.g. `"Album · 1975"`).
+    pub kind: Option<String>,
+    /// Length (e.g. `"12 songs · 43 minutes"`).
+    pub stats: Option<String>,
+    pub description: Option<AboutText>,
+}
+
+/// One credit line of a song: a role ("Written by") and its people,
+/// both in the server's words (localized by the request language).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CreditGroup {
+    pub role: String,
+    pub names: Vec<String>,
+}
+
+/// A song's credits (YouTube Music's "View song credits"), server
+/// order. Music videos usually have none.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SongCredits {
+    pub groups: Vec<CreditGroup>,
+}
+
+impl SongCredits {
+    pub fn is_empty(&self) -> bool {
+        self.groups.is_empty()
+    }
 }
 
 /// Artist header actions as the server offers them to this session.
@@ -267,6 +345,43 @@ pub struct ArtistActions {
     pub subscribers: Option<String>,
     /// "Hide artist recommendations" toggle, when offered.
     pub recs: Option<ArtistRecs>,
+}
+
+/// One mood/genre chip above the YouTube Music home feed ("Relax",
+/// "Energize", ...). Picking it reloads the feed with `params`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HomeChip {
+    pub title: String,
+    pub params: String,
+}
+
+/// One shelf of the YouTube Music home feed, in server order: either
+/// a card strip (albums, playlists, artists, videos) or a song grid
+/// (Quick picks style rows). Exactly one of `cards` / `songs` holds
+/// items.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HomeShelf {
+    pub title: String,
+    /// Small line above the title ("HITS FROM EVERY DECADE", the
+    /// account name over "Listen again", "SIMILAR TO").
+    pub strapline: Option<String>,
+    /// Header art when the shelf has one (the artist of "Similar to").
+    pub thumbnail_url: Option<String>,
+    pub cards: Vec<ShelfItem>,
+    pub songs: Vec<Track>,
+    /// Song rows per column of a song grid (the server's own count).
+    pub rows: u8,
+}
+
+/// One page of the home feed. The first page carries the chips; each
+/// page may point at the next (`continuation`, plus the visitor id
+/// the server ties it to).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HomePage {
+    pub chips: Vec<HomeChip>,
+    pub shelves: Vec<HomeShelf>,
+    pub continuation: Option<String>,
+    pub visitor: Option<String>,
 }
 
 /// Feedback tokens of the header's hide-recommendations toggle: each

@@ -266,7 +266,7 @@ impl AppState {
             now_unix(),
         )
         .into_iter()
-        .filter(|t| !self.disliked.contains(&t.id))
+        .filter(|t| !self.disliked.contains(&t.id) && !self.hides_track(t))
         .collect()
     }
 
@@ -280,7 +280,7 @@ impl AppState {
             now_unix(),
         )
         .into_iter()
-        .filter(|t| !self.disliked.contains(&t.id))
+        .filter(|t| !self.disliked.contains(&t.id) && !self.hides_track(t))
         .collect()
     }
 
@@ -301,12 +301,14 @@ impl AppState {
             title: "Favorites",
             len: usize::from(first.is_some()) + liked.count(),
             first,
+            tracks: &[],
         }];
         out.extend(self.user_playlists.iter().map(|p| PlaylistHead {
             id: p.id.as_str(),
             title: p.title.as_str(),
             len: p.tracks.len(),
             first: p.tracks.first(),
+            tracks: &p.tracks,
         }));
         out
     }
@@ -463,7 +465,10 @@ impl AppState {
             PlaylistSort::Manual => {}
             PlaylistSort::OldestFirst => {
                 // No times cached (tests that bypass the store): stored
-                // order already is insertion order.
+                // order already is insertion order. Stable, so songs
+                // added in the same second (bulk adds share YouTube
+                // Music's add time) keep their manual order, in both
+                // directions, like on the website.
                 if self.playlist_added.contains_key(&playlist.id) {
                     tracks.sort_by_key(|t| self.playlist_added_for(&playlist.id, &t.id));
                 }
@@ -532,6 +537,40 @@ impl AppState {
         }
         out.extend(rest.into_iter().flatten());
         out
+    }
+
+    /// Record how many songs of a synced playlist YouTube Music counts
+    /// but sent no playable row for (`server` = header count, `read` =
+    /// rows imported); saved only when it changed.
+    #[cfg(feature = "innertube")]
+    pub(crate) fn note_playlist_unavailable(&mut self, id: &str, server: usize, read: usize) {
+        let missing = server.saturating_sub(read);
+        let changed = if missing > 0 {
+            self.playlist_unavailable.insert(id.to_string(), missing) != Some(missing)
+        } else {
+            self.playlist_unavailable.remove(id).is_some()
+        };
+        if !changed {
+            return;
+        }
+        let mut rows: Vec<_> = self.playlist_unavailable.iter().collect();
+        rows.sort();
+        let raw: Vec<String> = rows.iter().map(|(id, n)| format!("{id}\t{n}")).collect();
+        if let Ok(store) = LibraryStore::open(&self.library_path) {
+            let _ = store.set_pref(PLAYLIST_UNAVAILABLE_PREF, &raw.join("\n"));
+        }
+    }
+
+    /// Parse the `playlist_unavailable` pref (`id<TAB>count` lines);
+    /// malformed or zero rows are skipped.
+    pub(crate) fn parse_playlist_unavailable(raw: &str) -> HashMap<String, usize> {
+        raw.lines()
+            .filter_map(|line| {
+                let (id, n) = line.split_once('\t')?;
+                let n: usize = n.trim().parse().ok()?;
+                (!id.is_empty() && n > 0).then(|| (id.to_string(), n))
+            })
+            .collect()
     }
 
     /// Save Favorites' manual order (memory + pref).
@@ -630,6 +669,20 @@ impl AppState {
                                 self.persist_playlist_reordered(&pid, &ids);
                                 self.status = self.language.playlist_reordered();
                                 self.just_reordered_at = Some(std::time::Instant::now());
+                                // Server lists mirror the new order on
+                                // YouTube Music (pending until it lands,
+                                // so a sync cannot undo it meanwhile).
+                                if Self::is_server_playlist(&pid) {
+                                    // The row carries the order itself
+                                    // (replays run without app state).
+                                    self.record_pending(
+                                        "order",
+                                        Some(&pid),
+                                        None,
+                                        Some(&ids.join("\n")),
+                                    );
+                                    return Self::playlist_order_sync_task(pid, ids);
+                                }
                                 return iced::Task::none();
                             }
                         }
@@ -750,13 +803,19 @@ impl AppState {
         upsert(&mut self.page_albums, albums, |a: &Album| a.id.as_str());
     }
 
-    /// Accept an artist id, a catalog track id, or a plain name.
+    /// Accept an artist id, a catalog track id, or a plain name. A
+    /// route whose channel is known shows the channel's own spelling
+    /// (a song row may write "System Of A Down" for the channel's
+    /// "System of A Down"), so every entry point names it the same.
     pub(crate) fn resolve_artist_name(&self, id_or_name: &str) -> String {
-        if let Some(a) = self.page_artists.iter().find(|a| a.id == id_or_name) {
-            return a.name.clone();
-        }
-        if let Some(a) = self.artist_meta.get(id_or_name) {
-            return a.name.clone();
+        let channel = self.artist_channel_id(id_or_name);
+        for id in [Some(id_or_name), channel.as_deref()].into_iter().flatten() {
+            if let Some(a) = self.page_artists.iter().rev().find(|a| a.id == id) {
+                return a.name.clone();
+            }
+            if let Some(a) = self.artist_meta.get(id) {
+                return a.name.clone();
+            }
         }
         if let Some(t) = self.catalog.get(id_or_name) {
             return t.artist.clone();
@@ -768,11 +827,17 @@ impl AppState {
         let mut v: Vec<Track> = self
             .catalog
             .values()
-            .filter(|t| t.artist == artist)
+            .filter(|t| Self::same_artist_name(&t.artist, artist))
             .cloned()
             .collect();
         v.sort_by(|a, b| a.title.cmp(&b.title));
         v
+    }
+
+    /// Artist names compare case aside: song rows and the channel
+    /// header can capitalize the same artist differently.
+    pub(crate) fn same_artist_name(a: &str, b: &str) -> bool {
+        a == b || a.to_lowercase() == b.to_lowercase()
     }
 
     /// Open an artist page (every entry point funnels here so the
@@ -796,6 +861,7 @@ impl AppState {
             if let Some(channel) = self.artist_channel_id(&route_id) {
                 tasks.extend(self.artist_top_fetch(&channel));
                 tasks.extend(self.artist_page_fetch(&channel));
+                tasks.extend(self.artist_full_fetch(&channel));
             } else {
                 yutu_core::app_log::info(
                     "live-detail",
@@ -828,6 +894,22 @@ impl AppState {
         self.artist_loading = Some(channel.to_string());
         yutu_core::app_log::info("live-detail", format_args!("artist top fetch: {channel}"));
         Some(Self::artist_top_task(channel.to_string()))
+    }
+
+    /// Full top songs list for a channel (every page, plus the server's
+    /// song count for the header), started with the artist page so the
+    /// header shows the server's numbers and "Show all" opens at once.
+    /// Once per id: landed lists and the in-flight fetch skip.
+    #[cfg(feature = "innertube")]
+    pub(crate) fn artist_full_fetch(&mut self, channel: &str) -> Option<iced::Task<Message>> {
+        if self.artist_full.contains(channel)
+            || self.artist_full_loading.as_deref() == Some(channel)
+        {
+            return None;
+        }
+        self.artist_full_loading = Some(channel.to_string());
+        yutu_core::app_log::info("live-detail", format_args!("artist full fetch: {channel}"));
+        Some(Self::artist_full_task(channel.to_string()))
     }
 
     /// Shelf page fetch for a channel (once per id: cached pages and
@@ -932,7 +1014,11 @@ impl AppState {
                     self.album_meta.entry(item.id.clone()).or_insert(Album {
                         id: item.id.clone(),
                         title: item.title.clone(),
-                        artist: owner.to_string(),
+                        artist: if owner.is_empty() {
+                            item.artist.clone().unwrap_or_default()
+                        } else {
+                            owner.to_string()
+                        },
                         year: item.year,
                         thumbnail_url: item.thumbnail_url.clone(),
                     });
@@ -967,7 +1053,12 @@ impl AppState {
         Track {
             id: item.id.clone(),
             title: item.title.clone(),
-            artist: owner.to_string(),
+            // Home cards have no page owner: the subtitle's artist.
+            artist: if owner.is_empty() {
+                item.artist.clone().unwrap_or_default()
+            } else {
+                owner.to_string()
+            },
             album: None,
             album_id: None,
             duration_secs: 0,
@@ -975,6 +1066,7 @@ impl AppState {
             thumbnail_large_url: item.thumbnail_url.clone(),
             plays: None,
             is_video: true,
+            explicit: false,
         }
     }
 
@@ -1286,7 +1378,8 @@ impl AppState {
                         &t.title,
                         &Self::artist_album_sub(&t.artist, t.album.as_deref()),
                         14,
-                        tk().text
+                        tk().text,
+                        self.is_explicit(t)
                     ),
                     song_meta_text(self.row_plays(t), self.track_secs(t)),
                     heart,
@@ -1322,6 +1415,12 @@ impl AppState {
             .iter()
             .rev()
             .find(|a| a.name == route_id)
+            .or_else(|| {
+                self.page_artists
+                    .iter()
+                    .rev()
+                    .find(|a| Self::same_artist_name(&a.name, route_id))
+            })
             .map(|a| a.id.clone())
         {
             return Some(hit);
@@ -1365,16 +1464,18 @@ impl AppState {
         let mut albums: Vec<Album> = self
             .page_albums
             .iter()
-            .filter(|a| a.artist == artist)
+            .filter(|a| Self::same_artist_name(&a.artist, artist))
             .cloned()
             .collect();
         for t in self.artist_tracks(artist) {
             if let Some(title) = t.album.clone() {
                 if !albums.iter().any(|a| a.title == title) {
+                    // The song's own spelling: album pages match their
+                    // owner exactly.
                     albums.push(Album {
-                        id: Self::album_route(&title, artist),
+                        id: Self::album_route(&title, &t.artist),
                         title,
-                        artist: artist.into(),
+                        artist: t.artist.clone(),
                         year: None,
                         thumbnail_url: t.thumbnail_url.clone(),
                     });
@@ -1873,21 +1974,6 @@ impl AppState {
         Some(self.find_track(&first.id).unwrap_or_else(|| first.clone()))
     }
 
-    /// Playlist header cover URL: the large art once it is loaded,
-    /// otherwise the first song's row art (already cached from the
-    /// lists), so the header never sits on a placeholder while the
-    /// large cover is missing, failed, or still on its way.
-    pub(crate) fn playlist_cover_url(&self, id: &str) -> Option<String> {
-        let t = self.playlist_cover_track(id)?;
-        let hero = self.hero_art_for(&t);
-        if hero.as_deref().and_then(|u| self.art_handle(u)).is_some() {
-            return hero;
-        }
-        self.art_url_for(&t, 40.0)
-            .filter(|u| self.art_handle(u).is_some())
-            .or(hero)
-    }
-
     /// Album page cover, same rule as the search card: the album's
     /// own art first, then the official tracklist's songs, then the
     /// library's (songs before music videos, whose thumbnails are
@@ -2039,6 +2125,10 @@ impl AppState {
     /// (latched hysteresis: expand on rail/edge entry, stay open inside
     /// panel + grace, collapse only outside).
     pub(crate) fn hover_latch(&mut self, p: iced::Point) {
+        // Fullscreen Now Playing has no panels to expand.
+        if self.np_fs_anim > 0.0 {
+            return;
+        }
         // Modal freeze: hover latch never glides behind menus
         // or dialogs.
         let modal = self.modal_freeze();
@@ -2083,6 +2173,17 @@ impl AppState {
         // one, look up / buffer the new one while it could be seen).
         let video = self.video_after_update();
         task = iced::Task::batch([task, video]);
+        // An open info dialog starts the read it waits on once its id
+        // (album browse id, artist channel) is known.
+        if let Some(fetch) = self.info_sync() {
+            task = iced::Task::batch([task, fetch]);
+        }
+        // Fullscreen belongs to Now Playing: whatever closed the drawer
+        // (navigation, the chevron, a control command) leaves it too.
+        if self.np_fullscreen && !self.drawer_open {
+            task = iced::Task::batch([task, self.set_np_fullscreen(false)]);
+        }
+        task = iced::Task::batch([task, self.sync_np_window()]);
         // A queue drag held the hover-expanded panel open: once it ends
         // (release, cancel), the panel follows the cursor again.
         if dragging && self.drag.is_none() {
@@ -2116,6 +2217,9 @@ impl AppState {
                 task
             }
             Message::Video(msg) => self.update_video(msg),
+            #[cfg(feature = "recognize")]
+            Message::Recognize(msg) => self.update_recognize(msg),
+            Message::Info(msg) => self.update_info(msg),
             Message::PlayTrack(i) => {
                 self.show_suggest = false;
                 let task = self.play_index(i);

@@ -552,6 +552,7 @@ mod tests {
             thumbnail_large_url: Some("https://i.ytimg.com/vi/x/hq.jpg".into()),
             plays: None,
             is_video: false,
+            explicit: false,
         });
         s
     }
@@ -642,6 +643,7 @@ mod tests {
             thumbnail_large_url: None,
             plays: None,
             is_video: false,
+            explicit: false,
         });
         s.paused = false;
         s.position_secs = 0.0;

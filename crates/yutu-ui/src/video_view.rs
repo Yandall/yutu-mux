@@ -1544,6 +1544,7 @@ mod tests {
             plays: None,
             is_video: false,
             album_id: None,
+            explicit: false,
         }
     }
 

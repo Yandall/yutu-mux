@@ -74,6 +74,49 @@ impl AppState {
         )
     }
 
+    /// First page of the YouTube Music home feed (raw browse as the
+    /// session, in the UI language; `chip` = a mood chip's params).
+    #[cfg(feature = "innertube")]
+    pub(crate) fn home_feed_task(
+        gen: u64,
+        chip: Option<String>,
+        hl: &'static str,
+    ) -> iced::Task<Message> {
+        iced::Task::perform(
+            async move {
+                // Signed-in sessions get their personalized feed.
+                let auth = Self::session_search_auth();
+                yutu_core::raw_home::raw_home(chip.as_deref(), hl, &auth).await
+            },
+            move |result| Message::HomeFeedLoaded {
+                gen,
+                more: false,
+                result,
+            },
+        )
+    }
+
+    /// The next home feed page behind a continuation token.
+    #[cfg(feature = "innertube")]
+    pub(crate) fn home_feed_more_task(
+        gen: u64,
+        token: String,
+        visitor: Option<String>,
+        hl: &'static str,
+    ) -> iced::Task<Message> {
+        iced::Task::perform(
+            async move {
+                let auth = Self::session_search_auth();
+                yutu_core::raw_home::raw_home_more(&token, visitor.as_deref(), hl, &auth).await
+            },
+            move |result| Message::HomeFeedLoaded {
+                gen,
+                more: true,
+                result,
+            },
+        )
+    }
+
     /// Every shelf of an artist page (raw browse as the session, in the
     /// UI language).
     #[cfg(feature = "innertube")]
@@ -565,6 +608,52 @@ impl AppState {
         )
     }
 
+    /// The History page shows the account's YouTube Music history while
+    /// signed in: fetch it when the page is open and the copy is from
+    /// another session or older than [`SERVER_HISTORY_REFRESH_SECS`]
+    /// (failures wait the same interval; one fetch at a time).
+    #[cfg(feature = "innertube")]
+    pub(crate) fn server_history_tick(&mut self, now: std::time::Instant) -> iced::Task<Message> {
+        if self.route != Route::History
+            || !(self.logged_in || self.cookie_logged_in)
+            || self.server_history_busy
+        {
+            return iced::Task::none();
+        }
+        let other_session = self
+            .server_history
+            .as_ref()
+            .is_some_and(|s| s.gen != self.session_gen);
+        let stale = self
+            .server_history_tried
+            .is_none_or(|at| now.duration_since(at).as_secs() >= SERVER_HISTORY_REFRESH_SECS);
+        if !other_session && !stale {
+            return iced::Task::none();
+        }
+        self.server_history_busy = true;
+        self.server_history_tried = Some(now);
+        Self::server_history_task(self.session_gen)
+    }
+
+    /// Read the account's YouTube Music history (see
+    /// [`Self::server_history_tick`]).
+    #[cfg(feature = "innertube")]
+    pub(crate) fn server_history_task(gen: u64) -> iced::Task<Message> {
+        iced::Task::perform(
+            async move {
+                let fetched_at = now_unix();
+                let auth = Self::session_search_auth();
+                let result = yutu_core::fetch_server_history(&auth, &local_client_clock()).await;
+                (fetched_at, result)
+            },
+            move |(fetched_at, result)| Message::ServerHistoryLoaded {
+                gen,
+                fetched_at,
+                result,
+            },
+        )
+    }
+
     /// Push one dislike/clear ("don't recommend") to YouTube Music
     /// (best effort, same local-first contract as [`Self::like_sync_task`]).
     /// Sends `like/dislike` vs `like/removelike` with a `videoId` target.
@@ -779,14 +868,7 @@ impl AppState {
                 };
                 (playlist_id, track_id, result)
             },
-            |(playlist_id, track_id, result)| Message::ServerPlaylistSynced {
-                detail: format!("YouTube add of {track_id} to {playlist_id} failed"),
-                op: PlaylistSyncOp::Add {
-                    playlist_id: playlist_id.clone(),
-                    track_id: track_id.clone(),
-                },
-                result,
-            },
+            |(playlist_id, track_id, result)| Self::added_msg(playlist_id, track_id, result),
         )
     }
 
@@ -805,13 +887,7 @@ impl AppState {
                 };
                 (playlist_id, result)
             },
-            |(playlist_id, result)| Message::ServerPlaylistSynced {
-                detail: format!("YouTube delete of {playlist_id} failed"),
-                op: PlaylistSyncOp::Delete {
-                    playlist_id: playlist_id.clone(),
-                },
-                result,
-            },
+            |(playlist_id, result)| Self::deleted_msg(playlist_id, result),
         )
     }
 
@@ -834,14 +910,7 @@ impl AppState {
                 };
                 (playlist_id, track_id, result)
             },
-            |(playlist_id, track_id, result)| Message::ServerPlaylistSynced {
-                detail: format!("YouTube remove of {track_id} from {playlist_id} failed"),
-                op: PlaylistSyncOp::Remove {
-                    playlist_id: playlist_id.clone(),
-                    track_id: track_id.clone(),
-                },
-                result,
-            },
+            |(playlist_id, track_id, result)| Self::removed_msg(playlist_id, track_id, result),
         )
     }
 
@@ -863,15 +932,54 @@ impl AppState {
                 };
                 (playlist_id, title, result)
             },
-            |(playlist_id, title, result)| Message::ServerPlaylistSynced {
-                detail: format!("YouTube rename of {playlist_id} failed"),
-                op: PlaylistSyncOp::Rename {
-                    playlist_id: playlist_id.clone(),
-                    title: title.clone(),
-                },
-                result,
-            },
+            |(playlist_id, title, result)| Self::renamed_msg(playlist_id, title, result),
         )
+    }
+
+    /// Push a playlist's manual order (best effort): moves planned
+    /// against the server's current order, `browse/edit_playlist` with
+    /// `ACTION_MOVE_VIDEO_BEFORE`.
+    #[cfg(feature = "innertube")]
+    pub(crate) fn playlist_order_sync_task(
+        playlist_id: String,
+        order: Vec<String>,
+    ) -> iced::Task<Message> {
+        if !Self::is_server_playlist(&playlist_id) || !Self::has_session() {
+            return iced::Task::none();
+        }
+        iced::Task::perform(
+            async move {
+                let result = match Self::session_backend().await {
+                    Ok(b) => b.reorder_server_playlist(&playlist_id, &order).await,
+                    Err(e) => Err(e),
+                };
+                (playlist_id, order, result)
+            },
+            |(playlist_id, order, result)| Self::ordered_msg(playlist_id, order, result),
+        )
+    }
+
+    /// Result message for one server playlist reorder.
+    #[cfg(feature = "innertube")]
+    pub(crate) fn ordered_msg(
+        playlist_id: String,
+        order: Vec<String>,
+        result: Result<(), String>,
+    ) -> Message {
+        Message::ServerPlaylistSynced {
+            detail: format!("YouTube reorder of {playlist_id} failed"),
+            op: PlaylistSyncOp::Order { playlist_id, order },
+            result,
+        }
+    }
+
+    /// Offline builds: server sync is a no-op (local state is the truth).
+    #[cfg(not(feature = "innertube"))]
+    pub(crate) fn playlist_order_sync_task(
+        _playlist_id: String,
+        _order: Vec<String>,
+    ) -> iced::Task<Message> {
+        iced::Task::none()
     }
 
     /// Offline builds: server sync is a no-op (local state is the truth).
@@ -1068,74 +1176,213 @@ impl AppState {
 
     /// Re-fire every pending push (sync replays leftovers before the
     /// pull reads; successes clear their rows, failures stay queued).
-    /// Each task no-ops without a session on its own.
+    /// One task over one connection, pushes applied in record order:
+    /// firing one login per row (hundreds after a long offline stretch)
+    /// overran the connection and every push failed at once. A failed
+    /// connect pushes nothing (the rows stay queued for the next sync).
+    /// Rows a push would ignore anyway (local lists, gone shells) are
+    /// skipped up front. Results arrive as the usual per-push messages.
     #[cfg(feature = "innertube")]
     pub(crate) fn replay_pending_tasks(&self) -> iced::Task<Message> {
+        if !Self::has_session() {
+            return iced::Task::none();
+        }
         let Ok(store) = LibraryStore::open(&self.library_path) else {
             return iced::Task::none();
         };
-        let ops = store.pending_ops().unwrap_or_default();
-        let mut tasks = Vec::with_capacity(ops.len());
-        for op in ops {
-            match op.op.as_str() {
-                "like" => {
-                    if let Some(id) = op.track_id {
-                        tasks.push(Self::like_sync_task(id, true));
-                    }
-                }
-                "unlike" => {
-                    if let Some(id) = op.track_id {
-                        tasks.push(Self::like_sync_task(id, false));
-                    }
-                }
-                "dislike" => {
-                    if let Some(id) = op.track_id {
-                        tasks.push(Self::dislike_sync_task(id, true));
-                    }
-                }
-                "undislike" => {
-                    if let Some(id) = op.track_id {
-                        tasks.push(Self::dislike_sync_task(id, false));
-                    }
-                }
-                "add" => {
-                    if let (Some(pid), Some(tid)) = (op.playlist_id, op.track_id) {
-                        tasks.push(Self::playlist_add_sync_task(pid, tid));
-                    }
-                }
-                "remove" => {
-                    if let (Some(pid), Some(tid)) = (op.playlist_id, op.track_id) {
-                        tasks.push(Self::playlist_remove_sync_task(pid, tid));
-                    }
-                }
-                "create" => {
-                    // Only while the shell still exists locally.
-                    if let (Some(local), Some(title)) = (op.playlist_id, op.title) {
-                        if self.user_playlists.iter().any(|p| p.id == local) {
-                            tasks.push(Self::playlist_create_sync_task(
-                                local,
-                                NewPlaylistSpec::titled(title),
-                            ));
-                        }
-                    }
-                }
-                "rename" => {
-                    // Only while the list still exists locally.
-                    if let (Some(pid), Some(title)) = (op.playlist_id, op.title) {
-                        if self.user_playlists.iter().any(|p| p.id == pid) {
-                            tasks.push(Self::playlist_rename_sync_task(pid, title));
-                        }
-                    }
-                }
-                "delete" => {
-                    if let Some(pid) = op.playlist_id {
-                        tasks.push(Self::playlist_delete_sync_task(pid));
-                    }
-                }
-                _ => {}
-            }
+        let ops: Vec<yutu_core::PendingOp> = store
+            .pending_ops()
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|op| self.replayable(op))
+            .collect();
+        if ops.is_empty() {
+            return iced::Task::none();
         }
-        iced::Task::batch(tasks)
+        iced::Task::perform(
+            async move {
+                let backend = match Self::session_backend().await {
+                    Ok(b) => b,
+                    Err(e) => {
+                        yutu_core::app_log::warn(
+                            "yutu-sync",
+                            format!("replay of {} pending changes skipped: {e}", ops.len()),
+                        );
+                        return Vec::new();
+                    }
+                };
+                let mut out = Vec::with_capacity(ops.len());
+                for op in ops {
+                    if let Some(msg) = Self::run_pending_op(&backend, op).await {
+                        out.push(msg);
+                    }
+                }
+                out
+            },
+            std::convert::identity,
+        )
+        .then(|msgs: Vec<Message>| iced::Task::batch(msgs.into_iter().map(iced::Task::done)))
+    }
+
+    /// Whether a pending row would push anything: rates always, list
+    /// edits only for server lists, create/rename only while the list
+    /// still exists locally (same gates the single-push tasks apply).
+    #[cfg(feature = "innertube")]
+    pub(crate) fn replayable(&self, op: &yutu_core::PendingOp) -> bool {
+        let pid = op.playlist_id.as_deref();
+        let exists = |id: &str| self.user_playlists.iter().any(|p| p.id == id);
+        match op.op.as_str() {
+            "like" | "unlike" | "dislike" | "undislike" => op.track_id.is_some(),
+            "add" | "remove" => op.track_id.is_some() && pid.is_some_and(Self::is_server_playlist),
+            "delete" => pid.is_some_and(Self::is_server_playlist),
+            "rename" => {
+                op.title.is_some()
+                    && pid.is_some_and(|id| Self::is_server_playlist(id) && exists(id))
+            }
+            "create" => op.title.is_some() && pid.is_some_and(exists),
+            "order" => {
+                op.title.is_some()
+                    && pid.is_some_and(|id| Self::is_server_playlist(id) && exists(id))
+            }
+            _ => false,
+        }
+    }
+
+    /// Push one pending row over a shared backend and build the same
+    /// result message its single-push task would.
+    #[cfg(feature = "innertube")]
+    pub(crate) async fn run_pending_op(
+        backend: &yutu_core::InnertubeBackend,
+        op: yutu_core::PendingOp,
+    ) -> Option<Message> {
+        let yutu_core::PendingOp {
+            op,
+            playlist_id,
+            track_id,
+            title,
+        } = op;
+        Some(match op.as_str() {
+            "like" | "unlike" => {
+                let track_id = track_id?;
+                let liked = op == "like";
+                let result = backend.rate_like(&track_id, liked).await;
+                Message::LikeSynced {
+                    track_id,
+                    liked,
+                    result,
+                }
+            }
+            "dislike" | "undislike" => {
+                let track_id = track_id?;
+                let disliked = op == "dislike";
+                let result = backend.rate_dislike(&track_id, disliked).await;
+                Message::DislikeSynced {
+                    track_id,
+                    disliked,
+                    result,
+                }
+            }
+            "add" => {
+                let (pid, tid) = (playlist_id?, track_id?);
+                let result = backend.add_to_server_playlist(&pid, &tid).await;
+                Self::added_msg(pid, tid, result)
+            }
+            "remove" => {
+                let (pid, tid) = (playlist_id?, track_id?);
+                let result = backend.remove_from_server_playlist(&pid, &tid).await;
+                Self::removed_msg(pid, tid, result)
+            }
+            "delete" => {
+                let pid = playlist_id?;
+                let result = backend.delete_server_playlist(&pid).await;
+                Self::deleted_msg(pid, result)
+            }
+            "rename" => {
+                let (pid, title) = (playlist_id?, title?);
+                let result = backend.rename_server_playlist(&pid, &title).await;
+                Self::renamed_msg(pid, title, result)
+            }
+            "order" => {
+                // The order to push rides in `title`, one id per line.
+                let pid = playlist_id?;
+                let order: Vec<String> = title?.lines().map(str::to_string).collect();
+                let result = backend.reorder_server_playlist(&pid, &order).await;
+                Self::ordered_msg(pid, order, result)
+            }
+            "create" => {
+                let (local_id, title) = (playlist_id?, title?);
+                let spec = NewPlaylistSpec::titled(title.clone());
+                let (result, seeded) = match backend.create_server_playlist(&spec).await {
+                    Ok((id, landed)) => (Ok(id), landed),
+                    Err(e) => (Err(e), Vec::new()),
+                };
+                Message::ServerPlaylistCreated {
+                    local_id,
+                    title,
+                    seeded,
+                    result,
+                }
+            }
+            _ => return None,
+        })
+    }
+
+    /// Result message for one server playlist add.
+    #[cfg(feature = "innertube")]
+    pub(crate) fn added_msg(
+        playlist_id: String,
+        track_id: String,
+        result: Result<(), String>,
+    ) -> Message {
+        Message::ServerPlaylistSynced {
+            detail: format!("YouTube add of {track_id} to {playlist_id} failed"),
+            op: PlaylistSyncOp::Add {
+                playlist_id,
+                track_id,
+            },
+            result,
+        }
+    }
+
+    /// Result message for one server playlist remove.
+    #[cfg(feature = "innertube")]
+    pub(crate) fn removed_msg(
+        playlist_id: String,
+        track_id: String,
+        result: Result<(), String>,
+    ) -> Message {
+        Message::ServerPlaylistSynced {
+            detail: format!("YouTube remove of {track_id} from {playlist_id} failed"),
+            op: PlaylistSyncOp::Remove {
+                playlist_id,
+                track_id,
+            },
+            result,
+        }
+    }
+
+    /// Result message for one server playlist delete.
+    #[cfg(feature = "innertube")]
+    pub(crate) fn deleted_msg(playlist_id: String, result: Result<(), String>) -> Message {
+        Message::ServerPlaylistSynced {
+            detail: format!("YouTube delete of {playlist_id} failed"),
+            op: PlaylistSyncOp::Delete { playlist_id },
+            result,
+        }
+    }
+
+    /// Result message for one server playlist rename.
+    #[cfg(feature = "innertube")]
+    pub(crate) fn renamed_msg(
+        playlist_id: String,
+        title: String,
+        result: Result<(), String>,
+    ) -> Message {
+        Message::ServerPlaylistSynced {
+            detail: format!("YouTube rename of {playlist_id} failed"),
+            op: PlaylistSyncOp::Rename { playlist_id, title },
+            result,
+        }
     }
 
     /// Record a completed pull (any kind) for the scheduler + label.
@@ -1295,7 +1542,7 @@ impl AppState {
         }
         async fn playlist(id: String) -> LinkLanded {
             let title = async {
-                let backend = yutu_core::InnertubeBackend::connect_anonymous().await?;
+                let backend = AppState::detail_backend().await?;
                 backend.playlist_title(&id).await
             }
             .await
@@ -1541,18 +1788,23 @@ impl AppState {
     /// (top hit first, then songs, artists, albums and playlists as
     /// ranked), or the song rows alone before a mixed answer lands.
     pub(crate) fn popup_hits(&self) -> Vec<SearchHit<'_>> {
+        // Hidden explicit songs never surface (one list feeds both the
+        // rows and the keyboard selection, so they stay in step).
+        let shown = |h: &SearchHit<'_>| !matches!(h, SearchHit::Song(t) if self.hides_track(t));
         if all_empty(&self.all_results) {
             return self
                 .results
                 .tracks
                 .iter()
-                .take(POPUP_HITS)
                 .map(SearchHit::Song)
+                .filter(shown)
+                .take(POPUP_HITS)
                 .collect();
         }
         top_hero(&self.all_results)
             .into_iter()
             .chain(order_all_hits(&self.all_results))
+            .filter(shown)
             .take(POPUP_HITS)
             .collect()
     }
@@ -2037,11 +2289,12 @@ impl AppState {
                 let count = backend.playlist_details_count(&header.id).await.ok();
                 let _ = tick_tx.send((0usize, count));
                 let result = backend
-                    .playlist_tracks_live(&header.id, |arrived| {
+                    .playlist_read_live(&header.id, |arrived| {
                         let _ = tick_tx.send((arrived, count));
                     })
                     .await
-                    .map(|tracks| {
+                    .map(|read| {
+                        let yutu_core::PlaylistRead { tracks, added } = read;
                         // Disk first (off the GUI thread): the handler only
                         // touches memory, so arrivals never stall events.
                         // Lists with unpushed edits are not persisted:
@@ -2063,6 +2316,11 @@ impl AppState {
                                 &[],
                                 std::slice::from_ref(&playlist),
                             );
+                            // YouTube Music's add times, so Newest/Oldest
+                            // first match the website.
+                            if let Ok(store) = LibraryStore::open(&library_path) {
+                                let _ = store.apply_server_added_times(&playlist.id, &added);
+                            }
                         }
                         playlist
                     });
@@ -2159,5 +2417,15 @@ impl AppState {
                 result,
             },
         )
+    }
+}
+
+/// This machine's clock for YouTube (offset + IANA zone), so the
+/// history's "Today" is the local day (see `yutu_core::ClientClock`).
+#[cfg(feature = "innertube")]
+pub(crate) fn local_client_clock() -> yutu_core::ClientClock {
+    yutu_core::ClientClock {
+        utc_offset_minutes: chrono::Local::now().offset().local_minus_utc() / 60,
+        time_zone: iana_time_zone::get_timezone().ok(),
     }
 }

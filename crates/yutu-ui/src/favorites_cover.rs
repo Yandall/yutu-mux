@@ -174,7 +174,7 @@ fn lerp(a: u8, b: u8, t: f32) -> f32 {
 }
 
 /// HSL to RGB (`h` in degrees, `s`/`l` 0..1).
-fn hsl(h: f32, s: f32, l: f32) -> [u8; 3] {
+pub(crate) fn hsl(h: f32, s: f32, l: f32) -> [u8; 3] {
     let c = (1.0 - (2.0 * l - 1.0).abs()) * s;
     let hp = (h % 360.0) / 60.0;
     let x = c * (1.0 - (hp % 2.0 - 1.0).abs());
@@ -192,10 +192,10 @@ fn hsl(h: f32, s: f32, l: f32) -> [u8; 3] {
 
 /// Tiny xorshift, seeded from the clock and the process's random hash
 /// keys (no `rand` dependency for one pick per install).
-struct Rng(u64);
+pub(crate) struct Rng(u64);
 
 impl Rng {
-    fn seeded() -> Self {
+    pub(crate) fn seeded() -> Self {
         use std::hash::{BuildHasher, Hasher};
         let mut h = std::collections::hash_map::RandomState::new().build_hasher();
         h.write_u128(
@@ -207,7 +207,7 @@ impl Rng {
         Self(h.finish() | 1)
     }
 
-    fn next(&mut self) -> u32 {
+    pub(crate) fn next(&mut self) -> u32 {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 7;
         self.0 ^= self.0 << 17;
