@@ -1020,7 +1020,7 @@ impl AppState {
                 let name = self.resolve_artist_name(id);
                 let mut slots = Vec::new();
                 // Header photo (top of page).
-                if let Some(url) = self.artist_photo(&name) {
+                if let Some(url) = self.artist_header_photo(id) {
                     slots.push((url, BODY_PAD));
                 }
                 let popular: Vec<Track> =

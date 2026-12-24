@@ -563,23 +563,68 @@ impl AppState {
     /// Photo source for an artist: page entities first, else
     /// catalog. Shared by the card-size and row-size keys below.
     pub(crate) fn artist_photo_source(&self, name: &str) -> Option<String> {
+        let same = |n: &str| Self::same_artist_name(n, name);
         self.page_artists
             .iter()
             .rev()
-            .find(|a| a.name == name)
+            .find(|a| a.name == name && a.thumbnail_url.is_some())
+            .or_else(|| {
+                self.page_artists
+                    .iter()
+                    .rev()
+                    .find(|a| same(&a.name) && a.thumbnail_url.is_some())
+            })
             .and_then(|a| a.thumbnail_url.clone())
             .or_else(|| {
                 self.artist_meta
                     .values()
-                    .find(|a| a.name == name && a.thumbnail_url.is_some())
+                    .find(|a| same(&a.name) && a.thumbnail_url.is_some())
                     .and_then(|a| a.thumbnail_url.clone())
             })
             .or_else(|| {
                 self.catalog
                     .values()
-                    .find(|t| t.artist == name)
+                    .find(|t| same(&t.artist))
                     .and_then(|t| t.thumbnail_url.clone())
             })
+    }
+
+    /// Header photo of an artist page (and its songs page, backdrop
+    /// and menu): the channel's own photo once known. While the
+    /// channel or its page is still loading the slot stays a
+    /// placeholder, never a library album cover that the real photo
+    /// would replace a second later. Offline or after a failed fetch,
+    /// the name-based fallback still fills it.
+    pub(crate) fn artist_header_photo(&self, route_id: &str) -> Option<String> {
+        let channel = self.artist_channel_id(route_id);
+        let own = channel.as_deref().and_then(|c| {
+            self.page_artists
+                .iter()
+                .rev()
+                .find(|a| a.id == c && a.thumbnail_url.is_some())
+                .or_else(|| {
+                    self.artist_meta
+                        .get(c)
+                        .filter(|a| a.thumbnail_url.is_some())
+                })
+                .and_then(|a| a.thumbnail_url.as_deref())
+                .map(|u| yutu_core::hires_thumb_url(u, 544))
+        });
+        if own.is_some() {
+            return own;
+        }
+        if self.artist_header_loading(route_id) {
+            return None;
+        }
+        self.artist_photo(&self.resolve_artist_name(route_id))
+    }
+
+    /// The channel behind an artist route is still being looked up,
+    /// or its page or top songs are in flight.
+    pub(crate) fn artist_header_loading(&self, route_id: &str) -> bool {
+        self.artist_resolving.as_deref() == Some(route_id)
+            || self.artist_page_pending(route_id)
+            || self.artist_list_pending(route_id)
     }
 
     /// Photo for an artist: page entities first, else catalog.
