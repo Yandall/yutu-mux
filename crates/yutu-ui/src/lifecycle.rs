@@ -149,10 +149,6 @@ impl AppState {
             control_enabled: false,
             context_menu: None,
             context_entry: None,
-            submenu_playlists_for: None,
-            submenu_trigger_hot: false,
-            submenu_fly_hot: false,
-            submenu_hot_at: None,
             pl_menu: None,
             sort_menu: None,
             coll_menu: None,
@@ -328,6 +324,7 @@ impl AppState {
             #[cfg(feature = "recognize")]
             recognize: Default::default(),
             info: Default::default(),
+            save: Default::default(),
             scrobble_modal_open: false,
             artwork: HashMap::new(),
             artwork_loading: HashSet::new(),

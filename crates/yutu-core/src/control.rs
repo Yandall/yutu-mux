@@ -138,6 +138,8 @@ pub enum Command {
     Recognize(RecognizeArg),
     /// Info dialog (song credits, album notes, artist About).
     Info(InfoArg),
+    /// Add to playlist dialog (search, add, remove).
+    SaveTo(SaveToArg),
     /// Open the "Sign in with Google" window. Over a local library
     /// the app asks what to keep first; the arg answers that ahead.
     SignIn(Option<SignInLibrary>),
@@ -238,6 +240,23 @@ pub enum InfoArg {
     /// An artist channel id or name.
     Artist(String),
     /// The open dialog's state (target, loaded details).
+    Show,
+    Close,
+}
+
+/// `save-to` subcommands: open the Add to playlist dialog, or press a
+/// row of the open one (playlist id or title).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SaveToArg {
+    /// The song playing (or this id).
+    Song(Option<String>),
+    /// An album id or route.
+    Album(String),
+    /// Filter the open dialog's playlists.
+    Filter(String),
+    Add(String),
+    Remove(String),
+    /// The open dialog's state (target, filter, playlists).
     Show,
     Close,
 }
@@ -346,6 +365,11 @@ UI:
   info [song [id]]         song info + credits (default: the song playing)
   info album|artist <id>   album or artist info
   info show|close          the open info dialog, or close it
+  save-to [song [id]]      Add to playlist dialog (default: the song playing)
+  save-to album <id>       Add to playlist dialog for an album
+  save-to filter [text]    search the open dialog's playlists
+  save-to add|remove <playlist>      press a row (playlist id or title)
+  save-to show|close       the open dialog's playlists, or close it
   quit                     save the session and close the app
 
 Client flags:
@@ -638,6 +662,40 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
                 }
             },
         ),
+        "save-to" => Command::SaveTo(
+            match args.get(1).map(|s| s.to_ascii_lowercase()).as_deref() {
+                None => SaveToArg::Song(None),
+                Some("song" | "track") => {
+                    SaveToArg::Song(args.get(2).map(|s| s.to_string()).filter(|s| !s.is_empty()))
+                }
+                Some("filter" | "search") => SaveToArg::Filter(args[2..].join(" ")),
+                Some(kind @ ("album" | "add" | "remove")) => {
+                    let what = args[2..].join(" ").trim().to_string();
+                    if what.is_empty() {
+                        return Err(format!(
+                            "missing {}",
+                            if kind == "album" {
+                                "album id"
+                            } else {
+                                "playlist"
+                            }
+                        ));
+                    }
+                    match kind {
+                        "album" => SaveToArg::Album(what),
+                        "add" => SaveToArg::Add(what),
+                        _ => SaveToArg::Remove(what),
+                    }
+                }
+                Some("show" | "state") => SaveToArg::Show,
+                Some("close") => SaveToArg::Close,
+                Some(other) => {
+                    return Err(format!(
+                        "unknown save-to action `{other}` (song|album|filter|add|remove|show|close)"
+                    ))
+                }
+            },
+        ),
         "sign-in" | "login" => Command::SignIn(
             match args.get(1).map(|s| s.to_ascii_lowercase()).as_deref() {
                 None => None,
@@ -876,6 +934,41 @@ mod tests {
             Ok(Command::Info(InfoArg::Close))
         );
         assert!(parse_command(&words("info album")).is_err());
+    }
+
+    #[test]
+    fn parses_save_to() {
+        assert_eq!(
+            parse_command(&words("save-to")),
+            Ok(Command::SaveTo(SaveToArg::Song(None)))
+        );
+        assert_eq!(
+            parse_command(&words("save-to song abc123")),
+            Ok(Command::SaveTo(SaveToArg::Song(Some("abc123".into()))))
+        );
+        assert_eq!(
+            parse_command(&words("save-to album MPREb_x")),
+            Ok(Command::SaveTo(SaveToArg::Album("MPREb_x".into())))
+        );
+        assert_eq!(
+            parse_command(&words("save-to add Night chill")),
+            Ok(Command::SaveTo(SaveToArg::Add("Night chill".into())))
+        );
+        assert_eq!(
+            parse_command(&words("save-to remove u3")),
+            Ok(Command::SaveTo(SaveToArg::Remove("u3".into())))
+        );
+        assert_eq!(
+            parse_command(&words("save-to filter")),
+            Ok(Command::SaveTo(SaveToArg::Filter(String::new())))
+        );
+        assert_eq!(
+            parse_command(&words("save-to close")),
+            Ok(Command::SaveTo(SaveToArg::Close))
+        );
+        assert!(parse_command(&words("save-to add")).is_err());
+        assert!(parse_command(&words("save-to album")).is_err());
+        assert!(parse_command(&words("save-to lyrics")).is_err());
         assert!(parse_command(&words("info lyrics")).is_err());
         assert_eq!(parse_command(&words("state")), Ok(Command::State));
         assert_eq!(
@@ -1179,6 +1272,7 @@ mod tests {
             "autoplay",
             "recognize",
             "info album",
+            "save-to album",
             "quit",
             "sign-in",
         ] {

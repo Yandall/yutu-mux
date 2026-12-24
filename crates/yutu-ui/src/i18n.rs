@@ -877,20 +877,18 @@ impl Language {
             Self::Spanish => "Nuevo nombre…",
         }
     }
-    pub fn playlists_toggle(self, n: usize) -> String {
-        self.tr_args("playlists-toggle", &[("n", &n.to_string())])
-    }
     pub fn add_to_playlist(self) -> String {
         self.tr("add-to-playlist")
     }
-    pub fn flyout_tap_add(self) -> String {
-        self.tr("flyout-tap-add")
+    // Add to playlist dialog.
+    pub fn save_search(self) -> String {
+        self.tr("save-search")
     }
-    pub fn flyout_tap_remove(self) -> String {
-        self.tr("flyout-tap-remove")
+    pub fn save_no_match(self, query: &str) -> String {
+        self.tr_args("save-no-match", &[("query", query)])
     }
-    pub fn flyout_all_added(self) -> String {
-        self.tr("flyout-all-added")
+    pub fn save_done(self) -> String {
+        self.tr("save-done")
     }
     pub fn no_playlists_menu(self) -> String {
         self.tr("no-playlists-menu")

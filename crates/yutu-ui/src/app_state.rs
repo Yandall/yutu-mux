@@ -278,17 +278,6 @@ pub struct AppState {
     pub(crate) sort_menu: Option<SelectMenu>,
     /// Search collection menu open (None = closed).
     pub(crate) coll_menu: Option<CollectionMenu>,
-    /// Playlist flyout open for this track id (side panel, menu stays).
-    pub(crate) submenu_playlists_for: Option<String>,
-    /// Cursor on the Playlists toggle row (hover-opens the flyout).
-    pub(crate) submenu_trigger_hot: bool,
-    /// Cursor on the flyout panel itself (hover keeps it open).
-    pub(crate) submenu_fly_hot: bool,
-    /// Last instant the cursor was seen on the toggle or the panel:
-    /// crossing the gap between the two disjoint layers exits one
-    /// before entering the other, so the Tick only closes past this
-    /// grace instead of flickering mid-transit.
-    pub(crate) submenu_hot_at: Option<std::time::Instant>,
     /// Cursor position frozen when the menu opened (the menu must not
     /// chase the mouse while the user aims at it).
     pub(crate) menu_at: Option<iced::Point>,
@@ -655,6 +644,8 @@ pub struct AppState {
     pub(crate) recognize: crate::recognize::RecognizeUi,
     /// Song / album / artist info dialog and its reads (`info.rs`).
     pub(crate) info: crate::info::InfoUi,
+    /// Add to playlist dialog (`save_to_playlist.rs`).
+    pub(crate) save: crate::save_to_playlist::SaveUi,
     /// Scrobbling credentials dialog open (Settings button).
     pub(crate) scrobble_modal_open: bool,
     /// Artwork by thumbnail URL (iced image handles) + in-flight set.

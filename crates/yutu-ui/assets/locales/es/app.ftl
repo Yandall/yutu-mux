@@ -39,11 +39,10 @@ rename-playlist-save = Guardar
 rename-playlist-cancel = Cancelar
 rename-playlist-placeholder = Nuevo nombre…
 done-button = Listo
-playlists-toggle = Listas ({ $n })
 add-to-playlist = Añadir a una lista
-flyout-tap-add = Toca para añadir
-flyout-tap-remove = Toca para quitar
-flyout-all-added = Añadido
+save-search = Buscar listas
+save-no-match = Ninguna lista coincide con "{ $query }"
+save-done = Listo
 
 ## Navigation & sidebar
 

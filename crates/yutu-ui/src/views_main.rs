@@ -4534,149 +4534,6 @@ impl AppState {
 
     /// Search popup content, if the gate holds (window-level layer above
     /// the drawer; dismissed by scrim, Esc, navigation, or any action).
-    /// Menu row that opens the playlist flyout to the side (track and
-    /// album menus): hover opens it (no click needed), the Tick grace
-    /// closes it once both the toggle and the panel are cold. `key`
-    /// names the owning menu (track id or album flyout key).
-    pub(crate) fn playlist_flyout_toggle(
-        &self,
-        icon_name: &'static str,
-        key: String,
-        label: String,
-    ) -> iced::Element<'_, Message> {
-        use iced::widget::{container, mouse_area, row};
-        use iced::Fill;
-        let open = self.submenu_playlists_for.as_deref() == Some(key.as_str());
-        mouse_area(
-            row_button(
-                row![
-                    btn_icon(icon_name, 14.0, tk().text),
-                    btn_text(label, 14).width(Fill),
-                    container(btn_icon("chevron-right", 14.0, tk().text_muted)).padding(
-                        iced::Padding {
-                            bottom: 2.0,
-                            ..Default::default()
-                        }
-                    ),
-                ]
-                .spacing(8)
-                .align_y(iced::alignment::Vertical::Center)
-                .width(Fill)
-                .height(Fill),
-            )
-            .style(if open { selected_row } else { hover_row })
-            .on_press(Message::TogglePlaylistSubmenu(key.clone()))
-            .padding(8)
-            .width(Fill)
-            .height(iced::Length::Fixed(MENU_ROW_H)),
-        )
-        .on_enter(Message::SubmenuTriggerHot(Some(key)))
-        .on_exit(Message::SubmenuTriggerHot(None))
-        .into()
-    }
-
-    /// One playlist row in the flyout: cover, title, and a hint line
-    /// (accent when `marked`, i.e. the song or album is already in it).
-    pub(crate) fn flyout_row(
-        &self,
-        pl_id: &str,
-        pl_title: &str,
-        sub: String,
-        marked: bool,
-        msg: Message,
-    ) -> iced::Element<'_, Message> {
-        use iced::widget::{column, row, text};
-        use iced::Fill;
-        let mut row_items: Vec<iced::Element<'_, Message>> = Vec::new();
-        if let Some(pl) = self.find_playlist(pl_id) {
-            row_items.push(self.playlist_cover(&pl, 28.0));
-        }
-        row_items.push(
-            column![
-                text(truncate_title(pl_title, 20)).size(13),
-                text(sub)
-                    .size(11)
-                    .color(if marked { tk().accent } else { tk().text_muted }),
-            ]
-            .spacing(1)
-            .width(Fill)
-            .into(),
-        );
-        row_button(
-            row(row_items)
-                .spacing(8)
-                .align_y(iced::alignment::Vertical::Center),
-        )
-        .style(hover_row)
-        .on_press(msg)
-        .padding(6)
-        .width(Fill)
-        .into()
-    }
-
-    /// Playlist flyout panel placed beside a menu anchored at
-    /// (`mx`, `my`): docks right of the 300px menu, flipping left when
-    /// there is no room, top-aligned with the toggle row at
-    /// `toggle_y` inside the menu body (menu top padding 14 + header
-    /// thumb 56 + gap 8 above it; `menu_row_y` counts the fixed rows
-    /// and dividers, so the anchor cannot drift).
-    pub(crate) fn playlist_flyout_layer<'a>(
-        &'a self,
-        mut fly_rows: Vec<iced::Element<'a, Message>>,
-        mx: f32,
-        my: f32,
-        toggle_y: f32,
-    ) -> iced::Element<'a, Message> {
-        use iced::widget::{column, container, mouse_area, row, text};
-        use iced::Fill;
-        if fly_rows.is_empty() {
-            fly_rows.push(
-                text(self.language.no_playlists_menu())
-                    .size(12)
-                    .color(tk().text_muted)
-                    .into(),
-            );
-        }
-        let fly_h = ((fly_rows.len() as f32) * 44.0).min(340.0);
-        let flyout: iced::Element<'_, Message> = mouse_area(
-            container(
-                iced::widget::scrollable(column(fly_rows).spacing(2).width(Fill))
-                    .direction(iced::widget::scrollable::Direction::Vertical(slim_bar()))
-                    .style(move |t, s| slim_scroll_alpha(t, s, self.scroll_opacity("flyout")))
-                    .on_scroll(|v| Message::Scrolled("flyout", v.absolute_offset().y))
-                    .height(iced::Length::Fixed(fly_h))
-                    .width(Fill),
-            )
-            .style(card_bg)
-            .padding(10)
-            .width(iced::Length::Fixed(280.0)),
-        )
-        .on_enter(Message::SubmenuFlyHot(true))
-        .on_exit(Message::SubmenuFlyHot(false))
-        .into();
-        let ww = self.window.map(|s| s.width).unwrap_or(1280.0);
-        let wh = self.window.map(|s| s.height).unwrap_or(800.0);
-        let mx2 = if mx + 300.0 + 8.0 + 280.0 <= ww {
-            mx + 300.0 + 8.0
-        } else {
-            (mx - 280.0 - 8.0).max(0.0)
-        };
-        let header_h = 78.0;
-        let my2 = (my + header_h + toggle_y)
-            .min((wh - fly_h - 16.0).max(0.0))
-            .max(0.0);
-        container(column![
-            iced::widget::Space::new().height(iced::Length::Fixed(my2)),
-            row![
-                iced::widget::Space::new().width(iced::Length::Fixed(mx2)),
-                flyout,
-            ],
-        ])
-        .width(Fill)
-        .height(Fill)
-        .into()
-    }
-
     pub(crate) fn suggest_popup(&self) -> Option<iced::Element<'_, Message>> {
         use iced::widget::{button, column, container, row, text};
         use iced::Fill;
@@ -5123,34 +4980,12 @@ impl AppState {
                         Message::Dislike(t.id.clone()),
                     ),
                 ];
-                // Opened from a row of an own playlist: the flyout's
-                // remove for it drops that row's copy (see below).
-                let entry = self
-                    .context_entry
-                    .clone()
-                    .filter(|e| e.track_id == t.id)
-                    .filter(|e| self.user_playlists.iter().any(|p| p.id == e.playlist_id));
-                // Playlist membership for every row (precomputed: the menu
-                // buttons below borrow nothing from self). Built-ins
-                // lead via playlist_heads.
-                let membership: Vec<(String, String, bool)> = self
-                    .playlist_heads()
-                    .iter()
-                    .map(|pl| {
-                        let has = self.playlist_has(pl.id, &t.id);
-                        (pl.id.to_string(), pl.title.to_string(), has)
-                    })
-                    .collect();
-                // Flyout toggle: the playlist list opens to the side so
-                // transport rows stay put and multi-add never closes.
-                // Hover opens it (no click needed); the Tick grace
-                // closes it once both the toggle and the panel are
-                // cold. Its slot below anchors the flyout height.
-                let toggle_slot = (1, library_group.len());
-                library_group.push(self.playlist_flyout_toggle(
-                    "queue",
-                    t.id.clone(),
-                    self.language.playlists_toggle(membership.len()),
+                // Playlists open the Add to playlist dialog (search,
+                // toggle membership there; the menu closes).
+                library_group.push(menu_item(
+                    "list-plus",
+                    self.language.add_to_playlist(),
+                    Message::Save(SaveMsg::Open(SaveTarget::Song(t.id.clone()))),
                 ));
                 if let Some(url) = yutu_core::share::song_link(&t.id) {
                     library_group.push(menu_item(
@@ -5192,10 +5027,6 @@ impl AppState {
                     ));
                 }
                 let groups = vec![play_group, library_group, go_group, remove_group];
-                let lens: Vec<usize> = groups.iter().map(Vec::len).collect();
-                let toggle_y = menu_row_y(&lens, toggle_slot.0, toggle_slot.1);
-                // Playlist adds leave the menu open (multi-add); everything else
-                // closes it via its own handler.
                 let menu = container(
                     column![
                         row![
@@ -5243,52 +5074,9 @@ impl AppState {
                 .into();
                 layers.push(scrim);
                 layers.push(placed);
-                // Playlist flyout: second panel to the right of the menu.
-                // Hover opens it (toggle hover, no click needed); the
-                // Tick grace closes it once both sides are cold. The
-                // menu stays open so multi-add keeps working.
-                if self.submenu_playlists_for.as_deref() == Some(t.id.as_str()) {
-                    let fly_rows: Vec<iced::Element<'_, Message>> = membership
-                        .iter()
-                        .map(|(pl_id, pl_title, in_pl)| {
-                            // The row's own playlist removes just that
-                            // row's copy (the list may hold the song twice).
-                            let own = entry.as_ref().filter(|e| {
-                                yutu_core::canonical_playlist_id(pl_id) == e.playlist_id
-                                    && self.playlist_copies(&e.playlist_id, &e.track_id) > 1
-                            });
-                            let (sub, msg) = if *in_pl {
-                                (
-                                    self.language.flyout_tap_remove(),
-                                    match own {
-                                        Some(e) => Message::RemovePlaylistEntry {
-                                            playlist_id: e.playlist_id.clone(),
-                                            track_id: e.track_id.clone(),
-                                            occurrence: e.occurrence,
-                                        },
-                                        None => Message::RemoveFromPlaylist {
-                                            playlist_id: pl_id.clone(),
-                                            track_id: t.id.clone(),
-                                        },
-                                    },
-                                )
-                            } else {
-                                (
-                                    self.language.flyout_tap_add(),
-                                    Message::AddToPlaylist {
-                                        playlist_id: pl_id.clone(),
-                                        track_id: t.id.clone(),
-                                    },
-                                )
-                            };
-                            self.flyout_row(pl_id, pl_title, sub, *in_pl, msg)
-                        })
-                        .collect();
-                    layers.push(self.playlist_flyout_layer(fly_rows, mx, my, toggle_y));
-                }
             }
         }
-        // Playlist menu: same frozen-anchor scrim pattern, no flyout.
+        // Playlist menu: same frozen-anchor scrim pattern.
         if let Some(pl_id) = self.pl_menu.clone() {
             if let Some(p) = self.find_playlist(&pl_id) {
                 let pid3 = p.id.clone();
@@ -5420,8 +5208,7 @@ impl AppState {
                     .into();
             layers.push(sort_scrim);
         }
-        // Collection menu: same frozen-anchor scrim pattern, no
-        // flyout. Search hits resolve live (results may have moved on
+        // Collection menu: same frozen-anchor scrim pattern. Search hits resolve live (results may have moved on
         // since the menu opened, and then nothing renders); home album
         // groups resolve against the catalog instead.
         if let Some(menu) = self.coll_menu.clone() {
@@ -5483,13 +5270,6 @@ impl AppState {
                         )
                     }),
             };
-            // Album menus act on the same list the album page shows.
-            let album_menu_tracks: Vec<Track> = match &menu {
-                CollectionMenu::Album(id) => self.album_display_tracks(id),
-                _ => Vec::new(),
-            };
-            // Album menus anchor their flyout at the toggle's slot.
-            let mut album_toggle_slot: Option<(usize, usize)> = None;
             if let Some((art, title, sub)) = hit {
                 // Groups: play, library/share, go to + info.
                 let mut play: Vec<iced::Element<'_, Message>> = Vec::new();
@@ -5525,11 +5305,10 @@ impl AppState {
                             self.language.start_mix(),
                             entry(AlbumMenuAction::Radio),
                         ));
-                        album_toggle_slot = Some((1, library.len()));
-                        library.push(self.playlist_flyout_toggle(
+                        library.push(menu_item(
                             "list-plus",
-                            Self::album_submenu_key(&id),
                             self.language.add_to_playlist(),
+                            Message::Save(SaveMsg::Open(SaveTarget::Album(id.clone()))),
                         ));
                         if !artist.is_empty() {
                             go.push(menu_item(
@@ -5681,8 +5460,6 @@ impl AppState {
                     }
                 }
                 let coll_groups = vec![play, library, go];
-                let coll_lens: Vec<usize> = coll_groups.iter().map(Vec::len).collect();
-                let album_toggle_y = album_toggle_slot.map(|(g, i)| menu_row_y(&coll_lens, g, i));
                 let coll_menu = container(
                     column![
                         row![
@@ -5724,36 +5501,6 @@ impl AppState {
                 .into();
                 layers.push(coll_scrim);
                 layers.push(coll_placed);
-                // Album playlist flyout: same hover/grace contract as
-                // the track menu's; a press adds the whole album.
-                if let (CollectionMenu::Album(album_id), Some(toggle_y)) = (&menu, album_toggle_y) {
-                    let key = Self::album_submenu_key(album_id);
-                    if self.submenu_playlists_for.as_deref() == Some(key.as_str()) {
-                        let fly_rows: Vec<iced::Element<'_, Message>> = self
-                            .playlist_heads()
-                            .into_iter()
-                            .map(|pl| {
-                                let done = self.album_in_playlist(pl.id, &album_menu_tracks);
-                                let sub = if done {
-                                    self.language.flyout_all_added()
-                                } else {
-                                    self.language.flyout_tap_add()
-                                };
-                                self.flyout_row(
-                                    pl.id,
-                                    pl.title,
-                                    sub,
-                                    done,
-                                    Message::AddAlbumToPlaylist {
-                                        playlist_id: pl.id.to_string(),
-                                        album_id: album_id.clone(),
-                                    },
-                                )
-                            })
-                            .collect();
-                        layers.push(self.playlist_flyout_layer(fly_rows, mx, my, toggle_y));
-                    }
-                }
             }
         }
         // Scrobbling dialog above everything else: same dimmed frame,
@@ -5784,6 +5531,10 @@ impl AppState {
         // scrim/Esc stays signed in (safe default).
         #[cfg(feature = "innertube")]
         if let Some(dialog) = self.signout_dialog() {
+            layers.push(dialog);
+        }
+        // Add to playlist dialog: scrim/Esc/Done closes it.
+        if let Some(dialog) = self.save_dialog() {
             layers.push(dialog);
         }
         // Info dialog (song, album, artist): scrim/Esc closes it.

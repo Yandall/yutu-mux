@@ -545,10 +545,11 @@
   moves the menu in one step (scrim sets no right-press handler).
 - Context menu placement: cursor-anchored, clamped on screen, frozen on
   open.
-- Playlist flyout: toggle hover opens it (no click), Tick grace closes
-  it once both toggle and panel are cold (gap transit exits one layer
-  first); top-aligned with the toggle row by shared `MENU_ROW_H`
-  (every menu row is that fixed height, so the anchor cannot drift).
+- Add to playlist (`save_to_playlist.rs`, `ctl save-to`): song and
+  album menus open a modal dialog (search field, whole-row toggles with
+  a round check: hollow ring off, filled accent disc + `check` on) that
+  only dispatches the existing playlist messages and stays open for
+  several picks; no hover flyout.
 - Drag-drop queue: grip press + hover target + release-anywhere; ghost row
   + live preview.
 - Drag edge auto-scroll: a live (not merely armed) queue or playlist
