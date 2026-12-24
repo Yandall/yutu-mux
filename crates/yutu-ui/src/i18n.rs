@@ -850,9 +850,6 @@ impl Language {
     pub fn remove_from_queue(self) -> String {
         self.tr("remove-from-queue")
     }
-    pub fn remove_from_this_playlist(self) -> String {
-        self.tr("remove-from-this-playlist")
-    }
     pub fn remove_from_autoplay(self) -> String {
         self.tr("remove-from-autoplay")
     }
