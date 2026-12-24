@@ -273,6 +273,45 @@ fn section_picks_scroll_there_and_clear_the_search() {
 }
 
 #[test]
+fn a_picked_short_section_stays_lit_until_the_reader_scrolls() {
+    // Language is short: at its top, the next section's title already
+    // passed the read line, so plain tracking would light Scrobbling.
+    let short = SectionGeom {
+        sections: vec![
+            (SettingsSection::Appearance, 0.0, 600.0),
+            (SettingsSection::Language, 640.0, 80.0),
+            (SettingsSection::Scrobbling, 760.0, 400.0),
+            (SettingsSection::About, 1200.0, 300.0),
+        ],
+        view_h: 500.0,
+    };
+    let mut s = test_state();
+    open_settings(&mut s, None);
+    let measured = |s: &mut AppState| {
+        let _ = s.update(Message::Settings(SettingsMsg::Measured {
+            geom: short.clone(),
+            jump: None,
+        }));
+    };
+    measured(&mut s);
+    let _ = s.update(Message::Settings(SettingsMsg::Section(
+        SettingsSection::Language,
+    )));
+    // The jump's own scroll echo (clamped a little) and its probe.
+    let _ = s.update(Message::Settings(SettingsMsg::Scrolled(639.0)));
+    measured(&mut s);
+    assert_eq!(s.settings.section, SettingsSection::Language);
+    // Re-measures while resting keep it.
+    let _ = s.update(Message::Settings(SettingsMsg::Scrolled(639.5)));
+    measured(&mut s);
+    assert_eq!(s.settings.section, SettingsSection::Language);
+    // A real scroll hands it back to tracking.
+    let _ = s.update(Message::Settings(SettingsMsg::Scrolled(700.0)));
+    measured(&mut s);
+    assert_eq!(s.settings.section, SettingsSection::Scrobbling);
+}
+
+#[test]
 fn volume_is_not_a_setting() {
     // The player bar owns the volume: no slider in Settings.
     let s = test_state();
@@ -407,4 +446,18 @@ fn control_settings_and_account_menu() {
     assert!(!s.settings.open);
     let r = call(&mut s, "account-menu on").unwrap();
     assert_eq!(r["account_menu"], true);
+}
+
+#[test]
+fn clicking_a_selector_opens_its_menu() {
+    let mut s = test_state();
+    open_settings(&mut s, None);
+    let _ = s.update(Message::Settings(SettingsMsg::Query("language".into())));
+    let msgs = sim_messages(&s, "English");
+    for m in msgs {
+        let _ = s.update(m);
+    }
+    assert_eq!(s.sort_menu, Some(SelectMenu::Language));
+    let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), SIZE, s.view());
+    assert!(sim.find("Español").is_ok(), "the menu shows its picks");
 }

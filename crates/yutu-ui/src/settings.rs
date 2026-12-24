@@ -189,7 +189,17 @@ pub(crate) struct SettingsUi {
     /// Veil level per section (index of [`SettingsSection::ALL`]),
     /// gliding toward 0 (lit) or 1 (dim).
     pub(crate) dim: [f32; 7],
+    /// A section picked from the list stays lit while the scroll rests
+    /// where the jump put it (a short section never reaches the read
+    /// line, so tracking would light its neighbor): the jump's offset.
+    pub(crate) pinned_at: Option<f32>,
+    /// The jump's own scroll event has yet to arrive (it is adopted as
+    /// the pinned offset, clamped or not).
+    pub(crate) jump_echo: bool,
 }
+
+/// Scroll drift that still counts as resting where a jump landed.
+const PIN_DRIFT: f32 = 2.0;
 
 /// Where each section sits in the scroll content.
 #[derive(Debug, Clone, PartialEq)]
@@ -396,6 +406,7 @@ impl AppState {
                 self.close_menu();
                 self.settings.open = false;
                 self.settings.query.clear();
+                self.settings.pinned_at = None;
                 // Scrobbling secrets go to the keychain once, on close.
                 self.persist_scrobble_secrets();
             }
@@ -416,6 +427,7 @@ impl AppState {
                 let was_empty = self.settings.query.trim().is_empty();
                 self.settings.query = query;
                 let now_empty = self.settings.query.trim().is_empty();
+                self.settings.pinned_at = None;
                 if was_empty && !now_empty {
                     // A new search reads from the top.
                     self.scroll_offsets.remove(SETTINGS_SCROLL);
@@ -432,6 +444,16 @@ impl AppState {
             SettingsMsg::Scrolled(offset) => {
                 self.settings.offset = offset;
                 self.scroll_offsets.insert(SETTINGS_SCROLL, offset);
+                if let Some(at) = self.settings.pinned_at {
+                    if self.settings.jump_echo {
+                        // The jump landing (maybe clamped): stay pinned.
+                        self.settings.jump_echo = false;
+                        self.settings.pinned_at = Some(offset);
+                    } else if (offset - at).abs() > PIN_DRIFT {
+                        // The reader scrolled on: track again.
+                        self.settings.pinned_at = None;
+                    }
+                }
                 if self.settings_searching() {
                     return iced::Task::none();
                 }
@@ -446,6 +468,9 @@ impl AppState {
                 self.settings.geom = Some(geom);
                 if let Some(section) = jump {
                     return self.settings_jump(section);
+                }
+                if self.settings.pinned_at.is_some() {
+                    return iced::Task::none();
                 }
                 if let Some(active) = self
                     .settings
@@ -472,6 +497,9 @@ impl AppState {
         let Some(top) = self.settings.geom.as_ref().and_then(|g| g.top_of(section)) else {
             return iced::Task::none();
         };
+        // Already there: no scroll event will come to adopt.
+        self.settings.jump_echo = (self.settings.offset - top).abs() > PIN_DRIFT;
+        self.settings.pinned_at = Some(top);
         self.settings.offset = top;
         iced::widget::operation::scroll_to(
             SETTINGS_SCROLL_ID,
@@ -770,26 +798,24 @@ impl AppState {
             let block: iced::Element<'_, Message> =
                 container(block).id(section_id(s)).width(Fill).into();
             let dim = if searching { 0.0 } else { self.settings.dim[i] };
-            content = content.push(if dim > 0.0 {
-                let veil = tk().surface;
-                Stack::with_children(vec![
-                    block,
-                    container(Space::new())
-                        .style(move |_: &iced::Theme| iced::widget::container::Style {
-                            background: Some(iced::Background::Color(iced::Color {
-                                a: DIM_ALPHA * dim,
-                                ..veil
-                            })),
-                            ..Default::default()
-                        })
-                        .width(Fill)
-                        .height(Fill)
-                        .into(),
-                ])
-                .into()
-            } else {
-                block
-            });
+            // Always the same Stack (a clear veil when lit): swapping
+            // the tree between a Stack and the bare block would rebuild
+            // every widget state inside the section.
+            let veil = tk().surface;
+            content = content.push(Stack::with_children(vec![
+                block,
+                container(Space::new())
+                    .style(move |_: &iced::Theme| iced::widget::container::Style {
+                        background: (dim > 0.0).then_some(iced::Background::Color(iced::Color {
+                            a: DIM_ALPHA * dim,
+                            ..veil
+                        })),
+                        ..Default::default()
+                    })
+                    .width(Fill)
+                    .height(Fill)
+                    .into(),
+            ]));
         }
         // Room after the last section so the list can land it on top.
         if !searching {
@@ -852,15 +878,17 @@ impl AppState {
         let framed = self.modal_frame(card, Message::Settings(SettingsMsg::Close));
         // An open dropdown inside the dialog: a press anywhere else
         // closes it (the app-level selector scrim sits under the dialog).
-        if self.sort_menu.is_some() {
-            let scrim: iced::Element<'_, Message> =
-                mouse_area(container(text("").size(1)).width(Fill).height(Fill))
-                    .on_press(Message::CloseContext)
-                    .interaction(iced::mouse::Interaction::Idle)
-                    .into();
-            return Some(Stack::with_children(vec![framed, scrim]).into());
-        }
-        Some(framed)
+        // The Stack is there either way: wrapping the dialog only while
+        // a menu is open would rebuild its tree and reset the scroll.
+        let scrim: iced::Element<'_, Message> = if self.sort_menu.is_some() {
+            mouse_area(container(text("").size(1)).width(Fill).height(Fill))
+                .on_press(Message::CloseContext)
+                .interaction(iced::mouse::Interaction::Idle)
+                .into()
+        } else {
+            Space::new().into()
+        };
+        Some(Stack::with_children(vec![framed, scrim]).into())
     }
 
     /// Dropdown select face for a settings picker.
