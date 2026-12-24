@@ -639,11 +639,13 @@ impl AppState {
                 self.cancel_pl_drag();
                 self.pl_hover = None;
                 self.pl_action_hover = None;
-                // Header cover: the first song's large art (same pick as
-                // the Home card), warmed here so it lands with the page.
-                let cover = self
-                    .playlist_cover_track(&id)
-                    .and_then(|t| self.large_art_task(&t));
+                // Header cover: every mosaic tile's large art (same pick
+                // as the Home card), warmed here so it lands with the page.
+                let cover: Vec<iced::Task<Message>> = self
+                    .playlist_mosaic_tracks(&id)
+                    .iter()
+                    .filter_map(|t| self.large_art_task(t))
+                    .collect();
                 self.go(Route::PlaylistDetail(id));
                 self.publish_mpris();
                 // Glow decode now (a frame later at most), not next Tick.
@@ -4333,7 +4335,7 @@ impl AppState {
                 // fetch itself skips cached, in-flight and cooled URLs),
                 // so a cover that missed the open warm still lands.
                 if let Route::PlaylistDetail(id) = &self.route {
-                    if let Some(t) = self.playlist_cover_track(&id.clone()) {
+                    for t in self.playlist_mosaic_tracks(&id.clone()) {
                         tasks.extend(self.large_art_task(&t));
                     }
                 }

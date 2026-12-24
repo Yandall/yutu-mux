@@ -9654,6 +9654,40 @@ fn playlist_cover_is_the_first_song() {
 }
 
 #[test]
+fn playlist_cover_is_a_mosaic_of_four_different_albums() {
+    let s = test_state();
+    let art = |id: &str, album: Option<&str>, url: &str| {
+        let mut t = mk_track(id, id, "A");
+        t.album_id = album.map(Into::into);
+        t.thumbnail_url = Some(format!("https://example.invalid/{url}.jpg"));
+        t
+    };
+    let ids = |v: Vec<Track>| v.into_iter().map(|t| t.id).collect::<Vec<_>>();
+    // Same album or same cover never takes a second tile; songs
+    // without art are skipped.
+    let rows = vec![
+        art("a1", Some("MPREa"), "a"),
+        art("a2", Some("MPREa"), "a2"),
+        art("b1", None, "b"),
+        art("b2", None, "b"),
+        mk_track("none", "none", "A"),
+        art("c1", Some("MPREc"), "c"),
+        art("d1", Some("MPREd"), "d"),
+        art("e1", Some("MPREe"), "e"),
+    ];
+    assert_eq!(ids(s.mosaic_tracks(&rows)), ["a1", "b1", "c1", "d1"]);
+    // Fewer than four different covers: the first song alone.
+    assert_eq!(ids(s.mosaic_tracks(&rows[..4])), ["a1"]);
+    assert!(s.mosaic_tracks(&[]).is_empty());
+    // Header-size tiles show the large art, sidebar tiles the row art.
+    assert_eq!(s.cover_tile_url(&rows[0], 90.0), s.hero_art_for(&rows[0]));
+    assert_eq!(
+        s.cover_tile_url(&rows[0], 20.0),
+        s.art_url_for(&rows[0], 20.0)
+    );
+}
+
+#[test]
 fn page_backdrop_follows_collection_pages() {
     let mut s = test_state();
     assert!(s.page_backdrop_url().is_none());
@@ -9749,9 +9783,8 @@ fn playlist_cover_falls_back_to_row_art() {
     let mut t = mk_track("f1", "First", "A");
     t.thumbnail_url = Some("https://example.invalid/f1.jpg".into());
     s.user_playlists[i].tracks = vec![t.clone()];
-    let pid = s.user_playlists[i].id.clone();
     // Neither loaded: the large URL (placeholder until it lands).
-    assert_eq!(s.playlist_cover_url(&pid), s.hero_art_for(&t));
+    assert_eq!(s.cover_tile_url(&t, 180.0), s.hero_art_for(&t));
     // Only the row art is cached: the header uses it meanwhile.
     let small = s.art_url_for(&t, 40.0).unwrap();
     s.artwork.insert(
@@ -9761,7 +9794,7 @@ fn playlist_cover_falls_back_to_row_art() {
             std::time::Instant::now(),
         ),
     );
-    assert_eq!(s.playlist_cover_url(&pid), Some(small));
+    assert_eq!(s.cover_tile_url(&t, 180.0), Some(small));
 }
 
 #[test]

@@ -550,17 +550,20 @@ impl AppState {
         }
     }
 
-    /// Sidebar playlist covers (first track of the first playlists):
-    /// disk-cached art shows instantly via [`Self::art_handle`]; this
-    /// warms only covers missing from both memory and disk.
+    /// Sidebar playlist covers (every mosaic tile of the first
+    /// playlists): disk-cached art shows instantly via
+    /// [`Self::art_handle`]; this warms only covers missing from both
+    /// memory and disk.
     pub(crate) fn sidebar_cover_tracks(&self) -> Vec<Track> {
         self.playlist_heads()
             .into_iter()
             .take(8)
-            .filter_map(|p| {
-                let first = p.first?;
-                // Catalog row wins (fresh art); stored row is the fallback.
-                Some(self.find_track(&first.id).unwrap_or_else(|| first.clone()))
+            .flat_map(|p| match p.first {
+                Some(first) if p.tracks.is_empty() => {
+                    // Favorites: its first liked song (catalog row).
+                    vec![self.find_track(&first.id).unwrap_or_else(|| first.clone())]
+                }
+                _ => self.mosaic_tracks(p.tracks),
             })
             .collect()
     }
@@ -647,13 +650,8 @@ impl AppState {
             let mut strip_art: Vec<Track> = self
                 .home_strip_playlists()
                 .into_iter()
-                .filter_map(|p| {
-                    p.tracks
-                        .first()
-                        .and_then(|t| self.find_track(&t.id))
-                        .or_else(|| p.tracks.first().cloned())
-                })
                 .take(12)
+                .flat_map(|p| self.mosaic_tracks(&p.tracks))
                 .collect();
             strip_art.extend(
                 self.home_shelves

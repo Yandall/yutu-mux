@@ -21,22 +21,14 @@ use yutu_player::MpvBackend;
 use yutu_player::{EqPreset, Queue, RodioBackend, BAND_COUNT, MAX_GAIN_DB, MIN_GAIN_DB};
 
 impl AppState {
-    /// Playlist cover: first resolvable track art, else the stored
-    /// row's own art, else a fixed music placeholder (same box either
-    /// way, rows never shift).
+    /// Playlist cover: the 2x2 mosaic of its first different covers
+    /// (or the first song's alone), else a fixed music placeholder
+    /// (same box either way, rows never shift).
     pub(crate) fn playlist_cover(&self, pl: &Playlist, size: f32) -> iced::Element<'_, Message> {
         if pl.id == Self::FAVORITES_ID {
             return self.favorites_art(size);
         }
-        if let Some(t) = pl.tracks.first().and_then(|t| self.find_track(&t.id)) {
-            return self.thumb_sized(&t, size);
-        }
-        let url = pl
-            .tracks
-            .first()
-            .and_then(|t| t.thumbnail_url.clone())
-            .map(|u| Self::cover_url_for(&u, size));
-        self.lazy_image(url.as_deref(), size)
+        self.mosaic_cover(&pl.tracks, size)
     }
 
     /// Display size at/above which track art uses the 544px hero key

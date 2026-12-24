@@ -288,8 +288,12 @@ impl AppState {
                     self.favorites_art(40.0)
                 } else {
                     pl.first
-                        .and_then(|t| self.find_track(&t.id))
-                        .map(|t| self.thumb(&t))
+                        .map(|t| {
+                            // A mix loading from the first song spins here.
+                            let busy = self.pending_look(PendingKind::Mix, &t.id);
+                            let cover = self.mosaic_cover(pl.tracks, ROW_ART);
+                            self.pending_art(cover, busy, ROW_ART, 14.0)
+                        })
                         .unwrap_or_else(|| {
                             container(icon("music", 16.0, tk().text_muted))
                                 .style(card_bg)
@@ -3278,12 +3282,7 @@ impl AppState {
                         let art = if p.id == Self::FAVORITES_ID {
                             self.favorites_art(HOME_PICK_ART)
                         } else {
-                            let t = p
-                                .tracks
-                                .first()
-                                .and_then(|t| self.find_track(&t.id))
-                                .unwrap_or_else(|| p.tracks[0].clone());
-                            self.thumb_hero(&t, HOME_PICK_ART)
+                            self.mosaic_cover(&p.tracks, HOME_PICK_ART)
                         };
                         let sub = self.language.playlist_sub(p.tracks.len());
                         self.home_card(
@@ -4345,13 +4344,12 @@ impl AppState {
                         actions.push(menu_btn);
                         None
                     };
-                    let cover = self.playlist_cover_url(&p.id);
                     // Favorites shows its generated heart cover.
                     let cover_art = |size: f32| -> iced::Element<'_, Message> {
                         if p.id == Self::FAVORITES_ID {
                             self.favorites_art(size)
                         } else {
-                            self.art_thumb(cover.as_deref(), size)
+                            self.mosaic_cover(&p.tracks, size)
                         }
                     };
                     // Sync state with YouTube Music (own lists only).
@@ -5459,15 +5457,8 @@ impl AppState {
                         .into(),
                     );
                 }
-                // Focal header: hero art when the first track resolves.
-                let pl_art: iced::Element<'_, Message> = if p.id == Self::FAVORITES_ID {
-                    self.favorites_art(56.0)
-                } else {
-                    match p.tracks.first().and_then(|t| self.find_track(&t.id)) {
-                        Some(t) => self.thumb_hero(&t, 56.0),
-                        None => self.playlist_cover(&p, 56.0),
-                    }
-                };
+                // Focal header: the playlist's own cover (mosaic).
+                let pl_art: iced::Element<'_, Message> = self.playlist_cover(&p, 56.0);
                 let pl_menu = container(
                     column![
                         row![

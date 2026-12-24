@@ -204,6 +204,8 @@ pub(crate) struct PlaylistHead<'a> {
     pub(crate) len: usize,
     /// Stored first row (Favorites: first resolvable liked track).
     pub(crate) first: Option<&'a Track>,
+    /// Stored rows in order (empty for Favorites): the cover mosaic.
+    pub(crate) tracks: &'a [Track],
 }
 
 /// Click behavior for a numbered song row: plain `PlayNow`, or play

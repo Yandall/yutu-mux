@@ -802,10 +802,10 @@ impl AppState {
                 const PITCH: f32 = 58.0;
                 let mut slots = Vec::new();
                 for (i, pl) in self.playlist_heads().into_iter().enumerate() {
-                    if let Some(t) = pl.first {
-                        let t = self.find_track(&t.id).unwrap_or_else(|| t.clone());
-                        slots.extend(Self::track_row_slots(&[t], i as f32 * PITCH, PITCH));
-                    }
+                    // Every mosaic tile sits on the same row.
+                    let covers = self.mosaic_tracks(pl.tracks);
+                    let y = i as f32 * PITCH;
+                    slots.extend(Self::track_row_slots(&covers, y, 0.0));
                 }
                 slots
             }
