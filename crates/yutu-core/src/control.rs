@@ -105,10 +105,15 @@ pub enum Command {
     Mini(MiniArg),
     /// Romaji under Japanese lyrics (`None` toggles).
     LyricsRomaji(Option<bool>),
+    /// Upload a device-only playlist to YouTube Music, or stop syncing
+    /// a YouTube Music one (it stays as a device-only copy).
+    PlaylistSync(String, PlaylistSyncArg),
     /// Lyrics view: back to autoscroll after a manual scroll.
     LyricsFollow,
     /// Report plays to YouTube Music (`None` toggles).
     ReportPlays(Option<bool>),
+    /// Hide explicit songs (`None` toggles).
+    HideExplicit(Option<bool>),
     /// Themes: list, pick, reload, art accent.
     Theme(ThemeArg),
     /// YouTube Music home feed: reload, pick a mood chip.
@@ -117,8 +122,11 @@ pub enum Command {
     EqPreamp(f32),
     /// Cast to a network speaker.
     Cast(CastArg),
-    /// Open the "Sign in with Google" window.
-    SignIn,
+    /// Recognize song (listen and name what plays).
+    Recognize(RecognizeArg),
+    /// Open the "Sign in with Google" window. Over a local library
+    /// the app asks what to keep first; the arg answers that ahead.
+    SignIn(Option<SignInLibrary>),
     /// Save the session and close the app.
     Quit,
 }
@@ -147,6 +155,22 @@ pub enum HomeArg {
     Chip(Option<String>),
 }
 
+/// `playlist-sync` actions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlaylistSyncArg {
+    Upload,
+    Stop,
+}
+
+/// `sign-in` library choice (local library before the account's).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SignInLibrary {
+    /// Keep the playlists on this device.
+    Keep,
+    /// Start fresh from the account.
+    Fresh,
+}
+
 /// `theme` subcommands.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ThemeArg {
@@ -173,6 +197,18 @@ pub enum CastArg {
     To(String),
     /// Back to this computer.
     Off,
+}
+
+/// `recognize` subcommands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RecognizeArg {
+    /// Open the dialog and listen; `Some` picks the source first
+    /// (`system` / `mic`, as the app's `CaptureSource` names them).
+    Listen(Option<&'static str>),
+    /// Stop listening (the dialog stays).
+    Stop,
+    /// The dialog's state and the last result.
+    Show,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -214,7 +250,10 @@ Playback:
   clear-queue              clear the manual queue
   save-queue [title]       save the queue as a playlist (no title: dialog)
   like [track-id]          toggle like (current track by default)
-  sign-in                  open the Sign in with Google window
+  playlist-sync <id> upload|stop     upload a device-only playlist, or
+                                     stop syncing one (keeps a local copy)
+  sign-in [keep|fresh]     open the Sign in with Google window (over a
+                           local library: keep its playlists or start fresh)
   link [track-id]          copy the song link (current track by default)
   subscribe <channel> [on|off]       subscribe to an artist (toggle or set)
   hide-artist <channel> [on|off]     hide an artist from recommendations
@@ -239,6 +278,7 @@ UI:
   report-plays [on|off]              add plays to the YouTube Music history
   home reload                        fetch the YouTube Music home again
   home chip <name|off>               pick a home mood chip (off: plain feed)
+  hide-explicit [on|off]             hide songs marked explicit (E)
   theme [list]                       themes and the current pick
   theme set <id|system>              pick a theme (system: follow the OS)
   theme reload                       re-read the user themes folder
@@ -249,6 +289,8 @@ UI:
   cast scan                look for speakers on the network
   cast <name|index>        play on a speaker from the last scan
   cast off                 back to this computer
+  recognize [system|mic]   listen, then search for the song playing (Shazam)
+  recognize stop|show      stop listening, dialog state + last song heard
   quit                     save the session and close the app
 
 Client flags:
@@ -387,6 +429,22 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
             Some(other) => return Err(format!("unknown lyrics action `{other}` (romaji|follow)")),
             None => return Err("missing lyrics action (romaji|follow)".into()),
         },
+        "playlist-sync" => {
+            let id = need(args, 1, "playlist id")?.to_string();
+            let action = match need(args, 2, "action (upload|stop)")?
+                .to_ascii_lowercase()
+                .as_str()
+            {
+                "upload" => PlaylistSyncArg::Upload,
+                "stop" | "unsync" => PlaylistSyncArg::Stop,
+                other => {
+                    return Err(format!(
+                        "unknown playlist-sync action `{other}` (upload|stop)"
+                    ))
+                }
+            };
+            Command::PlaylistSync(id, action)
+        }
         "report-plays" => Command::ReportPlays(on_off(args.get(1))?),
         "home" => Command::Home(
             match args.get(1).map(|s| s.to_ascii_lowercase()).as_deref() {
@@ -403,6 +461,7 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
                 None => return Err("missing home action (reload|chip)".into()),
             },
         ),
+        "hide-explicit" => Command::HideExplicit(on_off(args.get(1))?),
         "theme" => Command::Theme(
             match args.get(1).map(|s| s.to_ascii_lowercase()).as_deref() {
                 None | Some("list") => ThemeArg::List,
@@ -447,7 +506,32 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
                 Some(_) => CastArg::To(rest().trim().to_string()),
             },
         ),
-        "sign-in" | "login" => Command::SignIn,
+        "recognize" | "shazam" => Command::Recognize(
+            match args.get(1).map(|s| s.to_ascii_lowercase()).as_deref() {
+                None => RecognizeArg::Listen(None),
+                Some("system" | "computer") => RecognizeArg::Listen(Some("system")),
+                Some("mic" | "microphone") => RecognizeArg::Listen(Some("mic")),
+                Some("stop") => RecognizeArg::Stop,
+                Some("show" | "state") => RecognizeArg::Show,
+                Some(other) => {
+                    return Err(format!(
+                        "unknown recognize action `{other}` (system|mic|stop|show)"
+                    ))
+                }
+            },
+        ),
+        "sign-in" | "login" => Command::SignIn(
+            match args.get(1).map(|s| s.to_ascii_lowercase()).as_deref() {
+                None => None,
+                Some("keep") => Some(SignInLibrary::Keep),
+                Some("fresh") => Some(SignInLibrary::Fresh),
+                Some(other) => {
+                    return Err(format!(
+                        "unknown sign-in library choice `{other}` (keep|fresh)"
+                    ))
+                }
+            },
+        ),
         "quit" | "exit" => Command::Quit,
         other => return Err(format!("unknown command `{other}` (try `help`)")),
     };
@@ -604,6 +688,20 @@ mod tests {
     }
 
     #[test]
+    fn parses_playlist_sync() {
+        assert_eq!(
+            parse_command(&words("playlist-sync u3 upload")).unwrap(),
+            Command::PlaylistSync("u3".into(), PlaylistSyncArg::Upload)
+        );
+        assert_eq!(
+            parse_command(&words("playlist-sync PLabc STOP")).unwrap(),
+            Command::PlaylistSync("PLabc".into(), PlaylistSyncArg::Stop)
+        );
+        assert!(parse_command(&words("playlist-sync PLabc")).is_err());
+        assert!(parse_command(&words("playlist-sync PLabc delete")).is_err());
+    }
+
+    #[test]
     fn parses_core_commands() {
         assert_eq!(
             parse_command(&words("cast")),
@@ -621,6 +719,23 @@ mod tests {
             parse_command(&words("cast Living Room")),
             Ok(Command::Cast(CastArg::To("Living Room".into())))
         );
+        assert_eq!(
+            parse_command(&words("recognize")),
+            Ok(Command::Recognize(RecognizeArg::Listen(None)))
+        );
+        assert_eq!(
+            parse_command(&words("recognize Mic")),
+            Ok(Command::Recognize(RecognizeArg::Listen(Some("mic"))))
+        );
+        assert_eq!(
+            parse_command(&words("recognize system")),
+            Ok(Command::Recognize(RecognizeArg::Listen(Some("system"))))
+        );
+        assert_eq!(
+            parse_command(&words("recognize show")),
+            Ok(Command::Recognize(RecognizeArg::Show))
+        );
+        assert!(parse_command(&words("recognize loud")).is_err());
         assert_eq!(parse_command(&words("state")), Ok(Command::State));
         assert_eq!(
             parse_command(&words("search daft punk")),
@@ -673,7 +788,16 @@ mod tests {
             Ok(Command::Link(Some("dQw4w9WgXcQ".into())))
         );
         assert_eq!(parse_command(&words("quit")), Ok(Command::Quit));
-        assert_eq!(parse_command(&words("sign-in")), Ok(Command::SignIn));
+        assert_eq!(parse_command(&words("sign-in")), Ok(Command::SignIn(None)));
+        assert_eq!(
+            parse_command(&words("sign-in keep")),
+            Ok(Command::SignIn(Some(SignInLibrary::Keep)))
+        );
+        assert_eq!(
+            parse_command(&words("login FRESH")),
+            Ok(Command::SignIn(Some(SignInLibrary::Fresh)))
+        );
+        assert!(parse_command(&words("sign-in maybe")).is_err());
         assert_eq!(parse_command(&words("float")), Ok(Command::Float(None)));
         assert_eq!(
             parse_command(&words("float on")),
@@ -721,6 +845,14 @@ mod tests {
         assert_eq!(
             parse_command(&words("report-plays")),
             Ok(Command::ReportPlays(None))
+        );
+        assert_eq!(
+            parse_command(&words("hide-explicit on")),
+            Ok(Command::HideExplicit(Some(true)))
+        );
+        assert_eq!(
+            parse_command(&words("hide-explicit")),
+            Ok(Command::HideExplicit(None))
         );
         assert!(parse_command(&words("lyrics")).is_err());
         assert_eq!(
@@ -857,6 +989,8 @@ mod tests {
             "report-plays",
             "home reload",
             "home chip",
+            "hide-explicit",
+            "recognize",
             "quit",
             "sign-in",
         ] {

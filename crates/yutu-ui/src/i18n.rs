@@ -611,6 +611,15 @@ impl Language {
     pub fn playlist_meta(self, n: usize, time: &str) -> String {
         self.tr_args("playlist-meta", &[("n", &n.to_string()), ("time", time)])
     }
+    /// Playlist header info tooltip: songs YouTube Music counts but
+    /// cannot play (private or removed videos).
+    pub fn playlist_unavailable(self, n: usize) -> String {
+        if n == 1 {
+            self.tr("playlist-unavailable-one")
+        } else {
+            self.tr_args("playlist-unavailable-other", &[("n", &n.to_string())])
+        }
+    }
     /// Song vs video kind tag for rows (same separator as Playing status).
     pub fn track_kind(self, is_video: bool) -> String {
         if is_video {
@@ -867,6 +876,60 @@ impl Language {
             &[("title", title), ("n", &n.to_string())],
         )
     }
+    pub fn import_choice_title(self) -> String {
+        self.tr("import-choice-title")
+    }
+    pub fn import_choice_body(self, favorites: usize, playlists: usize) -> String {
+        self.tr_args(
+            "import-choice-body",
+            &[
+                ("favorites", &favorites.to_string()),
+                ("playlists", &playlists.to_string()),
+            ],
+        )
+    }
+    pub fn import_choice_keep(self) -> String {
+        self.tr("import-choice-keep")
+    }
+    pub fn import_choice_keep_hint(self) -> String {
+        self.tr("import-choice-keep-hint")
+    }
+    pub fn import_choice_fresh(self) -> String {
+        self.tr("import-choice-fresh")
+    }
+    pub fn import_choice_fresh_hint(self) -> String {
+        self.tr("import-choice-fresh-hint")
+    }
+    pub fn import_choice_cancel(self) -> String {
+        self.tr("import-choice-cancel")
+    }
+    pub fn playlist_synced(self) -> String {
+        self.tr("playlist-synced")
+    }
+    pub fn playlist_synced_offline(self) -> String {
+        self.tr("playlist-synced-offline")
+    }
+    pub fn playlist_uploading(self) -> String {
+        self.tr("playlist-uploading")
+    }
+    pub fn playlist_local(self) -> String {
+        self.tr("playlist-local")
+    }
+    pub fn upload_playlist(self) -> String {
+        self.tr("upload-playlist")
+    }
+    pub fn stop_playlist_sync(self) -> String {
+        self.tr("stop-playlist-sync")
+    }
+    pub fn playlist_sync_stopped(self, title: &str) -> String {
+        self.tr_args("playlist-sync-stopped", &[("title", title)])
+    }
+    pub fn upload_needs_signin(self) -> String {
+        self.tr("upload-needs-signin")
+    }
+    pub fn uploading_playlist(self, title: &str) -> String {
+        self.tr_args("uploading-playlist", &[("title", title)])
+    }
     pub fn keep_playlist(self) -> String {
         self.tr("keep-playlist")
     }
@@ -909,6 +972,12 @@ impl Language {
     }
     pub fn report_plays_hint(self) -> String {
         self.tr("report-plays-hint")
+    }
+    pub fn hide_explicit_label(self) -> String {
+        self.tr("hide-explicit-label")
+    }
+    pub fn hide_explicit_hint(self) -> String {
+        self.tr("hide-explicit-hint")
     }
     pub fn appearance_section(self) -> String {
         self.tr("appearance-section")
@@ -1780,6 +1849,71 @@ impl Language {
         self.tr_args("scrobbled-to", &[("target", target)])
     }
     // Cast picker and session.
+    pub fn recognize_song(self) -> String {
+        self.tr("recognize-song")
+    }
+    pub fn recognize_this_computer(self) -> String {
+        self.tr("recognize-this-computer")
+    }
+    pub fn recognize_microphone(self) -> String {
+        self.tr("recognize-microphone")
+    }
+    /// What the dialog asks for, per source.
+    pub fn recognize_hint(self, mic: bool) -> String {
+        self.tr(if mic {
+            "recognize-hint-mic"
+        } else {
+            "recognize-hint-system"
+        })
+    }
+    pub fn recognize_listen(self) -> String {
+        self.tr("recognize-listen")
+    }
+    pub fn recognize_listen_again(self) -> String {
+        self.tr("recognize-listen-again")
+    }
+    pub fn recognize_listening(self) -> String {
+        self.tr("recognize-listening")
+    }
+    pub fn recognize_paused_note(self) -> String {
+        self.tr("recognize-paused-note")
+    }
+    pub fn recognize_stop(self) -> String {
+        self.tr("recognize-stop")
+    }
+    pub fn recognize_no_match(self) -> String {
+        self.tr("recognize-no-match")
+    }
+    pub fn recognize_no_match_hint(self) -> String {
+        self.tr("recognize-no-match-hint")
+    }
+    pub fn recognize_unsupported_system(self) -> String {
+        self.tr("recognize-unsupported-system")
+    }
+    pub fn recognize_unsupported_mic(self) -> String {
+        self.tr("recognize-unsupported-mic")
+    }
+    pub fn recognize_no_device(self) -> String {
+        self.tr("recognize-no-device")
+    }
+    pub fn recognize_nothing_playing(self) -> String {
+        self.tr("recognize-nothing-playing")
+    }
+    pub fn recognize_nothing_heard(self) -> String {
+        self.tr("recognize-nothing-heard")
+    }
+    pub fn recognize_offline(self) -> String {
+        self.tr("recognize-offline")
+    }
+    pub fn recognize_rate_limited(self, secs: u64) -> String {
+        self.tr_args("recognize-rate-limited", &[("secs", &secs.to_string())])
+    }
+    pub fn recognize_recorder_failed(self) -> String {
+        self.tr("recognize-recorder-failed")
+    }
+    pub fn recognize_privacy(self) -> String {
+        self.tr("recognize-privacy")
+    }
     pub fn cast_to_device(self) -> String {
         self.tr("cast-to-device")
     }

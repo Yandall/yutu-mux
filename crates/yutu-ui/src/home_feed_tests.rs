@@ -31,6 +31,7 @@ fn song(id: &str) -> Track {
         thumbnail_large_url: None,
         plays: Some("1M plays".into()),
         is_video: false,
+        explicit: false,
     }
 }
 
@@ -323,6 +324,23 @@ fn play_home_shelf_queues_its_songs() {
     let _ = s.update(Message::PlayHomeShelf(1));
     let _ = s.update(Message::PlayHomeShelf(9));
     assert_eq!(s.queue.items().len(), 5);
+}
+
+#[test]
+fn hidden_explicit_songs_stay_out_of_home_shelf_play() {
+    let mut s = test_state();
+    let gen = start_fetch(&mut s);
+    let mut page = first_page(None);
+    page.shelves[0].songs[1].explicit = true;
+    let _ = s.update(Message::HomeFeedLoaded {
+        gen,
+        more: false,
+        result: Ok(page),
+    });
+    s.hide_explicit = true;
+    let _ = s.update(Message::PlayHomeShelf(0));
+    let ids: Vec<String> = s.queue.items().iter().map(|t| t.id.clone()).collect();
+    assert_eq!(ids, ["s1", "s3", "s4", "s5"]);
 }
 
 #[test]

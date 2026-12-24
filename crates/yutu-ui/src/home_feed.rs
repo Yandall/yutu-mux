@@ -257,6 +257,10 @@ impl AppState {
             return iced::Task::none();
         }
         let (songs, title) = (shelf.songs.clone(), shelf.title.clone());
+        let (songs, _) = self.drop_hidden(songs, 0);
+        if songs.is_empty() {
+            return iced::Task::none();
+        }
         let task = self.queue_many(songs, title);
         self.publish_mpris();
         task
@@ -404,8 +408,13 @@ impl AppState {
         let rows = usize::from(shelf.rows.max(1));
         let scope = format!("home-feed-{index}");
         let col_w = self.home_song_col_w();
-        let cols: Vec<iced::Element<'a, Message>> = shelf
-            .songs
+        // "Hide explicit songs" drops them from the grid too.
+        let shown: Vec<&'a Track> = self
+            .shown_tracks(&shelf.songs)
+            .into_iter()
+            .map(|(_, t)| t)
+            .collect();
+        let cols: Vec<iced::Element<'a, Message>> = shown
             .chunks(rows)
             .map(|chunk| {
                 column(chunk.iter().map(|t| self.home_song_row(&scope, t)))
@@ -414,7 +423,7 @@ impl AppState {
                     .into()
             })
             .collect();
-        let height = rows.min(shelf.songs.len()) as f32 * ROW_PITCH + HOME_STRIP_GAP;
+        let height = rows.min(shown.len()) as f32 * ROW_PITCH + HOME_STRIP_GAP;
         scrollable(row(cols).spacing(8))
             .direction(scrollable::Direction::Horizontal(slim_bar()))
             .style(move |t, s| slim_scroll_alpha(t, s, self.scroll_opacity(STRIP_KEY)))

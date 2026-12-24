@@ -15,7 +15,9 @@ use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};
 #[cfg(feature = "cast")]
 use yutu_core::control::CastArg;
-use yutu_core::control::{Command, HomeArg, MiniArg, RepeatArg, ThemeArg};
+#[cfg(feature = "recognize")]
+use yutu_core::control::RecognizeArg;
+use yutu_core::control::{Command, HomeArg, MiniArg, PlaylistSyncArg, RepeatArg, ThemeArg};
 use yutu_core::Track;
 
 /// What the handler sends back to the socket task.
@@ -79,6 +81,7 @@ fn track_json(t: &Track) -> Value {
         "album": t.album,
         "duration_secs": t.duration_secs,
         "is_video": t.is_video,
+        "explicit": t.explicit,
     })
 }
 
@@ -134,6 +137,30 @@ impl AppState {
             || self.album_resolving.is_some()
             || self.remote_playlist_loading.is_some()
             || self.control_cast_busy()
+            || self.control_recognize_busy()
+    }
+
+    /// A recognize run in flight (`--wait` waits for its answer).
+    fn control_recognize_busy(&self) -> bool {
+        #[cfg(feature = "recognize")]
+        {
+            self.recognize.listening()
+        }
+        #[cfg(not(feature = "recognize"))]
+        {
+            false
+        }
+    }
+
+    fn control_recognize_state(&self) -> Value {
+        #[cfg(feature = "recognize")]
+        {
+            self.control_recognize()
+        }
+        #[cfg(not(feature = "recognize"))]
+        {
+            Value::Null
+        }
     }
 
     /// A cast scan or connect in flight (`--wait` waits for it).
@@ -205,8 +232,10 @@ impl AppState {
                 "romaji_setup": format!("{:?}", self.romaji_setup).to_ascii_lowercase(),
             },
             "report_plays": self.report_plays,
+            "hide_explicit": self.hide_explicit,
             "theme": self.control_theme(),
             "cast": self.control_cast_state(),
+            "recognize": self.control_recognize_state(),
             "account": self.control_account(),
             "mini": {
                 "open": self.mini.is_some(),
@@ -292,12 +321,62 @@ impl AppState {
             "title": "Favorites",
             "tracks": self.favorite_tracks().len(),
         })];
-        out.extend(
-            self.user_playlists
-                .iter()
-                .map(|p| json!({ "id": p.id, "title": p.title, "tracks": p.tracks.len() })),
-        );
+        out.extend(self.user_playlists.iter().map(|p| {
+            json!({
+                "id": p.id,
+                "title": p.title,
+                "tracks": p.tracks.len(),
+                "sync": self.control_sync_word(&p.id),
+            })
+        }));
         Value::Array(out)
+    }
+
+    /// `synced` / `uploading` / `local` (offline builds: always local).
+    fn control_sync_word(&self, id: &str) -> &'static str {
+        #[cfg(feature = "innertube")]
+        {
+            self.playlist_sync_state(id).map_or("local", |s| s.word())
+        }
+        #[cfg(not(feature = "innertube"))]
+        {
+            let _ = id;
+            "local"
+        }
+    }
+
+    /// `playlist-sync <id> upload|stop`: validated here so the caller
+    /// gets an honest error instead of a silent no-op, then dispatched
+    /// as the playlist menu's own messages.
+    fn control_playlist_sync(
+        &self,
+        id: &str,
+        action: PlaylistSyncArg,
+    ) -> Result<Vec<Message>, String> {
+        #[cfg(feature = "innertube")]
+        {
+            let id = yutu_core::canonical_playlist_id(id);
+            let Some(state) = self.playlist_sync_state(&id) else {
+                return Err(format!("no playlist `{id}` (see `playlists`)"));
+            };
+            match (action, state) {
+                (PlaylistSyncArg::Upload, PlaylistSyncState::Local) => {
+                    if !self.signed_in() {
+                        return Err("sign in first (cookies) to upload playlists".into());
+                    }
+                    Ok(vec![Message::UploadPlaylist(id)])
+                }
+                (PlaylistSyncArg::Stop, PlaylistSyncState::Synced) => {
+                    Ok(vec![Message::StopPlaylistSync(id)])
+                }
+                (_, state) => Err(format!("playlist `{id}` is {}", state.word())),
+            }
+        }
+        #[cfg(not(feature = "innertube"))]
+        {
+            let _ = (id, action);
+            Err("playlist sync needs the online build".into())
+        }
     }
 
     fn control_queue(&self) -> Value {
@@ -669,7 +748,7 @@ impl AppState {
                 reply.err("float needs a Hyprland session");
                 return iced::Task::none();
             }
-            Command::SignIn => {
+            Command::SignIn(library) => {
                 #[cfg(feature = "innertube")]
                 {
                     let refused = if self.cookie_logged_in {
@@ -685,10 +764,22 @@ impl AppState {
                         reply.err(why);
                         return iced::Task::none();
                     }
-                    vec![Message::SignInWithGoogle]
+                    // Over a local library SignInWithGoogle arms the
+                    // library choice; a given choice answers it at once
+                    // (with nothing local it is ignored: the window is
+                    // already open).
+                    let mut msgs = vec![Message::SignInWithGoogle];
+                    if let Some(library) = library {
+                        msgs.push(Message::ImportChoice(match library {
+                            yutu_core::control::SignInLibrary::Keep => ImportChoice::KeepPlaylists,
+                            yutu_core::control::SignInLibrary::Fresh => ImportChoice::StartFresh,
+                        }));
+                    }
+                    msgs
                 }
                 #[cfg(not(feature = "innertube"))]
                 {
+                    let _ = library;
                     reply.err("sign-in needs the innertube feature");
                     return iced::Task::none();
                 }
@@ -712,6 +803,13 @@ impl AppState {
                         .then(|_| iced::exit()),
                 );
             }
+            Command::PlaylistSync(id, action) => match self.control_playlist_sync(&id, action) {
+                Ok(m) => m,
+                Err(e) => {
+                    reply.err(e);
+                    return iced::Task::none();
+                }
+            },
             Command::Cast(arg) => {
                 #[cfg(feature = "cast")]
                 {
@@ -738,6 +836,34 @@ impl AppState {
                 {
                     let _ = arg;
                     reply.err("this build has no cast support");
+                    return iced::Task::none();
+                }
+            }
+            Command::Recognize(arg) => {
+                #[cfg(feature = "recognize")]
+                {
+                    use crate::recognize::RecognizeMsg;
+                    use yutu_player::capture::CaptureSource;
+                    match arg {
+                        RecognizeArg::Show => {
+                            reply.ok(self.control_recognize());
+                            return iced::Task::none();
+                        }
+                        RecognizeArg::Listen(source) => {
+                            let mut msgs = Vec::new();
+                            if let Some(s) = source.and_then(CaptureSource::parse) {
+                                msgs.push(Message::Recognize(RecognizeMsg::SetSource(s)));
+                            }
+                            msgs.push(Message::Recognize(RecognizeMsg::Open));
+                            msgs
+                        }
+                        RecognizeArg::Stop => vec![Message::Recognize(RecognizeMsg::Stop)],
+                    }
+                }
+                #[cfg(not(feature = "recognize"))]
+                {
+                    let _ = arg;
+                    reply.err("this build has no recognize support");
                     return iced::Task::none();
                 }
             }
@@ -769,6 +895,11 @@ impl AppState {
             }
             Command::ReportPlays(want) => {
                 vec![Message::SetReportPlays(want.unwrap_or(!self.report_plays))]
+            }
+            Command::HideExplicit(want) => {
+                vec![Message::SetHideExplicit(
+                    want.unwrap_or(!self.hide_explicit),
+                )]
             }
             Command::EqPreamp(db) => vec![Message::SetEqPreamp(db)],
             Command::Theme(arg) => match arg {

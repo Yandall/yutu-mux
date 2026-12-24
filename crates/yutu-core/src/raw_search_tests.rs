@@ -698,3 +698,34 @@ fn song_rows_keep_their_album_id() {
     assert_eq!(rows[0].track.album.as_deref(), Some("yaxzerothree"));
     assert_eq!(rows[0].track.album_id.as_deref(), Some("MPREb_HL2QTRAh5qM"));
 }
+
+/// YouTube Music's "E" badge, as rows and cards carry it.
+fn explicit_badge() -> Value {
+    serde_json::json!([{"musicInlineBadgeRenderer": {
+        "icon": {"iconType": "MUSIC_EXPLICIT_BADGE"},
+        "accessibilityData": {"accessibilityData": {"label": "Explicit"}},
+    }}])
+}
+
+#[test]
+fn explicit_badges_mark_rows_and_the_synthesized_top_hit() {
+    let clean = parse_search_all(&fixture().to_string()).expect("parse");
+    assert!(clean.tracks.iter().all(|t| !t.explicit));
+    let mut v = fixture();
+    let sections = "/contents/tabbedSearchResultsRenderer/tabs/0/tabRenderer/content/sectionListRenderer/contents";
+    let card = v
+        .pointer_mut(&format!("{sections}/0/musicCardShelfRenderer"))
+        .and_then(Value::as_object_mut)
+        .expect("card");
+    card.insert("subtitleBadges".into(), explicit_badge());
+    let song = v
+        .pointer_mut(&format!(
+            "{sections}/1/itemSectionRenderer/contents/0/musicResponsiveListItemRenderer"
+        ))
+        .and_then(Value::as_object_mut)
+        .expect("song row");
+    song.insert("badges".into(), explicit_badge());
+    let out = parse_search_all(&v.to_string()).expect("parse");
+    assert!(out.tracks[0].explicit, "top card badge marks the hero row");
+    assert!(out.tracks[1].explicit, "row badge marks the song");
+}

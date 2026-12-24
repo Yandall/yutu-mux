@@ -313,7 +313,13 @@ impl AppState {
                         .color(tk().text_muted)
                         .width(28),
                     self.art_play_button(t, hovered, play_msg),
-                    Self::track_text_single(&t.title, &t.artist, 14, tk().text),
+                    Self::track_text_single(
+                        &t.title,
+                        &t.artist,
+                        14,
+                        tk().text,
+                        self.is_explicit(t)
+                    ),
                     song_meta_text(self.row_plays(t), self.track_secs(t)),
                     heart,
                     more,
@@ -371,8 +377,16 @@ impl AppState {
         .on_press(play_msg.clone())
         .padding(0);
         let title_color = if live { tk().accent } else { tk().text };
+        let explicit = self.is_explicit(t);
+        let budget = if explicit {
+            row_title_chars()
+                .saturating_sub(EXPLICIT_TITLE_CHARS)
+                .max(1)
+        } else {
+            row_title_chars()
+        };
         let title = row_button(
-            text(truncate_title(&t.title, row_title_chars()))
+            text(truncate_title(&t.title, budget))
                 .size(14)
                 .color(title_color)
                 .wrapping(Wrapping::None),
@@ -384,7 +398,9 @@ impl AppState {
             container(
                 row![
                     num_cell,
-                    container(title).width(Fill).clip(true),
+                    container(with_explicit_badge(title, explicit))
+                        .width(Fill)
+                        .clip(true),
                     song_meta_text(self.row_plays(t), self.track_secs(t)),
                     heart,
                     more,

@@ -10,6 +10,21 @@
 - Home has a soft color glow at the top, one color or two matching
   colors, picked fresh at each launch (#190). It drifts slowly, like a
   lava lamp, while Home is on screen (off with animations).
+- Playlists show an info icon by the song count when YouTube Music counts
+  songs that are private or removed, saying how many cannot play (#200).
+- Signing in over an existing library now asks first: keep your
+  playlists on this device, or start fresh (#146).
+- Playlist pages show whether the list is synced with YouTube Music
+  or only on this device (#146).
+- Upload a device-only playlist to YouTube Music, or stop syncing one
+  and keep a local copy, from the playlist menu (#146).
+- Recognize song (experimental): the listen button in the search bar
+  names the song playing on your computer or near the microphone.
+- A recognized song opens straight in search, with that song as the top
+  result (also `ctl recognize`).
+- Explicit songs show a small "E" label beside their title (#189).
+- Settings > Playback: "Hide explicit songs" keeps them out of search,
+  lists and autoplay (off by default, also `ctl hide-explicit`) (#189).
 - Copy link: right-click a song, album, artist or playlist to copy its
   YouTube Music link (also `ctl link`).
 - Artist pages: Subscribe button with the subscriber count, and a
@@ -50,6 +65,14 @@
 ### Changed
 
 - Artist pictures are round everywhere, like on YouTube Music (#190).
+- The player bar's blank space keeps the normal cursor; only its
+  buttons and sliders show the pointing hand.
+- Lyrics: the current line is closer in size to the lines around it,
+  so line changes feel smoother, and verses are spaced further apart.
+- Now Playing lyrics: the current line sits in the upper third (the
+  last verse too), and the scrollbar is gone.
+- Now Playing: a bigger cover with even 64px gaps at every window size,
+  and lyrics left-aligned beside it; lines no longer light up on hover.
 - The search popup's top results now mix artists, albums and playlists
   with songs, in the order YouTube Music ranks them (45ee893).
 - Artist pages: "Show more" under Popular opens every top song on its
@@ -86,6 +109,18 @@
 - Home: Recap and other "Made for you" playlists open with their songs
   and show their cover art (#190).
 
+- Deleting a playlist also drops its unsent changes, and a list you had
+  stopped syncing comes back from YouTube Music (#146).
+- Sync no longer signs you out when YouTube Music can't be reached (#146).
+- Changes waiting to sync no longer fail all at once, and a fresh
+  sign-in drops old ones instead of replaying them (#146).
+- Removing a song that's already gone from a YouTube Music playlist no
+  longer fails on every sync (#146).
+
+- One of your playlists opened from search or a pasted link now shows
+  its full page (rename, delete, sort, search) like the sidebar (#185).
+- Other people's playlists show their length in hours and minutes
+  (like "4 h 53 min") instead of a long minute count (#185).
 - Album and artist menus show every option at once; picking one before
   its songs load waits for them instead of the option appearing late.
 - Library albums tagged with a reissue's plain title (e.g. "Hybrid

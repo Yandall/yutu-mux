@@ -389,6 +389,29 @@ pub enum ImportKind {
     Sync,
 }
 
+/// Library-choice dialog armed by a fresh cookie import over an
+/// existing local library: the import waits for the user's pick.
+/// Counts are captured when it arms (the dialog body names them).
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg(feature = "innertube")]
+pub(crate) struct ImportChoicePrompt {
+    pub(crate) favorites: usize,
+    pub(crate) playlists: usize,
+}
+
+/// What a fresh cookie import does with the existing local library.
+/// Both drop favorites, dislikes and stale pending pushes (YouTube
+/// Music's favorites replace them); they differ on playlists.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg(feature = "innertube")]
+pub enum ImportChoice {
+    /// Delete every local playlist, then import.
+    StartFresh,
+    /// Keep every playlist: lists still on the account stay synced,
+    /// the rest become device-only copies (never pushed, never pruned).
+    KeepPlaylists,
+}
+
 /// One in-flight playlist fetch for the banner bar: cumulative arrived
 /// songs plus the best-effort total (unknown when details disagrees).
 #[derive(Debug, Clone, Default)]
@@ -619,6 +642,9 @@ pub enum Message {
     /// Cast picker and session (`cast.rs`).
     #[cfg(feature = "cast")]
     Cast(crate::cast::CastMsg),
+    /// Recognize song dialog and runs (`recognize.rs`).
+    #[cfg(feature = "recognize")]
+    Recognize(crate::recognize::RecognizeMsg),
     Navigate(Route),
     /// Open a URL in the system browser (About page links).
     OpenUrl(String),
@@ -696,6 +722,8 @@ pub enum Message {
     /// Report plays to YouTube Music on/off (Sync toggle,
     /// `ctl report-plays`).
     SetReportPlays(bool),
+    /// Hide explicit songs on/off (Settings toggle, `ctl hide-explicit`).
+    SetHideExplicit(bool),
     /// A play report finished (logged only).
     PlayReported {
         id: String,
@@ -1438,6 +1466,22 @@ pub enum Message {
     /// Dismiss the sign-out confirm (scrim/Esc/stay: safe default).
     #[cfg(feature = "innertube")]
     CancelSignOut,
+    /// Pick for the library-choice dialog (fresh cookie import over an
+    /// existing local library): reset as chosen, then import.
+    #[cfg(feature = "innertube")]
+    ImportChoice(ImportChoice),
+    /// Dismiss the library-choice dialog (scrim/Esc/Cancel): nothing is
+    /// cleared and nothing is imported (safe default).
+    #[cfg(feature = "innertube")]
+    CancelImportChoice,
+    /// Create a device-only playlist on YouTube Music with its songs
+    /// (playlist menu); the local list moves to the new server id.
+    #[cfg(feature = "innertube")]
+    UploadPlaylist(String),
+    /// Stop syncing a YouTube Music playlist (playlist menu): it stays
+    /// as a device-only copy and syncs skip the server list from then on.
+    #[cfg(feature = "innertube")]
+    StopPlaylistSync(String),
     /// Manual refresh from Settings: replays pending pushes, then pulls
     /// web changes (likes, playlist songs/titles, deletions) via the
     /// saved session. Same pipeline as imports, "Sync" wording.

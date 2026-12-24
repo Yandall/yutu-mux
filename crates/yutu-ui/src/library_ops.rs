@@ -266,7 +266,7 @@ impl AppState {
             now_unix(),
         )
         .into_iter()
-        .filter(|t| !self.disliked.contains(&t.id))
+        .filter(|t| !self.disliked.contains(&t.id) && !self.hides_track(t))
         .collect()
     }
 
@@ -280,7 +280,7 @@ impl AppState {
             now_unix(),
         )
         .into_iter()
-        .filter(|t| !self.disliked.contains(&t.id))
+        .filter(|t| !self.disliked.contains(&t.id) && !self.hides_track(t))
         .collect()
     }
 
@@ -532,6 +532,40 @@ impl AppState {
         }
         out.extend(rest.into_iter().flatten());
         out
+    }
+
+    /// Record how many songs of a synced playlist YouTube Music counts
+    /// but sent no playable row for (`server` = header count, `read` =
+    /// rows imported); saved only when it changed.
+    #[cfg(feature = "innertube")]
+    pub(crate) fn note_playlist_unavailable(&mut self, id: &str, server: usize, read: usize) {
+        let missing = server.saturating_sub(read);
+        let changed = if missing > 0 {
+            self.playlist_unavailable.insert(id.to_string(), missing) != Some(missing)
+        } else {
+            self.playlist_unavailable.remove(id).is_some()
+        };
+        if !changed {
+            return;
+        }
+        let mut rows: Vec<_> = self.playlist_unavailable.iter().collect();
+        rows.sort();
+        let raw: Vec<String> = rows.iter().map(|(id, n)| format!("{id}\t{n}")).collect();
+        if let Ok(store) = LibraryStore::open(&self.library_path) {
+            let _ = store.set_pref(PLAYLIST_UNAVAILABLE_PREF, &raw.join("\n"));
+        }
+    }
+
+    /// Parse the `playlist_unavailable` pref (`id<TAB>count` lines);
+    /// malformed or zero rows are skipped.
+    pub(crate) fn parse_playlist_unavailable(raw: &str) -> HashMap<String, usize> {
+        raw.lines()
+            .filter_map(|line| {
+                let (id, n) = line.split_once('\t')?;
+                let n: usize = n.trim().parse().ok()?;
+                (!id.is_empty() && n > 0).then(|| (id.to_string(), n))
+            })
+            .collect()
     }
 
     /// Save Favorites' manual order (memory + pref).
@@ -984,6 +1018,7 @@ impl AppState {
             thumbnail_large_url: item.thumbnail_url.clone(),
             plays: None,
             is_video: true,
+            explicit: false,
         }
     }
 
@@ -1295,7 +1330,8 @@ impl AppState {
                         &t.title,
                         &Self::artist_album_sub(&t.artist, t.album.as_deref()),
                         14,
-                        tk().text
+                        tk().text,
+                        self.is_explicit(t)
                     ),
                     song_meta_text(self.row_plays(t), self.track_secs(t)),
                     heart,
@@ -1958,11 +1994,30 @@ impl AppState {
             .map(|u| yutu_core::hires_thumb_url(&u, 544))
     }
 
+    /// Library id of a remote playlist id when it is in the user's
+    /// library (either id form, `VL` or not): `LM` is Favorites.
+    pub(crate) fn library_playlist_id(&self, id: &str) -> Option<String> {
+        let canon = yutu_core::canonical_playlist_id(id);
+        if canon == "LM" {
+            return Some(Self::FAVORITES_ID.to_string());
+        }
+        self.user_playlists
+            .iter()
+            .any(|p| p.id == canon)
+            .then_some(canon)
+    }
+
     /// Open a search-result playlist on its own page: capture the hit
     /// metadata, then fetch the tracklist live (once per session per
     /// id; the cache is capped like album lists).
     pub(crate) fn open_search_playlist(&mut self, id: String) -> iced::Task<Message> {
         self.close_menu();
+        // One of the user's own playlists (found by search, a pasted
+        // link, an artist shelf...) opens its library page, actions
+        // and all, exactly like a sidebar click.
+        if let Some(own) = self.library_playlist_id(&id) {
+            return self.update(Message::OpenPlaylist(own));
+        }
         if let Some(hit) = self.remote_playlist_hit(&id) {
             self.remote_playlist_meta.insert(id.clone(), hit);
         }
@@ -2101,6 +2156,8 @@ impl AppState {
                 self.publish_mpris();
                 task
             }
+            #[cfg(feature = "recognize")]
+            Message::Recognize(msg) => self.update_recognize(msg),
             Message::PlayTrack(i) => {
                 self.show_suggest = false;
                 let task = self.play_index(i);

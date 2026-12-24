@@ -271,6 +271,24 @@
   and paints at boot. The local shelves stay as the fallback (offline
   builds, never fetched); the feed has no local rows (Made for you,
   and its Discovery link, live only in the local Home).
+- **Sign-in library choice + playlist sync state**
+  (`playlist_sync.rs`): Sign in with Google over a non-empty local
+  library first opens the `ImportChoice` dialog (Keep my playlists /
+  Start fresh / Cancel; `ctl sign-in keep|fresh` answers it). The pick
+  opens the window and applies only once it signs in (cancel clears
+  nothing). Both drop favorites, dislikes and every pending
+  push (`reset_library`); Keep turns synced lists missing from the
+  account into device-only copies instead of pruning them. An empty
+  library still drops pending pushes, silently. Playlist headers show
+  Synced / Uploading / Only on this device; the playlist menu uploads
+  a local list or stops syncing a server one (`detach_to_local` +
+  `unsynced_playlists` skip list, so it never returns as a twin;
+  each record links its copy: deleting the copy drops the record and
+  the list's pending pushes via `forget_playlist`, an upload relinks).
+  Pending replay runs over one connection, sequentially (one login
+  per row once overran the network), and a transient connect failure
+  (`connect_error_is_transient`) never deletes the saved session.
+  Server removes are idempotent (already gone = success).
 - **Control socket** (`docs/CONTROL.md`): opt-in only (`--control` /
   `YUTU_CONTROL=1`), Unix socket `0600` in a `0700` dir, no TCP.
   Commands parse in `yutu_core::control` and execute in
@@ -379,6 +397,34 @@
   until then. EQ is honestly off while casting. AirPlay/Alexa are out
   of scope (no public sender protocol). Cast certs are self-signed:
   not verified, like every open sender.
+- **Recognize song** (`yutu_core::recognize`, `yutu_player::capture`,
+  `yutu-ui/src/recognize.rs`, `recognize` feature, default on): the
+  search pill's listen button opens a dialog that records "This
+  computer" (Linux: `parec` on `@DEFAULT_MONITOR@`, else `pw-record`
+  with `stream.capture.sink`; Windows/macOS: cpal loopback) or the
+  microphone (`recognize_source` pref), as a child process or thread,
+  never to disk. The fingerprint is our own code (`signature.rs`: FFT,
+  peak picker, encoder) written to Shazam's signature layout: never
+  copy SongRec or other GPL code into it. `Session` asks at
+  `ASK_AFTER_SECS` (only after 1.5 s of sound, the service's retry
+  hint defers), silence ends as "nothing playing". Only the signature,
+  two random ids and a zero location go to Shazam (unofficial,
+  experimental, rate limits surface as a wait). A match closes the
+  dialog straight into a search for `artist title` (no result screen);
+  that search's results put the song on top (`pin_heard`: songs half
+  first, then a video, scored by `best_foreign_match`, weak matches
+  keep the server order); the dialog shows no timer. Our own playback pauses while listening
+  and resumes after. Live checks: `recognizes_a_known_clip_live` (core)
+  and `recognizes_a_clip_through_the_run_live` (UI), both ignored,
+  `YUTU_TEST_RECOGNIZE_FILE` = raw 16 kHz mono s16le.
+- **Explicit songs** (`yutu-ui/src/explicit.rs`): `Track.explicit`
+  comes from YouTube Music's `MUSIC_EXPLICIT_BADGE` (typed rows via
+  `Explicit`, raw rows via `has_explicit_badge`, radio via the raw
+  watch page) and is sticky once true (cache, catalog). Rows show the
+  "E" label (`with_explicit_badge`). `hide_explicit` (off by
+  default) filters browse lists, recommendations and bulk plays
+  through `hides_track` / `drop_hidden`; history and the existing
+  queue stay as they are, and hiding never edits a playlist.
 - **MPRIS**: `PlayerCommand` inbox drained on Tick (≤0.5s lag) +
   1Hz `PropertiesChanged` watch loop with `Rate`. Must support
   play/pause/next/prev/seek/volume/shuffle/loop and track the timeline.
@@ -419,7 +465,9 @@
   (`RowButton` votes Pointer when pressable, plain buttons/toggles/
   checkboxes/pick lists already do, `PointingSlider` maps the stock
   grab votes, seek bar and EQ graph vote Pointer, queue sidebar rows
-  vote Pointer via their whole-row `mouse_area` interaction). Text fields keep
+  vote Pointer via their whole-row `mouse_area` interaction). Exception:
+  the player bar's blank space (click toggles Now Playing) keeps the
+  arrow on purpose. Text fields keep
   the I-beam, disabled rows keep the arrow, invisible dismiss scrims
   keep the arrow.
 - `text_input` padding: use the widget's own `.padding(10)` **at the end
@@ -478,8 +526,9 @@
 ## 6. Features & build matrix
 
 - `yutu-ui` default = `["submit", "innertube", "mpv", "lyrics",
-  "update", "romaji", "file-picker"]` (`file-picker`: theme import)
-  (the real app). Opt-in `debug-panel` shows the debug UI (error panel,
+  "update", "romaji", "file-picker", "cast", "recognize"]`
+  (`file-picker`: theme import, `recognize`: Recognize song) (the real
+  app). Opt-in `debug-panel` shows the debug UI (error panel,
   cache census, FPS meter, full status text with failure detail) in any
   build, including dev runs: `cargo run` without it behaves like
   release. Pass the flag for user bug reports.
@@ -488,7 +537,7 @@
   `#[cfg(feature = "innertube")]`.
 - `--all-features` must also stay green.
 - `yutu-core` features: `innertube` (ytmapi-rs+tokio+reqwest), `lyrics`,
-  `submit`. `yutu-player` feature: `mpv` (libmpv2).
+  `submit`, `recognize` (signature + Shazam request). `yutu-player` feature: `mpv` (libmpv2).
 
 ## 7. Verification (run before every commit)
 
@@ -604,6 +653,10 @@ cargo test -p yutu-ui --lib layout_snapshots -- --ignored
 - `crates/yutu-ui/assets/themes/`: built-in themes (user format).
 - `crates/yutu-core/src/winamp.rs` / `crates/yutu-ui/src/classic.rs`:
   Winamp `.wsz` reading, sprites, skin palette / classic mini player.
+- `crates/yutu-core/src/recognize/`: song fingerprint (`signature.rs`),
+  ask schedule (`session.rs`), Shazam request (`shazam.rs`);
+  `crates/yutu-player/src/capture.rs`: system/mic recording;
+  `crates/yutu-ui/src/recognize.rs`: the run and its dialog.
 - `crates/yutu-ui/src/mini_player.rs`: mini player window (settings,
   pill view, progress ring, lyrics ticker, per-window dispatch).
 - `crates/yutu-ui/src/i18n.rs`: app `Language`, Fluent lookup with

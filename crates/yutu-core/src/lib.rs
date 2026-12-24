@@ -45,6 +45,8 @@ pub mod raw_queue;
 pub mod raw_search;
 #[cfg(all(test, feature = "innertube"))]
 mod raw_search_tests;
+#[cfg(feature = "recognize")]
+pub mod recognize;
 pub mod romaji;
 pub mod scrobble;
 pub mod secure_store;
@@ -70,7 +72,7 @@ pub mod ytdlp;
 /// `#[tokio::test]` has its own runtime, and a connection pooled by a
 /// finished test fails the next one ("error sending request"), so test
 /// builds keep no idle connections.
-#[cfg(any(feature = "innertube", feature = "lyrics"))]
+#[cfg(any(feature = "innertube", feature = "lyrics", feature = "recognize"))]
 pub(crate) fn static_client_builder() -> reqwest::ClientBuilder {
     let builder = reqwest::Client::builder();
     #[cfg(test)]
@@ -121,6 +123,8 @@ pub use history::{
     history_date, history_day, history_hhmm, history_section, history_section_label, history_week,
     history_ymd, month_name, HistorySection,
 };
+#[cfg(feature = "innertube")]
+pub use innertube::connect_error_is_transient;
 #[cfg(feature = "innertube")]
 pub use innertube::split_library_status;
 #[cfg(feature = "innertube")]

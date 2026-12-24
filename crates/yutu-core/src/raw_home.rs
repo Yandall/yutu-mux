@@ -263,5 +263,6 @@ fn parse_song_row(item: &Value) -> Option<Track> {
         thumbnail_large_url,
         plays,
         is_video,
+        explicit: crate::innertube::has_explicit_badge(item),
     })
 }

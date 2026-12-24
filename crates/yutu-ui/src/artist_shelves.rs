@@ -201,6 +201,7 @@ impl AppState {
         let total: u32 = songs.iter().map(|t| self.track_secs(t)).sum();
         let mut rows: Vec<iced::Element<'_, Message>> = songs
             .iter()
+            .filter(|t| !self.hides_track(t))
             .enumerate()
             .map(|(i, t)| self.artist_top_row(t, i + 1, route_id))
             .collect();

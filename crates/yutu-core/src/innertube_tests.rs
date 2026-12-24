@@ -229,6 +229,7 @@ fn library_songs_fixture_parses_to_tracks() {
             thumbnail_large_url: None,
             plays: None,
             is_video: false,
+            explicit: false,
         }
     );
     // Multiple artists join the way the search API pre-joins them.
@@ -258,6 +259,7 @@ fn watch_playlist_fixture_parses_to_tracks() {
             thumbnail_large_url: None,
             plays: None,
             is_video: false,
+            explicit: false,
         }
     );
     assert_eq!(tracks[1].duration_secs, 186);
@@ -1347,4 +1349,72 @@ async fn playlist_paging_retries_then_refuses_partial_reads() {
     let (result, seen, _) = run(PAGE_TRIES).await;
     assert!(result.unwrap_err().contains("incomplete: page 2"));
     assert_eq!(seen, 2);
+}
+
+#[test]
+fn connect_errors_split_network_from_rejected_cookies() {
+    use crate::innertube::connect_error_is_transient;
+    // Seen live: a burst of parallel logins failing on the network.
+    let wrap = |inner: &str| {
+        format!(
+            "saved cookie session failed (innertube cookie login failed ({inner}; bad/expired cookie?)): import your cookies file again"
+        )
+    };
+    for inner in [
+        "login page request failed: error sending request for url (https://music.youtube.com/)",
+        "login page read failed: error decoding response body",
+        "login page returned HTTP 503 Service Unavailable",
+        "login page returned HTTP 429 Too Many Requests",
+    ] {
+        assert!(connect_error_is_transient(&wrap(inner)), "{inner}");
+    }
+    for inner in [
+        "no SAPISID cookie (export again while signed in)",
+        "login page returned HTTP 401 Unauthorized",
+        "login page says the browser is not supported (user agent changed?)",
+    ] {
+        assert!(!connect_error_is_transient(&wrap(inner)), "{inner}");
+    }
+}
+
+#[test]
+fn explicit_badge_reads_only_the_explicit_icon() {
+    let badge = |icon: &str| serde_json::json!([{"musicInlineBadgeRenderer": {"icon": {"iconType": icon}}}]);
+    let explicit = badge("MUSIC_EXPLICIT_BADGE");
+    assert!(has_explicit_badge(&serde_json::json!({"badges": explicit})));
+    assert!(has_explicit_badge(
+        &serde_json::json!({"subtitleBadges": explicit})
+    ));
+    // Other inline badges (downloads, live) are not explicit.
+    assert!(!has_explicit_badge(
+        &serde_json::json!({"badges": badge("OFFLINE_PIN")})
+    ));
+    assert!(!has_explicit_badge(&serde_json::json!({})));
+}
+
+#[test]
+fn tolerant_row_and_radio_rows_read_the_explicit_badge() {
+    let row = serde_json::json!({"musicResponsiveListItemRenderer": {
+        "flexColumns": [
+            {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": "Song"}]}}},
+            {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": "Artist"}]}}},
+        ],
+        "badges": [{"musicInlineBadgeRenderer": {"icon": {"iconType": "MUSIC_EXPLICIT_BADGE"}}}],
+        "overlay": {"musicItemThumbnailOverlayRenderer": {"content": {"musicPlayButtonRenderer":
+            {"playNavigationEndpoint": {"watchEndpoint": {"videoId": "vid12345678"}}}}}},
+    }});
+    assert!(tolerant_row_to_track(&row).expect("row").explicit);
+    // Radio panel rows, plain and wrapped (counterpart rows).
+    let badge = serde_json::json!([{"musicInlineBadgeRenderer": {"icon": {"iconType": "MUSIC_EXPLICIT_BADGE"}}}]);
+    let raw = serde_json::json!({"contents": {"tabs": [{"contents": [
+        {"playlistPanelVideoRenderer": {"videoId": "e1", "badges": badge}},
+        {"playlistPanelVideoRenderer": {"videoId": "c1"}},
+        {"playlistPanelVideoWrapperRenderer": {"primaryRenderer":
+            {"playlistPanelVideoRenderer": {"videoId": "e2", "badges": badge}}}},
+    ]}]}})
+    .to_string();
+    let ids = explicit_watch_ids(&raw);
+    assert!(ids.contains("e1") && ids.contains("e2"));
+    assert!(!ids.contains("c1"));
+    assert!(explicit_watch_ids("not json").is_empty());
 }

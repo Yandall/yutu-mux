@@ -23,6 +23,41 @@ use yutu_player::MpvBackend;
 use yutu_player::{EqPreset, Queue, RodioBackend, BAND_COUNT, MAX_GAIN_DB, MIN_GAIN_DB};
 
 impl AppState {
+    /// Playlist header count line ("258 songs · 17 hr"), plus an info
+    /// icon when YouTube Music counts songs it sent no playable row for
+    /// (`playlist_unavailable`): its tooltip says how many and why.
+    pub(crate) fn playlist_meta_line(
+        &self,
+        id: &str,
+        n: usize,
+        time: &str,
+    ) -> iced::Element<'_, Message> {
+        use iced::widget::{container, row, text};
+        let meta = text(self.language.playlist_meta(n, time))
+            .size(12)
+            .color(tk().text_muted);
+        let Some(&missing) = self.playlist_unavailable.get(id) else {
+            return meta.into();
+        };
+        let info = iced::widget::tooltip(
+            btn_icon("info", 13.0, tk().text_muted),
+            container(
+                text(self.language.playlist_unavailable(missing))
+                    .size(12)
+                    .color(tk().text),
+            )
+            .style(floating_panel_bg)
+            .padding([8, 10])
+            .max_width(280),
+            iced::widget::tooltip::Position::Bottom,
+        )
+        .gap(6);
+        row![meta, info]
+            .spacing(6)
+            .align_y(iced::alignment::Vertical::Center)
+            .into()
+    }
+
     /// Full listening history, grouped by recency with its own search.
     /// Rows render newest-first inside a render window ("Show more"
     /// pages in older plays); the header counts every match.
@@ -108,7 +143,8 @@ impl AppState {
                         &t.title,
                         &t.artist,
                         12,
-                        tk().text
+                        tk().text,
+                        self.is_explicit(t)
                     ))
                     .style(row_click)
                     .on_press(Message::PlayNow(t.id.clone()))
@@ -468,6 +504,7 @@ impl AppState {
                 &t.artist,
                 12,
                 if is_current { tk().accent } else { tk().text },
+                self.is_explicit(t)
             ))
             .padding(1)
             .width(Fill),
@@ -642,7 +679,7 @@ impl AppState {
                 let ghost: iced::Element<'_, Message> = container(
                     row![
                         self.thumb(&t),
-                        Self::track_text(&t.title, &t.artist, 12, tk().text),
+                        Self::track_text(&t.title, &t.artist, 12, tk().text, self.is_explicit(&t)),
                     ]
                     .spacing(6)
                     .align_y(iced::alignment::Vertical::Center)
@@ -676,9 +713,15 @@ impl AppState {
                 let ghost: iced::Element<'_, Message> = container(
                     row![
                         container(self.thumb(&t)).padding(2),
-                        container(Self::track_text_single(&t.title, &t.artist, 14, tk().text))
-                            .padding(3)
-                            .width(Fill),
+                        container(Self::track_text_single(
+                            &t.title,
+                            &t.artist,
+                            14,
+                            tk().text,
+                            self.is_explicit(&t)
+                        ))
+                        .padding(3)
+                        .width(Fill),
                         text(fmt_len(self.track_secs(&t)))
                             .size(12)
                             .color(tk().text_muted),
@@ -815,7 +858,8 @@ impl AppState {
                                 &t.title,
                                 &t.artist,
                                 12,
-                                tk().text
+                                tk().text,
+                                self.is_explicit(t)
                             ))
                             .style(row_click)
                             .on_press(Message::PlayAutoplay(i))
@@ -1119,7 +1163,8 @@ impl AppState {
     /// The player bar. A press on its blank space (anything no control
     /// claims: background, gaps, title, art) toggles Now Playing, as on
     /// YouTube Music; buttons, sliders and the seek bar capture their
-    /// own presses first, so they never reach it.
+    /// own presses first, so they never reach it. The blank space keeps
+    /// the normal arrow cursor on purpose (only real controls point).
     pub(crate) fn player_view(&self) -> iced::Element<'_, Message> {
         let bar = self.player_bar();
         if self.queue.current().is_none() {
@@ -1127,7 +1172,6 @@ impl AppState {
         }
         iced::widget::mouse_area(bar)
             .on_press(Message::ToggleDrawer)
-            .interaction(iced::mouse::Interaction::Pointer)
             .into()
     }
 
@@ -1739,6 +1783,25 @@ impl AppState {
         self.lyric_center_y(id, at).map(|t| t.max(0.0))
     }
 
+    /// Height of the drawer lyrics viewport: the scrollable's measured
+    /// height (it shrinks under the sticky header and in short
+    /// windows); before the first report, window minus header/player
+    /// chrome (approximate: only shifts the anchor, never loses the
+    /// verse).
+    pub(crate) fn lyric_viewport_h(&self) -> f32 {
+        self.drawer_view_h.unwrap_or_else(|| {
+            let wh = self.window.map(|s| s.height).unwrap_or(800.0);
+            (wh - LYRIC_VIEWPORT_PAD).max(120.0)
+        })
+    }
+
+    /// Empty room under the Now Playing lyrics: enough for the last
+    /// verse to scroll up to the follow anchor instead of parking at
+    /// the bottom edge.
+    pub(crate) fn lyric_tail_pad(&self) -> f32 {
+        (self.lyric_viewport_h() * (1.0 - LYRIC_ANCHOR_FRAC)).max(40.0)
+    }
+
     /// [`Self::lyric_follow_y`] before the floor at zero: differences
     /// between two verses stay exact near the top.
     pub(crate) fn lyric_center_y(&self, id: &str, at: usize) -> Option<f32> {
@@ -1748,14 +1811,7 @@ impl AppState {
         }
         // Same width formula as the drawer lyrics column.
         let col_w = self.lyrics_col_w();
-        // The scrollable's measured height (it shrinks under the sticky
-        // header and in short windows); before the first report, window
-        // minus header/player chrome (approximate: only shifts the
-        // center, never loses the verse).
-        let viewport = self.drawer_view_h.unwrap_or_else(|| {
-            let wh = self.window.map(|s| s.height).unwrap_or(800.0);
-            (wh - LYRIC_VIEWPORT_PAD).max(120.0)
-        });
+        let viewport = self.lyric_viewport_h();
         // Two-column Now Playing: only the provider stepper sits above
         // the lyrics inside the scroll (the hero lives beside it).
         // Two-column Now Playing: the provider stepper sits above the
@@ -1776,7 +1832,7 @@ impl AppState {
             let romaji = self.romaji_line(&l.text);
             let h = self.lyric_row_h(&l.text, romaji, vi.abs_diff(at), col_w);
             if current {
-                target = Some(y + h / 2.0 - viewport / 2.0);
+                target = Some(y + h / 2.0 - viewport * LYRIC_ANCHOR_FRAC);
             }
             y += h + LYRIC_ROW_SPACING;
             vi += 1;
@@ -2078,16 +2134,31 @@ impl AppState {
     /// overrides the center: while follow runs it is the live verse,
     /// which the top of the scroll can keep above the middle.
     pub(crate) fn lyric_edge_fade(&self, row_center: f32, anchor: Option<f32>) -> f32 {
-        let viewport = self.drawer_view_h.unwrap_or_else(|| {
-            let wh = self.window.map(|s| s.height).unwrap_or(800.0);
-            (wh - LYRIC_VIEWPORT_PAD).max(120.0)
-        });
-        let half = (viewport / 2.0).max(1.0);
-        let center = anchor.unwrap_or(self.drawer_scroll + half);
-        let d = ((row_center - center).abs() / half).min(1.0);
+        let viewport = self.lyric_viewport_h();
+        let center = anchor.unwrap_or(self.drawer_scroll + viewport * LYRIC_ANCHOR_FRAC);
+        // Distances scale by the room toward the edge on that side
+        // (the anchor sits above the middle), so both edges reach the
+        // floor.
+        let room = if row_center < center {
+            viewport * LYRIC_ANCHOR_FRAC
+        } else {
+            viewport * (1.0 - LYRIC_ANCHOR_FRAC)
+        };
+        let d = ((row_center - center).abs() / room.max(1.0)).min(1.0);
         let t = ((d - LYRIC_FADE_START) / (1.0 - LYRIC_FADE_START)).clamp(0.0, 1.0);
         let ease = t * t * (3.0 - 2.0 * t);
         1.0 - ease * (1.0 - LYRIC_FADE_FLOOR)
+    }
+
+    /// Lyric line alignment: left in the two-column Now Playing (each
+    /// line starts a fixed gap from the cover), centered elsewhere (the
+    /// stacked page and the Lyrics page pass no `fade_top`).
+    pub(crate) fn lyrics_align(&self, fade_top: Option<f32>) -> iced::alignment::Horizontal {
+        if fade_top.is_some() && self.np_two_col() {
+            iced::alignment::Horizontal::Left
+        } else {
+            iced::alignment::Horizontal::Center
+        }
     }
 
     /// [`Self::lyrics_content`] with an optional edge fade: `fade_top`
@@ -2101,6 +2172,9 @@ impl AppState {
     ) -> iced::Element<'_, Message> {
         use iced::widget::{column, container, text};
         use iced::Fill;
+        // Two-column Now Playing lines start at one edge, a fixed gap
+        // from the cover; elsewhere they center.
+        let align = self.lyrics_align(fade_top);
         // The mini player's look (centered lines, white text fading
         // with distance from the current line, which is bold and large),
         // as a full scrollable list with click-to-seek rows.
@@ -2108,7 +2182,7 @@ impl AppState {
             text(s)
                 .size(13)
                 .color(tk().text_muted)
-                .align_x(iced::alignment::Horizontal::Center)
+                .align_x(align)
                 .width(Fill)
                 .into()
         };
@@ -2134,11 +2208,12 @@ impl AppState {
                                     .size(PLAIN_LYRIC_SIZE)
                                     .font(medium_font())
                                     .color(tk().text.scale_alpha(0.72))
-                                    .align_x(iced::alignment::Horizontal::Center)
+                                    .align_x(align)
                                     .width(Fill),
                                 line,
                                 PLAIN_LYRIC_SIZE,
                                 0.72,
+                                align,
                             )
                         }
                     })
@@ -2219,17 +2294,22 @@ impl AppState {
                     let mut line = text(self.lyric_verse_lines(&l.text, col_w))
                         .size(size)
                         .color(tk().text.scale_alpha(alpha))
-                        .align_x(iced::alignment::Horizontal::Center)
+                        .align_x(align)
                         .width(Fill);
                     // Heavier than body text in this bigger view: the
                     // current line bold, the rest medium.
                     line = line.font(if bold { bold_font() } else { medium_font() });
-                    let verse = self.verse_with_romaji_broken(line, &l.text, size, alpha, col_w);
+                    let verse =
+                        self.verse_with_romaji_broken(line, &l.text, size, alpha, col_w, align);
                     // Id'd wrapper: the drawer follow measures the live
                     // row through it (exact wrap, no estimate).
                     let row_el: iced::Element<'_, Message> = container(
+                        // No hover fill: the lines stay clean.
                         row_button(verse)
-                            .style(glass_row)
+                            .style(|_, _| iced::widget::button::Style {
+                                text_color: tk().text,
+                                ..Default::default()
+                            })
                             .on_press(Message::SeekToMs(ms))
                             .padding(4)
                             .width(Fill),
@@ -2239,7 +2319,7 @@ impl AppState {
                     .into();
                     rows.push(row_el);
                 }
-                column(rows).spacing(6).into()
+                column(rows).spacing(LYRIC_ROW_SPACING).into()
             }
             // Unsynced: the whole text, centered and quiet (no line is
             // current), as in the mini player.
@@ -2255,11 +2335,12 @@ impl AppState {
                                 .size(PLAIN_LYRIC_SIZE)
                                 .font(medium_font())
                                 .color(tk().text.scale_alpha(0.72))
-                                .align_x(iced::alignment::Horizontal::Center)
+                                .align_x(align)
                                 .width(Fill),
                             l,
                             PLAIN_LYRIC_SIZE,
                             0.72,
+                            align,
                         )
                     })
                     .collect::<Vec<_>>(),
@@ -2280,14 +2361,20 @@ impl AppState {
     /// names the provider actually on screen (default while
     /// loading/empty, fallback source when only it has lyrics), so it
     /// never credits the wrong one.
-    pub(crate) fn lyrics_provider_stepper(&self, track_id: &str) -> iced::Element<'_, Message> {
+    pub(crate) fn lyrics_provider_stepper(
+        &self,
+        track_id: &str,
+        left: bool,
+    ) -> iced::Element<'_, Message> {
         use iced::widget::{button, row, text};
         let label = self.lyrics_shown_provider(track_id).label();
         // Japanese lyrics add the romaji quick toggle on the right,
-        // mirrored by a spacer so the provider label stays centered.
+        // mirrored by a spacer so the provider label stays centered
+        // (`left`: the stepper starts at the left-aligned lyrics' edge,
+        // nothing to mirror).
         let romaji = cfg!(feature = "romaji") && self.lyrics_shown_japanese(track_id);
         let mut items: Vec<iced::Element<'_, Message>> = Vec::new();
-        if romaji {
+        if romaji && !left {
             items.push(
                 iced::widget::Space::new()
                     .width(iced::Length::Fixed(ROMAJI_TOGGLE_W))
@@ -2392,13 +2479,16 @@ impl AppState {
         // shadow inside the scroll viewport in the one-column layout.
         let hero: iced::Element<'_, Message> = column![
             container(
-                container(self.art_thumb(art_url.as_deref(), NP_ART * k)).style(hero_art_shadow)
+                container(self.art_thumb(art_url.as_deref(), self.np_art_size()))
+                    .style(hero_art_shadow)
             )
             .padding(iced::Padding {
                 top: HERO_ART_SHADOW_PAD,
                 ..iced::Padding::ZERO
             }),
-            text(t.title.clone()).size(24.0 * k),
+            text(t.title.clone())
+                .size(24.0 * k)
+                .align_x(iced::alignment::Horizontal::Center),
             text(t.artist.clone()).size(15.0 * k).color(tk().text_muted),
             text(t.album.clone().unwrap_or_else(|| "Single".into()))
                 .size(12.0 * k)
@@ -2444,7 +2534,7 @@ impl AppState {
         } else {
             text("").size(1).into()
         };
-        let stepper = self.lyrics_provider_stepper(&t.id);
+        let stepper = self.lyrics_provider_stepper(&t.id, self.np_two_col());
         // Wide content: art and titles stay put on the left while only
         // the lyrics column scrolls (no sticky header needed).
         if self.np_two_col() {
@@ -2454,13 +2544,14 @@ impl AppState {
                 container(self.lyrics_content_in(&t.id, self.lyrics_col_w(), Some(0.0)))
                     .width(iced::Length::Fixed(self.lyrics_col_w()))
                     .padding(iced::Padding {
-                        bottom: 40.0,
+                        bottom: self.lyric_tail_pad(),
                         ..iced::Padding::ZERO
                     }),
             )
             .height(Fill)
-            .direction(iced::widget::scrollable::Direction::Vertical(slim_bar()))
-            .style(move |t, s| slim_scroll_alpha(t, s, self.scroll_opacity("drawer")))
+            .direction(iced::widget::scrollable::Direction::Vertical(
+                iced::widget::scrollable::Scrollbar::hidden(),
+            ))
             .id(iced::widget::Id::new(LYRICS_SCROLL_ID))
             .on_scroll(|v| {
                 Message::DrawerScrolled(
@@ -2472,25 +2563,37 @@ impl AppState {
             // Back to autoscroll pill over the scroll only (the
             // stepper above never scrolls).
             let lyrics_scroll = self.with_resume_follow(lyrics_scroll.into(), &t.id);
+            // The stepper lines up with the left-aligned lyrics.
             let lyrics_col = column![
                 container(stepper)
                     .width(Fill)
-                    .align_x(iced::alignment::Horizontal::Center),
+                    .align_x(iced::alignment::Horizontal::Left),
                 lyrics_scroll,
             ]
             .spacing(LYRIC_LIST_GAP)
             .width(iced::Length::Fixed(self.lyrics_col_w()))
             .height(Fill);
+            // Cover column (fixed gaps around the cover), then the
+            // lyrics column, the right edge gap left over.
+            let (art_l, art_r) = self.np_art_margins();
             let body: iced::Element<'_, Message> = container(
                 row![
                     // Art and titles centered on the body's height.
                     container(hero)
-                        .width(iced::Length::Fixed(NP_HERO_COL_W * k))
+                        .width(iced::Length::Fixed(self.np_hero_w()))
                         .height(Fill)
+                        .padding(iced::Padding {
+                            left: art_l,
+                            right: art_r,
+                            ..iced::Padding::ZERO
+                        })
+                        .align_x(iced::alignment::Horizontal::Center)
                         .align_y(iced::alignment::Vertical::Center),
-                    lyrics_col,
+                    container(lyrics_col)
+                        .width(iced::Length::Fixed(self.np_lyrics_region_w()))
+                        .height(Fill)
+                        .align_x(iced::alignment::Horizontal::Left),
                 ]
-                .spacing(NP_COL_GAP * k)
                 .height(Fill),
             )
             .width(Fill)
@@ -2527,13 +2630,16 @@ impl AppState {
             .width(Fill)
             .align_x(iced::alignment::Horizontal::Center)
             .padding(iced::Padding {
-                bottom: 40.0,
+                bottom: self.lyric_tail_pad(),
                 ..iced::Padding::ZERO
             }),
         )
         .height(Fill)
-        .direction(iced::widget::scrollable::Direction::Vertical(slim_bar()))
-        .style(move |t, s| slim_scroll_alpha(t, s, self.scroll_opacity("drawer")))
+        // No scrollbar: the lyrics follow on their own, and the
+        // wheel still scrolls.
+        .direction(iced::widget::scrollable::Direction::Vertical(
+            iced::widget::scrollable::Scrollbar::hidden(),
+        ))
         .id(iced::widget::Id::new(LYRICS_SCROLL_ID))
         .on_scroll(|v| {
             Message::DrawerScrolled(
@@ -2747,6 +2853,11 @@ impl AppState {
             .on_press(Message::SuggestPick)
             .padding(6)
             .into();
+        // Recognize song: listen and name what plays.
+        #[cfg(feature = "recognize")]
+        let recognize_btn: iced::Element<'_, Message> = self.recognize_button();
+        #[cfg(not(feature = "recognize"))]
+        let recognize_btn: iced::Element<'_, Message> = iced::widget::Space::new().into();
         // Pill width comes from the shared geometry (same number the
         // popup and scrim use, so edges always match).
         let (_, pill_w) = self.search_pill_geom();
@@ -2767,6 +2878,7 @@ impl AppState {
                     false,
                 ),
                 clear_btn,
+                recognize_btn,
                 go_btn,
             ]
             .spacing(4)
@@ -2907,7 +3019,8 @@ impl AppState {
                         &t.title,
                         &t.artist,
                         14,
-                        tk().text
+                        tk().text,
+                        self.is_explicit(t)
                     ))
                     .style(row_click)
                     .on_press(Message::PlayNow(t.id.clone()))
@@ -3278,7 +3391,10 @@ impl AppState {
                             // Server relevance order straight from the
                             // unfiltered response: top hit in the hero
                             // card, shelves as type-labelled rows.
-                            let hero_hit = top_hero(&self.all_results);
+                            // Hidden explicit songs drop out of both.
+                            let hero_hit = top_hero(&self.all_results).filter(
+                                |h| !matches!(h, SearchHit::Song(t) if self.hides_track(t)),
+                            );
                             let hero: iced::Element<'_, Message> = match &hero_hit {
                                 Some(h) => self.search_hero(h),
                                 None => text("").size(1).into(),
@@ -3286,6 +3402,9 @@ impl AppState {
                             let rows: Vec<iced::Element<'_, Message>> =
                                 order_all_hits(&self.all_results)
                                     .into_iter()
+                                    .filter(
+                                        |h| !matches!(h, SearchHit::Song(t) if self.hides_track(t)),
+                                    )
                                     .map(|h| self.search_hit_row(&h))
                                     .collect();
                             column![chips, hero, column(rows).spacing(2),]
@@ -3297,6 +3416,7 @@ impl AppState {
                                 .results
                                 .tracks
                                 .iter()
+                                .filter(|t| !self.hides_track(t))
                                 .enumerate()
                                 .map(|(i, t)| {
                                     self.numbered_track_row("search", t, i + 1, &RowPlay::Now)
@@ -3580,6 +3700,7 @@ impl AppState {
                             .color(tk().text_muted),
                     ]
                     .spacing(4),
+                    self.hide_explicit_setting(),
                     settings_input(eq_group),
                     settings_input(eq_warn),
                     settings_input(eq_panel),
@@ -3766,6 +3887,7 @@ impl AppState {
                     };
                     let rows: Vec<iced::Element<'_, Message>> = songs
                         .iter()
+                        .filter(|t| !self.hides_track(t))
                         .take(5)
                         .enumerate()
                         .map(|(i, t)| self.artist_top_row(t, i + 1, id))
@@ -3777,6 +3899,7 @@ impl AppState {
                     (
                         display
                             .iter()
+                            .filter(|t| !self.hides_track(t))
                             .take(10)
                             .enumerate()
                             .map(|(i, t)| self.numbered_track_row("artist", t, i + 1, &play))
@@ -3913,9 +4036,10 @@ impl AppState {
                 let rows: Vec<iced::Element<'_, Message>> = if pending {
                     self.skeleton_rows(8, SkelRow::ALBUM)
                 } else {
-                    tracks
-                        .iter()
-                        .enumerate()
+                    // Hidden songs keep their place: numbers stay the
+                    // album's own track numbers.
+                    self.shown_tracks(&tracks)
+                        .into_iter()
                         .map(|(i, t)| self.album_track_row(t, i + 1, &play))
                         .collect()
                 };
@@ -3988,7 +4112,7 @@ impl AppState {
                 } else {
                     let counts = self
                         .language
-                        .playlist_meta(tracks.len(), &fmt_time(total as f64));
+                        .playlist_meta(tracks.len(), &fmt_total(u64::from(total)));
                     match hit.as_ref().map(|p| p.author.trim()) {
                         Some(author) if !author.is_empty() => format!("{author} · {counts}"),
                         _ => counts,
@@ -4001,6 +4125,7 @@ impl AppState {
                 } else {
                     tracks
                         .iter()
+                        .filter(|t| !self.hides_track(t))
                         .enumerate()
                         .map(|(i, t)| self.numbered_track_row("remote-pl", t, i + 1, &play))
                         .collect()
@@ -4085,19 +4210,24 @@ impl AppState {
                     // whole playlist from that song on exactly like the
                     // unfiltered view. Drag reorder pauses while filtered
                     // (a partial list has no honest drop slots).
+                    // Hidden explicit songs filter the same way.
                     let q = self.playlist_filter.trim().to_lowercase();
-                    let filtering = !q.is_empty();
+                    let hiding = self.hide_explicit && ordered.iter().any(|t| self.hides_track(t));
+                    let filtering = !q.is_empty() || hiding;
                     let list: iced::Element<'_, Message> = if filtering {
                         let rows: Vec<iced::Element<'_, Message>> = ordered
                             .iter()
                             .enumerate()
                             .filter(|(_, t)| {
-                                t.title.to_lowercase().contains(&q)
-                                    || t.artist.to_lowercase().contains(&q)
+                                !self.hides_track(t)
+                                    && (t.title.to_lowercase().contains(&q)
+                                        || t.artist.to_lowercase().contains(&q))
                             })
                             .map(|(i, t)| self.playlist_track_row(&pid, t, i))
                             .collect();
-                        if rows.is_empty() {
+                        if rows.is_empty() && q.is_empty() {
+                            text("").size(1).into()
+                        } else if rows.is_empty() {
                             text(self.language.no_songs_for(self.playlist_filter.trim()))
                                 .size(12)
                                 .color(tk().text_muted)
@@ -4206,26 +4336,29 @@ impl AppState {
                             self.art_thumb(cover.as_deref(), size)
                         }
                     };
+                    // Sync state with YouTube Music (own lists only).
+                    #[cfg(feature = "innertube")]
+                    let sync_line = self.playlist_sync_line(&p.id);
+                    #[cfg(not(feature = "innertube"))]
+                    let sync_line: Option<iced::Element<'_, Message>> = None;
                     let info: iced::Element<'_, Message> = column![
                         text(self.language.playlist_label())
                             .size(12)
                             .color(tk().text_muted),
                         text(p.title.clone()).size(34).font(bold_font()),
-                        text(
-                            self.language
-                                .playlist_meta(p.tracks.len(), &fmt_total(total))
-                        )
-                        .size(12)
-                        .color(tk().text_muted),
-                        iced::widget::Space::new().height(iced::Length::Fixed(6.0)),
-                        // Wraps onto a second line on narrow windows
-                        // instead of pushing the menu button off-screen.
+                        self.playlist_meta_line(&p.id, p.tracks.len(), &fmt_total(total)),
+                    ]
+                    .push(sync_line)
+                    .push(iced::widget::Space::new().height(iced::Length::Fixed(6.0)))
+                    // Wraps onto a second line on narrow windows instead
+                    // of pushing the menu button off-screen.
+                    .push(
                         iced::widget::Row::with_children(actions)
                             .spacing(8)
                             .align_y(iced::alignment::Vertical::Center)
                             .wrap()
                             .vertical_spacing(8),
-                    ]
+                    )
                     .push(menu_line.map(|m| {
                         // Same 8px as the row gaps, under the play button.
                         column![
@@ -4259,7 +4392,7 @@ impl AppState {
                     .find_track(id)
                     .map(|t| format!("{} · {}", t.title, t.artist))
                     .unwrap_or_else(|| id.clone());
-                let stepper = self.lyrics_provider_stepper(id);
+                let stepper = self.lyrics_provider_stepper(id, false);
                 let content = self.lyrics_content(id, self.content_width());
                 column![
                     text(title).size(22),
@@ -5155,6 +5288,44 @@ impl AppState {
                     .width(Fill)
                     .into(),
                 );
+                // Sync with YouTube Music: upload a device-only list
+                // (signed in only), or stop syncing a synced one.
+                #[cfg(feature = "innertube")]
+                match self.playlist_sync_state(&pid3) {
+                    Some(PlaylistSyncState::Local) if self.signed_in() => pl_items.push(
+                        row_button(
+                            row![
+                                btn_icon("cloud-upload", 14.0, tk().text),
+                                btn_text(self.language.upload_playlist(), 14),
+                            ]
+                            .spacing(8)
+                            .align_y(iced::alignment::Vertical::Center)
+                            .width(Fill),
+                        )
+                        .style(hover_row)
+                        .on_press(Message::UploadPlaylist(pid3.clone()))
+                        .padding(8)
+                        .width(Fill)
+                        .into(),
+                    ),
+                    Some(PlaylistSyncState::Synced) => pl_items.push(
+                        row_button(
+                            row![
+                                btn_icon("cloud-off", 14.0, tk().text),
+                                btn_text(self.language.stop_playlist_sync(), 14),
+                            ]
+                            .spacing(8)
+                            .align_y(iced::alignment::Vertical::Center)
+                            .width(Fill),
+                        )
+                        .style(hover_row)
+                        .on_press(Message::StopPlaylistSync(pid3.clone()))
+                        .padding(8)
+                        .width(Fill)
+                        .into(),
+                    ),
+                    _ => {}
+                }
                 if pid3 != Self::FAVORITES_ID {
                     let pid_rename = pid3.clone();
                     pl_items.push(
@@ -5627,9 +5798,20 @@ impl AppState {
         if let Some(dialog) = self.signout_dialog() {
             layers.push(dialog);
         }
+        // Recognize song: scrim/Esc closes it (a run stops).
+        #[cfg(feature = "recognize")]
+        if let Some(dialog) = self.recognize_dialog() {
+            layers.push(dialog);
+        }
         // Cast picker on top: scrim/Esc closes it, nothing changes.
         #[cfg(feature = "cast")]
         if let Some(dialog) = self.cast_dialog() {
+            layers.push(dialog);
+        }
+        // Library choice above everything else (Esc closes it first):
+        // scrim/Esc cancels the import, nothing is cleared.
+        #[cfg(feature = "innertube")]
+        if let Some(dialog) = self.import_choice_dialog() {
             layers.push(dialog);
         }
         // Always a Stack (even with one layer): flipping between bare
@@ -5729,7 +5911,7 @@ impl AppState {
             ]
             .spacing(8),
         )
-        .padding(16)
+        .padding(NP_SHEET_PAD)
         .width(Fill)
         .height(Fill);
         let blur = self.queue.current().and_then(|t| self.track_blur(t));

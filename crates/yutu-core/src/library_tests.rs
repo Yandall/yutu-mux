@@ -115,6 +115,7 @@ fn rename_playlist_updates_title_only() {
         thumbnail_large_url: None,
         plays: None,
         is_video: false,
+        explicit: false,
     };
     s.add_to_playlist("u1", &t).unwrap();
     s.rename_playlist("u1", "Evening").unwrap();
@@ -301,6 +302,7 @@ fn playlists_crud_persists() {
         thumbnail_large_url: None,
         plays: None,
         is_video: false,
+        explicit: false,
     };
     s.add_to_playlist("u1", &t).unwrap();
     s.add_to_playlist("u1", &t).unwrap(); // deduped
@@ -329,6 +331,7 @@ fn server_playlist_sync_refreshes_title_and_tracks() {
         thumbnail_large_url: None,
         plays: None,
         is_video: false,
+        explicit: false,
     };
     s.sync_server_playlist("PL1", "Road Trip", &[mk("a"), mk("b")])
         .unwrap();
@@ -357,6 +360,7 @@ fn remove_from_middle_keeps_order() {
         thumbnail_large_url: None,
         plays: None,
         is_video: false,
+        explicit: false,
     };
     s.create_playlist("u1", "Gym").unwrap();
     for id in ["a", "b", "c", "d"] {
@@ -404,6 +408,7 @@ fn big_playlist_sync_and_remove_round_trips() {
             thumbnail_large_url: None,
             plays: None,
             is_video: false,
+            explicit: false,
         })
         .collect();
     s.sync_server_playlist("PLbig", "Big", &tracks).unwrap();
@@ -431,6 +436,7 @@ fn playlist_art_round_trips() {
         thumbnail_large_url: Some("https://example.invalid/l".into()),
         plays: None,
         is_video: false,
+        explicit: false,
     };
     s.add_to_playlist("u1", &t).unwrap();
     let lists = s.user_playlists().unwrap();
@@ -494,6 +500,7 @@ fn cached_fixture(id: &str) -> Track {
         thumbnail_large_url: Some("https://example.invalid/l".into()),
         plays: None,
         is_video: false,
+        explicit: false,
     }
 }
 
@@ -547,6 +554,7 @@ fn bare_id_rows_never_poison_cache() {
         thumbnail_large_url: None,
         plays: None,
         is_video: false,
+        explicit: false,
     };
     s.upsert_track(&bare).unwrap();
     assert!(s.cached_track("ghost").unwrap().is_none());
@@ -580,6 +588,7 @@ fn upsert_heals_pre_art_playlist_rows() {
         thumbnail_large_url: None,
         plays: None,
         is_video: false,
+        explicit: false,
     };
     s.add_to_playlist("u1", &bare).unwrap();
     assert!(s.user_playlists().unwrap()[0].tracks[0]
@@ -819,4 +828,138 @@ fn playlist_rows_store_and_heal_album_ids() {
     s.upsert_track(&without).unwrap();
     let rows = &s.user_playlists().unwrap()[0].tracks;
     assert_eq!(rows[1].album_id.as_deref(), Some("MPREb_bbbb"));
+}
+
+#[test]
+fn explicit_flag_persists_and_stays_sticky() {
+    let s = LibraryStore::in_memory().unwrap();
+    let explicit = Track {
+        explicit: true,
+        ..cached_fixture("e1")
+    };
+    s.upsert_track(&explicit).unwrap();
+    assert!(s.cached_track("e1").unwrap().unwrap().explicit);
+    // A source without the badge never clears a known flag.
+    s.upsert_track(&cached_fixture("e1")).unwrap();
+    assert!(s.cached_track("e1").unwrap().unwrap().explicit);
+    assert!(s.all_cached_tracks().unwrap().iter().any(|t| t.explicit));
+    // Playlist rows keep it, and stored rows learn it later.
+    s.create_playlist("u1", "Mix").unwrap();
+    s.add_to_playlist("u1", &explicit).unwrap();
+    s.add_to_playlist("u1", &cached_fixture("e2")).unwrap();
+    let rows = &s.user_playlists().unwrap()[0].tracks;
+    assert!(rows[0].explicit);
+    assert!(!rows[1].explicit);
+    s.upsert_track(&Track {
+        explicit: true,
+        ..cached_fixture("e2")
+    })
+    .unwrap();
+    assert!(s.user_playlists().unwrap()[0].tracks[1].explicit);
+}
+
+#[test]
+fn migration_adds_the_explicit_column_to_old_dbs() {
+    let s = LibraryStore::in_memory().unwrap();
+    s.upsert_track(&cached_fixture("m1")).unwrap();
+    s.conn
+        .execute_batch("ALTER TABLE tracks DROP COLUMN explicit")
+        .unwrap();
+    s.migrate().unwrap();
+    assert!(!s.cached_track("m1").unwrap().unwrap().explicit);
+}
+
+#[test]
+fn reset_library_clears_account_state_and_optionally_playlists() {
+    for keep in [true, false] {
+        let s = LibraryStore::in_memory().unwrap();
+        s.like("m1").unwrap();
+        s.dislike("m2").unwrap();
+        s.record_pending("remove", Some("PLx"), Some("m3"), None)
+            .unwrap();
+        s.set_pref("favorites_manual_order", "m1").unwrap();
+        s.set_pref("auto_sync", "1").unwrap();
+        s.create_playlist("u1", "Gym").unwrap();
+        s.add_to_playlist("u1", &cached_fixture("m4")).unwrap();
+        s.record_play("m5", 10).unwrap();
+        s.mark_playlist_unsynced("PLstopped", "u9").unwrap();
+        s.reset_library(keep).unwrap();
+        assert!(s.liked_ids().unwrap().is_empty());
+        assert!(s.disliked_ids().unwrap().is_empty());
+        assert!(s.pending_ops().unwrap().is_empty());
+        assert_eq!(s.get_pref("favorites_manual_order").unwrap(), None);
+        // Unrelated settings and history survive.
+        assert_eq!(s.get_pref("auto_sync").unwrap().as_deref(), Some("1"));
+        assert_eq!(s.history(10).unwrap().len(), 1);
+        let lists = s.user_playlists().unwrap();
+        if keep {
+            assert_eq!(lists.len(), 1);
+            assert_eq!(lists[0].tracks.len(), 1);
+            // Kept copies still need the skip list (no twins).
+            assert_eq!(s.unsynced_playlists().unwrap(), vec!["PLstopped"]);
+        } else {
+            assert!(lists.is_empty());
+            // No copy left: the account's list must import again.
+            assert!(s.unsynced_playlists().unwrap().is_empty());
+        }
+    }
+}
+
+#[test]
+fn detach_playlist_moves_rows_and_drops_its_pending_pushes() {
+    let s = LibraryStore::in_memory().unwrap();
+    s.sync_server_playlist(
+        "PLsrv",
+        "Road",
+        &[cached_fixture("m1"), cached_fixture("m2")],
+    )
+    .unwrap();
+    s.record_pending("remove", Some("PLsrv"), Some("m9"), None)
+        .unwrap();
+    s.record_pending("like", None, Some("m1"), None).unwrap();
+    s.detach_playlist("PLsrv", "u7").unwrap();
+    let lists = s.user_playlists().unwrap();
+    assert_eq!(lists.len(), 1);
+    assert_eq!(lists[0].id, "u7");
+    assert_eq!(lists[0].title, "Road");
+    assert_eq!(lists[0].tracks.len(), 2);
+    // Only the list's own pushes go; the unrelated like stays queued.
+    let ops = s.pending_ops().unwrap();
+    assert_eq!(ops.len(), 1);
+    assert_eq!(ops[0].op, "like");
+}
+
+#[test]
+fn unsynced_playlists_round_trip_without_duplicates() {
+    let s = LibraryStore::in_memory().unwrap();
+    assert!(s.unsynced_playlists().unwrap().is_empty());
+    s.mark_playlist_unsynced("PLa", "u1").unwrap();
+    s.mark_playlist_unsynced("PLb", "u2").unwrap();
+    s.mark_playlist_unsynced("PLa", "u3").unwrap();
+    let mut ids = s.unsynced_playlists().unwrap();
+    ids.sort();
+    assert_eq!(ids, vec!["PLa", "PLb"]);
+}
+
+#[test]
+fn forgetting_a_playlist_drops_its_pushes_and_stopped_sync_link() {
+    let s = LibraryStore::in_memory().unwrap();
+    // Older builds stored bare server ids: they still read back.
+    s.set_pref("unsynced_playlists", "PLold").unwrap();
+    s.mark_playlist_unsynced("PLa", "u1").unwrap();
+    s.mark_playlist_unsynced("PLb", "u2").unwrap();
+    s.record_pending("create", Some("u1"), None, Some("Gym"))
+        .unwrap();
+    s.record_pending("add", Some("u2"), Some("m1"), None)
+        .unwrap();
+    assert_eq!(s.forget_playlist("u1").unwrap(), vec!["PLa"]);
+    assert_eq!(s.unsynced_playlists().unwrap(), vec!["PLold", "PLb"]);
+    let left = s.pending_ops().unwrap();
+    assert_eq!(left.len(), 1);
+    assert_eq!(left[0].playlist_id.as_deref(), Some("u2"));
+    // An uploaded copy keeps the link under its new id.
+    s.relink_unsynced("u2", "PLnew").unwrap();
+    assert!(s.forget_playlist("u2").unwrap().is_empty());
+    assert_eq!(s.forget_playlist("PLnew").unwrap(), vec!["PLb"]);
+    assert_eq!(s.unsynced_playlists().unwrap(), vec!["PLold"]);
 }

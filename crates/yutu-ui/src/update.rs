@@ -29,6 +29,10 @@ impl AppState {
             Message::Control(_) => unreachable!("control calls are dispatched in update()"),
             #[cfg(feature = "cast")]
             Message::Cast(_) => unreachable!("cast messages are dispatched in update()"),
+            #[cfg(feature = "recognize")]
+            Message::Recognize(_) => {
+                unreachable!("recognize messages are dispatched in update()")
+            }
             Message::PlayTrack(_) | Message::EnqueueTrack(_) => {
                 unreachable!("play actions are dispatched in update()")
             }
@@ -756,6 +760,7 @@ impl AppState {
             }
             Message::SetLyricsRomaji(on) => return self.set_lyrics_romaji(on),
             Message::SetReportPlays(on) => self.set_report_plays(on),
+            Message::SetHideExplicit(on) => self.set_hide_explicit(on),
             Message::PlayReported { id, result } => self.on_play_reported(&id, result),
             #[cfg(feature = "romaji")]
             Message::RomajiReady(result) => self.romaji_ready(result),
@@ -1525,6 +1530,17 @@ impl AppState {
                 self.user_playlists.retain(|p| p.id != id);
                 if self.user_playlists.len() < before {
                     self.persist_playlist_deleted(&id);
+                    // Nothing it queued may replay, and a stopped-syncing
+                    // record pointing at it dies with it.
+                    #[cfg(feature = "innertube")]
+                    {
+                        if let Ok(store) = LibraryStore::open(&self.library_path) {
+                            for server_id in store.forget_playlist(&id).unwrap_or_default() {
+                                self.unsynced_playlists.remove(&server_id);
+                            }
+                        }
+                        self.uploading_playlists.remove(&id);
+                    }
                     self.playlist_sorts.remove(&id);
                     self.playlist_added.remove(&id);
                     if let Ok(store) = LibraryStore::open(&self.library_path) {
@@ -1730,6 +1746,7 @@ impl AppState {
                                 t.id != seed
                                     && !known.contains(&t.id)
                                     && !self.disliked.contains(&t.id)
+                                    && !self.hides_track(t)
                             })
                             .collect();
                         if fresh.is_empty() {
@@ -2770,6 +2787,11 @@ impl AppState {
                     self.cast.open = false;
                     return iced::Task::none();
                 }
+                // The recognize dialog sits right under it.
+                #[cfg(feature = "recognize")]
+                if self.recognize.open {
+                    return self.update_recognize(crate::recognize::RecognizeMsg::Close);
+                }
                 // Topmost first: the confirm dialogs render above the
                 // credentials dialog, so Esc dismisses them first.
                 // Scrim/Esc keeps the playlist / stays signed in.
@@ -2789,6 +2811,12 @@ impl AppState {
                 }
                 // No update-modal arm here by design: Esc never
                 // dismisses it (an explicit action does).
+                // Library choice: Esc cancels the import (nothing cleared).
+                #[cfg(feature = "innertube")]
+                if self.pending_import_choice.is_some() {
+                    self.pending_import_choice = None;
+                    return iced::Task::none();
+                }
                 #[cfg(feature = "innertube")]
                 if self.pending_signout {
                     self.pending_signout = false;
@@ -3524,14 +3552,17 @@ impl AppState {
                 if self.cookie_logged_in || self.login_busy || self.import_active {
                     return iced::Task::none();
                 }
-                let Some(helper) = self.sign_in_helper.clone() else {
+                if self.sign_in_helper.is_none() {
                     return iced::Task::none();
-                };
-                self.login_busy = true;
-                self.sign_in_open = true;
-                self.status = self.language.sign_in_waiting();
-                self.publish_mpris();
-                return Self::sign_in_window_task(helper, self.language.sign_in_window_title());
+                }
+                // Over a local library, ask what to keep before the
+                // window opens (the dialog's pick opens it).
+                if let Some(prompt) = self.import_choice_prompt() {
+                    self.pending_import_choice = Some(prompt);
+                    return iced::Task::none();
+                }
+                // Nothing local: still drop stale pushes on sign-in.
+                return self.open_sign_in_window(ImportChoice::StartFresh);
             }
             #[cfg(feature = "innertube")]
             Message::SignInWindowClosed(outcome) => {
@@ -3545,10 +3576,16 @@ impl AppState {
                 } else {
                     self.focus_main_window(crate::mini_player::MiniPlatform::detect().hyprland())
                 };
+                let choice = self.sign_in_choice.take();
                 match outcome {
                     Outcome::Signed(header) => {
                         match yutu_core::CookieAuth::from_header_str(&header) {
                             Ok(auth) => {
+                                // The library choice lands only now: a
+                                // cancelled or failed window clears nothing.
+                                if let Some(choice) = choice {
+                                    self.reset_library_for_import(choice);
+                                }
                                 self.session_gen += 1;
                                 self.cookie_refresh_busy = false;
                                 self.cookie_refresh_at = None;
@@ -3644,10 +3681,16 @@ impl AppState {
                     self.login_busy = false;
                     self.import_active = false;
                     self.sync_active = false;
+                    // The keep-playlists pick belongs to this run only.
+                    self.import_keep_local = false;
                     // A dead saved session must not keep posing as signed
                     // in: drop it so the panel offers sign-in again.
+                    // Network trouble proves nothing about the cookies, so
+                    // the session stays (a dropped connection once signed
+                    // the user out mid-sync).
                     if matches!(kind, ImportKind::Cookie | ImportKind::Sync)
                         && e.contains("saved cookie session")
+                        && !yutu_core::connect_error_is_transient(&e)
                     {
                         let _ = delete_cookie_session_secure();
                         self.cookie_logged_in = false;
@@ -3714,6 +3757,12 @@ impl AppState {
                     Ok(playlist) => {
                         let n = playlist.tracks.len();
                         let pid = playlist.id.clone();
+                        // YouTube Music's count includes private and
+                        // removed videos it sends no row for: remember
+                        // the gap so the header can explain it.
+                        if let Some(server) = count {
+                            self.note_playlist_unavailable(&pid, server, n);
+                        }
                         self.import_songs += n;
                         let tasks = self.merge_imported(Vec::new(), Vec::new(), vec![playlist]);
                         self.refresh_playlist_added(&pid);
@@ -3798,6 +3847,27 @@ impl AppState {
                     self.publish_mpris();
                     return Self::cookie_session_import_task(self.library_path.clone());
                 }
+            }
+            #[cfg(feature = "innertube")]
+            Message::ImportChoice(choice) => {
+                if self.pending_import_choice.take().is_none() {
+                    return iced::Task::none();
+                }
+                return self.open_sign_in_window(choice);
+            }
+            #[cfg(feature = "innertube")]
+            Message::CancelImportChoice => {
+                self.pending_import_choice = None;
+            }
+            #[cfg(feature = "innertube")]
+            Message::UploadPlaylist(id) => {
+                self.close_menu();
+                return self.upload_playlist(&id);
+            }
+            #[cfg(feature = "innertube")]
+            Message::StopPlaylistSync(id) => {
+                self.close_menu();
+                self.stop_playlist_sync(&id);
             }
             #[cfg(feature = "innertube")]
             Message::RequestSignOut => {
@@ -3889,6 +3959,7 @@ impl AppState {
                 result,
             } => match result {
                 Ok(server_id) => {
+                    self.uploading_playlists.remove(&local_id);
                     let seeded: HashSet<&str> = seeded.iter().map(String::as_str).collect();
                     // The create row clears first (by shell id), then any
                     // add/remove rows recorded mid-flight move shell id to
@@ -3896,6 +3967,7 @@ impl AppState {
                     if let Ok(store) = LibraryStore::open(&self.library_path) {
                         let _ = store.clear_pending("create", Some(&local_id), None);
                         let _ = store.repoint_pending(&local_id, &server_id);
+                        let _ = store.relink_unsynced(&local_id, &server_id);
                     }
                     // Migrate the local shell to the real server id, in
                     // memory and in SQLite, so later edits sync. Tracks
@@ -3972,6 +4044,7 @@ impl AppState {
                     );
                 }
                 Err(e) => {
+                    self.uploading_playlists.remove(&local_id);
                     yutu_core::app_log::warn("yutu-sync", format!("create {title}: {e}"));
                     self.status =
                         Self::failure_status(self.language.fail_created_local(&title), &e);
