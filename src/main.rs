@@ -182,6 +182,12 @@ fn main() -> iced::Result {
     if args.get(1).map(String::as_str) == Some("ctl") {
         std::process::exit(ctl::run(&args[2..]));
     }
+    // Already running (maybe with only the mini player, or no window
+    // at all): that instance shows its main window, this launch ends.
+    if yutu_core::activation::ask_running(&yutu_core::activation::socket_path(&yutu_ui::data_dir()))
+    {
+        return Ok(());
+    }
     #[cfg(target_os = "linux")]
     pin_vulkan_backend();
     cap_async_workers();

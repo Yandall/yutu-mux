@@ -26,7 +26,14 @@ pub enum PlayerError {
 /// attacker host with the browser headers.
 fn http_client() -> &'static reqwest::Client {
     static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
-    CLIENT.get_or_init(|| {
+    CLIENT.get_or_init(new_http_client)
+}
+
+/// A client with the shared client's hardening, for fetchers that run
+/// on their own runtime (pooled connections belong to the runtime that
+/// opened them, so they must not share the app's pool).
+pub(crate) fn new_http_client() -> reqwest::Client {
+    {
         let policy = reqwest::redirect::Policy::custom(|attempt| {
             if yutu_core::security::is_allowed_fetch_url(attempt.url().as_str()) {
                 reqwest::redirect::Policy::limited(5).redirect(attempt)
@@ -40,13 +47,56 @@ fn http_client() -> &'static reqwest::Client {
             .user_agent("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36")
             .build()
             .unwrap_or_else(|_| reqwest::Client::new())
-    })
+    }
+}
+
+/// One ranged GET (`bytes=start..=end`) with the fetcher's headers and
+/// allowlist. Returns the body and the total length the server
+/// advertised (`Content-Range`), if any. A server ignoring the range
+/// (200) answers its whole body.
+#[cfg(feature = "mpv")]
+pub(crate) async fn fetch_range(
+    client: &reqwest::Client,
+    url: &str,
+    start: u64,
+    end: u64,
+) -> Result<(bytes::Bytes, Option<u64>), PlayerError> {
+    if !is_fetchable(url) {
+        return Err(PlayerError::Stream("blocked untrusted URL".to_string()));
+    }
+    let redacted = yutu_core::security::redact_url_for_log(url);
+    let response = client
+        .get(url)
+        .header("Range", format!("bytes={start}-{end}"))
+        .header("Accept", "*/*")
+        .header("Accept-Language", "en-US,en;q=0.9")
+        .header("Origin", "https://www.youtube.com")
+        .header("Referer", "https://www.youtube.com/")
+        .send()
+        .await
+        .map_err(|e| PlayerError::Stream(format!("GET {redacted}: {e}")))?;
+    let status = response.status();
+    if !status.is_success() {
+        return Err(PlayerError::Stream(format!(
+            "GET {redacted}: HTTP {status}"
+        )));
+    }
+    let total = response
+        .headers()
+        .get(reqwest::header::CONTENT_RANGE)
+        .and_then(|v| v.to_str().ok())
+        .and_then(parse_content_range_total);
+    let body = response
+        .bytes()
+        .await
+        .map_err(|e| PlayerError::Stream(format!("read {redacted}: {e}")))?;
+    Ok((body, total))
 }
 
 /// True for URLs the fetcher may pull. Prod: streams plus artwork only.
 /// Tests additionally allow loopback stub servers (`127.0.0.1`, `localhost`)
 /// so the offline harness keeps working without weakening prod.
-fn is_fetchable(url: &str) -> bool {
+pub(crate) fn is_fetchable(url: &str) -> bool {
     if yutu_core::security::is_allowed_fetch_url(url) {
         return true;
     }
@@ -257,6 +307,17 @@ impl AudioBackend for RodioBackend {
 /// library user-agents, no referer) get transient 403s from some Google
 /// edges that a normal browser header set sails through.
 pub async fn fetch_bytes(url: &str) -> Result<Vec<u8>, PlayerError> {
+    fetch_upto(url, None).await
+}
+
+/// The first `limit` bytes (about) of a URL, same chunked ranged GETs,
+/// allowlist and headers as [`fetch_bytes`]: the music video sync
+/// decodes only the opening minutes of a song.
+pub async fn fetch_prefix(url: &str, limit: u64) -> Result<Vec<u8>, PlayerError> {
+    fetch_upto(url, Some(limit)).await
+}
+
+async fn fetch_upto(url: &str, limit: Option<u64>) -> Result<Vec<u8>, PlayerError> {
     const CHUNK: u64 = 1024 * 1024;
     const MAX_BYTES: u64 = 100 * 1024 * 1024;
     if !is_fetchable(url) {
@@ -312,6 +373,9 @@ pub async fn fetch_bytes(url: &str) -> Result<Vec<u8>, PlayerError> {
         start += chunk.len() as u64;
         if out.len() as u64 > MAX_BYTES {
             return Err(PlayerError::Stream("over size cap".to_string()));
+        }
+        if limit.is_some_and(|l| start >= l) {
+            return Ok(out);
         }
         match total {
             Some(total) if start >= total => return Ok(out),
@@ -380,6 +444,25 @@ pub async fn warm_stream_url(url: &str, max_wait: std::time::Duration) -> Result
         }
         tokio::time::sleep(WARM_RETRY).await;
     }
+}
+
+/// True unless googlevideo refuses the byte at `offset` (HTTP 403).
+/// Some networks get a YouTube experiment that cuts the visionOS
+/// client's file URLs off past 1 MiB; asking for a late byte finds it
+/// before mpv plays 1 MiB and stalls. Same barrier and fail-open rule
+/// as [`warm_stream_url`]: only a 403 reads as refused.
+pub async fn stream_serves_byte(url: &str, offset: u64) -> Result<bool, PlayerError> {
+    if !yutu_core::security::is_allowed_stream_url(url) && !is_test_loopback(url) {
+        return Err(PlayerError::Stream("blocked untrusted URL".to_string()));
+    }
+    let response = http_client()
+        .get(url)
+        .header("Range", format!("bytes={offset}-{offset}"))
+        .header("Accept", "*/*")
+        .timeout(WARM_PROBE_TIMEOUT)
+        .send()
+        .await;
+    Ok(!matches!(response, Ok(r) if r.status() == reqwest::StatusCode::FORBIDDEN))
 }
 
 /// Parse `bytes 0-1048575/4172542` into the total length.
@@ -604,6 +687,20 @@ mod tests {
             .unwrap_err();
         assert!(err.to_string().contains("404"), "{err}");
         assert_eq!(served.load(std::sync::atomic::Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn late_byte_probe_reads_only_a_403_as_refused() {
+        let (url, _) = stub_server(usize::MAX, "403 Forbidden");
+        assert!(!stream_serves_byte(&url, 2_000_000).await.unwrap());
+        let (url, _) = stub_server(0, "403 Forbidden");
+        assert!(stream_serves_byte(&url, 2_000_000).await.unwrap());
+        let (url, _) = stub_server(usize::MAX, "404 Not Found");
+        assert!(stream_serves_byte(&url, 2_000_000).await.unwrap());
+        let err = stream_serves_byte("https://evil.com/videoplayback", 1)
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("blocked"), "{err}");
     }
 
     #[tokio::test]

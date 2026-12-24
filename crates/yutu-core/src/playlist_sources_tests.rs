@@ -272,11 +272,13 @@ fn track(
         title: title.into(),
         artist: artist.into(),
         album: album.map(str::to_string),
+        album_id: None,
         duration_secs: secs,
         thumbnail_url: None,
         thumbnail_large_url: None,
         plays: None,
         is_video: false,
+        explicit: false,
     }
 }
 

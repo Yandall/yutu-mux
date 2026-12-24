@@ -72,7 +72,8 @@ pub(crate) fn command_from(event: souvlaki::MediaControlEvent) -> Option<PlayerC
         E::Seek(dir) => Some(PlayerCommand::Seek(signed(dir, UNDETERMINED_SEEK_SECS))),
         E::SetPosition(pos) => Some(PlayerCommand::SetPosition(pos.0.as_secs_f64())),
         E::SetVolume(v) => Some(PlayerCommand::SetVolume(v)),
-        E::OpenUri(_) | E::Raise | E::Quit => None,
+        E::Raise => Some(PlayerCommand::Raise),
+        E::OpenUri(_) | E::Quit => None,
     }
 }
 
@@ -245,7 +246,7 @@ mod tests {
             command_from(E::SetPosition(MediaPosition(Duration::from_secs(42)))),
             Some(PlayerCommand::SetPosition(42.0))
         );
-        assert_eq!(command_from(E::Raise), None);
+        assert_eq!(command_from(E::Raise), Some(PlayerCommand::Raise));
         assert_eq!(command_from(E::Quit), None);
     }
 }

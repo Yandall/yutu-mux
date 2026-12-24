@@ -546,11 +546,13 @@ mod tests {
             title: "Song".into(),
             artist: "Artist".into(),
             album: Some("Album".into()),
+            album_id: None,
             duration_secs: 200,
             thumbnail_url: None,
             thumbnail_large_url: Some("https://i.ytimg.com/vi/x/hq.jpg".into()),
             plays: None,
             is_video: false,
+            explicit: false,
         });
         s
     }
@@ -635,11 +637,13 @@ mod tests {
             title: "Next".into(),
             artist: "Artist".into(),
             album: None,
+            album_id: None,
             duration_secs: 180,
             thumbnail_url: None,
             thumbnail_large_url: None,
             plays: None,
             is_video: false,
+            explicit: false,
         });
         s.paused = false;
         s.position_secs = 0.0;

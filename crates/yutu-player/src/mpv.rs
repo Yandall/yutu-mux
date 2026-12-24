@@ -253,6 +253,28 @@ pub struct MpvBackend {
     leveling: AtomicBool,
 }
 
+/// No Lua in an embedded mpv: it starts one LuaJIT VM and thread per
+/// built-in script (OSC, stats, console, select, positioning,
+/// commands, context menu, auto profiles) plus any user scripts, and
+/// none of them can show through our audio backend or video surface.
+/// Best-effort like `ytdl`: older or Lua-less builds may not know
+/// every option.
+pub(crate) fn no_scripts(init: &libmpv2::MpvInitializer) {
+    for opt in [
+        "load-scripts",
+        "osc",
+        "load-stats-overlay",
+        "load-console",
+        "load-select",
+        "load-positioning",
+        "load-commands",
+        "load-context-menu",
+        "load-auto-profiles",
+    ] {
+        let _ = init.set_option(opt, "no");
+    }
+}
+
 impl MpvBackend {
     /// Create and initialize a headless mpv instance (`vo=null`,
     /// `gapless-audio=yes`). Returns `Err` (never panics) when mpv cannot be
@@ -275,25 +297,7 @@ impl MpvBackend {
             // any open failure, delaying the error. Best-effort: builds
             // without Lua lack the option and must still start.
             let _ = init.set_option("ytdl", "no");
-            // Headless player: no Lua at all. mpv starts one LuaJIT VM
-            // and thread per built-in script (OSC, stats, console,
-            // select, positioning, commands, context menu, auto
-            // profiles) plus any user scripts, none of which a
-            // `vo=null` audio backend can show. Best-effort like `ytdl`:
-            // older or Lua-less builds may not know every option.
-            for opt in [
-                "load-scripts",
-                "osc",
-                "load-stats-overlay",
-                "load-console",
-                "load-select",
-                "load-positioning",
-                "load-commands",
-                "load-context-menu",
-                "load-auto-profiles",
-            ] {
-                let _ = init.set_option(opt, "no");
-            }
+            no_scripts(&init);
             Ok(())
         })
         .map_err(|e| PlayerError::NoDevice(format!("mpv init failed: {e}")))?;

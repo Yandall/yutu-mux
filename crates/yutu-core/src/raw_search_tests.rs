@@ -650,3 +650,82 @@ async fn live_filtered_artist_search_finds_queen() {
         "Queen missing from filtered artists"
     );
 }
+
+#[test]
+fn ep_rows_keep_their_artist() {
+    let item: Value = serde_json::from_str(
+        r#"{
+          "flexColumns": [
+            {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": "yaxzerothree"}]}}},
+            {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [
+              {"text": "EP"}, {"text": " • "}, {"text": "Juna Field"}, {"text": " • "}, {"text": "2026"}
+            ]}}}
+          ],
+          "navigationEndpoint": {"browseEndpoint": {"browseId": "MPREb_HL2QTRAh5qM"}}
+        }"#,
+    )
+    .unwrap();
+    let mut out = SearchAll::default();
+    let mut rows = Vec::new();
+    push_item(&mut out, &mut rows, &item, None);
+    assert_eq!(out.albums.len(), 1);
+    assert_eq!(out.albums[0].artist, "Juna Field");
+    assert_eq!(out.albums[0].year, Some(2026));
+}
+
+#[test]
+fn song_rows_keep_their_album_id() {
+    let item: Value = serde_json::from_str(
+        r#"{
+          "playlistItemData": {"videoId": "abcdefghijk"},
+          "flexColumns": [
+            {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": "Song"}]}}},
+            {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [
+              {"text": "Juna Field", "navigationEndpoint": {"browseEndpoint": {"browseId": "UCjuna"}}},
+              {"text": " • "},
+              {"text": "yaxzerothree", "navigationEndpoint": {"browseEndpoint": {"browseId": "MPREb_HL2QTRAh5qM"}}},
+              {"text": " • "},
+              {"text": "3:12"}
+            ]}}}
+          ]
+        }"#,
+    )
+    .unwrap();
+    let mut out = SearchAll::default();
+    let mut rows = Vec::new();
+    push_item(&mut out, &mut rows, &item, Some(0));
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].track.album.as_deref(), Some("yaxzerothree"));
+    assert_eq!(rows[0].track.album_id.as_deref(), Some("MPREb_HL2QTRAh5qM"));
+}
+
+/// YouTube Music's "E" badge, as rows and cards carry it.
+fn explicit_badge() -> Value {
+    serde_json::json!([{"musicInlineBadgeRenderer": {
+        "icon": {"iconType": "MUSIC_EXPLICIT_BADGE"},
+        "accessibilityData": {"accessibilityData": {"label": "Explicit"}},
+    }}])
+}
+
+#[test]
+fn explicit_badges_mark_rows_and_the_synthesized_top_hit() {
+    let clean = parse_search_all(&fixture().to_string()).expect("parse");
+    assert!(clean.tracks.iter().all(|t| !t.explicit));
+    let mut v = fixture();
+    let sections = "/contents/tabbedSearchResultsRenderer/tabs/0/tabRenderer/content/sectionListRenderer/contents";
+    let card = v
+        .pointer_mut(&format!("{sections}/0/musicCardShelfRenderer"))
+        .and_then(Value::as_object_mut)
+        .expect("card");
+    card.insert("subtitleBadges".into(), explicit_badge());
+    let song = v
+        .pointer_mut(&format!(
+            "{sections}/1/itemSectionRenderer/contents/0/musicResponsiveListItemRenderer"
+        ))
+        .and_then(Value::as_object_mut)
+        .expect("song row");
+    song.insert("badges".into(), explicit_badge());
+    let out = parse_search_all(&v.to_string()).expect("parse");
+    assert!(out.tracks[0].explicit, "top card badge marks the hero row");
+    assert!(out.tracks[1].explicit, "row badge marks the song");
+}

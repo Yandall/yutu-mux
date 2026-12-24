@@ -13,18 +13,23 @@
 
 use serde_json::Value;
 
-use crate::models::{ArtistPage, ArtistShelf, ShelfItem, ShelfItemKind, ShelfMore};
-use crate::raw_browse::post_browse_session;
+use crate::models::{
+    ArtistActions, ArtistPage, ArtistRecs, ArtistShelf, ShelfItem, ShelfItemKind, ShelfMore,
+};
+use crate::raw_browse::{post_browse_session, post_json_as};
 use crate::raw_search::SearchAuth;
 
 const ARTIST_TIMEOUT_SECS: u64 = 25;
+
+const FEEDBACK_URL: &str =
+    "https://music.youtube.com/youtubei/v1/feedback?alt=json&prettyPrint=false&key=AIzaSyC9XL3ZjWddXya6X74dJoCTL-WEYFDNX30";
 
 const SECTIONS: &str =
     "/contents/singleColumnBrowseResultsRenderer/tabs/0/tabRenderer/content/sectionListRenderer/contents";
 
 /// Client context with the UI language (`hl`), so shelf titles and
 /// subtitles ("Singles & EPs", "Sencillos y EP") match the app.
-fn context(hl: &str) -> Value {
+pub(crate) fn context(hl: &str) -> Value {
     let mut ctx = crate::innertube::web_context();
     if let Some(client) = ctx.get_mut("client") {
         client["hl"] = Value::String(hl.to_string());
@@ -45,6 +50,41 @@ pub async fn raw_artist_page(
     let text = post_browse_session(&body, auth, ARTIST_TIMEOUT_SECS).await?;
     let root: Value = serde_json::from_str(&text).map_err(|e| format!("artist page json: {e}"))?;
     Ok(parse_artist_page(&root))
+}
+
+/// Send one feedback token (the artist header's hide or unhide
+/// recommendations toggle) as the signed-in session. Never retried
+/// anonymously: feedback only means something on the account.
+pub async fn raw_feedback(token: &str, auth: &SearchAuth) -> Result<(), String> {
+    if !auth.authed() {
+        return Err("feedback needs a signed-in session".into());
+    }
+    let body = serde_json::json!({
+        "context": crate::innertube::web_context(),
+        "feedbackTokens": [token],
+        "isFeedbackTokenUnencrypted": false,
+        "shouldMerge": false,
+    });
+    let text = post_json_as(FEEDBACK_URL, &body, auth, ARTIST_TIMEOUT_SECS)
+        .await
+        .map_err(|e| e.message())?;
+    let root: Value = serde_json::from_str(&text).map_err(|e| format!("feedback json: {e}"))?;
+    if feedback_processed(&root) {
+        Ok(())
+    } else {
+        Err("feedback was not processed".into())
+    }
+}
+
+/// True unless the server marks a feedback response unprocessed (an
+/// answer without the list still counts: the request was accepted).
+pub(crate) fn feedback_processed(root: &Value) -> bool {
+    root.get("feedbackResponses")
+        .and_then(Value::as_array)
+        .is_none_or(|list| {
+            list.iter()
+                .all(|r| r.get("isProcessed").and_then(Value::as_bool) != Some(false))
+        })
 }
 
 /// A "More" grid (the full discography behind Albums or Singles &
@@ -107,6 +147,52 @@ fn parse_artist_page(root: &Value) -> ArtistPage {
         name,
         thumbnail_url,
         shelves,
+        actions: header.map(parse_actions).unwrap_or_default(),
+        about: crate::raw_info::parse_artist_about(root),
+    }
+}
+
+/// Subscribe button and hide-recommendations toggle of the header.
+/// Missing pieces stay `None` (anonymous pages carry the button but
+/// the UI only offers it to signed-in users).
+fn parse_actions(header: &Value) -> ArtistActions {
+    let sub = header.pointer("/subscriptionButton/subscribeButtonRenderer");
+    let subscribed = sub
+        .and_then(|b| b.get("subscribed"))
+        .and_then(Value::as_bool);
+    let subscribers = sub
+        .and_then(|b| {
+            b.pointer("/shortSubscriberCountText/runs")
+                .or_else(|| b.pointer("/subscriberCountText/runs"))
+        })
+        .map(runs_text)
+        .filter(|t| !t.is_empty());
+    let recs = header
+        .pointer("/menu/menuRenderer/items")
+        .and_then(Value::as_array)
+        .and_then(|items| {
+            items.iter().find_map(|item| {
+                let toggle = item.get("toggleMenuServiceItemRenderer")?;
+                let token = |key: &str| {
+                    toggle
+                        .pointer(&format!("/{key}/feedbackEndpoint/feedbackToken"))
+                        .and_then(Value::as_str)
+                        .map(str::to_string)
+                };
+                Some(ArtistRecs {
+                    hide_token: token("defaultServiceEndpoint")?,
+                    unhide_token: token("toggledServiceEndpoint")?,
+                    hidden: toggle
+                        .get("isToggled")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false),
+                })
+            })
+        });
+    ArtistActions {
+        subscribed,
+        subscribers,
+        recs,
     }
 }
 
@@ -172,7 +258,7 @@ fn parse_more(endpoint: &Value) -> Option<ShelfMore> {
 /// One card. The navigation endpoint decides the kind: a watch
 /// endpoint is a video, a browse endpoint's page type an album,
 /// playlist or artist. Everything else is skipped.
-fn parse_item(item: &Value) -> Option<ShelfItem> {
+pub(crate) fn parse_item(item: &Value) -> Option<ShelfItem> {
     let title = item.pointer("/title/runs").map(runs_text)?;
     if title.trim().is_empty() {
         return None;
@@ -182,9 +268,7 @@ fn parse_item(item: &Value) -> Option<ShelfItem> {
         .map(runs_text)
         .unwrap_or_default()
         .replace('\u{2022}', "\u{b7}");
-    let thumbnail_url = item
-        .pointer("/thumbnailRenderer/musicThumbnailRenderer/thumbnail/thumbnails")
-        .and_then(largest_thumb);
+    let thumbnail_url = item.get("thumbnailRenderer").and_then(card_thumb);
     let nav = item
         .get("navigationEndpoint")
         .or_else(|| item.pointer("/title/runs/0/navigationEndpoint"))?;
@@ -218,6 +302,7 @@ fn parse_item(item: &Value) -> Option<ShelfItem> {
         ShelfItemKind::Album => year_of(&subtitle),
         _ => None,
     };
+    let artist = item.pointer("/subtitle/runs").and_then(subtitle_artists);
     Some(ShelfItem {
         kind,
         id,
@@ -225,11 +310,33 @@ fn parse_item(item: &Value) -> Option<ShelfItem> {
         subtitle,
         year,
         thumbnail_url,
+        artist,
     })
 }
 
+/// Artist names linked in a subtitle (runs whose browse endpoint is
+/// an artist page), joined like the server lists them. `None` when no
+/// run links an artist.
+fn subtitle_artists(runs: &Value) -> Option<String> {
+    let names: Vec<&str> = runs
+        .as_array()?
+        .iter()
+        .filter(|r| {
+            r.pointer(
+                "/navigationEndpoint/browseEndpoint/browseEndpointContextSupportedConfigs/browseEndpointContextMusicConfig/pageType",
+            )
+            .and_then(Value::as_str)
+                == Some("MUSIC_PAGE_TYPE_ARTIST")
+        })
+        .filter_map(|r| r.get("text").and_then(Value::as_str))
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+        .collect();
+    (!names.is_empty()).then(|| names.join(", "))
+}
+
 /// Concatenated text of a `runs` array.
-fn runs_text(runs: &Value) -> String {
+pub(crate) fn runs_text(runs: &Value) -> String {
     runs.as_array()
         .map(|runs| {
             runs.iter()
@@ -243,7 +350,54 @@ fn runs_text(runs: &Value) -> String {
 }
 
 /// Widest thumbnail URL of a `thumbnails` array.
-fn largest_thumb(thumbs: &Value) -> Option<String> {
+/// Card art from a `thumbnailRenderer`: the plain still first, then an
+/// animated card's still backup (Recaps and some "Made for you" cards
+/// use `musicAnimatedThumbnailRenderer`, whose animated frames iced
+/// cannot play), then any thumbnail list inside it (shapes the server
+/// adds later still get art).
+pub(crate) fn card_thumb(renderer: &Value) -> Option<String> {
+    const STILLS: [&str; 3] = [
+        "/musicThumbnailRenderer/thumbnail/thumbnails",
+        "/musicAnimatedThumbnailRenderer/backupRenderer/musicThumbnailRenderer/thumbnail/thumbnails",
+        "/croppedSquareThumbnailRenderer/thumbnail/thumbnails",
+    ];
+    STILLS
+        .iter()
+        .find_map(|p| renderer.pointer(p).and_then(largest_thumb))
+        .or_else(|| any_thumbs(renderer, 0))
+}
+
+/// First `thumbnails` list with a still image anywhere under `v`
+/// (depth capped; animated `.webp` frames skipped when a still exists).
+fn any_thumbs(v: &Value, depth: u8) -> Option<String> {
+    if depth > 6 {
+        return None;
+    }
+    match v {
+        Value::Object(map) => {
+            let mut animated = None;
+            for (key, child) in map {
+                if key == "thumbnails" {
+                    if let Some(url) = largest_thumb(child) {
+                        return Some(url);
+                    }
+                }
+                if key.starts_with("animated") {
+                    animated = animated.or_else(|| any_thumbs(child, depth + 1));
+                    continue;
+                }
+                if let Some(url) = any_thumbs(child, depth + 1) {
+                    return Some(url);
+                }
+            }
+            animated
+        }
+        Value::Array(items) => items.iter().find_map(|c| any_thumbs(c, depth + 1)),
+        _ => None,
+    }
+}
+
+pub(crate) fn largest_thumb(thumbs: &Value) -> Option<String> {
     thumbs
         .as_array()?
         .iter()

@@ -90,6 +90,10 @@ else
 fi
 BIN="$ROOT/target/release/yutu-mux"
 [ -x "$BIN" ] || { echo "error: release binary missing at $BIN" >&2; exit 1; }
+# The Sign in with Google window (WKWebView, system frameworks only),
+# built by the same `cargo build` as the app.
+HELPER="$ROOT/target/release/yutu-mux-login"
+[ -x "$HELPER" ] || { echo "error: sign-in helper missing at $HELPER" >&2; exit 1; }
 
 STAGE="$OUT/stage"
 APP="$STAGE/$APP_NAME.app"
@@ -98,6 +102,8 @@ mkdir -p "$APP/Contents/"{MacOS,Resources}
 
 echo "==> staging bundle"
 cp "$BIN" "$APP/Contents/MacOS/yutu-mux-bin"
+# Beside the app binary: that is where the app looks for it.
+cp "$HELPER" "$APP/Contents/MacOS/yutu-mux-login"
 cat > "$APP/Contents/MacOS/$APP_NAME" <<'EOF'
 #!/bin/sh
 # Finder launches get a skeletal PATH: Homebrew, the bundled yt-dlp
@@ -123,6 +129,8 @@ cat > "$APP/Contents/Info.plist" <<EOF
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>LSMinimumSystemVersion</key><string>$MIN_MACOS</string>
   <key>NSHighResolutionCapable</key><true/>
+  <key>NSMicrophoneUsageDescription</key><string>Recognize song listens through the microphone to name the song playing nearby.</string>
+  <key>NSAudioCaptureUsageDescription</key><string>Recognize song listens to what this Mac plays to name the song.</string>
 </dict>
 </plist>
 EOF
@@ -275,4 +283,4 @@ echo "==> disk image: $DMG"
 echo "==> checksum: $DMG.sha256"
 
 echo "done: $APP"
-echo "first launch: right-click -> Open (unsigned bundle), then sign in via cookies.txt in Settings"
+echo "first launch: right-click -> Open (unsigned bundle), then Settings > Account > Sign in with Google"
