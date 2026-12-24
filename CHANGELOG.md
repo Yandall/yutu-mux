@@ -4,6 +4,10 @@
 
 ### Added
 
+- Autoplay switch in the queue panel: songs related to whatever you
+  play (song, album, playlist, artist) follow the queue (`ctl autoplay`) (#211).
+- With Autoplay on, more related songs are added as the last one plays,
+  so the music never runs out (#211).
 - Now Playing: Song / Video switch for songs with a music video. The
   video follows the song instantly, with no break in the sound (#184).
 - Music videos go full screen or into a picture-in-picture window from

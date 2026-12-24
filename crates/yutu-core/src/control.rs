@@ -120,6 +120,8 @@ pub enum Command {
     ReportPlays(Option<bool>),
     /// Hide explicit songs (`None` toggles).
     HideExplicit(Option<bool>),
+    /// Autoplay: related songs after the queue (`None` toggles).
+    Autoplay(Option<bool>),
     /// Themes: list, pick, reload, art accent.
     Theme(ThemeArg),
     /// YouTube Music home feed: reload, pick a mood chip.
@@ -279,6 +281,7 @@ Playback:
   mute                     toggle mute
   level [on|off]           volume leveling between songs (toggle or set)
   shuffle [on|off]         toggle or set
+  autoplay [on|off]        related songs after the queue (toggle or set)
   repeat [off|all|one]     cycle or set
   enqueue <track-id>       append to the queue
   play-next <track-id>     insert after the current track
@@ -533,6 +536,7 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
             },
         ),
         "hide-explicit" => Command::HideExplicit(on_off(args.get(1))?),
+        "autoplay" => Command::Autoplay(on_off(args.get(1))?),
         "theme" => Command::Theme(
             match args.get(1).map(|s| s.to_ascii_lowercase()).as_deref() {
                 None | Some("list") => ThemeArg::List,
@@ -998,6 +1002,14 @@ mod tests {
             parse_command(&words("hide-explicit")),
             Ok(Command::HideExplicit(None))
         );
+        assert_eq!(
+            parse_command(&words("autoplay off")),
+            Ok(Command::Autoplay(Some(false)))
+        );
+        assert_eq!(
+            parse_command(&words("autoplay")),
+            Ok(Command::Autoplay(None))
+        );
         assert!(parse_command(&words("lyrics")).is_err());
         assert_eq!(
             parse_command(&words("home reload")),
@@ -1136,6 +1148,7 @@ mod tests {
             "home reload",
             "home chip",
             "hide-explicit",
+            "autoplay",
             "recognize",
             "info album",
             "quit",

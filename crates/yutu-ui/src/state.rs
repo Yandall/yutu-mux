@@ -746,6 +746,8 @@ pub enum Message {
     SetReportPlays(bool),
     /// Hide explicit songs on/off (Settings toggle, `ctl hide-explicit`).
     SetHideExplicit(bool),
+    /// Autoplay on/off (queue panel switch, `ctl autoplay`).
+    SetAutoplay(bool),
     /// A play report finished (logged only).
     PlayReported {
         id: String,
