@@ -41,11 +41,6 @@ rename-playlist-placeholder = New name…
 done-button = Done
 add-to-playlist = Add to playlist
 save-search = Search playlists
-save-add = Add
-save-remove = Remove
-save-added = Added
-save-in-playlist = In this playlist · { $count }
-save-album-in-playlist = Whole album in it · { $count }
 save-no-match = No playlists match "{ $query }"
 save-done = Done
 

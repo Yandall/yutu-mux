@@ -884,21 +884,6 @@ impl Language {
     pub fn save_search(self) -> String {
         self.tr("save-search")
     }
-    pub fn save_add(self) -> String {
-        self.tr("save-add")
-    }
-    pub fn save_remove(self) -> String {
-        self.tr("save-remove")
-    }
-    pub fn save_added(self) -> String {
-        self.tr("save-added")
-    }
-    pub fn save_in_playlist(self, count: &str) -> String {
-        self.tr_args("save-in-playlist", &[("count", count)])
-    }
-    pub fn save_album_in_playlist(self, count: &str) -> String {
-        self.tr_args("save-album-in-playlist", &[("count", count)])
-    }
     pub fn save_no_match(self, query: &str) -> String {
         self.tr_args("save-no-match", &[("query", query)])
     }

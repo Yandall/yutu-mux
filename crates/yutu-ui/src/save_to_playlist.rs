@@ -1,6 +1,6 @@
 //! "Add to playlist" dialog: the song and album menus open one modal
-//! with a search field over every playlist (Favorites first) and a
-//! rounded Add / Remove button per row (`ctl save-to`).
+//! with a search field over every playlist (Favorites first); each row
+//! toggles with a round check on its right (`ctl save-to`).
 //!
 //! Rules:
 //! - The dialog only dispatches the existing playlist messages
@@ -11,11 +11,12 @@
 //!   that row's copy when the list holds the song more than once (the
 //!   entry is captured when the dialog opens, the menu then closes).
 //! - Albums only add (songs already there are skipped); a playlist
-//!   holding every song of the album reads Added.
+//!   holding every song of the album shows checked and is inert.
 //! - The filter is a case-insensitive title match, kept per open.
 
 #[allow(unused_imports)]
 use super::*;
+use crate::row_button::row_button;
 
 /// Dialog card width (clamped to the window).
 const SAVE_W: f32 = 440.0;
@@ -58,6 +59,33 @@ pub(crate) struct SaveRow {
     pub(crate) len: usize,
     /// The song (or every song of the album) is already in it.
     pub(crate) has: bool,
+}
+
+/// Check mark edge.
+const SAVE_CHECK: f32 = 22.0;
+
+/// The row's round check: a hollow ring when off, a filled accent disc
+/// with a check mark when on (hollow inactive, filled active).
+fn save_check(on: bool) -> iced::Element<'static, Message> {
+    use iced::widget::{container, Space};
+    let inner: iced::Element<'static, Message> = if on {
+        btn_icon("check", 14.0, tk().on_accent)
+    } else {
+        Space::new().into()
+    };
+    container(inner)
+        .center_x(iced::Length::Fixed(SAVE_CHECK))
+        .center_y(iced::Length::Fixed(SAVE_CHECK))
+        .style(move |_| iced::widget::container::Style {
+            background: on.then_some(iced::Background::Color(tk().accent)),
+            border: iced::Border {
+                color: if on { tk().accent } else { tk().text_muted },
+                width: 2.0,
+                radius: (SAVE_CHECK / 2.0).into(),
+            },
+            ..Default::default()
+        })
+        .into()
 }
 
 /// Case-insensitive title filter (blank keeps everything).
@@ -206,10 +234,11 @@ impl AppState {
         }
     }
 
-    /// One playlist row: cover, title, track count (accent "In this
-    /// playlist" when saved) and the pill button.
+    /// One playlist row: cover, title, song count and a round check on
+    /// the right (hollow when the song is not in the list, filled
+    /// accent with a check mark when it is). The whole row toggles.
     fn save_row_view(&self, target: &SaveTarget, row: SaveRow) -> iced::Element<'_, Message> {
-        use iced::widget::{button, column, container, row as hrow, text};
+        use iced::widget::{column, row as hrow, text, Space};
         use iced::Fill;
         let cover: iced::Element<'_, Message> = if row.id == Self::FAVORITES_ID {
             self.favorites_art(SAVE_COVER)
@@ -222,61 +251,28 @@ impl AppState {
                 .unwrap_or(&[]);
             self.mosaic_cover(tracks, SAVE_COVER)
         };
-        let count = self.language.song_count(row.len);
-        let sub = if row.has {
-            match target {
-                SaveTarget::Song(_) => self.language.save_in_playlist(&count),
-                SaveTarget::Album(_) => self.language.save_album_in_playlist(&count),
-            }
-        } else {
-            count
-        };
         let msg = self.save_row_message(target, &row);
-        type ButtonStyle =
-            fn(&iced::Theme, iced::widget::button::Status) -> iced::widget::button::Style;
-        let (icon, label, style): (&str, String, ButtonStyle) = match (target, row.has) {
-            (SaveTarget::Song(_), true) => ("x", self.language.save_remove(), ghost_button),
-            (SaveTarget::Album(_), true) => {
-                ("list-music", self.language.save_added(), ghost_button)
-            }
-            _ => ("plus", self.language.save_add(), ghost_button),
-        };
-        // Quiet pills on every row: a column of accent buttons would
-        // drown the list; saved rows say so in accent below the title.
-        let glyph_color = tk().text;
-        let pill = button(
-            container(
-                hrow![btn_icon(icon, 14.0, glyph_color), btn_text(label, 13)]
-                    .spacing(6)
-                    .align_y(iced::alignment::Vertical::Center),
-            )
-            .height(Fill)
-            .align_y(iced::alignment::Vertical::Center),
-        )
-        .style(style)
-        .on_press_maybe(msg)
-        .padding([0, 14])
-        .height(iced::Length::Fixed(34.0));
-        let title_chars = ((self.save_card_width() - 220.0) / 8.0).max(10.0) as usize;
-        container(
+        let title_chars = ((self.save_card_width() - 200.0) / 8.0).max(10.0) as usize;
+        row_button(
             hrow![
                 cover,
                 column![
                     text(truncate_title(&row.title, title_chars)).size(14),
-                    text(sub).size(12).color(if row.has {
-                        tk().accent
-                    } else {
-                        tk().text_muted
-                    }),
+                    text(self.language.song_count(row.len))
+                        .size(12)
+                        .color(tk().text_muted),
                 ]
                 .spacing(2)
                 .width(Fill),
-                pill,
+                save_check(row.has),
+                Space::new().width(iced::Length::Fixed(4.0)),
             ]
             .spacing(12)
             .align_y(iced::alignment::Vertical::Center),
         )
-        .padding([6, 4])
+        .style(hover_row)
+        .on_press_maybe(msg)
+        .padding([6, 6])
         .width(Fill)
         .into()
     }

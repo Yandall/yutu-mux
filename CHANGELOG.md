@@ -5,7 +5,7 @@
 ### Added
 
 - Add to playlist dialog: song and album menus open a searchable list
-  of your playlists with Add / Remove buttons (`ctl save-to`).
+  of your playlists; tap one to check or uncheck it (`ctl save-to`).
 
 - Search history: focusing the empty search box lists your recent
   YouTube Music searches, synced with your account (#206).
