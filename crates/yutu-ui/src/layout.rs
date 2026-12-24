@@ -213,8 +213,10 @@ pub(crate) const LYRICS_VIEW_SCALE: f32 = 1.35;
 pub(crate) const LYRIC_FADE_START: f32 = 0.2;
 /// Opacity factor left at the viewport's top and bottom edges.
 pub(crate) const LYRIC_FADE_FLOOR: f32 = 0.08;
-/// Unsynced lyric text size in the Now Playing / Lyrics page views.
-pub(crate) const PLAIN_LYRIC_SIZE: f32 = 16.0;
+/// Even opacity of lyrics with no current line (unsynced text, or a
+/// song that is not playing): between the synced current line and its
+/// neighbors, so the text reads without any line looking highlighted.
+pub(crate) const STATIC_LYRIC_ALPHA: f32 = 0.85;
 /// Horizontal chrome beside lyric text (8px button padding; lines are
 /// centered with no icon rail, in the mini player's style).
 pub(crate) const LYRIC_ROW_CHROME: f32 = 8.0;
