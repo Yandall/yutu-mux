@@ -238,6 +238,8 @@ pub enum VideoMsg {
     PipResizeEnd,
     /// The PiP's close button: closes it, focus stays where it was.
     PipClose,
+    /// macOS: the app gave up activation, the PiP can close now.
+    PipCloseYielded(iced::window::Id),
     /// The PiP window took a new size.
     PipResized(iced::Size),
     /// A PiP resize went quiet (resize sequence, size it stopped at).
@@ -482,6 +484,11 @@ impl AppState {
             VideoMsg::PipResizeMove(at) => return self.pip_resize_move(at),
             VideoMsg::PipResizeEnd => self.video.pip_drag = None,
             VideoMsg::PipClose => return self.close_pip_keep_focus(),
+            VideoMsg::PipCloseYielded(id) => {
+                if self.video.pip == Some(id) {
+                    return self.set_video_pip(false);
+                }
+            }
             VideoMsg::PipBack => {
                 self.drawer_open = true;
                 let close = self.set_video_pip(false);
@@ -782,6 +789,23 @@ impl AppState {
     /// hand it to the main window). Back to app is the one that brings
     /// the app forward.
     fn close_pip_keep_focus(&mut self) -> iced::Task<Message> {
+        // macOS: closing a key window promotes our main window; hand
+        // activation to the app behind first, like the mini player's
+        // Close. The PiP keeps drawing until then (`PipCloseYielded`).
+        #[cfg(target_os = "macos")]
+        if let Some(id) = self.video.pip {
+            if crate::mini_player::MiniPlatform::detect().yield_on_close() {
+                return iced::window::run(id, |_| {
+                    yutu_desktop::macos_window::yield_activation();
+                })
+                .then(move |()| {
+                    crate::mini_player::wait_until_inactive(
+                        id,
+                        Message::Video(VideoMsg::PipCloseYielded(id)),
+                    )
+                });
+            }
+        }
         #[cfg(target_os = "linux")]
         if let Some(id) = self.video.pip {
             if crate::mini_player::MiniPlatform::detect().hyprland() {
@@ -1015,6 +1039,7 @@ impl AppState {
                 self.language.video_exit_fullscreen(),
                 false,
                 Message::Video(VideoMsg::Fullscreen(false)),
+                iced::widget::tooltip::Position::Top,
             )
         } else {
             overlay_button(
@@ -1022,6 +1047,7 @@ impl AppState {
                 self.language.video_fullscreen(),
                 false,
                 Message::Video(VideoMsg::Fullscreen(true)),
+                iced::widget::tooltip::Position::Top,
             )
         };
         let pip_open = self.video.pip.is_some();
@@ -1030,6 +1056,7 @@ impl AppState {
             self.language.video_pip(),
             pip_open,
             Message::Video(VideoMsg::Pip(!pip_open)),
+            iced::widget::tooltip::Position::Top,
         );
         container(row![pip, fs].spacing(6))
             .width(iced::Length::Fill)
@@ -1290,12 +1317,14 @@ impl AppState {
                         self.language.video_pip_back(),
                         false,
                         Message::Video(VideoMsg::PipBack),
+                        iced::widget::tooltip::Position::Bottom,
                     ),
                     overlay_button(
                         "x",
                         self.language.mini_close(),
                         false,
                         Message::Video(VideoMsg::PipClose),
+                        iced::widget::tooltip::Position::Bottom,
                     ),
                 ]
                 .spacing(6),
@@ -1514,12 +1543,14 @@ fn face_segment(active: bool, status: iced::widget::button::Status) -> iced::wid
 }
 
 /// Round icon button over the picture: light glyph on a dark disc
-/// (accent disc while its window is open), tooltip above.
+/// (accent disc while its window is open), tooltip at `tip` (below
+/// for buttons along a window's top edge: no room above them).
 fn overlay_button(
     name: &'static str,
     label: String,
     active: bool,
     msg: Message,
+    tip: iced::widget::tooltip::Position,
 ) -> iced::Element<'static, Message> {
     use iced::widget::{button, text, tooltip};
     let fg = if active { tk().on_accent } else { ART_FG };
@@ -1545,7 +1576,7 @@ fn overlay_button(
         })
         .on_press(msg)
         .padding(8);
-    tooltip(btn, text(label).size(12), tooltip::Position::Top)
+    tooltip(btn, text(label).size(12), tip)
         .gap(6)
         .style(|_: &iced::Theme| iced::widget::container::Style {
             background: Some(iced::Background::Color(tk().surface)),

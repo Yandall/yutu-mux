@@ -459,7 +459,8 @@
   follows the pointer (`pip_drag_size`, top-left fixed); a size off
   the aspect still snaps once it settles (`pip_snap`). PiP Close
   never raises the main window (Hyprland: focus returns to the
-  previous `focusHistoryID` window); Back to app does. Quality
+  previous `focusHistoryID` window; macOS: yields activation first,
+  like the mini player's Close); Back to app does. Quality
   (`video_quality` pref, `VIDEO_HEIGHTS`): a showing video keeps
   playing while the new stream opens on a standby engine parked
   `SWITCH_LEAD_SECS` (1s) ahead (`switch_step`), doubling per missed

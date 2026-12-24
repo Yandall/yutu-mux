@@ -282,18 +282,25 @@ const MINI_YIELD_TRIES: u8 = 15;
 #[cfg(target_os = "macos")]
 const MINI_YIELD_POLL_MS: u64 = 20;
 
-/// macOS: send `MiniCloseYielded` once the app is no longer active
-/// (activation moves asynchronously), or after the last try.
+/// macOS: send `done` once the app is no longer active (activation
+/// moves asynchronously), or after [`MINI_YIELD_TRIES`] checks of
+/// window `id` (the window about to close).
 #[cfg(target_os = "macos")]
-fn wait_until_inactive(id: iced::window::Id, tries: u8) -> iced::Task<Message> {
+pub(crate) fn wait_until_inactive(id: iced::window::Id, done: Message) -> iced::Task<Message> {
+    poll_inactive(id, MINI_YIELD_TRIES, done)
+}
+
+#[cfg(target_os = "macos")]
+fn poll_inactive(id: iced::window::Id, tries: u8, done: Message) -> iced::Task<Message> {
     iced::window::run(id, |_| yutu_desktop::macos_window::app_is_active()).then(move |active| {
         if !active || tries == 0 {
-            return iced::Task::done(Message::MiniCloseYielded(id));
+            return iced::Task::done(done.clone());
         }
+        let done = done.clone();
         iced::Task::future(tokio::time::sleep(std::time::Duration::from_millis(
             MINI_YIELD_POLL_MS,
         )))
-        .then(move |_| wait_until_inactive(id, tries - 1))
+        .then(move |_| poll_inactive(id, tries - 1, done.clone()))
     })
 }
 
@@ -1242,7 +1249,7 @@ impl AppState {
             // app is really inactive; `MiniCloseYielded` closes it.
             let id = mini.id;
             return iced::window::run(id, |_| yutu_desktop::macos_window::yield_activation())
-                .then(move |_| wait_until_inactive(id, MINI_YIELD_TRIES));
+                .then(move |_| wait_until_inactive(id, Message::MiniCloseYielded(id)));
         }
         self.close_mini_behind()
     }
