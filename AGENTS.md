@@ -33,7 +33,8 @@
 - Dependency rule (hard): `yutu-ui -> yutu-player -> yutu-core`.
   `yutu-desktop` and `yutu-cast` depend only on `yutu-core`
   (`yutu-ui` uses `yutu-cast` behind the default `cast` feature).
-  Only `yutu-mux-login` may use wry/tao: the app binary spawns it and
+  Only `yutu-mux-login` may use wry/tao (sign-in window, hidden lyrics
+  check): the app binary spawns it and
   must never link a web engine (`tests/link_check.rs`). No cycles.
   UI never touches HTTP or audio directly: it goes through traits/tasks.
 
@@ -76,11 +77,21 @@
   Cookies reach yt-dlp only via `cookie_jar.rs` (private 0700 dir,
   0600 file, `.youtube.com` rows, removed after the run): never argv/env.
 - Lyrics: **LRCLIB** (free, no credentials) default, plus **Better
-  Lyrics** via its community service Unison (`better_lyrics.rs`, by
-  video id, no token; TTML/LRC flattened to line timing). The main
-  Better Lyrics API needs a Cloudflare Turnstile token: never solve or
-  proxy it; its `/translate` is a Google relay, also unused. TTML word
-  spans become `LyricLine::words`, transliterations `romanized`. No
+  Lyrics**. Its full API (`better_lyrics_api.rs`: golyrics/BiniLyrics
+  TTML, QQ QRC, KuGou, LRCLIB in one SSE answer, richest kept) needs a
+  24 h session from Cloudflare Turnstile on the API's own `/challenge`
+  page, which `yutu-mux-login --lyrics-check` loads in a window that is
+  never shown, like the extension's zero-size frame (`better_lyrics_full`
+  pref, on by default, `ctl lyrics full-catalog`). The real page runs
+  as itself: never fake, solve, spoof or disguise the check (no UA or
+  stealth tricks, no solver services, no proxies); when it wants a
+  person the open Unison catalog (`better_lyrics.rs`, by video id, no
+  token) answers and the check rests (`check_backoff`). Never show a
+  window or prompt for it. Session file `<data>/better-lyrics-session`
+  (`0600`), renewed an hour early, dropped on 401/403. Spicy Lyrics
+  answers are ignored (30-day storage terms). `/translate` is a Google
+  relay, unused. TTML word spans and QRC syllables become
+  `LyricLine::words`, transliterations `romanized`. No
   Genius/Musixmatch for MVP.
 - No mock data in the app. Real search, real click-to-play, real queue.
   `MockBackend` exists only for tests.
@@ -278,6 +289,13 @@
   on screen and playing (`karaoke_running`) and only in the
   free-running clock state (drag, load, queued seek, seek hold and
   pause keep their own clocks). Line-timed providers look as before.
+  The current verse's romaji sweeps too (`romaji_sung_levels`): a
+  provider's timed transliteration on its own clock
+  (`LyricLine::romanized_words`), generated romaji following the
+  verse's fill word by word (`RomajiWord` char ranges from the
+  analyzer, `follow_levels`, sampled inside each word only). Each map
+  entry knows its source (`RomajiLine`, `RomajiSource`); `debug-panel`
+  builds tag romaji lines `[API]` / `[auto]`.
 - **Control socket** (`docs/CONTROL.md`): opt-in only (`--control` /
   `YUTU_CONTROL=1`), Unix socket `0600` in a `0700` dir, no TCP.
   Commands parse in `yutu_core::control` and execute in
@@ -603,6 +621,9 @@ cargo test -p yutu-ui --lib layout_snapshots -- --ignored
   LRCLIB fetch.
 - `crates/yutu-core/src/better_lyrics.rs`: Better Lyrics (Unison) fetch,
   TTML flattening to line timing.
+- `crates/yutu-core/src/better_lyrics_api.rs`: Better Lyrics full API
+  (session, hidden check runner, SSE pick, QRC);
+  `src/login/lyrics_check.rs`: the hidden check itself.
 - `crates/yutu-core/src/theme.rs`: theme file model (palette keys,
   derivation, contrast, folder scan, art accent picking).
 - `crates/yutu-core/src/theme_style.rs`: the non-color sections

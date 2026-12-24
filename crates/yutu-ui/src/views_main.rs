@@ -2231,6 +2231,13 @@ impl AppState {
                     } else {
                         None
                     };
+                    // Its romaji sweeps along (own timing or following
+                    // the verse).
+                    let romaji_levels = if is_current {
+                        self.romaji_sung_levels(l, levels.as_deref())
+                    } else {
+                        None
+                    };
                     let line: iced::Element<'_, Message> = match levels {
                         // Word timing: the current verse sweeps.
                         Some(levels) => karaoke_text(
@@ -2248,7 +2255,14 @@ impl AppState {
                             .font(font)
                             .into(),
                     };
-                    let verse = self.verse_with_romaji_broken(line, &l.text, size, alpha, col_w);
+                    let verse = self.verse_with_romaji_sweeping(
+                        line,
+                        &l.text,
+                        size,
+                        alpha,
+                        col_w,
+                        romaji_levels,
+                    );
                     // Id'd wrapper: the drawer follow measures the live
                     // row through it (exact wrap, no estimate).
                     let row_el: iced::Element<'_, Message> = container(
@@ -3615,6 +3629,7 @@ impl AppState {
                         dropdown(face, menu).into()
                     }),
                     self.romaji_settings(),
+                    self.better_lyrics_settings(),
                     text(self.language.appearance_section()).size(17),
                     self.theme_settings(),
                     text(self.language.display_font()).size(13),

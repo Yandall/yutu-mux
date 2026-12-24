@@ -203,6 +203,8 @@ impl AppState {
             "lyrics": {
                 "romaji": self.lyrics_romaji,
                 "romaji_setup": format!("{:?}", self.romaji_setup).to_ascii_lowercase(),
+                "full_catalog": self.better_lyrics_full,
+                "full_catalog_state": self.better_lyrics_full_state(),
             },
             "report_plays": self.report_plays,
             "theme": self.control_theme(),
@@ -745,6 +747,9 @@ impl AppState {
                     want.unwrap_or(!self.lyrics_romaji),
                 )]
             }
+            Command::LyricsFullCatalog(want) => vec![Message::SetBetterLyricsFull(
+                want.unwrap_or(!self.better_lyrics_full),
+            )],
             Command::LyricsFollow => vec![Message::LyricsResumeFollow],
             Command::ReportPlays(want) => {
                 vec![Message::SetReportPlays(want.unwrap_or(!self.report_plays))]

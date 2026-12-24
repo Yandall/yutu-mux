@@ -107,6 +107,7 @@ impl AppState {
             lyrics_provider: LyricsProvider::Lrclib,
             lyrics_manual: HashSet::new(),
             lyrics_romaji: false,
+            better_lyrics_full: true,
             report_plays: true,
             report_listened: 0.0,
             report_sent: false,
@@ -541,6 +542,11 @@ impl AppState {
             }
             state.lyrics_romaji =
                 store.get_pref("lyrics_romaji").unwrap_or(None).as_deref() == Some("1");
+            state.better_lyrics_full = store
+                .get_pref("better_lyrics_full")
+                .unwrap_or(None)
+                .as_deref()
+                != Some("0");
             state.report_plays =
                 store.get_pref("report_plays").unwrap_or(None).as_deref() != Some("0");
         }
@@ -625,6 +631,9 @@ impl AppState {
         // Romaji kept on: load the dictionary built on first enable (a
         // missing one downloads again, e.g. after a data dir wipe).
         init.push(state.romaji_setup_task());
+        // Better Lyrics' browser check, hidden, so the first song finds
+        // the full catalog ready.
+        init.push(state.better_lyrics_boot_task());
         (state, iced::Task::batch(init))
     }
 

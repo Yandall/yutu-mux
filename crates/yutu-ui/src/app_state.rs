@@ -138,6 +138,9 @@ pub struct AppState {
     pub(crate) lyrics_manual: HashSet<String>,
     /// Romaji under Japanese lyrics (persisted `lyrics_romaji` pref).
     pub(crate) lyrics_romaji: bool,
+    /// Better Lyrics' full catalog (persisted `better_lyrics_full`
+    /// pref, on by default; see `better_lyrics.rs`).
+    pub(crate) better_lyrics_full: bool,
     /// Report plays to YouTube Music (persisted `report_plays` pref,
     /// on by default; see `play_report.rs`).
     pub(crate) report_plays: bool,
@@ -149,7 +152,7 @@ pub struct AppState {
     pub(crate) romaji_setup: RomajiSetup,
     /// Romanized lyric lines keyed by line text (`None`: nothing to
     /// romanize), filled when lyrics land, read by every lyrics view.
-    pub(crate) romaji_lines: HashMap<String, Option<String>>,
+    pub(crate) romaji_lines: HashMap<String, Option<crate::romaji::RomajiLine>>,
     /// Loaded analyzer (set up on first enable, see `romaji.rs`).
     #[cfg(feature = "romaji")]
     pub(crate) romanizer: Option<RomanizerHandle>,
