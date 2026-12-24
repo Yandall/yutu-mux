@@ -4,6 +4,13 @@
 
 ### Added
 
+- Song info in the song menu: album, artist, length and the song's
+  credits (who performed, wrote and produced it) (#204).
+- The lyrics end with the song's credits, like a footnote, when
+  YouTube Music knows them (#204).
+- Album info and Artist info in the album and artist menus: release,
+  length, audience, views and the album notes or artist biography (#204).
+- `ctl info` opens the song, album or artist info from scripts (#204).
 - Home shows the YouTube Music home built for you (Quick picks, Listen
   again, mixes, new releases...), with the mood chips on top (#190).
 - `ctl home reload` and `ctl home chip <name|off>` for the new Home.

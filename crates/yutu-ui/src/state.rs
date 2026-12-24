@@ -647,6 +647,8 @@ pub enum Message {
     /// Recognize song dialog and runs (`recognize.rs`).
     #[cfg(feature = "recognize")]
     Recognize(crate::recognize::RecognizeMsg),
+    /// Song / album / artist info dialog (`info.rs`).
+    Info(crate::info::InfoMsg),
     Navigate(Route),
     /// Open a URL in the system browser (About page links).
     OpenUrl(String),

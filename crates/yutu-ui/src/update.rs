@@ -33,6 +33,7 @@ impl AppState {
             Message::Recognize(_) => {
                 unreachable!("recognize messages are dispatched in update()")
             }
+            Message::Info(_) => unreachable!("info messages are dispatched in update()"),
             Message::PlayTrack(_) | Message::EnqueueTrack(_) => {
                 unreachable!("play actions are dispatched in update()")
             }
@@ -2810,6 +2811,11 @@ impl AppState {
                 #[cfg(feature = "recognize")]
                 if self.recognize.open {
                     return self.update_recognize(crate::recognize::RecognizeMsg::Close);
+                }
+                // The info dialog sits right under it.
+                if self.info.open.is_some() {
+                    self.info.open = None;
+                    return iced::Task::none();
                 }
                 // Topmost first: the confirm dialogs render above the
                 // credentials dialog, so Esc dismisses them first.

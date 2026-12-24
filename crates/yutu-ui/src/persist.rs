@@ -368,6 +368,8 @@ impl AppState {
             self.lyrics_loading.insert(key);
             tasks.push(Self::lyrics_task(t.clone(), provider));
         }
+        // Credits ride along: the lyrics views end with them.
+        tasks.extend(self.credits_fetch(&t.id));
         tasks
     }
 

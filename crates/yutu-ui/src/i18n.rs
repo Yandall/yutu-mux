@@ -1859,6 +1859,76 @@ impl Language {
     pub fn scrobbled_to(self, target: &str) -> String {
         self.tr_args("scrobbled-to", &[("target", target)])
     }
+    // Info dialogs and the lyrics credits footnote.
+    pub fn song_info(self) -> String {
+        self.tr("song-info")
+    }
+    pub fn album_info(self) -> String {
+        self.tr("album-info")
+    }
+    pub fn artist_info(self) -> String {
+        self.tr("artist-info")
+    }
+    pub fn info_credits(self) -> String {
+        self.tr("info-credits")
+    }
+    pub fn info_loading(self) -> String {
+        self.tr("info-loading")
+    }
+    pub fn info_no_credits(self) -> String {
+        self.tr("info-no-credits")
+    }
+    pub fn info_no_details(self) -> String {
+        self.tr("info-no-details")
+    }
+    pub fn info_failed(self) -> String {
+        self.tr("info-failed")
+    }
+    pub fn info_album(self) -> String {
+        self.tr("info-album")
+    }
+    pub fn info_artist(self) -> String {
+        self.tr("info-artist")
+    }
+    pub fn info_length(self) -> String {
+        self.tr("info-length")
+    }
+    pub fn info_plays(self) -> String {
+        self.tr("info-plays")
+    }
+    pub fn info_type(self) -> String {
+        self.tr("info-type")
+    }
+    pub fn info_type_song(self) -> String {
+        self.tr("info-type-song")
+    }
+    pub fn info_type_video(self) -> String {
+        self.tr("info-type-video")
+    }
+    pub fn info_explicit(self) -> String {
+        self.tr("info-explicit")
+    }
+    pub fn info_release(self) -> String {
+        self.tr("info-release")
+    }
+    pub fn info_tracks(self) -> String {
+        self.tr("info-tracks")
+    }
+    pub fn info_audience(self) -> String {
+        self.tr("info-audience")
+    }
+    pub fn info_views(self) -> String {
+        self.tr("info-views")
+    }
+    pub fn info_subscribers(self) -> String {
+        self.tr("info-subscribers")
+    }
+    pub fn info_about(self) -> String {
+        self.tr("info-about")
+    }
+    pub fn info_close(self) -> String {
+        self.tr("info-close")
+    }
     // Cast picker and session.
     pub fn recognize_song(self) -> String {
         self.tr("recognize-song")

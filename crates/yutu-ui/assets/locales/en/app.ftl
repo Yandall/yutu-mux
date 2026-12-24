@@ -586,3 +586,29 @@ recognize-offline = Couldn't reach the recognition service. Check the connection
 recognize-rate-limited = Too many tries. Wait { $secs } s and listen again.
 recognize-recorder-failed = Recording stopped unexpectedly. Listen again to retry.
 recognize-privacy = Only a fingerprint of the sound is sent, never the recording.
+
+## Info dialogs (song, album and artist menus) and the lyrics credits
+
+song-info = Song info
+album-info = Album info
+artist-info = Artist info
+info-credits = Credits
+info-loading = Loading details…
+info-no-credits = YouTube Music lists no credits for this song.
+info-no-details = YouTube Music has no details for this one.
+info-failed = Couldn't load the details. Check the connection.
+info-album = Album
+info-artist = Artist
+info-length = Length
+info-plays = Plays
+info-type = Type
+info-type-song = Song
+info-type-video = Music video
+info-explicit = Explicit
+info-release = Release
+info-tracks = Tracks
+info-audience = Audience
+info-views = Views
+info-subscribers = Subscribers
+info-about = About
+info-close = Close

@@ -17,7 +17,9 @@ use std::sync::{Arc, Mutex};
 use yutu_core::control::CastArg;
 #[cfg(feature = "recognize")]
 use yutu_core::control::RecognizeArg;
-use yutu_core::control::{Command, HomeArg, MiniArg, PlaylistSyncArg, RepeatArg, ThemeArg};
+use yutu_core::control::{
+    Command, HomeArg, InfoArg, MiniArg, PlaylistSyncArg, RepeatArg, ThemeArg,
+};
 use yutu_core::Track;
 
 /// What the handler sends back to the socket task.
@@ -883,6 +885,30 @@ impl AppState {
                 )]
             }
             Command::LyricsFollow => vec![Message::LyricsResumeFollow],
+            Command::Info(arg) => {
+                use crate::info::{InfoMsg, InfoTarget};
+                let target = match arg {
+                    InfoArg::Show => {
+                        reply.ok(self.control_info());
+                        return iced::Task::none();
+                    }
+                    InfoArg::Close => None,
+                    InfoArg::Song(Some(id)) => Some(InfoTarget::Song(id)),
+                    InfoArg::Song(None) => match self.queue.current() {
+                        Some(t) => Some(InfoTarget::Song(t.id.clone())),
+                        None => {
+                            reply.err("nothing is playing (pass a song id)");
+                            return iced::Task::none();
+                        }
+                    },
+                    InfoArg::Album(id) => Some(InfoTarget::Album(id)),
+                    InfoArg::Artist(id) => Some(InfoTarget::Artist(id)),
+                };
+                match target {
+                    Some(t) => vec![Message::Info(InfoMsg::Open(t))],
+                    None => vec![Message::Info(InfoMsg::Close)],
+                }
+            }
             Command::Home(HomeArg::Reload) => vec![Message::ReloadHome],
             Command::Home(HomeArg::Chip(None)) => vec![Message::HomeChip(None)],
             Command::Home(HomeArg::Chip(Some(name))) => {

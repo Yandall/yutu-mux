@@ -322,6 +322,7 @@ impl AppState {
             cast: Default::default(),
             #[cfg(feature = "recognize")]
             recognize: Default::default(),
+            info: Default::default(),
             scrobble_modal_open: false,
             artwork: HashMap::new(),
             artwork_loading: HashSet::new(),

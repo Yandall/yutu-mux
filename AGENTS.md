@@ -462,6 +462,18 @@
   default) filters browse lists, recommendations and bulk plays
   through `hides_track` / `drop_hidden`; history and the existing
   queue stay as they are, and hiding never edits a playlist.
+- **Info dialogs + lyrics credits** (`yutu_core::raw_info`,
+  `yutu-ui/src/info.rs`): song, album and artist menus end with an
+  info entry (`InfoMsg::Open`, `ctl info`) opening one modal dialog.
+  Song credits are YouTube Music's own (`MPTC<videoId>` browse,
+  anonymous, roles worded by the server in the UI language), fetched
+  once per song alongside its lyrics (`start_lyrics_fetch`) and shown
+  as a footnote after the last lyric row in `lyrics_content_in` (after
+  every row, so follow geometry never moves; not in the mini ticker).
+  Album notes are a raw browse of the album id; the artist About rides
+  the artist page parse (`ArtistPage.about`). `info_sync` (after every
+  update) starts a read once an album browse id or artist channel
+  lands. Wikipedia prose keeps its CC-BY-SA source line as a link.
 - **MPRIS**: `PlayerCommand` inbox drained on Tick (≤0.5s lag) +
   1Hz `PropertiesChanged` watch loop with `Rate`. Must support
   play/pause/next/prev/seek/volume/shuffle/loop and track the timeline.
