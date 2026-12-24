@@ -6259,13 +6259,26 @@ fn fullscreen_resume_pill_sits_above_the_bar_reveal_band() {
     assert_eq!(s.resume_pill_lift(), 0.0);
     s.np_fullscreen = true;
     s.np_fs_anim = 1.0;
-    // Fullscreen: the lyrics end `side` above the window edge, and the
-    // pill (16px off that) clears the band that reveals the bar.
-    let (side, _, _) = density_pads();
-    let pill_bottom = 900.0 - side - 16.0 - s.resume_pill_lift();
+    // Fullscreen: the lyrics reach the window edge (no padding), and
+    // the pill (16px off it) clears the band that reveals the bar.
+    assert_eq!(s.np_edge_pad(), 0.0);
+    let pill_bottom = 900.0 - 16.0 - s.resume_pill_lift();
     assert!(pill_bottom < 900.0 - s.player_zone_h() - NP_FULLSCREEN_BAR_SLACK);
     s.cursor = Some(iced::Point::new(800.0, pill_bottom - 10.0));
     assert!(!s.np_fullscreen_bar_shown());
+}
+
+#[test]
+fn resume_pill_follows_the_lyrics_alignment() {
+    // Two columns: left-aligned verses, the pill centers a third in.
+    let mut s = synced_state(1.0);
+    let _ = s.update(Message::WindowResized(iced::Size::new(1600.0, 900.0)));
+    assert!(s.np_two_col());
+    let pad = s.resume_pill_right_pad();
+    assert!((pad - s.lyrics_col_w() * RESUME_PILL_RIGHT_FRAC).abs() < 0.01);
+    // One column: centered verses, centered pill.
+    let _ = s.update(Message::WindowResized(iced::Size::new(700.0, 900.0)));
+    assert_eq!(s.resume_pill_right_pad(), 0.0);
 }
 
 #[test]
@@ -18247,6 +18260,11 @@ fn now_playing_fullscreen_follows_the_drawer() {
     assert_eq!(s.np_fs_anim, 1.0);
     assert!(s.center_width() > mid);
     assert!(s.np_two_col());
+    // Edge to edge: no window padding, square sheet corners.
+    assert_eq!(s.center_width(), 1280.0);
+    assert_eq!(s.np_edge_pad(), 0.0);
+    assert_eq!(s.np_top_pad(16.0), 0.0);
+    assert_eq!(s.np_sheet_r(), 0.0);
     // Esc leaves fullscreen first: the chrome slides back before the
     // window leaves fullscreen mode.
     let _ = s.update(Message::CloseContext);

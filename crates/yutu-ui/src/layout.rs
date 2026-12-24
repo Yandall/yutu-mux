@@ -592,9 +592,9 @@ impl AppState {
         let gap = |w: f32| if w > 0.0 { w + panel_gap() } else { 0.0 };
         // Fullscreen Now Playing: the panel slots slide away with it.
         let k = self.np_chrome();
+        // The window edge padding goes with them (edge to edge).
         (self.window_w()
-            - window_pad_x()
-            - (gap(self.sidebar_slot_w()) + gap(self.right_slot_w())) * k)
+            - (window_pad_x() + gap(self.sidebar_slot_w()) + gap(self.right_slot_w())) * k)
             .max(0.0)
     }
 
@@ -728,17 +728,24 @@ impl AppState {
     /// Height of the center body under the header, above the player.
     fn np_body_h(&self) -> f32 {
         let wh = self.window.map(|s| s.height).unwrap_or(800.0);
-        let (side, top, gap) = density_pads();
-        // Fullscreen: no header band, the hover player bar floats over
-        // (both glide away with the chrome).
+        let (_, top, gap) = density_pads();
+        // Fullscreen: no header band and no edge padding, the hover
+        // player bar floats over (all glide away with the chrome).
         let k = self.np_chrome();
-        wh - self.np_top_pad(side, top) - side - (gap + self.player_zone_h()) * k
+        wh - self.np_top_pad(top) - self.np_edge_pad() - (gap + self.player_zone_h()) * k
     }
 
-    /// Window top padding: the roomy top in the windowed layout, the
-    /// plain side padding once fullscreen Now Playing hides the header.
-    pub(crate) fn np_top_pad(&self, side: f32, top: f32) -> f32 {
-        side + (top - side) * self.np_chrome()
+    /// Window top padding: the roomy top in the windowed layout, none
+    /// once fullscreen Now Playing hides the header (edge to edge).
+    pub(crate) fn np_top_pad(&self, top: f32) -> f32 {
+        top * self.np_chrome()
+    }
+
+    /// Window side and bottom padding: the theme's in the windowed
+    /// layout, none in fullscreen Now Playing (no gradient shows
+    /// around the sheet), eased in between.
+    pub(crate) fn np_edge_pad(&self) -> f32 {
+        density_pads().0 * self.np_chrome()
     }
 
     /// How much of the windowed chrome (panels, header, player bar)
@@ -927,6 +934,9 @@ pub(crate) const DRAWER_TOP_RESERVE: f32 = 46.0;
 /// Fullscreen Now Playing: how far above the player bar's band the
 /// cursor already reveals it.
 pub(crate) const NP_FULLSCREEN_BAR_SLACK: f32 = 40.0;
+/// Share of the two-column lyrics width cut from the right of the
+/// "Back to autoscroll" pill's centering box (pill center at 35%).
+pub(crate) const RESUME_PILL_RIGHT_FRAC: f32 = 0.3;
 /// Fullscreen hover player bar slide duration.
 pub(crate) const NP_FS_BAR_MS: f32 = 220.0;
 /// Center content cap on very wide windows (body only, header stays

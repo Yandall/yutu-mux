@@ -2487,9 +2487,19 @@ impl AppState {
     /// the cursor reveals the hover player bar, so the pill sits above
     /// that band (reaching for it never slides the bar over it).
     pub(crate) fn resume_pill_lift(&self) -> f32 {
-        let (side, _, _) = density_pads();
-        let band = self.player_zone_h() + NP_FULLSCREEN_BAR_SLACK - side;
-        band.max(0.0) * (1.0 - self.np_chrome())
+        (self.player_zone_h() + NP_FULLSCREEN_BAR_SLACK) * (1.0 - self.np_chrome())
+    }
+
+    /// Right inset of the "Back to autoscroll" pill's centering box:
+    /// two-column lyrics start at the left edge, so the pill centers
+    /// under where verses read (a third of the column in), not in the
+    /// middle of the mostly empty column. Zero for centered lyrics.
+    pub(crate) fn resume_pill_right_pad(&self) -> f32 {
+        if self.np_two_col() {
+            self.lyrics_col_w() * RESUME_PILL_RIGHT_FRAC
+        } else {
+            0.0
+        }
     }
 
     fn with_resume_follow<'a>(
@@ -2524,6 +2534,7 @@ impl AppState {
             .align_y(iced::alignment::Vertical::Bottom)
             .padding(iced::Padding {
                 bottom: 16.0 + self.resume_pill_lift(),
+                right: self.resume_pill_right_pad(),
                 ..iced::Padding::ZERO
             });
         // The stack takes the scroller's size (first layer), so the
@@ -4987,10 +4998,10 @@ impl AppState {
         // Roomier top padding so the header never hugs the window
         // edge (sides/bottom stay tight).
         .padding(iced::Padding {
-            top: self.np_top_pad(side, top),
-            left: side,
-            right: side,
-            bottom: side,
+            top: self.np_top_pad(top),
+            left: self.np_edge_pad(),
+            right: self.np_edge_pad(),
+            bottom: self.np_edge_pad(),
         })
         .into();
         (base, window_popup)
@@ -6136,12 +6147,12 @@ impl AppState {
                     .content_fit(iced::ContentFit::Cover)
                     .filter_method(image::FilterMethod::Linear)
                     .opacity(NP_BACKDROP_OPACITY)
-                    .border_radius(tk().shape.card)
+                    .border_radius(self.np_sheet_r())
                     .width(Fill)
                     .height(Fill)
                     .into(),
                 container(Space::new())
-                    .style(np_backdrop_veil({
+                    .style(np_backdrop_veil(self.np_sheet_r(), {
                         let p = &self.active_theme().palette;
                         let tones = self.queue.current().and_then(|t| self.track_blur_tone(t));
                         backdrop_veil_floor(tones, p.text, p.surface, NP_BACKDROP_OPACITY)
@@ -6179,7 +6190,7 @@ impl AppState {
         };
         let layers: Vec<iced::Element<'_, Message>> = vec![
             container(Space::new())
-                .style(card_bg)
+                .style(np_sheet_bg(self.np_sheet_r(), self.np_chrome()))
                 .width(Fill)
                 .height(Fill)
                 .into(),
@@ -6189,6 +6200,12 @@ impl AppState {
             content.into(),
         ];
         Stack::with_children(layers).width(Fill).height(Fill).into()
+    }
+
+    /// Now Playing sheet corner radius: the card's, flattening to
+    /// square as fullscreen takes the sheet to the window edges.
+    pub(crate) fn np_sheet_r(&self) -> f32 {
+        tk().shape.card * self.np_chrome()
     }
 
     /// Now Playing sheet that overlays the center column (drawer slide).
