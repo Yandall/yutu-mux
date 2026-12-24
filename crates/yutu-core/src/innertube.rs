@@ -1848,9 +1848,16 @@ impl<'q, 'a> ytmapi_rs::continuations::ParseFromContinuable<TolerantPlaylistQuer
 /// `None` on the last page or unparseable JSON.
 pub(crate) fn playlist_continuation_token(raw: &str) -> Option<String> {
     let value: serde_json::Value = serde_json::from_str(raw).ok()?;
-    let shelf = value.pointer(
-        "/contents/twoColumnBrowseResultsRenderer/secondaryContents/sectionListRenderer/contents/0/musicPlaylistShelfRenderer",
-    );
+    let shelf = value
+        .pointer(
+            "/contents/twoColumnBrowseResultsRenderer/secondaryContents/sectionListRenderer/contents/0/musicPlaylistShelfRenderer",
+        )
+        .or_else(|| {
+            // Artist song shelves can come in the single-column layout.
+            value.pointer(
+                "/contents/singleColumnBrowseResultsRenderer/tabs/0/tabRenderer/content/sectionListRenderer/contents/0/musicPlaylistShelfRenderer",
+            )
+        });
     let rows = shelf
         .and_then(|s| s.get("contents"))
         .or_else(|| {

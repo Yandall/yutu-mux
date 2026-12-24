@@ -143,6 +143,8 @@
   playlist has another sort saved on the website.
 - Reordering one of your YouTube Music playlists by drag now saves the
   new order to YouTube Music too.
+- Artist "Show all" now lists every song of the artist's top songs,
+  not just the first 100 (#194).
 - One of your playlists opened from search or a pasted link now shows
   its full page (rename, delete, sort, search) like the sidebar (#185).
 - Other people's playlists show their length in hours and minutes
