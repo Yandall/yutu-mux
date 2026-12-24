@@ -75,6 +75,10 @@ pub(crate) struct InfoUi {
     /// Artist channels this dialog asked a page for: a page that never
     /// lands reads as failed instead of being asked for again in a loop.
     pub(crate) artist_asked: HashSet<String>,
+    /// Format each song played this run streamed as (codec, bitrate,
+    /// sample rate), read from the stream URL or the fetched bytes.
+    pub(crate) stream_formats: HashMap<String, yutu_core::AudioFormat>,
+    formats_order: Vec<String>,
 }
 
 impl InfoUi {
@@ -86,6 +90,17 @@ impl InfoUi {
         while self.credits_order.len() > CREDITS_CAP {
             let old = self.credits_order.remove(0);
             self.credits.remove(&old);
+        }
+    }
+
+    /// Remembers what a song played as (newest wins, oldest go first).
+    pub(crate) fn put_stream_format(&mut self, id: &str, format: yutu_core::AudioFormat) {
+        if self.stream_formats.insert(id.to_string(), format).is_none() {
+            self.formats_order.push(id.to_string());
+        }
+        while self.formats_order.len() > CREDITS_CAP {
+            let old = self.formats_order.remove(0);
+            self.stream_formats.remove(&old);
         }
     }
 
@@ -451,6 +466,10 @@ impl AppState {
         if let Some(plays) = t.plays.as_deref().filter(|p| !p.is_empty()) {
             rows.push(fact_row(self.language.info_plays(), plays.to_string()));
         }
+        // Only songs played this run: the stream picked tells the quality.
+        if let Some(format) = self.info.stream_formats.get(&t.id) {
+            rows.push(fact_row(self.language.info_audio(), format.label()));
+        }
         iced::widget::column(rows).spacing(8).into()
     }
 
@@ -637,6 +656,7 @@ impl AppState {
                 "kind": "song",
                 "id": id,
                 "title": self.find_track(id).map(|t| t.title.clone()),
+                "audio": self.info.stream_formats.get(id).map(|f| f.label()),
                 "credits": credits_json(id),
             }),
             Some(InfoTarget::Album(route)) => {

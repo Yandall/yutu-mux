@@ -1924,6 +1924,9 @@ impl Language {
     pub fn info_plays(self) -> String {
         self.tr("info-plays")
     }
+    pub fn info_audio(self) -> String {
+        self.tr("info-audio")
+    }
     pub fn info_type(self) -> String {
         self.tr("info-type")
     }

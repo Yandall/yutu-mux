@@ -610,6 +610,7 @@ info-album = Álbum
 info-artist = Artista
 info-length = Duración
 info-plays = Reproducciones
+info-audio = Audio
 info-type = Tipo
 info-type-song = Canción
 info-type-video = Video musical
