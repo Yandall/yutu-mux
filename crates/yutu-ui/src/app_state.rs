@@ -381,6 +381,10 @@ pub struct AppState {
     /// [`Self::artist_full_task`]): the expanded view reads all rows,
     /// the collapsed head reads the first 5.
     pub(crate) artist_full: HashSet<String>,
+    /// Song count the server states for a channel's full list ("150
+    /// songs"): the artist header shows it in place of the local
+    /// catalog count. Dropped with the list on eviction.
+    pub(crate) artist_full_count: HashMap<String, u32>,
     /// Live album tracklists: `track_no`-ordered ids per album browse
     /// id. Same merge-then-prefer rule as [`Self::artist_top`].
     pub(crate) album_live: HashMap<String, Vec<String>>,

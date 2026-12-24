@@ -81,6 +81,8 @@
   closes at once with no flash of the player bar.
 - Artist pages: "Show more" is now "Show all", at the right end of
   the Popular heading, with a little more space around it (#194).
+- Artist pages show YouTube Music's own song count and length in the
+  header, and "Show all" usually opens instantly (#194).
 - The player bar's blank space keeps the normal cursor; only its
   buttons and sliders show the pointing hand.
 - Lyrics: the current line is closer in size to the lines around it,

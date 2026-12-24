@@ -1048,7 +1048,8 @@ async fn live_artist_top_full() {
     let top = backend
         .artist_top_full(&queen.id)
         .await
-        .expect("full top songs");
+        .expect("full top songs")
+        .tracks;
     // Full shelf, not the 5-song typed head.
     assert!(top.len() > 5, "expected full shelf, got {}", top.len());
     assert!(
@@ -1597,20 +1598,24 @@ fn tolerant_row_and_radio_rows_read_the_explicit_badge() {
     assert!(ids.contains("e1") && ids.contains("e2"));
     assert!(!ids.contains("c1"));
     assert!(explicit_watch_ids("not json").is_empty());
+}
 
 /// Artist "Show all" reads every page of the songs shelf, not just the
-/// first 100 rows (Queen has a few hundred songs).
+/// first 100 rows (Queen's list runs past 100).
 #[tokio::test]
 #[ignore = "network"]
 async fn artist_full_song_list_reads_past_one_page_live() {
     let backend = InnertubeBackend::connect_anonymous()
         .await
         .expect("connect");
-    let songs = backend
+    let list = backend
         .artist_top_full("UCiMhD4jzUqG-IgPzUmmytRQ")
         .await
         .expect("songs");
-    eprintln!("{} songs", songs.len());
+    let songs = &list.tracks;
+    eprintln!("{} songs, header says {:?}", songs.len(), list.total);
+    // The header's count comes along and covers every row.
+    assert!(list.total.is_some_and(|n| n as usize >= songs.len()));
     assert!(songs.len() > 100, "only {} songs", songs.len());
     let mut ids: Vec<&str> = songs.iter().map(|t| t.id.as_str()).collect();
     ids.sort_unstable();

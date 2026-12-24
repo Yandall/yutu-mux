@@ -149,9 +149,9 @@ pub use lyrics_providers::{
 };
 pub use models::{
     hires_thumb_url, Album, Artist, ArtistActions, ArtistPage, ArtistRecs, ArtistShelf,
-    HistoryEntry, HomeChip, HomePage, HomeShelf, Lyrics, LyricsLine, MixedRef, NewPlaylistSpec,
-    Playlist, PlaylistHit, PlaylistPrivacy, QueueSnapshot, SearchAll, SearchResults, ShelfItem,
-    ShelfItemKind, ShelfMore, TopHit, TopKind, Track,
+    ArtistSongList, HistoryEntry, HomeChip, HomePage, HomeShelf, Lyrics, LyricsLine, MixedRef,
+    NewPlaylistSpec, Playlist, PlaylistHit, PlaylistPrivacy, QueueSnapshot, SearchAll,
+    SearchResults, ShelfItem, ShelfItemKind, ShelfMore, TopHit, TopKind, Track,
 };
 #[cfg(feature = "innertube")]
 pub use play_report::report_play;

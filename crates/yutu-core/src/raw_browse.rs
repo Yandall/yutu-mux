@@ -11,7 +11,7 @@
 use serde_json::Value;
 
 use crate::innertube::{is_play_count, parse_duration_secs};
-use crate::models::Track;
+use crate::models::{ArtistSongList, Track};
 use crate::raw_search::{SearchAuth, ORIGIN};
 
 const BROWSE_URL: &str =
@@ -33,8 +33,9 @@ const SHELF_TIMEOUT_SECS: u64 = 25;
 /// page that still fails after its retries ends the read with the rows
 /// so far (a long head beats the 5-song fallback); only a failed first
 /// page is an error.
-pub async fn raw_shelf_tracklist(browse_id: &str) -> Result<Vec<Track>, String> {
+pub async fn raw_shelf_tracklist(browse_id: &str) -> Result<ArtistSongList, String> {
     let mut out: Vec<Track> = Vec::new();
+    let mut total: Option<u32> = None;
     let fetch = |token: Option<String>| async move {
         let body = match token {
             None => serde_json::json!({
@@ -49,6 +50,9 @@ pub async fn raw_shelf_tracklist(browse_id: &str) -> Result<Vec<Track>, String> 
         post_browse(&body, SHELF_TIMEOUT_SECS).await
     };
     let read = crate::innertube::page_with_retries(fetch, "artist songs", 300, |json| {
+        if total.is_none() {
+            total = shelf_song_count(json);
+        }
         for t in parse_shelf_tracklist(json) {
             if !out.iter().any(|x| x.id == t.id) {
                 out.push(t);
@@ -63,10 +67,37 @@ pub async fn raw_shelf_tracklist(browse_id: &str) -> Result<Vec<Track>, String> 
                 "live-detail",
                 format_args!("artist songs cut short at {} rows: {e}", out.len()),
             );
-            Ok(out)
+            Ok(ArtistSongList { tracks: out, total })
         }
-        Ok(()) => Ok(out),
+        Ok(()) => Ok(ArtistSongList { tracks: out, total }),
     }
+}
+
+/// Song count a shelf playlist's header states (`"150 songs"`, `"1
+/// song"`, `"1,204 songs"`): the first second-subtitle run that is a
+/// number followed by "song(s)". The request is always `hl=en`, so the
+/// English word is stable. `None` on continuation pages, headers
+/// without a count and garbage.
+pub(crate) fn shelf_song_count(text: &str) -> Option<u32> {
+    let root: Value = serde_json::from_str(text).ok()?;
+    let header = [
+        "/contents/twoColumnBrowseResultsRenderer/tabs/0/tabRenderer/content/sectionListRenderer/contents/0/musicResponsiveHeaderRenderer",
+        "/header/musicResponsiveHeaderRenderer",
+    ]
+    .iter()
+    .find_map(|p| root.pointer(p))?;
+    header
+        .pointer("/secondSubtitle/runs")?
+        .as_array()?
+        .iter()
+        .filter_map(|r| r.get("text").and_then(Value::as_str))
+        .find_map(|t| {
+            let (num, word) = t.trim().split_once(' ')?;
+            if word != "songs" && word != "song" {
+                return None;
+            }
+            num.replace(',', "").parse().ok()
+        })
 }
 
 /// Album browse id (`MPREb_...`) behind an album's audio playlist
@@ -404,6 +435,30 @@ mod tests {
             } } }
         });
         assert!(shelf_rows(&rows).is_empty());
+    }
+
+    #[test]
+    fn shelf_song_count_reads_the_header() {
+        let page = |runs: Value| {
+            serde_json::json!({"contents": {"twoColumnBrowseResultsRenderer": {"tabs": [{"tabRenderer": {"content":
+                {"sectionListRenderer": {"contents": [{"musicResponsiveHeaderRenderer":
+                    {"secondSubtitle": {"runs": runs}}}]}}}}]}}})
+            .to_string()
+        };
+        let count = |texts: &[&str]| {
+            let runs: Vec<Value> = texts
+                .iter()
+                .map(|t| serde_json::json!({"text": t}))
+                .collect();
+            shelf_song_count(&page(Value::Array(runs)))
+        };
+        assert_eq!(count(&["150 songs", " • ", "20 hours"]), Some(150));
+        assert_eq!(count(&["1,204 songs", " • ", "3 days"]), Some(1204));
+        assert_eq!(count(&["1 song", " • ", "4 minutes"]), Some(1));
+        // Durations and other runs never pose as counts.
+        assert_eq!(count(&["2026", " • ", "20 hours"]), None);
+        assert_eq!(shelf_song_count("{}"), None);
+        assert_eq!(shelf_song_count("not json"), None);
     }
 
     /// Rows 101 and on arrive as continuation pages: their rows map

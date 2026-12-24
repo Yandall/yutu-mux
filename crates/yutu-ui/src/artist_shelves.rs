@@ -215,6 +215,24 @@ impl AppState {
         .into()
     }
 
+    /// Header numbers from the server once the full list has landed:
+    /// the song count its header states (the rows when it gave none)
+    /// and the list's total length. `None` before that, offline, or
+    /// after a failed fetch (callers fall back to the local catalog).
+    pub(crate) fn artist_server_meta(&self, route_id: &str) -> Option<(usize, u32)> {
+        let channel = self.artist_channel_id(route_id)?;
+        if !self.artist_full.contains(channel.as_str()) {
+            return None;
+        }
+        let songs = self.artist_live_tracks(route_id)?;
+        let total: u32 = songs.iter().map(|t| self.track_secs(t)).sum();
+        let count = self
+            .artist_full_count
+            .get(channel.as_str())
+            .map_or(songs.len(), |&n| n as usize);
+        Some((count, total))
+    }
+
     /// Full fetch of this artist's ranked shelf still in flight.
     pub(crate) fn artist_songs_fetching(&self, route_id: &str) -> bool {
         self.artist_channel_id(route_id).is_some_and(|c| {
@@ -244,9 +262,12 @@ impl AppState {
         if fetching || pending {
             rows.extend(self.skeleton_rows(5, SkelRow::SONG));
         }
+        let (count, total) = self
+            .artist_server_meta(route_id)
+            .unwrap_or((songs.len(), total));
         let meta = self
             .language
-            .playlist_meta(songs.len(), &fmt_total(u64::from(total)));
+            .playlist_meta(count, &fmt_total(u64::from(total)));
         let photo = self.artist_header_photo(route_id);
         column![
             self.hero_header(

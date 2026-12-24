@@ -3927,7 +3927,7 @@ impl AppState {
                     ),
                 };
                 // Radio seeds from the displayed list (live top hit when
-                // fetched); header counts stay library-scoped by design.
+                // fetched).
                 let radio_btn: iced::Element<'_, Message> = match display.first() {
                     None => text("").size(1).into(),
                     Some(seed) => self.mix_pill(
@@ -3936,6 +3936,21 @@ impl AppState {
                     ),
                 };
                 let photo = self.artist_header_photo(id);
+                // Header numbers come from the server's full list (its
+                // stated song count and length); the local catalog
+                // counts only stand in offline or after a failed fetch.
+                // The line stays a skeleton while the list loads, so it
+                // never flashes the local numbers first.
+                let meta = match self.artist_server_meta(id) {
+                    Some((songs, secs)) => self
+                        .language
+                        .playlist_meta(songs, &fmt_total(u64::from(secs))),
+                    None => self.language.artist_songs_albums(
+                        tracks.len(),
+                        albums.len(),
+                        &fmt_total(u64::from(total)),
+                    ),
+                };
                 // The menu keys on the channel once known (its actions
                 // read the channel's page), else on the route itself.
                 let menu_id = channel.clone().unwrap_or_else(|| id.clone());
@@ -3976,14 +3991,7 @@ impl AppState {
                                 .size(12)
                                 .color(tk().text_muted),
                             text(name.clone()).size(34).font(bold_font()),
-                            self.meta_line(
-                                pending,
-                                self.language.artist_songs_albums(
-                                    tracks.len(),
-                                    albums.len(),
-                                    &fmt_total(u64::from(total)),
-                                ),
-                            ),
+                            self.meta_line(pending || self.artist_songs_fetching(id), meta),
                             iced::widget::Row::with_children(actions)
                                 .spacing(8)
                                 .align_y(iced::alignment::Vertical::Center)

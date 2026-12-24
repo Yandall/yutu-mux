@@ -1317,7 +1317,7 @@ pub enum Message {
     /// the page is expanded.
     ArtistFullLoaded {
         channel_id: String,
-        result: Result<Vec<Track>, String>,
+        result: Result<yutu_core::ArtistSongList, String>,
     },
     /// Live album tracklist arrived (`track_no` order with counts).
     AlbumLiveLoaded {

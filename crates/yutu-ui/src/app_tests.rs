@@ -2593,7 +2593,16 @@ fn artist_album_sub_skips_empty_parts() {
 #[test]
 fn artist_show_more_opens_own_page_and_back_returns() {
     let mut s = test_state();
+    s.page_artists.push(Artist {
+        id: "UCx".into(),
+        name: "Queen".into(),
+        thumbnail_url: None,
+    });
     let _ = s.update(Message::OpenArtist("UCx".into()));
+    // The full list (and the server's song count) starts loading with
+    // the artist page, so "Show all" usually opens at once.
+    #[cfg(feature = "innertube")]
+    assert_eq!(s.artist_full_loading.as_deref(), Some("UCx"));
     // "Show all" opens a separate page (the artist page never grows,
     // so its shelves stay put); back returns to the artist.
     let _ = s.update(Message::OpenArtistSongs("UCx".into()));
@@ -2621,7 +2630,10 @@ fn artist_page_popular_stays_at_five_rows() {
     s.artist_full_loading = Some("UCq".into());
     let _ = s.update(Message::ArtistFullLoaded {
         channel_id: "UCq".into(),
-        result: Ok(full),
+        result: Ok(yutu_core::ArtistSongList {
+            tracks: full,
+            total: Some(12),
+        }),
     });
     let _ = s.update(Message::OpenArtist("UCq".into()));
     let size = iced::Size::new(1280.0, 800.0);
@@ -2630,6 +2642,9 @@ fn artist_page_popular_stays_at_five_rows() {
         let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), size, s.view());
         assert!(sim.find("Song 4").is_ok());
         assert!(sim.find("Song 5").is_err());
+        // The header states the server's song count, not the local
+        // catalog's (no albums count: the server gives none).
+        assert!(sim.find("12 songs · 30:00").is_ok());
         let _ = sim.click("Show all");
         let msgs: Vec<Message> = sim.into_messages().collect();
         assert!(
@@ -2642,6 +2657,8 @@ fn artist_page_popular_stays_at_five_rows() {
     let _ = s.update(Message::OpenArtistSongs("UCq".into()));
     let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), size, s.view());
     assert!(sim.find("Song 8").is_ok());
+    // Same server count on the songs page header.
+    assert!(sim.find("12 songs · 30:00").is_ok());
 }
 
 #[test]
@@ -2964,7 +2981,10 @@ fn artist_full_arrival_replaces_head_and_marks_full() {
         .collect();
     let _ = s.update(Message::ArtistFullLoaded {
         channel_id: "UCq".into(),
-        result: Ok(full),
+        result: Ok(yutu_core::ArtistSongList {
+            tracks: full,
+            total: None,
+        }),
     });
     assert_eq!(s.artist_full_loading, None);
     assert!(s.artist_full.contains("UCq"));

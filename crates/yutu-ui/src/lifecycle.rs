@@ -202,6 +202,7 @@ impl AppState {
             font_rows: font_option_rows(&[]),
             artist_top: HashMap::new(),
             artist_full: HashSet::new(),
+            artist_full_count: HashMap::new(),
             album_live: HashMap::new(),
             remote_playlist_live: HashMap::new(),
             remote_playlist_live_order: Vec::new(),
