@@ -222,18 +222,32 @@
 - **Mini player** (`mini_player.rs`, design "Pill · Glow"): the app is
   an `iced::daemon`; the main window opens at boot and closing it
   quits (`Message::WindowClosed`). The mini player is a second
-  frameless, transparent, always-on-top window and never minimizes
-  or hides the main one (Wayland cannot restore it). Window events
-  are filtered to `main_window`, so the mini window never moves the
-  app's cursor, layout mode or drag arming. Views/titles/themes go
+  frameless, transparent, always-on-top window that stands in for
+  the main one: opening it **closes** the main window
+  (`close_main_for_mini`, `main_closed`; never minimize or hide:
+  Wayland can do neither), all app state stays. Open
+  (`restore_from_mini`) closes the mini and reopens the main window
+  (same size, maximized state, position where clients may place
+  windows); the mini's Close (`close_mini_behind`, also a mini
+  closed from outside) reopens it unfocused (macOS yields
+  activation first), so the app is never windowless (a Dock click
+  could not bring it back). `ShowMainWindow` shows it too: a second launch
+  (`yutu_core::activation`, always-on Unix socket keyed by data
+  dir, the new process exits), MPRIS `Raise`, `ctl show`. Window
+  events are filtered to `main_window` (`event_window`: none while
+  it is closed), so the mini window never moves the app's cursor,
+  layout mode or drag arming. Views/titles/themes go
   through `view_for` / `title_for` / `theme_for`; `view()` stays the
   main window. Lyrics toggle resizes downward, kept in `mini_lyrics`.
   The progress ring seeks (press/drag on the ring band, `ring_hit`;
   the art inside still drags the window) via `SeekPreview`/`SeekRelease`.
-  Own app id `yutu-mux-mini` (README has the Hyprland rule). Position
-  saved in `mini_pos`: window `Moved` events (X11/macOS/Windows), or
-  `hyprctl` under Hyprland (read on close, moved back on open, top
-  edge re-pinned after a lyrics resize since Hyprland keeps centers).
+  Own app id `yutu-mux-mini` (README has the Hyprland rule). Every
+  open centers it on the main window (`mini_open_position` on
+  X11/macOS/Windows, `hyprctl` under Hyprland before the main window
+  closes; never a saved spot), top edge re-pinned after a lyrics
+  resize since Hyprland keeps centers. Close is instant (no
+  `hyprctl` read first) and the closing window draws nothing
+  (`mini_closing`), never the main view.
   Hyprland dispatchers address windows by `address:`, never `pid:`
   (two windows). Platform workarounds are gated on `MiniPlatform`
   (detected at open: Hyprland, Wayland, X11, MacOs, Windows), never

@@ -13620,49 +13620,123 @@ fn mini_ticker_long_lines_stay_inside_their_slots() {
 }
 
 #[test]
-fn mini_position_is_remembered_across_opens_and_restarts() {
-    use crate::mini_player::{format_mini_pos, mini_window_settings, parse_mini_pos, MiniPlatform};
+fn mini_player_always_opens_centered_on_the_main_window() {
+    use crate::mini_player::{mini_open_position, mini_window_settings, MiniPlatform};
+    let mini = iced::Size::new(380.0, 112.0);
+    let main_at = Some(iced::Point::new(100.0, 50.0));
+    let main = Some(iced::Size::new(1280.0, 720.0));
+    for p in [
+        MiniPlatform::X11,
+        MiniPlatform::MacOs,
+        MiniPlatform::Windows,
+    ] {
+        assert_eq!(
+            mini_open_position(main_at, main, mini, p),
+            Some(iced::Point::new(550.0, 354.0))
+        );
+    }
+    // Wayland clients cannot place windows (Hyprland goes via hyprctl).
     assert_eq!(
-        parse_mini_pos(&format_mini_pos(iced::Point::new(12.4, -30.6))),
-        Some(iced::Point::new(12.0, -31.0))
+        mini_open_position(main_at, main, mini, MiniPlatform::Hyprland),
+        None
     );
-    assert_eq!(parse_mini_pos("nope"), None);
-    assert_eq!(parse_mini_pos("1,NaN"), None);
-    // No saved spot: the first placement (top-right); saved: exactly it.
+    assert_eq!(
+        mini_open_position(main_at, main, mini, MiniPlatform::Wayland),
+        None
+    );
+    // Main window not placed yet: the platform's fallback spot.
+    assert_eq!(
+        mini_open_position(None, main, mini, MiniPlatform::X11),
+        None
+    );
     assert!(matches!(
-        mini_window_settings(iced::Size::new(380.0, 112.0), None, MiniPlatform::X11).position,
+        mini_window_settings(mini, None, MiniPlatform::X11).position,
         iced::window::Position::SpecificWith(_)
     ));
     assert!(matches!(
-        mini_window_settings(
-            iced::Size::new(380.0, 112.0),
-            Some(iced::Point::new(5.0, 6.0)),
-            MiniPlatform::X11
-        ).position,
+        mini_window_settings(mini, Some(iced::Point::new(5.0, 6.0)), MiniPlatform::X11).position,
         iced::window::Position::Specific(p) if p == iced::Point::new(5.0, 6.0)
     ));
+    // Moving the mini does not change where the next open lands.
     let mut s = test_state();
+    s.main_pos = main_at;
+    s.window = main;
     let _ = s.update(Message::OpenMiniPlayer);
-    let _ = s.update(Message::MiniMoved(iced::Point::new(700.0, 40.0)));
     let _ = s.update(Message::MiniMoved(iced::Point::new(800.0, 50.0)));
     assert_eq!(s.mini_pos, Some(iced::Point::new(800.0, 50.0)));
-    let _ = s.update(Message::MiniClose);
-    // Saved on close, back after a restart.
+    let _ = s.update(Message::MiniRestore);
     let (again, _) = AppState::with_library_path(s.library_path.clone());
-    assert_eq!(again.mini_pos, Some(iced::Point::new(800.0, 50.0)));
-    // A position read back after close (Hyprland) is saved at once.
-    let _ = s.update(Message::MiniMoved(iced::Point::new(90.0, 60.0)));
-    let (again, _) = AppState::with_library_path(s.library_path.clone());
-    assert_eq!(again.mini_pos, Some(iced::Point::new(90.0, 60.0)));
-    // Quitting (main window closed) with the mini open keeps its spot.
+    assert_eq!(again.mini_pos, None, "never persisted");
+}
+
+#[test]
+fn closing_mini_window_draws_nothing_until_it_is_gone() {
+    let mut s = test_state();
+    s.main_window = Some(iced::window::Id::unique());
+    let _ = s.update(Message::OpenMiniPlayer);
+    let mini = s.mini.unwrap().id;
+    let _ = s.update(Message::MiniRestore);
+    // Closed but not unmapped yet: blank, not the main view squeezed in.
+    assert_eq!(s.mini_closing.map(|(id, _)| id), Some(mini));
+    let main = s.main_window.unwrap();
+    let _ = s.update(Message::WindowClosed(mini));
+    assert_eq!(s.mini_closing, None);
+    assert_eq!(s.main_window, Some(main), "the main window stays");
+}
+
+#[test]
+fn mini_player_closes_the_main_window_and_open_brings_it_back() {
+    let mut s = test_state();
     let main = iced::window::Id::unique();
     s.main_window = Some(main);
+    s.window = Some(iced::Size::new(1000.0, 700.0));
     let _ = s.update(Message::OpenMiniPlayer);
-    let _ = s.update(Message::MiniMoved(iced::Point::new(300.0, 20.0)));
+    assert!(s.mini.is_some());
+    assert!(s.main_closed);
+    assert_eq!(s.main_window, None);
+    // The main window's own close event does not quit: the mini player
+    // stays up and the app keeps running.
+    let _ = s.update(Message::MainMaximized(true));
     let _ = s.update(Message::WindowClosed(main));
+    assert!(s.mini.is_some());
+    // Open: the mini player closes, a new main window opens.
+    let _ = s.update(Message::MiniRestore);
     assert!(s.mini.is_none());
-    let (again, _) = AppState::with_library_path(s.library_path.clone());
-    assert_eq!(again.mini_pos, Some(iced::Point::new(300.0, 20.0)));
+    assert!(!s.main_closed);
+    assert!(s.main_window.is_some_and(|id| id != main));
+    assert!(s.main_maximized, "reopens maximized like it was");
+    // Close puts the main window back too (never windowless: a Dock
+    // click could not bring it back).
+    let _ = s.update(Message::OpenMiniPlayer);
+    assert!(s.main_closed);
+    let _ = s.update(Message::MiniClose);
+    assert!(s.mini.is_none());
+    assert!(!s.main_closed && s.main_window.is_some());
+    // So does the mini window closed from outside (compositor, Alt+F4).
+    let _ = s.update(Message::OpenMiniPlayer);
+    let mini = s.mini.unwrap().id;
+    let _ = s.update(Message::WindowClosed(mini));
+    assert!(s.mini.is_none());
+    assert!(!s.main_closed && s.main_window.is_some());
+    // A second launch (or `ctl show`) shows it with the mini still up.
+    let _ = s.update(Message::OpenMiniPlayer);
+    let _ = s.update(Message::ShowMainWindow);
+    assert!(s.mini.is_some());
+    assert!(!s.main_closed && s.main_window.is_some());
+    // Showing a visible main window only focuses it (no new window).
+    let shown = s.main_window;
+    let _ = s.update(Message::ShowMainWindow);
+    assert_eq!(s.main_window, shown);
+}
+
+#[test]
+fn mpris_raise_reopens_the_main_window() {
+    let mut s = test_state();
+    s.main_window = Some(iced::window::Id::unique());
+    let _ = s.update(Message::OpenMiniPlayer);
+    assert!(s.main_closed);
+    let _ = s.apply_player_command(yutu_desktop::PlayerCommand::Raise);
+    assert!(!s.main_closed && s.main_window.is_some());
 }
 
 #[test]

@@ -271,7 +271,10 @@ impl AppState {
             pl_action_hover: None,
             pl_drag_id: None,
             main_window: None,
+            main_closed: false,
+            main_maximized: false,
             mini: None,
+            mini_closing: None,
             mini_lyrics_pref: false,
             mini_pos: None,
             main_pos: None,
@@ -441,10 +444,6 @@ impl AppState {
                 .get_pref(crate::mini_player::MINI_LYRICS_PREF)
                 .unwrap_or(None)
                 .is_some_and(|v| v == "1");
-            state.mini_pos = store
-                .get_pref(crate::mini_player::MINI_POS_PREF)
-                .unwrap_or(None)
-                .and_then(|v| crate::mini_player::parse_mini_pos(&v));
         }
         // Favorites cover: the saved gradient (random on first launch,
         // then kept); rendered lazily on first display.
@@ -838,8 +837,8 @@ impl AppState {
             }
             Self::main_event_message(event).map(|msg| (window, msg))
         })
-        .with(self.main_window)
-        .filter_map(|(main, (window, msg))| main.is_none_or(|m| m == window).then_some(msg));
+        .with(self.event_window())
+        .filter_map(|(main, (window, msg))| main.is_none_or(|m| m == Some(window)).then_some(msg));
         // Focus moves on clicks, Tab and Esc, including ones a widget
         // captured (clicking into an input is captured by the input),
         // so this listens to every status, unlike `events` above.
@@ -859,8 +858,8 @@ impl AppState {
             }
             _ => None,
         })
-        .with(self.main_window)
-        .filter_map(|(main, (window, msg))| main.is_none_or(|m| m == window).then_some(msg));
+        .with(self.event_window())
+        .filter_map(|(main, (window, msg))| main.is_none_or(|m| m == Some(window)).then_some(msg));
         let closed = iced::window::close_events().map(Message::WindowClosed);
         // OS light/dark switches (only matters while following system,
         // but cheap enough to always track).
@@ -897,6 +896,8 @@ impl AppState {
             .filter_map(|(id, (window, msg))| (id == window).then_some(msg)),
             None => iced::Subscription::none(),
         };
+        // A second launch shows this instance's main window.
+        let activation = crate::activation::subscription();
         let control = if self.control_enabled {
             control::control_subscription()
         } else {
@@ -919,6 +920,7 @@ impl AppState {
             closed,
             mini_moved,
             control,
+            activation,
             system_theme,
             marquee,
             vu,
@@ -961,6 +963,17 @@ impl AppState {
             Key::Character("f") | Key::Named(Named::F11) => Some(Message::ToggleNpFullscreen),
             Key::Named(Named::Escape) => Some(Message::CloseContext),
             _ => None,
+        }
+    }
+
+    /// Which window's events drive the app: `None` accepts every
+    /// window (tests run windowless), `Some(None)` none at all (the
+    /// mini player closed the main window).
+    fn event_window(&self) -> Option<Option<iced::window::Id>> {
+        if self.main_closed {
+            Some(None)
+        } else {
+            self.main_window.map(Some)
         }
     }
 
