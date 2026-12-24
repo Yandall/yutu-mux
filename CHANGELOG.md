@@ -169,6 +169,10 @@
   its own add date, like YouTube Music.
 - A song that appears twice in a playlist now highlights only the row
   under the cursor, and removing it removes just that copy.
+- Fullscreen Now Playing: the "Back to autoscroll" button sits above
+  the player bar's reveal zone, so it can be clicked again.
+- Now Playing lyrics scroll the first verses down to the reading line
+  instead of leaving them dimmed at the top edge.
 - Home: Recap and other "Made for you" playlists open with their songs
   and show their cover art (#190).
 - Playlist and album pages no longer stay empty after browsing for a

@@ -6210,16 +6210,62 @@ fn now_playing_verses_fade_toward_the_viewport_edges() {
 #[test]
 fn two_column_lyrics_scroll_under_a_fixed_stepper() {
     // Wide enough for art beside lyrics: the provider stepper sits
-    // above the scroll, so the first verse starts at the scroll's top.
+    // above the scroll, so the lyrics start under the head pad only.
     let mut s = synced_state(1.0);
     let _ = s.update(Message::WindowResized(iced::Size::new(1600.0, 900.0)));
     assert!(s.np_two_col());
     s.drawer_view_h = Some(500.0);
     let col_w = s.lyrics_col_w();
     let h0 = s.lyric_row_h("aaa", None, 0, col_w);
+    let head = s.lyric_head_pad();
+    assert_eq!(s.lyric_list_top(), head);
     let y0 = s.lyric_center_y("m1", 0).expect("verse 0 targets");
-    assert!((y0 - (h0 / 2.0 - 500.0 / 3.0)).abs() < 0.5, "got {y0}");
+    assert!(
+        (y0 - (head + h0 / 2.0 - 500.0 / 3.0)).abs() < 0.5,
+        "got {y0}"
+    );
     let _ = s.drawer_view();
+}
+
+#[test]
+fn first_two_column_verse_reaches_the_follow_anchor() {
+    // Room above the lyrics lets the first (single-line) verse center
+    // on the anchor, like the tail pad does for the last one: its
+    // target lands at the top (zero), never below the floor.
+    let mut s = synced_state(1.0);
+    let _ = s.update(Message::WindowResized(iced::Size::new(1600.0, 900.0)));
+    s.drawer_view_h = Some(540.0);
+    let head = s.lyric_head_pad();
+    assert!(head > 100.0 && head < 180.0, "got {head}");
+    let y0 = s.lyric_center_y("m1", 0).expect("verse 0 targets");
+    assert!(y0.abs() < 0.5, "got {y0}");
+    // The pad follows the viewport only, never the live verse.
+    let mut s1 = synced_state(6.0);
+    let _ = s1.update(Message::WindowResized(iced::Size::new(1600.0, 900.0)));
+    s1.drawer_view_h = Some(540.0);
+    assert_eq!(s1.lyric_head_pad(), head);
+    // One column: the hero sits above, no head pad.
+    let _ = s.update(Message::WindowResized(iced::Size::new(700.0, 900.0)));
+    assert!(!s.np_two_col());
+    assert_eq!(s.lyric_head_pad(), 0.0);
+    assert_eq!(s.lyric_list_top(), LYRIC_HERO_H + LYRIC_LIST_GAP);
+}
+
+#[test]
+fn fullscreen_resume_pill_sits_above_the_bar_reveal_band() {
+    let mut s = synced_state(1.0);
+    let _ = s.update(Message::WindowResized(iced::Size::new(1600.0, 900.0)));
+    // Windowed: no lift.
+    assert_eq!(s.resume_pill_lift(), 0.0);
+    s.np_fullscreen = true;
+    s.np_fs_anim = 1.0;
+    // Fullscreen: the lyrics end `side` above the window edge, and the
+    // pill (16px off that) clears the band that reveals the bar.
+    let (side, _, _) = density_pads();
+    let pill_bottom = 900.0 - side - 16.0 - s.resume_pill_lift();
+    assert!(pill_bottom < 900.0 - s.player_zone_h() - NP_FULLSCREEN_BAR_SLACK);
+    s.cursor = Some(iced::Point::new(800.0, pill_bottom - 10.0));
+    assert!(!s.np_fullscreen_bar_shown());
 }
 
 #[test]
