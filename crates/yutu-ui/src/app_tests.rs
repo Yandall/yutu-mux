@@ -10662,8 +10662,19 @@ fn layout_snapshots() {
                     }
                 }
                 "settings" => {
+                    // Signed in: the account block shows the profile and
+                    // the sync settings (the busiest section).
+                    #[cfg(feature = "innertube")]
+                    {
+                        s.cookie_logged_in = true;
+                        s.account.profile = Some(crate::account::Profile {
+                            name: "Listener".into(),
+                            handle: Some("@listener".into()),
+                            photo_url: None,
+                        });
+                    }
                     let _ = s.update(Message::Settings(crate::settings::SettingsMsg::Open(Some(
-                        crate::settings::SettingsSection::Playback,
+                        crate::settings::SettingsSection::Account,
                     ))));
                 }
                 "settingssearch" => {

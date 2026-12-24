@@ -163,11 +163,18 @@ impl SettingItem {
 
 /// Dim veil strength over the sections the scroll is not in.
 const DIM_ALPHA: f32 = 0.62;
-/// How far below the content top a section may start and still count
-/// as the one being read (a jump lands it exactly at the top).
-const ACTIVE_SLACK: f32 = 24.0;
-/// Gap between sections in the continuous scroll.
-const SECTION_GAP: f32 = 36.0;
+/// A section counts as the one being read once its top passes this
+/// share of the view (from the top): it lights up well before its
+/// title reaches the top edge.
+const ACTIVE_FRAC: f32 = 0.35;
+/// Gap on each side of the divider between sections.
+const SECTION_GAP: f32 = 32.0;
+/// Gap between a section title and its first setting.
+const TITLE_GAP: f32 = 18.0;
+/// Gap between two settings of a section (the same everywhere).
+const ITEM_GAP: f32 = 28.0;
+/// Gap between the parts of one setting (rows of a group).
+const INNER_GAP: f32 = 12.0;
 
 #[derive(Default)]
 pub(crate) struct SettingsUi {
@@ -294,12 +301,13 @@ impl iced::advanced::widget::Operation<SectionGeom> for SectionProbe {
 }
 
 impl SectionGeom {
-    /// The section being read at scroll `offset`: the last one that
-    /// starts at (or just below) the top of the view.
+    /// The section being read at scroll `offset`: the last one whose
+    /// top passed [`ACTIVE_FRAC`] of the view.
     pub(crate) fn active_at(&self, offset: f32) -> Option<SettingsSection> {
+        let line = offset + self.view_h * ACTIVE_FRAC;
         self.sections
             .iter()
-            .take_while(|(_, top, _)| *top <= offset + ACTIVE_SLACK)
+            .take_while(|(_, top, _)| *top <= line)
             .last()
             .or_else(|| self.sections.first())
             .map(|(s, _, _)| *s)
@@ -729,6 +737,7 @@ impl AppState {
                     .color(tk().text_muted),
             );
         }
+        let mut first = true;
         for (i, s) in SettingsSection::ALL.into_iter().enumerate() {
             let items: Vec<SettingItem> = visible
                 .iter()
@@ -738,12 +747,26 @@ impl AppState {
             if items.is_empty() {
                 continue;
             }
-            let mut block = column![text(s.title(self.language)).size(18).font(bold_font())]
-                .spacing(14)
-                .width(Fill);
-            for item in items {
-                block = block.push(self.setting_view(item));
+            // A divider between sections (never above the first).
+            if !first {
+                content = content.push(
+                    container(Space::new())
+                        .style(hairline)
+                        .width(Fill)
+                        .height(iced::Length::Fixed(1.0)),
+                );
             }
+            first = false;
+            let mut settings = column![].spacing(ITEM_GAP).width(Fill);
+            for item in items {
+                settings = settings.push(self.setting_view(item));
+            }
+            let block = column![
+                text(s.title(self.language)).size(18).font(bold_font()),
+                settings,
+            ]
+            .spacing(TITLE_GAP)
+            .width(Fill);
             let block: iced::Element<'_, Message> =
                 container(block).id(section_id(s)).width(Fill).into();
             let dim = if searching { 0.0 } else { self.settings.dim[i] };
@@ -869,7 +892,7 @@ impl AppState {
         let l = self.language;
         match item {
             SettingItem::SignIn => {
-                let mut block = column![].spacing(10);
+                let mut block = column![].spacing(INNER_GAP + 4.0);
                 if let Some(p) = self.account.profile.as_ref().filter(|_| self.signed_in()) {
                     let mut who =
                         column![text(p.name.clone()).size(15).font(bold_font())].spacing(2);
@@ -886,7 +909,7 @@ impl AppState {
             }
             SettingItem::Sync => {
                 column![text(l.sync_section_title()).size(15), self.sync_section(),]
-                    .spacing(8)
+                    .spacing(INNER_GAP)
                     .into()
             }
             SettingItem::Leveling => column![

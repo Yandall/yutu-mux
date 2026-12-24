@@ -204,9 +204,12 @@ fn every_setting_shows_in_one_scroll() {
 #[test]
 fn the_section_in_view_is_lit_and_the_rest_dim() {
     let g = geom();
+    // A section lights once its top passes 35% of the 500px view
+    // (175px), long before its title reaches the top.
     assert_eq!(g.active_at(0.0), Some(SettingsSection::Account));
-    assert_eq!(g.active_at(290.0), Some(SettingsSection::Playback));
-    assert_eq!(g.active_at(450.0), Some(SettingsSection::Playback));
+    assert_eq!(g.active_at(120.0), Some(SettingsSection::Account));
+    assert_eq!(g.active_at(130.0), Some(SettingsSection::Playback));
+    assert_eq!(g.active_at(450.0), Some(SettingsSection::Lyrics));
     assert_eq!(g.active_at(1800.0), Some(SettingsSection::About));
     // The last section gets room to reach the top of the view.
     assert_eq!(g.tail_room(), 300.0);

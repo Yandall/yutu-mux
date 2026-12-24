@@ -86,7 +86,7 @@ impl AppState {
                     .padding([12, 16])
                     .height(iced::Length::Fixed(PILL_H)),
             ]
-            .spacing(4)
+            .spacing(12)
             .into();
         }
         // Sign in with Google is the one login path. Without the helper
@@ -988,7 +988,7 @@ impl AppState {
     /// never dropped by the pull.
     #[cfg(feature = "innertube")]
     pub(crate) fn sync_section(&self) -> iced::Element<'_, Message> {
-        use iced::widget::{button, column, row, text, toggler};
+        use iced::widget::{button, column, text, toggler};
         if !self.logged_in && !self.cookie_logged_in {
             return text("").size(1).into();
         }
@@ -999,22 +999,18 @@ impl AppState {
             )
             .size(12)
             .color(tk().text_muted),
-            row![
-                button(self.busy_content(self.language.sync_now(), 12.0))
-                    .style(accent_button)
-                    .on_press(Message::SyncNow)
-                    .padding([12, 16])
-                    .height(iced::Length::Fixed(PILL_H)),
-                toggler(self.auto_sync)
-                    .label(self.language.auto_sync_label())
-                    .on_toggle(Message::AutoSyncToggled)
-                    .style(red_toggle),
-            ]
-            .spacing(8)
-            .align_y(iced::alignment::Vertical::Center),
+            button(self.busy_content(self.language.sync_now(), 12.0))
+                .style(accent_button)
+                .on_press(Message::SyncNow)
+                .padding([12, 16])
+                .height(iced::Length::Fixed(PILL_H)),
+            toggler(self.auto_sync)
+                .label(self.language.auto_sync_label())
+                .on_toggle(Message::AutoSyncToggled)
+                .style(red_toggle),
             self.report_plays_setting(),
         ]
-        .spacing(4)
+        .spacing(12)
         .into()
     }
 
