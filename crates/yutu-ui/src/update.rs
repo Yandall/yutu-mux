@@ -2235,6 +2235,8 @@ impl AppState {
                     self.sidebar_w = self.sidebar_target();
                     self.right_w = self.right_target();
                     self.drawer_anim = if self.drawer_open { 1.0 } else { 0.0 };
+                    self.np_fs_anim = if self.np_fullscreen { 1.0 } else { 0.0 };
+                    self.np_fs_bar = self.np_fs_bar_target();
                     self.search_expand = self.search_expand_target();
                     self.pl_search_expand = self.pl_search_expand_target();
                     self.modal_anim = self.modal_target();
@@ -2252,6 +2254,10 @@ impl AppState {
                     self.right_w = ease_toward(self.right_w, self.right_target(), right_step);
                     let target = if self.drawer_open { 1.0 } else { 0.0 };
                     self.drawer_anim = ease_toward(self.drawer_anim, target, unit_step);
+                    let fs = if self.np_fullscreen { 1.0 } else { 0.0 };
+                    self.np_fs_anim = ease_toward(self.np_fs_anim, fs, unit_step);
+                    let bar_step = ANIM_TICK_MS as f32 / NP_FS_BAR_MS;
+                    self.np_fs_bar = ease_toward(self.np_fs_bar, self.np_fs_bar_target(), bar_step);
                     // Search fields run on their own fixed clock (the
                     // eased curve is applied at render time).
                     let search_step = ANIM_TICK_MS as f32 / SEARCH_ANIM_MS;
@@ -2319,6 +2325,15 @@ impl AppState {
                         }
                     }
                 }
+            }
+            Message::ToggleNpFullscreen => {
+                let on = !self.np_fullscreen;
+                let mut tasks = Vec::new();
+                if on && !self.drawer_open {
+                    tasks.push(self.update(Message::ToggleDrawer));
+                }
+                tasks.push(self.set_np_fullscreen(on));
+                return iced::Task::batch(tasks);
             }
             Message::OpenMiniPlayer => return self.open_mini_player(),
             Message::ToggleMiniPlayer => return self.toggle_mini_player(),
@@ -2851,6 +2866,10 @@ impl AppState {
                     // Library/queue drawers float above the Now Playing
                     // sheet, so they close first.
                     self.close_drawers();
+                } else if self.np_fullscreen {
+                    // Fullscreen first: Esc steps back to the windowed
+                    // Now Playing, the next one closes it.
+                    return self.set_np_fullscreen(false);
                 } else if self.drawer_open {
                     self.drawer_open = false;
                 }

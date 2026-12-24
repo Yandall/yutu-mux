@@ -193,6 +193,17 @@
   height `NP_TWO_COL_MIN_BODY_H`) (hero and provider stepper fixed, only
   the lyrics scroll; grows with `np_scale`), Wide caps the body at 1400. Row
   titles ellipsize to a per-frame char budget (`row_title_chars`).
+- **Now Playing fullscreen** (`np_fullscreen`, `ToggleNpFullscreen`,
+  header top-right button, `f` / F11, `ctl fullscreen`): one layout
+  tree at every step (never a separate fullscreen view: a swap resets
+  the lyrics scroll). `np_fs_anim` glides 0..1 and `np_chrome()` slides
+  panels, header and player bar off their window edges through
+  `reveal` (`reveal.rs`) while geometry (`center_width`, `np_body_h`,
+  `content_cap`) follows it. The window goes fullscreen at once on
+  entry; on exit the chrome slides back first, then `sync_np_window`
+  restores the window. The hover player bar (`np_fs_bar`) slides up
+  from the bottom edge. Esc leaves fullscreen before closing the
+  drawer; anything that closes the drawer leaves fullscreen.
 - **Link import prefers songs**: every music video row (OMV/UGC) of an
   imported playlist is swapped for its song version via one filtered
   song search (`song_match::best_song_match`, `SWAP_MIN_SCORE`); live,

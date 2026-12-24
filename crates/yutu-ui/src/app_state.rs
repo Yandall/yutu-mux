@@ -283,6 +283,20 @@ pub struct AppState {
     /// Bottom drawer (Now Playing + lyrics): open flag + slide 0..1.
     pub(crate) drawer_open: bool,
     pub(crate) drawer_anim: f32,
+    /// Now Playing fills the whole window (window fullscreen, no
+    /// panels or header; the player bar slides up on hover at the
+    /// bottom). Only while the drawer is open: closing it leaves
+    /// fullscreen. This is the target; `np_fs_anim` glides toward it.
+    pub(crate) np_fullscreen: bool,
+    /// Fullscreen progress 0..1: panels, header and player bar slide
+    /// away as it grows (one layout tree at every value).
+    pub(crate) np_fs_anim: f32,
+    /// The main window is in fullscreen mode. Set on entry right away;
+    /// on exit cleared once `np_fs_anim` is back to 0 (the chrome
+    /// slides back first, then the window shrinks).
+    pub(crate) np_window_full: bool,
+    /// Fullscreen hover player bar slide 0 (hidden) .. 1 (shown).
+    pub(crate) np_fs_bar: f32,
     /// Search fields grow while focused: focus flags come from the
     /// focus probe (Iced 0.14 text inputs have no focus callbacks),
     /// and the 0..1 expand values ease toward them on `Animate`.
