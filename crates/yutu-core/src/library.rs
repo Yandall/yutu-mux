@@ -269,6 +269,10 @@ pub fn parse_music_link(input: &str) -> Option<MusicLink> {
     Some(MusicLink { kind, id, link })
 }
 
+/// Playlist add times (Unix seconds) by track id, one per row in
+/// row order: a song listed twice has two, each copy its own.
+pub type AddedTimes = std::collections::HashMap<String, Vec<i64>>;
+
 /// One not-yet-confirmed server write, recorded at action time and
 /// cleared when its push succeeds. Sync replays leftovers before
 /// pulling, so web changes reconcile without dropping local intent.
@@ -1119,25 +1123,10 @@ impl LibraryStore {
                     params![id, title],
                 )
                 .map_err(|e| e.to_string())?;
-            let mut existing: std::collections::HashMap<String, i64> =
-                std::collections::HashMap::new();
-            {
-                let mut stmt = self
-                    .conn
-                    .prepare(
-                        "SELECT track_id, added_at FROM playlist_tracks WHERE playlist_id = ?1",
-                    )
-                    .map_err(|e| e.to_string())?;
-                let rows = stmt
-                    .query_map(params![id], |r| {
-                        Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))
-                    })
-                    .map_err(|e| e.to_string())?;
-                for row in rows.flatten() {
-                    existing.insert(row.0, row.1);
-                }
-            }
-            let mut max_added = existing.values().copied().max().unwrap_or(-1);
+            // Per row: a song listed twice keeps each copy's own time
+            // (its n-th copy takes the n-th stored time).
+            let existing = self.playlist_added_map(id)?;
+            let mut max_added = existing.values().flatten().copied().max().unwrap_or(-1);
             let now = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map(|d| d.as_secs() as i64)
@@ -1151,9 +1140,13 @@ impl LibraryStore {
                     params![id],
                 )
                 .map_err(|e| e.to_string())?;
+            let mut seen: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
             for (i, t) in tracks.iter().enumerate() {
-                let added = match existing.get(&t.id) {
-                    Some(v) => *v,
+                let nth = seen.entry(t.id.as_str()).or_default();
+                let stored = existing.get(&t.id).and_then(|v| v.get(*nth)).copied();
+                *nth += 1;
+                let added = match stored {
+                    Some(v) => v,
                     None => {
                         max_added += 1;
                         max_added
@@ -1186,82 +1179,120 @@ impl LibraryStore {
         })
     }
 
-    /// Take YouTube Music's own add times (Unix seconds by track id, see
-    /// `InnertubeBackend::playlist_read_live`) for a synced playlist, so
-    /// Newest/Oldest first match the website instead of the time this
-    /// app first saw each song. Rows without a server time keep theirs;
-    /// ids not on the playlist are ignored. Positions are untouched.
+    /// Take YouTube Music's own add times (Unix seconds per row, by
+    /// track id in row order, see `InnertubeBackend::playlist_read_live`)
+    /// for a synced playlist, so Newest/Oldest first match the website
+    /// instead of the time this app first saw each song. A song listed
+    /// twice gives its n-th row the n-th time (each copy has its own).
+    /// Rows without a server time keep theirs; ids not on the playlist
+    /// are ignored. Positions are untouched.
     pub fn apply_server_added_times(
         &self,
         playlist_id: &str,
-        added: &std::collections::HashMap<String, i64>,
+        added: &std::collections::HashMap<String, Vec<Option<i64>>>,
     ) -> Result<(), String> {
         if added.is_empty() {
             return Ok(());
         }
         self.with_tx(|| {
-            for (track_id, at) in added {
-                self.conn
-                    .execute(
-                        "UPDATE playlist_tracks SET added_at = ?1 WHERE playlist_id = ?2 AND track_id = ?3",
-                        params![at, playlist_id, track_id],
-                    )
-                    .map_err(|e| e.to_string())?;
+            let rows = self.playlist_rows(playlist_id)?;
+            let mut seen: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
+            for (position, track_id) in &rows {
+                let nth = seen.entry(track_id.as_str()).or_default();
+                let at = added.get(track_id).and_then(|v| v.get(*nth)).copied().flatten();
+                *nth += 1;
+                if let Some(at) = at {
+                    self.conn
+                        .execute(
+                            "UPDATE playlist_tracks SET added_at = ?1 WHERE playlist_id = ?2 AND position = ?3",
+                            params![at, playlist_id, position],
+                        )
+                        .map_err(|e| e.to_string())?;
+                }
             }
             Ok(())
         })
     }
 
+    /// `(position, track_id)` of every row of one playlist, by position.
+    fn playlist_rows(&self, playlist_id: &str) -> Result<Vec<(i64, String)>, String> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT position, track_id FROM playlist_tracks WHERE playlist_id = ?1 ORDER BY position",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map(params![playlist_id], |r| {
+                Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
+            })
+            .map_err(|e| e.to_string())?;
+        Ok(rows.flatten().collect())
+    }
+
     /// Persist a manual reorder: positions follow `ordered_ids` order,
     /// `added_at` untouched so oldest/newest stay on insertion time.
-    /// Unknown ids are ignored; missing playlist tracks are left out.
-    /// Two passes via negative temporaries: positions share a
-    /// `(playlist_id, position)` primary key, so direct rewrites collide
-    /// mid-flight (t1 1->0 while t0 still 0) and roll back.
+    /// Rows move one by one: a song listed twice moves its n-th stored
+    /// row to its n-th place in `ordered_ids` (moving by id would give
+    /// both copies one position and roll the whole reorder back).
+    /// Unknown ids are ignored; rows `ordered_ids` leaves out follow
+    /// after, in their old order. Two passes via negative temporaries:
+    /// positions share a `(playlist_id, position)` primary key, so
+    /// direct rewrites collide mid-flight (t1 1->0 while t0 still 0).
     pub fn reorder_playlist(
         &self,
         playlist_id: &str,
         ordered_ids: &[String],
     ) -> Result<(), String> {
         self.with_tx(|| {
-            for (i, tid) in ordered_ids.iter().enumerate() {
+            let rows = self.playlist_rows(playlist_id)?;
+            let mut by_id: std::collections::HashMap<&str, std::collections::VecDeque<i64>> =
+                std::collections::HashMap::new();
+            for (position, track_id) in &rows {
+                by_id.entry(track_id.as_str()).or_default().push_back(*position);
+            }
+            let mut order: Vec<i64> = ordered_ids
+                .iter()
+                .filter_map(|id| by_id.get_mut(id.as_str())?.pop_front())
+                .collect();
+            let placed: std::collections::HashSet<i64> = order.iter().copied().collect();
+            order.extend(rows.iter().map(|r| r.0).filter(|p| !placed.contains(p)));
+            for (i, old) in order.iter().enumerate() {
                 self.conn
                     .execute(
-                        "UPDATE playlist_tracks SET position = ?1 WHERE playlist_id = ?2 AND track_id = ?3",
-                        params![-(i as i64) - 1, playlist_id, tid],
+                        "UPDATE playlist_tracks SET position = ?1 WHERE playlist_id = ?2 AND position = ?3",
+                        params![-(i as i64) - 1, playlist_id, old],
                     )
                     .map_err(|e| e.to_string())?;
             }
-            for (i, tid) in ordered_ids.iter().enumerate() {
-                self.conn
-                    .execute(
-                        "UPDATE playlist_tracks SET position = ?1 WHERE playlist_id = ?2 AND track_id = ?3",
-                        params![i as i64, playlist_id, tid],
-                    )
-                    .map_err(|e| e.to_string())?;
-            }
+            self.conn
+                .execute(
+                    "UPDATE playlist_tracks SET position = -position - 1 WHERE playlist_id = ?1 AND position < 0",
+                    params![playlist_id],
+                )
+                .map_err(|e| e.to_string())?;
             Ok(())
         })
     }
 
-    /// Insertion times per track for one playlist (manual reorders keep
+    /// Insertion times per track for one playlist, one per row in
+    /// position order (see [`AddedTimes`]; manual reorders keep
     /// positions but never touch these, so oldest/newest sorts are stable).
-    pub fn playlist_added_map(
-        &self,
-        playlist_id: &str,
-    ) -> Result<std::collections::HashMap<String, i64>, String> {
+    pub fn playlist_added_map(&self, playlist_id: &str) -> Result<AddedTimes, String> {
         let mut stmt = self
             .conn
-            .prepare("SELECT track_id, added_at FROM playlist_tracks WHERE playlist_id = ?1")
+            .prepare(
+                "SELECT track_id, added_at FROM playlist_tracks WHERE playlist_id = ?1 ORDER BY position",
+            )
             .map_err(|e| e.to_string())?;
         let rows = stmt
             .query_map(params![playlist_id], |r| {
                 Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))
             })
             .map_err(|e| e.to_string())?;
-        let mut out = std::collections::HashMap::new();
-        for row in rows.flatten() {
-            out.insert(row.0, row.1);
+        let mut out = AddedTimes::new();
+        for (tid, added) in rows.flatten() {
+            out.entry(tid).or_default().push(added);
         }
         Ok(out)
     }
@@ -1269,11 +1300,12 @@ impl LibraryStore {
     /// Insertion times for every playlist (one query for startup warming).
     pub fn playlist_added_all(
         &self,
-    ) -> Result<std::collections::HashMap<String, std::collections::HashMap<String, i64>>, String>
-    {
+    ) -> Result<std::collections::HashMap<String, AddedTimes>, String> {
         let mut stmt = self
             .conn
-            .prepare("SELECT playlist_id, track_id, added_at FROM playlist_tracks")
+            .prepare(
+                "SELECT playlist_id, track_id, added_at FROM playlist_tracks ORDER BY playlist_id, position",
+            )
             .map_err(|e| e.to_string())?;
         let rows = stmt
             .query_map([], |r| {
@@ -1284,10 +1316,14 @@ impl LibraryStore {
                 ))
             })
             .map_err(|e| e.to_string())?;
-        let mut out: std::collections::HashMap<String, std::collections::HashMap<String, i64>> =
+        let mut out: std::collections::HashMap<String, AddedTimes> =
             std::collections::HashMap::new();
         for (pid, tid, added) in rows.flatten() {
-            out.entry(pid).or_default().insert(tid, added);
+            out.entry(pid)
+                .or_default()
+                .entry(tid)
+                .or_default()
+                .push(added);
         }
         Ok(out)
     }

@@ -1985,9 +1985,9 @@ fn playlist_sort_ties_keep_manual_order() {
     s.playlist_added.insert(
         "u1".into(),
         [
-            ("a".to_string(), 100),
-            ("b".to_string(), 100),
-            ("c".to_string(), 50),
+            ("a".to_string(), vec![100]),
+            ("b".to_string(), vec![100]),
+            ("c".to_string(), vec![50]),
         ]
         .into_iter()
         .collect(),
@@ -2001,6 +2001,42 @@ fn playlist_sort_ties_keep_manual_order() {
     assert_eq!(
         ids(s.playlist_ordered_tracks_with(&p, PlaylistSort::OldestFirst)),
         vec!["c", "a", "b"]
+    );
+}
+
+/// A song listed twice sorts each copy by its own add date (YouTube
+/// Music keeps one per row), not both by the first copy's.
+#[test]
+fn playlist_sort_places_each_copy_of_a_repeated_song() {
+    let mut s = test_state();
+    let tracks: Vec<Track> = ["new", "dup", "mid", "dup"]
+        .iter()
+        .map(|id| mk_track(id, id, "Artist"))
+        .collect();
+    s.user_playlists.push(Playlist {
+        id: "u1".into(),
+        title: "Rock".into(),
+        tracks,
+    });
+    s.playlist_added.insert(
+        "u1".into(),
+        [
+            ("new".to_string(), vec![400]),
+            ("dup".to_string(), vec![300, 100]),
+            ("mid".to_string(), vec![200]),
+        ]
+        .into_iter()
+        .collect(),
+    );
+    let p = s.find_playlist("u1").expect("playlist");
+    let ids = |v: Vec<Track>| v.into_iter().map(|t| t.id).collect::<Vec<_>>();
+    assert_eq!(
+        ids(s.playlist_ordered_tracks_with(&p, PlaylistSort::OldestFirst)),
+        vec!["dup", "mid", "dup", "new"]
+    );
+    assert_eq!(
+        ids(s.playlist_ordered_tracks_with(&p, PlaylistSort::NewestFirst)),
+        vec!["new", "dup", "mid", "dup"]
     );
 }
 
@@ -2024,9 +2060,9 @@ fn playlist_sort_orders_tracks_all_picks() {
     s.playlist_added.insert(
         "u1".into(),
         [
-            ("t1".to_string(), 10),
-            ("t2".to_string(), 20),
-            ("t3".to_string(), 30),
+            ("t1".to_string(), vec![10]),
+            ("t2".to_string(), vec![20]),
+            ("t3".to_string(), vec![30]),
         ]
         .into_iter()
         .collect(),
@@ -2085,7 +2121,7 @@ fn playlist_sort_pick_persists_and_play_follows_it() {
     });
     s.playlist_added.insert(
         "u1".into(),
-        [("t1".to_string(), 1), ("t2".to_string(), 2)]
+        [("t1".to_string(), vec![1]), ("t2".to_string(), vec![2])]
             .into_iter()
             .collect(),
     );
