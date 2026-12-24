@@ -755,9 +755,9 @@ pub enum Message {
         id: String,
         result: Result<(), String>,
     },
-    /// Romaji dictionary setup finished (analyzer or failure text).
+    /// Romanize job finished (romaji per queued line, or failure text).
     #[cfg(feature = "romaji")]
-    RomajiReady(Result<RomanizerHandle, String>),
+    RomajiReady(Result<RomajiBatch, String>),
     StartRadio(String),
     PlayAll,
     CreatePlaylist(String),

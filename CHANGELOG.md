@@ -178,6 +178,18 @@
 
 ### Fixed
 
+- Lower memory use: with romaji on, the Japanese dictionary is only
+  open while new lyrics are romanized (up to ~115 MB less).
+- Lower memory use with Japanese or styled song titles: missing
+  characters no longer open hundreds of system fonts (Linux).
+- Linux: the app no longer loads the OpenGL driver next to Vulkan.
+- Linux: much lower memory on systems with transparent huge pages
+  on (CachyOS, Fedora): the app opts out of them.
+- Smaller playback buffer and fewer background threads.
+- Music videos free their memory 20 seconds after Now Playing, picture
+  in picture and full screen are all closed.
+- A song's music video loads the first time you pick Video, instead of
+  in the background; switching back to it after that stays instant.
 - Reordering a playlist that has the same song twice now sticks and
   reaches YouTube Music, instead of being undone.
 - Newest first and Oldest first place each copy of a repeated song by

@@ -2286,6 +2286,10 @@ impl AppState {
         if let Some(y) = self.body_scroll_to.take() {
             task = iced::Task::batch([task, Self::body_scroll_task(y)]);
         }
+        // Lyrics land in many handlers; one place starts romaji jobs.
+        if let Some(romaji) = self.romaji_job_task() {
+            task = iced::Task::batch([task, romaji]);
+        }
         match self.queue_scroll_restore() {
             Some(restore) => iced::Task::batch([task, restore]),
             None => task,

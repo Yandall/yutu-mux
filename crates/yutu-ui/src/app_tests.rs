@@ -14835,6 +14835,92 @@ fn enabling_romaji_starts_setup_once() {
     assert_eq!(s.romaji_setup, RomajiSetup::Preparing);
 }
 
+#[cfg(feature = "romaji")]
+#[test]
+fn romaji_dictionary_opens_only_for_japanese_lyrics() {
+    let s = test_state();
+    let path = s.library_path.clone();
+    let mut s = s;
+    let _ = s.update(Message::SetLyricsRomaji(true));
+    let _ = s.update(Message::RomajiReady(Ok(Vec::new())));
+    // A restart with the option on starts nothing at boot.
+    let (mut s, _) = AppState::with_library_path(path);
+    assert!(s.lyrics_romaji);
+    let _ = s.update(Message::NoOp);
+    assert_eq!(s.romaji_setup, RomajiSetup::Idle, "no job at boot");
+    // English lyrics queue nothing.
+    let english = yutu_core::LyricsResult {
+        plain: "Oh yeah".into(),
+        synced: vec![],
+        instrumental: false,
+    };
+    s.cache_lyrics("en".into(), english, LyricsProvider::Lrclib);
+    let _ = s.update(Message::NoOp);
+    assert_eq!(s.romaji_setup, RomajiSetup::Idle);
+    // Japanese lyrics start one job with their lines, deduped.
+    let japanese = yutu_core::LyricsResult {
+        plain: "君の名は\n君の名は\nOh yeah".into(),
+        synced: vec![],
+        instrumental: false,
+    };
+    s.cache_lyrics("jp".into(), japanese, LyricsProvider::Lrclib);
+    assert_eq!(
+        s.romaji_queue,
+        vec!["君の名は".to_string(), "Oh yeah".to_string()]
+    );
+    let _ = s.update(Message::NoOp);
+    assert_eq!(s.romaji_setup, RomajiSetup::Preparing);
+    assert!(s.romaji_queue.is_empty(), "the job took the lines");
+    let _ = s.update(Message::RomajiReady(Ok(vec![
+        ("君の名は".into(), Some("kimi no na wa".into())),
+        ("Oh yeah".into(), None),
+    ])));
+    assert_eq!(s.romaji_setup, RomajiSetup::Idle);
+    assert_eq!(s.romaji_line("君の名は"), Some("kimi no na wa"));
+    // Known lines never queue again.
+    s.romanize_cached("jp", LyricsProvider::Lrclib);
+    assert!(s.romaji_queue.is_empty());
+}
+
+#[cfg(feature = "mpv")]
+#[test]
+fn video_buffers_only_after_the_first_video_pick() {
+    use crate::video_view::VideoMsg;
+    let mut s = japanese_lyrics_state();
+    s.drawer_open = true;
+    let song = s.queue.current().unwrap().id.clone();
+    let _ = s.update(Message::Video(VideoMsg::Found(
+        song.clone(),
+        Some(yutu_core::video_version::VideoVersion {
+            song_id: song.clone(),
+            video_id: "dQw4w9WgXcQ".into(),
+            segments: Vec::new(),
+            source: yutu_core::video_version::VersionSource::Search,
+        }),
+    )));
+    let _ = s.update(Message::NoOp);
+    assert!(s.video.resolving.is_none(), "the Song face buffers nothing");
+    assert!(s.video.player.is_none(), "no engine before a Video pick");
+    // The first pick starts the stream.
+    let _ = s.update(Message::Video(VideoMsg::Show(true)));
+    assert!(s
+        .video
+        .resolving
+        .as_ref()
+        .is_some_and(|(id, _)| *id == song));
+    assert!(s.video.picked.contains(&song));
+    // Back on the Song face, a picked song keeps buffering (instant
+    // switch next time).
+    let _ = s.update(Message::Video(VideoMsg::Show(false)));
+    s.video.resolving = None;
+    let _ = s.update(Message::NoOp);
+    assert!(s
+        .video
+        .resolving
+        .as_ref()
+        .is_some_and(|(id, _)| *id == song));
+}
+
 #[test]
 fn mini_ticker_fits_romaji_under_each_verse() {
     use crate::mini_player::{
