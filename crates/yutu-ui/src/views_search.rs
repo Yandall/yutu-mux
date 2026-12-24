@@ -128,9 +128,15 @@ impl AppState {
     ) -> iced::Element<'_, Message> {
         use iced::widget::{button, container, mouse_area, row, text};
         use iced::Fill;
-        let hover_id = track_hover_key("playlist", &t.id);
+        // Row-indexed: a song the list holds twice lights only this row.
+        let hover_id = playlist_row_hover_key(&t.id, index);
         let hovered = self.hovered_track.as_deref() == Some(hover_id.as_str())
             || self.pl_hover == Some(index);
+        let open_menu = Message::OpenPlaylistEntryMenu {
+            playlist_id: playlist_id.to_string(),
+            index,
+            track_id: t.id.clone(),
+        };
         let play_here = Message::PlayPlaylistAt {
             playlist_id: playlist_id.to_string(),
             index,
@@ -165,7 +171,7 @@ impl AppState {
                     self.row_heart(t),
                     button(btn_icon("ellipsis", 15.0, tk().text_muted))
                         .style(icon_hover)
-                        .on_press(Message::OpenContext(t.id.clone()))
+                        .on_press(open_menu.clone())
                         .padding(6),
                 ]
                 .spacing(8)
@@ -178,7 +184,7 @@ impl AppState {
             .clip(true)
             .align_y(iced::alignment::Vertical::Center),
         )
-        .on_right_press(Message::OpenContext(t.id.clone()))
+        .on_right_press(open_menu)
         .on_enter(Message::TrackHover(Some(hover_id.clone())))
         .on_exit(Message::TrackExit(hover_id))
         .into()
@@ -208,9 +214,15 @@ impl AppState {
         // No live-origin branch: while live-dragging the origin is held by
         // the floating ghost and the list shows a gap instead, so this
         // always renders the plain row.
-        let hover_id = track_hover_key("playlist", &t.id);
+        // Row-indexed: a song the list holds twice lights only this row.
+        let hover_id = playlist_row_hover_key(&t.id, index);
         let hovered = self.hovered_track.as_deref() == Some(hover_id.as_str())
             || self.pl_hover == Some(index);
+        let open_menu = Message::OpenPlaylistEntryMenu {
+            playlist_id: playlist_id.to_string(),
+            index,
+            track_id: t.id.clone(),
+        };
         // No inner play buttons: plain visuals let the press reach the
         // outer row area from art, text, gaps, or duration (only the
         // heart and ellipsis buttons own their press, guarded below). A
@@ -221,7 +233,7 @@ impl AppState {
         let more_btn: iced::Element<'_, Message> =
             button(btn_icon("ellipsis", 15.0, tk().text_muted))
                 .style(icon_hover)
-                .on_press(Message::OpenContext(t.id.clone()))
+                .on_press(open_menu.clone())
                 .padding(6)
                 .into();
         let heart_cell: iced::Element<'_, Message> = mouse_area(heart_btn)
@@ -266,7 +278,7 @@ impl AppState {
             playlist_id: pid,
             index,
         })
-        .on_right_press(Message::OpenContext(t.id.clone()))
+        .on_right_press(open_menu)
         .on_enter(Message::TrackHover(Some(hover_id.clone())))
         .on_exit(Message::TrackExit(hover_id))
         .into()

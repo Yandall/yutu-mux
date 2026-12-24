@@ -445,19 +445,6 @@ impl AppState {
             .collect()
     }
 
-    /// `tracks` stably sorted by per-row insertion time (see
-    /// [`Self::playlist_row_added`]), newest first when `newest`.
-    fn sort_by_added(&self, playlist_id: &str, tracks: Vec<Track>, newest: bool) -> Vec<Track> {
-        let added = self.playlist_row_added(playlist_id, &tracks);
-        let mut rows: Vec<(i64, Track)> = added.into_iter().zip(tracks).collect();
-        if newest {
-            rows.sort_by_key(|r| std::cmp::Reverse(r.0));
-        } else {
-            rows.sort_by_key(|r| r.0);
-        }
-        rows.into_iter().map(|r| r.1).collect()
-    }
-
     /// Title + CSV body for exporting playlist `id`, songs in the order
     /// its page shows them. `None` for an unknown id.
     pub(crate) fn playlist_export_csv(&self, id: &str) -> Option<(String, String)> {
@@ -465,6 +452,55 @@ impl AppState {
         let tracks = self.playlist_ordered_tracks(&p);
         let csv = yutu_core::playlist_sources::to_csv(&p.title, &tracks);
         Some((p.title, csv))
+    }
+
+    /// Open playlist page row a hover key names (index into the ordered
+    /// view): row keys carry their index (`playlist_row_hover_key`), so
+    /// a song the list holds twice maps to the hovered copy; a bare
+    /// `playlist:` track key maps to its first row. Other lists' keys,
+    /// stale indexes and other routes name none.
+    pub(crate) fn pl_hover_for_key(&self, key: &str) -> Option<usize> {
+        let rest = key.strip_prefix("playlist:")?;
+        let Route::PlaylistDetail(pid) = &self.route else {
+            return None;
+        };
+        let ordered = self.playlist_ordered_tracks(&self.find_playlist(pid)?);
+        match rest.rsplit_once('#') {
+            Some((id, i)) => {
+                let i: usize = i.parse().ok()?;
+                ordered.get(i).filter(|t| t.id == id).map(|_| i)
+            }
+            None => ordered.iter().position(|t| t.id == rest),
+        }
+    }
+
+    /// Which copy of a song a playlist page row is: the displayed row
+    /// (`index` in the current sort) mapped back to its stored row, then
+    /// counted among the song's copies in stored order (copies carry
+    /// their own add dates, so a sort can swap them).
+    pub(crate) fn playlist_entry_at(
+        &self,
+        playlist_id: &str,
+        index: usize,
+    ) -> Option<PlaylistEntry> {
+        let p = self.find_playlist(playlist_id)?;
+        let sort = self.playlist_sort_cached(&p.id);
+        let stored = *self.playlist_display_rows(&p, sort).get(index)?;
+        let t = p.tracks.get(stored)?;
+        let occurrence = p.tracks[..stored].iter().filter(|o| o.id == t.id).count();
+        Some(PlaylistEntry {
+            playlist_id: p.id.clone(),
+            track_id: t.id.clone(),
+            occurrence,
+        })
+    }
+
+    /// How many copies of a song an own playlist holds.
+    pub(crate) fn playlist_copies(&self, playlist_id: &str, track_id: &str) -> usize {
+        self.user_playlists
+            .iter()
+            .find(|p| p.id == playlist_id)
+            .map_or(0, |p| p.tracks.iter().filter(|t| t.id == track_id).count())
     }
 
     /// Display order for a playlist: stored Manual order untouched, every
@@ -483,10 +519,35 @@ impl AppState {
         playlist: &Playlist,
         sort: PlaylistSort,
     ) -> Vec<Track> {
-        let mut tracks = playlist.tracks.clone();
+        self.playlist_display_rows(playlist, sort)
+            .into_iter()
+            .map(|i| playlist.tracks[i].clone())
+            .collect()
+    }
+
+    /// The display order as stored row indexes (`playlist.tracks`), so
+    /// a shown row always knows which copy of a repeated song it is.
+    pub(crate) fn playlist_display_rows(
+        &self,
+        playlist: &Playlist,
+        sort: PlaylistSort,
+    ) -> Vec<usize> {
+        let tracks = &playlist.tracks;
+        let mut rows: Vec<usize> = (0..tracks.len()).collect();
+        let lower = |s: &str| s.to_lowercase();
         match sort {
             PlaylistSort::Manual if playlist.id == Self::FAVORITES_ID => {
-                tracks = self.favorites_manual(tracks);
+                // Likes hold each song once, so ids map back to rows.
+                let at: HashMap<&str, usize> = tracks
+                    .iter()
+                    .enumerate()
+                    .map(|(i, t)| (t.id.as_str(), i))
+                    .collect();
+                rows = self
+                    .favorites_manual(tracks.clone())
+                    .iter()
+                    .filter_map(|t| at.get(t.id.as_str()).copied())
+                    .collect();
             }
             PlaylistSort::Manual => {}
             PlaylistSort::OldestFirst => {
@@ -494,52 +555,55 @@ impl AppState {
                 // order already is insertion order. Stable, so songs
                 // added in the same second (bulk adds share YouTube
                 // Music's add time) keep their manual order, in both
-                // directions, like on the website.
+                // directions, like on the website. Each copy of a
+                // repeated song sorts by its own add time.
                 if self.playlist_added.contains_key(&playlist.id) {
-                    tracks = self.sort_by_added(&playlist.id, tracks, false);
+                    let added = self.playlist_row_added(&playlist.id, tracks);
+                    rows.sort_by_key(|&i| added[i]);
                 }
             }
             PlaylistSort::NewestFirst => {
                 if self.playlist_added.contains_key(&playlist.id) {
-                    tracks = self.sort_by_added(&playlist.id, tracks, true);
+                    let added = self.playlist_row_added(&playlist.id, tracks);
+                    rows.sort_by_key(|&i| std::cmp::Reverse(added[i]));
                 } else {
-                    tracks.reverse();
+                    rows.reverse();
                 }
             }
             PlaylistSort::Title => {
-                tracks.sort_by(|a, b| {
-                    a.title
-                        .to_lowercase()
-                        .cmp(&b.title.to_lowercase())
-                        .then_with(|| a.artist.to_lowercase().cmp(&b.artist.to_lowercase()))
+                rows.sort_by(|&a, &b| {
+                    let (a, b) = (&tracks[a], &tracks[b]);
+                    lower(&a.title)
+                        .cmp(&lower(&b.title))
+                        .then_with(|| lower(&a.artist).cmp(&lower(&b.artist)))
                         .then_with(|| a.id.cmp(&b.id))
                 });
             }
             PlaylistSort::Artist => {
-                tracks.sort_by(|a, b| {
-                    a.artist
-                        .to_lowercase()
-                        .cmp(&b.artist.to_lowercase())
-                        .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase()))
+                rows.sort_by(|&a, &b| {
+                    let (a, b) = (&tracks[a], &tracks[b]);
+                    lower(&a.artist)
+                        .cmp(&lower(&b.artist))
+                        .then_with(|| lower(&a.title).cmp(&lower(&b.title)))
                         .then_with(|| a.id.cmp(&b.id))
                 });
             }
             PlaylistSort::Album => {
-                tracks.sort_by(|a, b| {
-                    a.album
-                        .as_deref()
-                        .unwrap_or("")
-                        .to_lowercase()
-                        .cmp(&b.album.as_deref().unwrap_or("").to_lowercase())
-                        .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase()))
+                rows.sort_by(|&a, &b| {
+                    let (a, b) = (&tracks[a], &tracks[b]);
+                    lower(a.album.as_deref().unwrap_or(""))
+                        .cmp(&lower(b.album.as_deref().unwrap_or("")))
+                        .then_with(|| lower(&a.title).cmp(&lower(&b.title)))
                         .then_with(|| a.id.cmp(&b.id))
                 });
             }
             PlaylistSort::LikedFirst => {
-                tracks.sort_by_key(|t| (!self.liked.contains(&t.id), t.title.to_lowercase()));
+                rows.sort_by_key(|&i| {
+                    (!self.liked.contains(&tracks[i].id), lower(&tracks[i].title))
+                });
             }
         }
-        tracks
+        rows
     }
 
     /// Favorites in their hand-made order: ids from `favorites_order`

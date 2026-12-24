@@ -245,6 +245,20 @@ impl AppState {
         let _ = store.remove_from_playlist(playlist_id, track_id);
     }
 
+    /// Persist a one-copy remove (the `occurrence`-th copy of a song the
+    /// playlist holds more than once).
+    pub(crate) fn persist_playlist_entry_removed(
+        &self,
+        playlist_id: &str,
+        track_id: &str,
+        occurrence: usize,
+    ) {
+        let Ok(store) = LibraryStore::open(&self.library_path) else {
+            return;
+        };
+        let _ = store.remove_playlist_entry(playlist_id, track_id, occurrence);
+    }
+
     /// Persist a manual reorder (positions only, `added_at` untouched).
     pub(crate) fn persist_playlist_reordered(&self, playlist_id: &str, ordered_ids: &[String]) {
         let Ok(store) = LibraryStore::open(&self.library_path) else {

@@ -938,6 +938,21 @@ impl InnertubeBackend {
         playlist_id: &str,
         video_id: &str,
     ) -> Result<(), String> {
+        self.remove_from_server_playlist_keeping(playlist_id, video_id, None)
+            .await
+    }
+
+    /// Like [`Self::remove_from_server_playlist`], but `keep` names one
+    /// copy to drop from a list holding the video more than once:
+    /// `Some(PlaylistKeep { occurrence, keep })` removes the
+    /// `occurrence`-th copy only while the list holds more than `keep`
+    /// copies, so a replayed push never takes a second one.
+    pub async fn remove_from_server_playlist_keeping(
+        &self,
+        playlist_id: &str,
+        video_id: &str,
+        keep: Option<PlaylistKeep>,
+    ) -> Result<(), String> {
         use ytmapi_rs::common::SetVideoID;
         use ytmapi_rs::common::YoutubeID as _;
         let map = match self.playlist_set_video_map(playlist_id).await {
@@ -945,10 +960,9 @@ impl InnertubeBackend {
             Err(e) if e.ends_with(EMPTY_PLAYLIST_ERR) => return Ok(()),
             Err(e) => return Err(e),
         };
-        let targets: Vec<SetVideoID<'_>> = map
-            .iter()
-            .filter(|(vid, _)| vid == video_id)
-            .map(|(_, set)| SetVideoID::from_raw(set.as_str()))
+        let targets: Vec<SetVideoID<'_>> = removal_targets(&map, video_id, keep)
+            .into_iter()
+            .map(SetVideoID::from_raw)
             .collect();
         // Already gone (removed on the web, or an earlier push landed
         // before its reply): the wanted state holds, so this succeeds.
@@ -2091,6 +2105,41 @@ where
         }
     }
     Ok(())
+}
+
+/// One copy of a song to drop from a playlist that holds it more than
+/// once (see [`InnertubeBackend::remove_from_server_playlist_keeping`]):
+/// the `occurrence`-th copy in list order, only while more than `keep`
+/// copies remain.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PlaylistKeep {
+    pub occurrence: usize,
+    pub keep: usize,
+}
+
+/// The `setVideoId`s to remove for `video_id` from a playlist's
+/// `(video_id, set_video_id)` pairs in list order: every copy without
+/// `keep`, else one copy (the wanted occurrence, clamped to the last)
+/// while more than `keep.keep` copies remain, none once they don't.
+pub(crate) fn removal_targets<'a>(
+    pairs: &'a [(String, String)],
+    video_id: &str,
+    keep: Option<PlaylistKeep>,
+) -> Vec<&'a str> {
+    let copies: Vec<&'a str> = pairs
+        .iter()
+        .filter(|(vid, _)| vid == video_id)
+        .map(|(_, set)| set.as_str())
+        .collect();
+    match keep {
+        None => copies,
+        Some(k) if copies.len() <= k.keep => Vec::new(),
+        Some(k) => copies
+            .get(k.occurrence)
+            .or(copies.last())
+            .map(|s| vec![*s])
+            .unwrap_or_default(),
+    }
 }
 
 /// Raw pages scanned for `(video_id, set_video_id)` pairs (see

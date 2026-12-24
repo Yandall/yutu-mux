@@ -2038,6 +2038,15 @@ fn playlist_sort_places_each_copy_of_a_repeated_song() {
         ids(s.playlist_ordered_tracks_with(&p, PlaylistSort::NewestFirst)),
         vec!["new", "dup", "mid", "dup"]
     );
+    // Oldest first shows the second stored copy (added at 100) on top:
+    // its menu names that copy, never the first one.
+    assert_eq!(
+        s.playlist_display_rows(&p, PlaylistSort::OldestFirst),
+        vec![3, 2, 1, 0]
+    );
+    s.persist_playlist_sort("u1", PlaylistSort::OldestFirst);
+    assert_eq!(s.playlist_entry_at("u1", 0).map(|e| e.occurrence), Some(1));
+    assert_eq!(s.playlist_entry_at("u1", 2).map(|e| e.occurrence), Some(0));
 }
 
 #[test]
@@ -18376,4 +18385,127 @@ fn artist_banner_prefers_the_page_header_image() {
         s.artist_banner_url("Queen").as_deref(),
         Some("https://lh3.example/q=w1440-h600-p-l90-rj")
     );
+}
+
+/// A server playlist holding one song twice (sync mirrors it as is),
+/// stored and loaded, with the detail page open.
+fn state_with_duplicate_playlist() -> (AppState, String) {
+    let mut s = test_state();
+    let pid = "PLdup1".to_string();
+    let tracks = vec![
+        mk_track("a", "A", "X"),
+        mk_track("dup", "Twice", "X"),
+        mk_track("b", "B", "X"),
+        mk_track("dup", "Twice", "X"),
+    ];
+    let store = LibraryStore::open(&s.library_path).unwrap();
+    store.sync_server_playlist(&pid, "Rock", &tracks).unwrap();
+    s.user_playlists.push(yutu_core::Playlist {
+        id: pid.clone(),
+        title: "Rock".into(),
+        tracks,
+    });
+    s.route = Route::PlaylistDetail(pid.clone());
+    (s, pid)
+}
+
+#[test]
+fn duplicate_playlist_rows_hover_one_at_a_time() {
+    let (mut s, _) = state_with_duplicate_playlist();
+    let _ = s.update(Message::TrackHover(Some(playlist_row_hover_key("dup", 3))));
+    assert_eq!(s.pl_hover, Some(3));
+    // The other copy's key is a different hover, never the same row.
+    assert_ne!(
+        playlist_row_hover_key("dup", 1),
+        playlist_row_hover_key("dup", 3)
+    );
+    // Entering the other copy, then leaving the first, keeps the new one.
+    let _ = s.update(Message::TrackHover(Some(playlist_row_hover_key("dup", 1))));
+    let _ = s.update(Message::TrackExit(playlist_row_hover_key("dup", 3)));
+    assert_eq!(s.pl_hover, Some(1));
+    // Leaving the hovered row clears it.
+    let _ = s.update(Message::TrackExit(playlist_row_hover_key("dup", 1)));
+    assert!(s.pl_hover.is_none());
+    // A stale index (list changed under the cursor) names no row.
+    let _ = s.update(Message::TrackHover(Some(playlist_row_hover_key("dup", 2))));
+    assert!(s.pl_hover.is_none());
+}
+
+#[test]
+fn removing_a_duplicate_playlist_row_keeps_the_other_copy() {
+    let (mut s, pid) = state_with_duplicate_playlist();
+    let _ = s.update(Message::OpenPlaylistEntryMenu {
+        playlist_id: pid.clone(),
+        index: 3,
+        track_id: "dup".into(),
+    });
+    assert_eq!(s.context_menu.as_deref(), Some("dup"));
+    let entry = s.context_entry.clone().expect("menu knows its row");
+    assert_eq!(entry.occurrence, 1);
+    let _ = s.update(Message::RemovePlaylistEntry {
+        playlist_id: entry.playlist_id,
+        track_id: entry.track_id,
+        occurrence: entry.occurrence,
+    });
+    let ids = |s: &AppState| -> Vec<String> {
+        s.user_playlists[0]
+            .tracks
+            .iter()
+            .map(|t| t.id.clone())
+            .collect()
+    };
+    assert_eq!(ids(&s), ["a", "dup", "b"]);
+    assert!(s.context_menu.is_none());
+    // The store dropped one row too, and the server push removes one
+    // copy only while two remain (a replay never takes the second).
+    let store = LibraryStore::open(&s.library_path).unwrap();
+    let stored: Vec<String> = store
+        .user_playlists()
+        .unwrap()
+        .into_iter()
+        .find(|p| p.id == pid)
+        .unwrap()
+        .tracks
+        .into_iter()
+        .map(|t| t.id)
+        .collect();
+    assert_eq!(stored, ["a", "dup", "b"]);
+    // Offline builds push nothing, so they record no pending row.
+    #[cfg(feature = "innertube")]
+    {
+        let pending = store.pending_ops().unwrap();
+        assert!(pending
+            .iter()
+            .any(|p| p.op == "remove" && p.title.as_deref() == Some("1/1")));
+    }
+    // The last copy left is a plain remove.
+    let _ = s.update(Message::RemovePlaylistEntry {
+        playlist_id: pid.clone(),
+        track_id: "dup".into(),
+        occurrence: 0,
+    });
+    assert_eq!(ids(&s), ["a", "b"]);
+}
+
+#[test]
+fn menus_from_other_lists_carry_no_playlist_row() {
+    let (mut s, pid) = state_with_duplicate_playlist();
+    let _ = s.update(Message::OpenPlaylistEntryMenu {
+        playlist_id: pid,
+        index: 1,
+        track_id: "dup".into(),
+    });
+    assert!(s.context_entry.is_some());
+    // Any other row's menu forgets it (no remove of a stale copy).
+    let _ = s.update(Message::OpenContext("dup".into()));
+    assert!(s.context_entry.is_none());
+}
+
+#[cfg(feature = "innertube")]
+#[test]
+fn one_copy_remove_titles_parse() {
+    let k = AppState::parse_remove_copy("1/2").unwrap();
+    assert_eq!((k.occurrence, k.keep), (1, 2));
+    assert!(AppState::parse_remove_copy("junk").is_none());
+    assert!(AppState::parse_remove_copy("1/").is_none());
 }

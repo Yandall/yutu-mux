@@ -1301,6 +1301,7 @@ impl AppState {
     pub(crate) fn open_menu(&mut self, id: String) {
         self.menu_at = self.cursor;
         self.context_menu = Some(id);
+        self.context_entry = None;
         self.close_playlist_submenu();
         self.pl_menu = None;
         self.sort_menu = None;
@@ -1571,6 +1572,7 @@ impl AppState {
     /// Close the context menu and drop its anchor.
     pub(crate) fn close_menu(&mut self) {
         self.context_menu = None;
+        self.context_entry = None;
         self.menu_at = None;
         self.close_playlist_submenu();
         self.pl_menu = None;

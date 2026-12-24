@@ -145,6 +145,7 @@ impl AppState {
             restored_pending: false,
             control_enabled: false,
             context_menu: None,
+            context_entry: None,
             submenu_playlists_for: None,
             submenu_trigger_hot: false,
             submenu_fly_hot: false,

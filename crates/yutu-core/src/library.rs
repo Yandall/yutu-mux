@@ -277,7 +277,9 @@ pub type AddedTimes = std::collections::HashMap<String, Vec<i64>>;
 /// cleared when its push succeeds. Sync replays leftovers before
 /// pulling, so web changes reconcile without dropping local intent.
 /// Op names: `like`, `unlike`, `dislike`, `undislike` (track_id),
-/// `add`, `remove` (playlist_id + track_id), `create` (playlist_id is
+/// `add`, `remove` (playlist_id + track_id; a title `occurrence/keep`
+/// removes one copy of a song the list holds twice, see
+/// `PlaylistKeep`), `create` (playlist_id is
 /// the local shell id, title set), `rename` (playlist_id + new title),
 /// `order` (playlist_id, title = the order to push, one id per line),
 /// `delete` (playlist_id).
@@ -705,6 +707,10 @@ impl LibraryStore {
                         )
                         .map_err(|e| e.to_string())?;
                 }
+                // One-copy removes (titled) all stay queued: each keeps
+                // its own `keep` count, so replaying them in order lands
+                // on the right number of copies.
+                "remove" if title.is_some() => {}
                 "add" | "remove" => {
                     self.conn
                         .execute(
@@ -769,6 +775,28 @@ impl LibraryStore {
                  AND IFNULL(playlist_id,'') = IFNULL(?2,'')
                  AND IFNULL(track_id,'') = IFNULL(?3,'')",
                 params![op, playlist_id, track_id],
+            )
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+
+    /// Drop the pending row for one confirmed push whose title carries
+    /// its detail too (a one-copy `remove`, title `occurrence/keep`):
+    /// a newer push for the same song stays queued.
+    pub fn clear_pending_exact(
+        &self,
+        op: &str,
+        playlist_id: Option<&str>,
+        track_id: Option<&str>,
+        title: Option<&str>,
+    ) -> Result<(), String> {
+        self.conn
+            .execute(
+                "DELETE FROM pending_ops WHERE op = ?1
+                 AND IFNULL(playlist_id,'') = IFNULL(?2,'')
+                 AND IFNULL(track_id,'') = IFNULL(?3,'')
+                 AND IFNULL(title,'') = IFNULL(?4,'')",
+                params![op, playlist_id, track_id, title],
             )
             .map(|_| ())
             .map_err(|e| e.to_string())
@@ -1709,6 +1737,59 @@ impl LibraryStore {
                 )
                 .map(|_| ())
                 .map_err(|e| e.to_string())
+        })
+    }
+
+    /// Remove one copy of a song that a playlist holds more than once:
+    /// the `occurrence`-th row of `track_id` in position order (clamped
+    /// to the last copy). Other copies keep their rows; later positions
+    /// shift down by one. A song not on the list is a no-op.
+    pub fn remove_playlist_entry(
+        &self,
+        playlist_id: &str,
+        track_id: &str,
+        occurrence: usize,
+    ) -> Result<(), String> {
+        self.with_tx(|| {
+            let positions: Vec<i64> = {
+                let mut stmt = self
+                    .conn
+                    .prepare(
+                        "SELECT position FROM playlist_tracks
+                         WHERE playlist_id = ?1 AND track_id = ?2 ORDER BY position",
+                    )
+                    .map_err(|e| e.to_string())?;
+                let rows = stmt
+                    .query_map(params![playlist_id, track_id], |r| r.get::<_, i64>(0))
+                    .map_err(|e| e.to_string())?;
+                rows.flatten().collect()
+            };
+            let Some(&pos) = positions.get(occurrence).or(positions.last()) else {
+                return Ok(());
+            };
+            self.conn
+                .execute(
+                    "DELETE FROM playlist_tracks WHERE playlist_id = ?1 AND position = ?2",
+                    params![playlist_id, pos],
+                )
+                .map_err(|e| e.to_string())?;
+            // Two passes through negative temporaries: positions are part
+            // of the primary key, so an in-place shift can collide.
+            self.conn
+                .execute(
+                    "UPDATE playlist_tracks SET position = -position
+                     WHERE playlist_id = ?1 AND position > ?2",
+                    params![playlist_id, pos],
+                )
+                .map_err(|e| e.to_string())?;
+            self.conn
+                .execute(
+                    "UPDATE playlist_tracks SET position = -position - 1
+                     WHERE playlist_id = ?1 AND position < 0",
+                    params![playlist_id],
+                )
+                .map_err(|e| e.to_string())?;
+            Ok(())
         })
     }
 
