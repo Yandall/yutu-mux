@@ -4281,10 +4281,13 @@ impl AppState {
                             fetched_at,
                             rows,
                         });
+                        self.server_history_failed = None;
                         return self.ensure_visible_tasks();
                     }
                     Err(e) => {
-                        // The page keeps its last copy (or the local log).
+                        // The page keeps its last copy, or stops waiting
+                        // and falls back to the local log.
+                        self.server_history_failed = Some(gen);
                         yutu_core::app_log::warn("yutu-ui", format!("history fetch failed: {e}"));
                     }
                 }

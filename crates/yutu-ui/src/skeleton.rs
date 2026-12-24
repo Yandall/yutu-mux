@@ -42,6 +42,14 @@ impl SkelRow {
         meta: true,
         height: TRACK_ROW_H,
     };
+    /// History page row: art, two lines and the length, no number.
+    pub(crate) const HISTORY: SkelRow = SkelRow {
+        number: false,
+        art: true,
+        sub: true,
+        meta: true,
+        height: TRACK_ROW_H,
+    };
     /// Album page row: number and title only.
     pub(crate) const ALBUM: SkelRow = SkelRow {
         number: true,
@@ -77,6 +85,7 @@ impl AppState {
             }
             Route::Album(id) => self.album_list_pending(id),
             Route::RemotePlaylist(id) => self.remote_playlist_pending(id),
+            Route::History => self.history_server_pending(),
             _ => false,
         }
     }

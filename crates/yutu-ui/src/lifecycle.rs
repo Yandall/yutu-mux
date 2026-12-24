@@ -368,6 +368,8 @@ impl AppState {
             #[cfg(feature = "innertube")]
             server_history_tried: None,
             #[cfg(feature = "innertube")]
+            server_history_failed: None,
+            #[cfg(feature = "innertube")]
             import_songs: 0,
             #[cfg(feature = "innertube")]
             import_likes: 0,

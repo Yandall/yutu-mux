@@ -209,8 +209,11 @@
   YouTube Music history (`FEmusic_history`, raw + tolerant rows, one
   row per song), re-read on Tick every `SERVER_HISTORY_REFRESH_SECS`
   while the page is open (Sync now forces it), tied to `session_gen`.
-  This app's plays since the fetch sit on top (deduped); signed out
-  or never fetched, the local log as before. The local log is kept.
+  This app's plays since the fetch sit on top (deduped); days bucket
+  on the local clock (`history_section_local`). Signed in before the
+  first answer: a skeleton (`history_server_pending`), never the local
+  log swapped out later; signed out or that fetch failed: the local
+  log as before. The local log is kept.
 - **Link import prefers songs**: every music video row (OMV/UGC) of an
   imported playlist is swapped for its song version via one filtered
   song search (`song_match::best_song_match`, `SWAP_MIN_SCORE`); live,

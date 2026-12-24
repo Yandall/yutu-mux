@@ -728,6 +728,10 @@ pub struct AppState {
     pub(crate) server_history_busy: bool,
     #[cfg(feature = "innertube")]
     pub(crate) server_history_tried: Option<std::time::Instant>,
+    /// Session (`session_gen`) whose first history fetch failed: the
+    /// page stops waiting on it and shows the local log instead.
+    #[cfg(feature = "innertube")]
+    pub(crate) server_history_failed: Option<u64>,
     /// Staged import progress: songs (liked) in the base stage, playlists
     /// done/total, plus the run generation (stale playlist arrivals from
     /// an older run are ignored). Powers the per-playlist status line.

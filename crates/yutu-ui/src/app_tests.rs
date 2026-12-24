@@ -59,9 +59,13 @@ fn test_state() -> AppState {
     s.update_checking = false;
     // The sign-in helper is whatever this machine has on PATH: tests
     // that need one set it themselves.
+    // Same for a saved session: tests start signed out (a developer's
+    // own sign-in would flip the History page to its YouTube copy).
     #[cfg(feature = "innertube")]
     {
         s.sign_in_helper = None;
+        s.logged_in = false;
+        s.cookie_logged_in = false;
     }
     // Unit-test scaffolding: seed the catalog so id-based flows resolve.
     // User-visible views never read fixtures.
@@ -3584,10 +3588,53 @@ fn history_page_shows_the_account_history_when_signed_in() {
     );
     assert_eq!(total, 4);
 
-    // A copy from another session never shows.
+    // A copy from another session never shows: the new one is awaited.
     s.session_gen += 1;
     assert!(!s.history_is_synced());
-    assert_eq!(s.history_groups(HIST_NOW, usize::MAX).1, 2);
+    assert!(s.history_server_pending());
+    assert_eq!(s.history_groups(HIST_NOW, usize::MAX).1, 0);
+}
+
+#[cfg(feature = "innertube")]
+#[test]
+fn history_page_waits_on_a_skeleton_not_the_local_log() {
+    let mut s = test_state();
+    s.catalog
+        .insert("local".into(), mk_track("local", "Local", "A"));
+    s.history_full = vec![hist_entry("local", HIST_NOW - 60)];
+    s.route = Route::History;
+    // Signed out: the local log, no skeleton.
+    s.logged_in = false;
+    s.cookie_logged_in = false;
+    assert!(!s.history_server_pending());
+    assert_eq!(s.history_groups(HIST_NOW, usize::MAX).1, 1);
+    // Signed in, first fetch pending: no rows (never the local log
+    // swapped out a moment later), and the skeleton pulses.
+    s.cookie_logged_in = true;
+    assert!(s.history_server_pending());
+    assert!(s.skeleton_showing());
+    assert_eq!(s.history_groups(HIST_NOW, usize::MAX).1, 0);
+    assert!(s.history_rows(HIST_NOW).is_empty());
+    let _ = s.history_view();
+    // The first fetch fails: stop waiting, show the local log.
+    let _ = s.update(Message::ServerHistoryLoaded {
+        gen: s.session_gen,
+        fetched_at: HIST_NOW,
+        result: Err("offline".into()),
+    });
+    assert!(!s.history_server_pending());
+    assert_eq!(s.history_groups(HIST_NOW, usize::MAX).1, 1);
+    // A later success takes over.
+    let _ = s.update(Message::ServerHistoryLoaded {
+        gen: s.session_gen,
+        fetched_at: HIST_NOW - 600,
+        result: Ok(vec![yutu_core::ServerHistoryEntry {
+            period: "Today".into(),
+            track: mk_track("srv", "Server", "A"),
+        }]),
+    });
+    assert!(s.history_is_synced());
+    assert!(!s.history_server_pending());
 }
 
 #[cfg(feature = "innertube")]

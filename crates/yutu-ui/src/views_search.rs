@@ -1102,6 +1102,11 @@ impl AppState {
     /// not listed yet (a song played again moves up, never repeats).
     /// Otherwise the local play log, bucketed by date.
     pub(crate) fn history_rows(&self, now: i64) -> Vec<(HistoryHeader, &str)> {
+        // Waiting on the first fetch: nothing (the page shows a
+        // skeleton), never the local log swapped out a moment later.
+        if self.history_server_pending() {
+            return Vec::new();
+        }
         let offset = history_utc_offset();
         #[cfg(feature = "innertube")]
         if let Some(snap) = self
@@ -1139,6 +1144,22 @@ impl AppState {
                 )
             })
             .collect()
+    }
+
+    /// Signed in, but this session's YouTube Music history has not
+    /// arrived yet (and its first fetch has not failed): the History
+    /// page shows a skeleton until it lands.
+    pub(crate) fn history_server_pending(&self) -> bool {
+        #[cfg(feature = "innertube")]
+        {
+            (self.logged_in || self.cookie_logged_in)
+                && !self.history_is_synced()
+                && self.server_history_failed != Some(self.session_gen)
+        }
+        #[cfg(not(feature = "innertube"))]
+        {
+            false
+        }
     }
 
     /// The History page reads the account's YouTube Music history (see
