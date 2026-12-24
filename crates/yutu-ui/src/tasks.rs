@@ -1439,7 +1439,7 @@ impl AppState {
         }
         async fn playlist(id: String) -> LinkLanded {
             let title = async {
-                let backend = yutu_core::InnertubeBackend::connect_anonymous().await?;
+                let backend = AppState::detail_backend().await?;
                 backend.playlist_title(&id).await
             }
             .await
