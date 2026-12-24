@@ -14,6 +14,39 @@ const STRIP_KEY: &str = "artist-strip";
 /// Height of the artist Popular heading row (title + "Show all").
 const POPULAR_HEAD_H: f32 = 32.0;
 
+/// Where a banner looks when its image is taller than the box: 0 is
+/// the top edge, 1 the bottom. Wide header images keep the top (faces
+/// sit there, as on YouTube Music); square photos a little below it.
+const BANNER_FOCUS_WIDE: f32 = 0.0;
+const BANNER_FOCUS_SQUARE: f32 = 0.2;
+
+/// The part of a `src` (w, h) image that fills a `dst` (w, h) banner:
+/// the box's aspect, centered across, toward the focus (top) down.
+/// `None` for empty sizes.
+pub(crate) fn banner_crop(src: (u32, u32), dst: (f32, f32)) -> Option<iced::Rectangle<u32>> {
+    let (sw, sh) = (src.0 as f32, src.1 as f32);
+    if sw < 1.0 || sh < 1.0 || dst.0 < 1.0 || dst.1 < 1.0 {
+        return None;
+    }
+    let box_aspect = dst.0 / dst.1;
+    let (cw, ch) = if sw / sh > box_aspect {
+        (sh * box_aspect, sh)
+    } else {
+        (sw, sw / box_aspect)
+    };
+    let focus = if sw / sh >= 1.5 {
+        BANNER_FOCUS_WIDE
+    } else {
+        BANNER_FOCUS_SQUARE
+    };
+    Some(iced::Rectangle {
+        x: ((sw - cw) / 2.0).round() as u32,
+        y: ((sh - ch) * focus).round() as u32,
+        width: cw.round().max(1.0) as u32,
+        height: ch.round().max(1.0) as u32,
+    })
+}
+
 impl AppState {
     /// Artist page header: the banner image across the content width
     /// (cropped to fit, fixed height so nothing jumps when it lands),
@@ -31,13 +64,21 @@ impl AppState {
         use iced::Fill;
         let h = self.artist_banner_h();
         let w = self.content_width();
-        let art: iced::Element<'a, Message> = match url.and_then(|u| self.art_handle(u)) {
-            Some(handle) => image(handle)
-                .content_fit(iced::ContentFit::Cover)
-                .border_radius(tk().shape.card)
-                .width(Fill)
-                .height(Fill)
-                .into(),
+        let art: iced::Element<'a, Message> = match url.and_then(|u| Some((u, self.art_handle(u)?)))
+        {
+            Some((u, handle)) => {
+                let img = image(handle)
+                    .content_fit(iced::ContentFit::Cover)
+                    .border_radius(tk().shape.card)
+                    .width(Fill)
+                    .height(Fill);
+                // Keep the people in frame: crop toward the top like
+                // YouTube Music (source size read from the URL).
+                match yutu_core::thumb_size(u).and_then(|src| banner_crop(src, (w, h))) {
+                    Some(region) => img.crop(region).into(),
+                    None => img.into(),
+                }
+            }
             None => container(icon("user-round", 48.0, tk().text_muted))
                 .style(banner_bg)
                 .center(Fill)

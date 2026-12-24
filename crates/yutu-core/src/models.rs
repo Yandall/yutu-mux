@@ -67,6 +67,20 @@ pub fn hires_thumb_url(url: &str, width: u32) -> String {
     format!("{}=w{width}-h{width}{}", &url[..eq], &h_digits[h_end..])
 }
 
+/// Pixel size a thumbnail URL asks for (`=wN-hN`), `None` without one.
+pub fn thumb_size(url: &str) -> Option<(u32, u32)> {
+    let after_w = &url[url.rfind("=w")? + 2..];
+    let w_end = after_w
+        .find(|c: char| !c.is_ascii_digit())
+        .unwrap_or(after_w.len());
+    let w = after_w[..w_end].parse().ok()?;
+    let h_digits = after_w[w_end..].strip_prefix("-h")?;
+    let h_end = h_digits
+        .find(|c: char| !c.is_ascii_digit())
+        .unwrap_or(h_digits.len());
+    Some((w, h_digits[..h_end].parse().ok()?))
+}
+
 /// Banner art (wide artist header images) at `width`, keeping the
 /// image's own aspect ratio (`hires_thumb_url` would square it).
 /// URLs without a `=wN-hN` size come back unchanged.
@@ -115,6 +129,11 @@ mod tests {
             banner_thumb_url("https://x/a=w0-h10", 100),
             "https://x/a=w0-h10"
         );
+        assert_eq!(
+            thumb_size("https://x/a=w1440-h600-p-l90-rj"),
+            Some((1440, 600))
+        );
+        assert_eq!(thumb_size("https://i.ytimg.com/vi/x/hq.jpg"), None);
     }
 
     #[test]

@@ -159,11 +159,11 @@ pub use lyrics_providers::{
     ytm_timed_to_result, LyricLine, LyricsProvider, LyricsResult, MatchCandidate, MatchQuery,
 };
 pub use models::{
-    banner_thumb_url, hires_thumb_url, AboutText, Album, AlbumAbout, Artist, ArtistAbout, ArtistActions, ArtistPage,
-    ArtistRecs, ArtistShelf, ArtistSongList, CreditGroup, HistoryEntry, HomeChip, HomePage,
-    HomeShelf, Lyrics, LyricsLine, MixedRef, NewPlaylistSpec, Playlist, PlaylistHit,
-    PlaylistPrivacy, QueueSnapshot, SearchAll, SearchResults, ShelfItem, ShelfItemKind, ShelfMore,
-    SongCredits, TopHit, TopKind, Track,
+    banner_thumb_url, hires_thumb_url, thumb_size, AboutText, Album, AlbumAbout, Artist,
+    ArtistAbout, ArtistActions, ArtistPage, ArtistRecs, ArtistShelf, ArtistSongList, CreditGroup,
+    HistoryEntry, HomeChip, HomePage, HomeShelf, Lyrics, LyricsLine, MixedRef, NewPlaylistSpec,
+    Playlist, PlaylistHit, PlaylistPrivacy, QueueSnapshot, SearchAll, SearchResults, ShelfItem,
+    ShelfItemKind, ShelfMore, SongCredits, TopHit, TopKind, Track,
 };
 #[cfg(feature = "innertube")]
 pub use play_report::report_play;

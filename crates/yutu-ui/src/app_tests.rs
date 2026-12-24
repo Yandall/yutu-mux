@@ -10419,12 +10419,15 @@ fn layout_snapshots() {
                     // A made-up banner photo (dark and bright bands),
                     // so the fade under the name shows.
                     if let Some(url) = s.artist_banner_url("Queen") {
-                        let (bw, bh) = (240u32, 100u32);
+                        // Half the URL's size: the headless renderer drops
+                        // raw images this wide (the crop then clamps to
+                        // the whole image; `banner_crop` has unit tests).
+                        let (bw, bh) = (720u32, 300u32);
                         let mut px = Vec::with_capacity((bw * bh * 4) as usize);
                         for y in 0..bh {
                             for x in 0..bw {
                                 let v = (110.0
-                                    + 90.0 * ((x as f32 / 18.0).sin() * (y as f32 / 23.0).cos()))
+                                    + 90.0 * ((x as f32 / 54.0).sin() * (y as f32 / 69.0).cos()))
                                     as u8;
                                 px.extend_from_slice(&[v, v, v.saturating_add(10), 255]);
                             }
