@@ -41,6 +41,45 @@ thread_local! {
     };
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Test-only pseudo-locale switch (this thread): every looked-up
+    /// string comes back stretched (`pseudo_stretch`), so layout tests
+    /// catch labels that only fit English before a longer language
+    /// ships.
+    pub(crate) static PSEUDO_LOCALE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Pseudo-locale text: every vowel doubled inside brackets, about a
+/// third longer than English, like German or Finnish labels.
+#[cfg(test)]
+pub(crate) fn pseudo_stretch(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() * 2 + 2);
+    out.push('[');
+    for c in s.chars() {
+        out.push(c);
+        if "aeiouAEIOU".contains(c) {
+            out.push(c);
+        }
+    }
+    out.push(']');
+    out
+}
+
+#[cfg(test)]
+fn pseudo_finish(s: String) -> String {
+    if PSEUDO_LOCALE.with(|p| p.get()) {
+        pseudo_stretch(&s)
+    } else {
+        s
+    }
+}
+
+#[cfg(not(test))]
+fn pseudo_finish(s: String) -> String {
+    s
+}
+
 /// Parse one catalog; a broken `.ftl` file is a programming error and
 /// fails fast at first use (tests render views in both languages).
 fn load_bundle(locale: LanguageIdentifier, src: &'static str) -> FluentBundle<FluentResource> {
@@ -97,13 +136,14 @@ impl Language {
     /// to the id itself (a missing key degrades to English, never to
     /// blank).
     fn tr(&self, id: &str) -> String {
-        BUNDLES.with(|both| {
+        let s = BUNDLES.with(|both| {
             let (primary, fallback) = match self {
                 Self::English => (&both.0, &both.0),
                 Self::Spanish => (&both.1, &both.0),
             };
             Self::resolve_in(primary, fallback, id, None).unwrap_or_else(|| id.to_string())
-        })
+        });
+        pseudo_finish(s)
     }
 
     /// Resolve a message with `$placeable` arguments (same fallback).
@@ -112,13 +152,14 @@ impl Language {
         for (key, value) in args {
             map.set(*key, FluentValue::from(*value));
         }
-        BUNDLES.with(|both| {
+        let s = BUNDLES.with(|both| {
             let (primary, fallback) = match self {
                 Self::English => (&both.0, &both.0),
                 Self::Spanish => (&both.1, &both.0),
             };
             Self::resolve_in(primary, fallback, id, Some(&map)).unwrap_or_else(|| id.to_string())
-        })
+        });
+        pseudo_finish(s)
     }
 
     /// Picker rows: native names, shared by the Settings picker.
@@ -879,6 +920,40 @@ impl Language {
             Self::English => "New name…",
             Self::Spanish => "Nuevo nombre…",
         }
+    }
+    /// Every row label the context menus can show (song, playlist,
+    /// album, artist): the menus share one width wide enough for the
+    /// longest of them in this language (`widgets::menu_width`). New
+    /// menu rows add their label here.
+    pub fn context_menu_labels(self) -> Vec<String> {
+        vec![
+            self.play_now(),
+            self.play_next(),
+            self.add_to_queue(),
+            self.start_mix(),
+            self.lyrics_menu(),
+            self.add_to_favorites(),
+            self.remove_from_favorites(),
+            self.dont_recommend(),
+            self.recommend_again(),
+            self.go_to_album(),
+            self.go_to_artist(),
+            self.song_info(),
+            self.copy_link(),
+            self.remove_from_queue(),
+            self.remove_from_autoplay(),
+            self.playlists_toggle(999),
+            self.add_to_playlist(),
+            self.play_label(),
+            self.shuffle_play(),
+            self.export_playlist_csv(),
+            self.upload_playlist(),
+            self.stop_playlist_sync(),
+            self.rename_playlist(),
+            self.delete_playlist(),
+            self.album_info(),
+            self.artist_info(),
+        ]
     }
     pub fn playlists_toggle(self, n: usize) -> String {
         self.tr_args("playlists-toggle", &[("n", &n.to_string())])

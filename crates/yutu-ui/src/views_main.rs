@@ -133,7 +133,7 @@ impl AppState {
         }
         if total > shown {
             body = body.push(
-                button(btn_text(self.language.show_more_older(total - shown), 12))
+                button(pill_label(self.language.show_more_older(total - shown)))
                     .style(ghost_button)
                     .on_press(Message::HistoryMore)
                     .padding([12, 16])
@@ -963,7 +963,7 @@ impl AppState {
                         .color(tk().text_muted)
                         .width(Fill),
                     self.queue_saveable().then(|| self.save_queue_button()),
-                    button(btn_text(self.language.clear_queue(self.queue.len()), 12))
+                    button(pill_label(self.language.clear_queue(self.queue.len())))
                         .style(ghost_button)
                         .on_press(Message::QueueClear)
                         .padding([12, 16])
@@ -3746,7 +3746,7 @@ impl AppState {
                 // manual quit would keep is lost).
                 let relaunch_button: iced::Element<'_, Message> =
                     if font_pending(self.font_family, effective_font()) {
-                        button(btn_text(self.language.relaunch_to_apply(), 12))
+                        button(pill_label(self.language.relaunch_to_apply()))
                             .style(ghost_button)
                             .on_press(Message::RelaunchNow)
                             .padding([12, 16])
@@ -3895,7 +3895,7 @@ impl AppState {
                     ]
                     .spacing(4),
                     text(self.language.scrobbling_section()).size(17),
-                    button(btn_text(self.language.setup_scrobbling(), 12))
+                    button(pill_label(self.language.setup_scrobbling()))
                         .style(accent_button)
                         .on_press(Message::OpenScrobbleModal)
                         .padding([12, 16])
@@ -3928,7 +3928,7 @@ impl AppState {
                         text(self.language.about_license())
                             .size(12)
                             .color(tk().text_muted),
-                        button(btn_text(self.language.about_source(), 12))
+                        button(pill_label(self.language.about_source()))
                             .style(ghost_button)
                             .on_press(Message::OpenUrl(GITHUB_URL.to_string()))
                             .padding([12, 16])
@@ -4624,6 +4624,7 @@ impl AppState {
         mut fly_rows: Vec<iced::Element<'a, Message>>,
         mx: f32,
         my: f32,
+        menu_w: f32,
         toggle_idx: usize,
     ) -> iced::Element<'a, Message> {
         use iced::widget::{column, container, mouse_area, row, text};
@@ -4655,8 +4656,8 @@ impl AppState {
         .into();
         let ww = self.window.map(|s| s.width).unwrap_or(1280.0);
         let wh = self.window.map(|s| s.height).unwrap_or(800.0);
-        let mx2 = if mx + 300.0 + 8.0 + 280.0 <= ww {
-            mx + 300.0 + 8.0
+        let mx2 = if mx + menu_w + 8.0 + 280.0 <= ww {
+            mx + menu_w + 8.0
         } else {
             (mx - 280.0 - 8.0).max(0.0)
         };
@@ -5073,6 +5074,12 @@ impl AppState {
             layers.push(scrim);
             layers.push(placed);
         }
+        // Every context menu below shares one width: 300px, or the
+        // longest row label of this language on one line.
+        let menu_w = menu_width(
+            &self.language.context_menu_labels(),
+            self.window.map(|s| s.width),
+        );
         if let Some(menu_id) = self.context_menu.clone() {
             if let Some(t) = self.find_track(&menu_id) {
                 let (heart_color, heart) = if self.liked.contains(&t.id) {
@@ -5361,7 +5368,7 @@ impl AppState {
                 )
                 .style(card_bg)
                 .padding(14)
-                .width(300);
+                .width(menu_w);
                 // Dismiss layer: left-click outside closes. No right-press
                 // handler, so right-clicks pass through: right-clicking
                 // another song moves the menu in one step. The arrow
@@ -5375,7 +5382,7 @@ impl AppState {
                         .interaction(iced::mouse::Interaction::Idle)
                         .into();
                 // Cursor-anchored placement (clamped on screen), YTM-style.
-                let (mx, my) = menu_pos(self.menu_at, self.window);
+                let (mx, my) = menu_pos(self.menu_at, self.window, menu_w);
                 let placed: iced::Element<'_, Message> = container(column![
                     iced::widget::Space::new().height(iced::Length::Fixed(my)),
                     row![
@@ -5429,7 +5436,7 @@ impl AppState {
                             self.flyout_row(pl_id, pl_title, sub, *in_pl, msg)
                         })
                         .collect();
-                    layers.push(self.playlist_flyout_layer(fly_rows, mx, my, toggle_idx));
+                    layers.push(self.playlist_flyout_layer(fly_rows, mx, my, menu_w, toggle_idx));
                 }
             }
         }
@@ -5611,7 +5618,7 @@ impl AppState {
                 )
                 .style(card_bg)
                 .padding(14)
-                .width(300);
+                .width(menu_w);
                 let pl_scrim: iced::Element<'_, Message> =
                     mouse_area(container(text("").size(1)).width(Fill).height(Fill))
                         .on_press(Message::CloseContext)
@@ -5619,7 +5626,7 @@ impl AppState {
                         .on_exit(Message::ClearHovers)
                         .interaction(iced::mouse::Interaction::Idle)
                         .into();
-                let (mx, my) = menu_pos(self.menu_at, self.window);
+                let (mx, my) = menu_pos(self.menu_at, self.window, menu_w);
                 let pl_placed: iced::Element<'_, Message> = container(column![
                     iced::widget::Space::new().height(iced::Length::Fixed(my)),
                     row![
@@ -5936,7 +5943,7 @@ impl AppState {
                 )
                 .style(card_bg)
                 .padding(14)
-                .width(300);
+                .width(menu_w);
                 let coll_scrim: iced::Element<'_, Message> =
                     mouse_area(container(text("").size(1)).width(Fill).height(Fill))
                         .on_press(Message::CloseContext)
@@ -5944,7 +5951,7 @@ impl AppState {
                         .on_exit(Message::ClearHovers)
                         .interaction(iced::mouse::Interaction::Idle)
                         .into();
-                let (mx, my) = menu_pos(self.menu_at, self.window);
+                let (mx, my) = menu_pos(self.menu_at, self.window, menu_w);
                 let coll_placed: iced::Element<'_, Message> = container(column![
                     iced::widget::Space::new().height(iced::Length::Fixed(my)),
                     row![
@@ -5986,7 +5993,8 @@ impl AppState {
                                 )
                             })
                             .collect();
-                        layers.push(self.playlist_flyout_layer(fly_rows, mx, my, toggle_idx));
+                        layers
+                            .push(self.playlist_flyout_layer(fly_rows, mx, my, menu_w, toggle_idx));
                     }
                 }
             }

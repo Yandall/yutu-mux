@@ -8380,16 +8380,16 @@ fn menu_pos_anchors_at_cursor_and_clamps() {
     let win = Some(iced::Size::new(1280.0, 800.0));
     // Free space: origin == cursor.
     assert_eq!(
-        menu_pos(Some(iced::Point::new(100.0, 120.0)), win),
+        menu_pos(Some(iced::Point::new(100.0, 120.0)), win, MENU_MIN_W),
         (100.0, 120.0)
     );
     // Near the bottom-right: clamped so 300x560 stays visible.
     assert_eq!(
-        menu_pos(Some(iced::Point::new(1200.0, 700.0)), win),
+        menu_pos(Some(iced::Point::new(1200.0, 700.0)), win, MENU_MIN_W),
         (980.0, 240.0)
     );
     // Unknown cursor/window: sane on-screen default.
-    assert_eq!(menu_pos(None, None), (200.0, 150.0));
+    assert_eq!(menu_pos(None, None, MENU_MIN_W), (200.0, 150.0));
 }
 
 #[test]
@@ -18771,4 +18771,159 @@ fn autoplay_refills_once_the_last_song_of_the_queue_plays() {
         result: Ok(vec![mk_track("a2", "More", "Y")]),
     });
     assert_eq!(s.peek_next_id().as_deref(), Some("a2"));
+}
+
+/// Button and menu labels never break or overflow, in every language
+/// plus a pseudo-locale about a third longer than English (so a new,
+/// longer translation is caught before it ships): each label renders
+/// at its full one-line width in the update, sign-out, delete and
+/// rename dialogs and in the song and playlist context menus, at a
+/// phone, a medium and a normal window.
+#[test]
+fn button_and_menu_labels_fit_in_every_language() {
+    struct Pseudo;
+    impl Drop for Pseudo {
+        fn drop(&mut self) {
+            crate::i18n::PSEUDO_LOCALE.with(|p| p.set(false));
+        }
+    }
+    let _reset = Pseudo;
+    let langs = [
+        (Language::English, false),
+        (Language::Spanish, false),
+        (Language::English, true),
+    ];
+    let scenes = [
+        "update",
+        #[cfg(feature = "innertube")]
+        "signout",
+        "delete",
+        "rename",
+        "songmenu",
+        "playlistmenu",
+    ];
+    let mut failures = Vec::new();
+    for (lang, pseudo) in langs {
+        crate::i18n::PSEUDO_LOCALE.with(|p| p.set(pseudo));
+        let tag = if pseudo {
+            "pseudo".to_string()
+        } else {
+            format!("{lang:?}")
+        };
+        for size in [
+            iced::Size::new(360.0, 720.0),
+            iced::Size::new(900.0, 800.0),
+            iced::Size::new(1280.0, 800.0),
+        ] {
+            for scene in scenes {
+                let mut s = test_state();
+                s.language = lang;
+                let tracks: Vec<Track> = (0..4)
+                    .map(|i| mk_track(&format!("t{i}"), &format!("Song {i}"), "Artist"))
+                    .collect();
+                for t in &tracks {
+                    s.queue.push(t.clone());
+                    s.catalog.insert(t.id.clone(), t.clone());
+                }
+                let _ = s.update(Message::CreatePlaylist("Road trip".into()));
+                let pid = s
+                    .user_playlists
+                    .iter()
+                    .find(|p| p.title == "Road trip")
+                    .map(|p| p.id.clone())
+                    .unwrap();
+                let _ = s.update(Message::WindowResized(size));
+                let l = s.language;
+                // (label, px size) this scene must show at full width.
+                let labels: Vec<(String, f32)> = match scene {
+                    "update" => {
+                        let _ = s.update(Message::UpdateCheckCompleted {
+                            result: Ok(yutu_core::UpdateInfo {
+                                latest_tag: "v9.9.9".into(),
+                                html_url: "https://example.test/r".into(),
+                                notes: "Notes.".into(),
+                                newer: true,
+                            }),
+                        });
+                        vec![l.update_and_restart(), l.omit_version(), l.update_later()]
+                            .into_iter()
+                            .map(|x| (x, 12.0))
+                            .collect()
+                    }
+                    #[cfg(feature = "innertube")]
+                    "signout" => {
+                        s.pending_signout = true;
+                        vec![(l.sign_out(), 12.0), (l.stay_signed_in(), 12.0)]
+                    }
+                    "delete" => {
+                        s.pending_playlist_delete = Some(pid.clone());
+                        vec![(l.delete_playlist(), 12.0), (l.keep_playlist(), 12.0)]
+                    }
+                    "rename" => {
+                        s.pending_playlist_rename = Some(pid.clone());
+                        vec![(l.rename_playlist_cancel(), 12.0)]
+                    }
+                    "songmenu" => {
+                        s.autoplay = vec![tracks[3].clone()];
+                        let _ = s.update(Message::CursorMoved(iced::Point::new(40.0, 40.0)));
+                        let _ = s.update(Message::OpenContext(tracks[3].id.clone()));
+                        l.context_menu_labels()
+                            .into_iter()
+                            .map(|x| (x, 14.0))
+                            .collect()
+                    }
+                    _ => {
+                        let _ = s.update(Message::OpenPlaylist(pid.clone()));
+                        let _ = s.update(Message::CursorMoved(iced::Point::new(40.0, 40.0)));
+                        let _ = s.update(Message::OpenPlaylistMenu(pid.clone()));
+                        l.context_menu_labels()
+                            .into_iter()
+                            .map(|x| (x, 14.0))
+                            .collect()
+                    }
+                };
+                s.modal_anim = 1.0;
+                for _ in 0..80 {
+                    let _ = s.update(Message::Animate);
+                }
+                let settings = iced::Settings {
+                    fonts: vec![include_bytes!("../assets/fonts/AdwaitaSans-Regular.ttf")
+                        .as_slice()
+                        .into()],
+                    default_font: iced::Font::with_name("Adwaita Sans"),
+                    ..iced::Settings::default()
+                };
+                let mut sim = iced_test::Simulator::with_size(settings, size, s.view());
+                let mut seen = 0;
+                let mut cut: Vec<String> = Vec::new();
+                let _ = sim.find(|c: iced_test::selector::Candidate<'_>| -> Option<()> {
+                    if let iced_test::selector::Candidate::Text {
+                        content, bounds, ..
+                    } = c
+                    {
+                        if let Some((_, px)) = labels.iter().find(|(x, _)| x == content) {
+                            seen += 1;
+                            let full = crate::fonts::button_text_width(content, *px);
+                            if bounds.width + 1.0 < full {
+                                cut.push(format!(
+                                    "{content:?} {:.0}px of {full:.0}px",
+                                    bounds.width
+                                ));
+                            }
+                        }
+                    }
+                    None
+                });
+                assert!(seen > 0, "{tag} {scene} at {size:?}: no label rendered");
+                for c in cut {
+                    failures.push(format!("{tag} {scene} {}x{}: {c}", size.width, size.height));
+                }
+            }
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "labels cut short:\n{}",
+        failures.join("\n")
+    );
 }

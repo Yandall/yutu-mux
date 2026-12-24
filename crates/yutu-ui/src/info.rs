@@ -362,7 +362,7 @@ impl AppState {
         .max_height(body_max);
         let footer = row![
             Space::new().width(Fill),
-            button(btn_text(self.language.info_close(), 12))
+            button(pill_label(self.language.info_close()))
                 .style(ghost_button)
                 .on_press(Message::Info(InfoMsg::Close))
                 .padding([12, 16])

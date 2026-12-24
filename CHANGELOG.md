@@ -169,6 +169,8 @@
 
 ### Fixed
 
+- Long translations no longer break buttons in two: in Spanish, "Update
+  later" and the "Remove from autoplay" menu entry fit on one line.
 - Reordering a playlist that has the same song twice now sticks and
   reaches YouTube Music, instead of being undone.
 - Newest first and Oldest first place each copy of a repeated song by

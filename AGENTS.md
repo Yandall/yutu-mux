@@ -598,6 +598,16 @@
   menu button on Medium windows). The playlist action row never wraps
   from Medium up; Narrow gives the "…" menu its own line on purpose
   (`pl_menu_own_line`), so the search keeps its width.
+- Translations never break a label: pill buttons use `pill_label`
+  (one line, never wraps) and rows of side by side pills `.wrap()`
+  so a long label moves its whole pill down. Context menus share
+  `menu_width(language.context_menu_labels())` (300px, wider when a
+  label needs it): a new menu row adds its label to
+  `context_menu_labels`. Fixed widths that hold text come from
+  measured labels (`button_text_width`), never an English-sized
+  constant. `button_and_menu_labels_fit_in_every_language` checks
+  every language plus a pseudo-locale (`PSEUDO_LOCALE`, every
+  string about a third longer); add new dialogs and menus to it.
 - Handle radius literal must be `8.0` (f32), not `8.0.into()` (clippy
   `useless_conversion` + `float_literal_f32_fallback` are deny-level).
 

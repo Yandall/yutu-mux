@@ -551,7 +551,7 @@ impl AppState {
         .spacing(8);
         let muted = |s: String| text(s).size(12).color(tk().text_muted);
         let again = |label: String, primary: bool| {
-            button(btn_text(label, 12))
+            button(pill_label(label))
                 .style(if primary { accent_button } else { ghost_button })
                 .on_press(Message::Recognize(RecognizeMsg::Start))
                 .padding([12, 16])
@@ -581,7 +581,7 @@ impl AppState {
                     col = col.push(muted(self.language.recognize_paused_note()));
                 }
                 col.push(
-                    button(btn_text(self.language.recognize_stop(), 12))
+                    button(pill_label(self.language.recognize_stop()))
                         .style(ghost_button)
                         .on_press(Message::Recognize(RecognizeMsg::Stop))
                         .padding([12, 16])
