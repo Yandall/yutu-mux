@@ -182,6 +182,7 @@ impl MpvVideo {
             let _ = init.set_option("ytdl", "no");
             let _ = init.set_option("sub-auto", "no");
             let _ = init.set_option("input-default-bindings", "no");
+            crate::mpv::no_scripts(&init);
             Ok(())
         })
         .map_err(|e| PlayerError::NoDevice(format!("mpv video init failed: {e}")))?;

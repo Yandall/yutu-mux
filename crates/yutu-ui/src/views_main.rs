@@ -92,7 +92,7 @@ impl AppState {
             // grows while focused.
             self.edit_menu(
                 pill_search_input(
-                    self.language.history_filter_placeholder(),
+                    &self.language.history_filter_placeholder(),
                     &self.history_filter,
                     Message::HistoryFilterChanged,
                     self.history_search_width(),
@@ -2865,7 +2865,7 @@ impl AppState {
             .search_full_width()
             .min(self.content_width())
             .max(160.0);
-        let collapsed = (text_line_width(self.language.history_filter_placeholder())
+        let collapsed = (text_line_width(&self.language.history_filter_placeholder())
             + PL_SEARCH_CHROME)
             .min(full);
         collapsed + (full - collapsed) * ease_in_out(self.pl_search_expand)
@@ -2901,7 +2901,7 @@ impl AppState {
         };
         let room = info_w - PILL_H - shuffle_w - 2.0 * 8.0 - menu_w - 4.0;
         let full = self.search_full_width().min(room.max(0.0));
-        let collapsed = (text_line_width(self.language.playlist_filter_placeholder())
+        let collapsed = (text_line_width(&self.language.playlist_filter_placeholder())
             + PL_SEARCH_CHROME)
             .min(full);
         collapsed + (full - collapsed) * ease_in_out(self.pl_search_expand)
@@ -2913,7 +2913,7 @@ impl AppState {
         // Collapsed at rest (just wide enough for the whole
         // placeholder), grows to full while focused (eased).
         let collapsed =
-            (text_line_width(self.language.search_placeholder()) + SEARCH_PILL_CHROME).min(full);
+            (text_line_width(&self.language.search_placeholder()) + SEARCH_PILL_CHROME).min(full);
         let w = collapsed + (full - collapsed) * ease_in_out(self.search_expand);
         let left = self.search_pill_left().clamp(0.0, ww.max(0.0));
         (left, w.min(ww).max(0.0))
@@ -2979,7 +2979,7 @@ impl AppState {
             row![
                 icon("search", 14.0, tk().text_muted),
                 self.edit_menu(
-                    text_input(self.language.search_placeholder(), &self.search_query)
+                    text_input(&self.language.search_placeholder(), &self.search_query)
                         .style(search_inner_input)
                         .id(SEARCH_INPUT_ID)
                         .on_input(Message::HomeSearchChanged)
@@ -4395,7 +4395,7 @@ impl AppState {
                         ),
                         self.edit_menu(
                             pill_search_input(
-                                self.language.playlist_filter_placeholder(),
+                                &self.language.playlist_filter_placeholder(),
                                 &self.playlist_filter,
                                 Message::PlaylistFilterChanged,
                                 self.pl_search_width(),
@@ -4534,149 +4534,6 @@ impl AppState {
 
     /// Search popup content, if the gate holds (window-level layer above
     /// the drawer; dismissed by scrim, Esc, navigation, or any action).
-    /// Menu row that opens the playlist flyout to the side (track and
-    /// album menus): hover opens it (no click needed), the Tick grace
-    /// closes it once both the toggle and the panel are cold. `key`
-    /// names the owning menu (track id or album flyout key).
-    pub(crate) fn playlist_flyout_toggle(
-        &self,
-        icon_name: &'static str,
-        key: String,
-        label: String,
-    ) -> iced::Element<'_, Message> {
-        use iced::widget::{container, mouse_area, row};
-        use iced::Fill;
-        let open = self.submenu_playlists_for.as_deref() == Some(key.as_str());
-        mouse_area(
-            row_button(
-                row![
-                    btn_icon(icon_name, 14.0, tk().text),
-                    btn_text(label, 14).width(Fill),
-                    container(btn_icon("chevron-right", 14.0, tk().text_muted)).padding(
-                        iced::Padding {
-                            bottom: 2.0,
-                            ..Default::default()
-                        }
-                    ),
-                ]
-                .spacing(8)
-                .align_y(iced::alignment::Vertical::Center)
-                .width(Fill)
-                .height(Fill),
-            )
-            .style(if open { selected_row } else { hover_row })
-            .on_press(Message::TogglePlaylistSubmenu(key.clone()))
-            .padding(8)
-            .width(Fill)
-            .height(iced::Length::Fixed(MENU_ROW_H)),
-        )
-        .on_enter(Message::SubmenuTriggerHot(Some(key)))
-        .on_exit(Message::SubmenuTriggerHot(None))
-        .into()
-    }
-
-    /// One playlist row in the flyout: cover, title, and a hint line
-    /// (accent when `marked`, i.e. the song or album is already in it).
-    pub(crate) fn flyout_row(
-        &self,
-        pl_id: &str,
-        pl_title: &str,
-        sub: String,
-        marked: bool,
-        msg: Message,
-    ) -> iced::Element<'_, Message> {
-        use iced::widget::{column, row, text};
-        use iced::Fill;
-        let mut row_items: Vec<iced::Element<'_, Message>> = Vec::new();
-        if let Some(pl) = self.find_playlist(pl_id) {
-            row_items.push(self.playlist_cover(&pl, 28.0));
-        }
-        row_items.push(
-            column![
-                text(truncate_title(pl_title, 20)).size(13),
-                text(sub)
-                    .size(11)
-                    .color(if marked { tk().accent } else { tk().text_muted }),
-            ]
-            .spacing(1)
-            .width(Fill)
-            .into(),
-        );
-        row_button(
-            row(row_items)
-                .spacing(8)
-                .align_y(iced::alignment::Vertical::Center),
-        )
-        .style(hover_row)
-        .on_press(msg)
-        .padding(6)
-        .width(Fill)
-        .into()
-    }
-
-    /// Playlist flyout panel placed beside a menu anchored at
-    /// (`mx`, `my`): docks right of the 300px menu, flipping left when
-    /// there is no room, top-aligned with the toggle row at
-    /// `toggle_idx` (menu top padding 14 + header thumb 56 + gap 8,
-    /// then MENU_ROW_H per row above it, so the anchor cannot drift).
-    pub(crate) fn playlist_flyout_layer<'a>(
-        &'a self,
-        mut fly_rows: Vec<iced::Element<'a, Message>>,
-        mx: f32,
-        my: f32,
-        menu_w: f32,
-        toggle_idx: usize,
-    ) -> iced::Element<'a, Message> {
-        use iced::widget::{column, container, mouse_area, row, text};
-        use iced::Fill;
-        if fly_rows.is_empty() {
-            fly_rows.push(
-                text(self.language.no_playlists_menu())
-                    .size(12)
-                    .color(tk().text_muted)
-                    .into(),
-            );
-        }
-        let fly_h = ((fly_rows.len() as f32) * 44.0).min(340.0);
-        let flyout: iced::Element<'_, Message> = mouse_area(
-            container(
-                iced::widget::scrollable(column(fly_rows).spacing(2).width(Fill))
-                    .direction(iced::widget::scrollable::Direction::Vertical(slim_bar()))
-                    .style(move |t, s| slim_scroll_alpha(t, s, self.scroll_opacity("flyout")))
-                    .on_scroll(|v| Message::Scrolled("flyout", v.absolute_offset().y))
-                    .height(iced::Length::Fixed(fly_h))
-                    .width(Fill),
-            )
-            .style(card_bg)
-            .padding(10)
-            .width(iced::Length::Fixed(280.0)),
-        )
-        .on_enter(Message::SubmenuFlyHot(true))
-        .on_exit(Message::SubmenuFlyHot(false))
-        .into();
-        let ww = self.window.map(|s| s.width).unwrap_or(1280.0);
-        let wh = self.window.map(|s| s.height).unwrap_or(800.0);
-        let mx2 = if mx + menu_w + 8.0 + 280.0 <= ww {
-            mx + menu_w + 8.0
-        } else {
-            (mx - 280.0 - 8.0).max(0.0)
-        };
-        let header_h = 78.0;
-        let my2 = (my + header_h + toggle_idx as f32 * MENU_ROW_H)
-            .min((wh - fly_h - 16.0).max(0.0))
-            .max(0.0);
-        container(column![
-            iced::widget::Space::new().height(iced::Length::Fixed(my2)),
-            row![
-                iced::widget::Space::new().width(iced::Length::Fixed(mx2)),
-                flyout,
-            ],
-        ])
-        .width(Fill)
-        .height(Fill)
-        .into()
-    }
-
     pub(crate) fn suggest_popup(&self) -> Option<iced::Element<'_, Message>> {
         use iced::widget::{button, column, container, row, text};
         use iced::Fill;
@@ -5087,267 +4944,95 @@ impl AppState {
                 } else {
                     (tk().text_muted, self.language.add_to_favorites())
                 };
-                let mut items: Vec<iced::Element<'_, Message>> = vec![
-                    row_button(
-                        row![
-                            btn_icon("play", 14.0, tk().text),
-                            btn_text(self.language.play_now(), 14)
-                        ]
-                        .spacing(8)
-                        .align_y(iced::alignment::Vertical::Center)
-                        .width(Fill)
-                        .height(Fill),
-                    )
-                    .style(hover_row)
-                    .on_press(Message::PlayNow(t.id.clone()))
-                    .padding(8)
-                    .width(Fill)
-                    .height(iced::Length::Fixed(MENU_ROW_H))
-                    .into(),
-                    row_button(
-                        row![
-                            btn_icon("list-plus", 14.0, tk().text),
-                            btn_text(self.language.play_next(), 14)
-                        ]
-                        .spacing(8)
-                        .align_y(iced::alignment::Vertical::Center)
-                        .width(Fill)
-                        .height(Fill),
-                    )
-                    .style(hover_row)
-                    .on_press(Message::PlayNext(t.id.clone()))
-                    .padding(8)
-                    .width(Fill)
-                    .height(iced::Length::Fixed(MENU_ROW_H))
-                    .into(),
-                    row_button(
-                        row![
-                            btn_icon("plus", 14.0, tk().text),
-                            btn_text(self.language.add_to_queue(), 14)
-                        ]
-                        .spacing(8)
-                        .align_y(iced::alignment::Vertical::Center)
-                        .width(Fill)
-                        .height(Fill),
-                    )
-                    .style(hover_row)
-                    .on_press(Message::QueueTrack(t.id.clone()))
-                    .padding(8)
-                    .width(Fill)
-                    .height(iced::Length::Fixed(MENU_ROW_H))
-                    .into(),
-                    row_button(
-                        row![
-                            btn_icon("radio", 14.0, tk().text),
-                            btn_text(self.language.start_mix(), 14)
-                        ]
-                        .spacing(8)
-                        .align_y(iced::alignment::Vertical::Center)
-                        .width(Fill)
-                        .height(Fill),
-                    )
-                    .style(hover_row)
-                    .on_press(Message::StartRadio(t.id.clone()))
-                    .padding(8)
-                    .width(Fill)
-                    .height(iced::Length::Fixed(MENU_ROW_H))
-                    .into(),
-                    row_button(
-                        row![
-                            btn_icon("mic", 14.0, tk().text),
-                            btn_text(self.language.lyrics_menu(), 14)
-                        ]
-                        .spacing(8)
-                        .align_y(iced::alignment::Vertical::Center)
-                        .width(Fill)
-                        .height(Fill),
-                    )
-                    .style(hover_row)
-                    .on_press(Message::OpenLyrics(t.id.clone()))
-                    .padding(8)
-                    .width(Fill)
-                    .height(iced::Length::Fixed(MENU_ROW_H))
-                    .into(),
-                    row_button(
-                        row![
-                            heart_icon(self.liked.contains(&t.id), 14.0, heart_color),
-                            btn_text(heart, 14)
-                        ]
-                        .spacing(8)
-                        .align_y(iced::alignment::Vertical::Center)
-                        .width(Fill)
-                        .height(Fill),
-                    )
-                    .style(hover_row)
-                    .on_press(Message::Like(t.id.clone()))
-                    .padding(8)
-                    .width(Fill)
-                    .height(iced::Length::Fixed(MENU_ROW_H))
-                    .into(),
-                    {
-                        let disliked = self.disliked.contains(&t.id);
-                        let (thumb_color, thumb_label) = if disliked {
-                            (tk().accent, self.language.recommend_again())
-                        } else {
-                            (tk().text_muted, self.language.dont_recommend())
-                        };
-                        row_button(
-                            row![
-                                thumbs_down_icon(disliked, 14.0, thumb_color),
-                                btn_text(thumb_label, 14)
-                            ]
-                            .spacing(8)
-                            .align_y(iced::alignment::Vertical::Center)
-                            .width(Fill)
-                            .height(Fill),
-                        )
-                        .style(hover_row)
-                        .on_press(Message::Dislike(t.id.clone()))
-                        .padding(8)
-                        .width(Fill)
-                        .height(iced::Length::Fixed(MENU_ROW_H))
-                        .into()
-                    },
-                    row_button(
-                        row![
-                            btn_icon("disc", 14.0, tk().text),
-                            btn_text(self.language.go_to_album(), 14)
-                        ]
-                        .spacing(8)
-                        .align_y(iced::alignment::Vertical::Center)
-                        .width(Fill)
-                        .height(Fill),
-                    )
-                    .style(hover_row)
-                    .on_press(Message::OpenTrackAlbum(t.id.clone()))
-                    .padding(8)
-                    .width(Fill)
-                    .height(iced::Length::Fixed(MENU_ROW_H))
-                    .into(),
-                    row_button(
-                        row![
-                            btn_icon("user-round", 14.0, tk().text),
-                            btn_text(self.language.go_to_artist(), 14)
-                        ]
-                        .spacing(8)
-                        .align_y(iced::alignment::Vertical::Center)
-                        .width(Fill)
-                        .height(Fill),
-                    )
-                    .style(hover_row)
-                    .on_press(Message::OpenTrackArtist(t.id.clone()))
-                    .padding(8)
-                    .width(Fill)
-                    .height(iced::Length::Fixed(MENU_ROW_H))
-                    .into(),
-                    row_button(
-                        row![
-                            btn_icon("info", 14.0, tk().text),
-                            btn_text(self.language.song_info(), 14)
-                        ]
-                        .spacing(8)
-                        .align_y(iced::alignment::Vertical::Center)
-                        .width(Fill)
-                        .height(Fill),
-                    )
-                    .style(hover_row)
-                    .on_press(Message::Info(InfoMsg::Open(InfoTarget::Song(t.id.clone()))))
-                    .padding(8)
-                    .width(Fill)
-                    .height(iced::Length::Fixed(MENU_ROW_H))
-                    .into(),
+                // Grouped like YouTube Music: play, library, go to,
+                // then removals (dividers between, `menu_groups`).
+                let play_group: Vec<iced::Element<'_, Message>> = vec![
+                    menu_item(
+                        "play",
+                        self.language.play_now(),
+                        Message::PlayNow(t.id.clone()),
+                    ),
+                    menu_item(
+                        "list-plus",
+                        self.language.play_next(),
+                        Message::PlayNext(t.id.clone()),
+                    ),
+                    menu_item(
+                        "plus",
+                        self.language.add_to_queue(),
+                        Message::QueueTrack(t.id.clone()),
+                    ),
+                    menu_item(
+                        "radio",
+                        self.language.start_mix(),
+                        Message::StartRadio(t.id.clone()),
+                    ),
                 ];
-                if let Some(url) = yutu_core::share::song_link(&t.id) {
-                    items.push(
-                        row_button(
-                            row![
-                                btn_icon("link", 14.0, tk().text),
-                                btn_text(self.language.copy_link(), 14)
-                            ]
-                            .spacing(8)
-                            .align_y(iced::alignment::Vertical::Center)
-                            .width(Fill)
-                            .height(Fill),
-                        )
-                        .style(hover_row)
-                        .on_press(Message::CopyLink(url))
-                        .padding(8)
-                        .width(Fill)
-                        .height(iced::Length::Fixed(MENU_ROW_H))
-                        .into(),
-                    );
-                }
-                if self.queue.items().iter().any(|q| q.id == t.id) {
-                    items.push(
-                        row_button(
-                            row![
-                                btn_icon("trash", 14.0, tk().text),
-                                btn_text(self.language.remove_from_queue(), 14)
-                            ]
-                            .spacing(8)
-                            .align_y(iced::alignment::Vertical::Center)
-                            .width(Fill)
-                            .height(Fill),
-                        )
-                        .style(hover_row)
-                        .on_press(Message::RemoveFromQueue(t.id.clone()))
-                        .padding(8)
-                        .width(Fill)
-                        .height(iced::Length::Fixed(MENU_ROW_H))
-                        .into(),
-                    );
-                }
-                // Opened from a row of an own playlist: the flyout's
-                // remove for it drops that row's copy (see below).
-                let entry = self
-                    .context_entry
-                    .clone()
-                    .filter(|e| e.track_id == t.id)
-                    .filter(|e| self.user_playlists.iter().any(|p| p.id == e.playlist_id));
-                if let Some(ai) = self.autoplay.iter().position(|q| q.id == t.id) {
-                    items.push(
-                        row_button(
-                            row![
-                                btn_icon("trash", 14.0, tk().text),
-                                btn_text(self.language.remove_from_autoplay(), 14)
-                            ]
-                            .spacing(8)
-                            .align_y(iced::alignment::Vertical::Center)
-                            .width(Fill)
-                            .height(Fill),
-                        )
-                        .style(hover_row)
-                        .on_press(Message::RemoveAutoplay(ai))
-                        .padding(8)
-                        .width(Fill)
-                        .height(iced::Length::Fixed(MENU_ROW_H))
-                        .into(),
-                    );
-                }
-                // Playlist membership for every row (precomputed: the menu
-                // buttons below borrow nothing from self). Built-ins
-                // lead via playlist_heads.
-                let membership: Vec<(String, String, bool)> = self
-                    .playlist_heads()
-                    .iter()
-                    .map(|pl| {
-                        let has = self.playlist_has(pl.id, &t.id);
-                        (pl.id.to_string(), pl.title.to_string(), has)
-                    })
-                    .collect();
-                // Flyout toggle: the playlist list opens to the side so
-                // transport rows stay put and multi-add never closes.
-                // Hover opens it (no click needed); the Tick grace
-                // closes it once both the toggle and the panel are
-                // cold. Its index below anchors the flyout height.
-                let toggle_idx = items.len();
-                items.push(self.playlist_flyout_toggle(
-                    "queue",
-                    t.id.clone(),
-                    self.language.playlists_toggle(membership.len()),
+                let disliked = self.disliked.contains(&t.id);
+                let (thumb_color, thumb_label) = if disliked {
+                    (tk().accent, self.language.recommend_again())
+                } else {
+                    (tk().text_muted, self.language.dont_recommend())
+                };
+                let mut library_group: Vec<iced::Element<'_, Message>> = vec![
+                    menu_row(
+                        heart_icon(self.liked.contains(&t.id), 14.0, heart_color),
+                        heart,
+                        Message::Like(t.id.clone()),
+                    ),
+                    menu_row(
+                        thumbs_down_icon(disliked, 14.0, thumb_color),
+                        thumb_label,
+                        Message::Dislike(t.id.clone()),
+                    ),
+                ];
+                // Playlists open the Add to playlist dialog (search,
+                // toggle membership there; the menu closes).
+                library_group.push(menu_item(
+                    "list-plus",
+                    self.language.add_to_playlist(),
+                    Message::Save(SaveMsg::Open(SaveTarget::Song(t.id.clone()))),
                 ));
-                // Playlist adds leave the menu open (multi-add); everything else
-                // closes it via its own handler.
+                if let Some(url) = yutu_core::share::song_link(&t.id) {
+                    library_group.push(menu_item(
+                        "link",
+                        self.language.copy_link(),
+                        Message::CopyLink(url),
+                    ));
+                }
+                let go_group: Vec<iced::Element<'_, Message>> = vec![
+                    menu_item(
+                        "disc",
+                        self.language.go_to_album(),
+                        Message::OpenTrackAlbum(t.id.clone()),
+                    ),
+                    menu_item(
+                        "user-round",
+                        self.language.go_to_artist(),
+                        Message::OpenTrackArtist(t.id.clone()),
+                    ),
+                    menu_item(
+                        "mic",
+                        self.language.lyrics_menu(),
+                        Message::OpenLyrics(t.id.clone()),
+                    ),
+                    menu_item(
+                        "info",
+                        self.language.song_info(),
+                        Message::Info(InfoMsg::Open(InfoTarget::Song(t.id.clone()))),
+                    ),
+                ];
+                let mut remove_group: Vec<iced::Element<'_, Message>> = Vec::new();
+                // Autoplay songs have no menu remove: the queue panel's
+                // hover button removes them.
+                if self.queue.items().iter().any(|q| q.id == t.id) {
+                    remove_group.push(menu_item(
+                        "trash",
+                        self.language.remove_from_queue(),
+                        Message::RemoveFromQueue(t.id.clone()),
+                    ));
+                }
+                let groups = vec![play_group, library_group, go_group, remove_group];
                 let menu = container(
                     column![
                         row![
@@ -5362,7 +5047,7 @@ impl AppState {
                         .spacing(10)
                         .align_y(iced::alignment::Vertical::Center)
                         .width(Fill),
-                        column(items).spacing(0),
+                        menu_groups(groups),
                     ]
                     .spacing(8),
                 )
@@ -5395,107 +5080,35 @@ impl AppState {
                 .into();
                 layers.push(scrim);
                 layers.push(placed);
-                // Playlist flyout: second panel to the right of the menu.
-                // Hover opens it (toggle hover, no click needed); the
-                // Tick grace closes it once both sides are cold. The
-                // menu stays open so multi-add keeps working.
-                if self.submenu_playlists_for.as_deref() == Some(t.id.as_str()) {
-                    let fly_rows: Vec<iced::Element<'_, Message>> = membership
-                        .iter()
-                        .map(|(pl_id, pl_title, in_pl)| {
-                            // The row's own playlist removes just that
-                            // row's copy (the list may hold the song twice).
-                            let own = entry.as_ref().filter(|e| {
-                                yutu_core::canonical_playlist_id(pl_id) == e.playlist_id
-                                    && self.playlist_copies(&e.playlist_id, &e.track_id) > 1
-                            });
-                            let (sub, msg) = if *in_pl {
-                                (
-                                    self.language.flyout_tap_remove(),
-                                    match own {
-                                        Some(e) => Message::RemovePlaylistEntry {
-                                            playlist_id: e.playlist_id.clone(),
-                                            track_id: e.track_id.clone(),
-                                            occurrence: e.occurrence,
-                                        },
-                                        None => Message::RemoveFromPlaylist {
-                                            playlist_id: pl_id.clone(),
-                                            track_id: t.id.clone(),
-                                        },
-                                    },
-                                )
-                            } else {
-                                (
-                                    self.language.flyout_tap_add(),
-                                    Message::AddToPlaylist {
-                                        playlist_id: pl_id.clone(),
-                                        track_id: t.id.clone(),
-                                    },
-                                )
-                            };
-                            self.flyout_row(pl_id, pl_title, sub, *in_pl, msg)
-                        })
-                        .collect();
-                    layers.push(self.playlist_flyout_layer(fly_rows, mx, my, menu_w, toggle_idx));
-                }
             }
         }
-        // Playlist menu: same frozen-anchor scrim pattern, no flyout.
+        // Playlist menu: same frozen-anchor scrim pattern.
         if let Some(pl_id) = self.pl_menu.clone() {
             if let Some(p) = self.find_playlist(&pl_id) {
-                let pid = p.id.clone();
-                let pid2 = p.id.clone();
-                let pid2b = p.id.clone();
                 let pid3 = p.id.clone();
-                let items: Vec<iced::Element<'_, Message>> = vec![
-                    row_button(
-                        row![
-                            btn_icon("play", 14.0, tk().text),
-                            btn_text(self.language.play_label(), 14),
-                        ]
-                        .spacing(8)
-                        .align_y(iced::alignment::Vertical::Center)
-                        .width(Fill),
-                    )
-                    .style(hover_row)
-                    .on_press(Message::PlayPlaylist(pid))
-                    .padding(8)
-                    .width(Fill)
-                    .into(),
-                    row_button(
-                        row![
-                            btn_icon("plus", 14.0, tk().text),
-                            btn_text(self.language.add_to_queue(), 14),
-                        ]
-                        .spacing(8)
-                        .align_y(iced::alignment::Vertical::Center)
-                        .width(Fill),
-                    )
-                    .style(hover_row)
-                    .on_press(Message::QueuePlaylist(pid2))
-                    .padding(8)
-                    .width(Fill)
-                    .into(),
-                    row_button(
-                        row![
-                            btn_icon("shuffle", 14.0, tk().text),
-                            btn_text(self.language.shuffle_play(), 14),
-                        ]
-                        .spacing(8)
-                        .align_y(iced::alignment::Vertical::Center)
-                        .width(Fill),
-                    )
-                    .style(hover_row)
-                    .on_press(Message::ShufflePlaylist(pid2b))
-                    .padding(8)
-                    .width(Fill)
-                    .into(),
+                // Groups: play, share, manage (dividers between).
+                let play_group: Vec<iced::Element<'_, Message>> = vec![
+                    menu_item(
+                        "play",
+                        self.language.play_label(),
+                        Message::PlayPlaylist(pid3.clone()),
+                    ),
+                    menu_item(
+                        "shuffle",
+                        self.language.shuffle_play(),
+                        Message::ShufflePlaylist(pid3.clone()),
+                    ),
+                    menu_item(
+                        "plus",
+                        self.language.add_to_queue(),
+                        Message::QueuePlaylist(pid3.clone()),
+                    ),
                 ];
-                let mut pl_items = items;
+                let mut share_group: Vec<iced::Element<'_, Message>> = Vec::new();
                 // Only lists that live on YouTube Music have a link
                 // (local shells and Favorites hide the entry).
                 if let Some(url) = yutu_core::share::playlist_link(&pid3) {
-                    pl_items.push(menu_item(
+                    share_group.push(menu_item(
                         "link",
                         self.language.copy_link(),
                         Message::CopyLink(url),
@@ -5504,96 +5117,43 @@ impl AppState {
                 // Export works for every list, Favorites included (the
                 // save dialog ships with the online build only).
                 #[cfg(feature = "innertube")]
-                pl_items.push(
-                    row_button(
-                        row![
-                            btn_icon("file-down", 14.0, tk().text),
-                            btn_text(self.language.export_playlist_csv(), 14),
-                        ]
-                        .spacing(8)
-                        .align_y(iced::alignment::Vertical::Center)
-                        .width(Fill),
-                    )
-                    .style(hover_row)
-                    .on_press(Message::ExportPlaylist(pid3.clone()))
-                    .padding(8)
-                    .width(Fill)
-                    .into(),
-                );
+                share_group.push(menu_item(
+                    "file-down",
+                    self.language.export_playlist_csv(),
+                    Message::ExportPlaylist(pid3.clone()),
+                ));
+                let mut manage_group: Vec<iced::Element<'_, Message>> = Vec::new();
                 // Sync with YouTube Music: upload a device-only list
                 // (signed in only), or stop syncing a synced one.
                 #[cfg(feature = "innertube")]
                 match self.playlist_sync_state(&pid3) {
-                    Some(PlaylistSyncState::Local) if self.signed_in() => pl_items.push(
-                        row_button(
-                            row![
-                                btn_icon("cloud-upload", 14.0, tk().text),
-                                btn_text(self.language.upload_playlist(), 14),
-                            ]
-                            .spacing(8)
-                            .align_y(iced::alignment::Vertical::Center)
-                            .width(Fill),
-                        )
-                        .style(hover_row)
-                        .on_press(Message::UploadPlaylist(pid3.clone()))
-                        .padding(8)
-                        .width(Fill)
-                        .into(),
-                    ),
-                    Some(PlaylistSyncState::Synced) => pl_items.push(
-                        row_button(
-                            row![
-                                btn_icon("cloud-off", 14.0, tk().text),
-                                btn_text(self.language.stop_playlist_sync(), 14),
-                            ]
-                            .spacing(8)
-                            .align_y(iced::alignment::Vertical::Center)
-                            .width(Fill),
-                        )
-                        .style(hover_row)
-                        .on_press(Message::StopPlaylistSync(pid3.clone()))
-                        .padding(8)
-                        .width(Fill)
-                        .into(),
-                    ),
+                    Some(PlaylistSyncState::Local) if self.signed_in() => {
+                        manage_group.push(menu_item(
+                            "cloud-upload",
+                            self.language.upload_playlist(),
+                            Message::UploadPlaylist(pid3.clone()),
+                        ))
+                    }
+                    Some(PlaylistSyncState::Synced) => manage_group.push(menu_item(
+                        "cloud-off",
+                        self.language.stop_playlist_sync(),
+                        Message::StopPlaylistSync(pid3.clone()),
+                    )),
                     _ => {}
                 }
                 if pid3 != Self::FAVORITES_ID {
-                    let pid_rename = pid3.clone();
-                    pl_items.push(
-                        row_button(
-                            row![
-                                btn_icon("pencil", 14.0, tk().text),
-                                btn_text(self.language.rename_playlist(), 14),
-                            ]
-                            .spacing(8)
-                            .align_y(iced::alignment::Vertical::Center)
-                            .width(Fill),
-                        )
-                        .style(hover_row)
-                        .on_press(Message::RequestRenamePlaylist(pid_rename))
-                        .padding(8)
-                        .width(Fill)
-                        .into(),
-                    );
-                    let pid4 = pid3.clone();
-                    pl_items.push(
-                        row_button(
-                            row![
-                                btn_icon("trash", 14.0, tk().text),
-                                btn_text(self.language.delete_playlist(), 14),
-                            ]
-                            .spacing(8)
-                            .align_y(iced::alignment::Vertical::Center)
-                            .width(Fill),
-                        )
-                        .style(hover_row)
-                        .on_press(Message::RequestDeletePlaylist(pid4))
-                        .padding(8)
-                        .width(Fill)
-                        .into(),
-                    );
+                    manage_group.push(menu_item(
+                        "pencil",
+                        self.language.rename_playlist(),
+                        Message::RequestRenamePlaylist(pid3.clone()),
+                    ));
+                    manage_group.push(menu_item(
+                        "trash",
+                        self.language.delete_playlist(),
+                        Message::RequestDeletePlaylist(pid3.clone()),
+                    ));
                 }
+                let pl_groups = vec![play_group, share_group, manage_group];
                 // Focal header: the playlist's own cover (mosaic).
                 let pl_art: iced::Element<'_, Message> = self.playlist_cover(&p, 56.0);
                 let pl_menu = container(
@@ -5612,7 +5172,7 @@ impl AppState {
                         .spacing(10)
                         .align_y(iced::alignment::Vertical::Center)
                         .width(Fill),
-                        column(pl_items).spacing(0),
+                        menu_groups(pl_groups),
                     ]
                     .spacing(8),
                 )
@@ -5654,8 +5214,7 @@ impl AppState {
                     .into();
             layers.push(sort_scrim);
         }
-        // Collection menu: same frozen-anchor scrim pattern, no
-        // flyout. Search hits resolve live (results may have moved on
+        // Collection menu: same frozen-anchor scrim pattern. Search hits resolve live (results may have moved on
         // since the menu opened, and then nothing renders); home album
         // groups resolve against the catalog instead.
         if let Some(menu) = self.coll_menu.clone() {
@@ -5717,16 +5276,11 @@ impl AppState {
                         )
                     }),
             };
-            // Album menus act on the same list the album page shows.
-            let album_menu_tracks: Vec<Track> = match &menu {
-                CollectionMenu::Album(id) => self.album_display_tracks(id),
-                _ => Vec::new(),
-            };
-            let mut album_toggle_idx: Option<usize> = None;
-            // Artist menus end with Don't recommend (after Copy link).
-            let mut recs_item: Option<iced::Element<'_, Message>> = None;
             if let Some((art, title, sub)) = hit {
-                let mut items: Vec<iced::Element<'_, Message>> = Vec::new();
+                // Groups: play, library/share, go to + info.
+                let mut play: Vec<iced::Element<'_, Message>> = Vec::new();
+                let mut library: Vec<iced::Element<'_, Message>> = Vec::new();
+                let mut go: Vec<iced::Element<'_, Message>> = Vec::new();
                 match menu.clone() {
                     CollectionMenu::Album(id) => {
                         // Every entry from the first frame: one pressed
@@ -5737,83 +5291,48 @@ impl AppState {
                             album_id: id.clone(),
                             action,
                         };
-                        items.push(menu_item(
+                        play.push(menu_item(
                             "play",
                             self.language.play_label(),
                             entry(AlbumMenuAction::Play),
                         ));
-                        items.push(menu_item(
+                        play.push(menu_item(
                             "shuffle",
                             self.language.shuffle_play(),
                             entry(AlbumMenuAction::Shuffle),
                         ));
-                        items.push(menu_item(
+                        play.push(menu_item(
                             "plus",
                             self.language.add_to_queue(),
                             entry(AlbumMenuAction::Queue),
                         ));
-                        album_toggle_idx = Some(items.len());
-                        items.push(self.playlist_flyout_toggle(
-                            "list-plus",
-                            Self::album_submenu_key(&id),
-                            self.language.add_to_playlist(),
-                        ));
-                        items.push(menu_item(
+                        play.push(menu_item(
                             "radio",
                             self.language.start_mix(),
                             entry(AlbumMenuAction::Radio),
                         ));
+                        library.push(menu_item(
+                            "list-plus",
+                            self.language.add_to_playlist(),
+                            Message::Save(SaveMsg::Open(SaveTarget::Album(id.clone()))),
+                        ));
                         if !artist.is_empty() {
-                            items.push(menu_item(
+                            go.push(menu_item(
                                 "user-round",
                                 self.language.go_to_artist(),
                                 Message::OpenArtist(artist),
                             ));
                         }
-                        items.push(menu_item(
+                        go.push(menu_item(
                             "info",
                             self.language.album_info(),
                             Message::Info(InfoMsg::Open(InfoTarget::Album(id.clone()))),
                         ));
                     }
                     CollectionMenu::Artist(id) => {
-                        // Signed in: the page's hide-recommendations
-                        // toggle, shown at once (a press before the page
-                        // lands waits for its token; thumbs-down filled
-                        // while hidden).
-                        if self.signed_in() {
-                            let hidden = self
-                                .artist_page(&id)
-                                .and_then(|p| p.actions.recs.as_ref())
-                                .is_some_and(|r| r.hidden);
-                            let (color, label) = if hidden {
-                                (tk().accent, self.language.recommend_again())
-                            } else {
-                                (tk().text, self.language.dont_recommend())
-                            };
-                            recs_item = Some(
-                                row_button(
-                                    row![
-                                        thumbs_down_icon(hidden, 14.0, color),
-                                        btn_text(label, 14),
-                                    ]
-                                    .spacing(8)
-                                    .align_y(iced::alignment::Vertical::Center)
-                                    .width(Fill),
-                                )
-                                .style(hover_row)
-                                .on_press(Message::ArtistMenu {
-                                    id: id.clone(),
-                                    action: ArtistMenuAction::Recs,
-                                })
-                                .padding(8)
-                                .width(Fill)
-                                .into(),
-                            );
-                        }
                         // Songs may still be on their way: the press
                         // waits for them (never a late entry).
-                        items.push(menu_item(
+                        play.push(menu_item(
                             "shuffle",
                             self.language.shuffle_play(),
                             Message::ArtistMenu {
@@ -5821,7 +5340,7 @@ impl AppState {
                                 action: ArtistMenuAction::Shuffle,
                             },
                         ));
-                        items.push(menu_item(
+                        play.push(menu_item(
                             "radio",
                             self.language.start_mix(),
                             Message::ArtistMenu {
@@ -5829,26 +5348,26 @@ impl AppState {
                                 action: ArtistMenuAction::Radio,
                             },
                         ));
-                        items.push(menu_item(
+                        go.push(menu_item(
                             "info",
                             self.language.artist_info(),
                             Message::Info(InfoMsg::Open(InfoTarget::Artist(id.clone()))),
                         ));
                     }
                     CollectionMenu::Playlist(id) => {
-                        items.push(menu_item(
+                        play.push(menu_item(
                             "play",
                             self.language.play_label(),
                             Message::PlaySearchPlaylist(id.clone()),
                         ));
-                        items.push(menu_item(
+                        play.push(menu_item(
                             "shuffle",
                             self.language.shuffle_play(),
                             Message::PlaySearchPlaylistShuffled(id),
                         ));
                     }
                     CollectionMenu::HomeAlbum { album, artist } => {
-                        items.push(menu_item(
+                        play.push(menu_item(
                             "play",
                             self.language.play_label(),
                             Message::PlayHomeAlbum {
@@ -5856,18 +5375,18 @@ impl AppState {
                                 artist: artist.clone(),
                             },
                         ));
-                        items.push(menu_item(
-                            "plus",
-                            self.language.add_to_queue(),
-                            Message::QueueHomeAlbum {
+                        play.push(menu_item(
+                            "shuffle",
+                            self.language.shuffle_play(),
+                            Message::ShuffleHomeAlbum {
                                 album: album.clone(),
                                 artist: artist.clone(),
                             },
                         ));
-                        items.push(menu_item(
-                            "shuffle",
-                            self.language.shuffle_play(),
-                            Message::ShuffleHomeAlbum {
+                        play.push(menu_item(
+                            "plus",
+                            self.language.add_to_queue(),
+                            Message::QueueHomeAlbum {
                                 album: album.clone(),
                                 artist: artist.clone(),
                             },
@@ -5880,26 +5399,26 @@ impl AppState {
                             })
                             .map(|t| t.id.clone())
                         {
-                            items.push(menu_item(
+                            play.push(menu_item(
                                 "radio",
                                 self.language.start_mix(),
                                 Message::StartRadio(seed),
                             ));
                         }
-                        items.push(menu_item(
+                        if !artist.is_empty() {
+                            go.push(menu_item(
+                                "user-round",
+                                self.language.go_to_artist(),
+                                Message::OpenArtist(artist.clone()),
+                            ));
+                        }
+                        go.push(menu_item(
                             "info",
                             self.language.album_info(),
                             Message::Info(InfoMsg::Open(InfoTarget::Album(Self::album_route(
                                 &album, &artist,
                             )))),
                         ));
-                        if !artist.is_empty() {
-                            items.push(menu_item(
-                                "user-round",
-                                self.language.go_to_artist(),
-                                Message::OpenArtist(artist),
-                            ));
-                        }
                     }
                 }
                 // Albums always offer it: a route without a known
@@ -5920,9 +5439,33 @@ impl AppState {
                         },
                         _ => Message::CopyLink(url),
                     };
-                    items.push(menu_item("link", self.language.copy_link(), msg));
+                    library.push(menu_item("link", self.language.copy_link(), msg));
                 }
-                items.extend(recs_item);
+                // Signed in: the artist page's hide-recommendations
+                // toggle, shown at once (a press before the page lands
+                // waits for its token; thumbs-down filled while hidden).
+                if let CollectionMenu::Artist(id) = &menu {
+                    if self.signed_in() {
+                        let hidden = self
+                            .artist_page(id)
+                            .and_then(|p| p.actions.recs.as_ref())
+                            .is_some_and(|r| r.hidden);
+                        let (color, label) = if hidden {
+                            (tk().accent, self.language.recommend_again())
+                        } else {
+                            (tk().text, self.language.dont_recommend())
+                        };
+                        library.push(menu_row(
+                            thumbs_down_icon(hidden, 14.0, color),
+                            label,
+                            Message::ArtistMenu {
+                                id: id.clone(),
+                                action: ArtistMenuAction::Recs,
+                            },
+                        ));
+                    }
+                }
+                let coll_groups = vec![play, library, go];
                 let coll_menu = container(
                     column![
                         row![
@@ -5937,7 +5480,7 @@ impl AppState {
                         .spacing(10)
                         .align_y(iced::alignment::Vertical::Center)
                         .width(Fill),
-                        column(items).spacing(0),
+                        menu_groups(coll_groups),
                     ]
                     .spacing(8),
                 )
@@ -5964,39 +5507,6 @@ impl AppState {
                 .into();
                 layers.push(coll_scrim);
                 layers.push(coll_placed);
-                // Album playlist flyout: same hover/grace contract as
-                // the track menu's; a press adds the whole album.
-                if let (CollectionMenu::Album(album_id), Some(toggle_idx)) =
-                    (&menu, album_toggle_idx)
-                {
-                    let key = Self::album_submenu_key(album_id);
-                    if self.submenu_playlists_for.as_deref() == Some(key.as_str()) {
-                        let fly_rows: Vec<iced::Element<'_, Message>> = self
-                            .playlist_heads()
-                            .into_iter()
-                            .map(|pl| {
-                                let done = self.album_in_playlist(pl.id, &album_menu_tracks);
-                                let sub = if done {
-                                    self.language.flyout_all_added()
-                                } else {
-                                    self.language.flyout_tap_add()
-                                };
-                                self.flyout_row(
-                                    pl.id,
-                                    pl.title,
-                                    sub,
-                                    done,
-                                    Message::AddAlbumToPlaylist {
-                                        playlist_id: pl.id.to_string(),
-                                        album_id: album_id.clone(),
-                                    },
-                                )
-                            })
-                            .collect();
-                        layers
-                            .push(self.playlist_flyout_layer(fly_rows, mx, my, menu_w, toggle_idx));
-                    }
-                }
             }
         }
         // Scrobbling dialog above everything else: same dimmed frame,
@@ -6027,6 +5537,10 @@ impl AppState {
         // scrim/Esc stays signed in (safe default).
         #[cfg(feature = "innertube")]
         if let Some(dialog) = self.signout_dialog() {
+            layers.push(dialog);
+        }
+        // Add to playlist dialog: scrim/Esc/Done closes it.
+        if let Some(dialog) = self.save_dialog() {
             layers.push(dialog);
         }
         // Info dialog (song, album, artist): scrim/Esc closes it.

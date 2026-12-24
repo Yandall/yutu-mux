@@ -321,7 +321,7 @@ impl AppState {
                 text(self.language.rename_playlist_title()).size(16),
                 self.edit_menu(
                     text_input(
-                        self.language.rename_playlist_placeholder(),
+                        &self.language.rename_playlist_placeholder(),
                         &self.rename_playlist_name
                     )
                     .style(rounded_input)
@@ -908,7 +908,7 @@ impl AppState {
         }
         if let Some(e) = first_err {
             yutu_core::app_log::warn("yutu-scrobble", format!("keychain save failed: {e}"));
-            self.status = Self::failure_status(self.language.fail_scrobble_save(), e);
+            self.status = self.failure_line(self.language.fail_scrobble_save(), e);
         }
     }
 
@@ -929,7 +929,7 @@ impl AppState {
                     .style(red_toggle),
                 self.edit_menu(
                     text_input(
-                        self.language.scrobble_user_placeholder(),
+                        &self.language.scrobble_user_placeholder(),
                         &self.scrobble_user
                     )
                     .style(rounded_input)
@@ -941,7 +941,7 @@ impl AppState {
                 ),
                 self.edit_menu(
                     text_input(
-                        self.language.scrobble_lb_placeholder(),
+                        &self.language.scrobble_lb_placeholder(),
                         &self.scrobble_lb_token
                     )
                     .style(rounded_input)
@@ -954,7 +954,7 @@ impl AppState {
                 ),
                 self.edit_menu(
                     text_input(
-                        self.language.scrobble_fm_key_placeholder(),
+                        &self.language.scrobble_fm_key_placeholder(),
                         &self.scrobble_fm_key
                     )
                     .style(rounded_input)
@@ -966,7 +966,7 @@ impl AppState {
                 ),
                 self.edit_menu(
                     text_input(
-                        self.language.scrobble_fm_secret_placeholder(),
+                        &self.language.scrobble_fm_secret_placeholder(),
                         &self.scrobble_fm_secret
                     )
                     .style(rounded_input)
@@ -979,7 +979,7 @@ impl AppState {
                 ),
                 self.edit_menu(
                     text_input(
-                        self.language.scrobble_fm_sk_placeholder(),
+                        &self.language.scrobble_fm_sk_placeholder(),
                         &self.scrobble_fm_sk
                     )
                     .style(rounded_input)
@@ -1310,7 +1310,6 @@ impl AppState {
         self.menu_at = self.cursor;
         self.context_menu = Some(id);
         self.context_entry = None;
-        self.close_playlist_submenu();
         self.pl_menu = None;
         self.sort_menu = None;
         self.coll_menu = None;
@@ -1582,7 +1581,6 @@ impl AppState {
         self.context_menu = None;
         self.context_entry = None;
         self.menu_at = None;
-        self.close_playlist_submenu();
         self.pl_menu = None;
         self.sort_menu = None;
         self.coll_menu = None;
@@ -1600,39 +1598,12 @@ impl AppState {
         self.update_gen += 1;
     }
 
-    /// Playlist flyout key for an album menu (track menus key the
-    /// flyout by track id; video ids never carry this prefix).
-    pub(crate) fn album_submenu_key(id: &str) -> String {
-        format!("album-menu:{id}")
-    }
-
-    /// The menu owning flyout `key` is the open one: a track menu by
-    /// its id, an album menu by [`Self::album_submenu_key`]. Foreign
-    /// keys never steal the flyout.
-    pub(crate) fn submenu_owner_open(&self, key: &str) -> bool {
-        self.context_menu.as_deref() == Some(key)
-            || matches!(
-                &self.coll_menu,
-                Some(CollectionMenu::Album(id)) if Self::album_submenu_key(id) == key
-            )
-    }
-
-    /// Close the playlist flyout and drop its hover state (one place,
-    /// so a stale hot flag can never pin a dead panel open).
-    pub(crate) fn close_playlist_submenu(&mut self) {
-        self.submenu_playlists_for = None;
-        self.submenu_trigger_hot = false;
-        self.submenu_fly_hot = false;
-        self.submenu_hot_at = None;
-    }
-
     /// Open the playlist menu, freezing the cursor like the track menu.
     pub(crate) fn open_pl_menu(&mut self, id: String) {
         self.menu_at = self.cursor;
         self.pl_menu = Some(id);
         self.sort_menu = None;
         self.context_menu = None;
-        self.close_playlist_submenu();
         self.coll_menu = None;
         self.show_suggest = false;
     }
@@ -1644,7 +1615,6 @@ impl AppState {
         self.menu_at = self.cursor;
         self.sort_menu = Some(menu);
         self.context_menu = None;
-        self.close_playlist_submenu();
         self.pl_menu = None;
         self.coll_menu = None;
         self.show_suggest = false;
@@ -1683,13 +1653,13 @@ impl AppState {
                     })
                     .collect()
             }
-            SelectMenu::Language => Language::ALL_LABELS
+            SelectMenu::Language => Language::ALL
                 .iter()
-                .map(|name| {
+                .map(|lang| {
                     (
-                        name.to_string(),
-                        self.language.label() == *name,
-                        Message::LanguageChanged(Language::parse(name)),
+                        lang.label().to_string(),
+                        self.language == *lang,
+                        Message::LanguageChanged(*lang),
                     )
                 })
                 .collect(),
@@ -1800,7 +1770,6 @@ impl AppState {
         self.menu_at = self.cursor;
         self.coll_menu = Some(menu);
         self.context_menu = None;
-        self.close_playlist_submenu();
         self.pl_menu = None;
         self.sort_menu = None;
         self.show_suggest = false;

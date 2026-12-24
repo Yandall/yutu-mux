@@ -13,7 +13,6 @@ radio-of = Radio de { $title } - { $artist }
 start-mix = Iniciar mezcla
 add-to-queue = Añadir a la fila
 remove-from-queue = Quitar de la fila
-remove-from-autoplay = Quitar de la reproducción automática
 show-all = Mostrar todo
 show-more-older = Mostrar más ({ $n } anteriores)
 go-to-album = Ir al álbum
@@ -40,11 +39,10 @@ rename-playlist-save = Guardar
 rename-playlist-cancel = Cancelar
 rename-playlist-placeholder = Nuevo nombre…
 done-button = Listo
-playlists-toggle = Listas ({ $n })
 add-to-playlist = Añadir a una lista
-flyout-tap-add = Toca para añadir
-flyout-tap-remove = Toca para quitar
-flyout-all-added = Añadido
+save-search = Buscar listas
+save-no-match = Ninguna lista coincide con "{ $query }"
+save-done = Listo
 
 ## Navigation & sidebar
 
@@ -520,6 +518,10 @@ reading-library = Leyendo la biblioteca y contactando YouTube Music…
 
 ## Errors (status bar, shown in all builds)
 
+# Lowercase words, comma separated: every failure message below (and
+# every other failure line) contains one, no info line does. Release
+# builds show only status lines that contain one.
+failure-markers = fall, error
 fail-search = Búsqueda fallida
 fail-mix = Error de mezcla
 fail-sync = Error de sincronización
@@ -527,6 +529,7 @@ fail-signout = Error al cerrar sesión
 fail-export = Error al exportar { $title }
 fail-signin = Error al iniciar sesión
 fail-check = Error de comprobación
+fail-hint-rate-limited = YouTube está limitando esta red, inténtalo de nuevo en unos minutos
 fail-update-check = Falló la búsqueda de actualizaciones
 fail-update-download = Falló la descarga de la actualización
 fail-update-install = Falló la instalación de la actualización
@@ -612,6 +615,7 @@ info-album = Álbum
 info-artist = Artista
 info-length = Duración
 info-plays = Reproducciones
+info-audio = Audio
 info-type = Tipo
 info-type-song = Canción
 info-type-video = Video musical

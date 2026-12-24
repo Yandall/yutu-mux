@@ -1947,8 +1947,8 @@ impl AppState {
     }
 
     /// Add an album's displayed tracklist to a playlist (Favorites =
-    /// likes), in album order, skipping songs already there. The menu
-    /// stays open (multi-add, like the track flyout). Server syncs
+    /// likes), in album order, skipping songs already there. The Add to
+    /// playlist dialog stays open (multi-add, like songs). Server syncs
     /// chain one after another so the server keeps the album order.
     pub(crate) fn add_album_to_playlist(
         &mut self,
@@ -2029,7 +2029,7 @@ impl AppState {
     }
 
     /// True when every song of the album is already in the playlist
-    /// (the album flyout marks it added).
+    /// (the Add to playlist dialog reads Added).
     pub(crate) fn album_in_playlist(&self, playlist_id: &str, tracks: &[Track]) -> bool {
         !tracks.is_empty() && tracks.iter().all(|t| self.playlist_has(playlist_id, &t.id))
     }
@@ -2286,6 +2286,10 @@ impl AppState {
         if let Some(y) = self.body_scroll_to.take() {
             task = iced::Task::batch([task, Self::body_scroll_task(y)]);
         }
+        // Lyrics land in many handlers; one place starts romaji jobs.
+        if let Some(romaji) = self.romaji_job_task() {
+            task = iced::Task::batch([task, romaji]);
+        }
         match self.queue_scroll_restore() {
             Some(restore) => iced::Task::batch([task, restore]),
             None => task,
@@ -2312,6 +2316,7 @@ impl AppState {
             #[cfg(feature = "recognize")]
             Message::Recognize(msg) => self.update_recognize(msg),
             Message::Info(msg) => self.update_info(msg),
+            Message::Save(msg) => self.update_save(msg),
             Message::PlayTrack(i) => {
                 self.show_suggest = false;
                 let task = self.play_index(i);
@@ -2331,7 +2336,7 @@ impl AppState {
                     Ok(()) => self.language.scrobbled_to(&target),
                     Err(e) => {
                         yutu_core::app_log::warn("yutu-scrobble", format!("{target}: {e}"));
-                        Self::failure_status(self.language.fail_scrobble_target(&target), e)
+                        self.failure_line(self.language.fail_scrobble_target(&target), e)
                     }
                 };
                 self.publish_mpris();

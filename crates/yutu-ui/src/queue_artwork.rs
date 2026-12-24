@@ -809,7 +809,7 @@ impl AppState {
                 }
                 slots
             }
-            // Horizontal strip + flyout need no sweeps (warmed on open).
+            // Horizontal strip + dialogs need no sweeps (warmed on open).
             _ => Vec::new(),
         }
     }

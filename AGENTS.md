@@ -315,7 +315,8 @@
   joins adjectival nouns; ー spelled from the lemma reading
   (`spell_long_vowels`). Artist-chosen readings (運命 "sadame") are
   out of reach by design. Romaji is computed when lyrics land, never
-  in `view`. Songs need kana to count as Japanese; lines without
+  in `view`, by a job that opens the dictionary, romanizes the queued
+  lines and drops it (never kept loaded: ~115 MB mapped). Songs need kana to count as Japanese; lines without
   Japanese get no romaji. Every lyrics view shows it (page, drawer,
   mini ticker); `lyric_row_h` and the ticker fit
   (`ticker_slot_height`) count the romaji line.
@@ -545,10 +546,11 @@
   moves the menu in one step (scrim sets no right-press handler).
 - Context menu placement: cursor-anchored, clamped on screen, frozen on
   open.
-- Playlist flyout: toggle hover opens it (no click), Tick grace closes
-  it once both toggle and panel are cold (gap transit exits one layer
-  first); top-aligned with the toggle row by shared `MENU_ROW_H`
-  (every menu row is that fixed height, so the anchor cannot drift).
+- Add to playlist (`save_to_playlist.rs`, `ctl save-to`): song and
+  album menus open a modal dialog (search field, whole-row toggles with
+  a round check: hollow ring off, filled accent disc + `check` on) that
+  only dispatches the existing playlist messages and stays open for
+  several picks; no hover flyout.
 - Drag-drop queue: grip press + hover target + release-anywhere; ghost row
   + live preview.
 - Drag edge auto-scroll: a live (not merely armed) queue or playlist
@@ -668,7 +670,8 @@ cargo clippy -p yutu-ui --all-targets --no-default-features -- -D warnings
 cargo test --workspace
 cargo test -p yutu-ui --no-default-features
 # headless layout screenshots at every width (no display needed),
-# written to target/layout-snapshots (YUTU_SNAPSHOT_ONLY=home,queue):
+# written to target/layout-snapshots (YUTU_SNAPSHOT_ONLY=home,queue,
+# YUTU_SNAPSHOT_LANG=de for another UI language):
 cargo test -p yutu-ui --lib layout_snapshots -- --ignored
 # live (needs network + yt-dlp): YUTU_YTDLP_BIN=/path/to/yt-dlp cargo test -p yutu-ui --lib -- --ignored
 ```
@@ -778,10 +781,14 @@ cargo test -p yutu-ui --lib layout_snapshots -- --ignored
   `crates/yutu-ui/src/recognize.rs`: the run and its dialog.
 - `crates/yutu-ui/src/mini_player.rs`: mini player window (settings,
   pill view, progress ring, lyrics ticker, per-window dispatch).
-- `crates/yutu-ui/src/i18n.rs`: app `Language`, Fluent lookup with
-  English fallback, per-language failure markers.
+- `crates/yutu-ui/src/i18n.rs`: app `Language` (one `SPECS` row per
+  language), Fluent lookup with English fallback, plural-ready counts.
 - `crates/yutu-ui/assets/locales/<lang>/app.ftl`: UI strings per
-  language (translators edit these, never Rust; tests pin parity).
+  language (translators edit these, never Rust; tests pin keys,
+  placeables and failure verdicts (`failure-markers`) per message).
+- `scripts/i18n/verify_translations.py`: checks a catalog against
+  YouTube Music's own labels, Unicode CLDR and GNOME translations
+  (network); run it after any translation change.
 - `crates/yutu-ui/assets/icons/`: Lucide SVGs + attribution README.
 - `src/main.rs`: MPRIS serve + watch loop wiring, log init, panic hook,
   `ctl` subcommand dispatch (`src/ctl.rs` client).

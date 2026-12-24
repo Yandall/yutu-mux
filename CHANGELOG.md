@@ -4,10 +4,18 @@
 
 ### Added
 
+- Add to playlist dialog: song and album menus open a searchable list
+  of your playlists; tap one to check or uncheck it (`ctl save-to`).
+- The app now speaks Portuguese (Brazil), French, German, Italian,
+  Russian, Turkish, Indonesian, Japanese, Korean and Simplified Chinese (#217).
+- The language follows your system on first launch; Settings switches
+  it at any time.
 - Search history: focusing the empty search box lists your recent
   YouTube Music searches, synced with your account (#206).
 - A trash button removes a search from your YouTube Music search
   history (also `ctl search-history remove`) (#206).
+- Song info shows the audio quality of songs played this session,
+  such as "AAC · 256 kbps · 44.1 kHz" (#212).
 - Autoplay switch in the queue panel: songs related to whatever you
   play (song, album, playlist, artist) follow the queue (`ctl autoplay`) (#211).
 - With Autoplay on, more related songs are added as the last one plays,
@@ -109,6 +117,10 @@
 
 - Menu buttons look the same everywhere: a "⋮" in a round outline on
   artist, album and playlist headers, and only on hover in song rows.
+- Song, album, artist and playlist menus group their options (play,
+  library, go to, manage) with dividers between the groups.
+- The song menu no longer offers Remove from autoplay; the queue
+  panel's remove button still does it.
 - Unsynced lyrics now look like synced ones (same size, spacing and
   stanza gaps), just without a highlighted line or edge fade.
 - Playlist covers show a grid of four album covers, like YouTube Music,
@@ -169,8 +181,20 @@
 
 ### Fixed
 
-- Long translations no longer break buttons in two: in Spanish, "Update
-  later" and the "Remove from autoplay" menu entry fit on one line.
+- Long translations no longer break buttons in two: the update and
+  playlist dialogs keep each label on one line in every language.
+- Lower memory use: with romaji on, the Japanese dictionary is only
+  open while new lyrics are romanized (up to ~115 MB less).
+- Lower memory use with Japanese or styled song titles: missing
+  characters no longer open hundreds of system fonts (Linux).
+- Linux: the app no longer loads the OpenGL driver next to Vulkan.
+- Linux: much lower memory on systems with transparent huge pages
+  on (CachyOS, Fedora): the app opts out of them.
+- Smaller playback buffer and fewer background threads.
+- Music videos free their memory 20 seconds after Now Playing, picture
+  in picture and full screen are all closed.
+- A song's music video loads the first time you pick Video, instead of
+  in the background; switching back to it after that stays instant.
 - Reordering a playlist that has the same song twice now sticks and
   reaches YouTube Music, instead of being undone.
 - Newest first and Oldest first place each copy of a repeated song by
@@ -189,6 +213,11 @@
   and show their cover art (#190).
 - Playlist and album pages no longer stay empty after browsing for a
   while: the app stops reconnecting to YouTube Music on every page (#202).
+- Fewer "unusual traffic" blocks from YouTube: the app remembers its
+  YouTube Music visitor identity across restarts and keeps working on it
+  during a block (#178).
+- When YouTube rate-limits your network, the error now says so and
+  suggests trying again in a few minutes (#178).
 - Deleting a playlist also drops its unsent changes, and a list you had
   stopped syncing comes back from YouTube Music (#146).
 - Sync no longer signs you out when YouTube Music can't be reached (#146).

@@ -461,7 +461,7 @@ impl AppState {
         self.end_advanced = true;
         self.pending_seek = None;
         self.autoload = false;
-        self.status = Self::failure_status(self.language.fail_playback_tail(&title), &err);
+        self.status = self.failure_line(self.language.fail_playback_tail(&title), &err);
         self.publish_mpris();
         iced::Task::none()
     }
@@ -473,6 +473,9 @@ impl AppState {
         match &self.audio {
             Some(audio) => match audio.play_stream_url(url, t) {
                 Ok(()) => {
+                    if let Some(format) = yutu_core::AudioFormat::from_stream_url(url) {
+                        self.info.put_stream_format(&t.id, format);
+                    }
                     // Paused mid-load (play/pause while "Loading..."):
                     // the landing must honor it, not start the song.
                     let paused_mid_load = self.paused && !self.autoload;
@@ -508,7 +511,7 @@ impl AppState {
                 }
                 Err(e) => {
                     self.pending_resume = None;
-                    self.status = Self::failure_status(self.language.fail_playback(&t.title), &e);
+                    self.status = self.failure_line(self.language.fail_playback(&t.title), &e);
                     false
                 }
             },

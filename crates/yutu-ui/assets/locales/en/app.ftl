@@ -13,7 +13,6 @@ radio-of = Radio of { $title } - { $artist }
 start-mix = Start mix
 add-to-queue = Add to queue
 remove-from-queue = Remove from queue
-remove-from-autoplay = Remove from autoplay
 show-all = Show all
 show-more-older = Show more ({ $n } older)
 go-to-album = Go to album
@@ -40,11 +39,10 @@ rename-playlist-save = Save
 rename-playlist-cancel = Cancel
 rename-playlist-placeholder = New name…
 done-button = Done
-playlists-toggle = Playlists ({ $n })
 add-to-playlist = Add to playlist
-flyout-tap-add = Tap to add
-flyout-tap-remove = Tap to remove
-flyout-all-added = Added
+save-search = Search playlists
+save-no-match = No playlists match "{ $query }"
+save-done = Done
 
 ## Navigation & sidebar
 
@@ -520,6 +518,10 @@ reading-library = Reading library + contacting YouTube Music…
 
 ## Errors (status bar, shown in all builds)
 
+# Lowercase words, comma separated: every failure message below (and
+# every other failure line) contains one, no info line does. Release
+# builds show only status lines that contain one.
+failure-markers = fail
 fail-search = Search failed
 fail-mix = Mix failed
 fail-sync = Sync failed
@@ -527,6 +529,7 @@ fail-signout = Sign-out failed
 fail-export = Export of { $title } failed
 fail-signin = Sign-in failed
 fail-check = Check failed
+fail-hint-rate-limited = YouTube is limiting this network, try again in a few minutes
 fail-update-check = Update check failed
 fail-update-download = Update download failed
 fail-update-install = Update install failed
@@ -612,6 +615,7 @@ info-album = Album
 info-artist = Artist
 info-length = Length
 info-plays = Plays
+info-audio = Audio
 info-type = Type
 info-type-song = Song
 info-type-video = Music video

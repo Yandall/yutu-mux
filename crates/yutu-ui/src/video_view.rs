@@ -146,6 +146,24 @@ pub(crate) enum NpFace {
     Video,
 }
 
+/// Hand glibc's freed pages back to the OS. mpv and ffmpeg allocate
+/// through glibc (Rust uses mimalloc), and glibc keeps a closed video
+/// engine's buffers (~20 MB) cached in its arenas. Linux/glibc only.
+fn trim_c_heap() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    // SAFETY: plain glibc call with no pointer arguments.
+    unsafe {
+        libc::malloc_trim(0);
+    }
+}
+
+/// Remembered Video picks (song ids) before the set starts over.
+pub(crate) const VIDEO_PICKED_CAP: usize = 500;
+
+/// Seconds with nothing able to show a video (Now Playing closed, no
+/// PiP, no full screen) before the video engine is released.
+pub(crate) const VIDEO_RELEASE_SECS: u64 = 20;
+
 /// The video buffered for the current song.
 pub(crate) struct LoadedVideo {
     pub(crate) song_id: String,
@@ -164,6 +182,10 @@ pub(crate) struct VideoUi {
     pub(crate) versions: HashMap<String, Option<VideoVersion>>,
     /// Lookups started (in flight or failed: never retried this run).
     pub(crate) looked_up: HashSet<String>,
+    /// Songs whose video was shown this run: only these buffer while
+    /// the Song face shows (instant switch back), see
+    /// `video_after_update`.
+    pub(crate) picked: HashSet<String>,
     /// Song the state follows (a change drops the buffered video).
     pub(crate) track: Option<String>,
     /// Song (and quality) whose stream is being resolved.
@@ -197,6 +219,9 @@ pub(crate) struct VideoUi {
     pub(crate) pip_drag: Option<(iced::Point, iced::Size)>,
     /// The picture was on screen at the last update (leaving pauses it).
     pub(crate) was_showing: bool,
+    /// Since when nothing could show a video (Now Playing closed, no
+    /// PiP, no full screen): past `VIDEO_RELEASE_SECS` the engine goes.
+    pub(crate) unwanted_since: Option<std::time::Instant>,
     /// Full screen / PiP controls drawers, 0 (hidden) to 1 (shown).
     pub(crate) fs_anim: f32,
     pub(crate) pip_anim: f32,
@@ -289,6 +314,18 @@ impl VideoUi {
     }
 
     /// Drop the buffered video (new song, or no song).
+    /// Close the video engine (its mpv instance, buffered stream and
+    /// decoder), keeping the lookups: the next view opens a new one.
+    fn release_engine(&mut self) {
+        self.drop_loaded();
+        #[cfg(feature = "mpv")]
+        {
+            self.player = None;
+        }
+        self.was_showing = false;
+        trim_c_heap();
+    }
+
     fn drop_loaded(&mut self) {
         self.loaded = None;
         self.resolving = None;
@@ -311,6 +348,18 @@ impl VideoUi {
 
 impl AppState {
     /// The video engine exists in this build (mpv) and did not fail.
+    /// A video engine is open (buffering or holding a stream).
+    fn video_engine_open(&self) -> bool {
+        #[cfg(feature = "mpv")]
+        {
+            self.video.player.is_some()
+        }
+        #[cfg(not(feature = "mpv"))]
+        {
+            false
+        }
+    }
+
     pub(crate) fn video_engine(&self) -> bool {
         cfg!(feature = "mpv") && !self.video.engine_failed
     }
@@ -366,14 +415,40 @@ impl AppState {
             return iced::Task::none();
         };
         if !self.video_wanted() {
+            // A video engine with a buffered stream holds tens of MB
+            // (and the GPU decoder): release it once nothing could
+            // show it for a while. Reopening within the grace stays
+            // instant; later it buffers again like a new song.
+            let since = *self
+                .video
+                .unwanted_since
+                .get_or_insert_with(std::time::Instant::now);
+            if since.elapsed() >= std::time::Duration::from_secs(VIDEO_RELEASE_SECS)
+                && self.video_engine_open()
+            {
+                self.video.release_engine();
+            }
             return iced::Task::none();
         }
+        self.video.unwanted_since = None;
         if !self.video.versions.contains_key(&song.id) {
             return self.video_lookup(song);
         }
         let Some(version) = self.video.version_of(&song.id).cloned() else {
             return iced::Task::none();
         };
+        // Buffer only once the video was asked for: the first Video
+        // pick of a song waits for its stream, later switches of that
+        // song are instant. The Song face alone never opens an engine
+        // (a buffered video is tens of MB plus the hardware decoder).
+        if self.video.face == NpFace::Video {
+            if self.video.picked.len() >= VIDEO_PICKED_CAP {
+                self.video.picked.clear();
+            }
+            self.video.picked.insert(song.id.clone());
+        } else if !self.video.picked.contains(&song.id) {
+            return iced::Task::none();
+        }
         let height = self.video.quality();
         let buffered = self
             .video
@@ -1915,6 +1990,8 @@ mod tests {
     fn stale_resolves_are_dropped() {
         let mut s = state();
         s.drawer_open = true;
+        // Videos buffer once picked (the Song face alone never does).
+        s.video.face = NpFace::Video;
         found(&mut s, "song1");
         let _ = s.update(Message::NoOp);
         assert_eq!(s.video.resolving, Some(("song1".to_string(), 720)));
@@ -2146,6 +2223,8 @@ mod tests {
     fn quality_change_reloads_the_video_at_the_new_height() {
         let mut s = state();
         s.drawer_open = true;
+        // Videos buffer once picked (the Song face alone never does).
+        s.video.face = NpFace::Video;
         found(&mut s, "song1");
         s.video.loaded = Some(LoadedVideo {
             song_id: "song1".into(),

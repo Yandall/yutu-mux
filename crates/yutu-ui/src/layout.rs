@@ -50,9 +50,12 @@ pub(crate) const ALBUM_NUM_W: f32 = 28.0;
 /// when the pick changes.
 pub(crate) const SORT_BUTTON_W: f32 = 144.0;
 /// Context menu item height (icon 14 + 14px text at 1.3 line height +
-/// 8px padding each side, rounded up): fixed so the playlist flyout
-/// anchor math can never drift from the laid-out rows.
+/// 8px padding each side, rounded up): fixed so every menu row keeps
+/// one height.
 pub(crate) const MENU_ROW_H: f32 = 36.0;
+/// Divider between context menu groups (4px air, 1px line, 4px air):
+/// fixed for the same reason as `MENU_ROW_H`.
+pub(crate) const MENU_DIVIDER_H: f32 = 9.0;
 /// Selector menu cap (total card height incl. padding): long pickers
 /// (system fonts) stop here and scroll instead of stretching the
 /// overlay past the viewport.
@@ -155,10 +158,6 @@ pub(crate) const RESOLVE_BYTES_TIMEOUT_SECS: u64 = 300;
 /// the song from 00:00 (instant seek, no reload); inside it the
 /// previous song plays instead.
 pub(crate) const PREV_RESTART_SECS: f64 = 3.0;
-/// Playlist flyout hover grace: crossing the gap between the toggle
-/// row and the panel exits one layer before entering the other, so
-/// the Tick only closes past this delay instead of flickering.
-pub(crate) const SUBMENU_HOVER_GRACE: std::time::Duration = std::time::Duration::from_millis(300);
 /// Divider pitch between uniform rows (1px hairline + 2px breathing
 /// room each side, never trailing): row height + 5.
 pub(crate) const DIVIDER_PX: f32 = 5.0;
