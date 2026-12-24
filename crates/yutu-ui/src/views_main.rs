@@ -2,6 +2,8 @@
 
 #[allow(unused_imports)]
 use super::*;
+use crate::mini_player::ease_out_cubic;
+use crate::reveal::{reveal, Axis, Keep};
 #[allow(unused_imports)]
 use dropdown::dropdown;
 #[allow(unused_imports)]
@@ -23,6 +25,41 @@ use yutu_player::MpvBackend;
 use yutu_player::{EqPreset, Queue, RodioBackend, BAND_COUNT, MAX_GAIN_DB, MIN_GAIN_DB};
 
 impl AppState {
+    /// Playlist header count line ("258 songs · 17 hr"), plus an info
+    /// icon when YouTube Music counts songs it sent no playable row for
+    /// (`playlist_unavailable`): its tooltip says how many and why.
+    pub(crate) fn playlist_meta_line(
+        &self,
+        id: &str,
+        n: usize,
+        time: &str,
+    ) -> iced::Element<'_, Message> {
+        use iced::widget::{container, row, text};
+        let meta = text(self.language.playlist_meta(n, time))
+            .size(12)
+            .color(tk().text_muted);
+        let Some(&missing) = self.playlist_unavailable.get(id) else {
+            return meta.into();
+        };
+        let info = iced::widget::tooltip(
+            btn_icon("info", 13.0, tk().text_muted),
+            container(
+                text(self.language.playlist_unavailable(missing))
+                    .size(12)
+                    .color(tk().text),
+            )
+            .style(floating_panel_bg)
+            .padding([8, 10])
+            .max_width(280),
+            iced::widget::tooltip::Position::Bottom,
+        )
+        .gap(6);
+        row![meta, info]
+            .spacing(6)
+            .align_y(iced::alignment::Vertical::Center)
+            .into()
+    }
+
     /// Full listening history, grouped by recency with its own search.
     /// Rows render newest-first inside a render window ("Show more"
     /// pages in older plays); the header counts every match.
@@ -30,11 +67,18 @@ impl AppState {
         use iced::widget::{button, column, text};
         let (groups, total) = self.history_groups(now_unix(), self.history_limit);
         let shown: usize = groups.iter().map(|(_, rows)| rows.len()).sum();
-        let head: iced::Element<'_, Message> = if self.history_filter.trim().is_empty() {
-            text(self.language.history_plays(total))
-                .size(12)
-                .color(tk().text_muted)
-                .into()
+        // Signed in, first fetch in flight: placeholders only (showing
+        // the local log, then swapping it out, reads as a glitch).
+        let pending = self.history_server_pending();
+        let head: iced::Element<'_, Message> = if pending || self.history_filter.trim().is_empty() {
+            self.meta_line(
+                pending,
+                if self.history_is_synced() {
+                    self.language.history_songs(total)
+                } else {
+                    self.language.history_plays(total)
+                },
+            )
         } else {
             text(self.language.history_matches(total))
                 .size(12)
@@ -59,7 +103,15 @@ impl AppState {
             ),
         ]
         .spacing(10);
-        if groups.is_empty() {
+        if pending {
+            body = body.push(
+                column![
+                    self.skel_block(iced::Length::Fixed(90.0), 16.0, 0),
+                    column(self.skeleton_rows(10, SkelRow::HISTORY)).spacing(2),
+                ]
+                .spacing(6),
+            );
+        } else if groups.is_empty() {
             let empty = if self.history_filter.trim().is_empty() {
                 "No plays yet. Press play and they will show up here."
             } else {
@@ -108,7 +160,8 @@ impl AppState {
                         &t.title,
                         &t.artist,
                         12,
-                        tk().text
+                        tk().text,
+                        self.is_explicit(t)
                     ))
                     .style(row_click)
                     .on_press(Message::PlayNow(t.id.clone()))
@@ -235,8 +288,12 @@ impl AppState {
                     self.favorites_art(40.0)
                 } else {
                     pl.first
-                        .and_then(|t| self.find_track(&t.id))
-                        .map(|t| self.thumb(&t))
+                        .map(|t| {
+                            // A mix loading from the first song spins here.
+                            let busy = self.pending_look(PendingKind::Mix, &t.id);
+                            let cover = self.mosaic_cover(pl.tracks, ROW_ART);
+                            self.pending_art(cover, busy, ROW_ART, 14.0)
+                        })
                         .unwrap_or_else(|| {
                             container(icon("music", 16.0, tk().text_muted))
                                 .style(card_bg)
@@ -468,6 +525,7 @@ impl AppState {
                 &t.artist,
                 12,
                 if is_current { tk().accent } else { tk().text },
+                self.is_explicit(t)
             ))
             .padding(1)
             .width(Fill),
@@ -642,7 +700,7 @@ impl AppState {
                 let ghost: iced::Element<'_, Message> = container(
                     row![
                         self.thumb(&t),
-                        Self::track_text(&t.title, &t.artist, 12, tk().text),
+                        Self::track_text(&t.title, &t.artist, 12, tk().text, self.is_explicit(&t)),
                     ]
                     .spacing(6)
                     .align_y(iced::alignment::Vertical::Center)
@@ -676,9 +734,15 @@ impl AppState {
                 let ghost: iced::Element<'_, Message> = container(
                     row![
                         container(self.thumb(&t)).padding(2),
-                        container(Self::track_text_single(&t.title, &t.artist, 14, tk().text))
-                            .padding(3)
-                            .width(Fill),
+                        container(Self::track_text_single(
+                            &t.title,
+                            &t.artist,
+                            14,
+                            tk().text,
+                            self.is_explicit(&t)
+                        ))
+                        .padding(3)
+                        .width(Fill),
                         text(fmt_len(self.track_secs(&t)))
                             .size(12)
                             .color(tk().text_muted),
@@ -815,7 +879,8 @@ impl AppState {
                                 &t.title,
                                 &t.artist,
                                 12,
-                                tk().text
+                                tk().text,
+                                self.is_explicit(t)
                             ))
                             .style(row_click)
                             .on_press(Message::PlayAutoplay(i))
@@ -1023,7 +1088,15 @@ impl AppState {
             .height(Fill)
             .into();
         }
-        container(column![row![pin_btn, queue_title].spacing(4), now, list,].spacing(8))
+        let header = row![
+            pin_btn,
+            queue_title,
+            iced::widget::Space::new().width(Fill),
+            self.autoplay_toggle(),
+        ]
+        .spacing(4)
+        .align_y(iced::alignment::Vertical::Center);
+        container(column![header, now, list,].spacing(8))
             .style(sidebar_bg)
             .padding(12)
             .width(iced::Length::Fixed(w))
@@ -1052,7 +1125,12 @@ impl AppState {
     /// `Fill` row child min = max = the leftover space, and
     /// `Limits::max_width` never drops below that min, so a cap set
     /// directly on the row child is silently ignored.
-    fn volume_group(&self, slider_w: f32, spacing: f32, tip: bool) -> iced::Element<'_, Message> {
+    pub(crate) fn volume_group(
+        &self,
+        slider_w: f32,
+        spacing: f32,
+        tip: bool,
+    ) -> iced::Element<'_, Message> {
         use iced::widget::{container, row, text, tooltip};
         use iced::Fill;
         let slider = pointing_slider(0.0..=1.0, self.volume, Message::SetVolume)
@@ -1739,6 +1817,25 @@ impl AppState {
         self.lyric_center_y(id, at).map(|t| t.max(0.0))
     }
 
+    /// Height of the drawer lyrics viewport: the scrollable's measured
+    /// height (it shrinks under the sticky header and in short
+    /// windows); before the first report, window minus header/player
+    /// chrome (approximate: only shifts the anchor, never loses the
+    /// verse).
+    pub(crate) fn lyric_viewport_h(&self) -> f32 {
+        self.drawer_view_h.unwrap_or_else(|| {
+            let wh = self.window.map(|s| s.height).unwrap_or(800.0);
+            (wh - LYRIC_VIEWPORT_PAD).max(120.0)
+        })
+    }
+
+    /// Empty room under the Now Playing lyrics: enough for the last
+    /// verse to scroll up to the follow anchor instead of parking at
+    /// the bottom edge.
+    pub(crate) fn lyric_tail_pad(&self) -> f32 {
+        (self.lyric_viewport_h() * (1.0 - LYRIC_ANCHOR_FRAC)).max(40.0)
+    }
+
     /// [`Self::lyric_follow_y`] before the floor at zero: differences
     /// between two verses stay exact near the top.
     pub(crate) fn lyric_center_y(&self, id: &str, at: usize) -> Option<f32> {
@@ -1748,14 +1845,7 @@ impl AppState {
         }
         // Same width formula as the drawer lyrics column.
         let col_w = self.lyrics_col_w();
-        // The scrollable's measured height (it shrinks under the sticky
-        // header and in short windows); before the first report, window
-        // minus header/player chrome (approximate: only shifts the
-        // center, never loses the verse).
-        let viewport = self.drawer_view_h.unwrap_or_else(|| {
-            let wh = self.window.map(|s| s.height).unwrap_or(800.0);
-            (wh - LYRIC_VIEWPORT_PAD).max(120.0)
-        });
+        let viewport = self.lyric_viewport_h();
         // Two-column Now Playing: only the provider stepper sits above
         // the lyrics inside the scroll (the hero lives beside it).
         // Two-column Now Playing: the provider stepper sits above the
@@ -1776,7 +1866,7 @@ impl AppState {
             let romaji = self.romaji_line(&l.text);
             let h = self.lyric_row_h(&l.text, romaji, vi.abs_diff(at), col_w);
             if current {
-                target = Some(y + h / 2.0 - viewport / 2.0);
+                target = Some(y + h / 2.0 - viewport * LYRIC_ANCHOR_FRAC);
             }
             y += h + LYRIC_ROW_SPACING;
             vi += 1;
@@ -2078,16 +2168,31 @@ impl AppState {
     /// overrides the center: while follow runs it is the live verse,
     /// which the top of the scroll can keep above the middle.
     pub(crate) fn lyric_edge_fade(&self, row_center: f32, anchor: Option<f32>) -> f32 {
-        let viewport = self.drawer_view_h.unwrap_or_else(|| {
-            let wh = self.window.map(|s| s.height).unwrap_or(800.0);
-            (wh - LYRIC_VIEWPORT_PAD).max(120.0)
-        });
-        let half = (viewport / 2.0).max(1.0);
-        let center = anchor.unwrap_or(self.drawer_scroll + half);
-        let d = ((row_center - center).abs() / half).min(1.0);
+        let viewport = self.lyric_viewport_h();
+        let center = anchor.unwrap_or(self.drawer_scroll + viewport * LYRIC_ANCHOR_FRAC);
+        // Distances scale by the room toward the edge on that side
+        // (the anchor sits above the middle), so both edges reach the
+        // floor.
+        let room = if row_center < center {
+            viewport * LYRIC_ANCHOR_FRAC
+        } else {
+            viewport * (1.0 - LYRIC_ANCHOR_FRAC)
+        };
+        let d = ((row_center - center).abs() / room.max(1.0)).min(1.0);
         let t = ((d - LYRIC_FADE_START) / (1.0 - LYRIC_FADE_START)).clamp(0.0, 1.0);
         let ease = t * t * (3.0 - 2.0 * t);
         1.0 - ease * (1.0 - LYRIC_FADE_FLOOR)
+    }
+
+    /// Lyric line alignment: left in the two-column Now Playing (each
+    /// line starts a fixed gap from the cover), centered elsewhere (the
+    /// stacked page and the Lyrics page pass no `fade_top`).
+    pub(crate) fn lyrics_align(&self, fade_top: Option<f32>) -> iced::alignment::Horizontal {
+        if fade_top.is_some() && self.np_two_col() {
+            iced::alignment::Horizontal::Left
+        } else {
+            iced::alignment::Horizontal::Center
+        }
     }
 
     /// [`Self::lyrics_content`] with an optional edge fade: `fade_top`
@@ -2101,6 +2206,9 @@ impl AppState {
     ) -> iced::Element<'_, Message> {
         use iced::widget::{column, container, text};
         use iced::Fill;
+        // Two-column Now Playing lines start at one edge, a fixed gap
+        // from the cover; elsewhere they center.
+        let align = self.lyrics_align(fade_top);
         // The mini player's look (centered lines, white text fading
         // with distance from the current line, which is bold and large),
         // as a full scrollable list with click-to-seek rows.
@@ -2108,44 +2216,18 @@ impl AppState {
             text(s)
                 .size(13)
                 .color(tk().text_muted)
-                .align_x(iced::alignment::Horizontal::Center)
+                .align_x(align)
                 .width(Fill)
                 .into()
         };
-        match self.lyrics_display_entry(id) {
+        let body = match self.lyrics_display_entry(id) {
             Some((_, cached)) if cached.instrumental => notice(self.language.instrumental()),
             // Not the playing song: static text in the unsynced style
             // (stanza gaps kept), no highlight and no click-to-seek
             // (that would seek the other song).
-            Some((_, cached)) if !cached.synced.is_empty() && !self.lyrics_is_live(id) => column(
-                cached
-                    .synced
-                    .iter()
-                    .map(|l| -> iced::Element<'_, Message> {
-                        let line = l.text.trim();
-                        if line.is_empty() {
-                            iced::widget::Space::new()
-                                .height(iced::Length::Fixed(10.0))
-                                .width(Fill)
-                                .into()
-                        } else {
-                            self.verse_with_romaji(
-                                text(line.to_string())
-                                    .size(PLAIN_LYRIC_SIZE)
-                                    .font(medium_font())
-                                    .color(tk().text.scale_alpha(0.72))
-                                    .align_x(iced::alignment::Horizontal::Center)
-                                    .width(Fill),
-                                line,
-                                PLAIN_LYRIC_SIZE,
-                                0.72,
-                            )
-                        }
-                    })
-                    .collect::<Vec<_>>(),
-            )
-            .spacing(6)
-            .into(),
+            Some((_, cached)) if !cached.synced.is_empty() && !self.lyrics_is_live(id) => {
+                self.static_lyrics(cached.synced.iter().map(|l| l.text.as_str()), col_w, align)
+            }
             Some((_, cached)) if !cached.synced.is_empty() => {
                 // Highlight reads through the shared cursor so the
                 // follow geometry can never disagree with it.
@@ -2219,17 +2301,22 @@ impl AppState {
                     let mut line = text(self.lyric_verse_lines(&l.text, col_w))
                         .size(size)
                         .color(tk().text.scale_alpha(alpha))
-                        .align_x(iced::alignment::Horizontal::Center)
+                        .align_x(align)
                         .width(Fill);
                     // Heavier than body text in this bigger view: the
                     // current line bold, the rest medium.
                     line = line.font(if bold { bold_font() } else { medium_font() });
-                    let verse = self.verse_with_romaji_broken(line, &l.text, size, alpha, col_w);
+                    let verse =
+                        self.verse_with_romaji_broken(line, &l.text, size, alpha, col_w, align);
                     // Id'd wrapper: the drawer follow measures the live
                     // row through it (exact wrap, no estimate).
                     let row_el: iced::Element<'_, Message> = container(
+                        // No hover fill: the lines stay clean.
                         row_button(verse)
-                            .style(glass_row)
+                            .style(|_, _| iced::widget::button::Style {
+                                text_color: tk().text,
+                                ..Default::default()
+                            })
                             .on_press(Message::SeekToMs(ms))
                             .padding(4)
                             .width(Fill),
@@ -2239,38 +2326,67 @@ impl AppState {
                     .into();
                     rows.push(row_el);
                 }
-                column(rows).spacing(6).into()
+                column(rows).spacing(LYRIC_ROW_SPACING).into()
             }
-            // Unsynced: the whole text, centered and quiet (no line is
-            // current), as in the mini player.
-            Some((_, cached)) => column(
-                cached
-                    .plain
-                    .lines()
-                    .map(str::trim)
-                    .filter(|l| !l.is_empty())
-                    .map(|l| {
-                        self.verse_with_romaji(
-                            text(l.to_string())
-                                .size(PLAIN_LYRIC_SIZE)
-                                .font(medium_font())
-                                .color(tk().text.scale_alpha(0.72))
-                                .align_x(iced::alignment::Horizontal::Center)
-                                .width(Fill),
-                            l,
-                            PLAIN_LYRIC_SIZE,
-                            0.72,
-                        )
-                    })
-                    .collect::<Vec<_>>(),
-            )
-            .spacing(6)
-            .into(),
+            // Unsynced: the synced look (sizes, spacing, stanza gaps)
+            // with no line current: no highlight, no fade, no seek.
+            Some((_, cached)) => self.static_lyrics(cached.plain.lines(), col_w, align),
             None if self.lyrics_fetch_pending(id) => {
                 notice(self.language.loading_lyrics(self.lyrics_provider.label()))
             }
             None => notice(self.language.no_lyrics()),
+        };
+        // The song's credits close the lyrics like a footnote (after
+        // every row, so the follow geometry above never moves).
+        match self.lyrics_credits_footnote(id, align) {
+            Some(credits) => column![body, credits].width(Fill).into(),
+            None => body,
         }
+    }
+
+    /// Lyrics with no current line (unsynced text, or the synced
+    /// lines of a song that is not playing) in the synced view's look:
+    /// same size as a verse beside the current one, same row padding,
+    /// spacing and stanza gaps, same line breaks, but one even opacity
+    /// (no highlight, no edge fade) and no click-to-seek. Blank lines
+    /// become stanza gaps (runs collapsed, none at either end).
+    pub(crate) fn static_lyrics<'a>(
+        &'a self,
+        lines: impl Iterator<Item = &'a str>,
+        col_w: f32,
+        align: iced::alignment::Horizontal,
+    ) -> iced::Element<'a, Message> {
+        use iced::widget::{column, container, text};
+        use iced::Fill;
+        let (size, _, _) = crate::mini_player::verse_style(1.0);
+        let size = size * self.lyric_text_scale();
+        let alpha = STATIC_LYRIC_ALPHA;
+        let mut rows: Vec<iced::Element<'a, Message>> = Vec::new();
+        let mut gap = false;
+        for raw in lines {
+            let line = raw.trim();
+            if line.is_empty() {
+                gap = !rows.is_empty();
+                continue;
+            }
+            if std::mem::take(&mut gap) {
+                rows.push(
+                    iced::widget::Space::new()
+                        .height(iced::Length::Fixed(LYRIC_GAP_H))
+                        .width(Fill)
+                        .into(),
+                );
+            }
+            let main = text(self.lyric_verse_lines(line, col_w))
+                .size(size)
+                .font(medium_font())
+                .color(tk().text.scale_alpha(alpha))
+                .align_x(align)
+                .width(Fill);
+            let verse = self.verse_with_romaji_broken(main, line, size, alpha, col_w, align);
+            rows.push(container(verse).padding(4).width(Fill).into());
+        }
+        column(rows).spacing(LYRIC_ROW_SPACING).into()
     }
 
     /// Lyrics provider `< >` stepper (drawer + lyrics page): switches
@@ -2280,14 +2396,20 @@ impl AppState {
     /// names the provider actually on screen (default while
     /// loading/empty, fallback source when only it has lyrics), so it
     /// never credits the wrong one.
-    pub(crate) fn lyrics_provider_stepper(&self, track_id: &str) -> iced::Element<'_, Message> {
+    pub(crate) fn lyrics_provider_stepper(
+        &self,
+        track_id: &str,
+        left: bool,
+    ) -> iced::Element<'_, Message> {
         use iced::widget::{button, row, text};
         let label = self.lyrics_shown_provider(track_id).label();
         // Japanese lyrics add the romaji quick toggle on the right,
-        // mirrored by a spacer so the provider label stays centered.
+        // mirrored by a spacer so the provider label stays centered
+        // (`left`: the stepper starts at the left-aligned lyrics' edge,
+        // nothing to mirror).
         let romaji = cfg!(feature = "romaji") && self.lyrics_shown_japanese(track_id);
         let mut items: Vec<iced::Element<'_, Message>> = Vec::new();
-        if romaji {
+        if romaji && !left {
             items.push(
                 iced::widget::Space::new()
                     .width(iced::Length::Fixed(ROMAJI_TOGGLE_W))
@@ -2388,17 +2510,50 @@ impl AppState {
         let art_url = self.hero_art_for(&t);
         // Two-column Now Playing grows with the window (`np_scale`).
         let k = self.np_scale();
-        // Shadowed cover (lifted off the page); the top pad keeps the
-        // shadow inside the scroll viewport in the one-column layout.
-        let hero: iced::Element<'_, Message> = column![
+        // A song with a music video: Song / Video switch on top, and
+        // the video in place of the cover on the Video face.
+        let face: iced::Element<'_, Message> = if self.showing_video_face() {
+            // Same top pad as the cover: the switch over it stays put.
+            container(self.np_video_box())
+                .padding(iced::Padding {
+                    top: HERO_ART_SHADOW_PAD,
+                    ..iced::Padding::ZERO
+                })
+                .into()
+        } else {
+            // Shadowed cover (lifted off the page); the top pad keeps the
+            // shadow inside the scroll viewport in the one-column layout.
             container(
-                container(self.art_thumb(art_url.as_deref(), NP_ART * k)).style(hero_art_shadow)
+                container(self.art_thumb(art_url.as_deref(), self.np_art_size()))
+                    .style(hero_art_shadow),
             )
             .padding(iced::Padding {
                 top: HERO_ART_SHADOW_PAD,
                 ..iced::Padding::ZERO
-            }),
-            text(t.title.clone()).size(24.0 * k),
+            })
+            .into()
+        };
+        // The Song / Video switch floats over the top of the cover (or
+        // video), so the hero never moves when a video turns up.
+        let face: iced::Element<'_, Message> = match self.np_face_switch() {
+            Some(switch) => iced::widget::stack![
+                face,
+                container(switch)
+                    .width(Fill)
+                    .padding(iced::Padding {
+                        top: HERO_ART_SHADOW_PAD + 10.0,
+                        ..iced::Padding::ZERO
+                    })
+                    .align_x(iced::alignment::Horizontal::Center),
+            ]
+            .into(),
+            None => face,
+        };
+        let hero: iced::Element<'_, Message> = column![
+            face,
+            text(t.title.clone())
+                .size(24.0 * k)
+                .align_x(iced::alignment::Horizontal::Center),
             text(t.artist.clone()).size(15.0 * k).color(tk().text_muted),
             text(t.album.clone().unwrap_or_else(|| "Single".into()))
                 .size(12.0 * k)
@@ -2444,7 +2599,7 @@ impl AppState {
         } else {
             text("").size(1).into()
         };
-        let stepper = self.lyrics_provider_stepper(&t.id);
+        let stepper = self.lyrics_provider_stepper(&t.id, self.np_two_col());
         // Wide content: art and titles stay put on the left while only
         // the lyrics column scrolls (no sticky header needed).
         if self.np_two_col() {
@@ -2454,13 +2609,14 @@ impl AppState {
                 container(self.lyrics_content_in(&t.id, self.lyrics_col_w(), Some(0.0)))
                     .width(iced::Length::Fixed(self.lyrics_col_w()))
                     .padding(iced::Padding {
-                        bottom: 40.0,
+                        bottom: self.lyric_tail_pad(),
                         ..iced::Padding::ZERO
                     }),
             )
             .height(Fill)
-            .direction(iced::widget::scrollable::Direction::Vertical(slim_bar()))
-            .style(move |t, s| slim_scroll_alpha(t, s, self.scroll_opacity("drawer")))
+            .direction(iced::widget::scrollable::Direction::Vertical(
+                iced::widget::scrollable::Scrollbar::hidden(),
+            ))
             .id(iced::widget::Id::new(LYRICS_SCROLL_ID))
             .on_scroll(|v| {
                 Message::DrawerScrolled(
@@ -2472,25 +2628,37 @@ impl AppState {
             // Back to autoscroll pill over the scroll only (the
             // stepper above never scrolls).
             let lyrics_scroll = self.with_resume_follow(lyrics_scroll.into(), &t.id);
+            // The stepper lines up with the left-aligned lyrics.
             let lyrics_col = column![
                 container(stepper)
                     .width(Fill)
-                    .align_x(iced::alignment::Horizontal::Center),
+                    .align_x(iced::alignment::Horizontal::Left),
                 lyrics_scroll,
             ]
             .spacing(LYRIC_LIST_GAP)
             .width(iced::Length::Fixed(self.lyrics_col_w()))
             .height(Fill);
+            // Cover column (fixed gaps around the cover), then the
+            // lyrics column, the right edge gap left over.
+            let (art_l, art_r) = self.np_art_margins();
             let body: iced::Element<'_, Message> = container(
                 row![
                     // Art and titles centered on the body's height.
                     container(hero)
-                        .width(iced::Length::Fixed(NP_HERO_COL_W * k))
+                        .width(iced::Length::Fixed(self.np_hero_w()))
                         .height(Fill)
+                        .padding(iced::Padding {
+                            left: art_l,
+                            right: art_r,
+                            ..iced::Padding::ZERO
+                        })
+                        .align_x(iced::alignment::Horizontal::Center)
                         .align_y(iced::alignment::Vertical::Center),
-                    lyrics_col,
+                    container(lyrics_col)
+                        .width(iced::Length::Fixed(self.np_lyrics_region_w()))
+                        .height(Fill)
+                        .align_x(iced::alignment::Horizontal::Left),
                 ]
-                .spacing(NP_COL_GAP * k)
                 .height(Fill),
             )
             .width(Fill)
@@ -2527,13 +2695,16 @@ impl AppState {
             .width(Fill)
             .align_x(iced::alignment::Horizontal::Center)
             .padding(iced::Padding {
-                bottom: 40.0,
+                bottom: self.lyric_tail_pad(),
                 ..iced::Padding::ZERO
             }),
         )
         .height(Fill)
-        .direction(iced::widget::scrollable::Direction::Vertical(slim_bar()))
-        .style(move |t, s| slim_scroll_alpha(t, s, self.scroll_opacity("drawer")))
+        // No scrollbar: the lyrics follow on their own, and the
+        // wheel still scrolls.
+        .direction(iced::widget::scrollable::Direction::Vertical(
+            iced::widget::scrollable::Scrollbar::hidden(),
+        ))
         .id(iced::widget::Id::new(LYRICS_SCROLL_ID))
         .on_scroll(|v| {
             Message::DrawerScrolled(
@@ -2747,6 +2918,11 @@ impl AppState {
             .on_press(Message::SuggestPick)
             .padding(6)
             .into();
+        // Recognize song: listen and name what plays.
+        #[cfg(feature = "recognize")]
+        let recognize_btn: iced::Element<'_, Message> = self.recognize_button();
+        #[cfg(not(feature = "recognize"))]
+        let recognize_btn: iced::Element<'_, Message> = iced::widget::Space::new().into();
         // Pill width comes from the shared geometry (same number the
         // popup and scrim use, so edges always match).
         let (_, pill_w) = self.search_pill_geom();
@@ -2767,6 +2943,7 @@ impl AppState {
                     false,
                 ),
                 clear_btn,
+                recognize_btn,
                 go_btn,
             ]
             .spacing(4)
@@ -2907,7 +3084,8 @@ impl AppState {
                         &t.title,
                         &t.artist,
                         14,
-                        tk().text
+                        tk().text,
+                        self.is_explicit(t)
                     ))
                     .style(row_click)
                     .on_press(Message::PlayNow(t.id.clone()))
@@ -2940,19 +3118,81 @@ impl AppState {
         &'a self,
         art_url: Option<&str>,
         size: f32,
+        round: bool,
         info: iced::Element<'a, Message>,
     ) -> iced::Element<'a, Message> {
         use iced::widget::{column, row};
         if self.hero_stacked() {
-            column![self.art_thumb(art_url, HERO_STACKED_ART), info]
+            column![self.art_or_artist(art_url, HERO_STACKED_ART, round), info]
                 .spacing(12)
                 .into()
         } else {
-            row![self.art_thumb(art_url, size), info]
+            row![self.art_or_artist(art_url, size, round), info]
                 .spacing(16)
                 .align_y(iced::alignment::Vertical::Center)
                 .into()
         }
+    }
+
+    /// Local "Made for you" row of the local Home: the Discovery link
+    /// plus the Weekly mix and Forgotten favorites cards.
+    pub(crate) fn made_for_you_section(&self) -> iced::Element<'_, Message> {
+        use iced::widget::{button, column, container, row, text};
+        use iced::Fill;
+        let weekly_n = self.home_shelves.weekly.len();
+        let forgotten_n = self.home_shelves.forgotten.len();
+        column![
+            row![
+                text(self.language.made_for_you()).size(19).width(Fill),
+                button(
+                    row![
+                        btn_text(self.language.discovery_link(), 12),
+                        container(btn_icon("chevron-right", 12.0, tk().text,)).padding(
+                            iced::Padding {
+                                bottom: 2.0,
+                                ..Default::default()
+                            }
+                        ),
+                    ]
+                    .spacing(4)
+                    .align_y(iced::alignment::Vertical::Center),
+                )
+                .style(ghost_button)
+                .on_press(Message::Navigate(Route::Discovery))
+                .padding([12, 16])
+                .height(iced::Length::Fixed(PILL_H)),
+            ]
+            .align_y(iced::alignment::Vertical::Center),
+            row![
+                row_button(
+                    column![
+                        btn_text(self.language.weekly_mix(), 15),
+                        btn_text(self.language.track_count(weekly_n), 12).color(tk().text_muted),
+                    ]
+                    .spacing(2)
+                    .padding(12)
+                    .width(Fill),
+                )
+                .style(card_button)
+                .on_press(Message::PlayWeeklyMix)
+                .padding(0),
+                row_button(
+                    column![
+                        btn_text(self.language.forgotten(), 15),
+                        btn_text(self.language.track_count(forgotten_n), 12).color(tk().text_muted),
+                    ]
+                    .spacing(2)
+                    .padding(12)
+                    .width(Fill),
+                )
+                .style(card_button)
+                .on_press(Message::PlayForgotten)
+                .padding(0),
+            ]
+            .spacing(8),
+        ]
+        .spacing(12)
+        .into()
     }
 
     pub(crate) fn center_view(&self) -> iced::Element<'_, Message> {
@@ -2960,6 +3200,9 @@ impl AppState {
         use iced::widget::{button, column, container, mouse_area, row, scrollable, text, toggler};
         use iced::Fill;
         let body: iced::Element<'_, Message> = match &self.route {
+            Route::Home if self.home_feed_showing() => self
+                .home_feed_view()
+                .unwrap_or_else(|| text("").size(1).into()),
             Route::Home => {
                 let picks: Vec<Track> = self.home_pick_tracks();
                 let grid: iced::Element<'_, Message> = if picks.is_empty() {
@@ -3030,8 +3273,6 @@ impl AppState {
                     .into();
                 // Home never shows search results: typing filters the
                 // suggest popup, and results live on the Search page.
-                let weekly_n = self.home_shelves.weekly.len();
-                let forgotten_n = self.home_shelves.forgotten.len();
                 // YouTube-style shelves, all local: heavy rotation, the
                 // user's own playlists, catalog albums by plays, and the
                 // top artist's other songs. Empty shelves hide (a fresh
@@ -3085,12 +3326,7 @@ impl AppState {
                         let art = if p.id == Self::FAVORITES_ID {
                             self.favorites_art(HOME_PICK_ART)
                         } else {
-                            let t = p
-                                .tracks
-                                .first()
-                                .and_then(|t| self.find_track(&t.id))
-                                .unwrap_or_else(|| p.tracks[0].clone());
-                            self.thumb_hero(&t, HOME_PICK_ART)
+                            self.mosaic_cover(&p.tracks, HOME_PICK_ART)
                         };
                         let sub = self.language.playlist_sub(p.tracks.len());
                         self.home_card(
@@ -3186,56 +3422,7 @@ impl AppState {
                     more_section,
                     text(self.language.jump_back_in()).size(19),
                     grid,
-                    row![
-                        text(self.language.made_for_you()).size(19).width(Fill),
-                        button(
-                            row![
-                                btn_text(self.language.discovery_link(), 12),
-                                container(btn_icon("chevron-right", 12.0, tk().text,)).padding(
-                                    iced::Padding {
-                                        bottom: 2.0,
-                                        ..Default::default()
-                                    }
-                                ),
-                            ]
-                            .spacing(4)
-                            .align_y(iced::alignment::Vertical::Center),
-                        )
-                        .style(ghost_button)
-                        .on_press(Message::Navigate(Route::Discovery))
-                        .padding([12, 16])
-                        .height(iced::Length::Fixed(PILL_H)),
-                    ]
-                    .align_y(iced::alignment::Vertical::Center),
-                    row![
-                        row_button(
-                            column![
-                                btn_text(self.language.weekly_mix(), 15),
-                                btn_text(self.language.track_count(weekly_n), 12)
-                                    .color(tk().text_muted),
-                            ]
-                            .spacing(2)
-                            .padding(12)
-                            .width(Fill),
-                        )
-                        .style(card_button)
-                        .on_press(Message::PlayWeeklyMix)
-                        .padding(0),
-                        row_button(
-                            column![
-                                btn_text(self.language.forgotten(), 15),
-                                btn_text(self.language.track_count(forgotten_n), 12)
-                                    .color(tk().text_muted),
-                            ]
-                            .spacing(2)
-                            .padding(12)
-                            .width(Fill),
-                        )
-                        .style(card_button)
-                        .on_press(Message::PlayForgotten)
-                        .padding(0),
-                    ]
-                    .spacing(8),
+                    self.made_for_you_section(),
                 ]
                 .spacing(12)
                 .into()
@@ -3264,7 +3451,10 @@ impl AppState {
                             // Server relevance order straight from the
                             // unfiltered response: top hit in the hero
                             // card, shelves as type-labelled rows.
-                            let hero_hit = top_hero(&self.all_results);
+                            // Hidden explicit songs drop out of both.
+                            let hero_hit = top_hero(&self.all_results).filter(
+                                |h| !matches!(h, SearchHit::Song(t) if self.hides_track(t)),
+                            );
                             let hero: iced::Element<'_, Message> = match &hero_hit {
                                 Some(h) => self.search_hero(h),
                                 None => text("").size(1).into(),
@@ -3272,6 +3462,9 @@ impl AppState {
                             let rows: Vec<iced::Element<'_, Message>> =
                                 order_all_hits(&self.all_results)
                                     .into_iter()
+                                    .filter(
+                                        |h| !matches!(h, SearchHit::Song(t) if self.hides_track(t)),
+                                    )
                                     .map(|h| self.search_hit_row(&h))
                                     .collect();
                             column![chips, hero, column(rows).spacing(2),]
@@ -3283,6 +3476,7 @@ impl AppState {
                                 .results
                                 .tracks
                                 .iter()
+                                .filter(|t| !self.hides_track(t))
                                 .enumerate()
                                 .map(|(i, t)| {
                                     self.numbered_track_row("search", t, i + 1, &RowPlay::Now)
@@ -3566,6 +3760,7 @@ impl AppState {
                             .color(tk().text_muted),
                     ]
                     .spacing(4),
+                    self.hide_explicit_setting(),
                     settings_input(eq_group),
                     settings_input(eq_warn),
                     settings_input(eq_panel),
@@ -3715,9 +3910,10 @@ impl AppState {
                 // A pending fetch with nothing cached yet shows the
                 // loading row, so the page never flashes the stale
                 // list before the live one lands. Live shows the head
-                // plus a "Show more" button that opens the full ranked
-                // shelf on its own page (album column included, like
-                // YTM), so the shelves below never move.
+                // plus a "Show all" button (right end of the Popular
+                // heading row) that opens the full ranked shelf on its
+                // own page (album column included, like YTM), so the
+                // shelves below never move.
                 let live = self.artist_live_tracks(id);
                 let channel = self.artist_channel_id(id);
                 let full = channel
@@ -3730,28 +3926,23 @@ impl AppState {
                 };
                 let (popular, show_all): (
                     Vec<iced::Element<'_, Message>>,
-                    iced::Element<'_, Message>,
+                    Option<iced::Element<'_, Message>>,
                 ) = if pending {
-                    (
-                        self.skeleton_rows(5, SkelRow::SONG),
-                        text("").size(1).into(),
-                    )
+                    (self.skeleton_rows(5, SkelRow::SONG), None)
                 } else if let Some(songs) = &live {
                     // The head (YTM shows 5). The button shows whenever
                     // the full page could hold more: more than 5 known
                     // songs, or a full shelf not fetched yet.
-                    let more: iced::Element<'_, Message> = if songs.len() > 5 || !full {
-                        button(btn_text(self.language.show_more(), 12))
+                    let more = (songs.len() > 5 || !full).then(|| {
+                        button(btn_text(self.language.show_all(), 12))
                             .style(ghost_button)
                             .on_press(Message::OpenArtistSongs(id.clone()))
-                            .padding([12, 16])
-                            .height(iced::Length::Fixed(PILL_H))
+                            .padding([6, 14])
                             .into()
-                    } else {
-                        text("").size(1).into()
-                    };
+                    });
                     let rows: Vec<iced::Element<'_, Message>> = songs
                         .iter()
+                        .filter(|t| !self.hides_track(t))
                         .take(5)
                         .enumerate()
                         .map(|(i, t)| self.artist_top_row(t, i + 1, id))
@@ -3763,11 +3954,12 @@ impl AppState {
                     (
                         display
                             .iter()
+                            .filter(|t| !self.hides_track(t))
                             .take(10)
                             .enumerate()
                             .map(|(i, t)| self.numbered_track_row("artist", t, i + 1, &play))
                             .collect(),
-                        text("").size(1).into(),
+                        None,
                     )
                 };
                 // Server shelves (Albums, Singles & EPs, Videos, ...)
@@ -3793,7 +3985,7 @@ impl AppState {
                     ),
                 };
                 // Radio seeds from the displayed list (live top hit when
-                // fetched); header counts stay library-scoped by design.
+                // fetched).
                 let radio_btn: iced::Element<'_, Message> = match display.first() {
                     None => text("").size(1).into(),
                     Some(seed) => self.mix_pill(
@@ -3801,7 +3993,22 @@ impl AppState {
                         Message::StartRadio(seed.id.clone()),
                     ),
                 };
-                let photo = self.artist_photo(&name);
+                let banner = self.artist_banner_url(id);
+                // Header numbers come from the server's full list (its
+                // stated song count and length); the local catalog
+                // counts only stand in offline or after a failed fetch.
+                // The line stays a skeleton while the list loads, so it
+                // never flashes the local numbers first.
+                let meta = match self.artist_server_meta(id) {
+                    Some((songs, secs)) => self
+                        .language
+                        .playlist_meta(songs, &fmt_total(u64::from(secs))),
+                    None => self.language.artist_songs_albums(
+                        tracks.len(),
+                        albums.len(),
+                        &fmt_total(u64::from(total)),
+                    ),
+                };
                 // The menu keys on the channel once known (its actions
                 // read the channel's page), else on the route itself.
                 let menu_id = channel.clone().unwrap_or_else(|| id.clone());
@@ -3831,44 +4038,29 @@ impl AppState {
                         .padding(11)
                         .into(),
                 );
-                // Right-click anywhere on the header opens the same menu.
+                // Banner with the name over it, the actions below;
+                // right-click anywhere on the header opens the menu.
                 let header = mouse_area(
-                    self.hero_header(
-                        photo.as_deref(),
-                        160.0,
-                        column![
-                            text(self.language.artist_label())
-                                .size(12)
-                                .color(tk().text_muted),
-                            text(name.clone()).size(34).font(bold_font()),
-                            self.meta_line(
-                                pending,
-                                self.language.artist_songs_albums(
-                                    tracks.len(),
-                                    albums.len(),
-                                    &fmt_time(total as f64),
-                                ),
-                            ),
-                            iced::widget::Row::with_children(actions)
-                                .spacing(8)
-                                .align_y(iced::alignment::Vertical::Center)
-                                .wrap()
-                                .vertical_spacing(8),
-                        ]
-                        .spacing(6)
-                        .width(Fill)
-                        .into(),
-                    ),
+                    column![
+                        self.artist_banner(
+                            banner.as_deref(),
+                            name.clone(),
+                            pending || self.artist_songs_fetching(id),
+                            meta,
+                        ),
+                        iced::widget::Row::with_children(actions)
+                            .spacing(8)
+                            .align_y(iced::alignment::Vertical::Center)
+                            .wrap()
+                            .vertical_spacing(8),
+                    ]
+                    .spacing(12)
+                    .width(Fill),
                 )
                 .on_right_press(Message::OpenArtistMenu(menu_id));
-                column![
-                    header,
-                    Self::section(self.language, self.language.popular(), popular),
-                    show_all,
-                    below,
-                ]
-                .spacing(12)
-                .into()
+                column![header, self.popular_section(popular, show_all), below,]
+                    .spacing(12)
+                    .into()
             }
             Route::ArtistShelf { channel, shelf } => self.artist_shelf_view(channel, *shelf),
             Route::ArtistSongs(id) => self.artist_songs_view(id),
@@ -3898,27 +4090,32 @@ impl AppState {
                 let rows: Vec<iced::Element<'_, Message>> = if pending {
                     self.skeleton_rows(8, SkelRow::ALBUM)
                 } else {
-                    tracks
-                        .iter()
-                        .enumerate()
+                    // Hidden songs keep their place: numbers stay the
+                    // album's own track numbers.
+                    self.shown_tracks(&tracks)
+                        .into_iter()
                         .map(|(i, t)| self.album_track_row(t, i + 1, &play))
                         .collect()
                 };
                 let meta = if year.is_empty() {
-                    self.language
-                        .album_song_meta(&artist, tracks.len(), &fmt_time(total as f64))
+                    self.language.album_song_meta(
+                        &artist,
+                        tracks.len(),
+                        &fmt_total(u64::from(total)),
+                    )
                 } else {
                     self.language.album_song_meta_year(
                         &artist,
                         &year,
                         tracks.len(),
-                        &fmt_time(total as f64),
+                        &fmt_total(u64::from(total)),
                     )
                 };
                 column![
                     self.hero_header(
                         cover.as_deref(),
                         180.0,
+                        false,
                         column![
                             text(self.language.album_label())
                                 .size(12)
@@ -3985,6 +4182,7 @@ impl AppState {
                 } else {
                     tracks
                         .iter()
+                        .filter(|t| !self.hides_track(t))
                         .enumerate()
                         .map(|(i, t)| self.numbered_track_row("remote-pl", t, i + 1, &play))
                         .collect()
@@ -3993,6 +4191,7 @@ impl AppState {
                     self.hero_header(
                         cover.as_deref(),
                         180.0,
+                        false,
                         column![
                             text(self.language.playlist_label())
                                 .size(12)
@@ -4068,19 +4267,24 @@ impl AppState {
                     // whole playlist from that song on exactly like the
                     // unfiltered view. Drag reorder pauses while filtered
                     // (a partial list has no honest drop slots).
+                    // Hidden explicit songs filter the same way.
                     let q = self.playlist_filter.trim().to_lowercase();
-                    let filtering = !q.is_empty();
+                    let hiding = self.hide_explicit && ordered.iter().any(|t| self.hides_track(t));
+                    let filtering = !q.is_empty() || hiding;
                     let list: iced::Element<'_, Message> = if filtering {
                         let rows: Vec<iced::Element<'_, Message>> = ordered
                             .iter()
                             .enumerate()
                             .filter(|(_, t)| {
-                                t.title.to_lowercase().contains(&q)
-                                    || t.artist.to_lowercase().contains(&q)
+                                !self.hides_track(t)
+                                    && (t.title.to_lowercase().contains(&q)
+                                        || t.artist.to_lowercase().contains(&q))
                             })
                             .map(|(i, t)| self.playlist_track_row(&pid, t, i))
                             .collect();
-                        if rows.is_empty() {
+                        if rows.is_empty() && q.is_empty() {
+                            text("").size(1).into()
+                        } else if rows.is_empty() {
                             text(self.language.no_songs_for(self.playlist_filter.trim()))
                                 .size(12)
                                 .color(tk().text_muted)
@@ -4180,35 +4384,37 @@ impl AppState {
                         actions.push(menu_btn);
                         None
                     };
-                    let cover = self.playlist_cover_url(&p.id);
                     // Favorites shows its generated heart cover.
                     let cover_art = |size: f32| -> iced::Element<'_, Message> {
                         if p.id == Self::FAVORITES_ID {
                             self.favorites_art(size)
                         } else {
-                            self.art_thumb(cover.as_deref(), size)
+                            self.mosaic_cover(&p.tracks, size)
                         }
                     };
+                    // Sync state with YouTube Music (own lists only).
+                    #[cfg(feature = "innertube")]
+                    let sync_line = self.playlist_sync_line(&p.id);
+                    #[cfg(not(feature = "innertube"))]
+                    let sync_line: Option<iced::Element<'_, Message>> = None;
                     let info: iced::Element<'_, Message> = column![
                         text(self.language.playlist_label())
                             .size(12)
                             .color(tk().text_muted),
                         text(p.title.clone()).size(34).font(bold_font()),
-                        text(
-                            self.language
-                                .playlist_meta(p.tracks.len(), &fmt_total(total))
-                        )
-                        .size(12)
-                        .color(tk().text_muted),
-                        iced::widget::Space::new().height(iced::Length::Fixed(6.0)),
-                        // Wraps onto a second line on narrow windows
-                        // instead of pushing the menu button off-screen.
+                        self.playlist_meta_line(&p.id, p.tracks.len(), &fmt_total(total)),
+                    ]
+                    .push(sync_line)
+                    .push(iced::widget::Space::new().height(iced::Length::Fixed(6.0)))
+                    // Wraps onto a second line on narrow windows instead
+                    // of pushing the menu button off-screen.
+                    .push(
                         iced::widget::Row::with_children(actions)
                             .spacing(8)
                             .align_y(iced::alignment::Vertical::Center)
                             .wrap()
                             .vertical_spacing(8),
-                    ]
+                    )
                     .push(menu_line.map(|m| {
                         // Same 8px as the row gaps, under the play button.
                         column![
@@ -4242,7 +4448,7 @@ impl AppState {
                     .find_track(id)
                     .map(|t| format!("{} · {}", t.title, t.artist))
                     .unwrap_or_else(|| id.clone());
-                let stepper = self.lyrics_provider_stepper(id);
+                let stepper = self.lyrics_provider_stepper(id, false);
                 let content = self.lyrics_content(id, self.content_width());
                 column![
                     text(title).size(22),
@@ -4588,17 +4794,31 @@ impl AppState {
         el
     }
 
-    pub(crate) fn view_inner(&self) -> iced::Element<'_, Message> {
-        use iced::widget::{column, container, mouse_area, row, text, Row, Stack};
+    /// Windowed layout (panels, header, player bar), plus the search
+    /// popup layers when they belong to the whole window.
+    #[allow(clippy::type_complexity)]
+    fn main_base(
+        &self,
+    ) -> (
+        iced::Element<'_, Message>,
+        Option<(iced::Element<'_, Message>, iced::Element<'_, Message>)>,
+    ) {
+        use iced::widget::{column, container, mouse_area, row, Row, Stack};
         use iced::Fill;
-        set_row_title_chars(row_title_budget(self.content_width()));
         // The drawer covers the center body only: header (search) stays
         // visible at all times. Fully open it replaces the body so
         // nothing behind scrolls or clicks.
+        // Fullscreen Now Playing slides the panels, header and player
+        // bar away (`chrome` 1 -> 0) inside this same tree, so nothing
+        // rebuilds and the lyrics keep their scroll.
+        let chrome = self.np_chrome();
         let center_body: iced::Element<'_, Message> = if self.drawer_anim > 0.98 {
-            iced::widget::column![self.header_view(), self.drawer_body_layer()]
-                .spacing(4)
-                .into()
+            iced::widget::column![
+                reveal(self.header_view(), chrome, Axis::Vertical, Keep::End),
+                self.drawer_body_layer()
+            ]
+            .spacing(4.0 * chrome)
+            .into()
         } else if self.drawer_anim > 0.02 {
             Stack::with_children(vec![self.center_view(), self.drawer_layer()]).into()
         } else {
@@ -4615,19 +4835,35 @@ impl AppState {
         let left_slot = self.sidebar_slot_w();
         let right_slot = self.right_slot_w();
         // The theme may swap the panels' sides (`layout.library`).
+        // Each panel slides out past its own window edge.
+        fn slot(
+            panel: iced::Element<'_, Message>,
+            chrome: f32,
+            keep: Keep,
+        ) -> iced::Element<'_, Message> {
+            reveal(panel, chrome, Axis::Horizontal, keep).into()
+        }
         if swapped && right_slot > 0.0 {
-            main_children.push(self.right_panel_view_at(right_slot));
+            main_children.push(slot(
+                self.right_panel_view_at(right_slot),
+                chrome,
+                Keep::End,
+            ));
         } else if !swapped && left_slot > 0.0 {
-            main_children.push(self.sidebar_view_at(left_slot));
+            main_children.push(slot(self.sidebar_view_at(left_slot), chrome, Keep::End));
         }
         main_children.push(center);
         if swapped && left_slot > 0.0 {
-            main_children.push(self.sidebar_view_at(left_slot));
+            main_children.push(slot(self.sidebar_view_at(left_slot), chrome, Keep::Start));
         } else if !swapped && right_slot > 0.0 {
-            main_children.push(self.right_panel_view_at(right_slot));
+            main_children.push(slot(
+                self.right_panel_view_at(right_slot),
+                chrome,
+                Keep::Start,
+            ));
         }
         let row_layer = Row::with_children(main_children)
-            .spacing(panel_gap())
+            .spacing(panel_gap() * chrome)
             .height(Fill);
         let main = self.with_panel_overlays(row_layer.into());
         // Search popup above everything in the center (including the
@@ -4708,31 +4944,77 @@ impl AppState {
         let banner = self.import_banner_view();
         #[cfg(not(feature = "innertube"))]
         let banner: Option<iced::Element<'_, Message>> = None;
+        // The player bar slides off its window edge in fullscreen Now
+        // Playing (hidden once gone: the hover bar takes over).
+        let player: iced::Element<'_, Message> = if chrome > 0.0 {
+            self.player_view()
+        } else {
+            iced::widget::Space::new().into()
+        };
+        let keep = if on_top { Keep::End } else { Keep::Start };
+        let player: iced::Element<'_, Message> =
+            reveal(player, chrome, Axis::Vertical, keep).into();
         let mut base_children: Vec<iced::Element<'_, Message>> = Vec::new();
+        let mut player = Some(player);
         if on_top {
-            base_children.push(self.player_view());
+            base_children.extend(player.take());
         }
         if let Some(banner) = banner {
             base_children.push(banner);
         }
         base_children.push(main);
-        if !on_top {
-            base_children.push(self.player_view());
-        }
+        base_children.extend(player.take());
         let base: iced::Element<'_, Message> = container(
             iced::widget::Column::with_children(base_children)
-                .spacing(gap)
+                .spacing(gap * chrome)
                 .height(Fill),
         )
         // Roomier top padding so the header never hugs the window
         // edge (sides/bottom stay tight).
         .padding(iced::Padding {
-            top,
+            top: self.np_top_pad(side, top),
             left: side,
             right: side,
             bottom: side,
         })
         .into();
+        (base, window_popup)
+    }
+
+    /// Fullscreen Now Playing's player bar: slides up from the bottom
+    /// window edge while the cursor is near it, back down after.
+    fn np_fs_bar_layer(&self) -> iced::Element<'_, Message> {
+        use iced::widget::{column, container, Space};
+        use iced::Fill;
+        if self.np_fs_bar <= 0.0 {
+            return Space::new().into();
+        }
+        let (side, _, _) = density_pads();
+        let bar = container(self.player_view()).padding(iced::Padding {
+            top: 0.0,
+            left: side,
+            right: side,
+            bottom: side,
+        });
+        column![
+            Space::new().height(Fill),
+            reveal(
+                bar,
+                ease_out_cubic(self.np_fs_bar),
+                Axis::Vertical,
+                Keep::Start
+            ),
+        ]
+        .width(Fill)
+        .height(Fill)
+        .into()
+    }
+
+    pub(crate) fn view_inner(&self) -> iced::Element<'_, Message> {
+        use iced::widget::{column, container, mouse_area, row, text, Stack};
+        use iced::Fill;
+        set_row_title_chars(row_title_budget(self.content_width()));
+        let (base, window_popup) = self.main_base();
         // Background first, then the collection page cover glow (behind
         // every panel: sidebars and the player draw over it), then the
         // app itself.
@@ -4744,6 +5026,9 @@ impl AppState {
                 .unwrap_or_else(|| iced::widget::Space::new().into()),
         );
         layers.push(base);
+        // Fullscreen Now Playing's hover player bar: always one slot, so
+        // the bar sliding in or out never shifts the layers above.
+        layers.push(self.np_fs_bar_layer());
         // Floating drag ghost right above the base (modal layers cover it):
         // `None` unless a drag is live with a known cursor.
         if let Some(ghost) = self.drag_ghost_layer() {
@@ -4916,6 +5201,22 @@ impl AppState {
                     .width(Fill)
                     .height(iced::Length::Fixed(MENU_ROW_H))
                     .into(),
+                    row_button(
+                        row![
+                            btn_icon("info", 14.0, tk().text),
+                            btn_text(self.language.song_info(), 14)
+                        ]
+                        .spacing(8)
+                        .align_y(iced::alignment::Vertical::Center)
+                        .width(Fill)
+                        .height(Fill),
+                    )
+                    .style(hover_row)
+                    .on_press(Message::Info(InfoMsg::Open(InfoTarget::Song(t.id.clone()))))
+                    .padding(8)
+                    .width(Fill)
+                    .height(iced::Length::Fixed(MENU_ROW_H))
+                    .into(),
                 ];
                 if let Some(url) = yutu_core::share::song_link(&t.id) {
                     items.push(
@@ -4957,6 +5258,13 @@ impl AppState {
                         .into(),
                     );
                 }
+                // Opened from a row of an own playlist: the flyout's
+                // remove for it drops that row's copy (see below).
+                let entry = self
+                    .context_entry
+                    .clone()
+                    .filter(|e| e.track_id == t.id)
+                    .filter(|e| self.user_playlists.iter().any(|p| p.id == e.playlist_id));
                 if let Some(ai) = self.autoplay.iter().position(|q| q.id == t.id) {
                     items.push(
                         row_button(
@@ -5056,12 +5364,25 @@ impl AppState {
                     let fly_rows: Vec<iced::Element<'_, Message>> = membership
                         .iter()
                         .map(|(pl_id, pl_title, in_pl)| {
+                            // The row's own playlist removes just that
+                            // row's copy (the list may hold the song twice).
+                            let own = entry.as_ref().filter(|e| {
+                                yutu_core::canonical_playlist_id(pl_id) == e.playlist_id
+                                    && self.playlist_copies(&e.playlist_id, &e.track_id) > 1
+                            });
                             let (sub, msg) = if *in_pl {
                                 (
                                     self.language.flyout_tap_remove(),
-                                    Message::RemoveFromPlaylist {
-                                        playlist_id: pl_id.clone(),
-                                        track_id: t.id.clone(),
+                                    match own {
+                                        Some(e) => Message::RemovePlaylistEntry {
+                                            playlist_id: e.playlist_id.clone(),
+                                            track_id: e.track_id.clone(),
+                                            occurrence: e.occurrence,
+                                        },
+                                        None => Message::RemoveFromPlaylist {
+                                            playlist_id: pl_id.clone(),
+                                            track_id: t.id.clone(),
+                                        },
                                     },
                                 )
                             } else {
@@ -5160,6 +5481,44 @@ impl AppState {
                     .width(Fill)
                     .into(),
                 );
+                // Sync with YouTube Music: upload a device-only list
+                // (signed in only), or stop syncing a synced one.
+                #[cfg(feature = "innertube")]
+                match self.playlist_sync_state(&pid3) {
+                    Some(PlaylistSyncState::Local) if self.signed_in() => pl_items.push(
+                        row_button(
+                            row![
+                                btn_icon("cloud-upload", 14.0, tk().text),
+                                btn_text(self.language.upload_playlist(), 14),
+                            ]
+                            .spacing(8)
+                            .align_y(iced::alignment::Vertical::Center)
+                            .width(Fill),
+                        )
+                        .style(hover_row)
+                        .on_press(Message::UploadPlaylist(pid3.clone()))
+                        .padding(8)
+                        .width(Fill)
+                        .into(),
+                    ),
+                    Some(PlaylistSyncState::Synced) => pl_items.push(
+                        row_button(
+                            row![
+                                btn_icon("cloud-off", 14.0, tk().text),
+                                btn_text(self.language.stop_playlist_sync(), 14),
+                            ]
+                            .spacing(8)
+                            .align_y(iced::alignment::Vertical::Center)
+                            .width(Fill),
+                        )
+                        .style(hover_row)
+                        .on_press(Message::StopPlaylistSync(pid3.clone()))
+                        .padding(8)
+                        .width(Fill)
+                        .into(),
+                    ),
+                    _ => {}
+                }
                 if pid3 != Self::FAVORITES_ID {
                     let pid_rename = pid3.clone();
                     pl_items.push(
@@ -5196,15 +5555,8 @@ impl AppState {
                         .into(),
                     );
                 }
-                // Focal header: hero art when the first track resolves.
-                let pl_art: iced::Element<'_, Message> = if p.id == Self::FAVORITES_ID {
-                    self.favorites_art(56.0)
-                } else {
-                    match p.tracks.first().and_then(|t| self.find_track(&t.id)) {
-                        Some(t) => self.thumb_hero(&t, 56.0),
-                        None => self.playlist_cover(&p, 56.0),
-                    }
-                };
+                // Focal header: the playlist's own cover (mosaic).
+                let pl_art: iced::Element<'_, Message> = self.playlist_cover(&p, 56.0);
                 let pl_menu = container(
                     column![
                         row![
@@ -5284,22 +5636,10 @@ impl AppState {
                 // Search/shelf hits carry their photo; the artist page's
                 // own menu falls back to the page's name and photo.
                 CollectionMenu::Artist(id) => {
-                    let (name, photo) = match self.artist_hit(id) {
-                        Some(a) => (
-                            a.name.clone(),
-                            a.thumbnail_url
-                                .as_deref()
-                                .map(|u| yutu_core::hires_thumb_url(u, 544)),
-                        ),
-                        None => {
-                            let name = self.resolve_artist_name(id);
-                            let photo = self.artist_photo(&name);
-                            (name, photo)
-                        }
-                    };
+                    let (name, photo) = self.artist_name_photo(id);
                     (!name.is_empty()).then(|| {
                         (
-                            self.art_thumb(photo.as_deref(), 56.0),
+                            self.artist_art(photo.as_deref(), 56.0),
                             name,
                             self.language.artist_label(),
                         )
@@ -5391,6 +5731,11 @@ impl AppState {
                                 Message::OpenArtist(artist),
                             ));
                         }
+                        items.push(menu_item(
+                            "info",
+                            self.language.album_info(),
+                            Message::Info(InfoMsg::Open(InfoTarget::Album(id.clone()))),
+                        ));
                     }
                     CollectionMenu::Artist(id) => {
                         // Signed in: the page's hide-recommendations
@@ -5445,6 +5790,11 @@ impl AppState {
                                 action: ArtistMenuAction::Radio,
                             },
                         ));
+                        items.push(menu_item(
+                            "info",
+                            self.language.artist_info(),
+                            Message::Info(InfoMsg::Open(InfoTarget::Artist(id.clone()))),
+                        ));
                     }
                     CollectionMenu::Playlist(id) => {
                         items.push(menu_item(
@@ -5497,6 +5847,13 @@ impl AppState {
                                 Message::StartRadio(seed),
                             ));
                         }
+                        items.push(menu_item(
+                            "info",
+                            self.language.album_info(),
+                            Message::Info(InfoMsg::Open(InfoTarget::Album(Self::album_route(
+                                &album, &artist,
+                            )))),
+                        ));
                         if !artist.is_empty() {
                             items.push(menu_item(
                                 "user-round",
@@ -5632,9 +5989,24 @@ impl AppState {
         if let Some(dialog) = self.signout_dialog() {
             layers.push(dialog);
         }
+        // Info dialog (song, album, artist): scrim/Esc closes it.
+        if let Some(dialog) = self.info_dialog() {
+            layers.push(dialog);
+        }
+        // Recognize song: scrim/Esc closes it (a run stops).
+        #[cfg(feature = "recognize")]
+        if let Some(dialog) = self.recognize_dialog() {
+            layers.push(dialog);
+        }
         // Cast picker on top: scrim/Esc closes it, nothing changes.
         #[cfg(feature = "cast")]
         if let Some(dialog) = self.cast_dialog() {
+            layers.push(dialog);
+        }
+        // Library choice above everything else (Esc closes it first):
+        // scrim/Esc cancels the import, nothing is cleared.
+        #[cfg(feature = "innertube")]
+        if let Some(dialog) = self.import_choice_dialog() {
             layers.push(dialog);
         }
         // Always a Stack (even with one layer): flipping between bare
@@ -5656,14 +6028,23 @@ impl AppState {
         if scroll >= PAGE_BACKDROP_H {
             return None;
         }
-        let band: iced::Element<'_, Message> = Stack::with_children(vec![
-            image(handle)
-                .content_fit(iced::ContentFit::Cover)
-                .filter_method(image::FilterMethod::Linear)
-                .opacity(PAGE_BACKDROP_OPACITY)
-                .width(Fill)
-                .height(Fill)
-                .into(),
+        let mut layers: Vec<iced::Element<'_, Message>> = vec![image(handle)
+            .content_fit(iced::ContentFit::Cover)
+            .filter_method(image::FilterMethod::Linear)
+            .opacity(PAGE_BACKDROP_OPACITY)
+            .width(Fill)
+            .height(Fill)
+            .into()];
+        // The lava lamp blobs drift over the glow (`lava.rs`).
+        if let Some(lava) = self.page_lava() {
+            layers.extend(lava.layers(
+                self.lava_t,
+                self.window_w(),
+                PAGE_BACKDROP_H,
+                PAGE_BACKDROP_OPACITY,
+            ));
+        }
+        layers.push(
             container(Space::new())
                 .style(page_backdrop_veil({
                     let p = &self.active_theme().palette;
@@ -5677,7 +6058,13 @@ impl AppState {
                 .width(Fill)
                 .height(Fill)
                 .into(),
-        ])
+        );
+        let band: iced::Element<'_, Message> = container(
+            Stack::with_children(layers)
+                .width(Fill)
+                .height(iced::Length::Fixed(PAGE_BACKDROP_H)),
+        )
+        .clip(true)
         .width(Fill)
         .height(iced::Length::Fixed(PAGE_BACKDROP_H))
         .into();
@@ -5702,19 +6089,32 @@ impl AppState {
                         .size(13)
                         .color(tk().text_muted)
                         .width(Fill),
+                    button(ctrl_box(btn_icon(
+                        if self.np_fullscreen {
+                            "minimize-2"
+                        } else {
+                            "maximize-2"
+                        },
+                        14.0,
+                        tk().text
+                    )))
+                    .style(icon_hover)
+                    .on_press(Message::ToggleNpFullscreen)
+                    .padding(7),
                 ]
                 .align_y(iced::alignment::Vertical::Center),
                 self.drawer_view(),
             ]
             .spacing(8),
         )
-        .padding(16)
+        .padding(NP_SHEET_PAD)
         .width(Fill)
         .height(Fill);
         let blur = self.queue.current().and_then(|t| self.track_blur(t));
-        // Fixed four slots (surface, glow, veil, content): a changing
-        // layer count would rebuild the content and reset the lyrics
-        // scroll on every song change.
+        let has_glow = blur.is_some();
+        // Fixed five slots (surface, glow, blobs, veil, content): a
+        // changing layer count would rebuild the content and reset the
+        // lyrics scroll on every song change.
         let (glow, veil): (iced::Element<'_, Message>, iced::Element<'_, Message>) = match blur {
             Some(handle) => (
                 image(handle)
@@ -5737,6 +6137,31 @@ impl AppState {
             ),
             None => (Space::new().into(), Space::new().into()),
         };
+        // Lava blobs over the glow, clipped to a box inset far enough
+        // (0.3 of the corner radius) to stay inside the rounded sheet.
+        let blobs: iced::Element<'_, Message> = match self.np_lava().filter(|_| has_glow) {
+            Some(lava) => {
+                let t = self.lava_t;
+                let inset = 0.3 * tk().shape.card;
+                container(iced::widget::responsive(move |size| {
+                    Stack::with_children(lava.layers(
+                        t,
+                        size.width,
+                        size.height,
+                        NP_BACKDROP_OPACITY,
+                    ))
+                    .width(Fill)
+                    .height(Fill)
+                    .into()
+                }))
+                .padding(inset)
+                .clip(true)
+                .width(Fill)
+                .height(Fill)
+                .into()
+            }
+            None => Space::new().into(),
+        };
         let layers: Vec<iced::Element<'_, Message>> = vec![
             container(Space::new())
                 .style(card_bg)
@@ -5744,6 +6169,7 @@ impl AppState {
                 .height(Fill)
                 .into(),
             glow,
+            blobs,
             veil,
             content.into(),
         ];

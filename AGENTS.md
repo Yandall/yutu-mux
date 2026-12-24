@@ -93,6 +93,16 @@
   artist (the header owns both); the track number turns into the
   hover play button in place of the art. Album cards right-click
   into the album menu (`OpenAlbumMenu`) wherever they render.
+- Artist pictures are circles everywhere (cards, rows, headers,
+  menus, search popup), like YouTube Music: render them with
+  `artist_art` (or `art_or_artist` in shared helpers), never
+  `art_thumb`. Albums, playlists and songs stay square. Exception:
+  the artist page header is a full-width banner (`artist_banner`,
+  `artist_banner_url`: the page's wide header image, a placeholder
+  while the page loads (never the photo first: it would swap), the
+  photo only without one), cropped toward the top like YouTube Music
+  (`banner_crop`, source size from the URL), name over a bottom fade,
+  actions below it.
 - Never write em dashes (neither in the UI nor in code comments/docs):
   use a hyphen, comma, colon, or the `·` separator instead.
 - Search-only UX: no video-ID paste field. The one paste field is the
@@ -144,7 +154,12 @@
   queue and starves autoplay by design.
 - **Queue vs Autoplay split**: manual queue and radio/autoplay tail are
   separate lists. Clear sits with the manual list. Bulk queue adds absorb
-  matching autoplay ids (dedup).
+  matching autoplay ids (dedup). The queue panel's Autoplay switch
+  (`autoplay.rs`, `autoplay` pref, on by default, `ctl autoplay`):
+  on, `autoplay_sync` (after every update) fills an empty tail with
+  the mix of the queue's last song, whatever the source, once per
+  seed (`autoplay_for`), so the tail refills as its last song plays;
+  off empties the tail and fetches nothing.
 - **Seek anti-flicker**: 1.2s manual position clock after a seek
   (`seek_hold_until`); a seek that lands **while paused** freezes the
   manual clock until resume (`paused_seek` flag). New loads clear both.
@@ -189,6 +204,29 @@
   height `NP_TWO_COL_MIN_BODY_H`) (hero and provider stepper fixed, only
   the lyrics scroll; grows with `np_scale`), Wide caps the body at 1400. Row
   titles ellipsize to a per-frame char budget (`row_title_chars`).
+- **Now Playing fullscreen** (`np_fullscreen`, `ToggleNpFullscreen`,
+  header top-right button, `f` / F11, `ctl fullscreen`): one layout
+  tree at every step (never a separate fullscreen view: a swap resets
+  the lyrics scroll). `np_fs_anim` glides 0..1 and `np_chrome()` slides
+  panels, header and player bar off their window edges through
+  `reveal` (`reveal.rs`) while geometry (`center_width`, `np_body_h`,
+  `content_cap`) follows it. The window goes fullscreen at once on
+  entry; on exit the chrome slides back first, then `sync_np_window`
+  restores the window. The hover player bar (`np_fs_bar`) slides up
+  from the bottom edge. Esc leaves fullscreen before closing the
+  drawer; anything that closes the drawer leaves fullscreen.
+- **History follows YouTube** (`yutu_core::server_history`,
+  `history_rows`): signed in, the History page shows the account's
+  YouTube Music history (`FEmusic_history`, raw signed-in POST with
+  the local `utcOffsetMinutes` + `timeZone` (`ClientClock`: without
+  them YouTube buckets "Today" in its own zone), tolerant rows, one
+  row per song), re-read on Tick every `SERVER_HISTORY_REFRESH_SECS`
+  while the page is open (Sync now forces it), tied to `session_gen`.
+  This app's plays since the fetch sit on top (deduped); days bucket
+  on the local clock (`history_section_local`). Signed in before the
+  first answer: a skeleton (`history_server_pending`), never the local
+  log swapped out later; signed out or that fetch failed: the local
+  log as before. The local log is kept.
 - **Link import prefers songs**: every music video row (OMV/UGC) of an
   imported playlist is swapped for its song version via one filtered
   song search (`song_match::best_song_match`, `SWAP_MIN_SCORE`); live,
@@ -213,18 +251,32 @@
 - **Mini player** (`mini_player.rs`, design "Pill · Glow"): the app is
   an `iced::daemon`; the main window opens at boot and closing it
   quits (`Message::WindowClosed`). The mini player is a second
-  frameless, transparent, always-on-top window and never minimizes
-  or hides the main one (Wayland cannot restore it). Window events
-  are filtered to `main_window`, so the mini window never moves the
-  app's cursor, layout mode or drag arming. Views/titles/themes go
+  frameless, transparent, always-on-top window that stands in for
+  the main one: opening it **closes** the main window
+  (`close_main_for_mini`, `main_closed`; never minimize or hide:
+  Wayland can do neither), all app state stays. Open
+  (`restore_from_mini`) closes the mini and reopens the main window
+  (same size, maximized state, position where clients may place
+  windows); the mini's Close (`close_mini_behind`, also a mini
+  closed from outside) reopens it unfocused (macOS yields
+  activation first), so the app is never windowless (a Dock click
+  could not bring it back). `ShowMainWindow` shows it too: a second launch
+  (`yutu_core::activation`, always-on Unix socket keyed by data
+  dir, the new process exits), MPRIS `Raise`, `ctl show`. Window
+  events are filtered to `main_window` (`event_window`: none while
+  it is closed), so the mini window never moves the app's cursor,
+  layout mode or drag arming. Views/titles/themes go
   through `view_for` / `title_for` / `theme_for`; `view()` stays the
   main window. Lyrics toggle resizes downward, kept in `mini_lyrics`.
   The progress ring seeks (press/drag on the ring band, `ring_hit`;
   the art inside still drags the window) via `SeekPreview`/`SeekRelease`.
-  Own app id `yutu-mux-mini` (README has the Hyprland rule). Position
-  saved in `mini_pos`: window `Moved` events (X11/macOS/Windows), or
-  `hyprctl` under Hyprland (read on close, moved back on open, top
-  edge re-pinned after a lyrics resize since Hyprland keeps centers).
+  Own app id `yutu-mux-mini` (README has the Hyprland rule). Every
+  open centers it on the main window (`mini_open_position` on
+  X11/macOS/Windows, `hyprctl` under Hyprland before the main window
+  closes; never a saved spot), top edge re-pinned after a lyrics
+  resize since Hyprland keeps centers. Close is instant (no
+  `hyprctl` read first) and the closing window draws nothing
+  (`mini_closing`), never the main view.
   Hyprland dispatchers address windows by `address:`, never `pid:`
   (two windows). Platform workarounds are gated on `MiniPlatform`
   (detected at open: Hyprland, Wayland, X11, MacOs, Windows), never
@@ -263,6 +315,34 @@
   Japanese get no romaji. Every lyrics view shows it (page, drawer,
   mini ticker); `lyric_row_h` and the ticker fit
   (`ticker_slot_height`) count the romaji line.
+- **Home feed** (`yutu_core::raw_home`, `yutu-ui/src/home_feed.rs`):
+  Home is YouTube Music's own `FEmusic_home` (raw browse as the
+  session), shelves in server order, mood chips reload it with their
+  params. Continuations need the first page's `visitorData` in the
+  request context; up to `HOME_FEED_MAX_PAGES` follow by themselves.
+  Fetched from Tick while Home shows (first sight, `HOME_FEED_TTL`,
+  `session_gen` change); the plain feed is saved (`home_feed` pref)
+  and paints at boot. The local shelves stay as the fallback (offline
+  builds, never fetched); the feed has no local rows (Made for you,
+  and its Discovery link, live only in the local Home).
+- **Sign-in library choice + playlist sync state**
+  (`playlist_sync.rs`): Sign in with Google over a non-empty local
+  library first opens the `ImportChoice` dialog (Keep my playlists /
+  Start fresh / Cancel; `ctl sign-in keep|fresh` answers it). The pick
+  opens the window and applies only once it signs in (cancel clears
+  nothing). Both drop favorites, dislikes and every pending
+  push (`reset_library`); Keep turns synced lists missing from the
+  account into device-only copies instead of pruning them. An empty
+  library still drops pending pushes, silently. Playlist headers show
+  Synced / Uploading / Only on this device; the playlist menu uploads
+  a local list or stops syncing a server one (`detach_to_local` +
+  `unsynced_playlists` skip list, so it never returns as a twin;
+  each record links its copy: deleting the copy drops the record and
+  the list's pending pushes via `forget_playlist`, an upload relinks).
+  Pending replay runs over one connection, sequentially (one login
+  per row once overran the network), and a transient connect failure
+  (`connect_error_is_transient`) never deletes the saved session.
+  Server removes are idempotent (already gone = success).
 - **Control socket** (`docs/CONTROL.md`): opt-in only (`--control` /
   `YUTU_CONTROL=1`), Unix socket `0600` in a `0700` dir, no TCP.
   Commands parse in `yutu_core::control` and execute in
@@ -371,6 +451,85 @@
   until then. EQ is honestly off while casting. AirPlay/Alexa are out
   of scope (no public sender protocol). Cast certs are self-signed:
   not verified, like every open sender.
+- **Music video** (`yutu_core::video_version`, `yutu-player`
+  `video.rs` / `video_stream.rs` / `align.rs`, `yutu-ui/src/video_view.rs`,
+  `mpv` feature): songs with a video version get a Song / Video switch
+  on Now Playing. The song's audio never changes: the video is a
+  second, audio-less libmpv (software render API, frames drawn by
+  `video_surface.rs`) that follows the song clock (`sync_step`: speed
+  nudge, seek past `HARD_SYNC_SECS`), so switching is instant and never
+  cuts the sound. Lookup: the signed-in `next` counterpart (segment
+  map) first, else a Videos-filter search (`best_video_match`) lined
+  up by ear (`align::best_offset`, unsure means offset 0). Looked up
+  and buffered only while Now Playing or a video window shows; a new
+  song drops it. googlevideo trickles open-ended GETs, so mpv reads
+  the stream through `yutuvideo://` from 1 MiB ranged fetches (whole
+  video in memory). Hover shows full screen (main window, Esc leaves)
+  and picture in picture (own frameless on-top window, app id
+  `yutu-mux-video`) buttons, bottom-right. One picture at a time: the
+  PiP shows a note in Now Playing, full screen closes the PiP, and the
+  PiP and the mini player replace each other. Both windows carry
+  player controls (existing messages; full screen's bar hides after
+  `FS_IDLE` unless paused). PiP resizes from its corner grip on the
+  video aspect: Hyprland drags natively with the window's
+  `keep_aspect_ratio` set, elsewhere the window is not resizable and
+  follows the pointer (`pip_drag_size`, top-left fixed); a size off
+  the aspect still snaps once it settles (`pip_snap`). PiP Close
+  never raises the main window (Hyprland: focus returns to the
+  previous `focusHistoryID` window; macOS: yields activation first,
+  like the mini player's Close); Back to app does. Quality
+  (`video_quality` pref, `VIDEO_HEIGHTS`): a showing video keeps
+  playing while the new stream opens on a standby engine parked
+  `SWITCH_LEAD_SECS` (1s) ahead (`switch_step`), doubling per missed
+  spot up to `SWITCH_LEAD_MAX_SECS`, then takes over on the clock;
+  the alignment offset is kept. Refused stream ranges fetch a fresh
+  link (`RangedSource::start_with`, a yt-dlp re-resolve) instead of
+  ending the stream. Controls are
+  drawers (`fs_anim` / `pip_anim` on the Animate tick, slid with
+  `float`). Frames draw through a wgpu shader primitive with one
+  texture per window (`video_surface.rs`), never image handles: a
+  handle per frame churned iced's atlas and flickered at 720p+. The
+  picture pauses whenever nothing shows it (`was_showing`).
+- **Recognize song** (`yutu_core::recognize`, `yutu_player::capture`,
+  `yutu-ui/src/recognize.rs`, `recognize` feature, default on): the
+  search pill's listen button opens a dialog that records "This
+  computer" (Linux: `parec` on `@DEFAULT_MONITOR@`, else `pw-record`
+  with `stream.capture.sink`; Windows/macOS: cpal loopback) or the
+  microphone (`recognize_source` pref), as a child process or thread,
+  never to disk. The fingerprint is our own code (`signature.rs`: FFT,
+  peak picker, encoder) written to Shazam's signature layout: never
+  copy SongRec or other GPL code into it. `Session` asks at
+  `ASK_AFTER_SECS` (only after 1.5 s of sound, the service's retry
+  hint defers), silence ends as "nothing playing". Only the signature,
+  two random ids and a zero location go to Shazam (unofficial,
+  experimental, rate limits surface as a wait). A match closes the
+  dialog straight into a search for `artist title` (no result screen);
+  that search's results put the song on top (`pin_heard`: songs half
+  first, then a video, scored by `best_foreign_match`, weak matches
+  keep the server order); the dialog shows no timer. Our own playback pauses while listening
+  and resumes after. Live checks: `recognizes_a_known_clip_live` (core)
+  and `recognizes_a_clip_through_the_run_live` (UI), both ignored,
+  `YUTU_TEST_RECOGNIZE_FILE` = raw 16 kHz mono s16le.
+- **Explicit songs** (`yutu-ui/src/explicit.rs`): `Track.explicit`
+  comes from YouTube Music's `MUSIC_EXPLICIT_BADGE` (typed rows via
+  `Explicit`, raw rows via `has_explicit_badge`, radio via the raw
+  watch page) and is sticky once true (cache, catalog). Rows show the
+  "E" label (`with_explicit_badge`). `hide_explicit` (off by
+  default) filters browse lists, recommendations and bulk plays
+  through `hides_track` / `drop_hidden`; history and the existing
+  queue stay as they are, and hiding never edits a playlist.
+- **Info dialogs + lyrics credits** (`yutu_core::raw_info`,
+  `yutu-ui/src/info.rs`): song, album and artist menus end with an
+  info entry (`InfoMsg::Open`, `ctl info`) opening one modal dialog.
+  Song credits are YouTube Music's own (`MPTC<videoId>` browse,
+  anonymous, roles worded by the server in the UI language), fetched
+  once per song alongside its lyrics (`start_lyrics_fetch`) and shown
+  as a footnote after the last lyric row in `lyrics_content_in` (after
+  every row, so follow geometry never moves; not in the mini ticker).
+  Album notes are a raw browse of the album id; the artist About rides
+  the artist page parse (`ArtistPage.about`). `info_sync` (after every
+  update) starts a read once an album browse id or artist channel
+  lands. Wikipedia prose keeps its CC-BY-SA source line as a link.
 - **MPRIS**: `PlayerCommand` inbox drained on Tick (≤0.5s lag) +
   1Hz `PropertiesChanged` watch loop with `Rate`. Must support
   play/pause/next/prev/seek/volume/shuffle/loop and track the timeline.
@@ -472,8 +631,9 @@
 ## 6. Features & build matrix
 
 - `yutu-ui` default = `["submit", "innertube", "mpv", "lyrics",
-  "update", "romaji", "file-picker"]` (`file-picker`: theme import)
-  (the real app). Opt-in `debug-panel` shows the debug UI (error panel,
+  "update", "romaji", "file-picker", "cast", "recognize"]`
+  (`file-picker`: theme import, `recognize`: Recognize song) (the real
+  app). Opt-in `debug-panel` shows the debug UI (error panel,
   cache census, FPS meter, full status text with failure detail) in any
   build, including dev runs: `cargo run` without it behaves like
   release. Pass the flag for user bug reports.
@@ -482,7 +642,7 @@
   `#[cfg(feature = "innertube")]`.
 - `--all-features` must also stay green.
 - `yutu-core` features: `innertube` (ytmapi-rs+tokio+reqwest), `lyrics`,
-  `submit`. `yutu-player` feature: `mpv` (libmpv2).
+  `submit`, `recognize` (signature + Shazam request). `yutu-player` feature: `mpv` (libmpv2).
 
 ## 7. Verification (run before every commit)
 
@@ -598,6 +758,10 @@ cargo test -p yutu-ui --lib layout_snapshots -- --ignored
 - `crates/yutu-ui/assets/themes/`: built-in themes (user format).
 - `crates/yutu-core/src/winamp.rs` / `crates/yutu-ui/src/classic.rs`:
   Winamp `.wsz` reading, sprites, skin palette / classic mini player.
+- `crates/yutu-core/src/recognize/`: song fingerprint (`signature.rs`),
+  ask schedule (`session.rs`), Shazam request (`shazam.rs`);
+  `crates/yutu-player/src/capture.rs`: system/mic recording;
+  `crates/yutu-ui/src/recognize.rs`: the run and its dialog.
 - `crates/yutu-ui/src/mini_player.rs`: mini player window (settings,
   pill view, progress ring, lyrics ticker, per-window dispatch).
 - `crates/yutu-ui/src/i18n.rs`: app `Language`, Fluent lookup with

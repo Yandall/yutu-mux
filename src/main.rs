@@ -110,6 +110,12 @@ fn main() -> iced::Result {
     if args.get(1).map(String::as_str) == Some("ctl") {
         std::process::exit(ctl::run(&args[2..]));
     }
+    // Already running (maybe with only the mini player, or no window
+    // at all): that instance shows its main window, this launch ends.
+    if yutu_core::activation::ask_running(&yutu_core::activation::socket_path(&yutu_ui::data_dir()))
+    {
+        return Ok(());
+    }
     // File logging first (everything below lands in today's log, kept
     // a week): panics are chained into it too, so a wedge or crash
     // always leaves a trail even when stderr is lost (Finder launch).

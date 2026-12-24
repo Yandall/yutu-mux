@@ -92,12 +92,17 @@ pub fn is_allowed_stream_url(url: &str) -> bool {
 /// True for artwork URLs: `https` plus a YouTube image host. Covers the
 /// thumbnail shapes Innertube serves (`i.ytimg.com`,
 /// `yt3/lh3.googleusercontent.com`, `yt3.ggpht.com` for some playlist
-/// covers) and nothing else.
+/// covers), YouTube Music's own static art on `www.gstatic.com/music/`
+/// (Recap and other generated "Made for you" covers) and nothing else.
 #[must_use]
 pub fn is_allowed_artwork_url(url: &str) -> bool {
     let Some(host) = https_authority(url) else {
         return false;
     };
+    if host == "www.gstatic.com" {
+        let path = &url["https://".len() + host.len()..];
+        return path.starts_with("/music/");
+    }
     host == "i.ytimg.com"
         || host == "ytimg.com"
         || host.ends_with(".ytimg.com")
@@ -248,6 +253,18 @@ mod tests {
         ));
         assert!(!is_allowed_artwork_url("file:///tmp/x.jpg"));
         assert!(!is_allowed_artwork_url("https://127.0.0.1/cover.jpg"));
+        // Recap covers: YouTube Music's gstatic folder only.
+        assert!(is_allowed_artwork_url(
+            "https://www.gstatic.com/music/listening_review/YEARLY_REVIEW_2026_544x544.png"
+        ));
+        assert!(!is_allowed_artwork_url(
+            "https://www.gstatic.com/other/x.png"
+        ));
+        assert!(!is_allowed_artwork_url("https://www.gstatic.com"));
+        assert!(!is_allowed_artwork_url("https://gstatic.com/music/x.png"));
+        assert!(!is_allowed_artwork_url(
+            "https://www.gstatic.com.evil.com/music/x.png"
+        ));
     }
 
     #[test]

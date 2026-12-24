@@ -20,6 +20,18 @@ use yutu_player::MpvBackend;
 #[allow(unused_imports)]
 use yutu_player::{EqPreset, Queue, RodioBackend, BAND_COUNT, MAX_GAIN_DB, MIN_GAIN_DB};
 
+/// One fetch of the account's YouTube Music history: the session it
+/// belongs to (`session_gen`), when it was read (unix secs: local plays
+/// after it are not on it yet) and its rows, newest first, as
+/// (server period, track id). Tracks live in the catalog.
+#[cfg(feature = "innertube")]
+#[derive(Debug, Clone, Default)]
+pub(crate) struct ServerHistorySnap {
+    pub gen: u64,
+    pub fetched_at: i64,
+    pub rows: Vec<(yutu_core::ServerPeriod, String)>,
+}
+
 pub struct AppState {
     pub route: Route,
     pub search_query: String,
@@ -141,6 +153,12 @@ pub struct AppState {
     /// Report plays to YouTube Music (persisted `report_plays` pref,
     /// on by default; see `play_report.rs`).
     pub(crate) report_plays: bool,
+    /// Hide songs YouTube Music marks explicit (persisted
+    /// `hide_explicit` pref, off by default; see `explicit.rs`).
+    pub(crate) hide_explicit: bool,
+    /// Autoplay switch (persisted `autoplay` pref, on by default; see
+    /// `autoplay.rs`).
+    pub(crate) autoplay_enabled: bool,
     /// Seconds of real playback heard in the current load.
     pub(crate) report_listened: f64,
     /// The current load already reached its report point.
@@ -250,6 +268,9 @@ pub struct AppState {
     pub(crate) control_enabled: bool,
     /// Context menu open for this track id (None = closed).
     pub(crate) context_menu: Option<String>,
+    /// The playlist row copy the open song menu belongs to (set only by
+    /// playlist page rows), so removing acts on that copy alone.
+    pub(crate) context_entry: Option<PlaylistEntry>,
     /// Playlist menu open for this playlist id (None = closed).
     pub(crate) pl_menu: Option<String>,
     /// Selector menu open (None = closed): sort picks and settings picks
@@ -287,6 +308,20 @@ pub struct AppState {
     /// Bottom drawer (Now Playing + lyrics): open flag + slide 0..1.
     pub(crate) drawer_open: bool,
     pub(crate) drawer_anim: f32,
+    /// Now Playing fills the whole window (window fullscreen, no
+    /// panels or header; the player bar slides up on hover at the
+    /// bottom). Only while the drawer is open: closing it leaves
+    /// fullscreen. This is the target; `np_fs_anim` glides toward it.
+    pub(crate) np_fullscreen: bool,
+    /// Fullscreen progress 0..1: panels, header and player bar slide
+    /// away as it grows (one layout tree at every value).
+    pub(crate) np_fs_anim: f32,
+    /// The main window is in fullscreen mode. Set on entry right away;
+    /// on exit cleared once `np_fs_anim` is back to 0 (the chrome
+    /// slides back first, then the window shrinks).
+    pub(crate) np_window_full: bool,
+    /// Fullscreen hover player bar slide 0 (hidden) .. 1 (shown).
+    pub(crate) np_fs_bar: f32,
     /// Search fields grow while focused: focus flags come from the
     /// focus probe (Iced 0.14 text inputs have no focus callbacks),
     /// and the 0..1 expand values ease toward them on `Animate`.
@@ -365,12 +400,16 @@ pub struct AppState {
     /// Live artist top songs: server-ranked ids per channel id (play
     /// counts included). Merged into the catalog on arrival; views
     /// prefer these over the alphabetical catalog fallback. Holds the
-    /// head 5 until "Show more" swaps in the full shelf.
+    /// head 5 until "Show all" swaps in the full shelf.
     pub(crate) artist_top: HashMap<String, Vec<String>>,
     /// Channels whose full ranked shelf has landed (see
     /// [`Self::artist_full_task`]): the expanded view reads all rows,
     /// the collapsed head reads the first 5.
     pub(crate) artist_full: HashSet<String>,
+    /// Song count the server states for a channel's full list ("150
+    /// songs"): the artist header shows it in place of the local
+    /// catalog count. Dropped with the list on eviction.
+    pub(crate) artist_full_count: HashMap<String, u32>,
     /// Live album tracklists: `track_no`-ordered ids per album browse
     /// id. Same merge-then-prefer rule as [`Self::artist_top`].
     pub(crate) album_live: HashMap<String, Vec<String>>,
@@ -380,6 +419,13 @@ pub struct AppState {
     pub(crate) remote_playlist_live: HashMap<String, Vec<String>>,
     pub(crate) remote_playlist_live_order: Vec<String>,
     pub(crate) remote_playlist_meta: HashMap<String, yutu_core::PlaylistHit>,
+    /// Songs YouTube Music counts in a synced playlist but sends no
+    /// playable row for (private, deleted or copyright-removed videos):
+    /// header count minus rows read, per playlist id, only when above
+    /// zero. Set on every sync that reads the count; persisted in the
+    /// `playlist_unavailable` pref. The playlist header shows an info
+    /// icon explaining the gap.
+    pub(crate) playlist_unavailable: HashMap<String, usize>,
     /// In-flight search-result playlist fetch (playlist id).
     pub(crate) remote_playlist_loading: Option<String>,
     /// Route-to-browse aliases (name/title routes → channel/album
@@ -417,6 +463,17 @@ pub struct AppState {
     /// Featured on, ...) per channel id, server order. Capped like the
     /// live lists (FIFO via `artist_pages_order`).
     pub(crate) artist_pages: HashMap<String, yutu_core::ArtistPage>,
+    /// The YouTube Music home feed (`home_feed.rs`).
+    pub(crate) home_feed: crate::home_feed::HomeFeed,
+    /// Home's top glow: a gradient picked once per launch
+    /// (`home_backdrop.rs`), rastered once.
+    pub(crate) home_backdrop: crate::home_backdrop::HomeGlow,
+    /// Lava lamp clock (seconds the glows' blobs have moved) and its
+    /// last tick (`lava.rs`).
+    pub(crate) lava_t: f32,
+    pub(crate) lava_at: Option<std::time::Instant>,
+    /// The main window has focus (the glows only move then).
+    pub(crate) main_focused: bool,
     pub(crate) artist_pages_order: Vec<String>,
     /// In-flight shelf page fetch (channel id).
     pub(crate) artist_page_loading: Option<String>,
@@ -568,9 +625,36 @@ pub struct AppState {
     /// Sign-out confirm dialog open (Settings row arms it).
     #[cfg(feature = "innertube")]
     pub(crate) pending_signout: bool,
+    /// Library-choice dialog (sign-in over a local library).
+    #[cfg(feature = "innertube")]
+    pub(crate) pending_import_choice: Option<ImportChoicePrompt>,
+    /// Library choice made for the sign-in window now open: applied
+    /// only once it signs in, dropped on cancel or failure.
+    #[cfg(feature = "innertube")]
+    pub(crate) sign_in_choice: Option<ImportChoice>,
+    /// The running import was started with "Keep my playlists": its
+    /// base reconcile turns synced lists missing from the account into
+    /// device-only copies instead of pruning them. Consumed there.
+    #[cfg(feature = "innertube")]
+    pub(crate) import_keep_local: bool,
+    /// Device-only playlists whose upload to YouTube Music is in flight
+    /// (the header reads "Uploading", the menu hides Upload).
+    #[cfg(feature = "innertube")]
+    pub(crate) uploading_playlists: HashSet<String>,
+    /// Server playlists the user stopped syncing (persisted, see
+    /// `LibraryStore::unsynced_playlists`): imports and syncs skip them.
+    #[cfg(feature = "innertube")]
+    pub(crate) unsynced_playlists: HashSet<String>,
     /// Cast picker + session (`cast.rs`).
     #[cfg(feature = "cast")]
     pub(crate) cast: crate::cast::CastUi,
+    /// Song / Video switch, the buffered music video and its windows.
+    pub(crate) video: crate::video_view::VideoUi,
+    /// Recognize song dialog + run (`recognize.rs`).
+    #[cfg(feature = "recognize")]
+    pub(crate) recognize: crate::recognize::RecognizeUi,
+    /// Song / album / artist info dialog and its reads (`info.rs`).
+    pub(crate) info: crate::info::InfoUi,
     /// Scrobbling credentials dialog open (Settings button).
     pub(crate) scrobble_modal_open: bool,
     /// Artwork by thumbnail URL (iced image handles) + in-flight set.
@@ -585,6 +669,8 @@ pub struct AppState {
     /// Light and dark tones of each decoded glow (`art_tones`), so the
     /// backdrop veils can keep text readable over bright or dark art.
     pub(crate) art_blur_tone: HashMap<String, (yutu_core::theme::Rgba, yutu_core::theme::Rgba)>,
+    /// Lava blobs drifting over each decoded glow (`lava.rs`).
+    pub(crate) art_lava: HashMap<String, crate::lava::Lava>,
     pub(crate) art_blur_loading: HashSet<String>,
     /// Failed artwork URLs with the failure instant: sketchy or removed
     /// covers are not refetched for a cooldown (stops retry loops when
@@ -652,6 +738,19 @@ pub struct AppState {
     pub(crate) cookie_refresh_busy: bool,
     #[cfg(feature = "innertube")]
     pub(crate) session_gen: u64,
+    /// The account's YouTube Music history as last fetched (History
+    /// page source while signed in), whether a fetch is in flight, and
+    /// when the last one started (refetch pacing, failures included).
+    #[cfg(feature = "innertube")]
+    pub(crate) server_history: Option<ServerHistorySnap>,
+    #[cfg(feature = "innertube")]
+    pub(crate) server_history_busy: bool,
+    #[cfg(feature = "innertube")]
+    pub(crate) server_history_tried: Option<std::time::Instant>,
+    /// Session (`session_gen`) whose first history fetch failed: the
+    /// page stops waiting on it and shows the local log instead.
+    #[cfg(feature = "innertube")]
+    pub(crate) server_history_failed: Option<u64>,
     /// Staged import progress: songs (liked) in the base stage, playlists
     /// done/total, plus the run generation (stale playlist arrivals from
     /// an older run are ignored). Powers the per-playlist status line.
@@ -761,11 +860,12 @@ pub struct AppState {
     /// Its rendered cover + glow, built on first display (see
     /// [`Self::favorites_cover`]).
     pub(crate) favorites_cover: std::sync::OnceLock<crate::favorites_cover::FavoritesCover>,
-    /// Insertion times per playlist (track id to added_at): loaded once
+    /// Insertion times per playlist (track id to added_at, one per row
+    /// in stored order, see `yutu_core::AddedTimes`): loaded once
     /// at startup, kept in step on add/remove/sync/reorder. Manual
     /// reorders move positions but never touch these, so oldest/newest
     /// stay on add time.
-    pub(crate) playlist_added: HashMap<String, HashMap<String, i64>>,
+    pub(crate) playlist_added: HashMap<String, yutu_core::AddedTimes>,
     /// Manual playlist reorder drag: same slot model as the queue drag
     /// (grip press, slot hover, release anywhere), but scoped to the
     /// open PlaylistDetail list. Only Manual mode arms it.
@@ -786,14 +886,21 @@ pub struct AppState {
     /// events alone drive the app's cursor, layout and drag tracking,
     /// and closing it quits the app.
     pub(crate) main_window: Option<iced::window::Id>,
+    /// The mini player closed the main window (`main_window` is None
+    /// then): no window event drives the app until it reopens.
+    pub(crate) main_closed: bool,
+    /// The main window was maximized when the mini player closed it.
+    pub(crate) main_maximized: bool,
     /// The picture-in-picture mini player window, while open.
     pub(crate) mini: Option<crate::mini_player::MiniPlayer>,
+    /// The mini window just closed but not yet gone: it draws nothing
+    /// until the compositor unmaps it (never the main view).
+    pub(crate) mini_closing: Option<(iced::window::Id, crate::mini_player::MiniPlatform)>,
     /// Mini player lyrics ticker open last time (`mini_lyrics` pref).
     pub(crate) mini_lyrics_pref: bool,
-    /// Where the user last left the mini player (`mini_pos` pref):
-    /// logical screen position from window moves (X11, macOS,
-    /// Windows), or Hyprland layout coordinates read via `hyprctl`.
-    /// Other Wayland compositors place it themselves.
+    /// Last reported mini window position (window moves on X11, macOS,
+    /// Windows), shown in `ctl state`. Every open recenters it on the
+    /// main window.
     pub(crate) mini_pos: Option<iced::Point>,
     /// The main window's outer top-left (logical), where the platform
     /// reports it (X11, macOS, Windows; never Wayland): the mini

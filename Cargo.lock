@@ -8658,8 +8658,10 @@ dependencies = [
 name = "yutu-core"
 version = "0.3.0"
 dependencies = [
+ "base64 0.22.1",
  "flate2",
  "futures",
+ "getrandom 0.3.4",
  "image",
  "keyring",
  "lindera",
@@ -8720,7 +8722,9 @@ dependencies = [
 name = "yutu-player"
 version = "0.3.0"
 dependencies = [
+ "bytes",
  "libmpv2",
+ "libmpv2-sys",
  "reqwest",
  "rodio",
  "serde",
@@ -8738,9 +8742,11 @@ dependencies = [
  "fluent-bundle",
  "fontdb",
  "futures",
+ "iana-time-zone",
  "iced",
  "iced_test",
  "image",
+ "naga",
  "num-traits",
  "open",
  "rfd",

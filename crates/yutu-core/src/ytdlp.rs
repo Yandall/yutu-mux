@@ -379,6 +379,106 @@ fn get_url(bin: &str, video_id: &str, client: Option<&str>) -> Result<String, St
     Err(classify_ytdlp_error(&stderr, video_id))
 }
 
+/// Video qualities the music video view offers (stream height cap).
+pub const VIDEO_HEIGHTS: [u32; 4] = [1080, 720, 480, 360];
+/// Default video quality: the picture is usually drawn small, so more
+/// pixels would only cost bandwidth and CPU.
+pub const DEFAULT_VIDEO_HEIGHT: u32 = 720;
+
+/// Video format for the music video view: a video-only stream of at
+/// most `max_height` over plain `https` (no HLS), H.264 first
+/// (cheapest to decode), then any codec.
+#[must_use]
+pub fn video_format(max_height: u32) -> String {
+    format!(
+        "bv*[height<={max_height}][vcodec^=avc1][protocol=https]/bv*[height<={max_height}][protocol=https]"
+    )
+}
+
+/// Video-only stream URL for `video_id` plus its audio stream URL
+/// (the audio is never played: the song keeps playing its own, the
+/// video's soundtrack only lines the picture up with it). One sidecar
+/// run, same client fallback and allowlist as [`resolve_audio_url`].
+/// The video stream is at most `max_height` tall ([`video_format`]).
+pub fn resolve_video_urls(
+    bin: &str,
+    video_id: &str,
+    max_height: u32,
+) -> Result<(String, String), StreamError> {
+    if !crate::security::is_valid_video_id(video_id) {
+        return Err(StreamError::NotFound {
+            video_id: crate::security::truncate_for_log(video_id, 64),
+        });
+    }
+    let format = format!(
+        "({})+(bestaudio[ext=m4a]/bestaudio)",
+        video_format(max_height)
+    );
+    let run = |client| -> Result<(String, String), StreamError> {
+        let urls = get_urls(bin, video_id, client, &format)?;
+        match urls.as_slice() {
+            [video, audio, ..] => Ok((video.clone(), audio.clone())),
+            _ => Err(StreamError::Network("no separate video stream".into())),
+        }
+    };
+    match run(Some(PREFERRED_PLAYER_CLIENT)) {
+        Ok(urls) => Ok(urls),
+        Err(_) => run(None),
+    }
+}
+
+/// Every allowlisted `https` URL one `yt-dlp --get-url -f <format>`
+/// run prints (merged formats print one line per stream, in format
+/// order). An off-domain URL fails the whole run.
+fn get_urls(
+    bin: &str,
+    video_id: &str,
+    client: Option<&str>,
+    format: &str,
+) -> Result<Vec<String>, StreamError> {
+    let url = format!("https://www.youtube.com/watch?v={video_id}");
+    let mut cmd = sidecar_command(bin);
+    if let Some(client) = client {
+        cmd.args([
+            "--extractor-args",
+            &format!("youtube:player_client={client}"),
+        ]);
+    }
+    let output = cmd
+        .args([
+            "--get-url",
+            "--quiet",
+            "--no-warnings",
+            "-f",
+            format,
+            "--no-playlist",
+            "--no-progress",
+            &url,
+        ])
+        .output()
+        .map_err(|e| StreamError::Network(format!("run {bin}: {e}")))?;
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let urls: Vec<String> = stdout
+        .lines()
+        .map(str::trim)
+        .filter(|l| l.starts_with("https://"))
+        .map(str::to_string)
+        .collect();
+    if urls.is_empty() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(classify_ytdlp_error(&stderr, video_id));
+    }
+    if !urls
+        .iter()
+        .all(|u| crate::security::is_allowed_stream_url(u))
+    {
+        return Err(StreamError::Network(
+            "sidecar returned untrusted URL".to_string(),
+        ));
+    }
+    Ok(urls)
+}
+
 /// Fetch `video_id` audio straight to memory via the sidecar itself
 /// (`yt-dlp -o -`): the sidecar's own HTTP stack sends the headers,
 /// retries, and throttling handling that a bare `GET` of a `--get-url`
@@ -506,6 +606,29 @@ mod tests {
         );
         let err = resolve_audio_url(&bin.to_string_lossy(), "dQw4w9WgXcQ").unwrap_err();
         assert!(matches!(err, StreamError::NotFound { .. }), "{err:?}");
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn video_urls_come_back_video_first_then_audio() {
+        let bin = write_fake_script(
+            "video-pair",
+            r#"case "$*" in *height\<=480*) printf 'https://r1.googlevideo.com/v\nhttps://r1.googlevideo.com/a\n' ;; *) exit 1 ;; esac"#,
+        );
+        let (video, audio) =
+            resolve_video_urls(&bin.to_string_lossy(), "dQw4w9WgXcQ", 480).unwrap();
+        assert_eq!(video, "https://r1.googlevideo.com/v");
+        assert_eq!(audio, "https://r1.googlevideo.com/a");
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn video_urls_refuse_off_domain_streams() {
+        let bin = write_fake_script(
+            "video-evil",
+            r#"printf 'https://r1.googlevideo.com/v\nhttps://evil.example/a\n'"#,
+        );
+        assert!(resolve_video_urls(&bin.to_string_lossy(), "dQw4w9WgXcQ", 720).is_err());
     }
 
     /// Session whose cookie value marks the test (unique backoff key).

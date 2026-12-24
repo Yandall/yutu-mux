@@ -205,6 +205,65 @@ impl AppState {
         Some(self.modal_frame(card, Message::CancelSignOut))
     }
 
+    /// Library choice before a sign-in over an existing
+    /// local library: keep the playlists (CTA) or start fresh. Both
+    /// replace favorites with the account's and drop pending pushes.
+    /// Scrim/Esc/Cancel opens no window and clears nothing.
+    #[cfg(feature = "innertube")]
+    pub(crate) fn import_choice_dialog(&self) -> Option<iced::Element<'_, Message>> {
+        use iced::widget::{button, column, container, text};
+        let prompt = self.pending_import_choice.as_ref()?;
+        let card: iced::Element<'_, Message> = container(
+            column![
+                text(self.language.import_choice_title()).size(16),
+                text(
+                    self.language
+                        .import_choice_body(prompt.favorites, prompt.playlists)
+                )
+                .size(12)
+                .color(tk().text_muted),
+                text(self.language.import_choice_keep_hint())
+                    .size(12)
+                    .color(tk().text_muted),
+                text(self.language.import_choice_fresh_hint())
+                    .size(12)
+                    .color(tk().text_muted),
+                // Wraps on narrow windows instead of clipping a button.
+                iced::widget::Row::with_children(vec![
+                    button(btn_text(self.language.import_choice_keep(), 12))
+                        .style(accent_button)
+                        .on_press(Message::ImportChoice(ImportChoice::KeepPlaylists))
+                        .padding([12, 16])
+                        .height(iced::Length::Fixed(PILL_H))
+                        .into(),
+                    button(btn_text(self.language.import_choice_fresh(), 12))
+                        .style(ghost_button)
+                        .on_press(Message::ImportChoice(ImportChoice::StartFresh))
+                        .padding([12, 16])
+                        .height(iced::Length::Fixed(PILL_H))
+                        .into(),
+                    button(btn_text(self.language.import_choice_cancel(), 12))
+                        .style(ghost_button)
+                        .on_press(Message::CancelImportChoice)
+                        .padding([12, 16])
+                        .height(iced::Length::Fixed(PILL_H))
+                        .into(),
+                ])
+                .spacing(8)
+                .wrap()
+                .vertical_spacing(8),
+            ]
+            .spacing(8),
+        )
+        .style(card_bg)
+        .padding(16)
+        .width(iced::Length::Fixed(
+            440.0_f32.min((self.center_width() - 32.0).max(280.0)),
+        ))
+        .into();
+        Some(self.modal_frame(card, Message::CancelImportChoice))
+    }
+
     /// Playlist-delete confirm: the menu row is one tap from wiping a
     /// whole list (mirrored to YouTube Music while signed in), so the
     /// destructive step gets an explicit dialog. Delete is the CTA;
@@ -1242,6 +1301,7 @@ impl AppState {
     pub(crate) fn open_menu(&mut self, id: String) {
         self.menu_at = self.cursor;
         self.context_menu = Some(id);
+        self.context_entry = None;
         self.close_playlist_submenu();
         self.pl_menu = None;
         self.sort_menu = None;
@@ -1338,6 +1398,8 @@ impl AppState {
         self.sidebar_w != self.sidebar_target()
             || self.right_w != self.right_target()
             || self.drawer_anim != if self.drawer_open { 1.0 } else { 0.0 }
+            || self.np_fs_anim != if self.np_fullscreen { 1.0 } else { 0.0 }
+            || self.np_fs_bar != self.np_fs_bar_target()
             || self.search_expand != self.search_expand_target()
             || self.pl_search_expand != self.pl_search_expand_target()
             || self.drag_gap != self.drag_gap_target()
@@ -1349,6 +1411,7 @@ impl AppState {
             || self.modal_animating()
             || self.accent_glide.is_some()
             || self.drag_edge_velocity().is_some()
+            || self.video_drawers_moving()
     }
 
     /// Any loader glyph turning: the shared `spin_frame` advances one
@@ -1361,6 +1424,7 @@ impl AppState {
             || self.update_phase != UpdatePhase::Idle
             || self.cast_spinning()
             || self.loading_track.is_some()
+            || self.video_spinning()
             || self.pending_spinning()
             || self.skeleton_showing()
     }
@@ -1508,6 +1572,7 @@ impl AppState {
     /// Close the context menu and drop its anchor.
     pub(crate) fn close_menu(&mut self) {
         self.context_menu = None;
+        self.context_entry = None;
         self.menu_at = None;
         self.close_playlist_submenu();
         self.pl_menu = None;
@@ -1796,15 +1861,6 @@ impl AppState {
             .is_some_and(|m| !self.coll_hit_present(m))
         {
             self.coll_menu = None;
-        }
-    }
-
-    /// Stored-row URL at a display size (shared threshold, one place).
-    pub(crate) fn cover_url_for(url: &str, size: f32) -> String {
-        if size >= Self::HIRES_MIN_PX {
-            yutu_core::hires_thumb_url(url, 544)
-        } else {
-            Self::row_art_url(url)
         }
     }
 }

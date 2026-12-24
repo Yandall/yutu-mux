@@ -25,6 +25,8 @@
 
 /// Wayland app id (Hyprland class) of the mini player window.
 pub const MINI_CLASS: &str = "yutu-mux-mini";
+/// Wayland app id (Hyprland class) of the video picture-in-picture.
+pub const PIP_CLASS: &str = "yutu-mux-video";
 
 /// One Hyprland client (window) as `hyprctl clients -j` reports it.
 #[derive(Debug, Clone, PartialEq)]
@@ -55,11 +57,14 @@ fn hyprctl(args: &[&str]) -> Result<String, String> {
 }
 
 /// Pick this process's main window out of `hyprctl clients -j`
-/// output (the mini player window is skipped).
+/// output (the mini player and picture-in-picture windows are skipped).
 pub fn parse_window(clients_json: &str, pid: u32) -> Result<HyprWindow, String> {
     find_window(clients_json, |c| {
         c.get("pid").and_then(|p| p.as_u64()) == Some(u64::from(pid))
-            && c.get("class").and_then(|k| k.as_str()) != Some(MINI_CLASS)
+            && !matches!(
+                c.get("class").and_then(|k| k.as_str()),
+                Some(MINI_CLASS | PIP_CLASS)
+            )
     })
     .ok_or_else(|| "no Hyprland window for this process".to_string())?
 }
@@ -162,6 +167,59 @@ pub fn move_window(address: &str, x: i64, y: i64) -> Result<(), String> {
 /// This process's window.
 pub fn own_window() -> Result<HyprWindow, String> {
     parse_window(&hyprctl(&["clients", "-j"])?, std::process::id())
+}
+
+/// The window that had focus before this process's `class` window:
+/// the lowest focus history entry other than that window (Hyprland
+/// numbers the focused window 0, the one before it 1, ...).
+pub fn parse_previous_focus(clients_json: &str, pid: u32, class: &str) -> Option<String> {
+    let v: serde_json::Value = serde_json::from_str(clients_json).ok()?;
+    v.as_array()?
+        .iter()
+        .filter(|c| {
+            !(c.get("pid").and_then(|p| p.as_u64()) == Some(u64::from(pid))
+                && c.get("class").and_then(|k| k.as_str()) == Some(class))
+        })
+        .filter_map(|c| {
+            let order = c.get("focusHistoryID").and_then(|f| f.as_i64())?;
+            let address = c.get("address").and_then(|a| a.as_str())?;
+            (order >= 0).then(|| (order, address.to_string()))
+        })
+        .min_by_key(|(order, _)| *order)
+        .map(|(_, address)| address)
+}
+
+/// Address of the window focused before this process's `class`
+/// window (read it before closing that window).
+pub fn focus_before(class: &str) -> Result<Option<String>, String> {
+    Ok(parse_previous_focus(
+        &hyprctl(&["clients", "-j"])?,
+        std::process::id(),
+        class,
+    ))
+}
+
+/// Once this process's `class` window is gone (bounded wait), give
+/// focus back to `address`: Hyprland would otherwise focus whatever
+/// it picks on close (often our main window).
+pub fn focus_after_close(class: &str, address: &str) -> Result<(), String> {
+    let until = std::time::Instant::now() + std::time::Duration::from_millis(1500);
+    while class_window(class).is_ok() && std::time::Instant::now() < until {
+        std::thread::sleep(std::time::Duration::from_millis(15));
+    }
+    let target = format!("address:{address}");
+    dispatch(&focus_lua(address), &["focuswindow", &target])
+}
+
+/// Keep this process's `class` window at its aspect ratio while the
+/// user resizes it (waits for it to map first).
+pub fn keep_aspect(class: &str) -> Result<(), String> {
+    let w = wait_class_window(class, None, std::time::Duration::from_secs(2))?;
+    let target = format!("address:{}", w.address);
+    dispatch(
+        &set_prop_lua(&w.address, "keep_aspect_ratio", "1"),
+        &["setprop", &target, "keep_aspect_ratio", "1"],
+    )
 }
 
 /// Lua dispatch (current syntax) first, legacy dispatcher second.
@@ -273,6 +331,36 @@ mod tests {
         assert_eq!(w.size, (1280, 720));
         assert!(parse_window(CLIENTS, 7).is_err());
         assert!(parse_window("nope", 42).is_err());
+    }
+
+    #[test]
+    fn previous_focus_skips_the_closing_window() {
+        let clients = r#"[
+            {"address":"0xa","pid":42,"class":"yutu-mux-video","focusHistoryID":0},
+            {"address":"0xb","pid":42,"class":"yutu-mux","focusHistoryID":2},
+            {"address":"0xc","pid":9,"class":"browser","focusHistoryID":1},
+            {"address":"0xd","pid":9,"class":"hidden","focusHistoryID":-1}
+        ]"#;
+        // The browser had focus before the PiP, not our main window.
+        assert_eq!(
+            parse_previous_focus(clients, 42, PIP_CLASS).as_deref(),
+            Some("0xc")
+        );
+        // Another process's window of that class is not ours to skip.
+        assert_eq!(
+            parse_previous_focus(clients, 7, PIP_CLASS).as_deref(),
+            Some("0xa")
+        );
+        assert_eq!(parse_previous_focus("nope", 42, PIP_CLASS), None);
+    }
+
+    #[test]
+    fn main_window_skips_the_pip() {
+        let clients = r#"[
+            {"address":"0xa","pid":42,"class":"yutu-mux-video","floating":true},
+            {"address":"0xb","pid":42,"class":"yutu-mux","floating":false}
+        ]"#;
+        assert_eq!(parse_window(clients, 42).unwrap().address, "0xb");
     }
 
     #[test]

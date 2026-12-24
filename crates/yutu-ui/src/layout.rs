@@ -93,6 +93,10 @@ pub(crate) const HISTORY_FULL_CAP: usize = 5000;
 /// uncapped multi-thousand log stalls frames (measured ~65ms/build
 /// at 5000 rows against a 16ms frame budget).
 pub(crate) const HISTORY_PAGE_SIZE: usize = 100;
+/// How often an open History page re-reads the account's YouTube Music
+/// history (plays from other devices show up within this).
+#[cfg(feature = "innertube")]
+pub(crate) const SERVER_HISTORY_REFRESH_SECS: u64 = 120;
 /// Lyrics cache cap (entries are KBs of text; a dropped half refetches
 /// on demand, never in a loop: plays fetch once per need).
 pub(crate) const LYRICS_CACHE_CAP: usize = 100;
@@ -190,8 +194,13 @@ pub(crate) const LYRIC_HERO_H: f32 = 428.0 + HERO_ART_SHADOW_PAD;
 pub(crate) const HERO_ART_SHADOW_PAD: f32 = 16.0;
 /// Hero-to-lyrics column spacing.
 pub(crate) const LYRIC_LIST_GAP: f32 = 16.0;
-/// Spacing between lyric rows (and around stanza gaps).
-pub(crate) const LYRIC_ROW_SPACING: f32 = 6.0;
+/// Spacing between synced lyric rows (and around stanza gaps): wide,
+/// so each verse reads on its own.
+pub(crate) const LYRIC_ROW_SPACING: f32 = 40.0;
+/// Where the followed verse settles in the lyrics viewport, as a
+/// fraction of its height from the top (upper third, so more of the
+/// verses to come show below it).
+pub(crate) const LYRIC_ANCHOR_FRAC: f32 = 1.0 / 3.0;
 /// Stanza separator height (plus the row spacing around it).
 pub(crate) const LYRIC_GAP_H: f32 = 10.0;
 /// Lyric button vertical padding (4 top + 4 bottom).
@@ -201,12 +210,15 @@ pub(crate) const LYRIC_BTN_PAD: f32 = 8.0;
 /// the bigger view.
 pub(crate) const LYRICS_VIEW_SCALE: f32 = 1.35;
 /// Now Playing verse fade: full opacity within this fraction of the
-/// half viewport around its center, easing to the floor at the edges.
+/// room between the follow anchor and each edge, easing to the floor
+/// at the edges.
 pub(crate) const LYRIC_FADE_START: f32 = 0.2;
 /// Opacity factor left at the viewport's top and bottom edges.
 pub(crate) const LYRIC_FADE_FLOOR: f32 = 0.08;
-/// Unsynced lyric text size in the Now Playing / Lyrics page views.
-pub(crate) const PLAIN_LYRIC_SIZE: f32 = 16.0;
+/// Even opacity of lyrics with no current line (unsynced text, or a
+/// song that is not playing): between the synced current line and its
+/// neighbors, so the text reads without any line looking highlighted.
+pub(crate) const STATIC_LYRIC_ALPHA: f32 = 0.85;
 /// Horizontal chrome beside lyric text (8px button padding; lines are
 /// centered with no icon rail, in the mini player's style).
 pub(crate) const LYRIC_ROW_CHROME: f32 = 8.0;
@@ -342,8 +354,21 @@ pub(crate) const NP_COL_GAP: f32 = 40.0;
 pub(crate) const NP_LYRICS_MIN_W: f32 = 300.0;
 pub(crate) const NP_TWO_COL_MIN_CONTENT: f32 = NP_HERO_COL_W + NP_COL_GAP + NP_LYRICS_MIN_W;
 pub(crate) const NP_TWO_COL_MIN_BODY_H: f32 = 540.0;
-/// Now Playing cover size at scale 1.
+/// Now Playing cover size at scale 1 (stacked layout).
 pub(crate) const NP_ART: f32 = 300.0;
+/// Two-column Now Playing split: the cover (with its gaps) takes up to
+/// this share of the sheet width, the lyrics the rest.
+pub(crate) const NP_HERO_SHARE: f32 = 0.4;
+/// Two-column Now Playing horizontal gaps: sheet edge to cover, cover
+/// to lyrics column, lyrics column to the right edge. Fixed at every
+/// window size.
+pub(crate) const NP_EDGE_GAP: f32 = 64.0;
+/// Now Playing sheet padding around its content (`drawer_sheet`).
+pub(crate) const NP_SHEET_PAD: f32 = 16.0;
+/// Height under the cover for the top pad, shadow room, titles and
+/// heart at scale 1 (grows with the scale): the cover never pushes
+/// them out of a short body.
+pub(crate) const NP_HERO_TEXT_H: f32 = 200.0;
 /// Two-column Now Playing grows past this content size (hero + gap +
 /// full 640px lyrics column wide, art + titles + room tall) ...
 pub(crate) const NP_SCALE_BASE_W: f32 = 1000.0;
@@ -376,6 +401,12 @@ pub(crate) const MINI_SIDE_W: f32 = 40.0;
 /// stacked art size.
 pub(crate) const HERO_STACK_BELOW: f32 = 560.0;
 pub(crate) const HERO_STACKED_ART: f32 = 140.0;
+/// Artist banner: height as a share of the content width, clamped.
+pub(crate) const ARTIST_BANNER_RATIO: f32 = 0.34;
+pub(crate) const ARTIST_BANNER_MIN_H: f32 = 170.0;
+pub(crate) const ARTIST_BANNER_MAX_H: f32 = 360.0;
+/// Width the banner image is fetched at (its aspect kept).
+pub(crate) const ARTIST_BANNER_FETCH_W: u32 = 1440;
 /// Lyrics follow never resumes while the drawer sits within this many
 /// pixels of the top (the user scrolled up on purpose).
 pub(crate) const LYRIC_TOP_HOLD_PX: f32 = 8.0;
@@ -530,7 +561,9 @@ impl AppState {
     /// Animated left panel width drawn above the content (Medium hover
     /// expand, Narrow drawer); `None` while nothing floats.
     pub(crate) fn sidebar_overlay_w(&self) -> Option<f32> {
-        (self.layout().panels_overlay() && self.sidebar_w > self.sidebar_slot_w() + 0.5)
+        (self.layout().panels_overlay()
+            && self.np_fs_anim <= 0.0
+            && self.sidebar_w > self.sidebar_slot_w() + 0.5)
             .then_some(self.sidebar_w)
     }
 
@@ -548,7 +581,9 @@ impl AppState {
 
     /// Same for the queue panel.
     pub(crate) fn right_overlay_w(&self) -> Option<f32> {
-        (self.layout().panels_overlay() && self.right_w > self.right_slot_w() + 0.5)
+        (self.layout().panels_overlay()
+            && self.np_fs_anim <= 0.0
+            && self.right_w > self.right_slot_w() + 0.5)
             .then_some(self.right_w)
     }
 
@@ -557,13 +592,28 @@ impl AppState {
     /// caller, so geometry never drifts between views.
     pub(crate) fn center_width(&self) -> f32 {
         let gap = |w: f32| if w > 0.0 { w + panel_gap() } else { 0.0 };
-        (self.window_w() - window_pad_x() - gap(self.sidebar_slot_w()) - gap(self.right_slot_w()))
+        // Fullscreen Now Playing: the panel slots slide away with it.
+        let k = self.np_chrome();
+        (self.window_w()
+            - window_pad_x()
+            - (gap(self.sidebar_slot_w()) + gap(self.right_slot_w())) * k)
             .max(0.0)
     }
 
     /// Body width cap (very wide windows center a capped body). Wide
     /// mode lets the body grow further before the margins start.
     pub(crate) fn content_cap(&self) -> f32 {
+        // Fullscreen Now Playing grows with the screen (np_scale caps
+        // it), gliding out of the cap as the chrome slides away.
+        let t = 1.0 - self.np_chrome();
+        if t > 0.0 {
+            let cap = if self.layout() == LayoutMode::Wide {
+                CENTER_MAX_W_WIDE
+            } else {
+                CENTER_MAX_W
+            };
+            return cap + (self.window_w() - cap).max(0.0) * t;
+        }
         if self.layout() == LayoutMode::Wide {
             CENTER_MAX_W_WIDE
         } else {
@@ -600,6 +650,11 @@ impl AppState {
         self.content_width() < HERO_STACK_BELOW
     }
 
+    /// Artist page banner height for the current content width.
+    pub(crate) fn artist_banner_h(&self) -> f32 {
+        (self.content_width() * ARTIST_BANNER_RATIO).clamp(ARTIST_BANNER_MIN_H, ARTIST_BANNER_MAX_H)
+    }
+
     /// Single-column quick picks on narrow content.
     pub(crate) fn quick_picks_cols(&self) -> usize {
         if self.content_width() < QUICK_TWO_COL_MIN_CONTENT {
@@ -611,11 +666,11 @@ impl AppState {
 
     /// Now Playing lyrics column: the center minus breathing room,
     /// held between a readable floor and a comfortable line length.
+    /// Two-column: everything right of the cover gap, less the
+    /// right edge gap.
     pub(crate) fn lyrics_col_w(&self) -> f32 {
         if self.np_two_col() {
-            let k = self.np_scale();
-            (self.content_width() - (NP_HERO_COL_W + NP_COL_GAP) * k)
-                .clamp(NP_LYRICS_MIN_W, 640.0 * k)
+            (self.np_lyrics_region_w() - (NP_EDGE_GAP - NP_SHEET_PAD)).max(NP_LYRICS_MIN_W)
         } else {
             (self.center_width() - 64.0).clamp(280.0, 560.0)
         }
@@ -628,11 +683,128 @@ impl AppState {
         self.content_width() >= NP_TWO_COL_MIN_CONTENT && self.np_body_h() >= NP_TWO_COL_MIN_BODY_H
     }
 
+    /// Two-column Now Playing width inside the sheet padding (the
+    /// whole center, no content cap: the gaps are measured from the
+    /// sheet's edges).
+    pub(crate) fn np_width(&self) -> f32 {
+        (self.center_width() - 2.0 * NP_SHEET_PAD).max(0.0)
+    }
+
+    /// Cover margins in its column, `(left, right)`: [`NP_EDGE_GAP`]
+    /// from the sheet edge (less the sheet padding) and to the
+    /// left-aligned lyric text (less the rows' own padding).
+    pub(crate) fn np_art_margins(&self) -> (f32, f32) {
+        (
+            NP_EDGE_GAP - NP_SHEET_PAD,
+            NP_EDGE_GAP - LYRIC_ROW_CHROME / 2.0,
+        )
+    }
+
+    /// Now Playing cover edge: two-column fills its share
+    /// ([`NP_HERO_SHARE`]) less the gaps, held to the height the body
+    /// leaves above the titles; stacked keeps [`NP_ART`].
+    pub(crate) fn np_art_size(&self) -> f32 {
+        if !self.np_two_col() {
+            return NP_ART;
+        }
+        let k = self.np_scale();
+        let (l, r) = self.np_art_margins();
+        let by_w = self.np_width() * NP_HERO_SHARE - l - r;
+        let by_h = self.np_body_h() - NP_HERO_TEXT_H * k;
+        by_w.min(by_h).max(0.0)
+    }
+
+    /// Two-column Now Playing cover column: the cover plus its gaps (a
+    /// height-bound cover hands the spare width to the lyrics, so the
+    /// gaps never grow).
+    pub(crate) fn np_hero_w(&self) -> f32 {
+        let (l, r) = self.np_art_margins();
+        l + self.np_art_size() + r
+    }
+
+    /// Two-column Now Playing lyrics share (the rest of the sheet).
+    pub(crate) fn np_lyrics_region_w(&self) -> f32 {
+        (self.np_width() - self.np_hero_w()).max(0.0)
+    }
+
     /// Height of the center body under the header, above the player.
     fn np_body_h(&self) -> f32 {
         let wh = self.window.map(|s| s.height).unwrap_or(800.0);
         let (side, top, gap) = density_pads();
-        wh - top - side - gap - self.player_zone_h()
+        // Fullscreen: no header band, the hover player bar floats over
+        // (both glide away with the chrome).
+        let k = self.np_chrome();
+        wh - self.np_top_pad(side, top) - side - (gap + self.player_zone_h()) * k
+    }
+
+    /// Window top padding: the roomy top in the windowed layout, the
+    /// plain side padding once fullscreen Now Playing hides the header.
+    pub(crate) fn np_top_pad(&self, side: f32, top: f32) -> f32 {
+        side + (top - side) * self.np_chrome()
+    }
+
+    /// How much of the windowed chrome (panels, header, player bar)
+    /// shows: 1 windowed, 0 fullscreen Now Playing, eased in between.
+    pub(crate) fn np_chrome(&self) -> f32 {
+        1.0 - ease_in_out(self.np_fs_anim)
+    }
+
+    /// Fullscreen hover bar target: shown while the cursor is near the
+    /// window's bottom edge, once fullscreen has settled.
+    pub(crate) fn np_fs_bar_target(&self) -> f32 {
+        if self.np_fullscreen && self.np_fs_anim >= 1.0 && self.np_fullscreen_bar_shown() {
+            1.0
+        } else {
+            0.0
+        }
+    }
+
+    /// The cursor is in the band that reveals the fullscreen player bar
+    /// (the bar's height plus some slack above it).
+    pub(crate) fn np_fullscreen_bar_shown(&self) -> bool {
+        let wh = self.window.map(|s| s.height).unwrap_or(800.0);
+        self.cursor
+            .is_some_and(|p| p.y >= wh - self.player_zone_h() - NP_FULLSCREEN_BAR_SLACK)
+    }
+
+    /// Enter or leave Now Playing fullscreen. Entering switches the
+    /// window right away (it grows like a maximize with the layout
+    /// intact), then the chrome slides away; leaving slides the chrome
+    /// back first and `sync_np_window` restores the window after.
+    pub(crate) fn set_np_fullscreen(&mut self, on: bool) -> iced::Task<Message> {
+        if self.np_fullscreen == on {
+            return iced::Task::none();
+        }
+        self.np_fullscreen = on;
+        if !on {
+            return iced::Task::none();
+        }
+        // Floating panels and Narrow drawers have no place over it.
+        self.sidebar_latched = false;
+        self.right_latched = false;
+        if self.np_window_full {
+            return iced::Task::none();
+        }
+        self.np_window_full = true;
+        self.window_mode_task(iced::window::Mode::Fullscreen)
+    }
+
+    /// After fullscreen was left and the chrome is back in place, the
+    /// window leaves fullscreen mode.
+    pub(crate) fn sync_np_window(&mut self) -> iced::Task<Message> {
+        if !self.np_fullscreen && self.np_window_full && self.np_fs_anim <= 0.0 {
+            self.np_window_full = false;
+            return self.window_mode_task(iced::window::Mode::Windowed);
+        }
+        iced::Task::none()
+    }
+
+    /// Main window mode change (no window yet, as in tests: nothing).
+    fn window_mode_task(&self, mode: iced::window::Mode) -> iced::Task<Message> {
+        match self.main_window {
+            Some(main) => iced::window::set_mode(main, mode),
+            None => iced::Task::none(),
+        }
     }
 
     /// Two-column Now Playing size factor: 1 up to the base content
@@ -754,6 +926,11 @@ pub(crate) fn anim_steps(anim_ms: u64) -> (f32, f32, f32) {
 /// Tied to the header control heights; the fully-open body layer drops
 /// it (real header above) so both states meet with no snap.
 pub(crate) const DRAWER_TOP_RESERVE: f32 = 46.0;
+/// Fullscreen Now Playing: how far above the player bar's band the
+/// cursor already reveals it.
+pub(crate) const NP_FULLSCREEN_BAR_SLACK: f32 = 40.0;
+/// Fullscreen hover player bar slide duration.
+pub(crate) const NP_FS_BAR_MS: f32 = 220.0;
 /// Center content cap on very wide windows (body only, header stays
 /// full bleed so search math never drifts).
 pub(crate) const CENTER_MAX_W: f32 = 1150.0;
@@ -768,6 +945,13 @@ pub(crate) const PL_SEARCH_INPUT_ID: &str = "yutu-pl-search";
 /// room so the placeholder never touches the button.
 pub(crate) const SEARCH_PILL_CHROME: f32 = 8.0 + 4.0 + 14.0 + 20.0 + 12.0 + 1.0 + 26.0 + 16.0;
 /// Playlist input chrome: padding (2 x 10), border, breathing room.
+/// Pref holding each synced playlist's unavailable song count (one
+/// `id<TAB>count` per line, see `AppState::playlist_unavailable`).
+pub(crate) const PLAYLIST_UNAVAILABLE_PREF: &str = "playlist_unavailable";
+/// Prefs holding the library / queue panel pins ("1" expanded, "0"
+/// collapsed), restored at launch.
+pub(crate) const SIDEBAR_PINNED_PREF: &str = "library_pinned";
+pub(crate) const RIGHT_PINNED_PREF: &str = "queue_pinned";
 /// Pref holding Favorites' manual order (one track id per line).
 pub(crate) const FAVORITES_ORDER_PREF: &str = "favorites_manual_order";
 /// Library albums' YouTube Music ids found by lookup (JSON pairs of
@@ -804,10 +988,16 @@ pub(crate) fn ease_toward(current: f32, target: f32, step: f32) -> f32 {
     }
 }
 
-/// Format seconds as `m:ss` for the player bar.
+/// Format seconds as `m:ss`, or `h:mm:ss` from an hour up (like
+/// YouTube Music: a one-hour video reads `1:02:26`, never `62:26`).
 pub(crate) fn fmt_time(secs: f64) -> String {
     let total = secs.max(0.0) as u64;
-    format!("{}:{:02}", total / 60, total % 60)
+    let (h, m, s) = (total / 3_600, (total % 3_600) / 60, total % 60);
+    if h > 0 {
+        format!("{h}:{m:02}:{s:02}")
+    } else {
+        format!("{m}:{s:02}")
+    }
 }
 
 /// Total length for collection headers: "2 h 51 min", "51 min", or
@@ -887,7 +1077,8 @@ pub struct LyricRowGeom {
 }
 
 impl LyricRowGeom {
-    /// Scroll offset that centers the row, clamped to the content
+    /// Scroll offset that puts the row's center on the follow anchor
+    /// ([`LYRIC_ANCHOR_FRAC`] down the viewport), clamped to the content
     /// (where the drawer settles; the follow itself keeps the raw one).
     #[cfg(test)]
     pub(crate) fn center_y(&self) -> f32 {
@@ -898,7 +1089,7 @@ impl LyricRowGeom {
     /// the top (negative). The follow keeps this value so the next
     /// verse's step starts from the true center, not the clamped one.
     pub(crate) fn raw_center_y(&self) -> f32 {
-        self.top + self.h / 2.0 - self.view_h / 2.0
+        self.top + self.h / 2.0 - self.view_h * LYRIC_ANCHOR_FRAC
     }
 }
 
