@@ -79,6 +79,10 @@
   focus. Launching the app again also shows the main window.
 - The mini player always opens centered on the main window, and it
   closes at once with no flash of the player bar.
+- Artist pages: "Show more" is now "Show all", at the right end of
+  the Popular heading, with a little more space around it (#194).
+- Artist pages show YouTube Music's own song count and length in the
+  header, and "Show all" usually opens instantly (#194).
 - The player bar's blank space keeps the normal cursor; only its
   buttons and sliders show the pointing hand.
 - Lyrics: the current line is closer in size to the lines around it,
@@ -141,6 +145,8 @@
   playlist has another sort saved on the website.
 - Reordering one of your YouTube Music playlists by drag now saves the
   new order to YouTube Music too.
+- Artist "Show all" now lists every song of the artist's top songs,
+  not just the first 100 (#194).
 - One of your playlists opened from search or a pasted link now shows
   its full page (rename, delete, sort, search) like the sidebar (#185).
 - Other people's playlists show their length in hours and minutes

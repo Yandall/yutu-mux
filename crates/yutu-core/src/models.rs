@@ -256,6 +256,16 @@ pub struct ArtistShelf {
     pub more: Option<ShelfMore>,
 }
 
+/// An artist's full top songs list (every page of the shelf) and the
+/// song count its header states ("150 songs"): the server's own total,
+/// which can be a little above the rows (songs it cannot play are left
+/// out). `None` when the header gave no count.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ArtistSongList {
+    pub tracks: Vec<Track>,
+    pub total: Option<u32>,
+}
+
 /// Every carousel of an artist page plus its header (name, photo).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ArtistPage {

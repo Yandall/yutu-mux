@@ -349,10 +349,14 @@ impl InnertubeBackend {
     /// counts (`track_no`-style rank, durations, albums, and thumbs;
     /// see [`crate::raw_browse`]). The typed shelf behind
     /// [`Self::artist_top_songs`] only carries 5 songs; the shelf's
-    /// own browse id resolves the whole list (100 rows). Anonymous
-    /// (global counts, no personalization). Falls back to the typed
-    /// 5-song shelf when the raw list comes back empty.
-    pub async fn artist_top_full(&self, channel_id: &str) -> Result<Vec<Track>, String> {
+    /// own browse id resolves the whole list (every page) plus the
+    /// header's song count. Anonymous (global counts, no
+    /// personalization). Falls back to the typed 5-song shelf (no
+    /// count) when the raw list comes back empty.
+    pub async fn artist_top_full(
+        &self,
+        channel_id: &str,
+    ) -> Result<crate::models::ArtistSongList, String> {
         let browse_id = match &self.inner {
             Inner::Anonymous(client) => client
                 .get_artist(ArtistChannelID::from_raw(channel_id))
@@ -378,12 +382,15 @@ impl InnertubeBackend {
         };
         if let Some(browse) = browse_id {
             if let Ok(full) = crate::raw_browse::raw_shelf_tracklist(&browse).await {
-                if !full.is_empty() {
+                if !full.tracks.is_empty() {
                     return Ok(full);
                 }
             }
         }
-        self.artist_top_songs(channel_id).await
+        Ok(crate::models::ArtistSongList {
+            tracks: self.artist_top_songs(channel_id).await?,
+            total: None,
+        })
     }
 
     /// Live album tracklist in `track_no` order with play counts (see
@@ -1848,9 +1855,16 @@ impl<'q, 'a> ytmapi_rs::continuations::ParseFromContinuable<TolerantPlaylistQuer
 /// `None` on the last page or unparseable JSON.
 pub(crate) fn playlist_continuation_token(raw: &str) -> Option<String> {
     let value: serde_json::Value = serde_json::from_str(raw).ok()?;
-    let shelf = value.pointer(
-        "/contents/twoColumnBrowseResultsRenderer/secondaryContents/sectionListRenderer/contents/0/musicPlaylistShelfRenderer",
-    );
+    let shelf = value
+        .pointer(
+            "/contents/twoColumnBrowseResultsRenderer/secondaryContents/sectionListRenderer/contents/0/musicPlaylistShelfRenderer",
+        )
+        .or_else(|| {
+            // Artist song shelves can come in the single-column layout.
+            value.pointer(
+                "/contents/singleColumnBrowseResultsRenderer/tabs/0/tabRenderer/content/sectionListRenderer/contents/0/musicPlaylistShelfRenderer",
+            )
+        });
     let rows = shelf
         .and_then(|s| s.get("contents"))
         .or_else(|| {

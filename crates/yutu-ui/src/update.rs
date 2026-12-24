@@ -3145,6 +3145,7 @@ impl AppState {
                                 ids,
                             ) {
                                 self.artist_full.remove(&evicted);
+                                self.artist_full_count.remove(&evicted);
                             }
                         }
                     }
@@ -3281,15 +3282,16 @@ impl AppState {
                     self.artist_full_loading = None;
                 }
                 match result {
-                    Ok(tracks) => {
+                    Ok(list) => {
                         yutu_core::app_log::info(
                             "live-detail",
                             format_args!(
-                                "artist full arrived: {channel_id} ({} songs)",
-                                tracks.len()
+                                "artist full arrived: {channel_id} ({} songs, header {:?})",
+                                list.tracks.len(),
+                                list.total
                             ),
                         );
-                        let ids = self.merge_live_tracks(tracks);
+                        let ids = self.merge_live_tracks(list.tracks);
                         // Empty answers stay uncached (same retry rule
                         // as the head fetch).
                         if !ids.is_empty() {
@@ -3300,7 +3302,12 @@ impl AppState {
                                 ids,
                             ) {
                                 self.artist_full.remove(&evicted);
+                                self.artist_full_count.remove(&evicted);
                             }
+                            match list.total {
+                                Some(n) => self.artist_full_count.insert(channel_id.clone(), n),
+                                None => self.artist_full_count.remove(&channel_id),
+                            };
                             self.artist_full.insert(channel_id);
                         }
                     }
@@ -3398,6 +3405,8 @@ impl AppState {
                         }
                         #[cfg(feature = "innertube")]
                         tasks.extend(self.artist_page_fetch(&channel));
+                        #[cfg(feature = "innertube")]
+                        tasks.extend(self.artist_full_fetch(&channel));
                         if !tasks.is_empty() {
                             return iced::Task::batch(tasks);
                         }
@@ -3488,20 +3497,13 @@ impl AppState {
                 let _ = channel;
                 #[cfg(feature = "innertube")]
                 {
-                    // Full shelf on demand: cached full lists show
-                    // instantly, otherwise the head paints and the raw
-                    // shelf fetches behind skeleton rows.
+                    // The artist page already started the full list;
+                    // this covers routes opened directly (`ctl`) and a
+                    // retry after a failed fetch. Cached lists show
+                    // instantly, otherwise the head paints and the
+                    // rest loads behind skeleton rows.
                     if let Some(channel) = channel {
-                        if !self.artist_full.contains(&channel)
-                            && self.artist_full_loading.as_deref() != Some(channel.as_str())
-                        {
-                            self.artist_full_loading = Some(channel.clone());
-                            yutu_core::app_log::info(
-                                "live-detail",
-                                format_args!("artist full fetch: {channel}"),
-                            );
-                            tasks.push(Self::artist_full_task(channel));
-                        }
+                        tasks.extend(self.artist_full_fetch(&channel));
                     }
                 }
                 return iced::Task::batch(tasks);
