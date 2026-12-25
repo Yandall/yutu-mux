@@ -2276,6 +2276,9 @@ impl AppState {
             task = iced::Task::batch([task, self.set_np_fullscreen(false)]);
         }
         task = iced::Task::batch([task, self.sync_np_window()]);
+        // Fullscreen playback keeps the screen on (the sleep guard
+        // combines this with the playing state on its own thread).
+        yutu_desktop::sleep_guard::set_fullscreen(self.np_fullscreen || self.video.fullscreen);
         // A queue drag held the hover-expanded panel open: once it ends
         // (release, cancel), the panel follows the cursor again.
         if dragging && self.drag.is_none() {

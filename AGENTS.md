@@ -219,6 +219,9 @@
   restores the window. The hover player bar (`np_fs_bar`) slides up
   from the bottom edge. Esc leaves fullscreen before closing the
   drawer; anything that closes the drawer leaves fullscreen.
+  Fullscreen (this or the music video's) while playing keeps the
+  screen on (`sleep_guard::set_fullscreen`, after every update; the
+  guard thread adds a display hold to the sleep hold, same grace).
 - **History follows YouTube** (`yutu_core::server_history`,
   `history_rows`): signed in, the History page shows the account's
   YouTube Music history (`FEmusic_history`, raw signed-in POST with
