@@ -1396,6 +1396,7 @@ impl AppState {
             || self.drawer_anim != if self.drawer_open { 1.0 } else { 0.0 }
             || self.np_fs_anim != if self.np_fullscreen { 1.0 } else { 0.0 }
             || self.np_fs_bar != self.np_fs_bar_target()
+            || self.np_fs_top != self.np_fs_top_target()
             || self.search_expand != self.search_expand_target()
             || self.pl_search_expand != self.pl_search_expand_target()
             || self.drag_gap != self.drag_gap_target()

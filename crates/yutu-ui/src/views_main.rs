@@ -2655,6 +2655,28 @@ impl AppState {
         // hero and the lyrics; the lyrics provider lives in the options
         // menu now.
         let tab_bar = self.np_tab_bar();
+        if self.np_tabs.hidden {
+            // Tab panel closed (its open tab clicked again): the cover
+            // alone, as large as the page allows, the tab bar under it
+            // to bring the panel back.
+            let tab_bar: iced::Element<'_, Message> = container(tab_bar)
+                .width(iced::Length::Fixed(self.lyrics_col_w()))
+                .into();
+            let body: iced::Element<'_, Message> = container(
+                column![hero, tab_bar]
+                    .spacing(8)
+                    .align_x(iced::alignment::Horizontal::Center),
+            )
+            .width(Fill)
+            .height(Fill)
+            .align_x(iced::alignment::Horizontal::Center)
+            .align_y(iced::alignment::Vertical::Center)
+            .into();
+            let track_id = t.id.clone();
+            return mouse_area(body)
+                .on_right_press(Message::OpenContext(track_id))
+                .into();
+        }
         // Wide content: art and titles stay put on the left while only
         // the lyrics column scrolls (no sticky header needed).
         if self.np_two_col() {
@@ -4928,11 +4950,13 @@ impl AppState {
     }
 
     /// Fullscreen Now Playing's player bar: slides up from the bottom
-    /// window edge while the cursor is near it, back down after.
+    /// window edge while the cursor is near it, back down after. Gone
+    /// at once while a song is dragged: it would cover the bottom drop
+    /// slots and swallow their hover lanes.
     fn np_fs_bar_layer(&self) -> iced::Element<'_, Message> {
         use iced::widget::{column, container, Space};
         use iced::Fill;
-        if self.np_fs_bar <= 0.0 {
+        if self.np_fs_bar <= 0.0 || self.song_drag_held() {
             return Space::new().into();
         }
         let (side, _, _) = density_pads();
@@ -5587,18 +5611,21 @@ impl AppState {
     /// darkened toward the bottom so lyrics stay readable. Falls back to
     /// the plain card surface until the backdrop is ready.
     pub(crate) fn drawer_sheet(&self) -> iced::Element<'_, Message> {
+        use crate::np_tabs::faded;
         use iced::widget::{button, column, container, image, row, text, Space, Stack};
         use iced::Fill;
+        // Fullscreen hides the header until the cursor nears the top.
+        let top_fg = faded(tk().text, self.np_fs_top);
         let content = container(
             column![
                 row![
-                    button(ctrl_box(btn_icon("chevron-down", 14.0, tk().text)))
+                    button(ctrl_box(btn_icon("chevron-down", 14.0, top_fg)))
                         .style(icon_hover)
                         .on_press(Message::ToggleDrawer)
                         .padding(7),
                     text(self.language.now_playing())
                         .size(13)
-                        .color(tk().text_muted)
+                        .color(faded(tk().text_muted, self.np_fs_top))
                         .width(Fill),
                     button(ctrl_box(btn_icon(
                         if self.np_fullscreen {
@@ -5607,7 +5634,7 @@ impl AppState {
                             "maximize-2"
                         },
                         14.0,
-                        tk().text
+                        top_fg
                     )))
                     .style(icon_hover)
                     .on_press(Message::ToggleNpFullscreen)

@@ -312,6 +312,8 @@ pub struct AppState {
     pub(crate) np_window_full: bool,
     /// Fullscreen hover player bar slide 0 (hidden) .. 1 (shown).
     pub(crate) np_fs_bar: f32,
+    /// Fullscreen top controls reveal, 0..1 (`np_fs_top_target`).
+    pub(crate) np_fs_top: f32,
     /// Search fields grow while focused: focus flags come from the
     /// focus probe (Iced 0.14 text inputs have no focus callbacks),
     /// and the 0..1 expand values ease toward them on `Animate`.

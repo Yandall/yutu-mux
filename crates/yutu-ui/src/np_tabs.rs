@@ -76,7 +76,10 @@ impl NpTab {
 
 #[derive(Debug, Clone)]
 pub enum NpTabsMsg {
+    /// Open a tab (also reopens a hidden panel).
     Select(NpTab),
+    /// A tab bar click: the open tab closes the panel, any other opens.
+    Click(NpTab),
     /// Lyrics size step: `1` bigger, `-1` smaller, `0` default.
     LyricsSize(i8),
     MoreComments,
@@ -100,6 +103,9 @@ pub enum NpTabsMsg {
 #[derive(Default)]
 pub(crate) struct NpTabsUi {
     pub(crate) tab: NpTab,
+    /// The tab panel is closed (its open tab clicked again): the cover
+    /// takes the whole page until a tab is picked.
+    pub(crate) hidden: bool,
     /// Lyrics size step (see [`LYRICS_SIZE_MIN`]), saved.
     pub(crate) lyrics_size: i8,
     /// Song the fetched data below belongs to.
@@ -143,12 +149,18 @@ impl AppState {
     /// Lyrics tab open in Now Playing: the only time the lyrics follow
     /// scrolls (other tabs own the scroll area).
     pub(crate) fn np_lyrics_open(&self) -> bool {
-        self.drawer_open && self.np_tabs.tab == NpTab::Lyrics
+        self.drawer_open && self.np_tabs.tab == NpTab::Lyrics && !self.np_tabs.hidden
     }
 
     pub(crate) fn update_np_tabs(&mut self, msg: NpTabsMsg) -> iced::Task<Message> {
         match msg {
             NpTabsMsg::Select(tab) => self.select_np_tab(tab),
+            NpTabsMsg::Click(tab) if tab == self.np_tabs.tab && !self.np_tabs.hidden => {
+                self.np_tabs.hidden = true;
+                self.hovered_queue = None;
+                iced::Task::none()
+            }
+            NpTabsMsg::Click(tab) => self.select_np_tab(tab),
             NpTabsMsg::LyricsSize(step) => {
                 let size = if step == 0 {
                     0
@@ -260,7 +272,8 @@ impl AppState {
         }
         self.hovered_queue = None;
         let was = self.np_tabs.tab;
-        if was == tab {
+        let reopened = std::mem::take(&mut self.np_tabs.hidden);
+        if was == tab && !reopened {
             return iced::Task::none();
         }
         self.np_tabs.tab = tab;
@@ -318,6 +331,9 @@ impl AppState {
             let Some(Fetch::Ready(tabs)) = &self.np_tabs.tabs else {
                 return None;
             };
+            if self.np_tabs.hidden {
+                return None;
+            }
             match self.np_tabs.tab {
                 NpTab::Related if self.np_tabs.related.is_none() => {
                     let Some(browse) = tabs.related.clone() else {
@@ -410,6 +426,7 @@ impl AppState {
     pub(crate) fn np_tab_bar(&self) -> iced::Element<'_, Message> {
         use iced::widget::{button, column, container, row, text, Space};
         use iced::Fill;
+        let alpha = self.np_tab_bar_alpha();
         let tabs: Vec<iced::Element<'_, Message>> = self
             .np_tabs_shown()
             .into_iter()
@@ -420,21 +437,24 @@ impl AppState {
                     NpTab::Comments => self.language.np_tab_comments(),
                     NpTab::Related => self.language.np_tab_related(),
                 };
-                let selected = self.np_tabs.tab == tab;
+                let selected = self.np_tabs.tab == tab && !self.np_tabs.hidden;
                 let enabled = tab != NpTab::Comments || self.np_tabs.comments_available();
-                let color = if !enabled {
-                    tk().text_disabled
-                } else if selected {
-                    tk().text
-                } else {
-                    tk().text_muted
-                };
+                let color = faded(
+                    if !enabled {
+                        tk().text_disabled
+                    } else if selected {
+                        tk().text
+                    } else {
+                        tk().text_muted
+                    },
+                    alpha,
+                );
                 // Label width at 13px (the helper measures 16px), plus
                 // room on both sides; the underline spans all of it.
                 let w = text_line_width(&label) * 13.0 / 16.0 + 2.0 * NP_TAB_PAD_X + 4.0;
                 let line = container(Space::new())
                     .style(move |_: &iced::Theme| iced::widget::container::Style {
-                        background: selected.then(|| tk().text.into()),
+                        background: selected.then(|| faded(tk().text, alpha).into()),
                         ..Default::default()
                     })
                     .width(Fill)
@@ -459,7 +479,7 @@ impl AppState {
                     .width(iced::Length::Fixed(w))
                     .height(Fill);
                 let b = if enabled {
-                    b.on_press(Message::NpTabs(NpTabsMsg::Select(tab)))
+                    b.on_press(Message::NpTabs(NpTabsMsg::Click(tab)))
                 } else {
                     b
                 };
@@ -576,11 +596,11 @@ impl AppState {
         let n = items.len();
         let pos = self.queue.position().unwrap_or(0);
         let mut rows: Vec<iced::Element<'_, Message>> = vec![row![
-            Space::new().width(Fill),
             toggler(self.autoplay_enabled)
                 .label(self.language.autoplay())
                 .on_toggle(Message::SetAutoplay)
                 .style(red_toggle),
+            Space::new().width(Fill),
         ]
         .align_y(iced::alignment::Vertical::Center)
         .padding([0, 8])
@@ -976,12 +996,15 @@ impl AppState {
     /// floating below it while open.
     pub(crate) fn np_menu_button(&self) -> iced::Element<'_, Message> {
         use iced::widget::button;
-        let face: iced::Element<'_, Message> =
-            button(ctrl_box(btn_icon("ellipsis-vertical", 14.0, tk().text)))
-                .style(icon_hover)
-                .on_press(Message::OpenSelectMenu(SelectMenu::NowPlaying))
-                .padding(7)
-                .into();
+        let face: iced::Element<'_, Message> = button(ctrl_box(btn_icon(
+            "ellipsis-vertical",
+            14.0,
+            faded(tk().text, self.np_fs_top),
+        )))
+        .style(icon_hover)
+        .on_press(Message::OpenSelectMenu(SelectMenu::NowPlaying))
+        .padding(7)
+        .into();
         let menu = (self.sort_menu == Some(SelectMenu::NowPlaying)).then(|| self.np_menu_card());
         dropdown(face, menu).into()
     }
@@ -1083,5 +1106,13 @@ impl AppState {
                 .padding([10, 14])
                 .width(NP_MENU_W),
         )
+    }
+}
+
+/// `c` at `alpha` of its own opacity (the fullscreen top controls fade).
+pub(crate) fn faded(c: iced::Color, alpha: f32) -> iced::Color {
+    iced::Color {
+        a: c.a * alpha,
+        ..c
     }
 }

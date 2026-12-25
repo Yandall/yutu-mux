@@ -167,6 +167,7 @@ impl AppState {
             np_fs_anim: 0.0,
             np_window_full: false,
             np_fs_bar: 0.0,
+            np_fs_top: 1.0,
             search_focused: false,
             search_expand: 0.0,
             pl_search_focused: false,

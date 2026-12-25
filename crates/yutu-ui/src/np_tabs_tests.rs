@@ -84,7 +84,7 @@ fn lyrics_is_the_first_tab_and_the_bar_shows_all_four() {
     let msgs: Vec<Message> = sim.into_messages().collect();
     assert!(
         msgs.iter()
-            .any(|m| matches!(m, Message::NpTabs(NpTabsMsg::Select(NpTab::Related)))),
+            .any(|m| matches!(m, Message::NpTabs(NpTabsMsg::Click(NpTab::Related)))),
         "{msgs:?}"
     );
 }
@@ -501,4 +501,79 @@ fn play_now_hides_in_the_menu_of_the_playing_song() {
         crate::widgets::menu_groups(groups),
     );
     assert!(sim.find("Play now").is_ok());
+}
+
+#[test]
+fn fullscreen_player_bar_hides_while_a_song_is_dragged() {
+    let mut s = queue_of_three();
+    s.np_fs_anim = 1.0;
+    let size = iced::Size::new(1280.0, 800.0);
+    let _ = s.update(Message::WindowResized(size));
+    let _ = s.update(Message::CursorMoved(iced::Point::new(640.0, 790.0)));
+    assert_eq!(s.np_fs_bar_target(), 1.0);
+    let _ = s.update(Message::PanelHover(2));
+    let _ = s.update(Message::GlobalPress);
+    assert!(s.drag.is_some());
+    assert_eq!(s.np_fs_bar_target(), 0.0, "no bar over the drop slots");
+    let _ = s.update(Message::DragEnd);
+    assert!(s.drag.is_none());
+    assert_eq!(s.np_fs_bar_target(), 1.0, "back once the drag ends");
+}
+
+#[test]
+fn clicking_the_open_tab_hides_the_panel_for_the_cover() {
+    let mut s = playing();
+    land_tabs(&mut s, None);
+    let size = iced::Size::new(1600.0, 1000.0);
+    let _ = s.update(Message::WindowResized(size));
+    let normal = s.np_art_size();
+    let _ = s.update(Message::NpTabs(NpTabsMsg::Click(NpTab::Lyrics)));
+    assert!(s.np_tabs.hidden);
+    assert!(!s.np_lyrics_open(), "no lyrics follow behind the cover");
+    assert!(s.np_art_size() > normal, "the cover takes the page");
+    // The tab bar stays to bring it back; the page renders.
+    let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), size, s.view());
+    let _ = sim.click("Related");
+    let msgs: Vec<Message> = sim.into_messages().collect();
+    assert!(
+        msgs.iter()
+            .any(|m| matches!(m, Message::NpTabs(NpTabsMsg::Click(NpTab::Related)))),
+        "{msgs:?}"
+    );
+    // Any tab click reopens; the same tab again too.
+    let _ = s.update(Message::NpTabs(NpTabsMsg::Click(NpTab::Related)));
+    assert!(!s.np_tabs.hidden);
+    assert_eq!(s.np_tabs.tab, NpTab::Related);
+    let _ = s.update(Message::NpTabs(NpTabsMsg::Click(NpTab::Related)));
+    assert!(s.np_tabs.hidden);
+    let _ = s.update(Message::NpTabs(NpTabsMsg::Click(NpTab::Related)));
+    assert!(!s.np_tabs.hidden);
+    // `ctl np-tab` (Select) only ever opens.
+    let _ = s.update(Message::NpTabs(NpTabsMsg::Select(NpTab::Related)));
+    assert!(!s.np_tabs.hidden);
+}
+
+#[test]
+fn fullscreen_top_controls_show_only_near_the_top() {
+    let mut s = playing();
+    let size = iced::Size::new(1600.0, 1000.0);
+    let _ = s.update(Message::WindowResized(size));
+    let _ = s.update(Message::CursorMoved(iced::Point::new(800.0, 600.0)));
+    assert_eq!(s.np_fs_top_target(), 1.0, "windowed: always shown");
+    s.np_fullscreen = true;
+    s.np_fs_anim = 1.0;
+    assert_eq!(s.np_fs_top_target(), 0.0);
+    let _ = s.update(Message::CursorMoved(iced::Point::new(1500.0, 40.0)));
+    assert_eq!(s.np_fs_top_target(), 1.0);
+    let _ = s.update(Message::OpenSelectMenu(SelectMenu::NowPlaying));
+    let _ = s.update(Message::CursorMoved(iced::Point::new(800.0, 600.0)));
+    assert_eq!(s.np_fs_top_target(), 1.0, "the open menu keeps them up");
+    let _ = s.update(Message::CloseContext);
+    assert_eq!(s.np_fs_top_target(), 0.0);
+    s.np_fs_top = 0.0;
+    assert_eq!(s.np_tab_bar_alpha(), 0.0);
+    // Under the cover (panel hidden) the tab bar always shows.
+    s.np_tabs.hidden = true;
+    assert_eq!(s.np_tab_bar_alpha(), 1.0);
+    let _ = iced_test::Simulator::with_size(iced::Settings::default(), size, s.view());
 }

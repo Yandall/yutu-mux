@@ -543,7 +543,12 @@
   button, then a divider and the playing song's own actions
   (`song_menu_groups`, no Play now or Lyrics). Up next shows only in
   fullscreen (reorders through the queue drag, `np_drag_list`; carries
-  the Autoplay switch). The song's `next` tabs are read once per song while Now
+  the Autoplay switch). Clicking the open tab hides the panel
+  (`NpTabsMsg::Click`, `np_tabs.hidden`: cover sized to the page, tab
+  bar under it; `Select`, used by `ctl np-tab`, only opens). Settled
+  fullscreen fades the sheet header and the top tab bar until the
+  cursor is within `NP_FS_TOP_BAND` of the top (`np_fs_top`). The
+  song's `next` tabs are read once per song while Now
   Playing shows (`np_tabs_sync`); Comments is grayed out until they say
   the song has comments (server marks the tab unselectable when not).
   Comments and Related fetch only when their tab opens. Lyrics follow

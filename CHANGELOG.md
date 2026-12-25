@@ -7,6 +7,10 @@
 - Now Playing tabs: Lyrics, Comments (grayed out when a song has none),
   Related from YouTube Music and, in full screen, Up next (`ctl np-tab`).
 - Up next reorders by dragging and carries the Autoplay switch (#222).
+- Click the open Now Playing tab again to hide it and show the cover
+  across the whole page; any tab brings it back (#222).
+- Full screen Now Playing hides its top buttons and tabs until the
+  cursor nears the top (#222).
 - Now Playing options menu (top right): lyrics provider, romaji, lyrics
   text size (`ctl lyrics size`) and the playing song's actions (#222).
 - Add to playlist dialog: song and album menus open a searchable list
@@ -188,6 +192,7 @@
 
 - Clicking blank space inside a menu or dialog no longer closes it (#222).
 - Song menus no longer offer Play now for the song already playing (#222).
+- Full screen Now Playing hides the player bar while you drag a song (#222).
 - Lower memory use: with romaji on, the Japanese dictionary is only
   open while new lyrics are romanized (up to ~115 MB less).
 - Lower memory use with Japanese or styled song titles: missing
