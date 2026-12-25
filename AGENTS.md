@@ -540,7 +540,10 @@
   where the provider stepper was; the provider, romaji switch and
   lyrics size (`lyrics_size` pref, scales `lyric_text_scale`) live in
   the `⋮` options menu (`SelectMenu::NowPlaying`) beside the fullscreen
-  button. The song's `next` tabs are read once per song while Now
+  button, then a divider and the playing song's own actions
+  (`song_menu_groups`, no Play now or Lyrics). Up next shows only in
+  fullscreen (reorders through the queue drag, `np_drag_list`; carries
+  the Autoplay switch). The song's `next` tabs are read once per song while Now
   Playing shows (`np_tabs_sync`); Comments is grayed out until they say
   the song has comments (server marks the tab unselectable when not).
   Comments and Related fetch only when their tab opens. Lyrics follow
@@ -557,7 +560,9 @@
   anchor; dismiss via scrim left-click or Esc; right-clicking another row
   moves the menu in one step (scrim sets no right-press handler).
 - Context menu placement: cursor-anchored, clamped on screen, frozen on
-  open.
+  open. Menu and dialog cards go through `click_shield` so blank card
+  areas never reach the dismiss scrim; song menus never offer Play now
+  for the song already playing.
 - Add to playlist (`save_to_playlist.rs`, `ctl save-to`): song and
   album menus open a modal dialog (search field, whole-row toggles with
   a round check: hollow ring off, filled accent disc + `check` on) that

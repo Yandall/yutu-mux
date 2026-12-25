@@ -73,7 +73,8 @@ fn sim(s: &AppState) -> iced_test::Simulator<'_, Message> {
 
 #[test]
 fn lyrics_is_the_first_tab_and_the_bar_shows_all_four() {
-    let s = playing();
+    let mut s = playing();
+    s.np_fullscreen = true;
     assert_eq!(s.np_tabs.tab, NpTab::Lyrics);
     let mut sim = sim(&s);
     for label in ["Up next", "Lyrics", "Comments", "Related"] {
@@ -250,13 +251,13 @@ fn related_songs_land_in_the_catalog_and_play() {
     );
 }
 
-#[test]
-fn up_next_lists_the_rest_of_the_queue_then_autoplay() {
+fn queue_of_three() -> AppState {
     let mut s = test_state();
     for (id, title) in [
         ("aaaaaaaaaa1", "Played"),
         (SONG, "Now"),
         ("ccccccccc03", "Later"),
+        ("eeeeeeeee05", "Last"),
     ] {
         s.queue.push(track(id, title));
     }
@@ -264,7 +265,15 @@ fn up_next_lists_the_rest_of_the_queue_then_autoplay() {
     s.autoplay = vec![track("ddddddddd04", "Radio pick")];
     s.drawer_open = true;
     s.drawer_anim = 1.0;
+    s.np_fullscreen = true;
     select(&mut s, NpTab::UpNext);
+    s
+}
+
+#[test]
+fn up_next_lists_the_rest_of_the_queue_then_autoplay() {
+    let s = queue_of_three();
+    assert_eq!(s.np_tabs.tab, NpTab::UpNext);
     // The tab body alone (the queue panel beside it lists every song).
     let mut sim = iced_test::Simulator::with_size(
         iced::Settings::default(),
@@ -274,12 +283,82 @@ fn up_next_lists_the_rest_of_the_queue_then_autoplay() {
     assert!(sim.find("Now").is_ok());
     assert!(sim.find("Played").is_err(), "songs already played stay out");
     assert!(sim.find("Later").is_ok());
-    assert!(sim.find("Autoplay").is_ok());
     assert!(sim.find("Radio pick").is_ok());
-    let _ = sim.click("Later");
+}
+
+#[test]
+fn up_next_rows_click_to_play_and_drag_to_reorder() {
+    let mut s = queue_of_three();
+    // A clean press and release on a row plays it (the queue drag).
+    let _ = s.update(Message::PanelHover(2));
+    let _ = s.update(Message::GlobalPress);
+    assert!(s.drag.is_some(), "the row arms a drag");
+    let _ = s.update(Message::DragEnd);
+    assert_eq!(s.queue.position(), Some(2));
+    // A drag moves the row: "Last" before "Later".
+    let _ = s.update(Message::PanelHover(3));
+    let _ = s.update(Message::GlobalPress);
+    let _ = s.update(Message::DragSlot(2));
+    assert!(s.dragging());
+    // The live list (gap + lanes) renders.
+    let _ = iced_test::Simulator::with_size(
+        iced::Settings::default(),
+        iced::Size::new(560.0, 800.0),
+        s.np_up_next(),
+    );
+    let _ = s.update(Message::DragEnd);
+    let titles: Vec<&str> = s.queue.items().iter().map(|t| t.title.as_str()).collect();
+    assert_eq!(titles, ["Played", "Now", "Last", "Later"]);
+    // Heart and menu buttons never arm a drag.
+    let _ = s.update(Message::PanelHover(2));
+    let _ = s.update(Message::RemoveHover(Some(2)));
+    let _ = s.update(Message::GlobalPress);
+    assert!(s.drag.is_none());
+}
+
+#[test]
+fn up_next_only_shows_in_fullscreen() {
+    let mut s = playing();
+    assert!(sim(&s).find("Up next").is_err() || s.queue_list_visible());
+    assert!(!s.np_tabs_shown().contains(&NpTab::UpNext));
+    select(&mut s, NpTab::UpNext);
+    assert_eq!(s.np_tabs.tab, NpTab::Lyrics, "not outside fullscreen");
+    s.np_fullscreen = true;
+    select(&mut s, NpTab::UpNext);
+    assert_eq!(s.np_tabs.tab, NpTab::UpNext);
+    // Leaving fullscreen falls back to the lyrics.
+    s.np_fullscreen = false;
+    select(&mut s, NpTab::Lyrics);
+    assert_eq!(s.np_tabs.tab, NpTab::Lyrics);
+    s.np_fullscreen = true;
+    select(&mut s, NpTab::UpNext);
+    s.np_fullscreen = false;
+    let _ = s.update(Message::NoOp);
+    assert_eq!(s.np_tabs.tab, NpTab::Lyrics);
+}
+
+#[test]
+fn clicks_on_blank_menu_areas_keep_menus_open() {
+    let mut s = playing();
+    s.catalog
+        .insert(SONG.into(), track(SONG, "Bohemian Rhapsody"));
+    let _ = s.update(Message::OpenSelectMenu(SelectMenu::NowPlaying));
+    let mut sim = sim(&s);
+    let _ = sim.click("Lyrics size");
     let msgs: Vec<Message> = sim.into_messages().collect();
     assert!(
-        msgs.iter().any(|m| matches!(m, Message::QueueJump(2))),
+        !msgs.iter().any(|m| matches!(m, Message::CloseContext)),
+        "{msgs:?}"
+    );
+    // The song menu's header (title text, no button) too.
+    let _ = s.update(Message::CloseContext);
+    let _ = s.update(Message::OpenContext(SONG.into()));
+    assert!(s.context_menu.is_some());
+    let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), SIZE, s.view());
+    let _ = sim.click("Queen");
+    let msgs: Vec<Message> = sim.into_messages().collect();
+    assert!(
+        !msgs.iter().any(|m| matches!(m, Message::CloseContext)),
         "{msgs:?}"
     );
 }
@@ -301,7 +380,7 @@ fn lyrics_follow_runs_only_on_the_lyrics_tab() {
         },
     );
     s.position_secs = 31.0;
-    select(&mut s, NpTab::UpNext);
+    select(&mut s, NpTab::Related);
     s.lyrics_follow_at = None;
     let _ = s.lyric_follow_task();
     assert!(s.lyrics_follow_at.is_none(), "no follow under another tab");
@@ -363,6 +442,7 @@ fn options_menu_holds_provider_romaji_and_size() {
 fn control_switches_tabs_and_reports_them() {
     let mut s = playing();
     land_tabs(&mut s, None);
+    s.np_fullscreen = true;
     let _ = s.update(Message::NpTabs(NpTabsMsg::Select(
         NpTab::from_name("up-next").unwrap(),
     )));
@@ -372,4 +452,53 @@ fn control_switches_tabs_and_reports_them() {
     for tab in NpTab::ALL {
         assert_eq!(NpTab::from_name(tab.name()), Some(tab));
     }
+}
+
+#[test]
+fn options_menu_ends_with_the_songs_actions() {
+    let mut s = playing();
+    let _ = s.update(Message::OpenSelectMenu(SelectMenu::NowPlaying));
+    let mut sim = iced_test::Simulator::with_size(
+        iced::Settings::default(),
+        iced::Size::new(400.0, 900.0),
+        s.np_menu_card(),
+    );
+    assert!(sim.find("Lyrics size").is_ok());
+    assert!(sim.find("Play next").is_ok());
+    assert!(sim.find("Add to queue").is_ok());
+    assert!(sim.find("Go to album").is_ok());
+    assert!(sim.find("Song info").is_ok());
+    assert!(sim.find("Play now").is_err(), "the song already plays");
+    assert!(sim.find("Lyrics").is_err(), "the page shows the lyrics");
+    let _ = sim.click("Play next");
+    let msgs: Vec<Message> = sim.into_messages().collect();
+    assert!(
+        msgs.iter()
+            .any(|m| matches!(m, Message::PlayNext(id) if id == SONG)),
+        "{msgs:?}"
+    );
+}
+
+#[test]
+fn play_now_hides_in_the_menu_of_the_playing_song() {
+    let mut s = queue_of_three();
+    s.drawer_open = false;
+    s.drawer_anim = 0.0;
+    let _ = s.update(Message::OpenContext(SONG.into()));
+    let groups = s.song_menu_groups(&track(SONG, "Now"), true);
+    let mut sim = iced_test::Simulator::with_size(
+        iced::Settings::default(),
+        iced::Size::new(400.0, 900.0),
+        crate::widgets::menu_groups(groups),
+    );
+    assert!(sim.find("Play now").is_err());
+    assert!(sim.find("Lyrics").is_ok());
+    drop(sim);
+    let groups = s.song_menu_groups(&track("ccccccccc03", "Later"), true);
+    let mut sim = iced_test::Simulator::with_size(
+        iced::Settings::default(),
+        iced::Size::new(400.0, 900.0),
+        crate::widgets::menu_groups(groups),
+    );
+    assert!(sim.find("Play now").is_ok());
 }

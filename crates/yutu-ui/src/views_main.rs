@@ -686,17 +686,23 @@ impl AppState {
         let (ghost, gx, gy): (iced::Element<'_, Message>, f32, f32) =
             if let Some(drag) = self.drag.filter(|d| d.live) {
                 let t = self.queue.items().get(drag.from)?.clone();
-                let gw = (self.right_w - 20.0).clamp(160.0, 600.0);
                 let ww = self.window.map(|s| s.width).unwrap_or(1280.0);
                 let press_x = self.press_snap.as_ref().and_then(|s| s.pos.map(|p| p.x));
-                let (gx, gy) = drag_ghost_pos(
-                    self.cursor,
-                    self.window,
-                    gw,
-                    QUEUE_ROW_H,
-                    press_x,
-                    ww - self.right_w + 10.0,
-                )?;
+                // A drag from Now Playing's Up next rides that list (its
+                // rows sit centered in the scroll area, `lyrics_col_w`
+                // wide), else the queue panel.
+                let (gw, left) = match self.np_drag_list() {
+                    Some(view) => {
+                        let w = self.lyrics_col_w().min(view.bounds.width);
+                        (w, view.bounds.x + (view.bounds.width - w) / 2.0)
+                    }
+                    None => (
+                        (self.right_w - 20.0).clamp(160.0, 600.0),
+                        ww - self.right_w + 10.0,
+                    ),
+                };
+                let (gx, gy) =
+                    drag_ghost_pos(self.cursor, self.window, gw, QUEUE_ROW_H, press_x, left)?;
                 let ghost: iced::Element<'_, Message> = container(
                     row![
                         self.thumb(&t),
@@ -3113,6 +3119,20 @@ impl AppState {
         press: Message,
         right: Message,
     ) -> iced::Element<'a, Message> {
+        self.home_card_styled(art, title, sub, press, right, card_button)
+    }
+
+    /// [`Self::home_card`] with its own button style (see-through over
+    /// the Now Playing backdrop).
+    pub(crate) fn home_card_styled<'a>(
+        &'a self,
+        art: iced::Element<'a, Message>,
+        title: String,
+        sub: String,
+        press: Message,
+        right: Message,
+        style: fn(&iced::Theme, iced::widget::button::Status) -> iced::widget::button::Style,
+    ) -> iced::Element<'a, Message> {
         use iced::widget::text::Wrapping;
         use iced::widget::{column, mouse_area};
         use iced::Fill;
@@ -3137,7 +3157,7 @@ impl AppState {
                 .padding(8)
                 .width(Fill),
             )
-            .style(card_button)
+            .style(style)
             .on_press(press)
             .padding(0)
             .width(iced::Length::Fixed(HOME_CARD_W))
@@ -4969,100 +4989,7 @@ impl AppState {
         }
         if let Some(menu_id) = self.context_menu.clone() {
             if let Some(t) = self.find_track(&menu_id) {
-                let (heart_color, heart) = if self.liked.contains(&t.id) {
-                    (tk().accent, self.language.remove_from_favorites())
-                } else {
-                    (tk().text_muted, self.language.add_to_favorites())
-                };
-                // Grouped like YouTube Music: play, library, go to,
-                // then removals (dividers between, `menu_groups`).
-                let play_group: Vec<iced::Element<'_, Message>> = vec![
-                    menu_item(
-                        "play",
-                        self.language.play_now(),
-                        Message::PlayNow(t.id.clone()),
-                    ),
-                    menu_item(
-                        "list-plus",
-                        self.language.play_next(),
-                        Message::PlayNext(t.id.clone()),
-                    ),
-                    menu_item(
-                        "plus",
-                        self.language.add_to_queue(),
-                        Message::QueueTrack(t.id.clone()),
-                    ),
-                    menu_item(
-                        "radio",
-                        self.language.start_mix(),
-                        Message::StartRadio(t.id.clone()),
-                    ),
-                ];
-                let disliked = self.disliked.contains(&t.id);
-                let (thumb_color, thumb_label) = if disliked {
-                    (tk().accent, self.language.recommend_again())
-                } else {
-                    (tk().text_muted, self.language.dont_recommend())
-                };
-                let mut library_group: Vec<iced::Element<'_, Message>> = vec![
-                    menu_row(
-                        heart_icon(self.liked.contains(&t.id), 14.0, heart_color),
-                        heart,
-                        Message::Like(t.id.clone()),
-                    ),
-                    menu_row(
-                        thumbs_down_icon(disliked, 14.0, thumb_color),
-                        thumb_label,
-                        Message::Dislike(t.id.clone()),
-                    ),
-                ];
-                // Playlists open the Add to playlist dialog (search,
-                // toggle membership there; the menu closes).
-                library_group.push(menu_item(
-                    "list-plus",
-                    self.language.add_to_playlist(),
-                    Message::Save(SaveMsg::Open(SaveTarget::Song(t.id.clone()))),
-                ));
-                if let Some(url) = yutu_core::share::song_link(&t.id) {
-                    library_group.push(menu_item(
-                        "link",
-                        self.language.copy_link(),
-                        Message::CopyLink(url),
-                    ));
-                }
-                let go_group: Vec<iced::Element<'_, Message>> = vec![
-                    menu_item(
-                        "disc",
-                        self.language.go_to_album(),
-                        Message::OpenTrackAlbum(t.id.clone()),
-                    ),
-                    menu_item(
-                        "user-round",
-                        self.language.go_to_artist(),
-                        Message::OpenTrackArtist(t.id.clone()),
-                    ),
-                    menu_item(
-                        "mic",
-                        self.language.lyrics_menu(),
-                        Message::OpenLyrics(t.id.clone()),
-                    ),
-                    menu_item(
-                        "info",
-                        self.language.song_info(),
-                        Message::Info(InfoMsg::Open(InfoTarget::Song(t.id.clone()))),
-                    ),
-                ];
-                let mut remove_group: Vec<iced::Element<'_, Message>> = Vec::new();
-                // Autoplay songs have no menu remove: the queue panel's
-                // hover button removes them.
-                if self.queue.items().iter().any(|q| q.id == t.id) {
-                    remove_group.push(menu_item(
-                        "trash",
-                        self.language.remove_from_queue(),
-                        Message::RemoveFromQueue(t.id.clone()),
-                    ));
-                }
-                let groups = vec![play_group, library_group, go_group, remove_group];
+                let groups = self.song_menu_groups(&t, true);
                 let menu = container(
                     column![
                         row![
@@ -5102,7 +5029,7 @@ impl AppState {
                     iced::widget::Space::new().height(iced::Length::Fixed(my)),
                     row![
                         iced::widget::Space::new().width(iced::Length::Fixed(mx)),
-                        menu,
+                        click_shield(menu),
                     ],
                 ])
                 .width(Fill)
@@ -5221,7 +5148,7 @@ impl AppState {
                     iced::widget::Space::new().height(iced::Length::Fixed(my)),
                     row![
                         iced::widget::Space::new().width(iced::Length::Fixed(mx)),
-                        pl_menu,
+                        click_shield(pl_menu),
                     ],
                 ])
                 .width(Fill)
@@ -5529,7 +5456,7 @@ impl AppState {
                     iced::widget::Space::new().height(iced::Length::Fixed(my)),
                     row![
                         iced::widget::Space::new().width(iced::Length::Fixed(mx)),
-                        coll_menu,
+                        click_shield(coll_menu),
                     ],
                 ])
                 .width(Fill)
@@ -5810,5 +5737,116 @@ impl AppState {
         .width(Fill)
         .height(Fill)
         .into()
+    }
+
+    /// A song's menu actions, grouped like YouTube Music (play,
+    /// library, go to, removals; `menu_groups` puts dividers between).
+    /// Play now hides on the song already playing; the Now Playing
+    /// options menu leaves Lyrics out (`with_lyrics`).
+    pub(crate) fn song_menu_groups(
+        &self,
+        t: &Track,
+        with_lyrics: bool,
+    ) -> Vec<Vec<iced::Element<'_, Message>>> {
+        let (heart_color, heart) = if self.liked.contains(&t.id) {
+            (tk().accent, self.language.remove_from_favorites())
+        } else {
+            (tk().text_muted, self.language.add_to_favorites())
+        };
+        // Grouped like YouTube Music: play, library, go to,
+        // then removals (dividers between, `menu_groups`).
+        let mut play_group: Vec<iced::Element<'_, Message>> = Vec::new();
+        // Play now is pointless on the song already playing.
+        if self.queue.current().map(|c| c.id.as_str()) != Some(t.id.as_str()) {
+            play_group.push(menu_item(
+                "play",
+                self.language.play_now(),
+                Message::PlayNow(t.id.clone()),
+            ));
+        }
+        play_group.extend([
+            menu_item(
+                "list-plus",
+                self.language.play_next(),
+                Message::PlayNext(t.id.clone()),
+            ),
+            menu_item(
+                "plus",
+                self.language.add_to_queue(),
+                Message::QueueTrack(t.id.clone()),
+            ),
+            menu_item(
+                "radio",
+                self.language.start_mix(),
+                Message::StartRadio(t.id.clone()),
+            ),
+        ]);
+        let disliked = self.disliked.contains(&t.id);
+        let (thumb_color, thumb_label) = if disliked {
+            (tk().accent, self.language.recommend_again())
+        } else {
+            (tk().text_muted, self.language.dont_recommend())
+        };
+        let mut library_group: Vec<iced::Element<'_, Message>> = vec![
+            menu_row(
+                heart_icon(self.liked.contains(&t.id), 14.0, heart_color),
+                heart,
+                Message::Like(t.id.clone()),
+            ),
+            menu_row(
+                thumbs_down_icon(disliked, 14.0, thumb_color),
+                thumb_label,
+                Message::Dislike(t.id.clone()),
+            ),
+        ];
+        // Playlists open the Add to playlist dialog (search,
+        // toggle membership there; the menu closes).
+        library_group.push(menu_item(
+            "list-plus",
+            self.language.add_to_playlist(),
+            Message::Save(SaveMsg::Open(SaveTarget::Song(t.id.clone()))),
+        ));
+        if let Some(url) = yutu_core::share::song_link(&t.id) {
+            library_group.push(menu_item(
+                "link",
+                self.language.copy_link(),
+                Message::CopyLink(url),
+            ));
+        }
+        let mut go_group: Vec<iced::Element<'_, Message>> = vec![
+            menu_item(
+                "disc",
+                self.language.go_to_album(),
+                Message::OpenTrackAlbum(t.id.clone()),
+            ),
+            menu_item(
+                "user-round",
+                self.language.go_to_artist(),
+                Message::OpenTrackArtist(t.id.clone()),
+            ),
+        ];
+        if with_lyrics {
+            go_group.push(menu_item(
+                "mic",
+                self.language.lyrics_menu(),
+                Message::OpenLyrics(t.id.clone()),
+            ));
+        }
+        go_group.push(menu_item(
+            "info",
+            self.language.song_info(),
+            Message::Info(InfoMsg::Open(InfoTarget::Song(t.id.clone()))),
+        ));
+        let mut remove_group: Vec<iced::Element<'_, Message>> = Vec::new();
+        // Autoplay songs have no menu remove: the queue panel's
+        // hover button removes them.
+        if self.queue.items().iter().any(|q| q.id == t.id) {
+            remove_group.push(menu_item(
+                "trash",
+                self.language.remove_from_queue(),
+                Message::RemoveFromQueue(t.id.clone()),
+            ));
+        }
+        vec![play_group, library_group, go_group, remove_group]
     }
 }

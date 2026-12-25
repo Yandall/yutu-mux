@@ -35,6 +35,10 @@ const AVATAR: f32 = 32.0;
 const COMMENT_PITCH: f32 = 96.0;
 /// Tab bar height (label row plus the selection line).
 pub(crate) const NP_TAB_BAR_H: f32 = 36.0;
+/// Widest column of a Related song shelf.
+const RELATED_COL_W: f32 = 380.0;
+/// Room on each side of a tab label.
+const NP_TAB_PAD_X: f32 = 18.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum NpTab {
@@ -249,9 +253,12 @@ impl AppState {
     }
 
     fn select_np_tab(&mut self, tab: NpTab) -> iced::Task<Message> {
-        if tab == NpTab::Comments && !self.np_tabs.comments_available() {
+        if tab == NpTab::Comments && !self.np_tabs.comments_available()
+            || tab == NpTab::UpNext && !self.np_fullscreen
+        {
             return iced::Task::none();
         }
+        self.hovered_queue = None;
         let was = self.np_tabs.tab;
         if was == tab {
             return iced::Task::none();
@@ -277,6 +284,15 @@ impl AppState {
         let current = self.queue.current().map(|t| t.id.clone());
         if self.np_tabs.song != current {
             self.np_tabs.reset_for(current.clone());
+        }
+        // Up next lives in fullscreen only (the queue panel shows the
+        // queue otherwise).
+        if self.np_tabs.tab == NpTab::UpNext && !self.np_fullscreen {
+            self.np_tabs.tab = NpTab::Lyrics;
+            self.drawer_scroll = 0.0;
+            self.drawer_content_h = None;
+            self.lyrics_follow = true;
+            self.lyrics_follow_at = None;
         }
         let id = current?;
         if !self.drawer_open {
@@ -379,71 +395,81 @@ impl AppState {
 
     // ---- views ----
 
-    /// The four tab buttons over a hairline, the open one underlined.
-    /// Comments is grayed out (no press) when the song has none.
+    /// Tabs shown right now: Up next only in fullscreen Now Playing
+    /// (the queue panel shows it otherwise).
+    pub(crate) fn np_tabs_shown(&self) -> Vec<NpTab> {
+        NpTab::ALL
+            .into_iter()
+            .filter(|t| *t != NpTab::UpNext || self.np_fullscreen)
+            .collect()
+    }
+
+    /// The tab labels, centered, each as wide as its label; only the
+    /// open one is underlined. Comments is grayed out (no press) when
+    /// the song has none.
     pub(crate) fn np_tab_bar(&self) -> iced::Element<'_, Message> {
         use iced::widget::{button, column, container, row, text, Space};
         use iced::Fill;
-        let tabs = NpTab::ALL.map(|tab| {
-            let label = match tab {
-                NpTab::UpNext => self.language.np_tab_up_next(),
-                NpTab::Lyrics => self.language.np_tab_lyrics(),
-                NpTab::Comments => self.language.np_tab_comments(),
-                NpTab::Related => self.language.np_tab_related(),
-            };
-            let selected = self.np_tabs.tab == tab;
-            let enabled = tab != NpTab::Comments || self.np_tabs.comments_available();
-            let color = if !enabled {
-                tk().text_disabled
-            } else if selected {
-                tk().text
-            } else {
-                tk().text_muted
-            };
-            let line = container(Space::new())
-                .style(move |_: &iced::Theme| iced::widget::container::Style {
-                    background: selected.then(|| tk().text.into()),
-                    ..Default::default()
-                })
-                .width(Fill)
-                .height(iced::Length::Fixed(2.0));
-            let face = column![
-                container(
-                    text(label)
-                        .size(13)
-                        .font(medium_font())
-                        .color(color)
-                        .wrapping(iced::widget::text::Wrapping::None),
-                )
-                .width(Fill)
-                .height(Fill)
-                .clip(true)
-                .align_x(iced::alignment::Horizontal::Center)
-                .align_y(iced::alignment::Vertical::Center),
-                line,
-            ];
-            let b = button(face)
-                .style(|_, _| iced::widget::button::Style::default())
-                .padding(0)
-                .width(Fill)
-                .height(Fill);
-            let b = if enabled {
-                b.on_press(Message::NpTabs(NpTabsMsg::Select(tab)))
-            } else {
-                b
-            };
-            b.into()
-        });
-        let hairline = container(Space::new())
-            .style(|_: &iced::Theme| iced::widget::container::Style {
-                background: Some(tk().outline.into()),
-                ..Default::default()
+        let tabs: Vec<iced::Element<'_, Message>> = self
+            .np_tabs_shown()
+            .into_iter()
+            .map(|tab| {
+                let label = match tab {
+                    NpTab::UpNext => self.language.np_tab_up_next(),
+                    NpTab::Lyrics => self.language.np_tab_lyrics(),
+                    NpTab::Comments => self.language.np_tab_comments(),
+                    NpTab::Related => self.language.np_tab_related(),
+                };
+                let selected = self.np_tabs.tab == tab;
+                let enabled = tab != NpTab::Comments || self.np_tabs.comments_available();
+                let color = if !enabled {
+                    tk().text_disabled
+                } else if selected {
+                    tk().text
+                } else {
+                    tk().text_muted
+                };
+                // Label width at 13px (the helper measures 16px), plus
+                // room on both sides; the underline spans all of it.
+                let w = text_line_width(&label) * 13.0 / 16.0 + 2.0 * NP_TAB_PAD_X + 4.0;
+                let line = container(Space::new())
+                    .style(move |_: &iced::Theme| iced::widget::container::Style {
+                        background: selected.then(|| tk().text.into()),
+                        ..Default::default()
+                    })
+                    .width(Fill)
+                    .height(iced::Length::Fixed(2.0));
+                let face = column![
+                    container(
+                        text(label)
+                            .size(13)
+                            .font(medium_font())
+                            .color(color)
+                            .wrapping(iced::widget::text::Wrapping::None),
+                    )
+                    .width(Fill)
+                    .height(Fill)
+                    .align_x(iced::alignment::Horizontal::Center)
+                    .align_y(iced::alignment::Vertical::Center),
+                    line,
+                ];
+                let b = button(face)
+                    .style(|_, _| iced::widget::button::Style::default())
+                    .padding(0)
+                    .width(iced::Length::Fixed(w))
+                    .height(Fill);
+                let b = if enabled {
+                    b.on_press(Message::NpTabs(NpTabsMsg::Select(tab)))
+                } else {
+                    b
+                };
+                b.into()
             })
-            .width(Fill)
-            .height(iced::Length::Fixed(1.0));
-        column![row(tabs).spacing(4).height(Fill), hairline,]
+            .collect();
+        container(row(tabs).spacing(8).height(Fill))
             .width(Fill)
             .height(iced::Length::Fixed(NP_TAB_BAR_H))
+            .align_x(iced::alignment::Horizontal::Center)
             .into()
     }
 
@@ -472,7 +498,7 @@ impl AppState {
                 .direction(scrollable::Direction::Vertical(slim_bar()))
                 .style(move |t, s| slim_scroll_alpha(t, s, self.scroll_opacity(NP_TAB_SCROLL)))
                 .id(iced::widget::Id::new(NP_TAB_SCROLL))
-                .on_scroll(|v| Message::Scrolled(NP_TAB_SCROLL, v.absolute_offset().y))
+                .on_scroll(|v| Message::ScrolledView(NP_TAB_SCROLL, ScrollView::from_viewport(v)))
                 .height(iced::Fill),
         )
         .height(iced::Fill)
@@ -526,7 +552,7 @@ impl AppState {
                 .align_y(iced::alignment::Vertical::Center)
                 .padding(8),
             )
-            .style(row_bg(hovered))
+            .style(glass_row_bg(hovered))
             .width(Fill)
             .height(iced::Length::Fixed(TRACK_ROW_H))
             .clip(true)
@@ -540,19 +566,55 @@ impl AppState {
 
     /// Up next: the current song and what follows it in the queue,
     /// then the autoplay tail under its own heading.
+    /// Up next: the autoplay switch, the current song and what follows
+    /// it in the queue (drag to reorder, like the queue panel), then the
+    /// autoplay tail under its own heading.
     pub(crate) fn np_up_next(&self) -> iced::Element<'_, Message> {
-        use iced::widget::{column, container, text};
+        use iced::widget::{column, container, row, text, toggler, Space};
+        use iced::Fill;
         let items = self.queue.items();
+        let n = items.len();
         let pos = self.queue.position().unwrap_or(0);
-        let mut rows: Vec<iced::Element<'_, Message>> = items
-            .iter()
-            .enumerate()
-            .skip(pos)
-            .map(|(i, t)| {
-                self.np_song_row(&format!("np-q-{i}"), t, i == pos, Message::QueueJump(i))
-            })
-            .collect();
-        if items.len() <= pos + 1 && self.autoplay.is_empty() {
+        let mut rows: Vec<iced::Element<'_, Message>> = vec![row![
+            Space::new().width(Fill),
+            toggler(self.autoplay_enabled)
+                .label(self.language.autoplay())
+                .on_toggle(Message::SetAutoplay)
+                .style(red_toggle),
+        ]
+        .align_y(iced::alignment::Vertical::Center)
+        .padding([0, 8])
+        .into()];
+        // Live drag: the origin row rides the ghost, a gap opens at the
+        // target and lanes between rows pick the slot (the queue
+        // panel's own drag, so release and commit work the same).
+        let from = self.drag.map(|d| d.from).unwrap_or(0);
+        if self.dragging() && from < n && from >= pos {
+            let to = self
+                .effective_drag_slot()
+                .and_then(|s| slot_commit(n, from, s))
+                .unwrap_or(from);
+            let (seq, lanes) = drag_display_order(n, from, to);
+            let first = seq
+                .iter()
+                .position(|it| it.is_none_or(|k| k >= pos))
+                .unwrap_or(0);
+            rows.push(self.drop_slot(lanes[first]));
+            for (p, item) in seq.iter().enumerate().skip(first) {
+                rows.push(match item {
+                    Some(k) => self.np_queue_row(*k),
+                    None => drag_gap_box(TRACK_ROW_H),
+                });
+                rows.push(if p + 1 < n {
+                    self.drop_divider(lanes[p + 1])
+                } else {
+                    self.drop_slot(lanes[p + 1])
+                });
+            }
+        } else {
+            rows.extend((pos..n).map(|i| self.np_queue_row(i)));
+        }
+        if n <= pos + 1 && self.autoplay.is_empty() {
             rows.push(self.np_notice(self.language.up_next_empty()));
         }
         if !self.autoplay.is_empty() {
@@ -576,6 +638,88 @@ impl AppState {
             }));
         }
         column(rows).spacing(2).padding([8, 0]).into()
+    }
+
+    /// One queue row of Up next. The whole row is the press target of
+    /// the queue drag (`GlobalPress` arms from the hovered row): a
+    /// clean click plays it, a drag reorders. The art shows the play
+    /// overlay on hover; heart and `⋮` keep their own presses (they
+    /// count as the row's remove slot, so pressing them never arms).
+    fn np_queue_row(&self, i: usize) -> iced::Element<'_, Message> {
+        use iced::widget::{container, mouse_area, row, stack, text};
+        use iced::Fill;
+        let Some(t) = self.queue.items().get(i) else {
+            return iced::widget::Space::new().into();
+        };
+        let current = self.queue.position() == Some(i);
+        let hovered = self.hovered_queue == Some(i) && !self.dragging();
+        let art: iced::Element<'_, Message> = if hovered {
+            stack![
+                self.thumb(t),
+                container(icon("play", 14.0, ART_FG))
+                    .style(art_dim)
+                    .width(iced::Length::Fixed(ROW_ART))
+                    .height(iced::Length::Fixed(ROW_ART))
+                    .align_x(iced::alignment::Horizontal::Center)
+                    .align_y(iced::alignment::Vertical::Center),
+            ]
+            .into()
+        } else {
+            self.thumb(t)
+        };
+        let (heart, more) = self.song_actions(t, hovered);
+        let actions: iced::Element<'_, Message> = mouse_area(
+            row![heart, more]
+                .spacing(6)
+                .align_y(iced::alignment::Vertical::Center),
+        )
+        .on_enter(Message::RemoveHover(Some(i)))
+        .on_exit(Message::RemoveExit(i))
+        .into();
+        mouse_area(
+            container(
+                row![
+                    art,
+                    container(Self::track_text_single(
+                        &t.title,
+                        &t.artist,
+                        14,
+                        if current { tk().accent } else { tk().text },
+                        self.is_explicit(t)
+                    ))
+                    .padding(3)
+                    .width(Fill),
+                    text(fmt_len(self.track_secs(t)))
+                        .size(11)
+                        .color(tk().text_muted),
+                    actions,
+                ]
+                .spacing(6)
+                .align_y(iced::alignment::Vertical::Center)
+                .padding(8),
+            )
+            .style(glass_row_bg(hovered))
+            .width(Fill)
+            .height(iced::Length::Fixed(TRACK_ROW_H))
+            .clip(true)
+            .align_y(iced::alignment::Vertical::Center),
+        )
+        .interaction(iced::mouse::Interaction::Pointer)
+        .on_right_press(Message::OpenContext(t.id.clone()))
+        .on_enter(Message::PanelHover(i))
+        .on_exit(Message::QueueExit(i))
+        .into()
+    }
+
+    /// A queue drag that started in the Up next tab (the ghost and the
+    /// edge auto-scroll follow that list instead of the queue panel).
+    pub(crate) fn np_drag_list(&self) -> Option<ScrollView> {
+        if !self.drawer_open || self.np_tabs.tab != NpTab::UpNext || self.drag.is_none() {
+            return None;
+        }
+        let view = *self.scroll_views.get(NP_TAB_SCROLL)?;
+        let p = self.press_snap.as_ref()?.pos?;
+        view.bounds.contains(p).then_some(view)
     }
 
     fn np_comments(&self) -> iced::Element<'_, Message> {
@@ -703,7 +847,7 @@ impl AppState {
                 let cards: Vec<iced::Element<'_, Message>> = shelf
                     .cards
                     .iter()
-                    .map(|item| self.shelf_card(item, ""))
+                    .map(|item| self.shelf_card_styled(item, "", glass_card_button))
                     .collect();
                 scrollable(row(cards).spacing(10))
                     .direction(scrollable::Direction::Horizontal(slim_bar()))
@@ -722,7 +866,7 @@ impl AppState {
                     .into_iter()
                     .map(|(_, t)| t)
                     .collect();
-                let width = (col_w - 32.0).max(220.0);
+                let width = (col_w - 32.0).clamp(220.0, RELATED_COL_W);
                 let cols: Vec<iced::Element<'_, Message>> = shown
                     .chunks(per_col)
                     .enumerate()
@@ -927,10 +1071,17 @@ impl AppState {
             .into(),
         );
         rows.push(line(self.language.np_lyrics_size(), sizes).into());
-        container(column(rows).spacing(4))
-            .style(card_bg)
-            .padding([10, 14])
-            .width(NP_MENU_W)
-            .into()
+        // The playing song's own actions below a divider (Lyrics left
+        // out: this page already shows them).
+        if let Some(t) = self.queue.current() {
+            rows.push(menu_divider());
+            rows.push(menu_groups(self.song_menu_groups(t, false)));
+        }
+        click_shield(
+            container(column(rows).spacing(4))
+                .style(card_bg)
+                .padding([10, 14])
+                .width(NP_MENU_W),
+        )
     }
 }

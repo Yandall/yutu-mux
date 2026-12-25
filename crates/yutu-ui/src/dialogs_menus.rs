@@ -150,10 +150,7 @@ impl AppState {
         // labels, gaps) have no widget to claim the press, so without
         // this it falls through the stack to the scrim and dismisses.
         // Buttons and inputs inside still win (they capture first).
-        let card: iced::Element<'_, Message> = mouse_area(card)
-            .on_press(Message::NoOp)
-            .on_right_press(Message::NoOp)
-            .into();
+        let card = click_shield(card);
         let placed: iced::Element<'_, Message> = container(
             column![Space::new().height(iced::Length::Fixed(rise)), card,]
                 .align_x(iced::alignment::Horizontal::Center),
@@ -1433,7 +1430,9 @@ impl AppState {
     /// the list can still move that way. Armed (not yet live) drags,
     /// stale playlist drags and hidden lists never scroll.
     pub(crate) fn drag_edge_velocity(&self) -> Option<(&'static str, f32)> {
-        let key = if self.drag.is_some_and(|d| d.live) && self.queue_list_visible() {
+        let key = if self.drag.is_some_and(|d| d.live) && self.np_drag_list().is_some() {
+            crate::np_tabs::NP_TAB_SCROLL
+        } else if self.drag.is_some_and(|d| d.live) && self.queue_list_visible() {
             "queue"
         } else if self.pl_drag.is_some_and(|d| d.live)
             && self
@@ -1455,10 +1454,10 @@ impl AppState {
     /// as the list slides under the cursor, so the slot follows.
     pub(crate) fn drag_edge_scroll_task(&self) -> Option<iced::Task<Message>> {
         let (key, v) = self.drag_edge_velocity()?;
-        let id = if key == "queue" {
-            QUEUE_SCROLL_ID
-        } else {
-            BODY_SCROLL_ID
+        let id = match key {
+            "queue" => QUEUE_SCROLL_ID,
+            crate::np_tabs::NP_TAB_SCROLL => crate::np_tabs::NP_TAB_SCROLL,
+            _ => BODY_SCROLL_ID,
         };
         let dy = v * ANIM_TICK_MS as f32 / 1000.0;
         Some(iced::advanced::widget::operate(
@@ -1744,18 +1743,19 @@ impl AppState {
         // at SELECT_MENU_MAX_H and scroll instead of stretching the
         // overlay past the viewport. Natural height below the cap, so
         // short pickers show no empty gap and no scrollbar.
-        container(
-            iced::widget::scrollable(column(menu_rows).spacing(0).width(Fill))
-                .direction(iced::widget::scrollable::Direction::Vertical(slim_bar()))
-                .style(move |t, s| slim_scroll_alpha(t, s, self.scroll_opacity("select")))
-                .on_scroll(|v| Message::Scrolled("select", v.absolute_offset().y))
-                .width(Fill),
+        click_shield(
+            container(
+                iced::widget::scrollable(column(menu_rows).spacing(0).width(Fill))
+                    .direction(iced::widget::scrollable::Direction::Vertical(slim_bar()))
+                    .style(move |t, s| slim_scroll_alpha(t, s, self.scroll_opacity("select")))
+                    .on_scroll(|v| Message::Scrolled("select", v.absolute_offset().y))
+                    .width(Fill),
+            )
+            .style(card_bg)
+            .padding(14)
+            .width(width)
+            .max_height(SELECT_MENU_MAX_H),
         )
-        .style(card_bg)
-        .padding(14)
-        .width(width)
-        .max_height(SELECT_MENU_MAX_H)
-        .into()
     }
 
     /// Open the search collection menu, same frozen anchor (only one

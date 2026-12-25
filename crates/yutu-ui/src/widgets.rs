@@ -731,6 +731,35 @@ pub(crate) fn card_button(
     }
 }
 
+/// [`card_button`] with see-through fills, for cards over the Now
+/// Playing backdrop (the cover's glow shows through).
+pub(crate) fn glass_card_button(
+    theme: &iced::Theme,
+    status: iced::widget::button::Status,
+) -> iced::widget::button::Style {
+    let mut style = card_button(theme, status);
+    if let Some(iced::Background::Color(c)) = style.background {
+        style.background = Some(iced::Background::Color(c.scale_alpha(GLASS_ALPHA)));
+    }
+    style
+}
+
+/// Alpha of the see-through fills over the Now Playing backdrop.
+pub(crate) const GLASS_ALPHA: f32 = 0.55;
+
+/// [`row_bg`] with a see-through hover fill (Now Playing tabs).
+pub(crate) fn glass_row_bg(
+    hovered: bool,
+) -> impl Fn(&iced::Theme) -> iced::widget::container::Style {
+    move |t: &iced::Theme| {
+        let mut style = row_bg(hovered)(t);
+        if let Some(iced::Background::Color(c)) = style.background {
+            style.background = Some(iced::Background::Color(c.scale_alpha(GLASS_ALPHA)));
+        }
+        style
+    }
+}
+
 /// Drop-target gap: the open room a live drag will land in (YouTube-style
 /// reorder). Tinted card with a faint accent edge so the target reads even
 /// when the floating ghost is elsewhere; full row height so siblings shift
@@ -920,4 +949,18 @@ pub(crate) fn art_dim(_: &iced::Theme) -> iced::widget::container::Style {
 /// Row art size (matches `thumb`) + hidden action width (icon 15 +
 /// padding 6 each side): spacers keep rows steady when actions hide.
 pub(crate) const ROW_ART: f32 = 40.0;
+
+/// A floating card (context menu, dropdown, dialog) that eats its own
+/// clicks: blank card areas (padding, labels, gaps) have no widget to
+/// claim a press, so without this it falls through to the dismiss
+/// scrim underneath and closes the card. Buttons inside still win
+/// (they capture first).
+pub(crate) fn click_shield<'a>(
+    card: impl Into<iced::Element<'a, Message>>,
+) -> iced::Element<'a, Message> {
+    iced::widget::mouse_area(card)
+        .on_press(Message::NoOp)
+        .on_right_press(Message::NoOp)
+        .into()
+}
 pub(crate) const ROW_ACTION_W: f32 = 27.0;

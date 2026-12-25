@@ -4,10 +4,11 @@
 
 ### Added
 
-- Now Playing tabs: Up next, Lyrics, Comments (grayed out when a song
-  has none) and Related recommendations from YouTube Music (`ctl np-tab`).
-- Now Playing options menu (top right): lyrics provider, romaji and
-  lyrics text size (`ctl lyrics size`).
+- Now Playing tabs: Lyrics, Comments (grayed out when a song has none),
+  Related from YouTube Music and, in full screen, Up next (`ctl np-tab`).
+- Up next reorders by dragging and carries the Autoplay switch (#222).
+- Now Playing options menu (top right): lyrics provider, romaji, lyrics
+  text size (`ctl lyrics size`) and the playing song's actions (#222).
 - Add to playlist dialog: song and album menus open a searchable list
   of your playlists; tap one to check or uncheck it (`ctl save-to`).
 - The app now speaks Portuguese (Brazil), French, German, Italian,
@@ -185,6 +186,8 @@
 
 ### Fixed
 
+- Clicking blank space inside a menu or dialog no longer closes it (#222).
+- Song menus no longer offer Play now for the song already playing (#222).
 - Lower memory use: with romaji on, the Japanese dictionary is only
   open while new lyrics are romanized (up to ~115 MB less).
 - Lower memory use with Japanese or styled song titles: missing
