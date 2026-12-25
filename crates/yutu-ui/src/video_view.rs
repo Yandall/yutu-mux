@@ -366,7 +366,7 @@ impl AppState {
 
     /// The current song's video version, when it has one.
     pub(crate) fn current_video(&self) -> Option<&VideoVersion> {
-        let t = self.queue.current().filter(|t| !t.is_video)?;
+        let t = self.queue.current()?;
         self.video_engine()
             .then(|| self.video.version_of(&t.id))
             .flatten()
@@ -405,7 +405,7 @@ impl AppState {
             self.video_hold();
         }
         self.video.was_showing = showing;
-        let current = self.queue.current().filter(|t| !t.is_video).cloned();
+        let current = self.queue.current().cloned();
         let id = current.as_ref().map(|t| t.id.clone());
         if self.video.track != id {
             self.video.track = id;
@@ -432,7 +432,12 @@ impl AppState {
         }
         self.video.unwanted_since = None;
         if !self.video.versions.contains_key(&song.id) {
-            return self.video_lookup(song);
+            // A video track shows its own picture: nothing to look up.
+            if let Some(own) = VideoVersion::of_video_track(&song) {
+                self.video.versions.insert(song.id.clone(), Some(own));
+            } else {
+                return self.video_lookup(song);
+            }
         }
         let Some(version) = self.video.version_of(&song.id).cloned() else {
             return iced::Task::none();
@@ -1927,6 +1932,24 @@ mod tests {
             s.video.looked_up.len(),
             usize::from(cfg!(feature = "innertube"))
         );
+    }
+
+    #[cfg(feature = "mpv")]
+    #[test]
+    fn a_playing_video_offers_its_own_picture() {
+        let mut s = state();
+        s.queue.clear();
+        let mut v = song("fJ9rUzIMcZQ");
+        v.is_video = true;
+        s.queue.push(v);
+        s.drawer_open = true;
+        let _ = s.update(Message::NoOp);
+        let own = s.current_video().expect("video track has a video face");
+        assert_eq!(own.video_id, "fJ9rUzIMcZQ");
+        assert!(!own.needs_alignment());
+        assert!(s.np_face_switch().is_some());
+        // Its own picture: no lookup sent.
+        assert!(!s.video.looked_up.contains("fJ9rUzIMcZQ"));
     }
 
     #[cfg(feature = "mpv")]
