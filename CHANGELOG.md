@@ -134,6 +134,8 @@
   scroll, the section list jumps to a section and the rest dim.
 - Scrobbling accounts are set up right in Settings (no extra dialog);
   the volume slider lives only in the player bar now.
+- Bigger cards on Home, search, artist pages and every other card grid,
+  with room for longer titles.
 - Menu buttons look the same everywhere: a "⋮" in a round outline on
   artist, album and playlist headers, and only on hover in song rows.
 - Song, album, artist and playlist menus group their options (play,
