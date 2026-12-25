@@ -3,8 +3,7 @@
 A YouTube Music desktop app written in Rust, with an Iced UI instead of
 a web view. Runs on Linux, macOS and Windows.
 
-![Playlist view](assets/screenshots/yutu-mux-screenshot-1.png)
-![Now Playing with synced lyrics](assets/screenshots/yutu-mux-screenshot-2.png)
+![Now Playing with synced lyrics, full screen, Home and the mini player](assets/screenshots/overview.png)
 
 ## Features
 
@@ -40,6 +39,11 @@ a web view. Runs on Linux, macOS and Windows.
   Korean and Simplified Chinese.
 - An opt-in control socket to script the app with `yutu-mux ctl`
   ([docs/CONTROL.md](docs/CONTROL.md)).
+
+## Themes
+
+![The nine built-in themes](assets/screenshots/themes.png)
+![Three Winamp skins with the player, equalizer and playlist](assets/screenshots/winamp-skins.png)
 
 ## Install
 
