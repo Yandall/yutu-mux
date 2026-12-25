@@ -972,6 +972,9 @@ impl AppState {
         if self.info.open.is_some() || self.settings.open {
             return true;
         }
+        if self.save.open.is_some() {
+            return true;
+        }
         false
     }
 

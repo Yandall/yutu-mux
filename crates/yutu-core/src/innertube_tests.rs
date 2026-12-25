@@ -1587,6 +1587,9 @@ fn connect_errors_split_network_from_rejected_cookies() {
         "login page read failed: error decoding response body",
         "login page returned HTTP 503 Service Unavailable",
         "login page returned HTTP 429 Too Many Requests",
+        // Google's "unusual traffic" answer never signs the user out.
+        &format!("{} (HTTP 302)", crate::ytm_token::RATE_LIMITED),
+        &format!("{} (HTTP 429)", crate::ytm_token::RATE_LIMITED),
     ] {
         assert!(connect_error_is_transient(&wrap(inner)), "{inner}");
     }

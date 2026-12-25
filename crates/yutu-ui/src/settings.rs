@@ -638,7 +638,7 @@ impl AppState {
                 l.animation_duration(0),
             ]),
             SettingItem::Language => {
-                words.extend(Language::ALL_LABELS.iter().map(|s| s.to_string()));
+                words.extend(Language::ALL.iter().map(|l| l.label().to_string()));
             }
             SettingItem::Scrobbling => words.extend([
                 l.enable_scrobbling().to_string(),

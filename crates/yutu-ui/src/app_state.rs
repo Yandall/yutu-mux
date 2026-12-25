@@ -168,9 +168,10 @@ pub struct AppState {
     /// Romanized lyric lines keyed by line text (`None`: nothing to
     /// romanize), filled when lyrics land, read by every lyrics view.
     pub(crate) romaji_lines: HashMap<String, Option<String>>,
-    /// Loaded analyzer (set up on first enable, see `romaji.rs`).
-    #[cfg(feature = "romaji")]
-    pub(crate) romanizer: Option<RomanizerHandle>,
+    /// Lines waiting for the next romanize job (see `romaji.rs`).
+    pub(crate) romaji_queue: Vec<String>,
+    /// The dictionary was set up (or a job ran) this session.
+    pub(crate) romaji_dict_checked: bool,
     /// Lyrics follow: auto-scroll the drawer so the current verse stays
     /// centered. Manual scrolling disengages (proximity, seek, or track
     /// change re-engages); never persisted.
@@ -278,17 +279,6 @@ pub struct AppState {
     pub(crate) sort_menu: Option<SelectMenu>,
     /// Search collection menu open (None = closed).
     pub(crate) coll_menu: Option<CollectionMenu>,
-    /// Playlist flyout open for this track id (side panel, menu stays).
-    pub(crate) submenu_playlists_for: Option<String>,
-    /// Cursor on the Playlists toggle row (hover-opens the flyout).
-    pub(crate) submenu_trigger_hot: bool,
-    /// Cursor on the flyout panel itself (hover keeps it open).
-    pub(crate) submenu_fly_hot: bool,
-    /// Last instant the cursor was seen on the toggle or the panel:
-    /// crossing the gap between the two disjoint layers exits one
-    /// before entering the other, so the Tick only closes past this
-    /// grace instead of flickering mid-transit.
-    pub(crate) submenu_hot_at: Option<std::time::Instant>,
     /// Cursor position frozen when the menu opened (the menu must not
     /// chase the mouse while the user aims at it).
     pub(crate) menu_at: Option<iced::Point>,
@@ -659,6 +649,8 @@ pub struct AppState {
     pub(crate) account: crate::account::AccountUi,
     /// Settings dialog (`settings.rs`).
     pub(crate) settings: crate::settings::SettingsUi,
+    /// Add to playlist dialog (`save_to_playlist.rs`).
+    pub(crate) save: crate::save_to_playlist::SaveUi,
     /// Scrobbling credentials dialog open (Settings button).
     /// Artwork by thumbnail URL (iced image handles) + in-flight set.
     /// In-memory artwork handles with their fetch time: entries older

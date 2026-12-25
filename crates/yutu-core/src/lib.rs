@@ -2,6 +2,7 @@
 
 pub mod activation;
 pub mod app_log;
+pub mod audio_format;
 pub mod auth;
 pub mod backend;
 pub mod control;
@@ -81,6 +82,19 @@ pub mod video_version;
 pub mod winamp;
 pub mod ytdlp;
 
+static CACHE_DIR: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+
+/// Directory for small caches that outlive a run (the app's data dir;
+/// set once at startup). Unset (tests, tools) keeps them in memory.
+pub fn set_cache_dir(dir: impl Into<std::path::PathBuf>) {
+    let _ = CACHE_DIR.set(dir.into());
+}
+
+#[allow(dead_code)] // only read by the `innertube` feature
+pub(crate) fn cache_dir() -> Option<&'static std::path::Path> {
+    CACHE_DIR.get().map(|p| p.as_path())
+}
+
 /// Builder for the process-wide HTTP clients. The app runs every
 /// request on one tokio runtime, so pooled connections stay valid; each
 /// `#[tokio::test]` has its own runtime, and a connection pooled by a
@@ -126,6 +140,7 @@ pub(crate) fn ytm_client() -> ytmapi_rs::Client {
     ytmapi_rs::Client::new_from_reqwest_client(inner.clone())
 }
 
+pub use audio_format::{AudioCodec, AudioFormat};
 #[cfg(feature = "innertube")]
 pub use auth::{begin_google_login, poll_google_login, GoogleLogin, OAuthPersist};
 pub use auth::{AuthState, CookieAuth};
