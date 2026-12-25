@@ -27,7 +27,7 @@ Native Rust YouTube Music desktop app. Iced UI (no webview). Linux, macOS, and W
   memory while playing (measured on macOS).
 - **Premium quality when you have it**: signed-in YouTube Music Premium
   accounts stream 256 kbps AAC; everyone else gets the standard 128 kbps.
-- **Synced lyrics everywhere**: time-synced lyrics from LRCLIB in Now
+- **Synced lyrics everywhere**: time-synced lyrics from LRCLIB and Better Lyrics in Now
   Playing, the Lyrics page and the mini player, with optional romaji
   under Japanese lyrics so you can sing along.
 - **Mini player**: a small floating, always-on-top window with controls,
@@ -59,7 +59,7 @@ Native Rust YouTube Music desktop app. Iced UI (no webview). Linux, macOS, and W
 ## Features
 
 - Real search, artist/album/playlist pages, queue + autoplay tail,
-  shuffle/repeat, lyrics (LRCLIB), user playlists, likes/history
+  shuffle/repeat, lyrics (LRCLIB, Better Lyrics), user playlists, likes/history
 - 10-band graphic EQ (mpv-only, honest fallback message on rodio)
 - Local file scan, scrobble (Last.fm + ListenBrainz), live MPRIS
 - Sign in with Google with two-way library sync

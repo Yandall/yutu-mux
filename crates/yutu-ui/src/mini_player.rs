@@ -718,6 +718,8 @@ pub(crate) struct WheelRow {
     pub(crate) bold: bool,
     /// Top edge inside the ticker (0 = its top).
     pub(crate) top: f32,
+    /// A row of the line's romaji (not of the verse itself).
+    pub(crate) romaji: bool,
 }
 
 /// The wheel's lines split into their pre-broken rows, each faded by
@@ -731,30 +733,39 @@ pub(crate) fn wheel_rows(lines: &[WheelLine]) -> Vec<WheelRow> {
         // lines it sits by an edge); neighbors fade fully, and a line
         // gliding between the two blends, so nothing pops.
         let keep = ((l.alpha - 0.72) / (1.0 - 0.72)).clamp(0.0, 1.0);
-        let mut push = |text: &str, size: f32, alpha: f32, bold: bool, y: &mut f32| {
-            let h = line_h(size);
-            let fade = edge_fade(*y + h / 2.0);
-            let alpha = alpha * (fade + (1.0 - fade) * keep);
-            if alpha > 0.01 && *y < MINI_LYRICS_H && *y + h > 0.0 {
-                out.push(WheelRow {
-                    index: l.index,
-                    text: text.to_owned(),
-                    size,
-                    alpha,
-                    bold,
-                    top: *y,
-                });
-            }
-            *y += h;
-        };
+        let mut push =
+            |text: &str, size: f32, alpha: f32, bold: bool, romaji: bool, y: &mut f32| {
+                let h = line_h(size);
+                let fade = edge_fade(*y + h / 2.0);
+                let alpha = alpha * (fade + (1.0 - fade) * keep);
+                if alpha > 0.01 && *y < MINI_LYRICS_H && *y + h > 0.0 {
+                    out.push(WheelRow {
+                        index: l.index,
+                        text: text.to_owned(),
+                        size,
+                        alpha,
+                        bold,
+                        top: *y,
+                        romaji,
+                    });
+                }
+                *y += h;
+            };
         let mut y = l.top;
         for row in l.text.lines() {
-            push(row, l.size, l.alpha, l.bold, &mut y);
+            push(row, l.size, l.alpha, l.bold, false, &mut y);
         }
         if let Some(r) = &l.romaji {
             y += MINI_ROMAJI_GAP;
             for row in r.lines() {
-                push(row, romaji_size(l.size), l.alpha * 0.75, false, &mut y);
+                push(
+                    row,
+                    romaji_size(l.size),
+                    l.alpha * 0.75,
+                    false,
+                    true,
+                    &mut y,
+                );
             }
         }
     }
@@ -1377,6 +1388,8 @@ impl AppState {
         visible: &[&str],
         romaji: &[Option<&str>],
         at: Option<usize>,
+        sung: Option<&[f32]>,
+        romaji_sung: Option<&[f32]>,
     ) -> iced::Element<'_, Message> {
         use iced::widget::{container, pin, text, text::Wrapping, Stack};
         use iced::Fill;
@@ -1393,20 +1406,73 @@ impl AppState {
         let mut wheel = Stack::new()
             .width(Fill)
             .height(iced::Length::Fixed(MINI_LYRICS_H));
+        // Word timing: the current verse sweeps. Its pre-broken text is
+        // cut into shade runs once, then per row, so each of its rows
+        // (drawn below with their own edge fade) takes its own runs.
+        let mut sweep_rows: Vec<(String, Vec<(String, f32)>)> = sung
+            .zip(at)
+            .and_then(|(levels, at)| {
+                let line = lines.iter().find(|l| l.index == at)?;
+                let orig = visible.get(at)?;
+                Some(karaoke_row_runs(karaoke_runs(&line.text, orig, levels)))
+            })
+            .unwrap_or_default()
+            .into_iter()
+            .map(|runs| (runs.iter().map(|(t, _)| t.as_str()).collect(), runs))
+            .collect();
+        // Its romaji rows sweep the same way (own timing or following).
+        let mut romaji_rows: Vec<(String, Vec<(String, f32)>)> = romaji_sung
+            .zip(at)
+            .and_then(|(levels, at)| {
+                let line = lines.iter().find(|l| l.index == at)?;
+                let broken = line.romaji.as_deref()?;
+                let orig = romaji.get(at).copied().flatten()?;
+                (levels.len() == orig.chars().count())
+                    .then(|| karaoke_row_runs(karaoke_runs(broken, orig, levels)))
+            })
+            .unwrap_or_default()
+            .into_iter()
+            .map(|runs| (runs.iter().map(|(t, _)| t.as_str()).collect(), runs))
+            .collect();
         // One text per pre-broken row (never wrapped again: the rows
         // were broken at the verse's largest size), each with its own
         // edge fade.
         for row in wheel_rows(&lines) {
-            let line = text(row.text)
-                .size(row.size)
-                .color(ART_FG.scale_alpha(row.alpha.clamp(0.0, 1.0)))
-                .align_x(iced::alignment::Horizontal::Center)
-                .wrapping(Wrapping::None)
-                .width(Fill);
-            let line = if row.bold {
-                line.font(bold_font())
+            let color = ART_FG.scale_alpha(row.alpha.clamp(0.0, 1.0));
+            let font = row.bold.then(bold_font);
+            // A row of the sweeping line: verse rows and romaji rows
+            // each take their own runs.
+            let pool = if row.romaji {
+                &mut romaji_rows
             } else {
-                line
+                &mut sweep_rows
+            };
+            let runs = (at == Some(row.index))
+                .then(|| pool.iter().position(|(t, _)| *t == row.text))
+                .flatten()
+                .map(|i| pool.remove(i).1);
+            let line: iced::Element<'_, Message> = match runs {
+                Some(runs) => karaoke_text(
+                    runs,
+                    row.size,
+                    font,
+                    color,
+                    Wrapping::None,
+                    iced::alignment::Horizontal::Center,
+                ),
+                None => {
+                    let line = text(row.text)
+                        .size(row.size)
+                        .color(color)
+                        .align_x(iced::alignment::Horizontal::Center)
+                        .wrapping(Wrapping::None)
+                        .width(Fill);
+                    match font {
+                        Some(f) => line.font(f),
+                        None => line,
+                    }
+                    .into()
+                }
             };
             wheel = wheel.push(
                 pin(container(line).width(iced::Length::Fixed(width)))
@@ -2075,7 +2141,31 @@ impl AppState {
                     let romaji: Vec<Option<&str>> =
                         visible.iter().map(|l| self.romaji_line(l)).collect();
                     let at = self.lyric_cursor_at(id);
-                    return self.mini_wheel(&visible, &romaji, at);
+                    // Word timing of the current verse (karaoke sweep).
+                    let current = at.and_then(|at| {
+                        cached
+                            .synced
+                            .iter()
+                            .filter(|l| !l.text.trim().is_empty())
+                            .nth(at)
+                    });
+                    let sung = current.and_then(|l| {
+                        l.sung_levels(
+                            self.karaoke_pos_ms(),
+                            KARAOKE_EDGE_CHARS,
+                            KARAOKE_MIN_FADE_MS,
+                        )
+                    });
+                    // Its romaji sweeps along (own timing or following).
+                    let romaji_sung =
+                        current.and_then(|l| self.romaji_sung_levels(l, sung.as_deref()));
+                    return self.mini_wheel(
+                        &visible,
+                        &romaji,
+                        at,
+                        sung.as_deref(),
+                        romaji_sung.as_deref(),
+                    );
                 }
                 // Plain lyrics carry no timing: the whole text, wrapped,
                 // static and scrollable by hand, so the ticker never

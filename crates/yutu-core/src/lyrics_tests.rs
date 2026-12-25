@@ -19,6 +19,7 @@ fn tagged(start_ms: u64, text: &str) -> LyricLine {
     LyricLine {
         start_ms,
         text: text.to_owned(),
+        ..Default::default()
     }
 }
 
@@ -160,9 +161,26 @@ fn lyrics_provider_labels_and_cycle() {
         LyricsProvider::YouTubeMusic
     );
     assert_eq!(LyricsProvider::parse("bogus"), LyricsProvider::Lrclib);
-    assert_eq!(LyricsProvider::Lrclib.next(), LyricsProvider::YouTubeMusic);
+    assert_eq!(LyricsProvider::BetterLyrics.label(), "Better Lyrics");
+    assert_eq!(
+        LyricsProvider::parse("betterlyrics"),
+        LyricsProvider::BetterLyrics
+    );
+    assert_eq!(LyricsProvider::Lrclib.next(), LyricsProvider::BetterLyrics);
+    assert_eq!(
+        LyricsProvider::BetterLyrics.next(),
+        LyricsProvider::YouTubeMusic
+    );
     assert_eq!(LyricsProvider::YouTubeMusic.next(), LyricsProvider::Lrclib);
     assert_eq!(LyricsProvider::Lrclib.prev(), LyricsProvider::YouTubeMusic);
+    assert_eq!(
+        LyricsProvider::YouTubeMusic.prev(),
+        LyricsProvider::BetterLyrics
+    );
+    for p in LyricsProvider::all() {
+        assert_eq!(p.next().prev(), p);
+        assert_eq!(LyricsProvider::parse(p.as_pref()), p);
+    }
     assert_eq!(LyricsProvider::Lrclib.as_pref(), "lrclib");
     assert_eq!(LyricsProvider::YouTubeMusic.as_pref(), "youtubemusic");
 }
@@ -258,4 +276,113 @@ async fn live_lrclib_beatles_yesterday() {
         ),
         Err(e) => panic!("live LRCLIB fetch failed: {e}"),
     }
+}
+
+#[test]
+fn sung_levels_sweep_a_soft_edge_through_the_current_word() {
+    let line = LyricLine {
+        start_ms: 1_000,
+        text: "Hello road".into(),
+        words: vec![
+            LyricWord {
+                start_ms: 1_000,
+                end_ms: 2_000,
+                text: "Hello ".into(),
+            },
+            LyricWord {
+                start_ms: 2_000,
+                end_ms: 2_400,
+                text: "road".into(),
+            },
+        ],
+        romanized: None,
+        romanized_words: Vec::new(),
+    };
+    let at = |ms| line.sung_levels(ms, 2.0, 300.0).unwrap();
+    assert_eq!(at(500).len(), 10, "one level per char");
+    // Before and at the word's start: fully dim.
+    assert!(at(500).iter().all(|l| *l == 0.0));
+    assert!(at(1_000).iter().all(|l| *l == 0.0));
+    // Mid-word: lit behind the edge, dim ahead, a gradient between.
+    let mid = at(1_500);
+    assert_eq!(mid[0], 1.0);
+    assert!(mid[2] > 0.0 && mid[2] < 1.0, "edge on the middle letter");
+    assert_eq!(mid[4], 0.0);
+    assert!(mid.windows(2).take(4).all(|w| w[0] >= w[1]), "monotonic");
+    // It moves every millisecond: no steps.
+    assert!(at(1_510)[2] > mid[2]);
+    // The space follows its letter; the next word is still dim.
+    assert_eq!(mid[5], mid[4]);
+    assert!(at(1_900)[6..].iter().all(|l| *l == 0.0));
+    // The last letter finishes softly just after the word; long after,
+    // everything is lit.
+    assert!(at(2_000)[4] < 1.0);
+    assert!(at(2_200)[..6].iter().all(|l| *l == 1.0));
+    assert!(at(9_000).iter().all(|l| *l == 1.0));
+    // A short, fast word never flashes on: at its end it is still
+    // fading in, and it takes the minimum fade to light fully.
+    let quick = LyricLine {
+        start_ms: 0,
+        text: "I".into(),
+        words: vec![LyricWord {
+            start_ms: 0,
+            end_ms: 80,
+            text: "I".into(),
+        }],
+        romanized: None,
+        romanized_words: Vec::new(),
+    };
+    let lit = |ms| quick.sung_levels(ms, 2.0, 300.0).unwrap()[0];
+    assert!(lit(80) < 0.3, "not lit at the end of an 80ms word");
+    assert!(lit(150) > lit(80) && lit(150) < 1.0);
+    assert_eq!(lit(300), 1.0);
+    let untimed = LyricLine {
+        start_ms: 0,
+        text: "x".into(),
+        ..Default::default()
+    };
+    assert_eq!(untimed.sung_levels(10, 2.0, 300.0), None);
+}
+
+#[test]
+fn lyric_line_extras_stay_optional_on_disk() {
+    let old: LyricLine = serde_json::from_str(r#"{"start_ms":5,"text":"a"}"#).unwrap();
+    assert!(old.words.is_empty() && old.romanized.is_none());
+    let json = serde_json::to_string(&old).unwrap();
+    assert_eq!(json, r#"{"start_ms":5,"text":"a"}"#);
+}
+
+#[test]
+fn romanized_words_fill_like_the_line() {
+    let line = LyricLine {
+        start_ms: 0,
+        text: "사랑".into(),
+        romanized: Some("sarang".into()),
+        romanized_words: vec![
+            LyricWord {
+                start_ms: 0,
+                end_ms: 400,
+                text: "sa".into(),
+            },
+            LyricWord {
+                start_ms: 400,
+                end_ms: 1_000,
+                text: "rang".into(),
+            },
+        ],
+        ..Default::default()
+    };
+    assert_eq!(
+        line.sung_levels(500, 1.0, 0.0),
+        None,
+        "the line itself is untimed"
+    );
+    let levels = line.romanized_sung_levels(500, 1.0, 0.0).unwrap();
+    assert_eq!(levels.len(), 6);
+    assert_eq!(levels[0], 1.0);
+    assert_eq!(levels[5], 0.0);
+    // Old disk entries (no field) still load.
+    let old: LyricLine =
+        serde_json::from_str(r#"{"start_ms":1,"text":"a","romanized":"b"}"#).unwrap();
+    assert!(old.romanized_words.is_empty());
 }

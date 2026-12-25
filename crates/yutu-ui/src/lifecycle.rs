@@ -107,6 +107,7 @@ impl AppState {
             lyrics_provider: LyricsProvider::Lrclib,
             lyrics_manual: HashSet::new(),
             lyrics_romaji: false,
+            better_lyrics_full: true,
             report_plays: true,
             hide_explicit: false,
             autoplay_enabled: true,
@@ -616,6 +617,11 @@ impl AppState {
             }
             state.lyrics_romaji =
                 store.get_pref("lyrics_romaji").unwrap_or(None).as_deref() == Some("1");
+            state.better_lyrics_full = store
+                .get_pref("better_lyrics_full")
+                .unwrap_or(None)
+                .as_deref()
+                != Some("0");
             state.report_plays =
                 store.get_pref("report_plays").unwrap_or(None).as_deref() != Some("0");
             state.autoplay_enabled =
@@ -721,6 +727,9 @@ impl AppState {
         // lyrics start a job (a missing dictionary downloads again then,
         // e.g. after a data dir wipe).
         state.romaji_dict_checked = true;
+        // Better Lyrics' browser check, hidden, so the first song finds
+        // the full catalog ready.
+        init.push(state.better_lyrics_boot_task());
         (state, iced::Task::batch(init))
     }
 
@@ -933,6 +942,14 @@ impl AppState {
         } else {
             iced::Subscription::none()
         };
+        // Word-by-word lyrics: a fast position clock, only while
+        // word-timed lyrics are on screen and playing.
+        let karaoke = if self.karaoke_running() {
+            iced::time::every(std::time::Duration::from_millis(KARAOKE_TICK_MS))
+                .map(Message::KaraokeTick)
+        } else {
+            iced::Subscription::none()
+        };
         // Classic skin title marquee: only while it scrolls.
         let marquee = if self.classic_marquee_running() {
             iced::time::every(std::time::Duration::from_millis(MARQUEE_STEP_MS))
@@ -1037,6 +1054,7 @@ impl AppState {
             system_theme,
             marquee,
             vu,
+            karaoke,
         ])
     }
 

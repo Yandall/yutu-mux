@@ -6178,18 +6178,22 @@ fn synced_state(pos_secs: f64) -> AppState {
                 yutu_core::LyricLine {
                     start_ms: 0,
                     text: "aaa".into(),
+                    ..Default::default()
                 },
                 yutu_core::LyricLine {
                     start_ms: 5000,
                     text: String::new(),
+                    ..Default::default()
                 },
                 yutu_core::LyricLine {
                     start_ms: 5000,
                     text: "bbb".into(),
+                    ..Default::default()
                 },
                 yutu_core::LyricLine {
                     start_ms: 10000,
                     text: "ccc".into(),
+                    ..Default::default()
                 },
             ],
             instrumental: false,
@@ -6861,20 +6865,20 @@ fn lyrics_ready_caches_and_open_lyrics_fetches_once() {
     let _ = s.update(Message::OpenLyrics("ghost".into()));
     assert_eq!(s.route, Route::Lyrics("ghost".into()));
     assert!(s.lyrics_loading.is_empty());
-    // Known track: both providers fetch in parallel (tasks run on
+    // Known track: every provider fetches in parallel (tasks run on
     // the runtime; the test only observes the in-flight markers).
     let _ = s.update(Message::OpenLyrics("m1".into()));
     #[cfg(any(feature = "lyrics", feature = "innertube"))]
     {
         assert!(s.lyrics_fetch_pending("m1"));
-        assert_eq!(s.lyrics_loading.len(), 2);
+        assert_eq!(s.lyrics_loading.len(), 3);
     }
     #[cfg(not(any(feature = "lyrics", feature = "innertube")))]
     assert!(s.lyrics_loading.is_empty());
     // Second open while loading: no duplicate fetch.
     let _ = s.update(Message::OpenLyrics("m1".into()));
     #[cfg(any(feature = "lyrics", feature = "innertube"))]
-    assert_eq!(s.lyrics_loading.len(), 2);
+    assert_eq!(s.lyrics_loading.len(), 3);
     // First arrival caches and displays while the other provider is
     // still in flight.
     let _ = s.update(Message::LyricsReady {
@@ -6885,6 +6889,7 @@ fn lyrics_ready_caches_and_open_lyrics_fetches_once() {
             synced: vec![LyricLine {
                 start_ms: 0,
                 text: "la".into(),
+                ..Default::default()
             }],
             instrumental: false,
         }),
@@ -6899,10 +6904,15 @@ fn lyrics_ready_caches_and_open_lyrics_fetches_once() {
         s.lyrics_display_entry("m1").map(|(p, _)| p),
         Some(LyricsProvider::Lrclib)
     );
-    // Second arrival clears the pending set.
+    // The last arrivals clear the pending set.
     let _ = s.update(Message::LyricsReady {
         track_id: "m1".into(),
         provider: LyricsProvider::YouTubeMusic,
+        result: Err("offline".into()),
+    });
+    let _ = s.update(Message::LyricsReady {
+        track_id: "m1".into(),
+        provider: LyricsProvider::BetterLyrics,
         result: Err("offline".into()),
     });
     assert!(!s.lyrics_fetch_pending("m1"));
@@ -8833,9 +8843,9 @@ fn lyrics_provider_switch_is_instant_when_preloaded() {
     let mut s = test_state();
     let _ = s.update(Message::EnqueueTrack("m1".into()));
     assert_eq!(s.lyrics_provider, LyricsProvider::Lrclib);
-    // Both providers preload at song start: no waiting on switch.
+    // Every provider preloads at song start: no waiting on switch.
     #[cfg(any(feature = "lyrics", feature = "innertube"))]
-    assert_eq!(s.lyrics_loading.len(), 2);
+    assert_eq!(s.lyrics_loading.len(), 3);
     let _ = s.update(Message::LyricsReady {
         track_id: "m1".into(),
         provider: LyricsProvider::YouTubeMusic,
@@ -8859,9 +8869,11 @@ fn lyrics_provider_switch_is_instant_when_preloaded() {
         Some(LyricsProvider::YouTubeMusic)
     );
     // The `< >` stepper cycles back (and persists the default);
-    // LRCLIB may still be in flight, but nothing new is spawned
-    // for it.
+    // the others may still be in flight, but nothing new is
+    // spawned for them.
     let pending_before = s.lyrics_loading.len();
+    let _ = s.update(Message::CycleLyricsProvider(-1));
+    assert_eq!(s.lyrics_provider, LyricsProvider::BetterLyrics);
     let _ = s.update(Message::CycleLyricsProvider(-1));
     assert_eq!(s.lyrics_provider, LyricsProvider::Lrclib);
     assert_eq!(s.lyrics_loading.len(), pending_before);
@@ -8900,6 +8912,20 @@ fn lyrics_fallback_shows_silently_after_default_fails() {
     assert_eq!(
         s.lyrics_display_entry("m1").map(|(p, _)| p),
         Some(LyricsProvider::YouTubeMusic)
+    );
+    // Better Lyrics outranks YouTube Music in the fallback order.
+    let _ = s.update(Message::LyricsReady {
+        track_id: "m1".into(),
+        provider: LyricsProvider::BetterLyrics,
+        result: Ok(LyricsResult {
+            plain: "better".into(),
+            synced: vec![],
+            instrumental: false,
+        }),
+    });
+    assert_eq!(
+        s.lyrics_display_entry("m1").map(|(p, _)| p),
+        Some(LyricsProvider::BetterLyrics)
     );
     assert!(!s.lyrics_fetch_pending("m1"));
 }
@@ -8941,6 +8967,11 @@ fn lyrics_waits_for_default_before_fallback() {
         s.lyrics_display_entry("m1").map(|(p, _)| p),
         Some(LyricsProvider::Lrclib)
     );
+    let _ = s.update(Message::LyricsReady {
+        track_id: "m1".into(),
+        provider: LyricsProvider::BetterLyrics,
+        result: Err("gone".into()),
+    });
     assert!(!s.lyrics_fetch_pending("m1"));
 }
 
@@ -9001,13 +9032,18 @@ fn lyrics_manual_pin_disables_fallback() {
     // Pinning via the stepper disables the fallback: the pinned
     // default has nothing, so the empty state shows even though
     // the other provider has lyrics cached.
-    let _ = s.update(Message::CycleLyricsProvider(1));
-    assert_eq!(s.lyrics_provider, LyricsProvider::YouTubeMusic);
     let _ = s.update(Message::CycleLyricsProvider(-1));
+    assert_eq!(s.lyrics_provider, LyricsProvider::YouTubeMusic);
+    let _ = s.update(Message::CycleLyricsProvider(1));
     assert_eq!(s.lyrics_provider, LyricsProvider::Lrclib);
     let _ = s.update(Message::LyricsReady {
         track_id: "m1".into(),
         provider: LyricsProvider::Lrclib,
+        result: Err("no lyrics found".into()),
+    });
+    let _ = s.update(Message::LyricsReady {
+        track_id: "m1".into(),
+        provider: LyricsProvider::BetterLyrics,
         result: Err("no lyrics found".into()),
     });
     assert_eq!(s.lyrics_display_entry("m1"), None);
@@ -9030,14 +9066,17 @@ fn lyric_click_highlights_exact_verse() {
         LyricLine {
             start_ms: 1000,
             text: "one".into(),
+            ..Default::default()
         },
         LyricLine {
             start_ms: 2345,
             text: "two".into(),
+            ..Default::default()
         },
         LyricLine {
             start_ms: 5000,
             text: "three".into(),
+            ..Default::default()
         },
     ];
     let pos_ms = (pos * 1000.0 + 1.0) as u64;
@@ -10309,6 +10348,8 @@ fn layout_snapshots() {
         "npfullscreen",
         "npfsmid",
         "romaji",
+        "karaoke",
+        "karaokeromaji",
         "history",
         "library",
         "queue",
@@ -10753,6 +10794,7 @@ fn layout_snapshots() {
                                 .map(|(i, v)| yutu_core::LyricLine {
                                     start_ms: i as u64 * 8_000,
                                     text: (*v).into(),
+                                    ..Default::default()
                                 })
                                 .collect(),
                             instrumental: false,
@@ -10801,6 +10843,146 @@ fn layout_snapshots() {
                         s.step_video_drawers(false);
                     }
                 }
+                "karaoke" => {
+                    s.drawer_open = true;
+                    let url = s.queue.current().and_then(|t| s.hero_art_for(t)).unwrap();
+                    fake_backdrop(&mut s, url);
+                    // Word-timed verses (Better Lyrics), the current one
+                    // halfway through its sweep.
+                    let id = s.queue.current().unwrap().id.clone();
+                    let verses = [
+                        "We left the porch light burning",
+                        "for the ones who find their way",
+                        "",
+                        "Paper lanterns on the water",
+                        "carry everything we could not say",
+                        "Hold the river, hold it steady",
+                    ];
+                    let synced = verses
+                        .iter()
+                        .enumerate()
+                        .map(|(i, v)| {
+                            let start = i as u64 * 8_000;
+                            let parts: Vec<&str> = v.split_inclusive(' ').collect();
+                            let step = 8_000 / parts.len().max(1) as u64;
+                            yutu_core::LyricLine {
+                                start_ms: start,
+                                text: (*v).into(),
+                                words: parts
+                                    .iter()
+                                    .enumerate()
+                                    .map(|(k, w)| yutu_core::LyricWord {
+                                        start_ms: start + k as u64 * step,
+                                        end_ms: start + (k as u64 + 1) * step,
+                                        text: (*w).into(),
+                                    })
+                                    .collect(),
+                                romanized: None,
+                                romanized_words: Vec::new(),
+                            }
+                        })
+                        .collect();
+                    s.lyrics_cache.insert(
+                        (id, LyricsProvider::Lrclib),
+                        yutu_core::LyricsResult {
+                            plain: String::new(),
+                            synced,
+                            instrumental: false,
+                        },
+                    );
+                    // Midway through "lanterns": the soft edge shows.
+                    s.position_secs = 26.4;
+                }
+                "karaokeromaji" => {
+                    use crate::romaji::{RomajiLine, RomajiSource};
+                    s.drawer_open = true;
+                    s.lyrics_romaji = true;
+                    let url = s.queue.current().and_then(|t| s.hero_art_for(t)).unwrap();
+                    fake_backdrop(&mut s, url);
+                    // Word-timed Japanese: the first verse carries Better
+                    // Lyrics' own timed romaji, the others generated
+                    // romaji that follows the verse. The current verse
+                    // (generated) is midway.
+                    let id = s.queue.current().unwrap().id.clone();
+                    type Verse<'a> = (&'a [&'a str], &'a [(&'a str, usize, usize)]);
+                    let verses: [Verse; 3] = [
+                        (
+                            &["無敵の", "笑顔で"],
+                            &[("muteki no ", 0, 3), ("egao de", 3, 6)],
+                        ),
+                        (
+                            &["知りたい", "その", "秘密"],
+                            &[("shiritai ", 0, 4), ("sono ", 4, 6), ("himitsu", 6, 8)],
+                        ),
+                        (
+                            &["完璧で", "嘘つきな", "君は"],
+                            &[
+                                ("kanpeki ", 0, 2),
+                                ("de ", 2, 3),
+                                ("usotsuki ", 3, 6),
+                                ("na ", 6, 7),
+                                ("kimi ", 7, 8),
+                                ("wa", 8, 9),
+                            ],
+                        ),
+                    ];
+                    let mut synced = Vec::new();
+                    for (i, (jp, roma)) in verses.iter().enumerate() {
+                        let start = i as u64 * 8_000;
+                        let step = 6_000 / jp.len() as u64;
+                        let timed = |k: usize, t: &str| yutu_core::LyricWord {
+                            start_ms: start + k as u64 * step,
+                            end_ms: start + (k as u64 + 1) * step,
+                            text: t.into(),
+                        };
+                        let text: String = jp.concat();
+                        let romaji: String = roma.iter().map(|r| r.0).collect();
+                        let provider = i == 0;
+                        synced.push(yutu_core::LyricLine {
+                            start_ms: start,
+                            text: text.clone(),
+                            words: jp.iter().enumerate().map(|(k, w)| timed(k, w)).collect(),
+                            romanized: provider.then(|| romaji.clone()),
+                            romanized_words: if provider {
+                                roma.iter()
+                                    .enumerate()
+                                    .map(|(k, r)| timed(k, r.0))
+                                    .collect()
+                            } else {
+                                Vec::new()
+                            },
+                        });
+                        s.romaji_lines.insert(
+                            text,
+                            Some(RomajiLine {
+                                text: romaji,
+                                source: if provider {
+                                    RomajiSource::Provider
+                                } else {
+                                    RomajiSource::Dictionary
+                                },
+                                words: roma
+                                    .iter()
+                                    .map(|(t, from, to)| yutu_core::romaji::RomajiWord {
+                                        text: (*t).into(),
+                                        from: *from,
+                                        to: *to,
+                                    })
+                                    .collect(),
+                            }),
+                        );
+                    }
+                    s.lyrics_cache.insert(
+                        (id, LyricsProvider::Lrclib),
+                        yutu_core::LyricsResult {
+                            plain: String::new(),
+                            synced,
+                            instrumental: false,
+                        },
+                    );
+                    // Midway through その.
+                    s.position_secs = 11.0;
+                }
                 "romaji" => {
                     s.drawer_open = true;
                     let url = s.queue.current().and_then(|t| s.hero_art_for(t)).unwrap();
@@ -10839,6 +11021,7 @@ fn layout_snapshots() {
                                 .map(|(i, (v, _))| yutu_core::LyricLine {
                                     start_ms: i as u64 * 8_000,
                                     text: (*v).into(),
+                                    ..Default::default()
                                 })
                                 .collect(),
                             instrumental: false,
@@ -12735,6 +12918,7 @@ fn lyric_probe_measures_live_layout_in_short_window() {
             } else {
                 format!("{line} {i}")
             },
+            ..Default::default()
         })
         .collect();
     s.lyrics_cache
@@ -12822,6 +13006,7 @@ fn never_bounces_at(w: f32, h: f32, text: &str, from: u64) {
         .map(|i| yutu_core::LyricLine {
             start_ms: i * 3000,
             text: format!("{text} {i}"),
+            ..Default::default()
         })
         .collect();
     s.lyrics_cache
@@ -14560,6 +14745,7 @@ fn mini_player_snapshots() {
                     .map(|(i, v)| yutu_core::LyricLine {
                         start_ms: 50_000 + i as u64 * 8_000,
                         text: (*v).into(),
+                        ..Default::default()
                     })
                     .collect(),
                 instrumental: false,
@@ -14770,10 +14956,12 @@ fn japanese_lyrics_state() -> AppState {
                 yutu_core::LyricLine {
                     start_ms: 0,
                     text: "君の名は".into(),
+                    ..Default::default()
                 },
                 yutu_core::LyricLine {
                     start_ms: 5000,
                     text: "Oh yeah".into(),
+                    ..Default::default()
                 },
             ],
             instrumental: false,
@@ -18369,6 +18557,291 @@ fn library_album_ids_are_saved_once_found() {
     assert!(AppState::parse_album_links("garbage").is_empty());
 }
 
+#[test]
+fn karaoke_runs_map_levels_onto_broken_verses() {
+    let joined = |runs: &[(String, f32)]| runs.iter().map(|(t, _)| t.as_str()).collect::<String>();
+    // Spaces turned into breaks keep the mapping; equal shades merge.
+    let lv = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0];
+    let runs = karaoke_runs("Hello\nroad", "Hello road", &lv);
+    assert_eq!(joined(&runs), "Hello\nroad");
+    assert_eq!(
+        runs,
+        [("Hello\n".to_string(), 1.0), ("road".to_string(), 0.0)]
+    );
+    // A break inside a long word takes its neighbor's shade.
+    let runs = karaoke_runs("abc\ndef", "abcdef", &[1.0, 1.0, 1.0, 0.0, 0.0, 0.0]);
+    assert_eq!(runs, [("abc\n".to_string(), 1.0), ("def".to_string(), 0.0)]);
+    // The soft edge: a gradient of eased in-between shades, brightest
+    // first, every one a valid blend.
+    let runs = karaoke_runs("abcd", "abcd", &[1.0, 0.7, 0.3, 0.0]);
+    assert_eq!(joined(&runs), "abcd");
+    assert_eq!(runs.len(), 4);
+    assert!(runs.windows(2).all(|w| w[0].1 > w[1].1));
+    assert!(runs.iter().all(|(_, s)| (0.0..=1.0).contains(s)));
+    // Multibyte text maps per char, never per byte.
+    let runs = karaoke_runs("사랑\n해요", "사랑 해요", &[1.0, 1.0, 1.0, 0.0, 0.0]);
+    assert_eq!(runs[0], ("사랑\n".to_string(), 1.0));
+    // Leading whitespace in the source keeps the indices aligned.
+    let runs = karaoke_runs("ab", " ab", &[0.0, 1.0, 0.0]);
+    assert_eq!(runs, [("a".to_string(), 1.0), ("b".to_string(), 0.0)]);
+}
+
+/// A playing song whose shown lyrics carry word timing.
+fn karaoke_state() -> AppState {
+    let mut s = test_state();
+    s.queue.push(mk_track("m1", "T", "A"));
+    s.lyrics_cache.insert(
+        ("m1".into(), LyricsProvider::Lrclib),
+        yutu_core::LyricsResult {
+            plain: "Hello road".into(),
+            synced: vec![yutu_core::LyricLine {
+                start_ms: 1_000,
+                text: "Hello road".into(),
+                words: vec![
+                    yutu_core::LyricWord {
+                        start_ms: 1_000,
+                        end_ms: 2_000,
+                        text: "Hello ".into(),
+                    },
+                    yutu_core::LyricWord {
+                        start_ms: 2_000,
+                        end_ms: 3_000,
+                        text: "road".into(),
+                    },
+                ],
+                romanized: None,
+                romanized_words: Vec::new(),
+            }],
+            instrumental: false,
+        },
+    );
+    s.paused = false;
+    s
+}
+
+#[test]
+fn karaoke_clock_runs_only_with_word_lyrics_on_screen() {
+    let mut s = karaoke_state();
+    // Nothing showing lyrics: no fast clock.
+    s.drawer_open = false;
+    assert!(!s.karaoke_running());
+    s.drawer_open = true;
+    assert!(s.karaoke_running());
+    // Paused: the words stand still, so does the clock.
+    s.paused = true;
+    assert!(!s.karaoke_running());
+    s.paused = false;
+    // Line-timed lyrics never need it.
+    s.lyrics_cache
+        .get_mut(&("m1".to_string(), LyricsProvider::Lrclib))
+        .unwrap()
+        .synced[0]
+        .words
+        .clear();
+    assert!(!s.karaoke_running());
+}
+
+#[test]
+fn karaoke_tick_leaves_held_clocks_alone() {
+    let mut s = karaoke_state();
+    let now = std::time::Instant::now();
+    // A fresh seek holds its manual clock: the word tick never
+    // overwrites it with the (stale) backend position.
+    s.position_secs = 42.0;
+    s.seek_hold_until = Some(now + std::time::Duration::from_secs(1));
+    let _ = s.update(Message::KaraokeTick(now));
+    assert_eq!(s.position_secs, 42.0);
+    s.seek_hold_until = None;
+    s.paused = true;
+    let _ = s.update(Message::KaraokeTick(now));
+    assert_eq!(s.position_secs, 42.0);
+    // Free-running: it reads the backend (none in tests: 0).
+    s.paused = false;
+    let _ = s.update(Message::KaraokeTick(now));
+    assert_eq!(s.position_secs, 0.0);
+}
+
+#[test]
+fn provider_romanization_shows_under_the_romaji_switch() {
+    let mut s = test_state();
+    s.queue.push(mk_track("m1", "T", "A"));
+    let lyrics = yutu_core::LyricsResult {
+        plain: "사랑\nlove".into(),
+        synced: vec![
+            yutu_core::LyricLine {
+                start_ms: 0,
+                text: "사랑".into(),
+                romanized: Some("sarang".into()),
+                ..Default::default()
+            },
+            yutu_core::LyricLine {
+                start_ms: 2_000,
+                text: "love".into(),
+                ..Default::default()
+            },
+        ],
+        instrumental: false,
+    };
+    let _ = s.update(Message::LyricsReady {
+        track_id: "m1".into(),
+        provider: LyricsProvider::Lrclib,
+        result: Ok(lyrics),
+    });
+    // Not Japanese, yet romanizable: the stepper offers the toggle.
+    assert!(!s.lyrics_shown_japanese("m1"));
+    assert!(s.lyrics_shown_romanizable("m1"));
+    assert_eq!(s.romaji_line("사랑"), None, "off by default");
+    s.lyrics_romaji = true;
+    assert_eq!(s.romaji_line("사랑"), Some("sarang"));
+    assert_eq!(s.romaji_line("love"), None);
+    // A rebuild (cap, dictionary ready) keeps provider lines.
+    s.romanize_all();
+    assert_eq!(s.romaji_line("사랑"), Some("sarang"));
+}
+
+#[test]
+fn karaoke_row_runs_split_at_verse_breaks() {
+    let runs = vec![
+        ("Hello\nro".to_string(), 1.0),
+        ("ad".to_string(), 0.5),
+        ("\nnext".to_string(), 0.0),
+    ];
+    let rows = karaoke_row_runs(runs);
+    let texts: Vec<String> = rows
+        .iter()
+        .map(|r| r.iter().map(|(t, _)| t.as_str()).collect())
+        .collect();
+    assert_eq!(texts, ["Hello", "road", "next"]);
+    // Shades survive the cut: the row mid-sweep keeps its gradient.
+    assert_eq!(rows[1], [("ro".to_string(), 1.0), ("ad".to_string(), 0.5)]);
+    // One row in, one row out.
+    assert_eq!(
+        karaoke_row_runs(vec![("ab".to_string(), 1.0)]),
+        [vec![("ab".to_string(), 1.0)]]
+    );
+}
+
+#[test]
+fn better_lyrics_full_catalog_is_on_by_default_and_survives_restart() {
+    let s = test_state();
+    assert!(s.better_lyrics_full, "on by default");
+    let path = s.library_path.clone();
+    let mut s = s;
+    let _ = s.update(Message::SetBetterLyricsFull(false));
+    assert!(!s.better_lyrics_full);
+    let (s2, _) = AppState::with_library_path(path.clone());
+    assert!(!s2.better_lyrics_full);
+    let mut s2 = s2;
+    let _ = s2.update(Message::SetBetterLyricsFull(true));
+    let (s3, _) = AppState::with_library_path(path);
+    assert!(s3.better_lyrics_full);
+}
+
+#[test]
+fn ctl_switches_the_better_lyrics_full_catalog() {
+    let mut s = test_state();
+    let st = control_call(&mut s, "state").unwrap();
+    assert_eq!(st["lyrics"]["full_catalog"], true);
+    control_call(&mut s, "lyrics full-catalog off").unwrap();
+    assert!(!s.better_lyrics_full);
+    // Bare toggles.
+    control_call(&mut s, "lyrics full-catalog").unwrap();
+    assert!(s.better_lyrics_full);
+}
+
+#[test]
+fn romaji_sweeps_with_its_own_timing_or_follows_the_verse() {
+    use crate::romaji::{RomajiLine, RomajiSource};
+    use yutu_core::romaji::RomajiWord;
+    use yutu_core::{LyricLine, LyricWord};
+    let word = |s: u64, e: u64, t: &str| LyricWord {
+        start_ms: s,
+        end_ms: e,
+        text: t.into(),
+    };
+    let mut s = test_state();
+    s.lyrics_romaji = true;
+    s.position_secs = 0.5;
+
+    // Better Lyrics sent timed romanization: it fills on its own clock.
+    let provider = LyricLine {
+        start_ms: 0,
+        text: "사랑".into(),
+        romanized: Some("sarang".into()),
+        romanized_words: vec![word(0, 400, "sa"), word(400, 1_000, "rang")],
+        ..Default::default()
+    };
+    s.romaji_lines.insert(
+        "사랑".into(),
+        Some(RomajiLine {
+            text: "sarang".into(),
+            source: RomajiSource::Provider,
+            words: Vec::new(),
+        }),
+    );
+    let levels = s.romaji_sung_levels(&provider, None).expect("own timing");
+    assert_eq!(levels.len(), 6);
+    assert!(levels[0] > levels[5]);
+
+    // Generated romaji follows the verse's fill, word by word.
+    let verse = LyricLine {
+        start_ms: 0,
+        text: "君の名は".into(),
+        words: vec![word(0, 500, "君の"), word(500, 1_000, "名は")],
+        ..Default::default()
+    };
+    s.romaji_lines.insert(
+        "君の名は".into(),
+        Some(RomajiLine {
+            text: "kimi no na wa".into(),
+            source: RomajiSource::Dictionary,
+            words: vec![
+                RomajiWord {
+                    text: "kimi ".into(),
+                    from: 0,
+                    to: 1,
+                },
+                RomajiWord {
+                    text: "no ".into(),
+                    from: 1,
+                    to: 2,
+                },
+                RomajiWord {
+                    text: "na ".into(),
+                    from: 2,
+                    to: 3,
+                },
+                RomajiWord {
+                    text: "wa".into(),
+                    from: 3,
+                    to: 4,
+                },
+            ],
+        }),
+    );
+    let verse_levels = verse.sung_levels(800, 1.0, 0.0).unwrap();
+    let levels = s
+        .romaji_sung_levels(&verse, Some(&verse_levels))
+        .expect("follows the verse");
+    assert_eq!(levels.len(), "kimi no na wa".chars().count());
+    assert_eq!(levels[0], verse_levels[0], "kimi lights with 君");
+    assert_eq!(levels[12], verse_levels[3], "wa lights with は");
+    // No verse timing: nothing to follow.
+    assert_eq!(s.romaji_sung_levels(&verse, None), None);
+    // Switch off: no romaji, no sweep.
+    s.lyrics_romaji = false;
+    assert_eq!(s.romaji_sung_levels(&verse, Some(&verse_levels)), None);
+}
+
+#[test]
+fn mini_wheel_rows_know_their_romaji() {
+    use crate::mini_player::{wheel_layout, wheel_rows};
+    let lines = wheel_layout(&["君の名は"], &[Some("kimi no na wa")], Some(0));
+    let rows = wheel_rows(&lines);
+    assert!(rows.iter().any(|r| !r.romaji && r.text == "君の名は"));
+    assert!(rows.iter().any(|r| r.romaji && r.text == "kimi no na wa"));
+}
+
 /// Explicit twin of [`mk_track`].
 fn mk_explicit(id: &str, title: &str, artist: &str) -> Track {
     Track {
@@ -18926,4 +19399,27 @@ fn autoplay_refills_once_the_last_song_of_the_queue_plays() {
         result: Ok(vec![mk_track("a2", "More", "Y")]),
     });
     assert_eq!(s.peek_next_id().as_deref(), Some("a2"));
+}
+
+#[cfg(feature = "romaji")]
+#[test]
+fn a_romaji_job_never_overwrites_the_providers_romanization() {
+    use crate::romaji::{RomajiLine, RomajiSource};
+    let mut s = test_state();
+    s.lyrics_romaji = true;
+    s.romaji_lines.insert(
+        "君の名は".into(),
+        Some(RomajiLine {
+            text: "kimi no na wa".into(),
+            source: RomajiSource::Provider,
+            words: Vec::new(),
+        }),
+    );
+    // A job that ran while the provider's lines landed hands back its own.
+    let _ = s.update(Message::RomajiReady(Ok(vec![
+        ("君の名は".into(), Some(RomajiLine::from("kiminonaha"))),
+        ("夜".into(), Some(RomajiLine::from("yoru"))),
+    ])));
+    assert_eq!(s.romaji_line("君の名は"), Some("kimi no na wa"));
+    assert_eq!(s.romaji_line("夜"), Some("yoru"));
 }

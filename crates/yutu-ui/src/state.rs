@@ -746,6 +746,9 @@ pub enum Message {
     /// Romaji under Japanese lyrics on/off (Settings toggle, lyrics
     /// stepper quick toggle, `ctl lyrics romaji`).
     SetLyricsRomaji(bool),
+    /// Better Lyrics' full catalog on/off (Settings toggle,
+    /// `ctl lyrics full-catalog`).
+    SetBetterLyricsFull(bool),
     /// Report plays to YouTube Music on/off (Sync toggle,
     /// `ctl report-plays`).
     SetReportPlays(bool),
@@ -1283,6 +1286,8 @@ pub enum Message {
     ClassicButton(crate::classic::ClassicButton),
     /// Step the classic window's title marquee.
     ClassicMarqueeTick,
+    /// Word clock for word-timed lyrics on screen (see `karaoke.rs`).
+    KaraokeTick(std::time::Instant),
     /// Read the band levels for the classic skin spectrum analyzer.
     ClassicVisTick,
     /// Classic window scale (`ctl theme size`, clutter bar D).

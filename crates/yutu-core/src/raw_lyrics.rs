@@ -109,6 +109,7 @@ fn parse_timed_line(item: &Value) -> Option<LyricLine> {
     Some(LyricLine {
         start_ms,
         text: text.to_string(),
+        ..Default::default()
     })
 }
 

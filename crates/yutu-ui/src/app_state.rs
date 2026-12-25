@@ -132,10 +132,10 @@ pub struct AppState {
     pub(crate) url_cache: HashMap<String, (String, u64)>,
     /// Next song's stream, resolved early (played instantly on advance).
     pub(crate) prefetched: Option<(String, String)>,
-    /// Lyrics by (track id, provider) + in-flight fetches. Both providers
-    /// are fetched up front in parallel when a song starts, so the drawer
+    /// Lyrics by (track id, provider) + in-flight fetches. Every provider
+    /// is fetched up front in parallel when a song starts, so the drawer
     /// `< >` stepper switches instantly with no reload flash; a provider
-    /// that arrives first displays while the other is still in flight.
+    /// that arrives first displays while the others are still in flight.
     pub(crate) lyrics_cache: HashMap<(String, LyricsProvider), LyricsResult>,
     pub(crate) lyrics_loading: HashSet<(String, LyricsProvider)>,
     /// Default lyrics provider (Settings, persisted `lyrics_provider`
@@ -150,6 +150,9 @@ pub struct AppState {
     pub(crate) lyrics_manual: HashSet<String>,
     /// Romaji under Japanese lyrics (persisted `lyrics_romaji` pref).
     pub(crate) lyrics_romaji: bool,
+    /// Better Lyrics' full catalog (persisted `better_lyrics_full`
+    /// pref, on by default; see `better_lyrics.rs`).
+    pub(crate) better_lyrics_full: bool,
     /// Report plays to YouTube Music (persisted `report_plays` pref,
     /// on by default; see `play_report.rs`).
     pub(crate) report_plays: bool,
@@ -167,7 +170,7 @@ pub struct AppState {
     pub(crate) romaji_setup: RomajiSetup,
     /// Romanized lyric lines keyed by line text (`None`: nothing to
     /// romanize), filled when lyrics land, read by every lyrics view.
-    pub(crate) romaji_lines: HashMap<String, Option<String>>,
+    pub(crate) romaji_lines: HashMap<String, Option<crate::romaji::RomajiLine>>,
     /// Lines waiting for the next romanize job (see `romaji.rs`).
     pub(crate) romaji_queue: Vec<String>,
     /// The dictionary was set up (or a job ran) this session.

@@ -115,6 +115,8 @@ pub enum Command {
     Show,
     /// Romaji under Japanese lyrics (`None` toggles).
     LyricsRomaji(Option<bool>),
+    /// `lyrics full-catalog [on|off]`: Better Lyrics' full catalog.
+    LyricsFullCatalog(Option<bool>),
     /// Upload a device-only playlist to YouTube Music, or stop syncing
     /// a YouTube Music one (it stays as a device-only copy).
     PlaylistSync(String, PlaylistSyncArg),
@@ -365,6 +367,7 @@ UI:
   video pip [on|off]                 music video picture in picture
   video quality <1080|720|480|360>   music video quality
   lyrics romaji [on|off]             romaji under Japanese lyrics
+  lyrics full-catalog [on|off]       Better Lyrics' full catalog
   lyrics follow                      back to autoscroll after a manual scroll
   report-plays [on|off]              add plays to the YouTube Music history
   home reload                        fetch the YouTube Music home again
@@ -560,9 +563,14 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
         ),
         "lyrics" => match args.get(1).map(|s| s.to_ascii_lowercase()).as_deref() {
             Some("romaji") => Command::LyricsRomaji(on_off(args.get(2))?),
+            Some("full-catalog") => Command::LyricsFullCatalog(on_off(args.get(2))?),
             Some("follow") => Command::LyricsFollow,
-            Some(other) => return Err(format!("unknown lyrics action `{other}` (romaji|follow)")),
-            None => return Err("missing lyrics action (romaji|follow)".into()),
+            Some(other) => {
+                return Err(format!(
+                    "unknown lyrics action `{other}` (romaji|full-catalog|follow)"
+                ))
+            }
+            None => return Err("missing lyrics action (romaji|full-catalog|follow)".into()),
         },
         "playlist-sync" => {
             let id = need(args, 1, "playlist id")?.to_string();
@@ -1164,6 +1172,10 @@ mod tests {
             Ok(Command::LyricsFollow)
         );
         assert_eq!(
+            parse_command(&words("lyrics full-catalog off")),
+            Ok(Command::LyricsFullCatalog(Some(false)))
+        );
+        assert_eq!(
             parse_command(&words("report-plays off")),
             Ok(Command::ReportPlays(Some(false)))
         );
@@ -1321,6 +1333,7 @@ mod tests {
             "mini",
             "show",
             "lyrics romaji",
+            "lyrics full-catalog",
             "lyrics follow",
             "report-plays",
             "home reload",

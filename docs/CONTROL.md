@@ -47,6 +47,7 @@ yutu-mux ctl video fullscreen on         # music video full screen (on|off)
 yutu-mux ctl video pip on                # music video picture in picture (on|off)
 yutu-mux ctl video quality 1080          # music video quality (1080|720|480|360)
 yutu-mux ctl lyrics romaji on            # romaji under Japanese lyrics
+yutu-mux ctl lyrics full-catalog off     # Better Lyrics' full catalog
 yutu-mux ctl lyrics follow               # back to autoscroll after a manual scroll
 yutu-mux ctl report-plays on             # add plays to the YouTube Music history
 yutu-mux ctl home reload                 # fetch the YouTube Music home again

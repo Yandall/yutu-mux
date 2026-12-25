@@ -4,6 +4,15 @@
 
 ### Added
 
+- Better Lyrics as a lyrics provider: community synced lyrics, picked in
+  Settings or with the lyrics `< >` switcher.
+- Word-by-word lyrics: when Better Lyrics has word timing, each word of
+  the current line fills smoothly as it is sung.
+- Romanized lyrics from Better Lyrics (Korean, Chinese and more) show
+  under each line when the romaji option is on.
+- Better Lyrics full catalog: many more songs with word-by-word timing,
+  set up quietly in the background (switch in Settings > Lyrics) (#173).
+- Romaji under word-by-word lyrics now fills along with the singing (#173).
 - The header shows your YouTube Music profile picture (a placeholder
   when signed out); it opens a menu to sign in or out and open Settings.
 - Settings has a search box that finds any setting across sections
@@ -191,6 +200,8 @@
 
 ### Fixed
 
+- Romaji reads 何 as "nani" where it is sung that way and keeps the
+  doubled sound of っ ("shimattari", not "shima tari").
 - Dialogs no longer drop their text field focus or scroll position as
   they finish opening.
 - Lower memory use: with romaji on, the Japanese dictionary is only

@@ -1142,6 +1142,12 @@ impl Language {
     pub fn lyrics_romaji_failed(self) -> String {
         self.tr("lyrics-romaji-failed")
     }
+    pub fn better_lyrics_full(self) -> String {
+        self.tr("better-lyrics-full")
+    }
+    pub fn better_lyrics_full_tooltip(self) -> String {
+        self.tr("better-lyrics-full-tooltip")
+    }
     pub fn report_plays_label(self) -> String {
         self.tr("report-plays-label")
     }

@@ -365,7 +365,15 @@ fn search_finds_settings_across_sections() {
     // A section title finds every setting in it.
     assert_eq!(
         search(&mut s, "lyrics"),
-        vec![SettingItem::LyricsProvider, SettingItem::Romaji]
+        vec![
+            SettingItem::LyricsProvider,
+            SettingItem::Romaji,
+            SettingItem::BetterLyrics
+        ]
+    );
+    assert_eq!(
+        search(&mut s, "full catalog"),
+        vec![SettingItem::BetterLyrics]
     );
     assert_eq!(search(&mut s, "last.fm"), vec![SettingItem::Scrobbling]);
     assert_eq!(

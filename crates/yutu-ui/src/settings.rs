@@ -115,6 +115,7 @@ pub(crate) enum SettingItem {
     Equalizer,
     LyricsProvider,
     Romaji,
+    BetterLyrics,
     Theme,
     Font,
     Scale,
@@ -128,7 +129,7 @@ pub(crate) enum SettingItem {
 
 impl SettingItem {
     /// Every item in display order.
-    pub(crate) const ALL: [SettingItem; 16] = [
+    pub(crate) const ALL: [SettingItem; 17] = [
         SettingItem::SignIn,
         SettingItem::Sync,
         SettingItem::Leveling,
@@ -136,6 +137,7 @@ impl SettingItem {
         SettingItem::Equalizer,
         SettingItem::LyricsProvider,
         SettingItem::Romaji,
+        SettingItem::BetterLyrics,
         SettingItem::Theme,
         SettingItem::Font,
         SettingItem::Scale,
@@ -152,7 +154,7 @@ impl SettingItem {
         match self {
             I::SignIn | I::Sync => SettingsSection::Account,
             I::Leveling | I::HideExplicit | I::Equalizer => SettingsSection::Playback,
-            I::LyricsProvider | I::Romaji => SettingsSection::Lyrics,
+            I::LyricsProvider | I::Romaji | I::BetterLyrics => SettingsSection::Lyrics,
             I::Theme | I::Font | I::Scale | I::Animations => SettingsSection::Appearance,
             I::Language => SettingsSection::Language,
             I::Scrobbling => SettingsSection::Scrobbling,
@@ -614,6 +616,9 @@ impl AppState {
             SettingItem::Romaji => {
                 words.extend([l.lyrics_romaji(), l.lyrics_romaji_hint(), "romaji".into()])
             }
+            SettingItem::BetterLyrics => {
+                words.extend([l.better_lyrics_full(), "Better Lyrics".into()]);
+            }
             SettingItem::Theme => {
                 words.extend([
                     l.theme_label(),
@@ -981,6 +986,7 @@ impl AppState {
             .spacing(6)
             .into(),
             SettingItem::Romaji => self.romaji_settings(),
+            SettingItem::BetterLyrics => self.better_lyrics_settings(),
             SettingItem::Theme => self.theme_settings(),
             SettingItem::Font => {
                 let mut block = column![
