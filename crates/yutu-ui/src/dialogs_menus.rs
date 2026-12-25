@@ -1399,6 +1399,7 @@ impl AppState {
             || self.np_fs_top != self.np_fs_top_target()
             || self.np_fs_face != self.np_fs_face_target()
             || self.np_fs_heart != self.np_fs_heart_target()
+            || self.np_art_hover != self.np_art_hover_target()
             || self.np_panel != self.np_panel_target()
             || self.search_expand != self.search_expand_target()
             || self.pl_search_expand != self.pl_search_expand_target()
@@ -1540,6 +1541,10 @@ impl AppState {
         self.drag.and_then(|d| {
             if !d.live {
                 return None;
+            }
+            // An autoplay song can land at any queue slot.
+            if d.auto {
+                return d.slot.filter(|&s| s <= self.queue.len());
             }
             d.slot
                 .filter(|s| slot_commit(self.queue.len(), d.from, *s).is_some())

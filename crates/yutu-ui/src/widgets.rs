@@ -75,14 +75,26 @@ pub(crate) fn heart_icon(
     size: f32,
     color: iced::Color,
 ) -> iced::Element<'static, Message> {
+    heart_icon_alpha(liked, size, color, 1.0)
+}
+
+/// [`heart_icon`] at `alpha` opacity (see [`btn_icon_alpha`]).
+pub(crate) fn heart_icon_alpha(
+    liked: bool,
+    size: f32,
+    color: iced::Color,
+    alpha: f32,
+) -> iced::Element<'static, Message> {
     use iced::widget::svg;
+    let alpha = alpha.clamp(0.0, 1.0);
     if !liked {
-        return btn_icon("heart", size, color);
+        return btn_icon_alpha("heart", size, color, alpha);
     }
     if let Some(themed) = icon_override("heart-filled") {
         return svg(themed)
             .width(size)
             .height(size)
+            .opacity(alpha)
             .style(move |_: &iced::Theme, _| svg::Style { color: Some(color) })
             .into();
     }
@@ -99,6 +111,7 @@ pub(crate) fn heart_icon(
     svg(FILLED_HEART.clone())
         .width(size)
         .height(size)
+        .opacity(alpha)
         .style(move |_: &iced::Theme, _| svg::Style { color: Some(color) })
         .into()
 }
@@ -942,6 +955,23 @@ pub(crate) fn art_dim(_: &iced::Theme) -> iced::widget::container::Style {
             b: 0.0,
             a: 0.45,
         })),
+        ..Default::default()
+    }
+}
+
+/// Round dim disc behind the Now Playing cover's play / pause glyph,
+/// faded with it (`alpha` 0..1), like [`art_dim`] over art.
+pub(crate) fn art_glyph_disc(
+    alpha: f32,
+) -> impl Fn(&iced::Theme) -> iced::widget::container::Style {
+    move |_| iced::widget::container::Style {
+        background: Some(iced::Background::Color(iced::Color {
+            r: 0.0,
+            g: 0.0,
+            b: 0.0,
+            a: 0.45 * alpha,
+        })),
+        border: iced::Border::default().rounded(32.0),
         ..Default::default()
     }
 }

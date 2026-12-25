@@ -197,6 +197,18 @@ pub(crate) fn btn_icon(
     size: f32,
     color: iced::Color,
 ) -> iced::Element<'static, Message> {
+    btn_icon_alpha(name, size, color, 1.0)
+}
+
+/// [`btn_icon`] at `alpha` opacity. Fades go through this: the svg tint
+/// keeps the source alpha (see [`EMPTY_SLOT_SVG`]), so a translucent
+/// color alone never fades an icon.
+pub(crate) fn btn_icon_alpha(
+    name: &str,
+    size: f32,
+    color: iced::Color,
+    alpha: f32,
+) -> iced::Element<'static, Message> {
     use iced::widget::svg;
     pub(crate) static THICK_ICONS: std::sync::LazyLock<
         std::sync::Mutex<std::collections::HashMap<String, svg::Handle>>,
@@ -224,6 +236,7 @@ pub(crate) fn btn_icon(
     svg(handle)
         .width(size)
         .height(size)
+        .opacity(alpha.clamp(0.0, 1.0))
         .style(move |_: &iced::Theme, _| svg::Style { color: Some(color) })
         .into()
 }

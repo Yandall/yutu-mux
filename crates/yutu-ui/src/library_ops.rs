@@ -2304,7 +2304,7 @@ impl AppState {
     /// Dispatcher: actions with async follow-ups (scrobble submits) return
     /// their task directly; everything else goes through `update_sync`.
     /// MPRIS state is published on every path that returns here.
-    fn dispatch(&mut self, message: Message) -> iced::Task<Message> {
+    pub(crate) fn dispatch(&mut self, message: Message) -> iced::Task<Message> {
         match message {
             Message::Control(call) => {
                 let task = self.control(call);

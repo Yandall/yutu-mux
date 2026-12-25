@@ -116,6 +116,11 @@ pub struct DragState {
     pub(crate) slot: Option<usize>,
     /// Armed (press held) vs live (moved past slop, lanes visible).
     pub(crate) live: bool,
+    /// The held song is an autoplay one (`from` indexes `autoplay`):
+    /// `auto_slot` then reorders the autoplay list and `slot` drops it
+    /// into the queue at that insertion slot (the latest lane wins).
+    pub(crate) auto: bool,
+    pub(crate) auto_slot: Option<usize>,
 }
 
 /// Geometry of a scrollable as its last viewport reported it.
@@ -1042,6 +1047,11 @@ pub enum Message {
     /// Autoplay row-leave (same enter-before-exit ordering; see
     /// [`Message::QueueExit`]).
     AutoExit(usize),
+    /// Autoplay insertion lane hovered during an autoplay drag.
+    AutoDragSlot(usize),
+    /// The cursor is over an autoplay row's own buttons (remove, heart,
+    /// `⋮`): a press there never arms a drag.
+    AutoActionsHover(Option<usize>),
     /// Search collection hover (reveals the row highlight + menu).
     AlbumHover(Option<String>),
     ArtistHover(Option<String>),

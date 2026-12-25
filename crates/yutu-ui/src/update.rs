@@ -2097,8 +2097,7 @@ impl AppState {
                 {
                     self.drag = Some(DragState {
                         from,
-                        slot: None,
-                        live: false,
+                        ..Default::default()
                     });
                     self.press_snap = Some(PressSnap {
                         from,
@@ -2119,13 +2118,14 @@ impl AppState {
                 // Row buttons coexist order-independently (a shared
                 // release either jumps once or no-ops). Armed, not live:
                 // no layout change until the cursor actually moves.
-                if self.drag.is_none() && self.queue.len() >= 2 {
-                    if let Some(i) = self.hovered_queue {
+                // Autoplay rows arm the same way (one song is enough: it
+                // can still move into the queue).
+                if self.drag.is_none() {
+                    if let Some(i) = self.hovered_queue.filter(|_| self.queue.len() >= 2) {
                         if i < self.queue.len() && self.hover_remove != Some(i) {
                             self.drag = Some(DragState {
                                 from: i,
-                                slot: None,
-                                live: false,
+                                ..Default::default()
                             });
                             self.press_snap = Some(PressSnap {
                                 from: i,
@@ -2137,6 +2137,20 @@ impl AppState {
                                     .map(|t| t.id.clone())
                                     .unwrap_or_default(),
                                 len: self.queue.len(),
+                            });
+                        }
+                    } else if let Some(i) = self.hovered_auto.filter(|_| !self.mix_loading()) {
+                        if i < self.autoplay.len() && self.hover_auto_actions != Some(i) {
+                            self.drag = Some(DragState {
+                                from: i,
+                                auto: true,
+                                ..Default::default()
+                            });
+                            self.press_snap = Some(PressSnap {
+                                from: i,
+                                pos: self.cursor,
+                                id: self.autoplay[i].id.clone(),
+                                len: self.autoplay.len(),
                             });
                         }
                     }
@@ -2151,12 +2165,30 @@ impl AppState {
                 if let Some(drag) = self.drag.as_mut() {
                     if k <= self.queue.len() {
                         drag.slot = Some(k);
+                        drag.auto_slot = None;
                         drag.live = true;
                     }
                 }
             }
+            Message::AutoDragSlot(k) => {
+                // Autoplay lanes: only an autoplay drag reorders there.
+                if let Some(drag) = self.drag.as_mut().filter(|d| d.auto) {
+                    if k <= self.autoplay.len() {
+                        drag.auto_slot = Some(k);
+                        drag.slot = None;
+                        drag.live = true;
+                    }
+                }
+            }
+            Message::AutoActionsHover(h) => {
+                self.hover_auto_actions = h;
+            }
             Message::DragEnd => {
                 let snap = self.press_snap.take();
+                if let Some(drag) = self.drag.filter(|d| d.auto) {
+                    self.drag = None;
+                    return self.auto_drag_end(drag, snap);
+                }
                 if let Some(drag) = self.drag.take() {
                     // No move plus a clean press/release over the same
                     // unmutated row: the whole row clicks (plays it).
@@ -2264,8 +2296,7 @@ impl AppState {
                     .unwrap_or_default();
                 self.pl_drag = Some(DragState {
                     from: index,
-                    slot: None,
-                    live: false,
+                    ..Default::default()
                 });
                 self.pl_drag_id = Some(playlist_id);
                 self.pl_press_snap = Some(PressSnap {
@@ -2311,6 +2342,7 @@ impl AppState {
                     self.np_fs_top = self.np_fs_top_target();
                     self.np_fs_face = self.np_fs_face_target();
                     self.np_fs_heart = self.np_fs_heart_target();
+                    self.np_art_hover = self.np_art_hover_target();
                     self.np_panel = self.np_panel_target();
                     self.search_expand = self.search_expand_target();
                     self.pl_search_expand = self.pl_search_expand_target();
@@ -2339,6 +2371,8 @@ impl AppState {
                         ease_toward(self.np_fs_face, self.np_fs_face_target(), bar_step);
                     self.np_fs_heart =
                         ease_toward(self.np_fs_heart, self.np_fs_heart_target(), bar_step);
+                    self.np_art_hover =
+                        ease_toward(self.np_art_hover, self.np_art_hover_target(), bar_step);
                     self.np_panel = ease_toward(self.np_panel, self.np_panel_target(), unit_step);
                     // Search fields run on their own fixed clock (the
                     // eased curve is applied at render time).

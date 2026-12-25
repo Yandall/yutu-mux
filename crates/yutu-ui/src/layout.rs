@@ -737,15 +737,25 @@ impl AppState {
         if self.np_two_col() {
             let (l, r) = self.np_art_margins();
             let by_w = self.np_width() - l - r;
-            let by_h = self.np_body_h() - NP_HERO_TEXT_H * self.np_scale();
+            // Fullscreen also keeps the titles above the hover player
+            // bar's reveal band (it would cover them).
+            let by_h =
+                self.np_body_h() - NP_HERO_TEXT_H * self.np_scale() - self.np_fs_bar_reserve();
             return by_w.min(by_h).max(0.0);
         }
         let by_w = self.content_width() - 2.0 * HERO_ART_SHADOW_PAD;
         let by_h = self.np_body_h()
             - NP_HERO_TEXT_H
             - crate::np_tabs::NP_TAB_BAR_H
-            - 2.0 * HERO_ART_SHADOW_PAD;
+            - 2.0 * HERO_ART_SHADOW_PAD
+            - self.np_fs_bar_reserve();
         by_w.min(by_h).max(NP_ART.min(by_w)).max(0.0)
+    }
+
+    /// Room the fullscreen hover player bar takes from the bottom (its
+    /// reveal band), eased in with fullscreen.
+    pub(crate) fn np_fs_bar_reserve(&self) -> f32 {
+        (self.player_zone_h() + NP_FULLSCREEN_BAR_SLACK) * (1.0 - self.np_chrome())
     }
 
     /// Two-column Now Playing cover column with the panel open: the
@@ -833,20 +843,34 @@ impl AppState {
         self.np_fs_reveal_target(near || self.sort_menu == Some(SelectMenu::NowPlaying))
     }
 
-    /// Song / Video switch target: up while the cursor is over the top
-    /// strip of the cover.
+    /// Song / Video switch target: fullscreen shows it while the
+    /// cursor is over the cover.
     pub(crate) fn np_fs_face_target(&self) -> f32 {
         self.np_fs_reveal_target(self.np_tabs.near_face)
     }
 
-    /// Hero heart target: up while the cursor is over the titles; a
-    /// liked heart always shows (like the rows' hearts).
+    /// Cover heart target (it sits inside the cover, near the bottom):
+    /// up while the cover is hovered, a liked heart always (like the
+    /// rows' hearts).
     pub(crate) fn np_fs_heart_target(&self) -> f32 {
         let liked = self
             .queue
             .current()
             .is_some_and(|t| self.liked.contains(&t.id));
-        self.np_fs_reveal_target(self.np_tabs.near_titles || liked)
+        if self.np_tabs.near_face || liked {
+            1.0
+        } else {
+            0.0
+        }
+    }
+
+    /// Cover play / pause glyph target: fades in while hovered.
+    pub(crate) fn np_art_hover_target(&self) -> f32 {
+        if self.np_tabs.near_face {
+            1.0
+        } else {
+            0.0
+        }
     }
 
     /// Tab bar opacity: it fades with the top controls where it sits
@@ -1038,9 +1062,6 @@ pub(crate) const NP_FULLSCREEN_BAR_SLACK: f32 = 40.0;
 /// Fullscreen Now Playing: the band under the top edge (sheet header,
 /// tab bar, some slack) that brings the top controls back.
 pub(crate) const NP_FS_TOP_BAND: f32 = 180.0;
-
-/// Extra reach under the Song / Video switch for its fullscreen reveal.
-pub(crate) const NP_FS_FACE_ZONE_PAD: f32 = 60.0;
 /// Share of the two-column lyrics width cut from the right of the
 /// "Back to autoscroll" pill's centering box (pill center at 35%).
 pub(crate) const RESUME_PILL_RIGHT_FRAC: f32 = 0.3;

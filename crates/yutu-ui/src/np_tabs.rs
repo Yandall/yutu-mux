@@ -80,9 +80,8 @@ pub enum NpTabsMsg {
     Select(NpTab),
     /// A tab bar click: the open tab closes the panel, any other opens.
     Click(NpTab),
-    /// The cursor entered (`true`) or left a fullscreen reveal zone.
+    /// The cursor entered (`true`) or left the cover.
     NearFace(bool),
-    NearTitles(bool),
     /// Lyrics size step: `1` bigger, `-1` smaller, `0` default.
     LyricsSize(i8),
     MoreComments,
@@ -109,10 +108,9 @@ pub(crate) struct NpTabsUi {
     /// The tab panel is closed (its open tab clicked again): the cover
     /// takes the whole page until a tab is picked.
     pub(crate) hidden: bool,
-    /// The cursor is over the cover's top strip (Song / Video switch)
-    /// or the titles (heart): fullscreen shows those controls.
+    /// The cursor is over the cover: its play / pause glyph and heart
+    /// show (and in fullscreen the Song / Video switch).
     pub(crate) near_face: bool,
-    pub(crate) near_titles: bool,
     /// Lyrics size step (see [`LYRICS_SIZE_MIN`]), saved.
     pub(crate) lyrics_size: i8,
     /// Song the fetched data below belongs to.
@@ -170,10 +168,6 @@ impl AppState {
             NpTabsMsg::Click(tab) => self.select_np_tab(tab),
             NpTabsMsg::NearFace(near) => {
                 self.np_tabs.near_face = near;
-                iced::Task::none()
-            }
-            NpTabsMsg::NearTitles(near) => {
-                self.np_tabs.near_titles = near;
                 iced::Task::none()
             }
             NpTabsMsg::LyricsSize(step) => {
@@ -622,7 +616,11 @@ impl AppState {
         // target and lanes between rows pick the slot (the queue
         // panel's own drag, so release and commit work the same).
         let from = self.drag.map(|d| d.from).unwrap_or(0);
-        if self.dragging() && from < n && from >= pos {
+        if self.auto_dragging() {
+            // An autoplay song held over the queue: it can land after
+            // the current song.
+            rows.extend(self.queue_drop_rows(pos, pos + 1, TRACK_ROW_H, |k| self.np_queue_row(k)));
+        } else if self.dragging() && from < n && from >= pos {
             let to = self
                 .effective_drag_slot()
                 .and_then(|s| slot_commit(n, from, s))
@@ -666,9 +664,11 @@ impl AppState {
                 })
                 .into(),
             );
-            rows.extend(self.autoplay.iter().enumerate().map(|(i, t)| {
-                self.np_song_row(&format!("np-a-{i}"), t, false, Message::PlayAutoplay(i))
-            }));
+            if self.auto_dragging() {
+                rows.extend(self.auto_drag_rows(TRACK_ROW_H, |i| self.np_auto_row(i)));
+            } else {
+                rows.extend((0..self.autoplay.len()).map(|i| self.np_auto_row(i)));
+            }
         }
         column(rows).spacing(2).padding([8, 0]).into()
     }
@@ -741,6 +741,74 @@ impl AppState {
         .on_right_press(Message::OpenContext(t.id.clone()))
         .on_enter(Message::PanelHover(i))
         .on_exit(Message::QueueExit(i))
+        .into()
+    }
+
+    /// One autoplay row of Up next: like [`Self::np_queue_row`] (whole
+    /// row arms the drag, a clean click plays it), its heart and `⋮`
+    /// keep their own presses.
+    fn np_auto_row(&self, i: usize) -> iced::Element<'_, Message> {
+        use iced::widget::{container, mouse_area, row, stack, text};
+        use iced::Fill;
+        let Some(t) = self.autoplay.get(i) else {
+            return iced::widget::Space::new().into();
+        };
+        let hovered = self.hovered_auto == Some(i) && !self.dragging();
+        let art: iced::Element<'_, Message> = if hovered {
+            stack![
+                self.thumb(t),
+                container(icon("play", 14.0, ART_FG))
+                    .style(art_dim)
+                    .width(iced::Length::Fixed(ROW_ART))
+                    .height(iced::Length::Fixed(ROW_ART))
+                    .align_x(iced::alignment::Horizontal::Center)
+                    .align_y(iced::alignment::Vertical::Center),
+            ]
+            .into()
+        } else {
+            self.thumb(t)
+        };
+        let (heart, more) = self.song_actions(t, hovered);
+        let actions: iced::Element<'_, Message> = mouse_area(
+            row![heart, more]
+                .spacing(6)
+                .align_y(iced::alignment::Vertical::Center),
+        )
+        .on_enter(Message::AutoActionsHover(Some(i)))
+        .on_exit(Message::AutoActionsHover(None))
+        .into();
+        mouse_area(
+            container(
+                row![
+                    art,
+                    container(Self::track_text_single(
+                        &t.title,
+                        &t.artist,
+                        14,
+                        tk().text,
+                        self.is_explicit(t)
+                    ))
+                    .padding(3)
+                    .width(Fill),
+                    text(fmt_len(self.track_secs(t)))
+                        .size(11)
+                        .color(tk().text_muted),
+                    actions,
+                ]
+                .spacing(6)
+                .align_y(iced::alignment::Vertical::Center)
+                .padding(8),
+            )
+            .style(glass_row_bg(hovered))
+            .width(Fill)
+            .height(iced::Length::Fixed(TRACK_ROW_H))
+            .clip(true)
+            .align_y(iced::alignment::Vertical::Center),
+        )
+        .interaction(iced::mouse::Interaction::Pointer)
+        .on_right_press(Message::OpenContext(t.id.clone()))
+        .on_enter(Message::AutoHover(Some(i)))
+        .on_exit(Message::AutoExit(i))
         .into()
     }
 

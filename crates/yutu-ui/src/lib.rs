@@ -83,6 +83,7 @@ mod home_feed;
 mod home_feed_tests;
 mod lava;
 pub(crate) use explicit::*;
+mod auto_drag;
 mod library_ops;
 mod lifecycle;
 #[cfg(target_os = "macos")]

@@ -317,6 +317,8 @@ pub struct AppState {
     /// Fullscreen Song / Video switch and hero heart reveals, 0..1.
     pub(crate) np_fs_face: f32,
     pub(crate) np_fs_heart: f32,
+    /// Cover play / pause glyph fade, 0..1 (`np_art_hover_target`).
+    pub(crate) np_art_hover: f32,
     /// Now Playing tab panel, 1 open .. 0 cover only (`np_panel_target`).
     pub(crate) np_panel: f32,
     /// Search fields grow while focused: focus flags come from the
@@ -550,6 +552,8 @@ pub struct AppState {
     pub(crate) hovered_search_playlist: Option<String>,
     /// Autoplay row under the cursor (same reveal, separate index space).
     pub(crate) hovered_auto: Option<usize>,
+    /// Autoplay row whose buttons the cursor is over (no drag arming).
+    pub(crate) hover_auto_actions: Option<usize>,
     /// Right-panel drag in progress (row press to slot hover to release).
     pub(crate) drag: Option<DragState>,
     /// Press snapshot for click detection (cleared on every release).

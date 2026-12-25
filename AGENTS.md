@@ -551,9 +551,14 @@
   open `np_hero_w`, nothing re-wraps). Two columns put the tab bar in
   the sheet header (top right); stacked keeps it under the hero.
   Settled fullscreen fades the tabs and fullscreen button (top band
-  `NP_FS_TOP_BAND`, `np_fs_top`), the Song / Video switch (cover's top
-  strip, `np_fs_face`) and the hero heart (titles, `np_fs_heart`, a
-  liked heart stays) until the cursor is near; collapse and `⋮` stay. The
+  `NP_FS_TOP_BAND`, `np_fs_top`), the Song / Video switch (cover
+  hover, `np_fs_face`) until the cursor is near; collapse and `⋮`
+  stay. The cover toggles play on click (`TogglePause`, glyph fading
+  in on hover, `np_art_hover`); its heart sits inside it near the
+  bottom (hover, a liked one always, `np_fs_heart`). Icon fades use
+  `btn_icon_alpha` / `heart_icon_alpha`: the svg tint ignores alpha.
+  Autoplay rows drag like queue rows (`auto_drag.rs`, `DragState::auto`):
+  autoplay lanes reorder, queue lanes drop the song into the queue. The
   song's `next` tabs are read once per song while Now
   Playing shows (`np_tabs_sync`); Comments is grayed out until they say
   the song has comments (server marks the tab unselectable when not).

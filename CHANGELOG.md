@@ -10,8 +10,12 @@
 - Click the open Now Playing tab again to glide the cover across the
   whole page; any tab brings the panel back (#222).
 - Wide Now Playing keeps its tabs at the top right, by the buttons (#222).
-- Full screen Now Playing hides the tabs, full screen button, Song /
-  Video switch and heart until the cursor comes near them (#222).
+- Full screen Now Playing hides the tabs, full screen button and Song /
+  Video switch until the cursor comes near them (#222).
+- Now Playing cover: click it to play or pause (a glyph fades in on
+  hover); the heart sits inside it, near the bottom (#222).
+- Autoplay songs drag to reorder, or into the queue, in the queue
+  panel and Up next (#222).
 - Now Playing options menu (top right): lyrics provider, romaji, lyrics
   text size (`ctl lyrics size`) and the playing song's actions (#222).
 - Add to playlist dialog: song and album menus open a searchable list

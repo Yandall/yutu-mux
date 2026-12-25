@@ -685,7 +685,11 @@ impl AppState {
         // while playlist drags are scoped to one list.
         let (ghost, gx, gy): (iced::Element<'_, Message>, f32, f32) =
             if let Some(drag) = self.drag.filter(|d| d.live) {
-                let t = self.queue.items().get(drag.from)?.clone();
+                let t = if drag.auto {
+                    self.autoplay.get(drag.from)?.clone()
+                } else {
+                    self.queue.items().get(drag.from)?.clone()
+                };
                 let ww = self.window.map(|s| s.width).unwrap_or(1280.0);
                 let press_x = self.press_snap.as_ref().and_then(|s| s.pos.map(|p| p.x));
                 // A drag from Now Playing's Up next rides that list (its
@@ -835,7 +839,7 @@ impl AppState {
         // shift rows. At rest rows render plain with dividers.
         let n = self.queue.len();
         let from = self.drag.map(|d| d.from).unwrap_or(0);
-        let live = self.dragging() && from < n;
+        let live = self.dragging() && !self.auto_dragging() && from < n;
         let mut upcoming: Vec<iced::Element<'_, Message>> =
             Vec::with_capacity(if live { 2 * n + 1 } else { n });
         if live {
@@ -859,6 +863,10 @@ impl AppState {
                     upcoming.push(self.drop_slot(lanes[p + 1]));
                 }
             }
+        } else if self.auto_dragging() {
+            // An autoplay song held over the queue: lanes everywhere,
+            // a gap where it would land.
+            upcoming = self.queue_drop_rows(0, 0, QUEUE_ROW_H, |k| self.queue_row(k));
         } else {
             for k in 0..n {
                 upcoming.push(self.queue_row(k));
@@ -867,29 +875,35 @@ impl AppState {
         // Single panel (Recent moved to the History page): a plain
         // heading where the tab row used to be, same height.
         let queue_title = container(btn_text(self.language.queue_tab(), 12)).padding(8);
-        let auto_mini: Vec<iced::Element<'_, Message>> = self
-            .autoplay
-            .iter()
-            .enumerate()
-            .map(|(i, t)| {
-                let menu_id = t.id.clone();
-                let hovered = self.hovered_auto == Some(i);
-                // Width-stable hover reveal (see `hover_remove_slot`).
-                let remove_btn: iced::Element<'_, Message> =
-                    Self::hover_remove_slot(hovered.then_some(Message::RemoveAutoplay(i)));
+        // Autoplay rows: the whole row is the press target of the drag
+        // (`GlobalPress` arms from the hovered row): a clean click plays
+        // it, a drag reorders autoplay or drops it into the queue. The
+        // remove button keeps its own press.
+        let auto_row = |i: usize| -> iced::Element<'_, Message> {
+            let Some(t) = self.autoplay.get(i) else {
+                return iced::widget::Space::new().into();
+            };
+            let menu_id = t.id.clone();
+            let hovered = self.hovered_auto == Some(i) && !self.dragging();
+            // Width-stable hover reveal (see `hover_remove_slot`).
+            let remove_btn: iced::Element<'_, Message> = mouse_area(Self::hover_remove_slot(
+                hovered.then_some(Message::RemoveAutoplay(i)),
+            ))
+            .on_enter(Message::AutoActionsHover(Some(i)))
+            .on_exit(Message::AutoActionsHover(None))
+            .into();
+            {
                 mouse_area(
                     container(
                         row![
                             self.thumb(t),
-                            row_button(Self::btn_track_text_single(
+                            container(Self::track_text_single(
                                 &t.title,
                                 &t.artist,
                                 12,
                                 tk().text,
                                 self.is_explicit(t)
                             ))
-                            .style(row_click)
-                            .on_press(Message::PlayAutoplay(i))
                             .padding(3)
                             .width(Fill),
                             text(fmt_len(self.track_secs(t)))
@@ -907,12 +921,18 @@ impl AppState {
                     .clip(true)
                     .align_y(iced::alignment::Vertical::Center),
                 )
+                .interaction(iced::mouse::Interaction::Pointer)
                 .on_right_press(Message::OpenContext(menu_id))
                 .on_enter(Message::AutoHover(Some(i)))
                 .on_exit(Message::AutoExit(i))
                 .into()
-            })
-            .collect();
+            }
+        };
+        let auto_mini: Vec<iced::Element<'_, Message>> = if self.auto_dragging() {
+            self.auto_drag_rows(TRACK_ROW_H, auto_row)
+        } else {
+            (0..self.autoplay.len()).map(auto_row).collect()
+        };
         // A loading mix shows placeholder rows where its songs will land.
         let auto_mini = if self.mix_loading() {
             self.skeleton_rows(MIX_SKELETON_ROWS, SkelRow::PANEL)
@@ -2563,7 +2583,8 @@ impl AppState {
         let k = self.np_scale();
         // A song with a music video: Song / Video switch on top, and
         // the video in place of the cover on the Video face.
-        let face: iced::Element<'_, Message> = if self.showing_video_face() {
+        let video_face = self.showing_video_face();
+        let face: iced::Element<'_, Message> = if video_face {
             // Same top pad as the cover: the switch over it stays put.
             container(self.np_video_box())
                 .padding(iced::Padding {
@@ -2584,66 +2605,92 @@ impl AppState {
             })
             .into()
         };
-        // The Song / Video switch floats over the top of the cover (or
-        // video), so the hero never moves when a video turns up.
-        let face: iced::Element<'_, Message> = match self.np_face_switch() {
-            // Its top strip of the cover is the fullscreen reveal zone
-            // (the bottom pad widens it; a stack layer, so no layout
-            // moves).
-            Some(switch) => iced::widget::stack![
-                face,
-                mouse_area(
-                    container(switch)
-                        .width(Fill)
-                        .padding(iced::Padding {
-                            top: HERO_ART_SHADOW_PAD + 10.0,
-                            bottom: NP_FS_FACE_ZONE_PAD,
-                            ..iced::Padding::ZERO
-                        })
-                        .align_x(iced::alignment::Horizontal::Center),
-                )
-                .on_enter(Message::NpTabs(crate::np_tabs::NpTabsMsg::NearFace(true)))
-                .on_exit(Message::NpTabs(crate::np_tabs::NpTabsMsg::NearFace(false))),
-            ]
-            .into(),
-            None => face,
+        // Over the cover: a play / pause glyph fading in at the center
+        // while hovered (a click anywhere on the cover toggles), the
+        // heart near the bottom edge (shown on hover, a liked one
+        // always), and the Song / Video switch on top. Stack layers, so
+        // the hero never moves.
+        let liked = self.liked.contains(&t.id);
+        let mut layers: Vec<iced::Element<'_, Message>> = vec![face];
+        if !video_face {
+            let a = self.np_art_hover;
+            let glyph_icon: iced::Element<'_, Message> = if a <= 0.0 {
+                iced::widget::Space::new().into()
+            } else if self.loading_track.is_some() || self.pending_plays() {
+                self.play_glyph(28.0, ART_FG)
+            } else {
+                btn_icon_alpha(if self.paused { "play" } else { "pause" }, 28.0, ART_FG, a)
+            };
+            let glyph = container(glyph_icon)
+                .center(iced::Length::Fixed(64.0))
+                .style(art_glyph_disc(a));
+            layers.push(
+                container(glyph)
+                    .center(Fill)
+                    .padding(iced::Padding {
+                        top: HERO_ART_SHADOW_PAD,
+                        ..iced::Padding::ZERO
+                    })
+                    .into(),
+            );
+            let ha = self.np_fs_heart;
+            let heart = button(heart_icon_alpha(
+                liked,
+                18.0 * k,
+                if liked { tk().accent } else { ART_FG },
+                ha,
+            ))
+            .style(icon_hover)
+            .on_press(Message::Like(t.id.clone()))
+            .padding(8);
+            layers.push(
+                container(heart)
+                    .width(Fill)
+                    .height(Fill)
+                    .padding(iced::Padding {
+                        bottom: 10.0,
+                        ..iced::Padding::ZERO
+                    })
+                    .align_x(iced::alignment::Horizontal::Center)
+                    .align_y(iced::alignment::Vertical::Bottom)
+                    .into(),
+            );
+        }
+        if let Some(switch) = self.np_face_switch() {
+            layers.push(
+                container(switch)
+                    .width(Fill)
+                    .padding(iced::Padding {
+                        top: HERO_ART_SHADOW_PAD + 10.0,
+                        ..iced::Padding::ZERO
+                    })
+                    .align_x(iced::alignment::Horizontal::Center)
+                    .into(),
+            );
+        }
+        let stacked = iced::widget::Stack::with_children(layers);
+        let face_area = mouse_area(stacked)
+            .on_enter(Message::NpTabs(crate::np_tabs::NpTabsMsg::NearFace(true)))
+            .on_exit(Message::NpTabs(crate::np_tabs::NpTabsMsg::NearFace(false)));
+        let face: iced::Element<'_, Message> = if video_face {
+            face_area.into()
+        } else {
+            face_area
+                .on_press(Message::TogglePause)
+                .interaction(iced::mouse::Interaction::Pointer)
+                .into()
         };
-        // The titles are the heart's fullscreen reveal zone.
-        let titles = mouse_area(
-            column![
-                text(t.title.clone())
-                    .size(24.0 * k)
-                    .align_x(iced::alignment::Horizontal::Center),
-                text(t.artist.clone()).size(15.0 * k).color(tk().text_muted),
-                text(t.album.clone().unwrap_or_else(|| "Single".into()))
-                    .size(12.0 * k)
-                    .color(tk().text_muted),
-                row![button(heart_icon(
-                    self.liked.contains(&t.id),
-                    16.0 * k,
-                    crate::np_tabs::faded(
-                        if self.liked.contains(&t.id) {
-                            tk().accent
-                        } else {
-                            tk().text_muted
-                        },
-                        self.np_fs_heart,
-                    )
-                ))
-                .style(icon_hover)
-                .on_press(Message::Like(t.id.clone()))
-                .padding(7),]
-                .spacing(8)
-                .align_y(iced::alignment::Vertical::Center),
-            ]
-            .spacing(8)
-            .width(Fill)
-            .align_x(iced::alignment::Horizontal::Center),
-        )
-        .on_enter(Message::NpTabs(crate::np_tabs::NpTabsMsg::NearTitles(true)))
-        .on_exit(Message::NpTabs(crate::np_tabs::NpTabsMsg::NearTitles(
-            false,
-        )));
+        let titles = column![
+            text(t.title.clone())
+                .size(24.0 * k)
+                .align_x(iced::alignment::Horizontal::Center),
+            text(t.artist.clone()).size(15.0 * k).color(tk().text_muted),
+            text(t.album.clone().unwrap_or_else(|| "Single".into()))
+                .size(12.0 * k)
+                .color(tk().text_muted),
+        ]
+        .spacing(8)
+        .align_x(iced::alignment::Horizontal::Center);
         let hero: iced::Element<'_, Message> = column![face, titles]
             .spacing(8)
             .align_x(iced::alignment::Horizontal::Center)
@@ -5649,7 +5696,6 @@ impl AppState {
         // Fullscreen hides the header's tabs and fullscreen button
         // until the cursor nears the top (collapse and the options
         // menu always show).
-        let top_fg = faded(tk().text, self.np_fs_top);
         // Two columns: the tabs sit at the top right, before the
         // buttons (stacked, they stay between the hero and the body).
         let header_tabs: iced::Element<'_, Message> = if self.drawer_open && self.np_two_col() {
@@ -5669,14 +5715,15 @@ impl AppState {
                         .color(faded(tk().text_muted, self.np_fs_top))
                         .width(Fill),
                     header_tabs,
-                    button(ctrl_box(btn_icon(
+                    button(ctrl_box(btn_icon_alpha(
                         if self.np_fullscreen {
                             "minimize-2"
                         } else {
                             "maximize-2"
                         },
                         14.0,
-                        top_fg
+                        tk().text,
+                        self.np_fs_top,
                     )))
                     .style(icon_hover)
                     .on_press(Message::ToggleNpFullscreen)

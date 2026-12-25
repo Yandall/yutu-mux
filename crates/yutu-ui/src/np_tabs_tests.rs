@@ -605,21 +605,112 @@ fn fullscreen_top_controls_show_only_near_the_top() {
 }
 
 #[test]
-fn fullscreen_switch_and_heart_show_near_their_zones() {
+fn cover_hover_shows_heart_and_glyph_and_a_click_toggles_play() {
     let mut s = playing();
-    let _ = s.update(Message::WindowResized(iced::Size::new(1600.0, 1000.0)));
-    assert_eq!(s.np_fs_heart_target(), 1.0, "windowed: always shown");
-    s.np_fullscreen = true;
-    s.np_fs_anim = 1.0;
-    assert_eq!(s.np_fs_heart_target(), 0.0);
-    assert_eq!(s.np_fs_face_target(), 0.0);
-    let _ = s.update(Message::NpTabs(NpTabsMsg::NearTitles(true)));
-    assert_eq!(s.np_fs_heart_target(), 1.0);
-    let _ = s.update(Message::NpTabs(NpTabsMsg::NearTitles(false)));
+    let size = iced::Size::new(1600.0, 1000.0);
+    let _ = s.update(Message::WindowResized(size));
+    assert_eq!(s.np_fs_heart_target(), 0.0, "heart waits for a hover");
+    assert_eq!(s.np_art_hover_target(), 0.0);
     let _ = s.update(Message::NpTabs(NpTabsMsg::NearFace(true)));
-    assert_eq!(s.np_fs_face_target(), 1.0);
+    assert_eq!(s.np_fs_heart_target(), 1.0);
+    assert_eq!(s.np_art_hover_target(), 1.0);
+    // The glyph fades in (no pop).
+    let _ = s.update(Message::Animate);
+    assert!(s.np_art_hover > 0.0 && s.np_art_hover < 1.0);
+    let _ = s.update(Message::NpTabs(NpTabsMsg::NearFace(false)));
     assert_eq!(s.np_fs_heart_target(), 0.0);
     // A liked heart always shows.
     s.liked.insert(SONG.into());
     assert_eq!(s.np_fs_heart_target(), 1.0);
+    // Fullscreen: the Song / Video switch follows the cover hover.
+    s.np_fullscreen = true;
+    s.np_fs_anim = 1.0;
+    assert_eq!(s.np_fs_face_target(), 0.0);
+    let _ = s.update(Message::NpTabs(NpTabsMsg::NearFace(true)));
+    assert_eq!(s.np_fs_face_target(), 1.0);
+    // The cover gives room to the hover player bar in fullscreen.
+    assert!(s.np_fs_bar_reserve() > 0.0);
+    // The page (cover layers included) renders.
+    let _ = iced_test::Simulator::with_size(iced::Settings::default(), size, s.drawer_view());
+}
+
+fn with_autoplay() -> AppState {
+    let mut s = queue_of_three();
+    s.autoplay = vec![
+        track("ddddddddd04", "Radio one"),
+        track("fffffffff06", "Radio two"),
+        track("ggggggggg07", "Radio three"),
+    ];
+    s
+}
+
+fn auto_titles(s: &AppState) -> Vec<String> {
+    s.autoplay.iter().map(|t| t.title.clone()).collect()
+}
+
+fn queue_titles(s: &AppState) -> Vec<String> {
+    s.queue.items().iter().map(|t| t.title.clone()).collect()
+}
+
+#[test]
+fn autoplay_songs_drag_to_reorder() {
+    let mut s = with_autoplay();
+    let _ = s.update(Message::AutoHover(Some(0)));
+    let _ = s.update(Message::GlobalPress);
+    assert!(s.drag.is_some_and(|d| d.auto));
+    let _ = s.update(Message::AutoDragSlot(3));
+    assert!(s.auto_dragging());
+    // The live lists render (gap and lanes, in Up next and the panel).
+    let _ = iced_test::Simulator::with_size(iced::Settings::default(), SIZE, s.view());
+    let _ = s.update(Message::DragEnd);
+    assert_eq!(auto_titles(&s), ["Radio two", "Radio three", "Radio one"]);
+    assert_eq!(queue_titles(&s), ["Played", "Now", "Later", "Last"]);
+}
+
+#[test]
+fn autoplay_song_drops_into_the_queue() {
+    let mut s = with_autoplay();
+    let _ = s.update(Message::AutoHover(Some(1)));
+    let _ = s.update(Message::GlobalPress);
+    let _ = s.update(Message::AutoDragSlot(0));
+    // Then over the queue: the queue lane wins.
+    let _ = s.update(Message::DragSlot(2));
+    let _ = iced_test::Simulator::with_size(iced::Settings::default(), SIZE, s.view());
+    let _ = s.update(Message::DragEnd);
+    assert_eq!(
+        queue_titles(&s),
+        ["Played", "Now", "Radio two", "Later", "Last"]
+    );
+    assert_eq!(auto_titles(&s), ["Radio one", "Radio three"]);
+    assert_eq!(s.queue.position(), Some(1), "nothing new plays");
+}
+
+#[test]
+fn autoplay_row_click_plays_and_its_buttons_never_arm() {
+    let mut s = with_autoplay();
+    let _ = s.update(Message::AutoActionsHover(Some(2)));
+    let _ = s.update(Message::AutoHover(Some(2)));
+    let _ = s.update(Message::GlobalPress);
+    assert!(s.drag.is_none(), "heart / ⋮ / remove keep their presses");
+    let _ = s.update(Message::AutoActionsHover(None));
+    let _ = s.update(Message::GlobalPress);
+    let _ = s.update(Message::DragEnd);
+    assert_eq!(
+        s.queue.current().map(|t| t.title.as_str()),
+        Some("Radio three")
+    );
+    assert_eq!(auto_titles(&s), ["Radio one", "Radio two"]);
+}
+
+#[test]
+fn queue_drags_ignore_autoplay_lanes() {
+    let mut s = with_autoplay();
+    let _ = s.update(Message::PanelHover(2));
+    let _ = s.update(Message::GlobalPress);
+    let _ = s.update(Message::AutoDragSlot(1));
+    assert!(!s.dragging(), "no autoplay lane latches a queue drag");
+    let _ = s.update(Message::DragSlot(4));
+    let _ = s.update(Message::DragEnd);
+    assert_eq!(queue_titles(&s), ["Played", "Now", "Last", "Later"]);
+    assert_eq!(s.autoplay.len(), 3);
 }
