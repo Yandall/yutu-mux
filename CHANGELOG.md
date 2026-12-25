@@ -28,6 +28,8 @@
   controls; full screen also picks the quality, 360p to 1080p (#184).
 - The picture-in-picture window resizes from its corner on the video's
   shape, and replaces the mini player: only one is open at a time (#184).
+- While playing in full screen (Now Playing or a music video), the
+  screen stays on and the computer never sleeps.
 - Picture-in-picture Close leaves focus where it was; Back to app is
   the button that brings the app forward (#184).
 - Video controls slide in from the window edge, and changing the video
