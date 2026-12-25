@@ -14603,6 +14603,36 @@ fn mini_player_closes_the_main_window_and_open_brings_it_back() {
 }
 
 #[test]
+fn mini_player_open_from_fullscreen_reopens_the_main_window_fullscreen() {
+    let mut s = test_state();
+    s.main_window = Some(iced::window::Id::unique());
+    s.window = Some(iced::Size::new(1000.0, 700.0));
+    s.drawer_open = true;
+    let _ = s.set_np_fullscreen(true);
+    // The fullscreen window reports the screen size.
+    let _ = s.update(Message::WindowResized(iced::Size::new(1920.0, 1080.0)));
+    let _ = s.update(Message::OpenMiniPlayer);
+    assert!(s.main_closed);
+    let settings = s.reopen_settings();
+    assert!(
+        settings.fullscreen,
+        "the fullscreen layout needs a fullscreen window"
+    );
+    assert_eq!(
+        settings.size,
+        iced::Size::new(1000.0, 700.0),
+        "windowed size kept"
+    );
+    let _ = s.update(Message::MiniRestore);
+    assert!(s.np_fullscreen && s.np_window_full);
+    // Out of fullscreen, the reopen is a plain window again.
+    let _ = s.set_np_fullscreen(false);
+    s.np_fs_anim = 0.0;
+    let _ = s.sync_np_window();
+    assert!(!s.reopen_settings().fullscreen);
+}
+
+#[test]
 fn mpris_raise_reopens_the_main_window() {
     let mut s = test_state();
     s.main_window = Some(iced::window::Id::unique());
