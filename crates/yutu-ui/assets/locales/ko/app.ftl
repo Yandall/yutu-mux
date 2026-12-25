@@ -301,6 +301,9 @@ scrobble-fm-sk-placeholder = Last.fm 세션 키…
 ## Settings
 
 settings-title = 설정
+settings-search-placeholder = 설정 검색
+settings-no-match = "{ $query }"와(과) 일치하는 설정이 없습니다.
+account-not-signed-in = 로그인하지 않음
 language-section = 언어
 playback-section = 재생
 appearance-section = 모양
@@ -329,7 +332,6 @@ animations-section = 애니메이션
 enable-animations = 애니메이션 사용
 animation-duration = 애니메이션 시간: { $ms }ms
 scrobbling-section = 스크로블링
-setup-scrobbling = 스크로블링 설정
 lyrics-section = 가사
 default-lyrics-provider = 기본 가사 제공업체
 lyrics-back-to-autoscroll = 자동 스크롤로 돌아가기

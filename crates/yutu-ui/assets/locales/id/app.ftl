@@ -301,6 +301,9 @@ scrobble-fm-sk-placeholder = Kunci sesi Last.fm…
 ## Settings
 
 settings-title = Setelan
+settings-search-placeholder = Cari setelan
+settings-no-match = Tidak ada setelan yang cocok dengan "{ $query }".
+account-not-signed-in = Belum login
 language-section = Bahasa
 playback-section = Pemutaran
 appearance-section = Tampilan
@@ -329,7 +332,6 @@ animations-section = Animasi
 enable-animations = Aktifkan animasi
 animation-duration = Durasi animasi: { $ms } md
 scrobbling-section = Scrobbling
-setup-scrobbling = Siapkan scrobbling
 lyrics-section = Lirik
 default-lyrics-provider = Penyedia lirik default
 lyrics-back-to-autoscroll = Kembali ke gulir otomatis

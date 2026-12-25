@@ -4291,9 +4291,13 @@ fn language_selector_persists_and_renders_spanish() {
     // The stored pick wins over the system default on reload.
     let (again, _) = AppState::with_library_path(s.library_path.clone());
     assert_eq!(again.language, Language::Spanish);
-    // Both languages render the Home and Settings pages with no panic.
-    for route in [Route::Home, Route::Settings] {
-        s.route = route.clone();
+    // Both languages render Home and every Settings section with no panic.
+    s.route = Route::Home;
+    let _ = s.view();
+    for section in crate::settings::SettingsSection::ALL {
+        let _ = s.update(Message::Settings(crate::settings::SettingsMsg::Open(Some(
+            section,
+        ))));
         let _ = s.view();
     }
     assert!(s.language.settings_title() != Language::English.settings_title());
@@ -4948,7 +4952,9 @@ fn settings_view_builds_with_graph_eq() {
     // Widget-tree smoke: Settings (preset buttons, bypass toggle,
     // canvas graph) constructs without panicking.
     let mut s = test_state();
-    s.route = Route::Settings;
+    let _ = s.update(Message::Settings(crate::settings::SettingsMsg::Open(Some(
+        crate::settings::SettingsSection::Playback,
+    ))));
     let _ = s.view();
     // Bypassed, custom, and preset states all build.
     let _ = s.update(Message::EqToggled(false));
@@ -4993,31 +4999,29 @@ fn discovery_play_all_empty_is_graceful() {
 }
 
 #[test]
-fn scrobble_modal_opens_closes_and_keeps_edits() {
+fn scrobble_fields_live_in_settings() {
     let mut s = test_state();
-    assert!(!s.scrobble_modal_open);
-    assert!(s.scrobble_dialog().is_none());
-    let _ = s.update(Message::OpenScrobbleModal);
-    assert!(s.scrobble_modal_open);
-    assert!(s.scrobble_dialog().is_some());
-    // Entrance restarts on open and eases up on ticks.
-    assert_eq!(s.modal_anim, 0.0);
-    let _ = s.update(Message::Animate);
-    assert!(s.modal_anim > 0.0);
-    // Edits inside the dialog stick around the close.
+    let _ = s.update(Message::Settings(crate::settings::SettingsMsg::Open(Some(
+        crate::settings::SettingsSection::Scrobbling,
+    ))));
+    // The section is below the fold until its scroll lands (probes do
+    // not run here): a search brings it to the top.
+    let _ = s.update(Message::Settings(crate::settings::SettingsMsg::Query(
+        "scrobbling".into(),
+    )));
+    {
+        let mut sim = iced_test::Simulator::with_size(
+            iced::Settings::default(),
+            iced::Size::new(1280.0, 4000.0),
+            s.view(),
+        );
+        // The ListenBrainz field sits right in the dialog.
+        assert!(sim.find(s.language.scrobble_lb_placeholder()).is_ok());
+    }
+    // Edits stick around the dialog close.
     let _ = s.update(Message::ScrobbleUserChanged("alice".into()));
-    let _ = s.update(Message::CloseScrobbleModal);
-    assert!(!s.scrobble_modal_open);
+    let _ = s.update(Message::Settings(crate::settings::SettingsMsg::Close));
     assert_eq!(s.scrobble_user, "alice");
-}
-
-#[test]
-fn scrobble_modal_dismissed_by_esc() {
-    let mut s = test_state();
-    let _ = s.update(Message::OpenScrobbleModal);
-    assert!(s.scrobble_modal_open);
-    let _ = s.update(Message::CloseContext);
-    assert!(!s.scrobble_modal_open);
 }
 
 #[test]
@@ -5027,9 +5031,9 @@ fn scrobble_toggle_and_user_survive_restart() {
     let _ = s.update(Message::ScrobbleUserChanged("alice".into()));
     // Secrets ride in memory for the session (the keychain is never
     // touched by unit builds) and survive the dialog close.
-    let _ = s.update(Message::OpenScrobbleModal);
+    let _ = s.update(Message::Settings(crate::settings::SettingsMsg::Open(None)));
     let _ = s.update(Message::ScrobbleLbTokenChanged("tok".into()));
-    let _ = s.update(Message::CloseScrobbleModal);
+    let _ = s.update(Message::Settings(crate::settings::SettingsMsg::Close));
     assert_eq!(s.scrobble_lb_token, "tok");
     // Non-secrets round-trip through SQLite; tokens do not.
     let (again, _) = AppState::with_library_path(s.library_path.clone());
@@ -6940,9 +6944,9 @@ fn browser_back_forward_walk_history() {
     let _ = s.update(Message::NavForward);
     assert_eq!(s.route, Route::Search);
     // New navigation clears the forward stack.
-    let _ = s.update(Message::Navigate(Route::Settings));
+    let _ = s.update(Message::Navigate(Route::History));
     let _ = s.update(Message::NavForward);
-    assert_eq!(s.route, Route::Settings);
+    assert_eq!(s.route, Route::History);
 }
 
 #[test]
@@ -9939,7 +9943,7 @@ fn page_backdrop_follows_collection_pages() {
     assert_eq!(s.page_backdrop_url(), s.hero_art_for(&t));
     assert!(s.page_backdrop_url().is_some());
     // Other pages have no backdrop.
-    s.navigate(Route::Settings);
+    s.navigate(Route::History);
     assert!(s.page_backdrop_url().is_none());
 }
 
@@ -10293,6 +10297,8 @@ fn layout_snapshots() {
         "artistmore",
         "artistmenu",
         "settings",
+        "settingssearch",
+        "accountmenu",
         "fontmenu",
         "nowplaying",
         "npswitch",
@@ -10676,11 +10682,39 @@ fn layout_snapshots() {
                         });
                     }
                 }
-                "settings" => s.navigate(Route::Settings),
-                // Font pick open: the list hangs past the settings
-                // scroll area over the player bar, every row drawn.
+                "settings" => {
+                    // Signed in: the account block shows the profile and
+                    // the sync settings (the busiest section).
+                    #[cfg(feature = "innertube")]
+                    {
+                        s.cookie_logged_in = true;
+                        s.account.profile = Some(crate::account::Profile {
+                            name: "Listener".into(),
+                            handle: Some("@listener".into()),
+                            photo_url: None,
+                        });
+                    }
+                    let _ = s.update(Message::Settings(crate::settings::SettingsMsg::Open(Some(
+                        crate::settings::SettingsSection::Account,
+                    ))));
+                }
+                "settingssearch" => {
+                    let _ = s.update(Message::Settings(crate::settings::SettingsMsg::Open(None)));
+                    let _ = s.update(Message::Settings(crate::settings::SettingsMsg::Query(
+                        "theme".into(),
+                    )));
+                }
+                "accountmenu" => {
+                    let _ = s.update(Message::Account(crate::account::AccountMsg::Menu(Some(
+                        true,
+                    ))));
+                }
+                // Font pick open: the list hangs past the dialog over
+                // its edge, every row drawn.
                 "fontmenu" => {
-                    s.navigate(Route::Settings);
+                    let _ = s.update(Message::Settings(crate::settings::SettingsMsg::Open(Some(
+                        crate::settings::SettingsSection::Appearance,
+                    ))));
                     s.font_rows = (0..30).map(|i| format!("Font family {i}")).collect();
                     s.sort_menu = Some(SelectMenu::FontFamily);
                 }
@@ -10833,7 +10867,6 @@ fn layout_snapshots() {
                 }
                 #[cfg(feature = "innertube")]
                 "importchoice" => {
-                    s.navigate(Route::Settings);
                     for t in &tracks[..5] {
                         s.like_id(&t.id);
                     }
@@ -14622,10 +14655,14 @@ fn control_state_and_navigation_go_through_messages() {
     let st = control_call(&mut s, "state").unwrap();
     assert_eq!(st["route"], "home");
     assert_eq!(st["busy"], false);
-    let r = control_call(&mut s, "nav settings").unwrap();
-    assert_eq!(r["route"], "settings");
-    assert_eq!(s.route, Route::Settings);
+    let r = control_call(&mut s, "nav history").unwrap();
+    assert_eq!(r["route"], "history");
+    assert_eq!(s.route, Route::History);
     control_call(&mut s, "nav back").unwrap();
+    assert_eq!(s.route, Route::Home);
+    // `nav settings` opens the Settings dialog (no page any more).
+    let r = control_call(&mut s, "nav settings").unwrap();
+    assert_eq!(r["settings_open"], true);
     assert_eq!(s.route, Route::Home);
     assert!(control_call(&mut s, "nav nowhere").is_err());
 }
@@ -16965,11 +17002,11 @@ fn mouse_side_buttons_and_browser_keys_walk_history() {
         assert!(matches!(forward, Message::NavForward), "{forward:?}");
         let mut s = test_state();
         let _ = s.update(Message::Navigate(Route::Search));
-        let _ = s.update(Message::Navigate(Route::Settings));
+        let _ = s.update(Message::Navigate(Route::History));
         let _ = s.update(back);
         assert_eq!(s.route, Route::Search);
         let _ = s.update(forward);
-        assert_eq!(s.route, Route::Settings);
+        assert_eq!(s.route, Route::History);
     }
     // Side releases never touch a queue drag (left release owns it).
     assert!(
@@ -16987,13 +17024,7 @@ fn mouse_side_buttons_and_browser_keys_walk_history() {
 #[test]
 fn no_widget_swallows_mouse_side_buttons() {
     use iced::mouse::{Button, Event as Mouse};
-    for route in [
-        Route::Home,
-        Route::Search,
-        Route::History,
-        Route::Discovery,
-        Route::Settings,
-    ] {
+    for route in [Route::Home, Route::Search, Route::History, Route::Discovery] {
         let mut s = test_state();
         let size = iced::Size::new(1280.0, 800.0);
         let _ = s.update(Message::WindowResized(size));
@@ -17158,7 +17189,9 @@ fn settings_offers_google_sign_in_only_with_the_helper() {
     let size = iced::Size::new(1280.0, 4000.0);
     let mut s = sign_in_ready();
     let _ = s.update(Message::WindowResized(size));
-    let _ = s.update(Message::Navigate(Route::Settings));
+    let _ = s.update(Message::Settings(crate::settings::SettingsMsg::Open(Some(
+        crate::settings::SettingsSection::Account,
+    ))));
     let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), size, s.view());
     sim.click("Sign in with Google")
         .expect("the button shows with the helper");
@@ -18520,7 +18553,7 @@ fn now_playing_fullscreen_follows_the_drawer() {
     let _ = s.update(Message::ToggleDrawer);
     assert!(!s.np_fullscreen && !s.drawer_open);
     let _ = s.update(Message::ToggleNpFullscreen);
-    s.navigate(Route::Settings);
+    s.navigate(Route::History);
     let _ = s.update(Message::Animate);
     assert!(!s.np_fullscreen);
     settle(&mut s);

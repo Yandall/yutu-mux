@@ -35,6 +35,9 @@ impl AppState {
                 unreachable!("recognize messages are dispatched in update()")
             }
             Message::Info(_) => unreachable!("info messages are dispatched in update()"),
+            Message::Account(_) | Message::Settings(_) => {
+                unreachable!("account and settings messages are dispatched in update()")
+            }
             Message::Save(_) => unreachable!("save messages are dispatched in update()"),
             Message::PlayTrack(_) | Message::EnqueueTrack(_) => {
                 unreachable!("play actions are dispatched in update()")
@@ -1662,21 +1665,6 @@ impl AppState {
                     "Scrobbling disabled.".into()
                 };
             }
-            Message::OpenScrobbleModal => {
-                // Restart the entrance only when nothing is open: the
-                // ticker is shared, so resetting under a settled dialog
-                // would make its card jump down and re-rise.
-                if !self.scrobble_modal_open {
-                    self.modal_anim = 0.0;
-                }
-                self.scrobble_modal_open = true;
-                self.clear_hovers();
-                return Self::unfocus_task();
-            }
-            Message::CloseScrobbleModal => {
-                self.scrobble_modal_open = false;
-                self.persist_scrobble_secrets();
-            }
             Message::ScrobbleUserChanged(u) => {
                 self.scrobble_user = u.clone();
                 if let Ok(store) = LibraryStore::open(&self.library_path) {
@@ -2301,6 +2289,7 @@ impl AppState {
                     self.search_expand = self.search_expand_target();
                     self.pl_search_expand = self.pl_search_expand_target();
                     self.modal_anim = self.modal_target();
+                    self.step_settings_dim(None);
                     self.drag_gap = self.drag_gap_target();
                     for (_, o) in self.scroll_hint.values_mut() {
                         *o = 0.0;
@@ -2331,6 +2320,7 @@ impl AppState {
                         search_step,
                     );
                     self.modal_anim = ease_toward(self.modal_anim, self.modal_target(), unit_step);
+                    self.step_settings_dim(Some(unit_step));
                     self.drag_gap = ease_toward(self.drag_gap, self.drag_gap_target(), unit_step);
                     self.step_video_drawers(true);
                     // Scrollbar fades ease out after their idle delay (a
@@ -2882,12 +2872,18 @@ impl AppState {
                     self.pending_signout = false;
                     return iced::Task::none();
                 }
-                // Topmost first: the scrobbling dialog renders above the
-                // cookie modal (pushed later), so Esc closes it first.
-                // Scrim/Esc closes it with edits kept.
-                if self.scrobble_modal_open {
-                    self.scrobble_modal_open = false;
-                    self.persist_scrobble_secrets();
+                // The Settings dialog sits under the dialogs above: a
+                // dropdown open inside it closes first, then the dialog.
+                if self.settings.open {
+                    if self.sort_menu.is_some() {
+                        self.close_menu();
+                    } else {
+                        return self.update_settings(crate::settings::SettingsMsg::Close);
+                    }
+                    return iced::Task::none();
+                }
+                if self.account.menu_open {
+                    self.account.menu_open = false;
                     return iced::Task::none();
                 }
                 // Topmost first: menus, popup, drag, drawer. Menus sit
@@ -4405,6 +4401,10 @@ impl AppState {
                 // YouTube Music history fresh (paced, one at a time).
                 #[cfg(feature = "innertube")]
                 tasks.push(self.server_history_tick(now));
+                // Header avatar: the account's name and photo, once per
+                // session (dropped when signed out).
+                #[cfg(feature = "innertube")]
+                tasks.push(self.account_tick(now));
                 // Lengths for rows whose source sent none (search All,
                 // artist top songs, some playlists): batched probes,
                 // throttled since the scan walks whole lists.

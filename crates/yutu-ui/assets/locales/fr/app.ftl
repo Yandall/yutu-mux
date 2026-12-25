@@ -361,6 +361,9 @@ scrobble-fm-sk-placeholder = Clé de session Last.fm…
 ## Settings
 
 settings-title = Paramètres
+settings-search-placeholder = Rechercher dans les paramètres
+settings-no-match = Aucun paramètre ne correspond à « { $query } ».
+account-not-signed-in = Non connecté
 language-section = Langue
 playback-section = Lecture
 appearance-section = Apparence
@@ -389,7 +392,6 @@ animations-section = Animations
 enable-animations = Activer les animations
 animation-duration = Durée des animations : { $ms } ms
 scrobbling-section = Scrobbling
-setup-scrobbling = Configurer le scrobbling
 lyrics-section = Paroles
 default-lyrics-provider = Fournisseur de paroles par défaut
 lyrics-back-to-autoscroll = Revenir au défilement auto

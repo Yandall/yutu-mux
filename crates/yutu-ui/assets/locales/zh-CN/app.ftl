@@ -301,6 +301,9 @@ scrobble-fm-sk-placeholder = Last.fm 会话密钥…
 ## Settings
 
 settings-title = 设置
+settings-search-placeholder = 搜索设置
+settings-no-match = 没有与“{ $query }”匹配的设置。
+account-not-signed-in = 未登录
 language-section = 语言
 playback-section = 播放
 appearance-section = 外观
@@ -329,7 +332,6 @@ animations-section = 动画
 enable-animations = 启用动画
 animation-duration = 动画时长：{ $ms } 毫秒
 scrobbling-section = Scrobble
-setup-scrobbling = 设置 Scrobble
 lyrics-section = 歌词
 default-lyrics-provider = 默认歌词提供方
 lyrics-back-to-autoscroll = 返回自动滚动
