@@ -32,6 +32,37 @@ pub(crate) fn btn_text<'a>(
     text(label).size(size).font(medium_font())
 }
 
+/// Pill button label (12px, the dialog and section pills): never
+/// breaks onto a second line. A translation longer than the room
+/// moves the whole pill instead: rows of side by side pills
+/// `.wrap()`, so the last pill drops to a second line.
+pub(crate) fn pill_label<'a>(
+    label: impl iced::widget::text::IntoFragment<'a>,
+) -> iced::widget::Text<'a, iced::Theme, iced::Renderer> {
+    btn_text(label, 12).wrapping(iced::widget::text::Wrapping::None)
+}
+
+/// Context-menu rows: card padding, row padding, icon and gap around
+/// a 14px label (`menu_item` and the inline menu rows).
+pub(crate) const MENU_CHROME_W: f32 = 2.0 * 14.0 + 2.0 * 8.0 + 14.0 + 8.0;
+/// Narrowest context menu (the width every English menu fits).
+pub(crate) const MENU_MIN_W: f32 = 300.0;
+
+/// Context-menu width for these row labels: 300px, or wider when a
+/// label would not fit on one line (longer translations), measured
+/// in the button font. `window_w` caps it so the menu stays on screen.
+pub(crate) fn menu_width<S: AsRef<str>>(labels: &[S], window_w: Option<f32>) -> f32 {
+    let widest = labels
+        .iter()
+        .map(|l| crate::fonts::button_text_width(l.as_ref(), 14.0))
+        .fold(0.0_f32, f32::max);
+    let w = MENU_MIN_W.max((widest + MENU_CHROME_W + 2.0).ceil());
+    match window_w {
+        Some(ww) => w.min((ww - 16.0).max(MENU_MIN_W.min(ww))),
+        None => w,
+    }
+}
+
 /// Underlined release link: accent text plus a 1px accent rule
 /// pinned to the text width (Iced 0.14 text has no underline style,
 /// so the rule draws it). Shrinks to the label, so it reads as a

@@ -80,7 +80,7 @@ impl AppState {
                     .color(tk().accent),
                 // No separate import action: Sync now (below) is the one
                 // refresh, so the two buttons never coexist.
-                button(btn_text(self.language.sign_out(), 12))
+                button(pill_label(self.language.sign_out()))
                     .style(ghost_button)
                     .on_press(Message::RequestSignOut)
                     .padding([12, 16])
@@ -191,18 +191,20 @@ impl AppState {
                     .size(12)
                     .color(tk().text_muted),
                 iced::widget::row![
-                    button(btn_text(self.language.sign_out(), 12))
+                    button(pill_label(self.language.sign_out()))
                         .style(accent_button)
                         .on_press(Message::CookieLogout)
                         .padding([12, 16])
                         .height(iced::Length::Fixed(PILL_H)),
-                    button(btn_text(self.language.stay_signed_in(), 12))
+                    button(pill_label(self.language.stay_signed_in()))
                         .style(ghost_button)
                         .on_press(Message::CancelSignOut)
                         .padding([12, 16])
                         .height(iced::Length::Fixed(PILL_H)),
                 ]
-                .spacing(8),
+                .spacing(8)
+                .wrap()
+                .vertical_spacing(8),
             ]
             .spacing(8),
         )
@@ -238,19 +240,19 @@ impl AppState {
                     .color(tk().text_muted),
                 // Wraps on narrow windows instead of clipping a button.
                 iced::widget::Row::with_children(vec![
-                    button(btn_text(self.language.import_choice_keep(), 12))
+                    button(pill_label(self.language.import_choice_keep()))
                         .style(accent_button)
                         .on_press(Message::ImportChoice(ImportChoice::KeepPlaylists))
                         .padding([12, 16])
                         .height(iced::Length::Fixed(PILL_H))
                         .into(),
-                    button(btn_text(self.language.import_choice_fresh(), 12))
+                    button(pill_label(self.language.import_choice_fresh()))
                         .style(ghost_button)
                         .on_press(Message::ImportChoice(ImportChoice::StartFresh))
                         .padding([12, 16])
                         .height(iced::Length::Fixed(PILL_H))
                         .into(),
-                    button(btn_text(self.language.import_choice_cancel(), 12))
+                    button(pill_label(self.language.import_choice_cancel()))
                         .style(ghost_button)
                         .on_press(Message::CancelImportChoice)
                         .padding([12, 16])
@@ -290,18 +292,20 @@ impl AppState {
                     .size(12)
                     .color(tk().text_muted),
                 iced::widget::row![
-                    button(btn_text(self.language.delete_playlist(), 12))
+                    button(pill_label(self.language.delete_playlist()))
                         .style(accent_button)
                         .on_press(Message::DeletePlaylist(id))
                         .padding([12, 16])
                         .height(iced::Length::Fixed(PILL_H)),
-                    button(btn_text(self.language.keep_playlist(), 12))
+                    button(pill_label(self.language.keep_playlist()))
                         .style(ghost_button)
                         .on_press(Message::CancelDeletePlaylist)
                         .padding([12, 16])
                         .height(iced::Length::Fixed(PILL_H)),
                 ]
-                .spacing(8),
+                .spacing(8)
+                .wrap()
+                .vertical_spacing(8),
             ]
             .spacing(8),
         )
@@ -344,13 +348,15 @@ impl AppState {
                             title: name,
                         })
                         .padding(8),
-                    button(btn_text(self.language.rename_playlist_cancel(), 12))
+                    button(pill_label(self.language.rename_playlist_cancel()))
                         .style(ghost_button)
                         .on_press(Message::CancelRenamePlaylist)
                         .padding([12, 16])
                         .height(iced::Length::Fixed(PILL_H)),
                 ]
-                .spacing(8),
+                .spacing(8)
+                .wrap()
+                .vertical_spacing(8),
             ]
             .spacing(8),
         )
@@ -716,7 +722,7 @@ impl AppState {
         use iced::widget::{button, row, text};
         if let Some(info) = &self.update_available {
             row![
-                button(btn_text(self.language.update_and_restart(), 12))
+                button(pill_label(self.language.update_and_restart()))
                     .style(accent_button)
                     .on_press(Message::UpdateAndRestart)
                     .padding([12, 16])
@@ -732,7 +738,7 @@ impl AppState {
             .into()
         } else {
             let mut items: Vec<iced::Element<'_, Message>> =
-                vec![button(btn_text(self.language.check_for_updates(), 12))
+                vec![button(pill_label(self.language.check_for_updates()))
                     .style(ghost_button)
                     .on_press(Message::CheckForUpdates)
                     .padding([12, 16])
@@ -850,23 +856,25 @@ impl AppState {
         } else {
             body.push(
                 row![
-                    button(btn_text(self.language.update_and_restart(), 12))
+                    button(pill_label(self.language.update_and_restart()))
                         .style(accent_button)
                         .on_press(Message::UpdateAndRestart)
                         .padding([12, 16])
                         .height(iced::Length::Fixed(PILL_H)),
-                    button(btn_text(self.language.omit_version(), 12))
+                    button(pill_label(self.language.omit_version()))
                         .style(ghost_button)
                         .on_press(Message::UpdateOmitVersion)
                         .padding([12, 16])
                         .height(iced::Length::Fixed(PILL_H)),
-                    button(btn_text(self.language.update_later(), 12))
+                    button(pill_label(self.language.update_later()))
                         .style(ghost_button)
                         .on_press(Message::UpdateLater)
                         .padding([12, 16])
                         .height(iced::Length::Fixed(PILL_H)),
                 ]
                 .spacing(8)
+                .wrap()
+                .vertical_spacing(8)
                 .into(),
             );
         }

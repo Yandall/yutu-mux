@@ -1002,7 +1002,7 @@ impl AppState {
                 // manual quit would keep is lost).
                 if font_pending(self.font_family, effective_font()) {
                     block = block.push(
-                        button(btn_text(l.relaunch_to_apply(), 12))
+                        button(pill_label(l.relaunch_to_apply()))
                             .style(ghost_button)
                             .on_press(Message::RelaunchNow)
                             .padding([12, 16])
@@ -1061,7 +1061,7 @@ impl AppState {
                 text(l.about_version()).size(13),
                 self.update_section(),
                 text(l.about_license()).size(12).color(tk().text_muted),
-                button(btn_text(l.about_source(), 12))
+                button(pill_label(l.about_source()))
                     .style(ghost_button)
                     .on_press(Message::OpenUrl(GITHUB_URL.to_string()))
                     .padding([12, 16])

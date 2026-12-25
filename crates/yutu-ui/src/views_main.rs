@@ -133,7 +133,7 @@ impl AppState {
         }
         if total > shown {
             body = body.push(
-                button(btn_text(self.language.show_more_older(total - shown), 12))
+                button(pill_label(self.language.show_more_older(total - shown)))
                     .style(ghost_button)
                     .on_press(Message::HistoryMore)
                     .padding([12, 16])
@@ -963,7 +963,7 @@ impl AppState {
                         .color(tk().text_muted)
                         .width(Fill),
                     self.queue_saveable().then(|| self.save_queue_button()),
-                    button(btn_text(self.language.clear_queue(self.queue.len()), 12))
+                    button(pill_label(self.language.clear_queue(self.queue.len())))
                         .style(ghost_button)
                         .on_press(Message::QueueClear)
                         .padding([12, 16])
@@ -4664,6 +4664,12 @@ impl AppState {
             layers.push(scrim);
             layers.push(placed);
         }
+        // Every context menu below shares one width: 300px, or the
+        // longest row label of this language on one line.
+        let menu_w = menu_width(
+            &self.language.context_menu_labels(),
+            self.window.map(|s| s.width),
+        );
         if let Some(menu_id) = self.context_menu.clone() {
             if let Some(t) = self.find_track(&menu_id) {
                 let (heart_color, heart) = if self.liked.contains(&t.id) {
@@ -4780,7 +4786,7 @@ impl AppState {
                 )
                 .style(card_bg)
                 .padding(14)
-                .width(300);
+                .width(menu_w);
                 // Dismiss layer: left-click outside closes. No right-press
                 // handler, so right-clicks pass through: right-clicking
                 // another song moves the menu in one step. The arrow
@@ -4794,7 +4800,7 @@ impl AppState {
                         .interaction(iced::mouse::Interaction::Idle)
                         .into();
                 // Cursor-anchored placement (clamped on screen), YTM-style.
-                let (mx, my) = menu_pos(self.menu_at, self.window);
+                let (mx, my) = menu_pos(self.menu_at, self.window, menu_w);
                 let placed: iced::Element<'_, Message> = container(column![
                     iced::widget::Space::new().height(iced::Length::Fixed(my)),
                     row![
@@ -4905,7 +4911,7 @@ impl AppState {
                 )
                 .style(card_bg)
                 .padding(14)
-                .width(300);
+                .width(menu_w);
                 let pl_scrim: iced::Element<'_, Message> =
                     mouse_area(container(text("").size(1)).width(Fill).height(Fill))
                         .on_press(Message::CloseContext)
@@ -4913,7 +4919,7 @@ impl AppState {
                         .on_exit(Message::ClearHovers)
                         .interaction(iced::mouse::Interaction::Idle)
                         .into();
-                let (mx, my) = menu_pos(self.menu_at, self.window);
+                let (mx, my) = menu_pos(self.menu_at, self.window, menu_w);
                 let pl_placed: iced::Element<'_, Message> = container(column![
                     iced::widget::Space::new().height(iced::Length::Fixed(my)),
                     row![
@@ -5213,7 +5219,7 @@ impl AppState {
                 )
                 .style(card_bg)
                 .padding(14)
-                .width(300);
+                .width(menu_w);
                 let coll_scrim: iced::Element<'_, Message> =
                     mouse_area(container(text("").size(1)).width(Fill).height(Fill))
                         .on_press(Message::CloseContext)
@@ -5221,7 +5227,7 @@ impl AppState {
                         .on_exit(Message::ClearHovers)
                         .interaction(iced::mouse::Interaction::Idle)
                         .into();
-                let (mx, my) = menu_pos(self.menu_at, self.window);
+                let (mx, my) = menu_pos(self.menu_at, self.window, menu_w);
                 let coll_placed: iced::Element<'_, Message> = container(column![
                     iced::widget::Space::new().height(iced::Length::Fixed(my)),
                     row![

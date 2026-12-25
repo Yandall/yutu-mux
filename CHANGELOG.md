@@ -202,6 +202,8 @@
 
 ### Fixed
 
+- Long translations no longer break buttons in two: the update and
+  playlist dialogs keep each label on one line in every language.
 - Open or Close in the mini player now brings the main window back out
   of full screen, not with a full-screen layout stuck in a window.
 - Romaji reads 何 as "nani" where it is sung that way and keeps the
