@@ -19580,6 +19580,20 @@ fn all_plan_lists_card_songs_beside_the_hero_and_groups_the_rest() {
             SearchFilter::Artists,
         ]
     );
+    // Songs past the side cap never open a second Songs section:
+    // the side heading's Show all holds them.
+    let mut more = queen_all();
+    more.tracks.push(art_track("lazing"));
+    more.mixed.push(yutu_core::MixedRef {
+        kind: 0,
+        id: "lazing".into(),
+    });
+    let plan = all_plan(&more, |_| false);
+    assert_eq!(plan.side.len(), SEARCH_SIDE_MAX);
+    assert!(!plan
+        .sections
+        .iter()
+        .any(|s| s.filter() == SearchFilter::Songs));
     // Hidden songs drop out everywhere.
     let plan = all_plan(&all, |t| t.id == "bo" || t.id == "love");
     let side: Vec<&str> = plan.side.iter().map(|t| t.id.as_str()).collect();

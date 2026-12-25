@@ -270,7 +270,8 @@ impl AllSection<'_> {
 /// own songs first, like YouTube Music, topped up with the best song
 /// rows), then one section per kind in the order the server ranked
 /// each kind's best hit (a query that finds an album first lists
-/// albums first). Songs beside the hero never repeat below.
+/// albums first). The side list stands in for its kind's section
+/// (songs or videos), so that kind never gets a second list below.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct AllPlan<'a> {
     pub(crate) hero: Option<SearchHit<'a>>,
@@ -339,9 +340,13 @@ pub(crate) fn all_plan<'a>(all: &'a SearchAll, hidden: impl Fn(&Track) -> bool) 
         };
         &mut sections[i]
     }
+    // The side list is that kind's section: its "Show all" opens the
+    // rest, so no second list of the same kind repeats under it.
+    let side_kind = (!side.is_empty()).then(|| side.iter().all(|t| t.is_video));
     for h in rows {
         match h {
             SearchHit::Song(t) if side.iter().any(|s| s.id == t.id) => {}
+            SearchHit::Song(t) if side_kind == Some(t.is_video) => {}
             SearchHit::Song(t) if t.is_video => {
                 if let AllSection::Videos(v) = slot(
                     &mut sections,

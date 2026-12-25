@@ -918,28 +918,37 @@ pub(crate) fn parse_top_card(card: &Value) -> Option<TopHit> {
     }
     let runs = card.get("subtitle").map(run_texts).unwrap_or_default();
     let token = runs.first().cloned().unwrap_or_default();
+    let target = card_target(card);
     let kind = match token_kind(&token) {
         Some(0) => TopKind::Song,
         Some(1) => TopKind::Video,
         Some(2) => TopKind::Artist,
         Some(3) => TopKind::Album,
         Some(4) => TopKind::Playlist,
-        _ => TopKind::Other,
+        // Unknown word (a locale the list lacks, a new label): the
+        // tap target still says what the card is.
+        _ => match &target {
+            Some(CardTarget::Watch { song: true, .. }) => TopKind::Song,
+            Some(CardTarget::Watch { song: false, .. }) => TopKind::Video,
+            Some(CardTarget::Browse(id)) if id.starts_with("UC") => TopKind::Artist,
+            Some(CardTarget::Browse(id)) if id.starts_with("MPRE") => TopKind::Album,
+            Some(CardTarget::Browse(id)) if id.starts_with("VL") || id.starts_with("PL") => {
+                TopKind::Playlist
+            }
+            _ => TopKind::Other,
+        },
     };
-    let id = card
-        .get("onTap")
-        .and_then(|t| t.get("watchEndpoint"))
-        .and_then(|w| w.get("videoId"))
-        .and_then(Value::as_str)
-        .map(str::to_string)
-        .or_else(|| {
-            card.get("onTap")
-                .and_then(|t| t.get("browseEndpoint"))
-                .and_then(|b| b.get("browseId"))
-                .and_then(Value::as_str)
-                .map(str::to_string)
-        })
-        .unwrap_or_default();
+    let id = match target {
+        Some(CardTarget::Watch { id, .. }) | Some(CardTarget::Browse(id)) => id,
+        None => String::new(),
+    };
+    if id.is_empty() || kind == TopKind::Other {
+        // The hero then falls back to a row: say why, for reports.
+        crate::app_log::warn(
+            "yutu-search",
+            format!("top card unresolved (subtitle {runs:?}, id {id:?})"),
+        );
+    }
     let (small, _) = thumbs(card);
     let plays = runs
         .iter()
@@ -957,6 +966,62 @@ pub(crate) fn parse_top_card(card: &Value) -> Option<TopHit> {
         thumbnail_url: small,
         plays,
     })
+}
+
+/// What tapping the top card opens: a watch target (song when the
+/// player type is official audio) or a browse id.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum CardTarget {
+    Watch { id: String, song: bool },
+    Browse(String),
+}
+
+/// The card's tap target, from the first place that names one:
+/// `onTap`, the title link, the art's play button, then the buttons
+/// (some signed-in cards carry no `onTap`). Radio and playlist-play
+/// buttons are skipped: they play a list, not the card's item.
+pub(crate) fn card_target(card: &Value) -> Option<CardTarget> {
+    fn from_endpoint(e: &Value) -> Option<CardTarget> {
+        if let Some(w) = e.get("watchEndpoint") {
+            let id = w
+                .get("videoId")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())?;
+            let kind = w
+                .pointer(
+                    "/watchEndpointMusicSupportedConfigs/watchEndpointMusicConfig/musicVideoType",
+                )
+                .and_then(Value::as_str);
+            return Some(CardTarget::Watch {
+                id: id.to_string(),
+                song: kind.is_none_or(|k| k == "MUSIC_VIDEO_TYPE_ATV"),
+            });
+        }
+        let id = e
+            .pointer("/browseEndpoint/browseId")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())?;
+        Some(CardTarget::Browse(id.to_string()))
+    }
+    let candidates = [
+        card.get("onTap"),
+        card.pointer("/title/runs/0/navigationEndpoint"),
+        card.pointer(
+            "/thumbnailOverlay/musicItemThumbnailOverlayRenderer/content/musicPlayButtonRenderer/playNavigationEndpoint",
+        ),
+    ];
+    candidates
+        .into_iter()
+        .flatten()
+        .find_map(from_endpoint)
+        .or_else(|| {
+            card.get("buttons")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(|b| b.pointer("/buttonRenderer/command"))
+                .find_map(from_endpoint)
+        })
 }
 
 /// Text runs of flex column `i` (unwraps the per-column renderer).

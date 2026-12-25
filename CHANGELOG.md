@@ -210,6 +210,8 @@
 
 ### Fixed
 
+- The search top result matches YouTube Music's again when its card
+  arrives in another layout or language (it could show another song).
 - Romaji reads 何 as "nani" where it is sung that way and keeps the
   doubled sound of っ ("shimattari", not "shima tari").
 - Dialogs no longer drop their text field focus or scroll position as

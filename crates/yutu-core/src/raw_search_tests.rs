@@ -873,3 +873,45 @@ fn video_card_rows_read_uploader_views_and_length() {
     assert_eq!(live.duration_secs, 165);
     assert!(live.is_video);
 }
+
+#[test]
+fn top_card_without_on_tap_resolves_from_its_title_link() {
+    // Signed-in cards can come without `onTap` (and in the account's
+    // language): the title link names the song, its player type the
+    // kind, so the hero never falls back to an unrelated row.
+    let card = serde_json::json!({
+        "title": {"runs": [{"text": "Bohemian Rhapsody", "navigationEndpoint": {
+            "watchEndpoint": {"videoId": "BSTsnWoslP4", "watchEndpointMusicSupportedConfigs": {
+                "watchEndpointMusicConfig": {"musicVideoType": "MUSIC_VIDEO_TYPE_ATV"}}},
+        }}]},
+        "subtitle": {"runs": [
+            {"text": "Utwór"}, {"text": " • "}, {"text": "Queen"}, {"text": " • "}, {"text": "5:55"},
+        ]},
+    });
+    let top = parse_top_card(&card).expect("card");
+    assert_eq!(top.kind, TopKind::Song);
+    assert_eq!(top.id, "BSTsnWoslP4");
+    assert_eq!(top.artist, "Queen");
+    // Nothing but the buttons: the item's own watch command (the
+    // radio button plays a list, so it is skipped).
+    let card = serde_json::json!({
+        "title": {"runs": [{"text": "Mix"}]},
+        "subtitle": {"runs": [{"text": "?"}]},
+        "buttons": [
+            {"buttonRenderer": {"command": {"watchPlaylistEndpoint": {"playlistId": "RDx"}}}},
+            {"buttonRenderer": {"command": {"watchEndpoint": {"videoId": "vv",
+                "watchEndpointMusicSupportedConfigs": {"watchEndpointMusicConfig": {
+                    "musicVideoType": "MUSIC_VIDEO_TYPE_OMV"}}}}}},
+        ],
+    });
+    let top = parse_top_card(&card).expect("card");
+    assert_eq!((top.kind, top.id.as_str()), (TopKind::Video, "vv"));
+    // A browse target names artists, albums and playlists.
+    let card = serde_json::json!({
+        "title": {"runs": [{"text": "Beelzebub", "navigationEndpoint": {
+            "browseEndpoint": {"browseId": "VLPLkek"}}}]},
+        "subtitle": {"runs": [{"text": "Liste de lecture"}]},
+    });
+    let top = parse_top_card(&card).expect("card");
+    assert_eq!((top.kind, top.id.as_str()), (TopKind::Playlist, "VLPLkek"));
+}
