@@ -4,6 +4,10 @@
 
 ### Added
 
+- Now Playing tabs: Up next, Lyrics, Comments (grayed out when a song
+  has none) and Related recommendations from YouTube Music (`ctl np-tab`).
+- Now Playing options menu (top right): lyrics provider, romaji and
+  lyrics text size (`ctl lyrics size`).
 - Add to playlist dialog: song and album menus open a searchable list
   of your playlists; tap one to check or uncheck it (`ctl save-to`).
 - The app now speaks Portuguese (Brazil), French, German, Italian,

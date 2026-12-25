@@ -53,6 +53,8 @@ pub mod raw_search;
 mod raw_search_tests;
 #[cfg(feature = "innertube")]
 pub mod raw_suggest;
+#[cfg(feature = "innertube")]
+pub mod raw_watch_next;
 #[cfg(feature = "recognize")]
 pub mod recognize;
 pub mod romaji;
@@ -179,10 +181,11 @@ pub use lyrics_providers::{
 };
 pub use models::{
     banner_thumb_url, hires_thumb_url, thumb_size, AboutText, Album, AlbumAbout, Artist,
-    ArtistAbout, ArtistActions, ArtistPage, ArtistRecs, ArtistShelf, ArtistSongList, CreditGroup,
-    HistoryEntry, HomeChip, HomePage, HomeShelf, Lyrics, LyricsLine, MixedRef, NewPlaylistSpec,
-    Playlist, PlaylistHit, PlaylistPrivacy, QueueSnapshot, SearchAll, SearchResults, ShelfItem,
-    ShelfItemKind, ShelfMore, SongCredits, Suggestion, TopHit, TopKind, Track,
+    ArtistAbout, ArtistActions, ArtistPage, ArtistRecs, ArtistShelf, ArtistSongList, Comment,
+    CommentsPage, CreditGroup, HistoryEntry, HomeChip, HomePage, HomeShelf, Lyrics, LyricsLine,
+    MixedRef, NewPlaylistSpec, Playlist, PlaylistHit, PlaylistPrivacy, QueueSnapshot, SearchAll,
+    SearchResults, ShelfItem, ShelfItemKind, ShelfMore, SongCredits, Suggestion, TopHit, TopKind,
+    Track, WatchTabs,
 };
 #[cfg(feature = "innertube")]
 pub use play_report::report_play;

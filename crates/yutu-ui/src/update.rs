@@ -35,6 +35,9 @@ impl AppState {
                 unreachable!("recognize messages are dispatched in update()")
             }
             Message::Info(_) => unreachable!("info messages are dispatched in update()"),
+            Message::NpTabs(_) => {
+                unreachable!("Now Playing tab messages are dispatched in update()")
+            }
             Message::Save(_) => unreachable!("save messages are dispatched in update()"),
             Message::PlayTrack(_) | Message::EnqueueTrack(_) => {
                 unreachable!("play actions are dispatched in update()")
@@ -769,7 +772,14 @@ impl AppState {
                         self.lyrics_manual.clear();
                     }
                 }
-                return self.update(Message::SetLyricsProvider(next));
+                // Picking closes pick lists, but the Now Playing options
+                // menu stays open for more steps.
+                let menu = self.sort_menu.clone();
+                let task = self.update(Message::SetLyricsProvider(next));
+                if menu == Some(SelectMenu::NowPlaying) {
+                    self.sort_menu = menu;
+                }
+                return task;
             }
             Message::SetLyricsRomaji(on) => self.set_lyrics_romaji(on),
             Message::SetReportPlays(on) => self.set_report_plays(on),

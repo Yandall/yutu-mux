@@ -77,6 +77,8 @@ pub(crate) fn icon_bytes(name: &str) -> &'static [u8] {
         "panel-right" => include_bytes!("../assets/icons/panel-right.svg"),
         "loader" => include_bytes!("../assets/icons/loader-circle.svg"),
         "thumbs-down" => include_bytes!("../assets/icons/thumbs-down.svg"),
+        "thumbs-up" => include_bytes!("../assets/icons/thumbs-up.svg"),
+        "minus" => include_bytes!("../assets/icons/minus.svg"),
         "pencil" => include_bytes!("../assets/icons/pencil.svg"),
         "info" => include_bytes!("../assets/icons/info.svg"),
         "file-up" => include_bytes!("../assets/icons/file-up.svg"),

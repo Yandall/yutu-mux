@@ -89,6 +89,9 @@ mod lifecycle;
 mod macos_nav;
 mod menu_actions;
 mod mini_player;
+mod np_tabs;
+#[cfg(test)]
+mod np_tabs_tests;
 mod pending;
 mod persist;
 mod play_report;

@@ -428,6 +428,24 @@ lyrics-romaji-tooltip = Romaji создаётся автоматически, п
 lyrics-romaji-hint = Один раз загружается японский словарь (около 46 МБ).
 lyrics-romaji-preparing = Настройка японского словаря…
 lyrics-romaji-failed = Не удалось настроить romaji. Проверьте подключение, затем выключите и снова включите параметр, чтобы повторить.
+np-tab-comments = Комментарии
+np-tab-related = Похожие
+np-lyrics-provider = Источник текстов
+np-romaji = Ромадзи
+np-lyrics-size = Размер текста песни
+comments-loading = Загрузка комментариев…
+comments-none = У этой песни нет комментариев
+comments-error = Не удалось загрузить комментарии
+comments-more = Показать ещё комментарии
+comment-replies = { $n ->
+    [one] { $n } ответ
+    [few] { $n } ответа
+   *[many] { $n } ответов
+}
+related-loading = Загрузка похожей музыки…
+related-none = Для этой песни нет похожей музыки
+related-error = Не удалось загрузить похожую музыку
+up-next-empty = Дальше ничего нет
 cookie-section-title = Аккаунт
 signed-in-cookies = Вы вошли в YouTube Music
 sign-in-google = Войти через Google

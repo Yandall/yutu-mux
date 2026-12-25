@@ -391,6 +391,8 @@ pub enum SelectMenu {
     Theme,
     ThemeLight,
     ThemeDark,
+    /// Now Playing options (lyrics provider, romaji, lyrics size).
+    NowPlaying,
 }
 
 /// Which sign-in started an import (status wording only). `Sync` is a
@@ -667,6 +669,8 @@ pub enum Message {
     Recognize(crate::recognize::RecognizeMsg),
     /// Song / album / artist info dialog (`info.rs`).
     Info(crate::info::InfoMsg),
+    /// Now Playing tabs (Up next, Lyrics, Comments, Related) and their menu.
+    NpTabs(crate::np_tabs::NpTabsMsg),
     /// Add to playlist dialog (`save_to_playlist.rs`).
     Save(crate::save_to_playlist::SaveMsg),
     Navigate(Route),

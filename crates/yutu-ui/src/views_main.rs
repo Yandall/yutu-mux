@@ -1783,7 +1783,9 @@ impl AppState {
     /// scale, grown with the Now Playing scale (slower than the art,
     /// so big windows get bigger verses without shouting).
     pub(crate) fn lyric_text_scale(&self) -> f32 {
-        LYRICS_VIEW_SCALE * (1.0 + (self.np_scale() - 1.0) * NP_TEXT_GROWTH)
+        LYRICS_VIEW_SCALE
+            * (1.0 + (self.np_scale() - 1.0) * NP_TEXT_GROWTH)
+            * self.np_tabs.lyrics_scale()
     }
 
     /// A synced verse broken once at the current line's style (bold,
@@ -1904,7 +1906,7 @@ impl AppState {
         let Some(t) = self.queue.current() else {
             return iced::Task::none();
         };
-        if !self.drawer_open {
+        if !self.np_lyrics_open() {
             return iced::Task::none();
         }
         let id = t.id.clone();
@@ -2126,7 +2128,7 @@ impl AppState {
     /// its echo never trips the manual-takeover check (snaps land
     /// exactly: only real user scrolls differ).
     pub(crate) fn lyrics_glide_task(&mut self) -> Option<iced::Task<Message>> {
-        if !self.drawer_open || !self.lyrics_follow || self.lyrics_follow_at.is_none() {
+        if !self.np_lyrics_open() || !self.lyrics_follow || self.lyrics_follow_at.is_none() {
             return None;
         }
         let target = self.clamp_follow(self.lyrics_target);
@@ -2166,7 +2168,7 @@ impl AppState {
     /// with animations disabled, where snaps are instant instead).
     pub(crate) fn lyrics_gliding(&self) -> bool {
         self.animations_enabled
-            && self.drawer_open
+            && self.np_lyrics_open()
             && self.lyrics_follow
             && self.lyrics_follow_at.is_some()
             && (self.drawer_scroll - self.clamp_follow(self.lyrics_target)).abs() > 1.0
@@ -2472,7 +2474,7 @@ impl AppState {
     /// lyrics follow, and only for synced lyrics (nothing to follow
     /// otherwise). Proximity, seeks and track changes re-engage too.
     pub(crate) fn resume_follow_shown(&self, id: &str) -> bool {
-        self.drawer_open && !self.lyrics_follow && self.lyric_cursor_at(id).is_some()
+        self.np_lyrics_open() && !self.lyrics_follow && self.lyric_cursor_at(id).is_some()
     }
 
     /// Floats the "Back to autoscroll" pill over the bottom of the
@@ -2622,7 +2624,8 @@ impl AppState {
         // Sticky compact header once the lyrics scroll past 200px.
         // Sticky reuses the already-fetched 300px hero key on purpose
         // (zero marginal fetch), even though other 40px rows use raw.
-        let sticky: iced::Element<'_, Message> = if self.drawer_scroll > 200.0 {
+        let lyrics_tab = self.np_tabs.tab == crate::np_tabs::NpTab::Lyrics;
+        let sticky: iced::Element<'_, Message> = if lyrics_tab && self.drawer_scroll > 200.0 {
             container(
                 row![
                     self.art_thumb(art_url.as_deref(), 40.0),
@@ -2642,12 +2645,15 @@ impl AppState {
         } else {
             text("").size(1).into()
         };
-        let stepper = self.lyrics_provider_stepper(&t.id, self.np_two_col());
+        // The tabs (Up next, Lyrics, Comments, Related) sit between the
+        // hero and the lyrics; the lyrics provider lives in the options
+        // menu now.
+        let tab_bar = self.np_tab_bar();
         // Wide content: art and titles stay put on the left while only
         // the lyrics column scrolls (no sticky header needed).
         if self.np_two_col() {
-            // The provider stepper (and its romaji toggle) stays put
-            // above the column: only the lyrics scroll.
+            // The tab bar stays put above the column: only the lyrics
+            // (or the open tab) scroll.
             let lyrics_scroll = scrollable(
                 container(self.lyrics_content_in(
                     &t.id,
@@ -2674,18 +2680,16 @@ impl AppState {
                 )
             });
             // Back to autoscroll pill over the scroll only (the
-            // stepper above never scrolls).
-            let lyrics_scroll = self.with_resume_follow(lyrics_scroll.into(), &t.id);
-            // The stepper lines up with the left-aligned lyrics.
-            let lyrics_col = column![
-                container(stepper)
-                    .width(Fill)
-                    .align_x(iced::alignment::Horizontal::Left),
-                lyrics_scroll,
-            ]
-            .spacing(LYRIC_LIST_GAP)
-            .width(iced::Length::Fixed(self.lyrics_col_w()))
-            .height(Fill);
+            // tab bar above never scrolls).
+            let tab_body: iced::Element<'_, Message> = if lyrics_tab {
+                self.with_resume_follow(lyrics_scroll.into(), &t.id)
+            } else {
+                self.np_tab_scroll(self.np_tab_body(self.lyrics_col_w()))
+            };
+            let lyrics_col = column![tab_bar, tab_body]
+                .spacing(LYRIC_LIST_GAP)
+                .width(iced::Length::Fixed(self.lyrics_col_w()))
+                .height(Fill);
             // Cover column (fixed gaps around the cover), then the
             // lyrics column, the right edge gap left over.
             let (art_l, art_r) = self.np_art_margins();
@@ -2722,14 +2726,46 @@ impl AppState {
                 .on_right_press(Message::OpenContext(track_id))
                 .into();
         }
+        let tab_bar: iced::Element<'_, Message> = container(tab_bar)
+            .width(iced::Length::Fixed(self.lyrics_col_w()))
+            .into();
+        if !lyrics_tab {
+            // The open tab scrolls under the hero like the lyrics do.
+            let content = column![
+                container(hero)
+                    .width(Fill)
+                    .align_x(iced::alignment::Horizontal::Center),
+                tab_bar,
+                container(self.np_tab_body(self.lyrics_col_w()))
+                    .width(iced::Length::Fixed(self.lyrics_col_w())),
+            ]
+            .spacing(16)
+            .width(Fill)
+            .align_x(iced::alignment::Horizontal::Center)
+            .padding(iced::Padding {
+                bottom: 24.0,
+                ..iced::Padding::ZERO
+            });
+            let body: iced::Element<'_, Message> = column![
+                sticky,
+                iced::widget::stack![
+                    self.np_tab_scroll(content.into()),
+                    iced::widget::Space::new()
+                ],
+            ]
+            .spacing(8)
+            .into();
+            let track_id = t.id.clone();
+            return mouse_area(body)
+                .on_right_press(Message::OpenContext(track_id))
+                .into();
+        }
         let scroller: iced::Element<'_, Message> = scrollable(
             column![
                 container(hero)
                     .width(Fill)
                     .align_x(iced::alignment::Horizontal::Center),
-                container(stepper)
-                    .width(Fill)
-                    .align_x(iced::alignment::Horizontal::Center),
+                tab_bar,
                 // Narrow centered lyrics column that never overflows
                 // the available center space (window minus sidebars).
                 container(self.lyrics_content_in(
@@ -5649,6 +5685,7 @@ impl AppState {
                     .style(icon_hover)
                     .on_press(Message::ToggleNpFullscreen)
                     .padding(7),
+                    self.np_menu_button(),
                 ]
                 .align_y(iced::alignment::Vertical::Center),
                 self.drawer_view(),

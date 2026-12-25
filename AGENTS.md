@@ -535,6 +535,18 @@
   the artist page parse (`ArtistPage.about`). `info_sync` (after every
   update) starts a read once an album browse id or artist channel
   lands. Wikipedia prose keeps its CC-BY-SA source line as a link.
+- **Now Playing tabs** (`yutu_core::raw_watch_next`,
+  `yutu-ui/src/np_tabs.rs`): Up next / Lyrics / Comments / Related sit
+  where the provider stepper was; the provider, romaji switch and
+  lyrics size (`lyrics_size` pref, scales `lyric_text_scale`) live in
+  the `⋮` options menu (`SelectMenu::NowPlaying`) beside the fullscreen
+  button. The song's `next` tabs are read once per song while Now
+  Playing shows (`np_tabs_sync`); Comments is grayed out until they say
+  the song has comments (server marks the tab unselectable when not).
+  Comments and Related fetch only when their tab opens. Lyrics follow
+  and the resume pill run only on the Lyrics tab (`np_lyrics_open`);
+  other tabs scroll in their own area (`np_tab_scroll`, wrapped so the
+  lyrics scroll state never leaks between them).
 - **MPRIS**: `PlayerCommand` inbox drained on Tick (≤0.5s lag) +
   1Hz `PropertiesChanged` watch loop with `Rate`. Must support
   play/pause/next/prev/seek/volume/shuffle/loop and track the timeline.

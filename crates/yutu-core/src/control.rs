@@ -120,6 +120,11 @@ pub enum Command {
     PlaylistSync(String, PlaylistSyncArg),
     /// Lyrics view: back to autoscroll after a manual scroll.
     LyricsFollow,
+    /// Lyrics text size step: `1` bigger, `-1` smaller, `0` back to
+    /// the default size.
+    LyricsSize(i8),
+    /// Now Playing tab: `up-next`, `lyrics`, `comments` or `related`.
+    NpTab(String),
     /// Report plays to YouTube Music (`None` toggles).
     ReportPlays(Option<bool>),
     /// Hide explicit songs (`None` toggles).
@@ -346,6 +351,8 @@ UI:
   video quality <1080|720|480|360>   music video quality
   lyrics romaji [on|off]             romaji under Japanese lyrics
   lyrics follow                      back to autoscroll after a manual scroll
+  lyrics size <bigger|smaller|reset> lyrics text size
+  np-tab <up-next|lyrics|comments|related>  Now Playing tab
   report-plays [on|off]              add plays to the YouTube Music history
   home reload                        fetch the YouTube Music home again
   home chip <name|off>               pick a home mood chip (off: plain feed)
@@ -541,9 +548,28 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
         "lyrics" => match args.get(1).map(|s| s.to_ascii_lowercase()).as_deref() {
             Some("romaji") => Command::LyricsRomaji(on_off(args.get(2))?),
             Some("follow") => Command::LyricsFollow,
-            Some(other) => return Err(format!("unknown lyrics action `{other}` (romaji|follow)")),
-            None => return Err("missing lyrics action (romaji|follow)".into()),
+            Some("size") => match args.get(2).map(|s| s.to_ascii_lowercase()).as_deref() {
+                Some("bigger" | "+" | "up") => Command::LyricsSize(1),
+                Some("smaller" | "-" | "down") => Command::LyricsSize(-1),
+                Some("reset" | "default") => Command::LyricsSize(0),
+                _ => return Err("lyrics size wants bigger|smaller|reset".into()),
+            },
+            Some(other) => {
+                return Err(format!(
+                    "unknown lyrics action `{other}` (romaji|follow|size)"
+                ))
+            }
+            None => return Err("missing lyrics action (romaji|follow|size)".into()),
         },
+        "np-tab" => {
+            let tab = need(args, 1, "tab")?.to_ascii_lowercase();
+            if !matches!(tab.as_str(), "up-next" | "lyrics" | "comments" | "related") {
+                return Err(format!(
+                    "unknown tab `{tab}` (up-next|lyrics|comments|related)"
+                ));
+            }
+            Command::NpTab(tab)
+        }
         "playlist-sync" => {
             let id = need(args, 1, "playlist id")?.to_string();
             let action = match need(args, 2, "action (upload|stop)")?
@@ -1107,6 +1133,24 @@ mod tests {
             Ok(Command::LyricsFollow)
         );
         assert_eq!(
+            parse_command(&words("lyrics size bigger")),
+            Ok(Command::LyricsSize(1))
+        );
+        assert_eq!(
+            parse_command(&words("lyrics size reset")),
+            Ok(Command::LyricsSize(0))
+        );
+        assert!(parse_command(&words("lyrics size huge")).is_err());
+        assert_eq!(
+            parse_command(&words("np-tab Related")),
+            Ok(Command::NpTab("related".into()))
+        );
+        assert!(parse_command(&words("np-tab video")).is_err());
+        assert_eq!(
+            parse_command(&words("lyrics follow")),
+            Ok(Command::LyricsFollow)
+        );
+        assert_eq!(
             parse_command(&words("report-plays off")),
             Ok(Command::ReportPlays(Some(false)))
         );
@@ -1265,6 +1309,8 @@ mod tests {
             "show",
             "lyrics romaji",
             "lyrics follow",
+            "lyrics size",
+            "np-tab",
             "report-plays",
             "home reload",
             "home chip",

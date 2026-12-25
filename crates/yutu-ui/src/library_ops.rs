@@ -2266,6 +2266,11 @@ impl AppState {
         if let Some(fetch) = self.info_sync() {
             task = iced::Task::batch([task, fetch]);
         }
+        // Now Playing tabs follow the song (and fetch what the open tab
+        // shows while Now Playing is up).
+        if let Some(fetch) = self.np_tabs_sync() {
+            task = iced::Task::batch([task, fetch]);
+        }
         // Autoplay keeps a tail after whatever the queue now ends with.
         if let Some(fetch) = self.autoplay_sync() {
             task = iced::Task::batch([task, fetch]);
@@ -2316,6 +2321,7 @@ impl AppState {
             #[cfg(feature = "recognize")]
             Message::Recognize(msg) => self.update_recognize(msg),
             Message::Info(msg) => self.update_info(msg),
+            Message::NpTabs(msg) => self.update_np_tabs(msg),
             Message::Save(msg) => self.update_save(msg),
             Message::PlayTrack(i) => {
                 self.show_suggest = false;

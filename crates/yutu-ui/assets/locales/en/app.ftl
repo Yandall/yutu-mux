@@ -338,6 +338,23 @@ lyrics-romaji-tooltip = Romaji is generated automatically, so it can contain err
 lyrics-romaji-hint = Downloads a Japanese dictionary once (about 46 MB).
 lyrics-romaji-preparing = Setting up the Japanese dictionary…
 lyrics-romaji-failed = Couldn't set up romaji. Check your connection, then turn it off and on to retry.
+np-tab-comments = Comments
+np-tab-related = Related
+np-lyrics-provider = Lyrics provider
+np-romaji = Romaji
+np-lyrics-size = Lyrics size
+comments-loading = Loading comments…
+comments-none = No comments for this song
+comments-error = Couldn't load comments
+comments-more = Show more comments
+comment-replies = { $n ->
+    [one] { $n } reply
+   *[other] { $n } replies
+}
+related-loading = Loading related music…
+related-none = Nothing related for this song
+related-error = Couldn't load related music
+up-next-empty = Nothing is up next
 cookie-section-title = Account
 signed-in-cookies = Signed in to YouTube Music
 sign-in-google = Sign in with Google

@@ -350,6 +350,23 @@ lyrics-romaji-tooltip = Romaji werden automatisch erzeugt und können daher Fehl
 lyrics-romaji-hint = Lädt einmalig ein japanisches Wörterbuch herunter (etwa 46 MB).
 lyrics-romaji-preparing = Japanisches Wörterbuch wird eingerichtet…
 lyrics-romaji-failed = Romaji konnten nicht eingerichtet werden. Prüfe deine Verbindung und schalte die Option dann aus und wieder ein.
+np-tab-comments = Kommentare
+np-tab-related = Ähnlich
+np-lyrics-provider = Songtext-Anbieter
+np-romaji = Romaji
+np-lyrics-size = Songtextgröße
+comments-loading = Kommentare werden geladen…
+comments-none = Keine Kommentare zu diesem Song
+comments-error = Kommentare konnten nicht geladen werden
+comments-more = Weitere Kommentare anzeigen
+comment-replies = { $n ->
+    [one] { $n } Antwort
+   *[other] { $n } Antworten
+}
+related-loading = Ähnliche Musik wird geladen…
+related-none = Keine ähnliche Musik zu diesem Song
+related-error = Ähnliche Musik konnte nicht geladen werden
+up-next-empty = Als Nächstes kommt nichts
 cookie-section-title = Konto
 signed-in-cookies = Bei YouTube Music angemeldet
 sign-in-google = Über Google anmelden

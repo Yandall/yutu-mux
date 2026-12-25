@@ -398,6 +398,23 @@ lyrics-romaji-tooltip = Il romaji viene generato automaticamente, quindi può co
 lyrics-romaji-hint = Scarica una sola volta un dizionario giapponese (circa 46 MB).
 lyrics-romaji-preparing = Configurazione del dizionario giapponese…
 lyrics-romaji-failed = Impossibile configurare il romaji. Controlla la connessione, poi disattivalo e riattivalo per riprovare.
+np-tab-comments = Commenti
+np-tab-related = Correlati
+np-lyrics-provider = Fornitore dei testi
+np-romaji = Romaji
+np-lyrics-size = Dimensione del testo
+comments-loading = Caricamento dei commenti…
+comments-none = Nessun commento per questo brano
+comments-error = Commenti non disponibili
+comments-more = Mostra altri commenti
+comment-replies = { $n ->
+    [one] { $n } risposta
+   *[other] { $n } risposte
+}
+related-loading = Caricamento della musica correlata…
+related-none = Niente di correlato per questo brano
+related-error = Musica correlata non disponibile
+up-next-empty = Niente a seguire
 cookie-section-title = Account
 signed-in-cookies = Accesso eseguito a YouTube Music
 sign-in-google = Accedi con Google

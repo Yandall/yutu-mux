@@ -1700,6 +1700,8 @@ impl AppState {
                     (t.name.clone(), t.id == *current, msg)
                 })
                 .collect(),
+            // Its own card (`np_menu_card`), never a pick list.
+            SelectMenu::NowPlaying => Vec::new(),
         };
         // Theme rows lead with a swatch strip (window, surface, accent,
         // text), in the same order as `rows` ("Follow system" has none).

@@ -1,0 +1,936 @@
+//! Now Playing tabs, like YouTube Music's player page: Up next (the
+//! queue from the current song on, then the autoplay tail), Lyrics
+//! (the synced lyrics view), Comments (grayed out when the song has
+//! none) and Related (YouTube Music's recommendations for the song).
+//! They sit where the lyrics provider stepper used to be; the provider,
+//! the romaji switch and the lyrics size moved into the options menu
+//! behind the `⋮` button at the sheet's top right.
+//!
+//! Data comes from `yutu_core::raw_watch_next`: the song's player page
+//! tabs are read once per song while Now Playing shows (that answer
+//! says whether there are comments), comments and Related only when
+//! their tab is open. Offline builds keep Comments grayed out and show
+//! nothing related.
+
+#[allow(unused_imports)]
+use super::*;
+use crate::dropdown::dropdown;
+use crate::info::Fetch;
+use crate::row_button::row_button;
+use yutu_core::{Comment, CommentsPage, HomeShelf, LibraryStore, Track, WatchTabs};
+
+/// Scroll key and id of the non-lyrics tab bodies.
+pub(crate) const NP_TAB_SCROLL: &str = "np-tab";
+/// Scroll key of the Related tab's sideways strips.
+const NP_STRIP_KEY: &str = "np-strip";
+/// Lyrics size steps (10% each) around the default size.
+pub(crate) const LYRICS_SIZE_MIN: i8 = -3;
+pub(crate) const LYRICS_SIZE_MAX: i8 = 6;
+const LYRICS_SIZE_PREF: &str = "lyrics_size";
+/// Options menu card width.
+const NP_MENU_W: f32 = 300.0;
+/// Comment avatar size.
+const AVATAR: f32 = 32.0;
+/// Estimated pitch of one comment (art sweeps only).
+const COMMENT_PITCH: f32 = 96.0;
+/// Tab bar height (label row plus the selection line).
+pub(crate) const NP_TAB_BAR_H: f32 = 36.0;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum NpTab {
+    UpNext,
+    #[default]
+    Lyrics,
+    Comments,
+    Related,
+}
+
+impl NpTab {
+    pub const ALL: [NpTab; 4] = [
+        NpTab::UpNext,
+        NpTab::Lyrics,
+        NpTab::Comments,
+        NpTab::Related,
+    ];
+
+    /// Control socket name (`ctl np-tab <name>`, `state`).
+    pub fn name(self) -> &'static str {
+        match self {
+            NpTab::UpNext => "up-next",
+            NpTab::Lyrics => "lyrics",
+            NpTab::Comments => "comments",
+            NpTab::Related => "related",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|t| t.name().eq_ignore_ascii_case(name.trim()))
+    }
+}
+
+#[derive(Debug, Clone)]
+pub enum NpTabsMsg {
+    Select(NpTab),
+    /// Lyrics size step: `1` bigger, `-1` smaller, `0` default.
+    LyricsSize(i8),
+    MoreComments,
+    TabsLoaded {
+        id: String,
+        result: Result<WatchTabs, String>,
+    },
+    CommentsLoaded {
+        id: String,
+        more: bool,
+        result: Result<CommentsPage, String>,
+    },
+    RelatedLoaded {
+        id: String,
+        result: Result<Vec<HomeShelf>, String>,
+    },
+}
+
+/// Tab state for the current song (everything but the tab and the
+/// lyrics size resets when the song changes).
+#[derive(Default)]
+pub(crate) struct NpTabsUi {
+    pub(crate) tab: NpTab,
+    /// Lyrics size step (see [`LYRICS_SIZE_MIN`]), saved.
+    pub(crate) lyrics_size: i8,
+    /// Song the fetched data below belongs to.
+    pub(crate) song: Option<String>,
+    pub(crate) tabs: Option<Fetch<WatchTabs>>,
+    pub(crate) comments: Option<Fetch<CommentsPage>>,
+    pub(crate) comments_more: bool,
+    pub(crate) related: Option<Fetch<Vec<HomeShelf>>>,
+}
+
+impl NpTabsUi {
+    /// Lyrics text scale factor of the size step.
+    pub(crate) fn lyrics_scale(&self) -> f32 {
+        1.0 + 0.1 * f32::from(self.lyrics_size)
+    }
+
+    pub(crate) fn load_lyrics_size(&mut self, store: &LibraryStore) {
+        self.lyrics_size = store
+            .get_pref(LYRICS_SIZE_PREF)
+            .unwrap_or(None)
+            .and_then(|v| v.trim().parse::<i8>().ok())
+            .unwrap_or(0)
+            .clamp(LYRICS_SIZE_MIN, LYRICS_SIZE_MAX);
+    }
+
+    /// The song has comments to show (known once its tabs landed).
+    pub(crate) fn comments_available(&self) -> bool {
+        matches!(&self.tabs, Some(Fetch::Ready(t)) if t.comments.is_some())
+    }
+
+    fn reset_for(&mut self, song: Option<String>) {
+        self.song = song;
+        self.tabs = None;
+        self.comments = None;
+        self.comments_more = false;
+        self.related = None;
+    }
+}
+
+impl AppState {
+    /// Lyrics tab open in Now Playing: the only time the lyrics follow
+    /// scrolls (other tabs own the scroll area).
+    pub(crate) fn np_lyrics_open(&self) -> bool {
+        self.drawer_open && self.np_tabs.tab == NpTab::Lyrics
+    }
+
+    pub(crate) fn update_np_tabs(&mut self, msg: NpTabsMsg) -> iced::Task<Message> {
+        match msg {
+            NpTabsMsg::Select(tab) => self.select_np_tab(tab),
+            NpTabsMsg::LyricsSize(step) => {
+                let size = if step == 0 {
+                    0
+                } else {
+                    self.np_tabs
+                        .lyrics_size
+                        .saturating_add(step.signum())
+                        .clamp(LYRICS_SIZE_MIN, LYRICS_SIZE_MAX)
+                };
+                if size != self.np_tabs.lyrics_size {
+                    self.np_tabs.lyrics_size = size;
+                    if let Ok(store) = LibraryStore::open(&self.library_path) {
+                        let _ = store.set_pref(LYRICS_SIZE_PREF, &size.to_string());
+                    }
+                    // Every row changed height: re-center the verse.
+                    if self.lyrics_follow {
+                        self.lyrics_follow_at = None;
+                        return self.lyric_follow_task();
+                    }
+                }
+                iced::Task::none()
+            }
+            NpTabsMsg::MoreComments => self.more_comments_task(),
+            NpTabsMsg::TabsLoaded { id, result } => {
+                if self.np_tabs.song.as_deref() != Some(id.as_str()) {
+                    return iced::Task::none();
+                }
+                self.np_tabs.tabs = Some(match result {
+                    Ok(tabs) => Fetch::Ready(tabs),
+                    Err(e) => {
+                        yutu_core::app_log::warn("np-tabs", format_args!("player tabs: {e}"));
+                        Fetch::Failed
+                    }
+                });
+                iced::Task::none()
+            }
+            NpTabsMsg::CommentsLoaded { id, more, result } => {
+                if self.np_tabs.song.as_deref() != Some(id.as_str()) {
+                    return iced::Task::none();
+                }
+                self.np_tabs.comments_more = false;
+                match result {
+                    Ok(page) => {
+                        match (&mut self.np_tabs.comments, more) {
+                            (Some(Fetch::Ready(old)), true) => {
+                                old.comments.extend(page.comments);
+                                old.more = page.more;
+                            }
+                            _ => self.np_tabs.comments = Some(Fetch::Ready(page)),
+                        }
+                        self.first_comments_page()
+                    }
+                    Err(e) => {
+                        yutu_core::app_log::warn("np-tabs", format_args!("comments: {e}"));
+                        // A failed next page keeps what landed.
+                        if !more {
+                            self.np_tabs.comments = Some(Fetch::Failed);
+                        }
+                        iced::Task::none()
+                    }
+                }
+            }
+            NpTabsMsg::RelatedLoaded { id, result } => {
+                if self.np_tabs.song.as_deref() != Some(id.as_str()) {
+                    return iced::Task::none();
+                }
+                match result {
+                    Ok(shelves) => {
+                        // Songs into the catalog (play and menus resolve
+                        // ids there), cards into the entity maps.
+                        let songs: Vec<Track> =
+                            shelves.iter().flat_map(|s| s.songs.clone()).collect();
+                        if !songs.is_empty() {
+                            self.merge_live_tracks(songs);
+                        }
+                        for shelf in &shelves {
+                            self.register_shelf_items(&shelf.cards, "");
+                        }
+                        self.np_tabs.related = Some(Fetch::Ready(shelves));
+                        self.sweep_visible_art(NP_TAB_SCROLL, true)
+                    }
+                    Err(e) => {
+                        yutu_core::app_log::warn("np-tabs", format_args!("related: {e}"));
+                        self.np_tabs.related = Some(Fetch::Failed);
+                        iced::Task::none()
+                    }
+                }
+            }
+        }
+    }
+
+    /// The first comments answer often holds only the header (count,
+    /// sort menu) and a token for the comments themselves: follow it
+    /// once so the tab never opens empty. Otherwise warm the avatars.
+    fn first_comments_page(&mut self) -> iced::Task<Message> {
+        if let Some(Fetch::Ready(page)) = &self.np_tabs.comments {
+            if page.comments.is_empty() && page.more.is_some() {
+                return self.more_comments_task();
+            }
+        }
+        self.sweep_visible_art(NP_TAB_SCROLL, true)
+    }
+
+    fn select_np_tab(&mut self, tab: NpTab) -> iced::Task<Message> {
+        if tab == NpTab::Comments && !self.np_tabs.comments_available() {
+            return iced::Task::none();
+        }
+        let was = self.np_tabs.tab;
+        if was == tab {
+            return iced::Task::none();
+        }
+        self.np_tabs.tab = tab;
+        self.scroll_offsets.remove(NP_TAB_SCROLL);
+        if tab == NpTab::Lyrics {
+            // The lyrics scroll area comes back at the top: follow
+            // picks the live verse up again from there.
+            self.drawer_scroll = 0.0;
+            self.drawer_content_h = None;
+            self.lyrics_follow = true;
+            self.lyrics_follow_at = None;
+            return self.lyric_follow_task();
+        }
+        self.sweep_visible_art(NP_TAB_SCROLL, true)
+    }
+
+    /// After every update: drop the last song's tab data when the song
+    /// changed, and while Now Playing shows start the read the open tab
+    /// waits on (the player tabs first: they gray Comments out).
+    pub(crate) fn np_tabs_sync(&mut self) -> Option<iced::Task<Message>> {
+        let current = self.queue.current().map(|t| t.id.clone());
+        if self.np_tabs.song != current {
+            self.np_tabs.reset_for(current.clone());
+        }
+        let id = current?;
+        if !self.drawer_open {
+            return None;
+        }
+        #[cfg(feature = "innertube")]
+        {
+            let hl = self.language.hl();
+            if self.np_tabs.tabs.is_none() {
+                if !yutu_core::security::is_valid_video_id(&id) {
+                    self.np_tabs.tabs = Some(Fetch::Ready(WatchTabs::default()));
+                    return None;
+                }
+                self.np_tabs.tabs = Some(Fetch::Loading);
+                return Some(iced::Task::perform(
+                    async move {
+                        let result = yutu_core::raw_watch_next::raw_watch_tabs(&id, hl).await;
+                        (id, result)
+                    },
+                    |(id, result)| Message::NpTabs(NpTabsMsg::TabsLoaded { id, result }),
+                ));
+            }
+            let Some(Fetch::Ready(tabs)) = &self.np_tabs.tabs else {
+                return None;
+            };
+            match self.np_tabs.tab {
+                NpTab::Related if self.np_tabs.related.is_none() => {
+                    let Some(browse) = tabs.related.clone() else {
+                        self.np_tabs.related = Some(Fetch::Ready(Vec::new()));
+                        return None;
+                    };
+                    self.np_tabs.related = Some(Fetch::Loading);
+                    return Some(iced::Task::perform(
+                        async move {
+                            let result = yutu_core::raw_watch_next::raw_related(&browse, hl).await;
+                            (id, result)
+                        },
+                        |(id, result)| Message::NpTabs(NpTabsMsg::RelatedLoaded { id, result }),
+                    ));
+                }
+                NpTab::Comments if self.np_tabs.comments.is_none() => {
+                    let token = tabs.comments.clone()?;
+                    self.np_tabs.comments = Some(Fetch::Loading);
+                    return Some(Self::comments_task(id, token, false, hl));
+                }
+                _ => {}
+            }
+            None
+        }
+        #[cfg(not(feature = "innertube"))]
+        {
+            let _ = id;
+            if self.np_tabs.tabs.is_none() {
+                self.np_tabs.tabs = Some(Fetch::Ready(WatchTabs::default()));
+                self.np_tabs.related = Some(Fetch::Ready(Vec::new()));
+            }
+            None
+        }
+    }
+
+    #[cfg(feature = "innertube")]
+    fn comments_task(
+        id: String,
+        token: String,
+        more: bool,
+        hl: &'static str,
+    ) -> iced::Task<Message> {
+        iced::Task::perform(
+            async move {
+                let result = yutu_core::raw_watch_next::raw_comments(&token, hl).await;
+                (id, result)
+            },
+            move |(id, result)| Message::NpTabs(NpTabsMsg::CommentsLoaded { id, more, result }),
+        )
+    }
+
+    /// Next comments page (the "Show more" button).
+    fn more_comments_task(&mut self) -> iced::Task<Message> {
+        if self.np_tabs.comments_more {
+            return iced::Task::none();
+        }
+        let token = match &self.np_tabs.comments {
+            Some(Fetch::Ready(page)) => page.more.clone(),
+            _ => None,
+        };
+        let (Some(token), Some(id)) = (token, self.np_tabs.song.clone()) else {
+            return iced::Task::none();
+        };
+        #[cfg(feature = "innertube")]
+        {
+            self.np_tabs.comments_more = true;
+            Self::comments_task(id, token, true, self.language.hl())
+        }
+        #[cfg(not(feature = "innertube"))]
+        {
+            let _ = (token, id);
+            iced::Task::none()
+        }
+    }
+
+    // ---- views ----
+
+    /// The four tab buttons over a hairline, the open one underlined.
+    /// Comments is grayed out (no press) when the song has none.
+    pub(crate) fn np_tab_bar(&self) -> iced::Element<'_, Message> {
+        use iced::widget::{button, column, container, row, text, Space};
+        use iced::Fill;
+        let tabs = NpTab::ALL.map(|tab| {
+            let label = match tab {
+                NpTab::UpNext => self.language.np_tab_up_next(),
+                NpTab::Lyrics => self.language.np_tab_lyrics(),
+                NpTab::Comments => self.language.np_tab_comments(),
+                NpTab::Related => self.language.np_tab_related(),
+            };
+            let selected = self.np_tabs.tab == tab;
+            let enabled = tab != NpTab::Comments || self.np_tabs.comments_available();
+            let color = if !enabled {
+                tk().text_disabled
+            } else if selected {
+                tk().text
+            } else {
+                tk().text_muted
+            };
+            let line = container(Space::new())
+                .style(move |_: &iced::Theme| iced::widget::container::Style {
+                    background: selected.then(|| tk().text.into()),
+                    ..Default::default()
+                })
+                .width(Fill)
+                .height(iced::Length::Fixed(2.0));
+            let face = column![
+                container(
+                    text(label)
+                        .size(13)
+                        .font(medium_font())
+                        .color(color)
+                        .wrapping(iced::widget::text::Wrapping::None),
+                )
+                .width(Fill)
+                .height(Fill)
+                .clip(true)
+                .align_x(iced::alignment::Horizontal::Center)
+                .align_y(iced::alignment::Vertical::Center),
+                line,
+            ];
+            let b = button(face)
+                .style(|_, _| iced::widget::button::Style::default())
+                .padding(0)
+                .width(Fill)
+                .height(Fill);
+            let b = if enabled {
+                b.on_press(Message::NpTabs(NpTabsMsg::Select(tab)))
+            } else {
+                b
+            };
+            b.into()
+        });
+        let hairline = container(Space::new())
+            .style(|_: &iced::Theme| iced::widget::container::Style {
+                background: Some(tk().outline.into()),
+                ..Default::default()
+            })
+            .width(Fill)
+            .height(iced::Length::Fixed(1.0));
+        column![row(tabs).spacing(4).height(Fill), hairline,]
+            .width(Fill)
+            .height(iced::Length::Fixed(NP_TAB_BAR_H))
+            .into()
+    }
+
+    /// Body of the open tab when it is not Lyrics, `col_w` wide.
+    pub(crate) fn np_tab_body(&self, col_w: f32) -> iced::Element<'_, Message> {
+        match self.np_tabs.tab {
+            NpTab::UpNext => self.np_up_next(),
+            NpTab::Comments => self.np_comments(),
+            NpTab::Related => self.np_related(col_w),
+            // Lyrics has its own scroll area (follow, resume pill).
+            NpTab::Lyrics => iced::widget::Space::new().into(),
+        }
+    }
+
+    /// The non-lyrics tab bodies' scroll area (slim scrollbar).
+    pub(crate) fn np_tab_scroll<'a>(
+        &'a self,
+        content: iced::Element<'a, Message>,
+    ) -> iced::Element<'a, Message> {
+        use iced::widget::scrollable;
+        // Wrapped in a container: the lyrics scrollable sits at the
+        // same spot, and a fresh widget type there means a fresh
+        // scroll offset whenever the tab changes.
+        iced::widget::container(
+            scrollable(content)
+                .direction(scrollable::Direction::Vertical(slim_bar()))
+                .style(move |t, s| slim_scroll_alpha(t, s, self.scroll_opacity(NP_TAB_SCROLL)))
+                .id(iced::widget::Id::new(NP_TAB_SCROLL))
+                .on_scroll(|v| Message::Scrolled(NP_TAB_SCROLL, v.absolute_offset().y))
+                .height(iced::Fill),
+        )
+        .height(iced::Fill)
+        .into()
+    }
+
+    fn np_notice(&self, s: String) -> iced::Element<'_, Message> {
+        iced::widget::container(iced::widget::text(s).size(13).color(tk().text_muted))
+            .padding([24, 8])
+            .width(iced::Fill)
+            .align_x(iced::alignment::Horizontal::Center)
+            .into()
+    }
+
+    /// One song row of the tabs: the app-wide row pattern (art and
+    /// title play, heart and `⋮` on hover, right click for the menu).
+    fn np_song_row(
+        &self,
+        scope: &str,
+        t: &Track,
+        current: bool,
+        play: Message,
+    ) -> iced::Element<'_, Message> {
+        use iced::widget::{container, mouse_area, row, text};
+        use iced::Fill;
+        let hover_id = track_hover_key(scope, &t.id);
+        let hovered = self.hovered_track.as_deref() == Some(hover_id.as_str());
+        let (heart, more) = self.song_actions(t, hovered);
+        mouse_area(
+            container(
+                row![
+                    self.art_play_button(t, hovered, play.clone()),
+                    row_button(Self::btn_track_text_single(
+                        &t.title,
+                        &t.artist,
+                        14,
+                        if current { tk().accent } else { tk().text },
+                        self.is_explicit(t)
+                    ))
+                    .style(row_click)
+                    .on_press(play)
+                    .padding(3)
+                    .width(Fill),
+                    text(fmt_len(self.track_secs(t)))
+                        .size(11)
+                        .color(tk().text_muted),
+                    heart,
+                    more,
+                ]
+                .spacing(6)
+                .align_y(iced::alignment::Vertical::Center)
+                .padding(8),
+            )
+            .style(row_bg(hovered))
+            .width(Fill)
+            .height(iced::Length::Fixed(TRACK_ROW_H))
+            .clip(true)
+            .align_y(iced::alignment::Vertical::Center),
+        )
+        .on_right_press(Message::OpenContext(t.id.clone()))
+        .on_enter(Message::TrackHover(Some(hover_id.clone())))
+        .on_exit(Message::TrackExit(hover_id))
+        .into()
+    }
+
+    /// Up next: the current song and what follows it in the queue,
+    /// then the autoplay tail under its own heading.
+    pub(crate) fn np_up_next(&self) -> iced::Element<'_, Message> {
+        use iced::widget::{column, container, text};
+        let items = self.queue.items();
+        let pos = self.queue.position().unwrap_or(0);
+        let mut rows: Vec<iced::Element<'_, Message>> = items
+            .iter()
+            .enumerate()
+            .skip(pos)
+            .map(|(i, t)| {
+                self.np_song_row(&format!("np-q-{i}"), t, i == pos, Message::QueueJump(i))
+            })
+            .collect();
+        if items.len() <= pos + 1 && self.autoplay.is_empty() {
+            rows.push(self.np_notice(self.language.up_next_empty()));
+        }
+        if !self.autoplay.is_empty() {
+            rows.push(
+                container(
+                    text(self.language.autoplay())
+                        .size(13)
+                        .font(medium_font())
+                        .color(tk().text_muted),
+                )
+                .padding(iced::Padding {
+                    top: 14.0,
+                    bottom: 4.0,
+                    left: 8.0,
+                    right: 8.0,
+                })
+                .into(),
+            );
+            rows.extend(self.autoplay.iter().enumerate().map(|(i, t)| {
+                self.np_song_row(&format!("np-a-{i}"), t, false, Message::PlayAutoplay(i))
+            }));
+        }
+        column(rows).spacing(2).padding([8, 0]).into()
+    }
+
+    fn np_comments(&self) -> iced::Element<'_, Message> {
+        use iced::widget::{button, column, container, text};
+        use iced::Fill;
+        if !self.np_tabs.comments_available() {
+            return self.np_notice(self.language.comments_none());
+        }
+        let page = match &self.np_tabs.comments {
+            None | Some(Fetch::Loading) => {
+                return self.np_notice(self.language.comments_loading());
+            }
+            Some(Fetch::Failed) => return self.np_notice(self.language.comments_error()),
+            Some(Fetch::Ready(page)) => page,
+        };
+        if page.comments.is_empty() && page.more.is_none() {
+            return self.np_notice(self.language.comments_none());
+        }
+        let mut rows: Vec<iced::Element<'_, Message>> = Vec::new();
+        if let Some(count) = &page.count {
+            rows.push(
+                text(count.clone())
+                    .size(15)
+                    .font(medium_font())
+                    .color(tk().text)
+                    .into(),
+            );
+        }
+        rows.extend(page.comments.iter().map(|c| self.comment_row(c)));
+        if self.np_tabs.comments_more || (page.comments.is_empty() && page.more.is_some()) {
+            rows.push(self.np_notice(self.language.comments_loading()));
+        } else if page.more.is_some() {
+            rows.push(
+                container(
+                    button(btn_text(self.language.comments_more(), 12))
+                        .style(ghost_button)
+                        .on_press(Message::NpTabs(NpTabsMsg::MoreComments))
+                        .padding([8, 16]),
+                )
+                .width(Fill)
+                .align_x(iced::alignment::Horizontal::Center)
+                .into(),
+            );
+        }
+        column(rows).spacing(18).padding([16, 8]).width(Fill).into()
+    }
+
+    fn comment_row<'a>(&'a self, c: &'a Comment) -> iced::Element<'a, Message> {
+        use iced::widget::{column, row, text};
+        use iced::Fill;
+        let mut body: Vec<iced::Element<'a, Message>> = Vec::new();
+        if let Some(pinned) = &c.pinned {
+            body.push(text(pinned.clone()).size(11).color(tk().text_muted).into());
+        }
+        let author = text(c.author.clone())
+            .size(12)
+            .font(medium_font())
+            .color(if c.by_creator { tk().accent } else { tk().text });
+        body.push(
+            row![
+                author,
+                text(c.published.clone()).size(11).color(tk().text_muted),
+            ]
+            .spacing(8)
+            .align_y(iced::alignment::Vertical::Center)
+            .into(),
+        );
+        body.push(text(c.text.clone()).size(14).color(tk().text_body).into());
+        let mut meta: Vec<iced::Element<'a, Message>> =
+            vec![icon("thumbs-up", 12.0, tk().text_muted)];
+        if let Some(likes) = &c.likes {
+            meta.push(text(likes.clone()).size(11).color(tk().text_muted).into());
+        }
+        if let Some(replies) = &c.replies {
+            meta.push(
+                text(self.language.comment_replies(replies))
+                    .size(11)
+                    .color(tk().text_muted)
+                    .into(),
+            );
+        }
+        body.push(
+            row(meta)
+                .spacing(6)
+                .align_y(iced::alignment::Vertical::Center)
+                .into(),
+        );
+        row![
+            self.artist_art(c.avatar_url.as_deref(), AVATAR),
+            column(body).spacing(4).width(Fill),
+        ]
+        .spacing(12)
+        .into()
+    }
+
+    fn np_related(&self, col_w: f32) -> iced::Element<'_, Message> {
+        use iced::widget::{column, row, scrollable, text};
+        use iced::Fill;
+        let shelves = match &self.np_tabs.related {
+            None | Some(Fetch::Loading) => return self.np_notice(self.language.related_loading()),
+            Some(Fetch::Failed) => return self.np_notice(self.language.related_error()),
+            Some(Fetch::Ready(s)) if s.is_empty() => {
+                return self.np_notice(self.language.related_none())
+            }
+            Some(Fetch::Ready(s)) => s,
+        };
+        let mut sections: Vec<iced::Element<'_, Message>> = Vec::new();
+        for (si, shelf) in shelves.iter().enumerate() {
+            let mut title_col: Vec<iced::Element<'_, Message>> = Vec::new();
+            if let Some(strap) = &shelf.strapline {
+                title_col.push(text(strap.clone()).size(11).color(tk().text_muted).into());
+            }
+            title_col.push(text(shelf.title.clone()).size(18).font(bold_font()).into());
+            let header: iced::Element<'_, Message> = match &shelf.thumbnail_url {
+                Some(url) => row![
+                    self.artist_art(Some(url.as_str()), 40.0),
+                    column(title_col).spacing(2).width(Fill),
+                ]
+                .spacing(10)
+                .align_y(iced::alignment::Vertical::Center)
+                .into(),
+                None => column(title_col).spacing(2).width(Fill).into(),
+            };
+            let body: iced::Element<'_, Message> = if shelf.songs.is_empty() {
+                let cards: Vec<iced::Element<'_, Message>> = shelf
+                    .cards
+                    .iter()
+                    .map(|item| self.shelf_card(item, ""))
+                    .collect();
+                scrollable(row(cards).spacing(10))
+                    .direction(scrollable::Direction::Horizontal(slim_bar()))
+                    .style(move |t, s| slim_scroll_alpha(t, s, self.scroll_opacity(NP_STRIP_KEY)))
+                    .on_scroll(|v| Message::Scrolled(NP_STRIP_KEY, v.absolute_offset().x))
+                    .width(Fill)
+                    .height(iced::Length::Fixed(HOME_CARD_H + HOME_STRIP_GAP))
+                    .into()
+            } else {
+                // Columns of the server's row count sliding sideways,
+                // each a little narrower than the tab so the next one
+                // peeks in.
+                let per_col = usize::from(shelf.rows.clamp(1, 4));
+                let shown: Vec<&Track> = self
+                    .shown_tracks(&shelf.songs)
+                    .into_iter()
+                    .map(|(_, t)| t)
+                    .collect();
+                let width = (col_w - 32.0).max(220.0);
+                let cols: Vec<iced::Element<'_, Message>> = shown
+                    .chunks(per_col)
+                    .enumerate()
+                    .map(|(ci, chunk)| {
+                        column(chunk.iter().enumerate().map(|(ri, t)| {
+                            self.np_song_row(
+                                &format!("np-r-{si}-{}", ci * per_col + ri),
+                                t,
+                                false,
+                                Message::PlayNow(t.id.clone()),
+                            )
+                        }))
+                        .spacing(2)
+                        .width(iced::Length::Fixed(width))
+                        .into()
+                    })
+                    .collect();
+                let height = per_col.min(shown.len()) as f32 * ROW_PITCH + HOME_STRIP_GAP;
+                scrollable(row(cols).spacing(8))
+                    .direction(scrollable::Direction::Horizontal(slim_bar()))
+                    .style(move |t, s| slim_scroll_alpha(t, s, self.scroll_opacity(NP_STRIP_KEY)))
+                    .on_scroll(|v| Message::Scrolled(NP_STRIP_KEY, v.absolute_offset().x))
+                    .width(Fill)
+                    .height(iced::Length::Fixed(height))
+                    .into()
+            };
+            sections.push(column![header, body].spacing(10).into());
+        }
+        column(sections)
+            .spacing(28)
+            .padding([16, 0])
+            .width(Fill)
+            .into()
+    }
+
+    /// Art of the open tab with an estimated y each (sweeps fetch the
+    /// window around the scroll offset).
+    pub(crate) fn np_tab_art_slots(&self) -> Vec<(String, f32)> {
+        if !self.drawer_open {
+            return Vec::new();
+        }
+        // One column: the hero sits above the tab body.
+        let y0 = if self.np_two_col() {
+            0.0
+        } else {
+            LYRIC_HERO_H + NP_TAB_BAR_H
+        };
+        match self.np_tabs.tab {
+            NpTab::Lyrics => Vec::new(),
+            NpTab::UpNext => {
+                let pos = self.queue.position().unwrap_or(0);
+                let upcoming = self.queue.items().get(pos..).unwrap_or(&[]);
+                let mut slots = Self::track_row_slots(upcoming, y0 + 8.0, ROW_PITCH);
+                let auto_y = y0 + 8.0 + upcoming.len() as f32 * ROW_PITCH + 40.0;
+                slots.extend(Self::track_row_slots(&self.autoplay, auto_y, ROW_PITCH));
+                slots
+            }
+            NpTab::Comments => match &self.np_tabs.comments {
+                Some(Fetch::Ready(page)) => page
+                    .comments
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, c)| {
+                        c.avatar_url
+                            .clone()
+                            .map(|u| (u, y0 + 40.0 + i as f32 * COMMENT_PITCH))
+                    })
+                    .collect(),
+                _ => Vec::new(),
+            },
+            NpTab::Related => {
+                let Some(Fetch::Ready(shelves)) = &self.np_tabs.related else {
+                    return Vec::new();
+                };
+                let mut slots = Vec::new();
+                let mut y = y0 + 16.0;
+                for shelf in shelves {
+                    y += 50.0;
+                    if let Some(u) = &shelf.thumbnail_url {
+                        slots.push((u.clone(), y - 40.0));
+                    }
+                    if shelf.songs.is_empty() {
+                        slots.extend(shelf.cards.iter().filter_map(|c| {
+                            c.thumbnail_url
+                                .as_deref()
+                                .map(|u| (yutu_core::hires_thumb_url(u, 544), y))
+                        }));
+                        y += HOME_CARD_H + HOME_STRIP_GAP;
+                    } else {
+                        let per_col = usize::from(shelf.rows.clamp(1, 4));
+                        for (i, t) in shelf.songs.iter().enumerate() {
+                            if let Some(u) = &t.thumbnail_url {
+                                let row = (i % per_col) as f32;
+                                slots.push((Self::row_art_url(u), y + row * ROW_PITCH));
+                            }
+                        }
+                        y += per_col.min(shelf.songs.len()) as f32 * ROW_PITCH + HOME_STRIP_GAP;
+                    }
+                    y += 28.0;
+                }
+                slots
+            }
+        }
+    }
+
+    /// The `⋮` options button at the sheet's top right, with its menu
+    /// floating below it while open.
+    pub(crate) fn np_menu_button(&self) -> iced::Element<'_, Message> {
+        use iced::widget::button;
+        let face: iced::Element<'_, Message> =
+            button(ctrl_box(btn_icon("ellipsis-vertical", 14.0, tk().text)))
+                .style(icon_hover)
+                .on_press(Message::OpenSelectMenu(SelectMenu::NowPlaying))
+                .padding(7)
+                .into();
+        let menu = (self.sort_menu == Some(SelectMenu::NowPlaying)).then(|| self.np_menu_card());
+        dropdown(face, menu).into()
+    }
+
+    /// Options menu: lyrics provider stepper, romaji switch, lyrics
+    /// size. Its controls leave the menu open (several changes in a
+    /// row); the scrim or Esc closes it.
+    pub(crate) fn np_menu_card(&self) -> iced::Element<'_, Message> {
+        use iced::widget::{button, column, container, row, text};
+        use iced::Fill;
+        let line = |label: String, control: iced::Element<'static, Message>| {
+            row![text(label).size(13).color(tk().text).width(Fill), control]
+                .spacing(8)
+                .align_y(iced::alignment::Vertical::Center)
+                .height(iced::Length::Fixed(32.0))
+        };
+        let provider = match self.queue.current() {
+            Some(t) => self.lyrics_shown_provider(&t.id),
+            None => self.lyrics_provider,
+        };
+        let stepper: iced::Element<'static, Message> = row![
+            button(btn_icon("chevron-left", 14.0, tk().text_muted))
+                .style(icon_hover)
+                .on_press(Message::CycleLyricsProvider(-1))
+                .padding(4),
+            text(provider.label().to_string())
+                .size(12)
+                .color(tk().text_muted)
+                .width(iced::Length::Fixed(LYRICS_PROVIDER_LABEL_W))
+                .align_x(iced::alignment::Horizontal::Center),
+            button(btn_icon("chevron-right", 14.0, tk().text_muted))
+                .style(icon_hover)
+                .on_press(Message::CycleLyricsProvider(1))
+                .padding(4),
+        ]
+        .spacing(4)
+        .align_y(iced::alignment::Vertical::Center)
+        .into();
+        let size = self.np_tabs.lyrics_size;
+        let step_button = |glyph: &'static str, step: i8, enabled: bool| {
+            let b = button(ctrl_box(btn_icon(
+                glyph,
+                14.0,
+                if enabled {
+                    tk().text
+                } else {
+                    tk().text_disabled
+                },
+            )))
+            .style(icon_hover)
+            .padding(4);
+            if enabled {
+                b.on_press(Message::NpTabs(NpTabsMsg::LyricsSize(step)))
+            } else {
+                b
+            }
+        };
+        let sizes: iced::Element<'static, Message> = row![
+            step_button("minus", -1, size > LYRICS_SIZE_MIN),
+            button(
+                text(format!("{}%", 100 + i32::from(size) * 10))
+                    .size(12)
+                    .color(tk().text_muted)
+                    .width(iced::Length::Fixed(44.0))
+                    .align_x(iced::alignment::Horizontal::Center),
+            )
+            .style(|_, _| iced::widget::button::Style::default())
+            .on_press(Message::NpTabs(NpTabsMsg::LyricsSize(0)))
+            .padding(0),
+            step_button("plus", 1, size < LYRICS_SIZE_MAX),
+        ]
+        .spacing(4)
+        .align_y(iced::alignment::Vertical::Center)
+        .into();
+        #[allow(unused_mut)]
+        let mut rows: Vec<iced::Element<'_, Message>> =
+            vec![line(self.language.np_lyrics_provider(), stepper).into()];
+        #[cfg(feature = "romaji")]
+        rows.push(
+            line(
+                self.language.np_romaji(),
+                iced::widget::toggler(self.lyrics_romaji)
+                    .on_toggle(Message::SetLyricsRomaji)
+                    .style(red_toggle)
+                    .into(),
+            )
+            .into(),
+        );
+        rows.push(line(self.language.np_lyrics_size(), sizes).into());
+        container(column(rows).spacing(4))
+            .style(card_bg)
+            .padding([10, 14])
+            .width(NP_MENU_W)
+            .into()
+    }
+}

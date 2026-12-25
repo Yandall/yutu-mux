@@ -645,6 +645,7 @@ pub struct AppState {
     pub(crate) recognize: crate::recognize::RecognizeUi,
     /// Song / album / artist info dialog and its reads (`info.rs`).
     pub(crate) info: crate::info::InfoUi,
+    pub(crate) np_tabs: crate::np_tabs::NpTabsUi,
     /// Add to playlist dialog (`save_to_playlist.rs`).
     pub(crate) save: crate::save_to_playlist::SaveUi,
     /// Scrobbling credentials dialog open (Settings button).
