@@ -1020,9 +1020,23 @@ impl AppState {
         use iced::widget::{button, container, row, text};
         self.current_video()?;
         let video = self.video.face == NpFace::Video;
+        // Fullscreen fades it until the cursor nears the cover's top.
+        let alpha = self.np_fs_face;
         let seg = |label: String, active: bool, show: bool| {
             button(text(label).size(13))
-                .style(move |_: &iced::Theme, status| switch_segment(active, status))
+                .style(move |_: &iced::Theme, status| {
+                    let s = switch_segment(active, status);
+                    iced::widget::button::Style {
+                        background: s.background.map(|b| match b {
+                            iced::Background::Color(c) => {
+                                iced::Background::Color(crate::np_tabs::faded(c, alpha))
+                            }
+                            other => other,
+                        }),
+                        text_color: crate::np_tabs::faded(s.text_color, alpha),
+                        ..s
+                    }
+                })
                 .padding([5, 16])
                 .on_press(Message::Video(VideoMsg::Show(show)))
         };
@@ -1036,8 +1050,10 @@ impl AppState {
             )
             .padding(3)
             // Floats over the cover / video: a dark glass chip.
-            .style(|_: &iced::Theme| iced::widget::container::Style {
-                background: Some(iced::Background::Color(VIDEO_CHIP)),
+            .style(move |_: &iced::Theme| iced::widget::container::Style {
+                background: Some(iced::Background::Color(crate::np_tabs::faded(
+                    VIDEO_CHIP, alpha,
+                ))),
                 border: iced::Border::default().rounded(button_r()),
                 ..Default::default()
             })

@@ -7,10 +7,11 @@
 - Now Playing tabs: Lyrics, Comments (grayed out when a song has none),
   Related from YouTube Music and, in full screen, Up next (`ctl np-tab`).
 - Up next reorders by dragging and carries the Autoplay switch (#222).
-- Click the open Now Playing tab again to hide it and show the cover
-  across the whole page; any tab brings it back (#222).
-- Full screen Now Playing hides its top buttons and tabs until the
-  cursor nears the top (#222).
+- Click the open Now Playing tab again to glide the cover across the
+  whole page; any tab brings the panel back (#222).
+- Wide Now Playing keeps its tabs at the top right, by the buttons (#222).
+- Full screen Now Playing hides the tabs, full screen button, Song /
+  Video switch and heart until the cursor comes near them (#222).
 - Now Playing options menu (top right): lyrics provider, romaji, lyrics
   text size (`ctl lyrics size`) and the playing song's actions (#222).
 - Add to playlist dialog: song and album menus open a searchable list

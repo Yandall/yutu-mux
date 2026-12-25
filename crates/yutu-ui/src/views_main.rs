@@ -2587,46 +2587,67 @@ impl AppState {
         // The Song / Video switch floats over the top of the cover (or
         // video), so the hero never moves when a video turns up.
         let face: iced::Element<'_, Message> = match self.np_face_switch() {
+            // Its top strip of the cover is the fullscreen reveal zone
+            // (the bottom pad widens it; a stack layer, so no layout
+            // moves).
             Some(switch) => iced::widget::stack![
                 face,
-                container(switch)
-                    .width(Fill)
-                    .padding(iced::Padding {
-                        top: HERO_ART_SHADOW_PAD + 10.0,
-                        ..iced::Padding::ZERO
-                    })
-                    .align_x(iced::alignment::Horizontal::Center),
+                mouse_area(
+                    container(switch)
+                        .width(Fill)
+                        .padding(iced::Padding {
+                            top: HERO_ART_SHADOW_PAD + 10.0,
+                            bottom: NP_FS_FACE_ZONE_PAD,
+                            ..iced::Padding::ZERO
+                        })
+                        .align_x(iced::alignment::Horizontal::Center),
+                )
+                .on_enter(Message::NpTabs(crate::np_tabs::NpTabsMsg::NearFace(true)))
+                .on_exit(Message::NpTabs(crate::np_tabs::NpTabsMsg::NearFace(false))),
             ]
             .into(),
             None => face,
         };
-        let hero: iced::Element<'_, Message> = column![
-            face,
-            text(t.title.clone())
-                .size(24.0 * k)
-                .align_x(iced::alignment::Horizontal::Center),
-            text(t.artist.clone()).size(15.0 * k).color(tk().text_muted),
-            text(t.album.clone().unwrap_or_else(|| "Single".into()))
-                .size(12.0 * k)
-                .color(tk().text_muted),
-            row![button(heart_icon(
-                self.liked.contains(&t.id),
-                16.0 * k,
-                if self.liked.contains(&t.id) {
-                    tk().accent
-                } else {
-                    tk().text_muted
-                }
-            ))
-            .style(icon_hover)
-            .on_press(Message::Like(t.id.clone()))
-            .padding(7),]
+        // The titles are the heart's fullscreen reveal zone.
+        let titles = mouse_area(
+            column![
+                text(t.title.clone())
+                    .size(24.0 * k)
+                    .align_x(iced::alignment::Horizontal::Center),
+                text(t.artist.clone()).size(15.0 * k).color(tk().text_muted),
+                text(t.album.clone().unwrap_or_else(|| "Single".into()))
+                    .size(12.0 * k)
+                    .color(tk().text_muted),
+                row![button(heart_icon(
+                    self.liked.contains(&t.id),
+                    16.0 * k,
+                    crate::np_tabs::faded(
+                        if self.liked.contains(&t.id) {
+                            tk().accent
+                        } else {
+                            tk().text_muted
+                        },
+                        self.np_fs_heart,
+                    )
+                ))
+                .style(icon_hover)
+                .on_press(Message::Like(t.id.clone()))
+                .padding(7),]
+                .spacing(8)
+                .align_y(iced::alignment::Vertical::Center),
+            ]
             .spacing(8)
-            .align_y(iced::alignment::Vertical::Center),
-        ]
-        .spacing(8)
-        .align_x(iced::alignment::Horizontal::Center)
-        .into();
+            .width(Fill)
+            .align_x(iced::alignment::Horizontal::Center),
+        )
+        .on_enter(Message::NpTabs(crate::np_tabs::NpTabsMsg::NearTitles(true)))
+        .on_exit(Message::NpTabs(crate::np_tabs::NpTabsMsg::NearTitles(
+            false,
+        )));
+        let hero: iced::Element<'_, Message> = column![face, titles]
+            .spacing(8)
+            .align_x(iced::alignment::Horizontal::Center)
+            .into();
         // Sticky compact header once the lyrics scroll past 200px.
         // Sticky reuses the already-fetched 300px hero key on purpose
         // (zero marginal fetch), even though other 40px rows use raw.
@@ -2651,16 +2672,17 @@ impl AppState {
         } else {
             text("").size(1).into()
         };
-        // The tabs (Up next, Lyrics, Comments, Related) sit between the
-        // hero and the lyrics; the lyrics provider lives in the options
-        // menu now.
-        let tab_bar = self.np_tab_bar();
-        if self.np_tabs.hidden {
+        // The tabs (Up next, Lyrics, Comments, Related): in the sheet
+        // header with two columns (`drawer_sheet`), between the hero
+        // and the body stacked; the lyrics provider lives in the
+        // options menu.
+        if self.np_tabs.hidden && !self.np_two_col() {
             // Tab panel closed (its open tab clicked again): the cover
             // alone, as large as the page allows, the tab bar under it
             // to bring the panel back.
-            let tab_bar: iced::Element<'_, Message> = container(tab_bar)
+            let tab_bar: iced::Element<'_, Message> = container(self.np_tab_bar())
                 .width(iced::Length::Fixed(self.lyrics_col_w()))
+                .align_x(iced::alignment::Horizontal::Center)
                 .into();
             let body: iced::Element<'_, Message> = container(
                 column![hero, tab_bar]
@@ -2714,18 +2736,22 @@ impl AppState {
             } else {
                 self.np_tab_scroll(self.np_tab_body(self.lyrics_col_w()))
             };
-            let lyrics_col = column![tab_bar, tab_body]
-                .spacing(LYRIC_LIST_GAP)
+            let lyrics_col = container(tab_body)
                 .width(iced::Length::Fixed(self.lyrics_col_w()))
                 .height(Fill);
             // Cover column (fixed gaps around the cover), then the
             // lyrics column, the right edge gap left over.
+            // Clicking the open tab closed glides the panel off to the
+            // right (clipped at its full width, so nothing re-wraps)
+            // while the cover column widens over the whole page.
             let (art_l, art_r) = self.np_art_margins();
+            let cover_t = self.np_cover_t();
+            let region_w = self.np_lyrics_region_w();
             let body: iced::Element<'_, Message> = container(
                 row![
                     // Art and titles centered on the body's height.
                     container(hero)
-                        .width(iced::Length::Fixed(self.np_hero_w()))
+                        .width(iced::Length::Fixed(self.np_hero_w() + region_w * cover_t))
                         .height(Fill)
                         .padding(iced::Padding {
                             left: art_l,
@@ -2734,10 +2760,15 @@ impl AppState {
                         })
                         .align_x(iced::alignment::Horizontal::Center)
                         .align_y(iced::alignment::Vertical::Center),
-                    container(lyrics_col)
-                        .width(iced::Length::Fixed(self.np_lyrics_region_w()))
-                        .height(Fill)
-                        .align_x(iced::alignment::Horizontal::Left),
+                    crate::reveal::reveal(
+                        container(lyrics_col)
+                            .width(iced::Length::Fixed(region_w))
+                            .height(Fill)
+                            .align_x(iced::alignment::Horizontal::Left),
+                        1.0 - cover_t,
+                        crate::reveal::Axis::Horizontal,
+                        crate::reveal::Keep::Start,
+                    ),
                 ]
                 .height(Fill),
             )
@@ -2754,8 +2785,9 @@ impl AppState {
                 .on_right_press(Message::OpenContext(track_id))
                 .into();
         }
-        let tab_bar: iced::Element<'_, Message> = container(tab_bar)
+        let tab_bar: iced::Element<'_, Message> = container(self.np_tab_bar())
             .width(iced::Length::Fixed(self.lyrics_col_w()))
+            .align_x(iced::alignment::Horizontal::Center)
             .into();
         if !lyrics_tab {
             // The open tab scrolls under the hero like the lyrics do.
@@ -5614,12 +5646,21 @@ impl AppState {
         use crate::np_tabs::faded;
         use iced::widget::{button, column, container, image, row, text, Space, Stack};
         use iced::Fill;
-        // Fullscreen hides the header until the cursor nears the top.
+        // Fullscreen hides the header's tabs and fullscreen button
+        // until the cursor nears the top (collapse and the options
+        // menu always show).
         let top_fg = faded(tk().text, self.np_fs_top);
+        // Two columns: the tabs sit at the top right, before the
+        // buttons (stacked, they stay between the hero and the body).
+        let header_tabs: iced::Element<'_, Message> = if self.drawer_open && self.np_two_col() {
+            container(self.np_tab_bar()).padding([0, 8]).into()
+        } else {
+            Space::new().into()
+        };
         let content = container(
             column![
                 row![
-                    button(ctrl_box(btn_icon("chevron-down", 14.0, top_fg)))
+                    button(ctrl_box(btn_icon("chevron-down", 14.0, tk().text)))
                         .style(icon_hover)
                         .on_press(Message::ToggleDrawer)
                         .padding(7),
@@ -5627,6 +5668,7 @@ impl AppState {
                         .size(13)
                         .color(faded(tk().text_muted, self.np_fs_top))
                         .width(Fill),
+                    header_tabs,
                     button(ctrl_box(btn_icon(
                         if self.np_fullscreen {
                             "minimize-2"

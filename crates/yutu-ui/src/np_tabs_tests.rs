@@ -67,6 +67,12 @@ fn land_tabs(s: &mut AppState, comments: Option<&str>) {
     }));
 }
 
+fn settle(s: &mut AppState) {
+    for _ in 0..80 {
+        let _ = s.update(Message::Animate);
+    }
+}
+
 fn sim(s: &AppState) -> iced_test::Simulator<'_, Message> {
     iced_test::Simulator::with_size(iced::Settings::default(), SIZE, s.view())
 }
@@ -526,11 +532,25 @@ fn clicking_the_open_tab_hides_the_panel_for_the_cover() {
     land_tabs(&mut s, None);
     let size = iced::Size::new(1600.0, 1000.0);
     let _ = s.update(Message::WindowResized(size));
+    settle(&mut s);
     let normal = s.np_art_size();
     let _ = s.update(Message::NpTabs(NpTabsMsg::Click(NpTab::Lyrics)));
     assert!(s.np_tabs.hidden);
     assert!(!s.np_lyrics_open(), "no lyrics follow behind the cover");
-    assert!(s.np_art_size() > normal, "the cover takes the page");
+    // The cover glides up to the page size (no snap).
+    let _ = s.update(Message::Animate);
+    let mid = s.np_art_size();
+    assert!(
+        mid > normal && mid < s.np_art_cover_size(),
+        "{normal} {mid}"
+    );
+    settle(&mut s);
+    assert_eq!(
+        s.np_art_size(),
+        s.np_art_cover_size(),
+        "the cover takes the page"
+    );
+    assert!(s.np_art_size() > normal);
     // The tab bar stays to bring it back; the page renders.
     let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), size, s.view());
     let _ = sim.click("Related");
@@ -572,8 +592,34 @@ fn fullscreen_top_controls_show_only_near_the_top() {
     assert_eq!(s.np_fs_top_target(), 0.0);
     s.np_fs_top = 0.0;
     assert_eq!(s.np_tab_bar_alpha(), 0.0);
-    // Under the cover (panel hidden) the tab bar always shows.
+    // Collapse and the options menu never hide.
+    let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), size, s.view());
+    assert!(sim.find("Related").is_ok(), "tabs sit in the header");
+    drop(sim);
+    // Stacked (narrow), the tab bar sits under the cover and stays.
+    let _ = s.update(Message::WindowResized(iced::Size::new(480.0, 900.0)));
+    assert!(!s.np_two_col());
     s.np_tabs.hidden = true;
     assert_eq!(s.np_tab_bar_alpha(), 1.0);
     let _ = iced_test::Simulator::with_size(iced::Settings::default(), size, s.view());
+}
+
+#[test]
+fn fullscreen_switch_and_heart_show_near_their_zones() {
+    let mut s = playing();
+    let _ = s.update(Message::WindowResized(iced::Size::new(1600.0, 1000.0)));
+    assert_eq!(s.np_fs_heart_target(), 1.0, "windowed: always shown");
+    s.np_fullscreen = true;
+    s.np_fs_anim = 1.0;
+    assert_eq!(s.np_fs_heart_target(), 0.0);
+    assert_eq!(s.np_fs_face_target(), 0.0);
+    let _ = s.update(Message::NpTabs(NpTabsMsg::NearTitles(true)));
+    assert_eq!(s.np_fs_heart_target(), 1.0);
+    let _ = s.update(Message::NpTabs(NpTabsMsg::NearTitles(false)));
+    let _ = s.update(Message::NpTabs(NpTabsMsg::NearFace(true)));
+    assert_eq!(s.np_fs_face_target(), 1.0);
+    assert_eq!(s.np_fs_heart_target(), 0.0);
+    // A liked heart always shows.
+    s.liked.insert(SONG.into());
+    assert_eq!(s.np_fs_heart_target(), 1.0);
 }

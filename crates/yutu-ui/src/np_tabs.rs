@@ -80,6 +80,9 @@ pub enum NpTabsMsg {
     Select(NpTab),
     /// A tab bar click: the open tab closes the panel, any other opens.
     Click(NpTab),
+    /// The cursor entered (`true`) or left a fullscreen reveal zone.
+    NearFace(bool),
+    NearTitles(bool),
     /// Lyrics size step: `1` bigger, `-1` smaller, `0` default.
     LyricsSize(i8),
     MoreComments,
@@ -106,6 +109,10 @@ pub(crate) struct NpTabsUi {
     /// The tab panel is closed (its open tab clicked again): the cover
     /// takes the whole page until a tab is picked.
     pub(crate) hidden: bool,
+    /// The cursor is over the cover's top strip (Song / Video switch)
+    /// or the titles (heart): fullscreen shows those controls.
+    pub(crate) near_face: bool,
+    pub(crate) near_titles: bool,
     /// Lyrics size step (see [`LYRICS_SIZE_MIN`]), saved.
     pub(crate) lyrics_size: i8,
     /// Song the fetched data below belongs to.
@@ -161,6 +168,14 @@ impl AppState {
                 iced::Task::none()
             }
             NpTabsMsg::Click(tab) => self.select_np_tab(tab),
+            NpTabsMsg::NearFace(near) => {
+                self.np_tabs.near_face = near;
+                iced::Task::none()
+            }
+            NpTabsMsg::NearTitles(near) => {
+                self.np_tabs.near_titles = near;
+                iced::Task::none()
+            }
             NpTabsMsg::LyricsSize(step) => {
                 let size = if step == 0 {
                     0
@@ -487,9 +502,7 @@ impl AppState {
             })
             .collect();
         container(row(tabs).spacing(8).height(Fill))
-            .width(Fill)
             .height(iced::Length::Fixed(NP_TAB_BAR_H))
-            .align_x(iced::alignment::Horizontal::Center)
             .into()
     }
 
@@ -996,15 +1009,12 @@ impl AppState {
     /// floating below it while open.
     pub(crate) fn np_menu_button(&self) -> iced::Element<'_, Message> {
         use iced::widget::button;
-        let face: iced::Element<'_, Message> = button(ctrl_box(btn_icon(
-            "ellipsis-vertical",
-            14.0,
-            faded(tk().text, self.np_fs_top),
-        )))
-        .style(icon_hover)
-        .on_press(Message::OpenSelectMenu(SelectMenu::NowPlaying))
-        .padding(7)
-        .into();
+        let face: iced::Element<'_, Message> =
+            button(ctrl_box(btn_icon("ellipsis-vertical", 14.0, tk().text)))
+                .style(icon_hover)
+                .on_press(Message::OpenSelectMenu(SelectMenu::NowPlaying))
+                .padding(7)
+                .into();
         let menu = (self.sort_menu == Some(SelectMenu::NowPlaying)).then(|| self.np_menu_card());
         dropdown(face, menu).into()
     }

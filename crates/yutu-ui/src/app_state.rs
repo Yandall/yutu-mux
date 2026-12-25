@@ -314,6 +314,11 @@ pub struct AppState {
     pub(crate) np_fs_bar: f32,
     /// Fullscreen top controls reveal, 0..1 (`np_fs_top_target`).
     pub(crate) np_fs_top: f32,
+    /// Fullscreen Song / Video switch and hero heart reveals, 0..1.
+    pub(crate) np_fs_face: f32,
+    pub(crate) np_fs_heart: f32,
+    /// Now Playing tab panel, 1 open .. 0 cover only (`np_panel_target`).
+    pub(crate) np_panel: f32,
     /// Search fields grow while focused: focus flags come from the
     /// focus probe (Iced 0.14 text inputs have no focus callbacks),
     /// and the 0..1 expand values ease toward them on `Animate`.

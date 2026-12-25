@@ -544,10 +544,16 @@
   (`song_menu_groups`, no Play now or Lyrics). Up next shows only in
   fullscreen (reorders through the queue drag, `np_drag_list`; carries
   the Autoplay switch). Clicking the open tab hides the panel
-  (`NpTabsMsg::Click`, `np_tabs.hidden`: cover sized to the page, tab
-  bar under it; `Select`, used by `ctl np-tab`, only opens). Settled
-  fullscreen fades the sheet header and the top tab bar until the
-  cursor is within `NP_FS_TOP_BAND` of the top (`np_fs_top`). The
+  (`NpTabsMsg::Click`, `np_tabs.hidden`; `Select`, used by `ctl
+  np-tab`, only opens): `np_panel` glides the cover between
+  `np_art_open_size` and `np_art_cover_size` while the panel slides
+  out through `reveal` at its full width (lyrics geometry keeps the
+  open `np_hero_w`, nothing re-wraps). Two columns put the tab bar in
+  the sheet header (top right); stacked keeps it under the hero.
+  Settled fullscreen fades the tabs and fullscreen button (top band
+  `NP_FS_TOP_BAND`, `np_fs_top`), the Song / Video switch (cover's top
+  strip, `np_fs_face`) and the hero heart (titles, `np_fs_heart`, a
+  liked heart stays) until the cursor is near; collapse and `⋮` stay. The
   song's `next` tabs are read once per song while Now
   Playing shows (`np_tabs_sync`); Comments is grayed out until they say
   the song has comments (server marks the tab unselectable when not).

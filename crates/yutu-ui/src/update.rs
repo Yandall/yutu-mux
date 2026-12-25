@@ -2309,6 +2309,9 @@ impl AppState {
                     self.np_fs_anim = if self.np_fullscreen { 1.0 } else { 0.0 };
                     self.np_fs_bar = self.np_fs_bar_target();
                     self.np_fs_top = self.np_fs_top_target();
+                    self.np_fs_face = self.np_fs_face_target();
+                    self.np_fs_heart = self.np_fs_heart_target();
+                    self.np_panel = self.np_panel_target();
                     self.search_expand = self.search_expand_target();
                     self.pl_search_expand = self.pl_search_expand_target();
                     self.modal_anim = self.modal_target();
@@ -2332,6 +2335,11 @@ impl AppState {
                     let bar_step = ANIM_TICK_MS as f32 / NP_FS_BAR_MS;
                     self.np_fs_bar = ease_toward(self.np_fs_bar, self.np_fs_bar_target(), bar_step);
                     self.np_fs_top = ease_toward(self.np_fs_top, self.np_fs_top_target(), bar_step);
+                    self.np_fs_face =
+                        ease_toward(self.np_fs_face, self.np_fs_face_target(), bar_step);
+                    self.np_fs_heart =
+                        ease_toward(self.np_fs_heart, self.np_fs_heart_target(), bar_step);
+                    self.np_panel = ease_toward(self.np_panel, self.np_panel_target(), unit_step);
                     // Search fields run on their own fixed clock (the
                     // eased curve is applied at render time).
                     let search_step = ANIM_TICK_MS as f32 / SEARCH_ANIM_MS;
