@@ -205,6 +205,65 @@ impl AppState {
         Some(self.modal_frame(card, Message::CancelSignOut))
     }
 
+    /// Library choice before a sign-in over an existing
+    /// local library: keep the playlists (CTA) or start fresh. Both
+    /// replace favorites with the account's and drop pending pushes.
+    /// Scrim/Esc/Cancel opens no window and clears nothing.
+    #[cfg(feature = "innertube")]
+    pub(crate) fn import_choice_dialog(&self) -> Option<iced::Element<'_, Message>> {
+        use iced::widget::{button, column, container, text};
+        let prompt = self.pending_import_choice.as_ref()?;
+        let card: iced::Element<'_, Message> = container(
+            column![
+                text(self.language.import_choice_title()).size(16),
+                text(
+                    self.language
+                        .import_choice_body(prompt.favorites, prompt.playlists)
+                )
+                .size(12)
+                .color(tk().text_muted),
+                text(self.language.import_choice_keep_hint())
+                    .size(12)
+                    .color(tk().text_muted),
+                text(self.language.import_choice_fresh_hint())
+                    .size(12)
+                    .color(tk().text_muted),
+                // Wraps on narrow windows instead of clipping a button.
+                iced::widget::Row::with_children(vec![
+                    button(btn_text(self.language.import_choice_keep(), 12))
+                        .style(accent_button)
+                        .on_press(Message::ImportChoice(ImportChoice::KeepPlaylists))
+                        .padding([12, 16])
+                        .height(iced::Length::Fixed(PILL_H))
+                        .into(),
+                    button(btn_text(self.language.import_choice_fresh(), 12))
+                        .style(ghost_button)
+                        .on_press(Message::ImportChoice(ImportChoice::StartFresh))
+                        .padding([12, 16])
+                        .height(iced::Length::Fixed(PILL_H))
+                        .into(),
+                    button(btn_text(self.language.import_choice_cancel(), 12))
+                        .style(ghost_button)
+                        .on_press(Message::CancelImportChoice)
+                        .padding([12, 16])
+                        .height(iced::Length::Fixed(PILL_H))
+                        .into(),
+                ])
+                .spacing(8)
+                .wrap()
+                .vertical_spacing(8),
+            ]
+            .spacing(8),
+        )
+        .style(card_bg)
+        .padding(16)
+        .width(iced::Length::Fixed(
+            440.0_f32.min((self.center_width() - 32.0).max(280.0)),
+        ))
+        .into();
+        Some(self.modal_frame(card, Message::CancelImportChoice))
+    }
+
     /// Playlist-delete confirm: the menu row is one tap from wiping a
     /// whole list (mirrored to YouTube Music while signed in), so the
     /// destructive step gets an explicit dialog. Delete is the CTA;
@@ -258,7 +317,7 @@ impl AppState {
                 text(self.language.rename_playlist_title()).size(16),
                 self.edit_menu(
                     text_input(
-                        self.language.rename_playlist_placeholder(),
+                        &self.language.rename_playlist_placeholder(),
                         &self.rename_playlist_name
                     )
                     .style(rounded_input)
@@ -841,7 +900,7 @@ impl AppState {
         }
         if let Some(e) = first_err {
             yutu_core::app_log::warn("yutu-scrobble", format!("keychain save failed: {e}"));
-            self.status = Self::failure_status(self.language.fail_scrobble_save(), e);
+            self.status = self.failure_line(self.language.fail_scrobble_save(), e);
         }
     }
 
@@ -862,7 +921,7 @@ impl AppState {
                     .style(red_toggle),
                 self.edit_menu(
                     text_input(
-                        self.language.scrobble_user_placeholder(),
+                        &self.language.scrobble_user_placeholder(),
                         &self.scrobble_user
                     )
                     .style(rounded_input)
@@ -874,7 +933,7 @@ impl AppState {
                 ),
                 self.edit_menu(
                     text_input(
-                        self.language.scrobble_lb_placeholder(),
+                        &self.language.scrobble_lb_placeholder(),
                         &self.scrobble_lb_token
                     )
                     .style(rounded_input)
@@ -887,7 +946,7 @@ impl AppState {
                 ),
                 self.edit_menu(
                     text_input(
-                        self.language.scrobble_fm_key_placeholder(),
+                        &self.language.scrobble_fm_key_placeholder(),
                         &self.scrobble_fm_key
                     )
                     .style(rounded_input)
@@ -899,7 +958,7 @@ impl AppState {
                 ),
                 self.edit_menu(
                     text_input(
-                        self.language.scrobble_fm_secret_placeholder(),
+                        &self.language.scrobble_fm_secret_placeholder(),
                         &self.scrobble_fm_secret
                     )
                     .style(rounded_input)
@@ -912,7 +971,7 @@ impl AppState {
                 ),
                 self.edit_menu(
                     text_input(
-                        self.language.scrobble_fm_sk_placeholder(),
+                        &self.language.scrobble_fm_sk_placeholder(),
                         &self.scrobble_fm_sk
                     )
                     .style(rounded_input)
@@ -1242,7 +1301,7 @@ impl AppState {
     pub(crate) fn open_menu(&mut self, id: String) {
         self.menu_at = self.cursor;
         self.context_menu = Some(id);
-        self.close_playlist_submenu();
+        self.context_entry = None;
         self.pl_menu = None;
         self.sort_menu = None;
         self.coll_menu = None;
@@ -1338,6 +1397,8 @@ impl AppState {
         self.sidebar_w != self.sidebar_target()
             || self.right_w != self.right_target()
             || self.drawer_anim != if self.drawer_open { 1.0 } else { 0.0 }
+            || self.np_fs_anim != if self.np_fullscreen { 1.0 } else { 0.0 }
+            || self.np_fs_bar != self.np_fs_bar_target()
             || self.search_expand != self.search_expand_target()
             || self.pl_search_expand != self.pl_search_expand_target()
             || self.drag_gap != self.drag_gap_target()
@@ -1349,6 +1410,7 @@ impl AppState {
             || self.modal_animating()
             || self.accent_glide.is_some()
             || self.drag_edge_velocity().is_some()
+            || self.video_drawers_moving()
     }
 
     /// Any loader glyph turning: the shared `spin_frame` advances one
@@ -1361,6 +1423,7 @@ impl AppState {
             || self.update_phase != UpdatePhase::Idle
             || self.cast_spinning()
             || self.loading_track.is_some()
+            || self.video_spinning()
             || self.pending_spinning()
             || self.skeleton_showing()
     }
@@ -1508,8 +1571,8 @@ impl AppState {
     /// Close the context menu and drop its anchor.
     pub(crate) fn close_menu(&mut self) {
         self.context_menu = None;
+        self.context_entry = None;
         self.menu_at = None;
-        self.close_playlist_submenu();
         self.pl_menu = None;
         self.sort_menu = None;
         self.coll_menu = None;
@@ -1527,39 +1590,12 @@ impl AppState {
         self.update_gen += 1;
     }
 
-    /// Playlist flyout key for an album menu (track menus key the
-    /// flyout by track id; video ids never carry this prefix).
-    pub(crate) fn album_submenu_key(id: &str) -> String {
-        format!("album-menu:{id}")
-    }
-
-    /// The menu owning flyout `key` is the open one: a track menu by
-    /// its id, an album menu by [`Self::album_submenu_key`]. Foreign
-    /// keys never steal the flyout.
-    pub(crate) fn submenu_owner_open(&self, key: &str) -> bool {
-        self.context_menu.as_deref() == Some(key)
-            || matches!(
-                &self.coll_menu,
-                Some(CollectionMenu::Album(id)) if Self::album_submenu_key(id) == key
-            )
-    }
-
-    /// Close the playlist flyout and drop its hover state (one place,
-    /// so a stale hot flag can never pin a dead panel open).
-    pub(crate) fn close_playlist_submenu(&mut self) {
-        self.submenu_playlists_for = None;
-        self.submenu_trigger_hot = false;
-        self.submenu_fly_hot = false;
-        self.submenu_hot_at = None;
-    }
-
     /// Open the playlist menu, freezing the cursor like the track menu.
     pub(crate) fn open_pl_menu(&mut self, id: String) {
         self.menu_at = self.cursor;
         self.pl_menu = Some(id);
         self.sort_menu = None;
         self.context_menu = None;
-        self.close_playlist_submenu();
         self.coll_menu = None;
         self.show_suggest = false;
     }
@@ -1571,7 +1607,6 @@ impl AppState {
         self.menu_at = self.cursor;
         self.sort_menu = Some(menu);
         self.context_menu = None;
-        self.close_playlist_submenu();
         self.pl_menu = None;
         self.coll_menu = None;
         self.show_suggest = false;
@@ -1610,13 +1645,13 @@ impl AppState {
                     })
                     .collect()
             }
-            SelectMenu::Language => Language::ALL_LABELS
+            SelectMenu::Language => Language::ALL
                 .iter()
-                .map(|name| {
+                .map(|lang| {
                     (
-                        name.to_string(),
-                        self.language.label() == *name,
-                        Message::LanguageChanged(Language::parse(name)),
+                        lang.label().to_string(),
+                        self.language == *lang,
+                        Message::LanguageChanged(*lang),
                     )
                 })
                 .collect(),
@@ -1727,7 +1762,6 @@ impl AppState {
         self.menu_at = self.cursor;
         self.coll_menu = Some(menu);
         self.context_menu = None;
-        self.close_playlist_submenu();
         self.pl_menu = None;
         self.sort_menu = None;
         self.show_suggest = false;
@@ -1796,15 +1830,6 @@ impl AppState {
             .is_some_and(|m| !self.coll_hit_present(m))
         {
             self.coll_menu = None;
-        }
-    }
-
-    /// Stored-row URL at a display size (shared threshold, one place).
-    pub(crate) fn cover_url_for(url: &str, size: f32) -> String {
-        if size >= Self::HIRES_MIN_PX {
-            yutu_core::hires_thumb_url(url, 544)
-        } else {
-            Self::row_art_url(url)
         }
     }
 }

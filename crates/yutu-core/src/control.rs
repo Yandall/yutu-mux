@@ -75,6 +75,10 @@ pub enum Command {
     /// Copy a track's YouTube Music link to the clipboard (the current
     /// track when omitted), like the context menu's "Copy link".
     Link(Option<String>),
+    /// Search history: `None` shows the recent searches under the empty
+    /// search box, `Some(query)` removes that search from the account's
+    /// history (signed in, with the row shown).
+    SearchHistory(Option<String>),
     /// Subscribe to an artist channel (`None` toggles); signed in, with
     /// the artist page loaded.
     Subscribe(String, Option<bool>),
@@ -88,6 +92,8 @@ pub enum Command {
     Nav(String),
     /// Now Playing drawer.
     NowPlaying(Option<bool>),
+    /// Now Playing fullscreen (opens the drawer when turned on).
+    Fullscreen(Option<bool>),
     /// Library drawer/rail (Narrow: drawer, else pin).
     Library(Option<bool>),
     /// Queue drawer/rail (Narrow: drawer, else pin).
@@ -103,22 +109,42 @@ pub enum Command {
     Float(Option<bool>),
     /// Mini player window (picture-in-picture).
     Mini(MiniArg),
+    /// Now Playing's song / music video switch and the video windows.
+    Video(VideoArg),
+    /// Show the main window (reopened when the mini player closed it).
+    Show,
     /// Romaji under Japanese lyrics (`None` toggles).
     LyricsRomaji(Option<bool>),
     /// `lyrics full-catalog [on|off]`: Better Lyrics' full catalog.
     LyricsFullCatalog(Option<bool>),
+    /// Upload a device-only playlist to YouTube Music, or stop syncing
+    /// a YouTube Music one (it stays as a device-only copy).
+    PlaylistSync(String, PlaylistSyncArg),
     /// Lyrics view: back to autoscroll after a manual scroll.
     LyricsFollow,
     /// Report plays to YouTube Music (`None` toggles).
     ReportPlays(Option<bool>),
+    /// Hide explicit songs (`None` toggles).
+    HideExplicit(Option<bool>),
+    /// Autoplay: related songs after the queue (`None` toggles).
+    Autoplay(Option<bool>),
     /// Themes: list, pick, reload, art accent.
     Theme(ThemeArg),
+    /// YouTube Music home feed: reload, pick a mood chip.
+    Home(HomeArg),
     /// EQ preamp in dB (-12 to 12).
     EqPreamp(f32),
     /// Cast to a network speaker.
     Cast(CastArg),
-    /// Open the "Sign in with Google" window.
-    SignIn,
+    /// Recognize song (listen and name what plays).
+    Recognize(RecognizeArg),
+    /// Info dialog (song credits, album notes, artist About).
+    Info(InfoArg),
+    /// Add to playlist dialog (search, add, remove).
+    SaveTo(SaveToArg),
+    /// Open the "Sign in with Google" window. Over a local library
+    /// the app asks what to keep first; the arg answers that ahead.
+    SignIn(Option<SignInLibrary>),
     /// Save the session and close the app.
     Quit,
 }
@@ -136,6 +162,45 @@ pub enum MiniArg {
     Lyrics(Option<bool>),
     /// Capture the mini window to a PNG.
     Screenshot(Option<PathBuf>),
+}
+
+/// `video` subcommands.
+#[derive(Debug, Clone, PartialEq)]
+pub enum VideoArg {
+    /// Show the music video (`Some(true)`), the song (`Some(false)`) or
+    /// switch (bare `video`).
+    Show(Option<bool>),
+    /// Video full screen; `None` toggles.
+    Fullscreen(Option<bool>),
+    /// Video picture-in-picture window; `None` toggles.
+    Pip(Option<bool>),
+    /// Video quality (stream height: 1080, 720, 480 or 360).
+    Quality(u32),
+}
+
+/// `home` subcommands.
+#[derive(Debug, Clone, PartialEq)]
+pub enum HomeArg {
+    /// Fetch the feed again now.
+    Reload,
+    /// Pick a mood chip by its title (any case), `None` = the plain feed.
+    Chip(Option<String>),
+}
+
+/// `playlist-sync` actions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlaylistSyncArg {
+    Upload,
+    Stop,
+}
+
+/// `sign-in` library choice (local library before the account's).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SignInLibrary {
+    /// Keep the playlists on this device.
+    Keep,
+    /// Start fresh from the account.
+    Fresh,
 }
 
 /// `theme` subcommands.
@@ -164,6 +229,50 @@ pub enum CastArg {
     To(String),
     /// Back to this computer.
     Off,
+}
+
+/// `info` subcommands: which dialog to open (ids as `ctl results`,
+/// `queue` and `state` print them).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum InfoArg {
+    /// The song playing (or this id).
+    Song(Option<String>),
+    /// An album id or route.
+    Album(String),
+    /// An artist channel id or name.
+    Artist(String),
+    /// The open dialog's state (target, loaded details).
+    Show,
+    Close,
+}
+
+/// `save-to` subcommands: open the Add to playlist dialog, or press a
+/// row of the open one (playlist id or title).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SaveToArg {
+    /// The song playing (or this id).
+    Song(Option<String>),
+    /// An album id or route.
+    Album(String),
+    /// Filter the open dialog's playlists.
+    Filter(String),
+    Add(String),
+    Remove(String),
+    /// The open dialog's state (target, filter, playlists).
+    Show,
+    Close,
+}
+
+/// `recognize` subcommands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RecognizeArg {
+    /// Open the dialog and listen; `Some` picks the source first
+    /// (`system` / `mic`, as the app's `CaptureSource` names them).
+    Listen(Option<&'static str>),
+    /// Stop listening (the dialog stays).
+    Stop,
+    /// The dialog's state and the last result.
+    Show,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -197,6 +306,7 @@ Playback:
   mute                     toggle mute
   level [on|off]           volume leveling between songs (toggle or set)
   shuffle [on|off]         toggle or set
+  autoplay [on|off]        related songs after the queue (toggle or set)
   repeat [off|all|one]     cycle or set
   enqueue <track-id>       append to the queue
   play-next <track-id>     insert after the current track
@@ -205,8 +315,13 @@ Playback:
   clear-queue              clear the manual queue
   save-queue [title]       save the queue as a playlist (no title: dialog)
   like [track-id]          toggle like (current track by default)
-  sign-in                  open the Sign in with Google window
+  playlist-sync <id> upload|stop     upload a device-only playlist, or
+                                     stop syncing one (keeps a local copy)
+  sign-in [keep|fresh]     open the Sign in with Google window (over a
+                           local library: keep its playlists or start fresh)
   link [track-id]          copy the song link (current track by default)
+  search-history           show recent searches (signed in)
+  search-history remove <query...>   remove a search from your history
   subscribe <channel> [on|off]       subscribe to an artist (toggle or set)
   hide-artist <channel> [on|off]     hide an artist from recommendations
 
@@ -216,19 +331,28 @@ UI:
                            artist-more:<channel>:<shelf> (a shelf's More)
                            artist-songs:<id> (all top songs)
   now-playing [on|off]     Now Playing drawer
+  fullscreen [on|off]      Now Playing fullscreen
   library [on|off]         library panel
   queue-panel [on|off]     queue panel
   escape                   close menus, dialogs and drawers
   resize <w> <h>           resize the window (logical px; Hyprland: float first)
   float [on|off]           Hyprland: float, tile or toggle the window
   screenshot [path.png]    capture the window (default: temp dir)
+  show                     show the main window (the mini player closes it)
   mini [open|close|restore]          mini player (bare: toggle)
   mini lyrics [on|off]               mini player lyrics ticker
   mini screenshot [path.png]         capture the mini player window
+  video [song|video]                 Now Playing: song or music video
+  video fullscreen [on|off]          music video full screen
+  video pip [on|off]                 music video picture in picture
+  video quality <1080|720|480|360>   music video quality
   lyrics romaji [on|off]             romaji under Japanese lyrics
   lyrics full-catalog [on|off]       Better Lyrics' full catalog
   lyrics follow                      back to autoscroll after a manual scroll
   report-plays [on|off]              add plays to the YouTube Music history
+  home reload                        fetch the YouTube Music home again
+  home chip <name|off>               pick a home mood chip (off: plain feed)
+  hide-explicit [on|off]             hide songs marked explicit (E)
   theme [list]                       themes and the current pick
   theme set <id|system>              pick a theme (system: follow the OS)
   theme reload                       re-read the user themes folder
@@ -239,6 +363,16 @@ UI:
   cast scan                look for speakers on the network
   cast <name|index>        play on a speaker from the last scan
   cast off                 back to this computer
+  recognize [system|mic]   listen, then search for the song playing (Shazam)
+  recognize stop|show      stop listening, dialog state + last song heard
+  info [song [id]]         song info + credits (default: the song playing)
+  info album|artist <id>   album or artist info
+  info show|close          the open info dialog, or close it
+  save-to [song [id]]      Add to playlist dialog (default: the song playing)
+  save-to album <id>       Add to playlist dialog for an album
+  save-to filter [text]    search the open dialog's playlists
+  save-to add|remove <playlist>      press a row (playlist id or title)
+  save-to show|close       the open dialog's playlists, or close it
   quit                     save the session and close the app
 
 Client flags:
@@ -332,6 +466,17 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
         }
         "like" => Command::Like(args.get(1).cloned()),
         "link" | "copy-link" => Command::Link(args.get(1).cloned()),
+        "search-history" => match args.get(1).map(String::as_str) {
+            None => Command::SearchHistory(None),
+            Some("remove") => {
+                let q = args[2..].join(" ");
+                if q.trim().is_empty() {
+                    return Err("missing search to remove".into());
+                }
+                Command::SearchHistory(Some(q))
+            }
+            Some(other) => return Err(format!("expected `remove`, got `{other}`")),
+        },
         "subscribe" => Command::Subscribe(
             need(args, 1, "artist channel id")?.into(),
             on_off(args.get(2))?,
@@ -342,6 +487,7 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
         ),
         "nav" | "go" => Command::Nav(need(args, 1, "page")?.into()),
         "now-playing" => Command::NowPlaying(on_off(args.get(1))?),
+        "fullscreen" => Command::Fullscreen(on_off(args.get(1))?),
         "library" => Command::Library(on_off(args.get(1))?),
         "queue-panel" => Command::QueuePanel(on_off(args.get(1))?),
         "escape" | "esc" => Command::Escape,
@@ -371,6 +517,30 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
                 }
             },
         ),
+        "video" => Command::Video(
+            match args.get(1).map(|s| s.to_ascii_lowercase()).as_deref() {
+                None | Some("toggle") => VideoArg::Show(None),
+                Some("video" | "on") => VideoArg::Show(Some(true)),
+                Some("song" | "off") => VideoArg::Show(Some(false)),
+                Some("fullscreen" | "full") => VideoArg::Fullscreen(on_off(args.get(2))?),
+                Some("pip") => VideoArg::Pip(on_off(args.get(2))?),
+                Some("quality") => {
+                    let raw = args.get(2).map(|s| s.to_ascii_lowercase());
+                    let height = raw
+                        .as_deref()
+                        .map(|s| s.trim_end_matches('p'))
+                        .and_then(|s| s.parse::<u32>().ok())
+                        .filter(|h| crate::ytdlp::VIDEO_HEIGHTS.contains(h))
+                        .ok_or_else(|| "video quality needs 1080, 720, 480 or 360".to_string())?;
+                    VideoArg::Quality(height)
+                }
+                Some(other) => {
+                    return Err(format!(
+                        "unknown video action `{other}` (song|video|fullscreen|pip|quality)"
+                    ))
+                }
+            },
+        ),
         "lyrics" => match args.get(1).map(|s| s.to_ascii_lowercase()).as_deref() {
             Some("romaji") => Command::LyricsRomaji(on_off(args.get(2))?),
             Some("full-catalog") => Command::LyricsFullCatalog(on_off(args.get(2))?),
@@ -382,7 +552,40 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
             }
             None => return Err("missing lyrics action (romaji|full-catalog|follow)".into()),
         },
+        "playlist-sync" => {
+            let id = need(args, 1, "playlist id")?.to_string();
+            let action = match need(args, 2, "action (upload|stop)")?
+                .to_ascii_lowercase()
+                .as_str()
+            {
+                "upload" => PlaylistSyncArg::Upload,
+                "stop" | "unsync" => PlaylistSyncArg::Stop,
+                other => {
+                    return Err(format!(
+                        "unknown playlist-sync action `{other}` (upload|stop)"
+                    ))
+                }
+            };
+            Command::PlaylistSync(id, action)
+        }
         "report-plays" => Command::ReportPlays(on_off(args.get(1))?),
+        "home" => Command::Home(
+            match args.get(1).map(|s| s.to_ascii_lowercase()).as_deref() {
+                Some("reload") => HomeArg::Reload,
+                Some("chip") => {
+                    let name = args[2..].join(" ");
+                    let name = name.trim();
+                    if name.is_empty() {
+                        return Err("missing chip name (or `off`)".into());
+                    }
+                    HomeArg::Chip((!name.eq_ignore_ascii_case("off")).then(|| name.to_string()))
+                }
+                Some(other) => return Err(format!("unknown home action `{other}` (reload|chip)")),
+                None => return Err("missing home action (reload|chip)".into()),
+            },
+        ),
+        "hide-explicit" => Command::HideExplicit(on_off(args.get(1))?),
+        "autoplay" => Command::Autoplay(on_off(args.get(1))?),
         "theme" => Command::Theme(
             match args.get(1).map(|s| s.to_ascii_lowercase()).as_deref() {
                 None | Some("list") => ThemeArg::List,
@@ -427,7 +630,93 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
                 Some(_) => CastArg::To(rest().trim().to_string()),
             },
         ),
-        "sign-in" | "login" => Command::SignIn,
+        "recognize" | "shazam" => Command::Recognize(
+            match args.get(1).map(|s| s.to_ascii_lowercase()).as_deref() {
+                None => RecognizeArg::Listen(None),
+                Some("system" | "computer") => RecognizeArg::Listen(Some("system")),
+                Some("mic" | "microphone") => RecognizeArg::Listen(Some("mic")),
+                Some("stop") => RecognizeArg::Stop,
+                Some("show" | "state") => RecognizeArg::Show,
+                Some(other) => {
+                    return Err(format!(
+                        "unknown recognize action `{other}` (system|mic|stop|show)"
+                    ))
+                }
+            },
+        ),
+        "info" => Command::Info(
+            match args.get(1).map(|s| s.to_ascii_lowercase()).as_deref() {
+                None => InfoArg::Song(None),
+                Some("song" | "track") => {
+                    InfoArg::Song(args.get(2).map(|s| s.to_string()).filter(|s| !s.is_empty()))
+                }
+                Some(kind @ ("album" | "artist")) => {
+                    let what = args[2..].join(" ").trim().to_string();
+                    if what.is_empty() {
+                        return Err(format!("missing {kind} id"));
+                    }
+                    if kind == "album" {
+                        InfoArg::Album(what)
+                    } else {
+                        InfoArg::Artist(what)
+                    }
+                }
+                Some("show" | "state") => InfoArg::Show,
+                Some("close") => InfoArg::Close,
+                Some(other) => {
+                    return Err(format!(
+                        "unknown info action `{other}` (song|album|artist|show|close)"
+                    ))
+                }
+            },
+        ),
+        "save-to" => Command::SaveTo(
+            match args.get(1).map(|s| s.to_ascii_lowercase()).as_deref() {
+                None => SaveToArg::Song(None),
+                Some("song" | "track") => {
+                    SaveToArg::Song(args.get(2).map(|s| s.to_string()).filter(|s| !s.is_empty()))
+                }
+                Some("filter" | "search") => SaveToArg::Filter(args[2..].join(" ")),
+                Some(kind @ ("album" | "add" | "remove")) => {
+                    let what = args[2..].join(" ").trim().to_string();
+                    if what.is_empty() {
+                        return Err(format!(
+                            "missing {}",
+                            if kind == "album" {
+                                "album id"
+                            } else {
+                                "playlist"
+                            }
+                        ));
+                    }
+                    match kind {
+                        "album" => SaveToArg::Album(what),
+                        "add" => SaveToArg::Add(what),
+                        _ => SaveToArg::Remove(what),
+                    }
+                }
+                Some("show" | "state") => SaveToArg::Show,
+                Some("close") => SaveToArg::Close,
+                Some(other) => {
+                    return Err(format!(
+                        "unknown save-to action `{other}` (song|album|filter|add|remove|show|close)"
+                    ))
+                }
+            },
+        ),
+        "sign-in" | "login" => Command::SignIn(
+            match args.get(1).map(|s| s.to_ascii_lowercase()).as_deref() {
+                None => None,
+                Some("keep") => Some(SignInLibrary::Keep),
+                Some("fresh") => Some(SignInLibrary::Fresh),
+                Some(other) => {
+                    return Err(format!(
+                        "unknown sign-in library choice `{other}` (keep|fresh)"
+                    ))
+                }
+            },
+        ),
+        "show" => Command::Show,
         "quit" | "exit" => Command::Quit,
         other => return Err(format!("unknown command `{other}` (try `help`)")),
     };
@@ -452,7 +741,7 @@ pub fn socket_path() -> PathBuf {
     socket_dir().join("control.sock")
 }
 
-fn socket_dir() -> PathBuf {
+pub(crate) fn socket_dir() -> PathBuf {
     if let Some(rt) = std::env::var_os("XDG_RUNTIME_DIR").filter(|p| !p.is_empty()) {
         return PathBuf::from(rt).join("yutu-mux");
     }
@@ -584,6 +873,20 @@ mod tests {
     }
 
     #[test]
+    fn parses_playlist_sync() {
+        assert_eq!(
+            parse_command(&words("playlist-sync u3 upload")).unwrap(),
+            Command::PlaylistSync("u3".into(), PlaylistSyncArg::Upload)
+        );
+        assert_eq!(
+            parse_command(&words("playlist-sync PLabc STOP")).unwrap(),
+            Command::PlaylistSync("PLabc".into(), PlaylistSyncArg::Stop)
+        );
+        assert!(parse_command(&words("playlist-sync PLabc")).is_err());
+        assert!(parse_command(&words("playlist-sync PLabc delete")).is_err());
+    }
+
+    #[test]
     fn parses_core_commands() {
         assert_eq!(
             parse_command(&words("cast")),
@@ -601,6 +904,80 @@ mod tests {
             parse_command(&words("cast Living Room")),
             Ok(Command::Cast(CastArg::To("Living Room".into())))
         );
+        assert_eq!(
+            parse_command(&words("recognize")),
+            Ok(Command::Recognize(RecognizeArg::Listen(None)))
+        );
+        assert_eq!(
+            parse_command(&words("recognize Mic")),
+            Ok(Command::Recognize(RecognizeArg::Listen(Some("mic"))))
+        );
+        assert_eq!(
+            parse_command(&words("recognize system")),
+            Ok(Command::Recognize(RecognizeArg::Listen(Some("system"))))
+        );
+        assert_eq!(
+            parse_command(&words("recognize show")),
+            Ok(Command::Recognize(RecognizeArg::Show))
+        );
+        assert!(parse_command(&words("recognize loud")).is_err());
+        assert_eq!(
+            parse_command(&words("info")),
+            Ok(Command::Info(InfoArg::Song(None)))
+        );
+        assert_eq!(
+            parse_command(&words("info song abc123")),
+            Ok(Command::Info(InfoArg::Song(Some("abc123".into()))))
+        );
+        assert_eq!(
+            parse_command(&words("info artist Daft Punk")),
+            Ok(Command::Info(InfoArg::Artist("Daft Punk".into())))
+        );
+        assert_eq!(
+            parse_command(&words("info album MPREb_x")),
+            Ok(Command::Info(InfoArg::Album("MPREb_x".into())))
+        );
+        assert_eq!(
+            parse_command(&words("info close")),
+            Ok(Command::Info(InfoArg::Close))
+        );
+        assert!(parse_command(&words("info album")).is_err());
+    }
+
+    #[test]
+    fn parses_save_to() {
+        assert_eq!(
+            parse_command(&words("save-to")),
+            Ok(Command::SaveTo(SaveToArg::Song(None)))
+        );
+        assert_eq!(
+            parse_command(&words("save-to song abc123")),
+            Ok(Command::SaveTo(SaveToArg::Song(Some("abc123".into()))))
+        );
+        assert_eq!(
+            parse_command(&words("save-to album MPREb_x")),
+            Ok(Command::SaveTo(SaveToArg::Album("MPREb_x".into())))
+        );
+        assert_eq!(
+            parse_command(&words("save-to add Night chill")),
+            Ok(Command::SaveTo(SaveToArg::Add("Night chill".into())))
+        );
+        assert_eq!(
+            parse_command(&words("save-to remove u3")),
+            Ok(Command::SaveTo(SaveToArg::Remove("u3".into())))
+        );
+        assert_eq!(
+            parse_command(&words("save-to filter")),
+            Ok(Command::SaveTo(SaveToArg::Filter(String::new())))
+        );
+        assert_eq!(
+            parse_command(&words("save-to close")),
+            Ok(Command::SaveTo(SaveToArg::Close))
+        );
+        assert!(parse_command(&words("save-to add")).is_err());
+        assert!(parse_command(&words("save-to album")).is_err());
+        assert!(parse_command(&words("save-to lyrics")).is_err());
+        assert!(parse_command(&words("info lyrics")).is_err());
         assert_eq!(parse_command(&words("state")), Ok(Command::State));
         assert_eq!(
             parse_command(&words("search daft punk")),
@@ -649,11 +1026,54 @@ mod tests {
         );
         assert!(parse_command(&words("subscribe")).is_err());
         assert_eq!(
+            parse_command(&words("search-history")),
+            Ok(Command::SearchHistory(None))
+        );
+        assert_eq!(
+            parse_command(&words("search-history remove old yellow bricks")),
+            Ok(Command::SearchHistory(Some("old yellow bricks".into())))
+        );
+        assert!(parse_command(&words("search-history remove")).is_err());
+        assert!(parse_command(&words("search-history clear")).is_err());
+        assert_eq!(
             parse_command(&words("link dQw4w9WgXcQ")),
             Ok(Command::Link(Some("dQw4w9WgXcQ".into())))
         );
         assert_eq!(parse_command(&words("quit")), Ok(Command::Quit));
-        assert_eq!(parse_command(&words("sign-in")), Ok(Command::SignIn));
+        assert_eq!(
+            parse_command(&words("video")),
+            Ok(Command::Video(VideoArg::Show(None)))
+        );
+        assert_eq!(
+            parse_command(&words("video song")),
+            Ok(Command::Video(VideoArg::Show(Some(false))))
+        );
+        assert_eq!(
+            parse_command(&words("video fullscreen off")),
+            Ok(Command::Video(VideoArg::Fullscreen(Some(false))))
+        );
+        assert_eq!(
+            parse_command(&words("video pip")),
+            Ok(Command::Video(VideoArg::Pip(None)))
+        );
+        assert_eq!(
+            parse_command(&words("video quality 1080p")),
+            Ok(Command::Video(VideoArg::Quality(1080)))
+        );
+        assert!(parse_command(&words("video quality 999")).is_err());
+        assert!(parse_command(&words("video quality")).is_err());
+        assert!(parse_command(&words("video sideways")).is_err());
+        assert_eq!(parse_command(&words("sign-in")), Ok(Command::SignIn(None)));
+        assert_eq!(
+            parse_command(&words("sign-in keep")),
+            Ok(Command::SignIn(Some(SignInLibrary::Keep)))
+        );
+        assert_eq!(
+            parse_command(&words("login FRESH")),
+            Ok(Command::SignIn(Some(SignInLibrary::Fresh)))
+        );
+        assert!(parse_command(&words("sign-in maybe")).is_err());
+        assert_eq!(parse_command(&words("show")), Ok(Command::Show));
         assert_eq!(parse_command(&words("float")), Ok(Command::Float(None)));
         assert_eq!(
             parse_command(&words("float on")),
@@ -706,7 +1126,37 @@ mod tests {
             parse_command(&words("report-plays")),
             Ok(Command::ReportPlays(None))
         );
+        assert_eq!(
+            parse_command(&words("hide-explicit on")),
+            Ok(Command::HideExplicit(Some(true)))
+        );
+        assert_eq!(
+            parse_command(&words("hide-explicit")),
+            Ok(Command::HideExplicit(None))
+        );
+        assert_eq!(
+            parse_command(&words("autoplay off")),
+            Ok(Command::Autoplay(Some(false)))
+        );
+        assert_eq!(
+            parse_command(&words("autoplay")),
+            Ok(Command::Autoplay(None))
+        );
         assert!(parse_command(&words("lyrics")).is_err());
+        assert_eq!(
+            parse_command(&words("home reload")),
+            Ok(Command::Home(HomeArg::Reload))
+        );
+        assert_eq!(
+            parse_command(&words("home chip Feel good")),
+            Ok(Command::Home(HomeArg::Chip(Some("Feel good".into()))))
+        );
+        assert_eq!(
+            parse_command(&words("home chip OFF")),
+            Ok(Command::Home(HomeArg::Chip(None)))
+        );
+        assert!(parse_command(&words("home chip")).is_err());
+        assert!(parse_command(&words("home")).is_err());
         assert_eq!(
             parse_command(&words("theme")),
             Ok(Command::Theme(ThemeArg::List))
@@ -812,9 +1262,11 @@ mod tests {
             "like",
             "link",
             "subscribe",
+            "search-history",
             "hide-artist",
             "nav",
             "now-playing",
+            "fullscreen",
             "library",
             "queue-panel",
             "escape",
@@ -822,10 +1274,18 @@ mod tests {
             "screenshot",
             "float",
             "mini",
+            "show",
             "lyrics romaji",
             "lyrics full-catalog",
             "lyrics follow",
             "report-plays",
+            "home reload",
+            "home chip",
+            "hide-explicit",
+            "autoplay",
+            "recognize",
+            "info album",
+            "save-to album",
             "quit",
             "sign-in",
         ] {

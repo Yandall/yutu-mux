@@ -4,8 +4,9 @@
 //! come back plain: one request (~0.3s) instead of a yt-dlp run
 //! (~2.5s, mostly its watch-page download and interpreter start).
 //!
-//! Anonymous only. A `visitorData` token, read once from the YouTube
-//! Music page and reused for [`VISITOR_TTL`], keeps the server's bot
+//! Anonymous only. A `visitorData` token, the anonymous identity
+//! shared with every connect ([`crate::ytm_token::anonymous_visitor`]:
+//! one page read a day, kept on disk), keeps the server's bot
 //! check quiet (without it the answer is "Sign in to confirm you're not
 //! a bot"). Signed-in Premium audio stays on the yt-dlp path.
 //!
@@ -38,9 +39,6 @@ const OS_VERSION: &str = "26.5.23O471";
 /// The client's own user agent (yt-dlp's `visionos` entry).
 pub const USER_AGENT: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15";
 
-/// How long one `visitorData` token is reused. A bot-check answer
-/// refreshes it early.
-pub const VISITOR_TTL: Duration = Duration::from_secs(6 * 3600);
 /// How long the path rests after a client-level failure.
 pub const BACKOFF: Duration = Duration::from_secs(10 * 60);
 /// One `player` POST: well under the UI's resolve budget, so a stalled
@@ -56,7 +54,6 @@ pub struct DirectStream {
     pub itag: u64,
 }
 
-static VISITOR: Mutex<Option<(String, Instant)>> = Mutex::new(None);
 static BACKED_OFF_AT: Mutex<Option<Instant>> = Mutex::new(None);
 
 /// True while the path rests after a client-level failure.
@@ -97,23 +94,12 @@ pub async fn warm() {
     }
 }
 
-/// The cached token, fetched when missing, stale, or `fresh` is asked.
+/// The shared anonymous token, read when missing, stale, or `fresh`
+/// is asked (a bot check refused the cached one).
 async fn visitor_data(fresh: bool) -> Result<String, StreamError> {
-    if !fresh {
-        let cached = VISITOR.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        if let Some((v, at)) = cached {
-            if at.elapsed() < VISITOR_TTL {
-                return Ok(v);
-            }
-        }
-    }
-    let page = crate::ytm_token::fetch_login_page(None)
+    crate::ytm_token::anonymous_visitor(fresh)
         .await
-        .map_err(StreamError::Network)?;
-    let v = crate::ytm_token::parse_visitor_id(&page)
-        .ok_or_else(|| StreamError::Network("no visitor data on the page".into()))?;
-    *VISITOR.lock().unwrap_or_else(|e| e.into_inner()) = Some((v.clone(), Instant::now()));
-    Ok(v)
+        .map_err(StreamError::Network)
 }
 
 /// Resolve `video_id` to a plain audio URL with one `player` POST.

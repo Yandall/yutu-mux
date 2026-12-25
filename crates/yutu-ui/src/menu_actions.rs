@@ -20,7 +20,8 @@ impl AppState {
         action: AlbumMenuAction,
         may_wait: bool,
     ) -> iced::Task<Message> {
-        // Playlist adds keep the menu open (multi-add, like tracks).
+        // Playlist adds come from the Add to playlist dialog, which
+        // stays open (multi-add, like songs).
         if !matches!(action, AlbumMenuAction::AddToPlaylist(_)) {
             self.close_menu();
         }

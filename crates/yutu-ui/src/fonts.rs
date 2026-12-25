@@ -351,3 +351,97 @@ pub(crate) fn bold_font() -> iced::Font {
         ..effective_font().to_iced_font()
     }
 }
+
+/// Font fallback for glyphs the UI font lacks (Linux/BSD only, where
+/// cosmic-text's platform list knows no CJK or math family).
+///
+/// Rules:
+/// - cosmic-text tries the script list, then the common list, then
+///   walks every installed face in database order until one has the
+///   glyph, and caches each face it opens for the whole session.
+///   Common-script CJK punctuation (、。「」), fullwidth Latin and
+///   math alphanumerics (styled titles like 𝑪𝒉𝒐) have no script
+///   list, so one lyric or title opened hundreds of fonts (~40 MB
+///   mapped plus parsed tables) to land on an obscure face.
+/// - The extras below come after the platform's own common list, so
+///   glyphs it covers resolve exactly as before; missing families
+///   cost nothing (matched by name, never opened).
+#[cfg(all(unix, not(target_os = "macos")))]
+struct AppFallback {
+    common: Vec<&'static str>,
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+impl AppFallback {
+    fn new(locale: &str) -> Self {
+        use iced::advanced::graphics::text::cosmic_text::Fallback;
+        let platform = iced::advanced::graphics::text::cosmic_text::PlatformFallback;
+        let mut common = platform.common_fallback().to_vec();
+        common.extend_from_slice(cjk_fallback(locale));
+        common.extend_from_slice(&[
+            // Shared CJK fallbacks shipped by distros without Noto CJK.
+            "Source Han Sans",
+            "WenQuanYi Zen Hei",
+            "Droid Sans Fallback",
+            // Mathematical alphanumerics (styled song titles).
+            "Noto Sans Math",
+            "DejaVu Math TeX Gyre",
+            "DejaVu Serif",
+        ]);
+        Self { common }
+    }
+}
+
+/// Noto CJK face for the locale, Japanese first (lyrics romaji makes
+/// it the common case), then the other regions as backups.
+#[cfg(all(unix, not(target_os = "macos")))]
+fn cjk_fallback(locale: &str) -> &'static [&'static str] {
+    let lang = locale.split(['-', '_']).next().unwrap_or_default();
+    match (lang, locale) {
+        ("ko", _) => &["Noto Sans CJK KR", "Noto Sans CJK JP", "Noto Sans CJK SC"],
+        ("zh", l) if l.contains("TW") || l.contains("HK") => {
+            &["Noto Sans CJK TC", "Noto Sans CJK JP", "Noto Sans CJK SC"]
+        }
+        ("zh", _) => &["Noto Sans CJK SC", "Noto Sans CJK JP", "Noto Sans CJK TC"],
+        _ => &["Noto Sans CJK JP", "Noto Sans CJK SC", "Noto Sans CJK KR"],
+    }
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+impl iced::advanced::graphics::text::cosmic_text::Fallback for AppFallback {
+    fn common_fallback(&self) -> &[&'static str] {
+        &self.common
+    }
+
+    fn forbidden_fallback(&self) -> &[&'static str] {
+        use iced::advanced::graphics::text::cosmic_text::PlatformFallback;
+        PlatformFallback.forbidden_fallback()
+    }
+
+    fn script_fallback(&self, script: unicode_script::Script, locale: &str) -> &[&'static str] {
+        use iced::advanced::graphics::text::cosmic_text::PlatformFallback;
+        PlatformFallback.script_fallback(script, locale)
+    }
+}
+
+/// Swap the renderer's font system for one using [`AppFallback`],
+/// keeping its database (system fonts + iced's icon font). Must run
+/// before any text is shaped (first thing in `run`). Other platforms
+/// keep cosmic-text's own lists.
+pub(crate) fn install_font_fallback() {
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        use iced::advanced::graphics::text::{cosmic_text, font_system};
+        let Ok(mut system) = font_system().write() else {
+            return;
+        };
+        let raw = system.raw();
+        let empty = cosmic_text::FontSystem::new_with_locale_and_db(
+            raw.locale().to_string(),
+            cosmic_text::fontdb::Database::new(),
+        );
+        let (locale, db) = std::mem::replace(raw, empty).into_locale_and_db();
+        let fallback = AppFallback::new(&locale);
+        *raw = cosmic_text::FontSystem::new_with_locale_and_db_and_fallback(locale, db, fallback);
+    }
+}

@@ -200,6 +200,20 @@ pub(crate) fn soft_shadow(alpha: f32, blur: f32) -> iced::Shadow {
 /// player's art glow): always white, whatever the theme, because the
 /// art underneath is not a theme surface.
 pub(crate) const ART_FG: iced::Color = iced::Color::WHITE;
+/// Music video letterbox and backdrop: video is never themed (black
+/// bars like any player).
+pub(crate) const VIDEO_BG: iced::Color = iced::Color::BLACK;
+/// Buttons over the video: dark discs that read on any frame.
+pub(crate) const VIDEO_CHIP: iced::Color = iced::Color::from_rgba(0.0, 0.0, 0.0, 0.55);
+pub(crate) const VIDEO_CHIP_HOVER: iced::Color = iced::Color::from_rgba(0.0, 0.0, 0.0, 0.75);
+/// Bottom of the artist banner's fade: dark enough that `ART_FG` text
+/// reads over any photo.
+pub(crate) const BANNER_SCRIM: iced::Color = iced::Color {
+    r: 0.0,
+    g: 0.0,
+    b: 0.0,
+    a: 0.72,
+};
 /// Veil over art that shows a pending spinner: thicker than the hover
 /// dim, so the cover (or note placeholder) never competes with it.
 pub(crate) const PENDING_VEIL: iced::Color = iced::Color {
@@ -244,6 +258,41 @@ pub(crate) fn art_bg(_: &iced::Theme) -> iced::widget::container::Style {
     }
 }
 
+/// Artist banner fade: clear at the top so the photo shows, darkening
+/// toward the bottom where the name sits. Same corners as the banner.
+pub(crate) fn banner_scrim(_: &iced::Theme) -> iced::widget::container::Style {
+    let at = |a: f32| iced::Color { a, ..BANNER_SCRIM };
+    iced::widget::container::Style {
+        background: Some(iced::Background::Gradient(iced::Gradient::Linear(
+            iced::gradient::Linear::new(iced::Radians(std::f32::consts::PI))
+                .add_stop(0.0, at(0.0))
+                .add_stop(0.45, at(0.12))
+                .add_stop(1.0, BANNER_SCRIM),
+        ))),
+        border: iced::Border::default().rounded(tk().shape.card),
+        ..Default::default()
+    }
+}
+
+/// Artist banner placeholder: the art surface with the banner corners.
+pub(crate) fn banner_bg(_: &iced::Theme) -> iced::widget::container::Style {
+    iced::widget::container::Style {
+        background: Some(iced::Background::Color(tk().surface)),
+        border: iced::Border::default().rounded(tk().shape.card),
+        ..Default::default()
+    }
+}
+
+/// Round art placeholder (artist photos): the art surface as a circle
+/// of `size`, whatever the theme's art radius.
+pub(crate) fn art_bg_round(size: f32) -> impl Fn(&iced::Theme) -> iced::widget::container::Style {
+    move |_| iced::widget::container::Style {
+        background: Some(iced::Background::Color(tk().surface)),
+        border: iced::Border::default().rounded(size / 2.0),
+        ..Default::default()
+    }
+}
+
 /// Modal backdrop: dims the app behind the dialog so it stands out.
 /// Alpha-only (no layout), same overlay idiom as `art_dim`.
 pub(crate) fn modal_dim(_: &iced::Theme) -> iced::widget::container::Style {
@@ -282,6 +331,7 @@ pub(crate) fn backdrop_veil_floor(
 /// on a near-plain surface). `floor` (from `backdrop_veil_floor`)
 /// thickens it where the cover would wash out the text.
 pub(crate) fn np_backdrop_veil(
+    radius: f32,
     floor: f32,
 ) -> impl Fn(&iced::Theme) -> iced::widget::container::Style {
     move |_| {
@@ -299,9 +349,24 @@ pub(crate) fn np_backdrop_veil(
                     .add_stop(0.0, top)
                     .add_stop(1.0, bottom),
             ))),
-            border: iced::Border::default().rounded(tk().shape.card),
+            border: iced::Border::default().rounded(radius),
             ..Default::default()
         }
+    }
+}
+
+/// Now Playing sheet surface: [`card_bg`] with the sheet's radius and
+/// its theme outline faded by `chrome` (none at the window edges in
+/// fullscreen).
+pub(crate) fn np_sheet_bg(
+    radius: f32,
+    chrome: f32,
+) -> impl Fn(&iced::Theme) -> iced::widget::container::Style {
+    move |t| {
+        let mut style = card_bg(t);
+        style.border = outlined(radius);
+        style.border.width *= chrome;
+        style
     }
 }
 

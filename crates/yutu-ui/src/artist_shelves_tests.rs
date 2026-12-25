@@ -25,6 +25,7 @@ fn item(kind: ShelfItemKind, id: &str, title: &str, subtitle: &str) -> ShelfItem
         subtitle: subtitle.into(),
         year: yutu_core_year(subtitle),
         thumbnail_url: None,
+        artist: None,
     }
 }
 
@@ -37,6 +38,7 @@ fn yutu_core_year(subtitle: &str) -> Option<u16> {
 
 fn queen_page() -> ArtistPage {
     ArtistPage {
+        about: Default::default(),
         actions: Default::default(),
         name: "Queen".into(),
         thumbnail_url: Some("https://example.invalid/queen.jpg".into()),
@@ -285,6 +287,7 @@ fn art_sweeps_skip_done_art_so_late_strips_load() {
     let _ = s.update(Message::ArtistPageLoaded {
         channel_id: "UCq".into(),
         result: Ok(ArtistPage {
+            about: Default::default(),
             actions: Default::default(),
             name: "Queen".into(),
             thumbnail_url: None,
@@ -307,4 +310,20 @@ fn art_sweeps_skip_done_art_so_late_strips_load() {
         "{urls:?}"
     );
     assert!(!urls.contains(&"https://i.ytimg.com/vi/c0/hq.jpg".to_string()));
+}
+
+#[test]
+fn banner_crop_keeps_the_top_of_wide_images() {
+    use crate::artist_shelves::banner_crop;
+    // 2.4:1 image in a wider 3:1 box: full width, rows from the top.
+    let r = banner_crop((1440, 600), (1200.0, 400.0)).unwrap();
+    assert_eq!((r.x, r.y, r.width, r.height), (0, 0, 1440, 480));
+    // Narrow box: full height, centered across.
+    let r = banner_crop((1440, 600), (600.0, 300.0)).unwrap();
+    assert_eq!((r.x, r.y, r.width, r.height), (120, 0, 1200, 600));
+    // Square photo: a little below the top edge.
+    let r = banner_crop((544, 544), (1088.0, 272.0)).unwrap();
+    assert_eq!((r.x, r.width, r.height), (0, 544, 136));
+    assert_eq!(r.y, ((544.0 - 136.0) * 0.2f32).round() as u32);
+    assert!(banner_crop((0, 10), (100.0, 100.0)).is_none());
 }

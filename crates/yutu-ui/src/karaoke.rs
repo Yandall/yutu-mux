@@ -114,13 +114,14 @@ pub(crate) fn karaoke_row_runs(runs: Vec<(String, f32)>) -> Vec<Vec<(String, f32
 
 /// A verse drawn from its shade runs: each run blends from the dim rest
 /// color to `color` by its level. `font` is the verse's weight (`None`:
-/// the default font).
+/// the default font), placed on the `align` side.
 pub(crate) fn karaoke_text<'a>(
     runs: Vec<(String, f32)>,
     size: f32,
     font: Option<iced::Font>,
     color: iced::Color,
     wrapping: iced::widget::text::Wrapping,
+    align: iced::alignment::Horizontal,
 ) -> iced::Element<'a, Message> {
     use iced::widget::{rich_text, span, text::Span};
     let spans: Vec<Span<'a, (), iced::Font>> = runs
@@ -132,7 +133,7 @@ pub(crate) fn karaoke_text<'a>(
         .collect();
     let mut r = rich_text(spans)
         .size(size)
-        .align_x(iced::alignment::Horizontal::Center)
+        .align_x(align)
         .wrapping(wrapping)
         .width(iced::Fill);
     if let Some(font) = font {

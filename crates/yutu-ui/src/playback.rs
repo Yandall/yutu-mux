@@ -48,6 +48,8 @@ impl AppState {
             Route::PlaylistDetail(id) if id == Self::FAVORITES_ID => {
                 self.favorites_cover().map(|c| c.glow.clone())
             }
+            // Home glows from its generated gradient (`home_backdrop.rs`).
+            Route::Home => Some(self.home_backdrop.base.clone()),
             Route::PlaylistDetail(id) => self
                 .playlist_cover_track(id)
                 .and_then(|t| self.track_blur(&t)),
@@ -76,6 +78,8 @@ impl AppState {
     ) -> Option<(yutu_core::theme::Rgba, yutu_core::theme::Rgba)> {
         match &self.route {
             Route::PlaylistDetail(id) if id == Self::FAVORITES_ID => None,
+            // Generated mid-tone gradients: the veil's base floor fits.
+            Route::Home => None,
             Route::PlaylistDetail(id) => self
                 .playlist_cover_track(id)
                 .and_then(|t| self.track_blur_tone(&t)),
@@ -113,9 +117,8 @@ impl AppState {
                 .and_then(|t| self.blur_source_url(&t).or_else(|| self.hero_art_for(&t))),
             Route::Album(id) => self.album_header_cover(id),
             Route::RemotePlaylist(id) => self.remote_playlist_cover(id),
-            Route::Artist(id) | Route::ArtistSongs(id) => {
-                self.artist_photo(&self.resolve_artist_name(id))
-            }
+            Route::Artist(id) => self.artist_banner_url(id),
+            Route::ArtistSongs(id) => self.artist_header_photo(id),
             _ => None,
         }
     }
@@ -458,7 +461,7 @@ impl AppState {
         self.end_advanced = true;
         self.pending_seek = None;
         self.autoload = false;
-        self.status = Self::failure_status(self.language.fail_playback_tail(&title), &err);
+        self.status = self.failure_line(self.language.fail_playback_tail(&title), &err);
         self.publish_mpris();
         iced::Task::none()
     }
@@ -470,6 +473,9 @@ impl AppState {
         match &self.audio {
             Some(audio) => match audio.play_stream_url(url, t) {
                 Ok(()) => {
+                    if let Some(format) = yutu_core::AudioFormat::from_stream_url(url) {
+                        self.info.put_stream_format(&t.id, format);
+                    }
                     // Paused mid-load (play/pause while "Loading..."):
                     // the landing must honor it, not start the song.
                     let paused_mid_load = self.paused && !self.autoload;
@@ -505,7 +511,7 @@ impl AppState {
                 }
                 Err(e) => {
                     self.pending_resume = None;
-                    self.status = Self::failure_status(self.language.fail_playback(&t.title), &e);
+                    self.status = self.failure_line(self.language.fail_playback(&t.title), &e);
                     false
                 }
             },
@@ -648,7 +654,8 @@ impl AppState {
             seq.push(t);
         }
         for t in tracks {
-            if !self.disliked.contains(&t.id) && seen.insert(t.id.clone()) {
+            if !self.disliked.contains(&t.id) && !self.hides_track(&t) && seen.insert(t.id.clone())
+            {
                 seq.push(t);
             }
         }

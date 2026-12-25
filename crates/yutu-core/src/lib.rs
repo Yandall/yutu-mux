@@ -1,6 +1,8 @@
 //! yutu-core: models, backend trait, auth + library store.
 
+pub mod activation;
 pub mod app_log;
+pub mod audio_format;
 pub mod auth;
 pub mod backend;
 pub mod better_lyrics;
@@ -36,6 +38,14 @@ mod raw_artist_tests;
 #[cfg(feature = "innertube")]
 pub mod raw_browse;
 #[cfg(feature = "innertube")]
+pub mod raw_home;
+#[cfg(all(test, feature = "innertube"))]
+mod raw_home_tests;
+#[cfg(feature = "innertube")]
+pub mod raw_info;
+#[cfg(all(test, feature = "innertube"))]
+mod raw_info_tests;
+#[cfg(feature = "innertube")]
 pub mod raw_lyrics;
 #[cfg(feature = "innertube")]
 pub mod raw_queue;
@@ -43,10 +53,18 @@ pub mod raw_queue;
 pub mod raw_search;
 #[cfg(all(test, feature = "innertube"))]
 mod raw_search_tests;
+#[cfg(feature = "innertube")]
+pub mod raw_suggest;
+#[cfg(feature = "recognize")]
+pub mod recognize;
 pub mod romaji;
 pub mod scrobble;
 pub mod secure_store;
 pub mod security;
+#[cfg(feature = "innertube")]
+pub mod server_history;
+#[cfg(feature = "innertube")]
+pub use server_history::{fetch_server_history, ClientClock};
 pub mod share;
 pub mod sign_in_window;
 pub mod song_match;
@@ -60,15 +78,29 @@ pub mod update;
 mod update_install_tests;
 #[cfg(test)]
 mod update_tests;
+pub mod video_version;
 pub mod winamp;
 pub mod ytdlp;
+
+static CACHE_DIR: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+
+/// Directory for small caches that outlive a run (the app's data dir;
+/// set once at startup). Unset (tests, tools) keeps them in memory.
+pub fn set_cache_dir(dir: impl Into<std::path::PathBuf>) {
+    let _ = CACHE_DIR.set(dir.into());
+}
+
+#[allow(dead_code)] // only read by the `innertube` feature
+pub(crate) fn cache_dir() -> Option<&'static std::path::Path> {
+    CACHE_DIR.get().map(|p| p.as_path())
+}
 
 /// Builder for the process-wide HTTP clients. The app runs every
 /// request on one tokio runtime, so pooled connections stay valid; each
 /// `#[tokio::test]` has its own runtime, and a connection pooled by a
 /// finished test fails the next one ("error sending request"), so test
 /// builds keep no idle connections.
-#[cfg(any(feature = "innertube", feature = "lyrics"))]
+#[cfg(any(feature = "innertube", feature = "lyrics", feature = "recognize"))]
 pub(crate) fn static_client_builder() -> reqwest::ClientBuilder {
     let builder = reqwest::Client::builder();
     #[cfg(test)]
@@ -108,6 +140,7 @@ pub(crate) fn ytm_client() -> ytmapi_rs::Client {
     ytmapi_rs::Client::new_from_reqwest_client(inner.clone())
 }
 
+pub use audio_format::{AudioCodec, AudioFormat};
 #[cfg(feature = "innertube")]
 pub use auth::{begin_google_login, poll_google_login, GoogleLogin, OAuthPersist};
 pub use auth::{AuthState, CookieAuth};
@@ -118,17 +151,25 @@ pub use backend::MusicBackend;
 pub use better_lyrics::fetch_better_lyrics;
 pub use discovery::{forgotten_favorites, weekly_mix};
 pub use history::{
-    history_date, history_day, history_hhmm, history_section, history_section_label, history_week,
-    history_ymd, month_name, HistorySection,
+    history_date, history_day, history_hhmm, history_section, history_section_label,
+    history_section_local, history_week, history_ymd, month_name, server_period, HistorySection,
+    ServerHistoryEntry, ServerPeriod,
 };
+#[cfg(feature = "innertube")]
+pub use innertube::connect_error_is_transient;
 #[cfg(feature = "innertube")]
 pub use innertube::split_library_status;
 #[cfg(feature = "innertube")]
 pub use innertube::InnertubeBackend;
 #[cfg(feature = "innertube")]
+pub use innertube::PlaylistKeep;
+#[cfg(feature = "innertube")]
+pub use innertube::PlaylistRead;
+#[cfg(feature = "innertube")]
 pub use innertube::ResolvedStream;
 #[cfg(feature = "innertube")]
 pub use innertube::ServerPlaylist;
+pub use library::AddedTimes;
 pub use library::LibraryStore;
 pub use library::{
     browse_playlist_id, canonical_playlist_id, edit_playlist_id, is_handle, parse_music_link,
@@ -142,10 +183,11 @@ pub use lyrics_providers::{
     MatchQuery,
 };
 pub use models::{
-    hires_thumb_url, Album, Artist, ArtistActions, ArtistPage, ArtistRecs, ArtistShelf,
-    HistoryEntry, Lyrics, LyricsLine, MixedRef, NewPlaylistSpec, Playlist, PlaylistHit,
-    PlaylistPrivacy, QueueSnapshot, SearchAll, SearchResults, ShelfItem, ShelfItemKind, ShelfMore,
-    TopHit, TopKind, Track,
+    banner_thumb_url, hires_thumb_url, thumb_size, AboutText, Album, AlbumAbout, Artist,
+    ArtistAbout, ArtistActions, ArtistPage, ArtistRecs, ArtistShelf, ArtistSongList, CreditGroup,
+    HistoryEntry, HomeChip, HomePage, HomeShelf, Lyrics, LyricsLine, MixedRef, NewPlaylistSpec,
+    Playlist, PlaylistHit, PlaylistPrivacy, QueueSnapshot, SearchAll, SearchResults, ShelfItem,
+    ShelfItemKind, ShelfMore, SongCredits, Suggestion, TopHit, TopKind, Track,
 };
 #[cfg(feature = "innertube")]
 pub use play_report::report_play;
@@ -155,6 +197,8 @@ pub use pot::{fetch_po_token, find_botguard_bin, parse_po_output, PoToken};
 pub use raw_search::{
     parse_search_all, raw_search_all, raw_search_filtered, SearchAuth, SearchFilterKind,
 };
+#[cfg(feature = "innertube")]
+pub use raw_suggest::{raw_search_suggestions, remove_search_history};
 pub use scrobble::{
     api_sig, build_listen_payload, build_scrobble_params, should_scrobble, Scrobble,
 };

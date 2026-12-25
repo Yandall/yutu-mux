@@ -269,12 +269,19 @@ pub fn parse_music_link(input: &str) -> Option<MusicLink> {
     Some(MusicLink { kind, id, link })
 }
 
+/// Playlist add times (Unix seconds) by track id, one per row in
+/// row order: a song listed twice has two, each copy its own.
+pub type AddedTimes = std::collections::HashMap<String, Vec<i64>>;
+
 /// One not-yet-confirmed server write, recorded at action time and
 /// cleared when its push succeeds. Sync replays leftovers before
 /// pulling, so web changes reconcile without dropping local intent.
 /// Op names: `like`, `unlike`, `dislike`, `undislike` (track_id),
-/// `add`, `remove` (playlist_id + track_id), `create` (playlist_id is
+/// `add`, `remove` (playlist_id + track_id; a title `occurrence/keep`
+/// removes one copy of a song the list holds twice, see
+/// `PlaylistKeep`), `create` (playlist_id is
 /// the local shell id, title set), `rename` (playlist_id + new title),
+/// `order` (playlist_id, title = the order to push, one id per line),
 /// `delete` (playlist_id).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PendingOp {
@@ -287,6 +294,9 @@ pub struct PendingOp {
 pub struct LibraryStore {
     pub(crate) conn: Connection,
 }
+
+/// Pref key behind [`LibraryStore::unsynced_playlists`].
+const UNSYNCED_PLAYLISTS_PREF: &str = "unsynced_playlists";
 
 impl LibraryStore {
     pub fn in_memory() -> Result<Self, String> {
@@ -358,6 +368,7 @@ impl LibraryStore {
                      thumbnail_url TEXT,
                      thumbnail_large_url TEXT,
                      is_video INTEGER NOT NULL DEFAULT 0,
+                     explicit INTEGER NOT NULL DEFAULT 0,
                      updated_at INTEGER NOT NULL);
                  CREATE TABLE IF NOT EXISTS playlist_tracks(
                      playlist_id TEXT NOT NULL,
@@ -371,6 +382,7 @@ impl LibraryStore {
                      thumbnail_url TEXT,
                      thumbnail_large_url TEXT,
                      is_video INTEGER NOT NULL DEFAULT 0,
+                     explicit INTEGER NOT NULL DEFAULT 0,
                      added_at INTEGER NOT NULL DEFAULT 0,
                      PRIMARY KEY (playlist_id, position));
                  CREATE INDEX IF NOT EXISTS idx_ptracks_pid ON playlist_tracks(playlist_id);",
@@ -449,6 +461,26 @@ impl LibraryStore {
                 self.conn
                     .execute_batch(&format!(
                         "ALTER TABLE {table} ADD COLUMN is_video INTEGER NOT NULL DEFAULT 0"
+                    ))
+                    .map_err(|e| e.to_string())?;
+            }
+        }
+        // Explicit flag migration: old rows read as not explicit until
+        // the song is seen again with its badge.
+        for table in ["tracks", "playlist_tracks"] {
+            let mut pragma = self
+                .conn
+                .prepare(&format!("PRAGMA table_info({table})"))
+                .map_err(|e| e.to_string())?;
+            let has = pragma
+                .query_map([], |r| r.get::<_, String>(1))
+                .map_err(|e| e.to_string())?
+                .flatten()
+                .any(|name| name == "explicit");
+            if !has {
+                self.conn
+                    .execute_batch(&format!(
+                        "ALTER TABLE {table} ADD COLUMN explicit INTEGER NOT NULL DEFAULT 0"
                     ))
                     .map_err(|e| e.to_string())?;
             }
@@ -675,6 +707,10 @@ impl LibraryStore {
                         )
                         .map_err(|e| e.to_string())?;
                 }
+                // One-copy removes (titled) all stay queued: each keeps
+                // its own `keep` count, so replaying them in order lands
+                // on the right number of copies.
+                "remove" if title.is_some() => {}
                 "add" | "remove" => {
                     self.conn
                         .execute(
@@ -694,19 +730,19 @@ impl LibraryStore {
                         )
                         .map_err(|e| e.to_string())?;
                 }
-                "rename" => {
+                "rename" | "order" => {
                     self.conn
                         .execute(
-                            "DELETE FROM pending_ops WHERE op = 'rename'
+                            "DELETE FROM pending_ops WHERE op = ?2
                              AND IFNULL(playlist_id,'') = IFNULL(?1,'')",
-                            params![playlist_id],
+                            params![playlist_id, op],
                         )
                         .map_err(|e| e.to_string())?;
                 }
                 "delete" => {
                     self.conn
                         .execute(
-                            "DELETE FROM pending_ops WHERE op IN ('add','remove','rename','delete')
+                            "DELETE FROM pending_ops WHERE op IN ('add','remove','rename','order','delete')
                              AND IFNULL(playlist_id,'') = IFNULL(?1,'')",
                             params![playlist_id],
                         )
@@ -739,6 +775,48 @@ impl LibraryStore {
                  AND IFNULL(playlist_id,'') = IFNULL(?2,'')
                  AND IFNULL(track_id,'') = IFNULL(?3,'')",
                 params![op, playlist_id, track_id],
+            )
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+
+    /// Drop the pending row for one confirmed push whose title carries
+    /// its detail too (a one-copy `remove`, title `occurrence/keep`):
+    /// a newer push for the same song stays queued.
+    pub fn clear_pending_exact(
+        &self,
+        op: &str,
+        playlist_id: Option<&str>,
+        track_id: Option<&str>,
+        title: Option<&str>,
+    ) -> Result<(), String> {
+        self.conn
+            .execute(
+                "DELETE FROM pending_ops WHERE op = ?1
+                 AND IFNULL(playlist_id,'') = IFNULL(?2,'')
+                 AND IFNULL(track_id,'') = IFNULL(?3,'')
+                 AND IFNULL(title,'') = IFNULL(?4,'')",
+                params![op, playlist_id, track_id, title],
+            )
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+
+    /// Drop a confirmed `op` row (e.g. `order`, whose title is the order
+    /// pushed) only when its title still matches: a newer intent for
+    /// the same playlist stays queued.
+    pub fn clear_pending_titled(
+        &self,
+        op: &str,
+        playlist_id: &str,
+        title: &str,
+    ) -> Result<(), String> {
+        self.conn
+            .execute(
+                "DELETE FROM pending_ops WHERE op = ?1
+                 AND IFNULL(playlist_id,'') = ?2
+                 AND IFNULL(title,'') = ?3",
+                params![op, playlist_id, title],
             )
             .map(|_| ())
             .map_err(|e| e.to_string())
@@ -795,13 +873,13 @@ impl LibraryStore {
             .map_err(|e| e.to_string())
     }
 
-    /// True when a playlist has pending add/remove rows (sync skips
-    /// replacing its contents until the pushes land).
+    /// True when a playlist has pending add/remove/order rows (sync
+    /// skips replacing its contents until the pushes land).
     pub fn has_playlist_pending(&self, playlist_id: &str) -> Result<bool, String> {
         let n: i64 = self
             .conn
             .query_row(
-                "SELECT COUNT(*) FROM pending_ops WHERE op IN ('add','remove')
+                "SELECT COUNT(*) FROM pending_ops WHERE op IN ('add','remove','order')
                  AND IFNULL(playlist_id,'') = ?1",
                 params![playlist_id],
                 |r| r.get(0),
@@ -1073,25 +1151,10 @@ impl LibraryStore {
                     params![id, title],
                 )
                 .map_err(|e| e.to_string())?;
-            let mut existing: std::collections::HashMap<String, i64> =
-                std::collections::HashMap::new();
-            {
-                let mut stmt = self
-                    .conn
-                    .prepare(
-                        "SELECT track_id, added_at FROM playlist_tracks WHERE playlist_id = ?1",
-                    )
-                    .map_err(|e| e.to_string())?;
-                let rows = stmt
-                    .query_map(params![id], |r| {
-                        Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))
-                    })
-                    .map_err(|e| e.to_string())?;
-                for row in rows.flatten() {
-                    existing.insert(row.0, row.1);
-                }
-            }
-            let mut max_added = existing.values().copied().max().unwrap_or(-1);
+            // Per row: a song listed twice keeps each copy's own time
+            // (its n-th copy takes the n-th stored time).
+            let existing = self.playlist_added_map(id)?;
+            let mut max_added = existing.values().flatten().copied().max().unwrap_or(-1);
             let now = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map(|d| d.as_secs() as i64)
@@ -1105,9 +1168,13 @@ impl LibraryStore {
                     params![id],
                 )
                 .map_err(|e| e.to_string())?;
+            let mut seen: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
             for (i, t) in tracks.iter().enumerate() {
-                let added = match existing.get(&t.id) {
-                    Some(v) => *v,
+                let nth = seen.entry(t.id.as_str()).or_default();
+                let stored = existing.get(&t.id).and_then(|v| v.get(*nth)).copied();
+                *nth += 1;
+                let added = match stored {
+                    Some(v) => v,
                     None => {
                         max_added += 1;
                         max_added
@@ -1116,8 +1183,8 @@ impl LibraryStore {
                 self.conn
                     .execute(
                         "INSERT OR IGNORE INTO playlist_tracks
-                         (playlist_id, position, track_id, title, artist, album, duration_secs, thumbnail_url, thumbnail_large_url, is_video, added_at, album_id)
-                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+                         (playlist_id, position, track_id, title, artist, album, duration_secs, thumbnail_url, thumbnail_large_url, is_video, added_at, album_id, explicit)
+                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
                         params![
                             id,
                             i as i64,
@@ -1130,7 +1197,8 @@ impl LibraryStore {
                             t.thumbnail_large_url,
                             i64::from(t.is_video),
                             added,
-                            t.album_id
+                            t.album_id,
+                            i64::from(t.explicit)
                         ],
                     )
                     .map_err(|e| e.to_string())?;
@@ -1139,56 +1207,120 @@ impl LibraryStore {
         })
     }
 
+    /// Take YouTube Music's own add times (Unix seconds per row, by
+    /// track id in row order, see `InnertubeBackend::playlist_read_live`)
+    /// for a synced playlist, so Newest/Oldest first match the website
+    /// instead of the time this app first saw each song. A song listed
+    /// twice gives its n-th row the n-th time (each copy has its own).
+    /// Rows without a server time keep theirs; ids not on the playlist
+    /// are ignored. Positions are untouched.
+    pub fn apply_server_added_times(
+        &self,
+        playlist_id: &str,
+        added: &std::collections::HashMap<String, Vec<Option<i64>>>,
+    ) -> Result<(), String> {
+        if added.is_empty() {
+            return Ok(());
+        }
+        self.with_tx(|| {
+            let rows = self.playlist_rows(playlist_id)?;
+            let mut seen: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
+            for (position, track_id) in &rows {
+                let nth = seen.entry(track_id.as_str()).or_default();
+                let at = added.get(track_id).and_then(|v| v.get(*nth)).copied().flatten();
+                *nth += 1;
+                if let Some(at) = at {
+                    self.conn
+                        .execute(
+                            "UPDATE playlist_tracks SET added_at = ?1 WHERE playlist_id = ?2 AND position = ?3",
+                            params![at, playlist_id, position],
+                        )
+                        .map_err(|e| e.to_string())?;
+                }
+            }
+            Ok(())
+        })
+    }
+
+    /// `(position, track_id)` of every row of one playlist, by position.
+    fn playlist_rows(&self, playlist_id: &str) -> Result<Vec<(i64, String)>, String> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT position, track_id FROM playlist_tracks WHERE playlist_id = ?1 ORDER BY position",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map(params![playlist_id], |r| {
+                Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
+            })
+            .map_err(|e| e.to_string())?;
+        Ok(rows.flatten().collect())
+    }
+
     /// Persist a manual reorder: positions follow `ordered_ids` order,
     /// `added_at` untouched so oldest/newest stay on insertion time.
-    /// Unknown ids are ignored; missing playlist tracks are left out.
-    /// Two passes via negative temporaries: positions share a
-    /// `(playlist_id, position)` primary key, so direct rewrites collide
-    /// mid-flight (t1 1->0 while t0 still 0) and roll back.
+    /// Rows move one by one: a song listed twice moves its n-th stored
+    /// row to its n-th place in `ordered_ids` (moving by id would give
+    /// both copies one position and roll the whole reorder back).
+    /// Unknown ids are ignored; rows `ordered_ids` leaves out follow
+    /// after, in their old order. Two passes via negative temporaries:
+    /// positions share a `(playlist_id, position)` primary key, so
+    /// direct rewrites collide mid-flight (t1 1->0 while t0 still 0).
     pub fn reorder_playlist(
         &self,
         playlist_id: &str,
         ordered_ids: &[String],
     ) -> Result<(), String> {
         self.with_tx(|| {
-            for (i, tid) in ordered_ids.iter().enumerate() {
+            let rows = self.playlist_rows(playlist_id)?;
+            let mut by_id: std::collections::HashMap<&str, std::collections::VecDeque<i64>> =
+                std::collections::HashMap::new();
+            for (position, track_id) in &rows {
+                by_id.entry(track_id.as_str()).or_default().push_back(*position);
+            }
+            let mut order: Vec<i64> = ordered_ids
+                .iter()
+                .filter_map(|id| by_id.get_mut(id.as_str())?.pop_front())
+                .collect();
+            let placed: std::collections::HashSet<i64> = order.iter().copied().collect();
+            order.extend(rows.iter().map(|r| r.0).filter(|p| !placed.contains(p)));
+            for (i, old) in order.iter().enumerate() {
                 self.conn
                     .execute(
-                        "UPDATE playlist_tracks SET position = ?1 WHERE playlist_id = ?2 AND track_id = ?3",
-                        params![-(i as i64) - 1, playlist_id, tid],
+                        "UPDATE playlist_tracks SET position = ?1 WHERE playlist_id = ?2 AND position = ?3",
+                        params![-(i as i64) - 1, playlist_id, old],
                     )
                     .map_err(|e| e.to_string())?;
             }
-            for (i, tid) in ordered_ids.iter().enumerate() {
-                self.conn
-                    .execute(
-                        "UPDATE playlist_tracks SET position = ?1 WHERE playlist_id = ?2 AND track_id = ?3",
-                        params![i as i64, playlist_id, tid],
-                    )
-                    .map_err(|e| e.to_string())?;
-            }
+            self.conn
+                .execute(
+                    "UPDATE playlist_tracks SET position = -position - 1 WHERE playlist_id = ?1 AND position < 0",
+                    params![playlist_id],
+                )
+                .map_err(|e| e.to_string())?;
             Ok(())
         })
     }
 
-    /// Insertion times per track for one playlist (manual reorders keep
+    /// Insertion times per track for one playlist, one per row in
+    /// position order (see [`AddedTimes`]; manual reorders keep
     /// positions but never touch these, so oldest/newest sorts are stable).
-    pub fn playlist_added_map(
-        &self,
-        playlist_id: &str,
-    ) -> Result<std::collections::HashMap<String, i64>, String> {
+    pub fn playlist_added_map(&self, playlist_id: &str) -> Result<AddedTimes, String> {
         let mut stmt = self
             .conn
-            .prepare("SELECT track_id, added_at FROM playlist_tracks WHERE playlist_id = ?1")
+            .prepare(
+                "SELECT track_id, added_at FROM playlist_tracks WHERE playlist_id = ?1 ORDER BY position",
+            )
             .map_err(|e| e.to_string())?;
         let rows = stmt
             .query_map(params![playlist_id], |r| {
                 Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))
             })
             .map_err(|e| e.to_string())?;
-        let mut out = std::collections::HashMap::new();
-        for row in rows.flatten() {
-            out.insert(row.0, row.1);
+        let mut out = AddedTimes::new();
+        for (tid, added) in rows.flatten() {
+            out.entry(tid).or_default().push(added);
         }
         Ok(out)
     }
@@ -1196,11 +1328,12 @@ impl LibraryStore {
     /// Insertion times for every playlist (one query for startup warming).
     pub fn playlist_added_all(
         &self,
-    ) -> Result<std::collections::HashMap<String, std::collections::HashMap<String, i64>>, String>
-    {
+    ) -> Result<std::collections::HashMap<String, AddedTimes>, String> {
         let mut stmt = self
             .conn
-            .prepare("SELECT playlist_id, track_id, added_at FROM playlist_tracks")
+            .prepare(
+                "SELECT playlist_id, track_id, added_at FROM playlist_tracks ORDER BY playlist_id, position",
+            )
             .map_err(|e| e.to_string())?;
         let rows = stmt
             .query_map([], |r| {
@@ -1211,12 +1344,160 @@ impl LibraryStore {
                 ))
             })
             .map_err(|e| e.to_string())?;
-        let mut out: std::collections::HashMap<String, std::collections::HashMap<String, i64>> =
+        let mut out: std::collections::HashMap<String, AddedTimes> =
             std::collections::HashMap::new();
         for (pid, tid, added) in rows.flatten() {
-            out.entry(pid).or_default().insert(tid, added);
+            out.entry(pid)
+                .or_default()
+                .entry(tid)
+                .or_default()
+                .push(added);
         }
         Ok(out)
+    }
+
+    /// Clear the account-shaped state before a fresh sign-in import
+    /// (single transaction): favorites, dislikes, the local favorites
+    /// order and every pending push go (stale intent from an older
+    /// session must never replay against the new import). Playlists go
+    /// too unless `keep_playlists`. History, the track cache and the
+    /// saved queue always stay.
+    pub fn reset_library(&self, keep_playlists: bool) -> Result<(), String> {
+        self.with_tx(|| {
+            for sql in [
+                "DELETE FROM likes",
+                "DELETE FROM dislikes",
+                "DELETE FROM pending_ops",
+                "DELETE FROM prefs WHERE key = 'favorites_manual_order'",
+            ] {
+                self.conn.execute(sql, []).map_err(|e| e.to_string())?;
+            }
+            if !keep_playlists {
+                for sql in ["DELETE FROM playlist_tracks", "DELETE FROM playlists"] {
+                    self.conn.execute(sql, []).map_err(|e| e.to_string())?;
+                }
+                // The skip list guards device-only copies against twins;
+                // with the copies gone it would only hide those lists
+                // from the fresh import.
+                self.conn
+                    .execute(
+                        "DELETE FROM prefs WHERE key = ?1",
+                        params![UNSYNCED_PLAYLISTS_PREF],
+                    )
+                    .map_err(|e| e.to_string())?;
+            }
+            Ok(())
+        })
+    }
+
+    /// Turn a synced playlist into a device-only copy under `local_id`
+    /// (single transaction): its rows move to the new id unchanged and
+    /// its pending pushes are dropped (nothing syncs for it anymore).
+    /// The server list itself is untouched.
+    pub fn detach_playlist(&self, server_id: &str, local_id: &str) -> Result<(), String> {
+        self.with_tx(|| {
+            self.conn
+                .execute(
+                    "UPDATE playlists SET id = ?2 WHERE id = ?1",
+                    params![server_id, local_id],
+                )
+                .map_err(|e| e.to_string())?;
+            self.conn
+                .execute(
+                    "UPDATE playlist_tracks SET playlist_id = ?2 WHERE playlist_id = ?1",
+                    params![server_id, local_id],
+                )
+                .map_err(|e| e.to_string())?;
+            self.conn
+                .execute(
+                    "DELETE FROM pending_ops WHERE IFNULL(playlist_id,'') = ?1",
+                    params![server_id],
+                )
+                .map(|_| ())
+                .map_err(|e| e.to_string())
+        })
+    }
+
+    /// Stopped-syncing records, `(server id, local copy id)`, one
+    /// `server\tlocal` line each in the `unsynced_playlists` pref
+    /// (older lines carry no copy id: empty).
+    fn unsynced_links(&self) -> Result<Vec<(String, String)>, String> {
+        Ok(self
+            .get_pref(UNSYNCED_PLAYLISTS_PREF)?
+            .unwrap_or_default()
+            .lines()
+            .filter_map(|l| {
+                let (server, local) = l.split_once('\t').unwrap_or((l, ""));
+                let server = server.trim();
+                (!server.is_empty()).then(|| (server.to_string(), local.trim().to_string()))
+            })
+            .collect())
+    }
+
+    fn set_unsynced_links(&self, links: &[(String, String)]) -> Result<(), String> {
+        let text: Vec<String> = links
+            .iter()
+            .map(|(server, local)| format!("{server}\t{local}"))
+            .collect();
+        self.set_pref(UNSYNCED_PLAYLISTS_PREF, &text.join("\n"))
+    }
+
+    /// Server playlists the user stopped syncing: imports and syncs
+    /// skip them so they never come back as duplicates of the local
+    /// copy. Each is linked to its copy (see [`Self::forget_playlist`]).
+    pub fn unsynced_playlists(&self) -> Result<Vec<String>, String> {
+        Ok(self.unsynced_links()?.into_iter().map(|(s, _)| s).collect())
+    }
+
+    /// Record that `server_id` stopped syncing, its device copy now
+    /// living under `local_id` (idempotent per server id; relinks).
+    pub fn mark_playlist_unsynced(&self, server_id: &str, local_id: &str) -> Result<(), String> {
+        let mut links = self.unsynced_links()?;
+        links.retain(|(s, _)| s != server_id);
+        links.push((server_id.to_string(), local_id.to_string()));
+        self.set_unsynced_links(&links)
+    }
+
+    /// The copy moved from `old_id` to `new_id` (its upload got a server
+    /// id): its stopped-syncing records follow it.
+    pub fn relink_unsynced(&self, old_id: &str, new_id: &str) -> Result<(), String> {
+        let mut links = self.unsynced_links()?;
+        let mut moved = false;
+        for (_, local) in links.iter_mut().filter(|(_, l)| l == old_id) {
+            *local = new_id.to_string();
+            moved = true;
+        }
+        if moved {
+            self.set_unsynced_links(&links)?;
+        }
+        Ok(())
+    }
+
+    /// Drop what a deleted playlist leaves behind: its queued pushes and
+    /// the stopped-syncing records of the server lists it was a copy of
+    /// (those import again). Returns the server ids no longer skipped.
+    pub fn forget_playlist(&self, id: &str) -> Result<Vec<String>, String> {
+        let mut freed = Vec::new();
+        self.with_tx(|| {
+            self.conn
+                .execute(
+                    "DELETE FROM pending_ops WHERE IFNULL(playlist_id,'') = ?1",
+                    params![id],
+                )
+                .map_err(|e| e.to_string())?;
+            let mut links = self.unsynced_links()?;
+            freed = links
+                .iter()
+                .filter(|(_, l)| l == id)
+                .map(|(s, _)| s.clone())
+                .collect();
+            if !freed.is_empty() {
+                links.retain(|(_, l)| l != id);
+                self.set_unsynced_links(&links)?;
+            }
+            Ok(())
+        })?;
+        Ok(freed)
     }
 
     pub fn delete_playlist(&self, id: &str) -> Result<(), String> {
@@ -1373,7 +1654,7 @@ impl LibraryStore {
         let mut stmt = self
             .conn
             .prepare(
-                "SELECT track_id, title, artist, album, duration_secs, thumbnail_url, thumbnail_large_url, is_video, album_id
+                "SELECT track_id, title, artist, album, duration_secs, thumbnail_url, thumbnail_large_url, is_video, album_id, explicit
                  FROM playlist_tracks WHERE playlist_id = ?1 ORDER BY position",
             )
             .map_err(|e| e.to_string())?;
@@ -1391,6 +1672,7 @@ impl LibraryStore {
                     // Play counts are search-only metadata, never persisted.
                     plays: None,
                     is_video: r.get::<_, i64>(7).unwrap_or(0) != 0,
+                    explicit: r.get::<_, i64>(9).unwrap_or(0) != 0,
                 })
             })
             .map_err(|e| e.to_string())?;
@@ -1435,8 +1717,8 @@ impl LibraryStore {
             self.conn
                 .execute(
                     "INSERT OR IGNORE INTO playlist_tracks
-                     (playlist_id, position, track_id, title, artist, album, duration_secs, thumbnail_url, thumbnail_large_url, is_video, added_at, album_id)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+                     (playlist_id, position, track_id, title, artist, album, duration_secs, thumbnail_url, thumbnail_large_url, is_video, added_at, album_id, explicit)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
                     params![
                         playlist_id,
                         pos,
@@ -1449,11 +1731,65 @@ impl LibraryStore {
                         track.thumbnail_large_url,
                         i64::from(track.is_video),
                         added,
-                        track.album_id
+                        track.album_id,
+                        i64::from(track.explicit)
                     ],
                 )
                 .map(|_| ())
                 .map_err(|e| e.to_string())
+        })
+    }
+
+    /// Remove one copy of a song that a playlist holds more than once:
+    /// the `occurrence`-th row of `track_id` in position order (clamped
+    /// to the last copy). Other copies keep their rows; later positions
+    /// shift down by one. A song not on the list is a no-op.
+    pub fn remove_playlist_entry(
+        &self,
+        playlist_id: &str,
+        track_id: &str,
+        occurrence: usize,
+    ) -> Result<(), String> {
+        self.with_tx(|| {
+            let positions: Vec<i64> = {
+                let mut stmt = self
+                    .conn
+                    .prepare(
+                        "SELECT position FROM playlist_tracks
+                         WHERE playlist_id = ?1 AND track_id = ?2 ORDER BY position",
+                    )
+                    .map_err(|e| e.to_string())?;
+                let rows = stmt
+                    .query_map(params![playlist_id, track_id], |r| r.get::<_, i64>(0))
+                    .map_err(|e| e.to_string())?;
+                rows.flatten().collect()
+            };
+            let Some(&pos) = positions.get(occurrence).or(positions.last()) else {
+                return Ok(());
+            };
+            self.conn
+                .execute(
+                    "DELETE FROM playlist_tracks WHERE playlist_id = ?1 AND position = ?2",
+                    params![playlist_id, pos],
+                )
+                .map_err(|e| e.to_string())?;
+            // Two passes through negative temporaries: positions are part
+            // of the primary key, so an in-place shift can collide.
+            self.conn
+                .execute(
+                    "UPDATE playlist_tracks SET position = -position
+                     WHERE playlist_id = ?1 AND position > ?2",
+                    params![playlist_id, pos],
+                )
+                .map_err(|e| e.to_string())?;
+            self.conn
+                .execute(
+                    "UPDATE playlist_tracks SET position = -position - 1
+                     WHERE playlist_id = ?1 AND position < 0",
+                    params![playlist_id],
+                )
+                .map_err(|e| e.to_string())?;
+            Ok(())
         })
     }
 
@@ -1500,8 +1836,8 @@ impl LibraryStore {
     /// Batch version of [`Self::upsert_track`]: merges each incoming row
     /// with its cached row (incoming wins, but `None` art never clobbers
     /// cached art, and empty titles never clobber cached titles; the
-    /// video flag is sticky once true, so a default-false source never
-    /// clears a known video).
+    /// video and explicit flags are sticky once true, so a default-false
+    /// source never clears them).
     pub fn upsert_tracks(&self, tracks: &[Track]) -> Result<(), String> {
         self.with_tx(|| {
             let now = std::time::SystemTime::now()
@@ -1510,7 +1846,7 @@ impl LibraryStore {
                 .unwrap_or(0);
             for t in tracks {
             let cached = self.cached_track(&t.id).unwrap_or(None);
-            let (title, artist, album, album_id, duration_secs, thumb, large, is_video) = match cached {
+            let (title, artist, album, album_id, duration_secs, thumb, large, is_video, explicit) = match cached {
                 Some(c) => {
                     let title = if t.title.is_empty() {
                         c.title
@@ -1538,7 +1874,8 @@ impl LibraryStore {
                     let thumb = t.thumbnail_url.clone().or(c.thumbnail_url);
                     let large = t.thumbnail_large_url.clone().or(c.thumbnail_large_url);
                     let is_video = t.is_video || c.is_video;
-                    (title, artist, album, album_id, duration_secs, thumb, large, is_video)
+                    let explicit = t.explicit || c.explicit;
+                    (title, artist, album, album_id, duration_secs, thumb, large, is_video, explicit)
                 }
                 None => (
                     t.title.clone(),
@@ -1549,6 +1886,7 @@ impl LibraryStore {
                     t.thumbnail_url.clone(),
                     t.thumbnail_large_url.clone(),
                     t.is_video,
+                    t.explicit,
                 ),
             };
             // Skip bare-id rows with no usable metadata: they would poison
@@ -1559,8 +1897,8 @@ impl LibraryStore {
             self.conn
                 .execute(
                     "INSERT INTO tracks
-                     (track_id, title, artist, album, duration_secs, thumbnail_url, thumbnail_large_url, is_video, updated_at, album_id)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+                     (track_id, title, artist, album, duration_secs, thumbnail_url, thumbnail_large_url, is_video, updated_at, album_id, explicit)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
                      ON CONFLICT(track_id) DO UPDATE SET
                        title = excluded.title,
                        artist = excluded.artist,
@@ -1570,7 +1908,8 @@ impl LibraryStore {
                        thumbnail_large_url = excluded.thumbnail_large_url,
                        is_video = excluded.is_video,
                        updated_at = excluded.updated_at,
-                       album_id = excluded.album_id",
+                       album_id = excluded.album_id,
+                       explicit = excluded.explicit",
                     params![
                         t.id,
                         title,
@@ -1581,7 +1920,8 @@ impl LibraryStore {
                         large,
                         i64::from(is_video),
                         now,
-                        album_id
+                        album_id,
+                        i64::from(explicit)
                     ],
                 )
                 .map_err(|e| e.to_string())?;
@@ -1606,7 +1946,7 @@ impl LibraryStore {
         let mut stmt = self
             .conn
             .prepare(
-                "SELECT track_id, title, artist, album, duration_secs, thumbnail_url, thumbnail_large_url, is_video, album_id
+                "SELECT track_id, title, artist, album, duration_secs, thumbnail_url, thumbnail_large_url, is_video, album_id, explicit
                  FROM tracks WHERE track_id = ?1",
             )
             .map_err(|e| e.to_string())?;
@@ -1624,6 +1964,7 @@ impl LibraryStore {
                     // Play counts are search-only metadata, never persisted.
                     plays: None,
                     is_video: r.get::<_, i64>(7).unwrap_or(0) != 0,
+                    explicit: r.get::<_, i64>(9).unwrap_or(0) != 0,
                 })
             })
             .map_err(|e| e.to_string())?;
@@ -1649,7 +1990,7 @@ impl LibraryStore {
         let mut stmt = self
             .conn
             .prepare(
-                "SELECT track_id, title, artist, album, duration_secs, thumbnail_url, thumbnail_large_url, is_video, album_id
+                "SELECT track_id, title, artist, album, duration_secs, thumbnail_url, thumbnail_large_url, is_video, album_id, explicit
                  FROM tracks",
             )
             .map_err(|e| e.to_string())?;
@@ -1667,6 +2008,7 @@ impl LibraryStore {
                     // Play counts are search-only metadata, never persisted.
                     plays: None,
                     is_video: r.get::<_, i64>(7).unwrap_or(0) != 0,
+                    explicit: r.get::<_, i64>(9).unwrap_or(0) != 0,
                 })
             })
             .map_err(|e| e.to_string())?;
@@ -1680,6 +2022,16 @@ impl LibraryStore {
     /// durations are left alone (playlist rows are already authoritative).
     fn heal_playlist_art(&self, tracks: &[Track]) -> Result<(), String> {
         for t in tracks {
+            // A song seen with its explicit badge marks stored rows too.
+            if t.explicit {
+                self.conn
+                    .execute(
+                        "UPDATE playlist_tracks SET explicit = 1
+                         WHERE track_id = ?1 AND explicit = 0",
+                        params![t.id],
+                    )
+                    .map_err(|e| e.to_string())?;
+            }
             // Album ids heal the same way, on rows naming the same album.
             if let (Some(album_id), Some(album)) = (t.album_id.as_deref(), t.album.as_deref()) {
                 self.conn

@@ -21,22 +21,14 @@ use yutu_player::MpvBackend;
 use yutu_player::{EqPreset, Queue, RodioBackend, BAND_COUNT, MAX_GAIN_DB, MIN_GAIN_DB};
 
 impl AppState {
-    /// Playlist cover: first resolvable track art, else the stored
-    /// row's own art, else a fixed music placeholder (same box either
-    /// way, rows never shift).
+    /// Playlist cover: the 2x2 mosaic of its first different covers
+    /// (or the first song's alone), else a fixed music placeholder
+    /// (same box either way, rows never shift).
     pub(crate) fn playlist_cover(&self, pl: &Playlist, size: f32) -> iced::Element<'_, Message> {
         if pl.id == Self::FAVORITES_ID {
             return self.favorites_art(size);
         }
-        if let Some(t) = pl.tracks.first().and_then(|t| self.find_track(&t.id)) {
-            return self.thumb_sized(&t, size);
-        }
-        let url = pl
-            .tracks
-            .first()
-            .and_then(|t| t.thumbnail_url.clone())
-            .map(|u| Self::cover_url_for(&u, size));
-        self.lazy_image(url.as_deref(), size)
+        self.mosaic_cover(&pl.tracks, size)
     }
 
     /// Display size at/above which track art uses the 544px hero key
@@ -416,6 +408,7 @@ impl AppState {
                 self.queue.repeat = mode;
                 self.status = self.language.desktop_repeat(self.queue.repeat);
             }
+            C::Raise => return self.show_main_window(),
         }
         iced::Task::none()
     }
@@ -490,6 +483,18 @@ impl AppState {
     /// Every call site logs `detail` to the app log, so builds without
     /// the flag never surface provider internals (URLs, status codes,
     /// raw I/O errors) while diagnosis loses nothing.
+    /// [`Self::failure_status`] plus a plain-language cause when the
+    /// error has one users can act on (YouTube rate-limiting the
+    /// network: wait a few minutes).
+    pub(crate) fn failure_line(&self, label: String, detail: impl std::fmt::Display) -> String {
+        let detail = detail.to_string();
+        let label = self.language.with_failure_hint(label, &detail);
+        Self::failure_status(label, detail)
+    }
+
+    /// The failure line without a cause hint (see
+    /// [`Self::failure_line`], which every `self.language` label goes
+    /// through).
     pub(crate) fn failure_status(label: String, detail: impl std::fmt::Display) -> String {
         #[cfg(feature = "debug-panel")]
         {

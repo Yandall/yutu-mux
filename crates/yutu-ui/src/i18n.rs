@@ -1,48 +1,144 @@
-//! App language: English with system-locale detection, Spanish opt-in
-//! from Settings. User-facing strings live in Fluent catalogs
-//! (`assets/locales/<lang>/app.ftl`, one message per [`Language`]
-//! method below); the UI resolves them through [`Language::tr`]
-//! with an English fallback, so a missing key in a new language can
-//! never blank the UI. Translators only edit `.ftl` files.
+//! App language: the system locale picks one of the catalogs on first
+//! launch, Settings switches it. User-facing strings live in Fluent
+//! catalogs (`assets/locales/<lang>/app.ftl`, one message per
+//! [`Language`] method below); the UI resolves them through
+//! [`Language::tr`] with an English fallback, so a missing key in a
+//! new language can never blank the UI. Translators only edit `.ftl`
+//! files.
 //!
 //! Adding a language: copy `en/app.ftl`, translate the values (keep
-//! `{ $placeables }` verbatim), add a [`Language`] variant, wire it
-//! into [`Language::label`], [`Language::stored`],
-//! [`Language::parse`], [`Language::from_locale_value`], the
-//! `tr`/`tr_args` bundle pick, and extend the `is_failure_line`
-//! markers if the language's failure words differ. A test pins that
-//! every English key exists in every other catalog. A handful of tiny
-//! glue matches stay in Rust on purpose (picker labels, repeat badge,
-//! failure markers, import-kind heads): everything else is data.
+//! `{ $placeables }` verbatim, plural forms through Fluent selectors
+//! when the language needs them, `failure-markers` listing the words
+//! every failure message uses), add a [`Language`] variant and its
+//! row in `SPECS` (same order), then run
+//! `scripts/i18n/verify_translations.py <lang>` to check the catalog
+//! against YouTube Music's own labels, Unicode CLDR and GNOME's
+//! translations. Tests pin that every catalog has exactly the
+//! English keys and placeables, and the same failure verdicts.
 //!
 //! Proper nouns (third-party feature names, EQ preset names, font
 //! names) stay untranslated at the call site. Log output stays English.
 
 use fluent_bundle::{FluentArgs, FluentBundle, FluentResource, FluentValue};
-use unic_langid::{langid, LanguageIdentifier};
+use unic_langid::LanguageIdentifier;
 
-/// Parsed English catalog (fallback for every language).
-fn en_source() -> &'static str {
-    include_str!("../assets/locales/en/app.ftl")
+/// One row per [`Language`], in picker order (index = variant order).
+struct Spec {
+    /// Stored pref value and Fluent locale (`en`, `pt-BR`, `zh-CN`).
+    code: &'static str,
+    /// Picker label: the language's own name (Unicode CLDR), with the
+    /// capital a picker row takes.
+    label: &'static str,
+    /// Innertube `hl`: server-side shelf titles and subtitles come
+    /// back in the UI language.
+    hl: &'static str,
+    /// Lowercase locale tags (`LANG`'s part before `_`, `.` or `@`)
+    /// and names that pick this language.
+    tags: &'static [&'static str],
+    /// The catalog itself.
+    source: &'static str,
 }
 
-/// Parsed Spanish catalog.
-fn es_source() -> &'static str {
-    include_str!("../assets/locales/es/app.ftl")
-}
+const SPECS: [Spec; 12] = [
+    Spec {
+        code: "en",
+        label: "English",
+        hl: "en",
+        tags: &["en", "english"],
+        source: include_str!("../assets/locales/en/app.ftl"),
+    },
+    Spec {
+        code: "es",
+        label: "Español",
+        hl: "es",
+        tags: &["es", "espanol", "español", "spanish", "castellano"],
+        source: include_str!("../assets/locales/es/app.ftl"),
+    },
+    Spec {
+        code: "pt-BR",
+        label: "Português (Brasil)",
+        hl: "pt",
+        tags: &["pt", "português", "portugues", "portuguese"],
+        source: include_str!("../assets/locales/pt-BR/app.ftl"),
+    },
+    Spec {
+        code: "fr",
+        label: "Français",
+        hl: "fr",
+        tags: &["fr", "français", "francais", "french"],
+        source: include_str!("../assets/locales/fr/app.ftl"),
+    },
+    Spec {
+        code: "de",
+        label: "Deutsch",
+        hl: "de",
+        tags: &["de", "deutsch", "german"],
+        source: include_str!("../assets/locales/de/app.ftl"),
+    },
+    Spec {
+        code: "it",
+        label: "Italiano",
+        hl: "it",
+        tags: &["it", "italiano", "italian"],
+        source: include_str!("../assets/locales/it/app.ftl"),
+    },
+    Spec {
+        code: "ru",
+        label: "Русский",
+        hl: "ru",
+        tags: &["ru", "русский", "russian"],
+        source: include_str!("../assets/locales/ru/app.ftl"),
+    },
+    Spec {
+        code: "tr",
+        label: "Türkçe",
+        hl: "tr",
+        tags: &["tr", "türkçe", "turkce", "turkish"],
+        source: include_str!("../assets/locales/tr/app.ftl"),
+    },
+    Spec {
+        code: "id",
+        label: "Bahasa Indonesia",
+        hl: "id",
+        tags: &["id", "in", "bahasa indonesia", "indonesia", "indonesian"],
+        source: include_str!("../assets/locales/id/app.ftl"),
+    },
+    Spec {
+        code: "ja",
+        label: "日本語",
+        hl: "ja",
+        tags: &["ja", "日本語", "japanese"],
+        source: include_str!("../assets/locales/ja/app.ftl"),
+    },
+    Spec {
+        code: "ko",
+        label: "한국어",
+        hl: "ko",
+        tags: &["ko", "한국어", "korean"],
+        source: include_str!("../assets/locales/ko/app.ftl"),
+    },
+    Spec {
+        code: "zh-CN",
+        label: "简体中文",
+        hl: "zh-CN",
+        tags: &["zh", "简体中文", "中文", "chinese"],
+        source: include_str!("../assets/locales/zh-CN/app.ftl"),
+    },
+];
 
-// Per-thread bundle pair, built once on first use: `FluentBundle`
-// is deliberately `!Send` (memoized formatters), and every lookup
-// here runs on the calling thread, so thread-locals are the honest
-// home for them (no lock, no rebuild per string).
+// Per-thread bundles, built once on first use: `FluentBundle` is
+// deliberately `!Send` (memoized formatters), and every lookup here
+// runs on the calling thread, so thread-locals are the honest home
+// for them (no lock, no rebuild per string).
 thread_local! {
-    static BUNDLES: (FluentBundle<FluentResource>, FluentBundle<FluentResource>) = {
-        (load_bundle(langid!("en"), en_source()), load_bundle(langid!("es"), es_source()))
-    };
+    static BUNDLES: Vec<FluentBundle<FluentResource>> = SPECS
+        .iter()
+        .map(|spec| load_bundle(spec.code.parse().expect("valid locale code"), spec.source))
+        .collect();
 }
 
 /// Parse one catalog; a broken `.ftl` file is a programming error and
-/// fails fast at first use (tests render views in both languages).
+/// fails fast at first use (tests render views in every language).
 fn load_bundle(locale: LanguageIdentifier, src: &'static str) -> FluentBundle<FluentResource> {
     let resource = FluentResource::try_new(src.to_string()).expect("valid app.ftl catalog");
     let mut bundle = FluentBundle::new(vec![locale]);
@@ -55,6 +151,20 @@ fn load_bundle(locale: LanguageIdentifier, src: &'static str) -> FluentBundle<Fl
     bundle
 }
 
+/// A placeable value: plain counts go in as numbers so catalogs can
+/// pick plural forms (`{ $n -> [one] ... *[other] ... }`); everything
+/// else (titles, ids, `007`) stays text.
+fn arg_value(value: &str) -> FluentValue<'_> {
+    let canonical = !value.is_empty()
+        && value.len() <= 15
+        && value.bytes().all(|b| b.is_ascii_digit())
+        && (value == "0" || !value.starts_with('0'));
+    match value.parse::<i64>() {
+        Ok(n) if canonical => FluentValue::from(n),
+        _ => FluentValue::from(value),
+    }
+}
+
 /// UI language: persisted in SQLite (`language` pref), defaulting to
 /// the system locale on first launch. Applies instantly (views read it
 /// every frame, so no relaunch is needed).
@@ -63,9 +173,39 @@ pub enum Language {
     #[default]
     English,
     Spanish,
+    Portuguese,
+    French,
+    German,
+    Italian,
+    Russian,
+    Turkish,
+    Indonesian,
+    Japanese,
+    Korean,
+    ChineseSimplified,
 }
 
 impl Language {
+    /// Every language, in picker order.
+    pub const ALL: [Language; 12] = [
+        Self::English,
+        Self::Spanish,
+        Self::Portuguese,
+        Self::French,
+        Self::German,
+        Self::Italian,
+        Self::Russian,
+        Self::Turkish,
+        Self::Indonesian,
+        Self::Japanese,
+        Self::Korean,
+        Self::ChineseSimplified,
+    ];
+
+    fn spec(self) -> &'static Spec {
+        &SPECS[self as usize]
+    }
+
     /// Format one message from one bundle (`None` when the id is
     /// missing there).
     fn format_one(
@@ -77,7 +217,7 @@ impl Language {
         let pattern = message.value()?;
         let mut errors = Vec::new();
         let value = bundle.format_pattern(pattern, args, &mut errors);
-        // Tests render views in both languages, so a bad placeable or
+        // Tests render views in every language, so a bad placeable or
         // a missing arg fails there, not in a user's face.
         debug_assert!(errors.is_empty(), "fluent {id}: {errors:?}");
         Some(value.into_owned())
@@ -93,94 +233,90 @@ impl Language {
         Self::format_one(primary, id, args).or_else(|| Self::format_one(fallback, id, args))
     }
 
-    /// Resolve a plain message id, falling back to English and then
-    /// to the id itself (a missing key degrades to English, never to
-    /// blank).
-    fn tr(&self, id: &str) -> String {
-        BUNDLES.with(|both| {
-            let (primary, fallback) = match self {
-                Self::English => (&both.0, &both.0),
-                Self::Spanish => (&both.1, &both.0),
-            };
-            Self::resolve_in(primary, fallback, id, None).unwrap_or_else(|| id.to_string())
+    /// Resolve a message (with optional `$placeable` arguments),
+    /// falling back to English and then to the id itself (a missing
+    /// key degrades to English, never to blank).
+    fn resolve(self, id: &str, args: Option<&FluentArgs<'_>>) -> String {
+        BUNDLES.with(|all| {
+            Self::resolve_in(&all[self as usize], &all[0], id, args)
+                .unwrap_or_else(|| id.to_string())
         })
+    }
+
+    /// Resolve a plain message id.
+    fn tr(&self, id: &str) -> String {
+        self.resolve(id, None)
     }
 
     /// Resolve a message with `$placeable` arguments (same fallback).
     fn tr_args(&self, id: &str, args: &[(&str, &str)]) -> String {
         let mut map = FluentArgs::new();
         for (key, value) in args {
-            map.set(*key, FluentValue::from(*value));
+            map.set(*key, arg_value(value));
         }
-        BUNDLES.with(|both| {
-            let (primary, fallback) = match self {
-                Self::English => (&both.0, &both.0),
-                Self::Spanish => (&both.1, &both.0),
-            };
-            Self::resolve_in(primary, fallback, id, Some(&map)).unwrap_or_else(|| id.to_string())
-        })
+        self.resolve(id, Some(&map))
     }
 
-    /// Picker rows: native names, shared by the Settings picker.
-    pub const ALL_LABELS: [&'static str; 2] = ["English", "Español"];
-    /// Picker label: language names stay in their own language, same
-    /// in both modes (standard picker convention).
+    /// Picker label: language names stay in their own language, the
+    /// same whatever the UI language (standard picker convention).
     pub fn label(self) -> &'static str {
-        match self {
-            Self::English => "English",
-            Self::Spanish => "Español",
-        }
+        self.spec().label
     }
 
-    /// Stored pref value (`en` / `es`).
+    /// Stored pref value (`en`, `es`, `pt-BR`, ...).
     pub fn stored(self) -> &'static str {
-        match self {
-            Self::English => "en",
-            Self::Spanish => "es",
-        }
+        self.spec().code
     }
 
     /// Parse a stored value, picker label, or locale-ish tag; unknown
     /// input falls back to English (prefs must never break the UI).
     pub fn parse(raw: &str) -> Self {
-        match raw.trim().to_lowercase().as_str() {
-            "es" | "espanol" | "español" | "spanish" | "castellano" => Self::Spanish,
-            _ => Self::from_locale_value(raw),
-        }
+        let key = raw.trim().to_lowercase();
+        Self::ALL
+            .into_iter()
+            .find(|lang| {
+                let spec = lang.spec();
+                spec.code.eq_ignore_ascii_case(&key)
+                    || spec.label.to_lowercase() == key
+                    || spec.tags.contains(&key.as_str())
+            })
+            .unwrap_or_else(|| Self::from_locale_value(raw))
     }
 
-    /// Match a locale value (`es_ES.UTF-8`, `es`, `en_US`): the part
-    /// before any `:`, `_`, `.` or `@` decides; `es` anywhere in that
-    /// tag means Spanish. Pure so tests can pin it without env mutation.
+    /// Match a locale value (`es_ES.UTF-8`, `pt-BR`, `zh_TW`, `en_US`):
+    /// the part before any `:`, `_`, `.`, `-` or `@` decides. Every
+    /// Chinese locale gets Simplified Chinese (the one Chinese catalog),
+    /// every Portuguese one Brazilian Portuguese. Pure so tests can pin
+    /// it without env mutation.
     pub fn from_locale_value(value: &str) -> Self {
         let tag = value
             .split(':')
             .next()
             .unwrap_or("")
-            .split(['_', '.', '@'])
+            .split(['_', '.', '@', '-'])
             .next()
             .unwrap_or("")
             .trim()
             .to_lowercase();
-        if tag == "es" || tag.starts_with("es-") {
-            Self::Spanish
-        } else {
-            Self::English
+        if tag.is_empty() {
+            return Self::English;
         }
+        Self::ALL
+            .into_iter()
+            .find(|lang| lang.spec().tags.contains(&tag.as_str()))
+            .unwrap_or(Self::English)
     }
 
-    /// First-launch default from the system locale (`LANGUAGE`, then
-    /// `LC_ALL`, `LC_MESSAGES`, then `LANG`): Spanish when the tag is
-    /// `es`, English otherwise (including unset/unreadable).
     /// Innertube `hl` code: server-side shelf titles and subtitles
     /// come back in the UI language.
     pub fn hl(self) -> &'static str {
-        match self {
-            Self::English => "en",
-            Self::Spanish => "es",
-        }
+        self.spec().hl
     }
 
+    /// First-launch default from the system locale (`LANGUAGE`, then
+    /// `LC_ALL`, `LC_MESSAGES`, then `LANG`): the first tag the app
+    /// has a catalog for, English otherwise (including unset or
+    /// unreadable).
     pub fn system_default() -> Self {
         for key in ["LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG"] {
             if let Ok(value) = std::env::var(key) {
@@ -214,16 +350,18 @@ impl Language {
         }
     }
 
-    /// Release status filter: only failures surface. English keys on
-    /// "fail"; Spanish on its own failure words. The two lists are
-    /// pinned to the same verdicts by test: info lines (queued,
-    /// cleared, gone-air honest notes) stay silent in both.
+    /// Release status filter: only failures surface. Each catalog
+    /// lists its own failure words (`failure-markers`, comma separated,
+    /// lowercase): every failure message contains one, no info line
+    /// does (queued, cleared, gone-air honest notes stay silent). A
+    /// test pins the same verdicts in every language.
     pub fn is_failure_line(self, status: &str) -> bool {
         let lower = status.to_lowercase();
-        match self {
-            Self::English => lower.contains("fail"),
-            Self::Spanish => lower.contains("fall") || lower.contains("error"),
-        }
+        self.tr("failure-markers")
+            .split(',')
+            .map(str::trim)
+            .filter(|m| !m.is_empty())
+            .any(|m| lower.contains(m))
     }
 
     /// Relative sync time (`never`, `just now`, `5m ago` ...).
@@ -271,26 +409,28 @@ impl Language {
     pub fn nav_search(self) -> String {
         self.tr("nav-search")
     }
+    pub(crate) fn history_header(self, header: &crate::views_search::HistoryHeader) -> String {
+        use crate::views_search::HistoryHeader as H;
+        match header {
+            H::Bucket(s) => self.history_section(s),
+            H::LastWeek => self.tr("history-last-week"),
+            H::Named(name) => name.clone(),
+        }
+    }
+    pub fn history_songs(self, total: usize) -> String {
+        self.tr_args("history-songs", &[("total", &total.to_string())])
+    }
     pub fn nav_history(self) -> String {
         self.tr("nav-history")
     }
-    pub fn search_placeholder(self) -> &'static str {
-        match self {
-            Self::English => "Search YouTube Music…",
-            Self::Spanish => "Buscar en YouTube Music…",
-        }
+    pub fn search_placeholder(self) -> String {
+        self.tr("search-placeholder")
     }
-    pub fn history_filter_placeholder(self) -> &'static str {
-        match self {
-            Self::English => "Search history…",
-            Self::Spanish => "Buscar en el historial…",
-        }
+    pub fn history_filter_placeholder(self) -> String {
+        self.tr("history-filter-placeholder")
     }
-    pub fn playlist_filter_placeholder(self) -> &'static str {
-        match self {
-            Self::English => "Search in playlist…",
-            Self::Spanish => "Buscar en la lista…",
-        }
+    pub fn playlist_filter_placeholder(self) -> String {
+        self.tr("playlist-filter-placeholder")
     }
     /// Text field right-click menu: Cut, Copy, Paste, Select all.
     pub fn edit_menu_labels(self) -> [String; 4] {
@@ -482,6 +622,36 @@ impl Language {
     pub fn mini_close(self) -> String {
         self.tr("mini-close")
     }
+    pub fn np_song(self) -> String {
+        self.tr("np-song")
+    }
+    pub fn np_video(self) -> String {
+        self.tr("np-video")
+    }
+    pub fn video_fullscreen(self) -> String {
+        self.tr("video-fullscreen")
+    }
+    pub fn video_exit_fullscreen(self) -> String {
+        self.tr("video-exit-fullscreen")
+    }
+    pub fn video_pip(self) -> String {
+        self.tr("video-pip")
+    }
+    pub fn video_pip_back(self) -> String {
+        self.tr("video-pip-back")
+    }
+    pub fn video_pip_title(self) -> String {
+        self.tr("video-pip-title")
+    }
+    pub fn video_in_pip(self) -> String {
+        self.tr("video-in-pip")
+    }
+    pub fn video_play_here(self) -> String {
+        self.tr("video-play-here")
+    }
+    pub fn video_quality(self) -> String {
+        self.tr("video-quality")
+    }
     pub fn nothing_queued(self) -> String {
         self.tr("nothing-queued")
     }
@@ -611,6 +781,15 @@ impl Language {
     pub fn playlist_meta(self, n: usize, time: &str) -> String {
         self.tr_args("playlist-meta", &[("n", &n.to_string()), ("time", time)])
     }
+    /// Playlist header info tooltip: songs YouTube Music counts but
+    /// cannot play (private or removed videos).
+    pub fn playlist_unavailable(self, n: usize) -> String {
+        if n == 1 {
+            self.tr("playlist-unavailable-one")
+        } else {
+            self.tr_args("playlist-unavailable-other", &[("n", &n.to_string())])
+        }
+    }
     /// Song vs video kind tag for rows (same separator as Playing status).
     pub fn track_kind(self, is_video: bool) -> String {
         if is_video {
@@ -655,7 +834,13 @@ impl Language {
     pub fn album_sub(self, artist: &str) -> String {
         self.tr_args("album-sub", &[("artist", artist)])
     }
+    /// "Playlist · author · detail"; with no author (Home cards, whose
+    /// subtitle already reads "Playlist · Made for you · 100 songs"),
+    /// the detail alone, never an empty " · · " gap.
     pub fn playlist_sub_full(self, author: &str, detail: &str) -> String {
+        if author.trim().is_empty() && !detail.trim().is_empty() {
+            return detail.trim().to_string();
+        }
         self.tr_args(
             "playlist-sub-full",
             &[("author", author), ("detail", detail)],
@@ -678,8 +863,8 @@ impl Language {
     pub fn shelf_more(self) -> String {
         self.tr("shelf-more")
     }
-    pub fn show_more(self) -> String {
-        self.tr("show-more")
+    pub fn show_all(self) -> String {
+        self.tr("show-all")
     }
     pub fn show_more_older(self, n: usize) -> String {
         self.tr_args("show-more-older", &[("n", &n.to_string())])
@@ -758,6 +943,9 @@ impl Language {
     pub fn fail_unsubscribe(self, name: &str) -> String {
         self.tr_args("fail-unsubscribe", &[("name", name)])
     }
+    pub fn fail_remove_search_history(self, query: &str) -> String {
+        self.tr_args("fail-remove-search-history", &[("query", query)])
+    }
     pub fn fail_hide_artist(self, name: &str) -> String {
         self.tr_args("fail-hide-artist", &[("name", name)])
     }
@@ -794,9 +982,6 @@ impl Language {
     pub fn remove_from_queue(self) -> String {
         self.tr("remove-from-queue")
     }
-    pub fn remove_from_autoplay(self) -> String {
-        self.tr("remove-from-autoplay")
-    }
     pub fn shuffle_play(self) -> String {
         self.tr("shuffle-play")
     }
@@ -815,26 +1000,21 @@ impl Language {
     pub fn rename_playlist_cancel(self) -> String {
         self.tr("rename-playlist-cancel")
     }
-    pub fn rename_playlist_placeholder(self) -> &'static str {
-        match self {
-            Self::English => "New name…",
-            Self::Spanish => "Nuevo nombre…",
-        }
-    }
-    pub fn playlists_toggle(self, n: usize) -> String {
-        self.tr_args("playlists-toggle", &[("n", &n.to_string())])
+    pub fn rename_playlist_placeholder(self) -> String {
+        self.tr("rename-playlist-placeholder")
     }
     pub fn add_to_playlist(self) -> String {
         self.tr("add-to-playlist")
     }
-    pub fn flyout_tap_add(self) -> String {
-        self.tr("flyout-tap-add")
+    // Add to playlist dialog.
+    pub fn save_search(self) -> String {
+        self.tr("save-search")
     }
-    pub fn flyout_tap_remove(self) -> String {
-        self.tr("flyout-tap-remove")
+    pub fn save_no_match(self, query: &str) -> String {
+        self.tr_args("save-no-match", &[("query", query)])
     }
-    pub fn flyout_all_added(self) -> String {
-        self.tr("flyout-all-added")
+    pub fn save_done(self) -> String {
+        self.tr("save-done")
     }
     pub fn no_playlists_menu(self) -> String {
         self.tr("no-playlists-menu")
@@ -860,6 +1040,60 @@ impl Language {
             "delete-playlist-body",
             &[("title", title), ("n", &n.to_string())],
         )
+    }
+    pub fn import_choice_title(self) -> String {
+        self.tr("import-choice-title")
+    }
+    pub fn import_choice_body(self, favorites: usize, playlists: usize) -> String {
+        self.tr_args(
+            "import-choice-body",
+            &[
+                ("favorites", &favorites.to_string()),
+                ("playlists", &playlists.to_string()),
+            ],
+        )
+    }
+    pub fn import_choice_keep(self) -> String {
+        self.tr("import-choice-keep")
+    }
+    pub fn import_choice_keep_hint(self) -> String {
+        self.tr("import-choice-keep-hint")
+    }
+    pub fn import_choice_fresh(self) -> String {
+        self.tr("import-choice-fresh")
+    }
+    pub fn import_choice_fresh_hint(self) -> String {
+        self.tr("import-choice-fresh-hint")
+    }
+    pub fn import_choice_cancel(self) -> String {
+        self.tr("import-choice-cancel")
+    }
+    pub fn playlist_synced(self) -> String {
+        self.tr("playlist-synced")
+    }
+    pub fn playlist_synced_offline(self) -> String {
+        self.tr("playlist-synced-offline")
+    }
+    pub fn playlist_uploading(self) -> String {
+        self.tr("playlist-uploading")
+    }
+    pub fn playlist_local(self) -> String {
+        self.tr("playlist-local")
+    }
+    pub fn upload_playlist(self) -> String {
+        self.tr("upload-playlist")
+    }
+    pub fn stop_playlist_sync(self) -> String {
+        self.tr("stop-playlist-sync")
+    }
+    pub fn playlist_sync_stopped(self, title: &str) -> String {
+        self.tr_args("playlist-sync-stopped", &[("title", title)])
+    }
+    pub fn upload_needs_signin(self) -> String {
+        self.tr("upload-needs-signin")
+    }
+    pub fn uploading_playlist(self, title: &str) -> String {
+        self.tr_args("uploading-playlist", &[("title", title)])
     }
     pub fn keep_playlist(self) -> String {
         self.tr("keep-playlist")
@@ -909,6 +1143,12 @@ impl Language {
     }
     pub fn report_plays_hint(self) -> String {
         self.tr("report-plays-hint")
+    }
+    pub fn hide_explicit_label(self) -> String {
+        self.tr("hide-explicit-label")
+    }
+    pub fn hide_explicit_hint(self) -> String {
+        self.tr("hide-explicit-hint")
     }
     pub fn appearance_section(self) -> String {
         self.tr("appearance-section")
@@ -994,35 +1234,20 @@ impl Language {
     pub fn enable_scrobbling(self) -> String {
         self.tr("enable-scrobbling")
     }
-    pub fn scrobble_user_placeholder(self) -> &'static str {
-        match self {
-            Self::English => "Display name (informational)…",
-            Self::Spanish => "Nombre visible (informativo)…",
-        }
+    pub fn scrobble_user_placeholder(self) -> String {
+        self.tr("scrobble-user-placeholder")
     }
-    pub fn scrobble_lb_placeholder(self) -> &'static str {
-        match self {
-            Self::English => "ListenBrainz token…",
-            Self::Spanish => "Token de ListenBrainz…",
-        }
+    pub fn scrobble_lb_placeholder(self) -> String {
+        self.tr("scrobble-lb-placeholder")
     }
-    pub fn scrobble_fm_key_placeholder(self) -> &'static str {
-        match self {
-            Self::English => "Last.fm API key…",
-            Self::Spanish => "Clave API de Last.fm…",
-        }
+    pub fn scrobble_fm_key_placeholder(self) -> String {
+        self.tr("scrobble-fm-key-placeholder")
     }
-    pub fn scrobble_fm_secret_placeholder(self) -> &'static str {
-        match self {
-            Self::English => "Last.fm shared secret…",
-            Self::Spanish => "Secreto compartido de Last.fm…",
-        }
+    pub fn scrobble_fm_secret_placeholder(self) -> String {
+        self.tr("scrobble-fm-secret-placeholder")
     }
-    pub fn scrobble_fm_sk_placeholder(self) -> &'static str {
-        match self {
-            Self::English => "Last.fm session key…",
-            Self::Spanish => "Clave de sesión de Last.fm…",
-        }
+    pub fn scrobble_fm_sk_placeholder(self) -> String {
+        self.tr("scrobble-fm-sk-placeholder")
     }
     pub fn done_button(self) -> String {
         self.tr("done-button")
@@ -1737,6 +1962,17 @@ impl Language {
     pub fn fail_signin(self) -> String {
         self.tr("fail-signin")
     }
+    /// `label` with a hint appended when `detail` is a cause users
+    /// can act on: today YouTube's "unusual traffic" block (wait a few
+    /// minutes). Other failures keep the bare label.
+    pub fn with_failure_hint(self, label: String, detail: &str) -> String {
+        #[cfg(feature = "innertube")]
+        if yutu_core::ytm_token::is_rate_limited(detail) {
+            return format!("{label} · {}", self.tr("fail-hint-rate-limited"));
+        }
+        let _ = detail;
+        label
+    }
     pub fn fail_check(self) -> String {
         self.tr("fail-check")
     }
@@ -1779,7 +2015,145 @@ impl Language {
     pub fn scrobbled_to(self, target: &str) -> String {
         self.tr_args("scrobbled-to", &[("target", target)])
     }
+    // Info dialogs and the lyrics credits footnote.
+    pub fn song_info(self) -> String {
+        self.tr("song-info")
+    }
+    pub fn album_info(self) -> String {
+        self.tr("album-info")
+    }
+    pub fn artist_info(self) -> String {
+        self.tr("artist-info")
+    }
+    pub fn info_credits(self) -> String {
+        self.tr("info-credits")
+    }
+    pub fn info_loading(self) -> String {
+        self.tr("info-loading")
+    }
+    pub fn info_no_credits(self) -> String {
+        self.tr("info-no-credits")
+    }
+    pub fn info_no_details(self) -> String {
+        self.tr("info-no-details")
+    }
+    pub fn info_failed(self) -> String {
+        self.tr("info-failed")
+    }
+    pub fn info_album(self) -> String {
+        self.tr("info-album")
+    }
+    pub fn info_artist(self) -> String {
+        self.tr("info-artist")
+    }
+    pub fn info_length(self) -> String {
+        self.tr("info-length")
+    }
+    pub fn info_plays(self) -> String {
+        self.tr("info-plays")
+    }
+    pub fn info_audio(self) -> String {
+        self.tr("info-audio")
+    }
+    pub fn info_type(self) -> String {
+        self.tr("info-type")
+    }
+    pub fn info_type_song(self) -> String {
+        self.tr("info-type-song")
+    }
+    pub fn info_type_video(self) -> String {
+        self.tr("info-type-video")
+    }
+    pub fn info_explicit(self) -> String {
+        self.tr("info-explicit")
+    }
+    pub fn info_release(self) -> String {
+        self.tr("info-release")
+    }
+    pub fn info_tracks(self) -> String {
+        self.tr("info-tracks")
+    }
+    pub fn info_audience(self) -> String {
+        self.tr("info-audience")
+    }
+    pub fn info_views(self) -> String {
+        self.tr("info-views")
+    }
+    pub fn info_subscribers(self) -> String {
+        self.tr("info-subscribers")
+    }
+    pub fn info_about(self) -> String {
+        self.tr("info-about")
+    }
+    pub fn info_close(self) -> String {
+        self.tr("info-close")
+    }
     // Cast picker and session.
+    pub fn recognize_song(self) -> String {
+        self.tr("recognize-song")
+    }
+    pub fn recognize_this_computer(self) -> String {
+        self.tr("recognize-this-computer")
+    }
+    pub fn recognize_microphone(self) -> String {
+        self.tr("recognize-microphone")
+    }
+    /// What the dialog asks for, per source.
+    pub fn recognize_hint(self, mic: bool) -> String {
+        self.tr(if mic {
+            "recognize-hint-mic"
+        } else {
+            "recognize-hint-system"
+        })
+    }
+    pub fn recognize_listen(self) -> String {
+        self.tr("recognize-listen")
+    }
+    pub fn recognize_listen_again(self) -> String {
+        self.tr("recognize-listen-again")
+    }
+    pub fn recognize_listening(self) -> String {
+        self.tr("recognize-listening")
+    }
+    pub fn recognize_paused_note(self) -> String {
+        self.tr("recognize-paused-note")
+    }
+    pub fn recognize_stop(self) -> String {
+        self.tr("recognize-stop")
+    }
+    pub fn recognize_no_match(self) -> String {
+        self.tr("recognize-no-match")
+    }
+    pub fn recognize_no_match_hint(self) -> String {
+        self.tr("recognize-no-match-hint")
+    }
+    pub fn recognize_unsupported_system(self) -> String {
+        self.tr("recognize-unsupported-system")
+    }
+    pub fn recognize_unsupported_mic(self) -> String {
+        self.tr("recognize-unsupported-mic")
+    }
+    pub fn recognize_no_device(self) -> String {
+        self.tr("recognize-no-device")
+    }
+    pub fn recognize_nothing_playing(self) -> String {
+        self.tr("recognize-nothing-playing")
+    }
+    pub fn recognize_nothing_heard(self) -> String {
+        self.tr("recognize-nothing-heard")
+    }
+    pub fn recognize_offline(self) -> String {
+        self.tr("recognize-offline")
+    }
+    pub fn recognize_rate_limited(self, secs: u64) -> String {
+        self.tr_args("recognize-rate-limited", &[("secs", &secs.to_string())])
+    }
+    pub fn recognize_recorder_failed(self) -> String {
+        self.tr("recognize-recorder-failed")
+    }
+    pub fn recognize_privacy(self) -> String {
+        self.tr("recognize-privacy")
+    }
     pub fn cast_to_device(self) -> String {
         self.tr("cast-to-device")
     }
@@ -1850,46 +2224,261 @@ impl Language {
 mod tests {
     use super::*;
 
-    /// Message ids declared in a catalog source (top-level `id =` lines).
-    fn catalog_ids(src: &str) -> Vec<String> {
-        src.lines()
-            .filter_map(|l| {
-                let l = l.trim();
-                if l.is_empty() || l.starts_with('#') {
-                    return None;
+    #[cfg(feature = "innertube")]
+    #[test]
+    fn rate_limit_failures_say_why_in_every_language() {
+        let detail = format!(
+            "connect failed: {} (HTTP 302)",
+            yutu_core::ytm_token::RATE_LIMITED
+        );
+        for lang in Language::ALL {
+            let label = lang.fail_live_top();
+            let line = lang.with_failure_hint(label.clone(), &detail);
+            assert!(line.starts_with(&label), "{line}");
+            assert!(line.len() > label.len() + 3, "{line}");
+            // Still classified as a failure, so release builds show it.
+            assert!(lang.is_failure_line(&line), "{line}");
+            // Other failures keep the bare label.
+            assert_eq!(lang.with_failure_hint(label.clone(), "timed out"), label);
+        }
+    }
+
+    /// Messages declared in a catalog source: top-level `id = value`
+    /// lines, with indented continuation lines (selector variants)
+    /// joined to their message.
+    fn catalog_messages(src: &str) -> Vec<(String, String)> {
+        let mut out: Vec<(String, String)> = vec![];
+        for line in src.lines() {
+            if line.starts_with(' ') {
+                if let Some((_, value)) = out.last_mut() {
+                    value.push('\n');
+                    value.push_str(line);
                 }
-                l.split_once(" = ").map(|(id, _)| id.trim().to_string())
+                continue;
+            }
+            let line = line.trim();
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            if let Some((id, value)) = line.split_once(" = ") {
+                out.push((id.trim().to_string(), value.to_string()));
+            } else if let Some(id) = line.strip_suffix(" =") {
+                out.push((id.trim().to_string(), String::new()));
+            }
+        }
+        out
+    }
+
+    fn catalog_ids(src: &str) -> Vec<String> {
+        catalog_messages(src)
+            .into_iter()
+            .map(|(id, _)| id)
+            .collect()
+    }
+
+    /// `$variables` a message refers to.
+    fn variables(value: &str) -> std::collections::BTreeSet<String> {
+        value
+            .split('$')
+            .skip(1)
+            .map(|rest| {
+                rest.chars()
+                    .take_while(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
+                    .collect::<String>()
             })
+            .filter(|name| !name.is_empty())
             .collect()
     }
 
     #[test]
     fn catalogs_parse_without_duplicates() {
-        for src in [en_source(), es_source()] {
-            let ids = catalog_ids(src);
+        for spec in &SPECS {
+            let ids = catalog_ids(spec.source);
             let mut seen = std::collections::HashSet::new();
             for id in &ids {
-                assert!(seen.insert(id.clone()), "duplicate message id: {id}");
+                assert!(
+                    seen.insert(id.clone()),
+                    "{}: duplicate message id: {id}",
+                    spec.code
+                );
             }
             assert!(!ids.is_empty());
         }
     }
 
     #[test]
-    fn every_english_key_exists_in_spanish() {
-        let en = catalog_ids(en_source());
-        let es: std::collections::HashSet<String> = catalog_ids(es_source()).into_iter().collect();
-        let mut missing = vec![];
-        for id in &en {
-            if !es.contains(id) {
-                // A missing key degrades to English at runtime; the
-                // test keeps the catalogs in lockstep instead.
-                missing.push(id.clone());
+    fn every_catalog_has_exactly_the_english_keys() {
+        let en = catalog_ids(SPECS[0].source);
+        for spec in &SPECS[1..] {
+            let ids: std::collections::HashSet<String> =
+                catalog_ids(spec.source).into_iter().collect();
+            // A missing key degrades to English at runtime; the test
+            // keeps the catalogs in lockstep instead.
+            let missing: Vec<&String> = en.iter().filter(|id| !ids.contains(*id)).collect();
+            assert!(
+                missing.is_empty(),
+                "missing in {}/app.ftl: {missing:?}",
+                spec.code
+            );
+            // No strays either: translators work from the English file.
+            assert_eq!(ids.len(), en.len(), "{} catalog has extra keys", spec.code);
+        }
+    }
+
+    #[test]
+    fn every_catalog_keeps_the_english_placeables() {
+        let en: std::collections::HashMap<String, String> =
+            catalog_messages(SPECS[0].source).into_iter().collect();
+        for spec in &SPECS[1..] {
+            for (id, value) in catalog_messages(spec.source) {
+                let Some(en_value) = en.get(&id) else {
+                    continue;
+                };
+                assert_eq!(
+                    variables(&value),
+                    variables(en_value),
+                    "{}: {id} must use the English placeables",
+                    spec.code
+                );
             }
         }
-        assert!(missing.is_empty(), "missing in es/app.ftl: {missing:?}");
-        // No strays either: translators work from the English file.
-        assert_eq!(es.len(), en.len(), "es catalog has extra keys");
+    }
+
+    #[test]
+    fn every_message_formats_cleanly_in_every_language() {
+        for lang in Language::ALL {
+            for (id, value) in catalog_messages(lang.spec().source) {
+                let vars = variables(&value);
+                let pairs: Vec<(&str, &str)> = vars.iter().map(|v| (v.as_str(), "3")).collect();
+                let one: Vec<(&str, &str)> = vars.iter().map(|v| (v.as_str(), "1")).collect();
+                for args in [&pairs, &one] {
+                    let text = lang.tr_args(&id, args);
+                    assert!(!text.trim().is_empty(), "{lang:?}: {id} is blank");
+                    assert!(
+                        !text.contains('$'),
+                        "{lang:?}: {id} leaks a placeable: {text}"
+                    );
+                }
+            }
+        }
+    }
+
+    /// English message ids under a `## Statuses` / `## Errors`
+    /// header: the lines the release status filter reads.
+    fn status_ids() -> std::collections::HashSet<String> {
+        let mut out = std::collections::HashSet::new();
+        let mut in_status = false;
+        for line in SPECS[0].source.lines() {
+            if let Some(head) = line.strip_prefix("## ") {
+                in_status = head.starts_with("Statuses") || head.starts_with("Errors");
+            } else if in_status {
+                if let Some((id, _)) = line.split_once(" = ") {
+                    out.insert(id.trim().to_string());
+                }
+            }
+        }
+        out
+    }
+
+    /// Release builds show only failure lines, found by each
+    /// catalog's `failure-markers`: every message that is a failure in
+    /// English is one in every language, and no status line that is
+    /// not one in English turns into one.
+    #[test]
+    fn failure_markers_give_the_english_verdict_for_every_message() {
+        let en: std::collections::HashMap<String, String> =
+            catalog_messages(SPECS[0].source).into_iter().collect();
+        let status = status_ids();
+        assert!(status.contains("fail-search") && status.contains("queued-tracks"));
+        for lang in Language::ALL {
+            let mut wrong = vec![];
+            for (id, value) in catalog_messages(lang.spec().source) {
+                if id == "failure-markers" {
+                    continue;
+                }
+                let en_value = &en[&id];
+                let expected = Language::English.is_failure_line(en_value);
+                let checked = expected || status.contains(&id);
+                if checked && lang.is_failure_line(&value) != expected {
+                    wrong.push(format!("{id} (failure in English: {expected}): {value}"));
+                }
+            }
+            assert!(
+                wrong.is_empty(),
+                "{lang:?} failure verdicts differ:\n{}",
+                wrong.join("\n")
+            );
+        }
+    }
+
+    #[test]
+    fn every_language_round_trips_its_code_label_and_locale() {
+        for lang in Language::ALL {
+            assert_eq!(Language::parse(lang.stored()), lang);
+            assert_eq!(Language::parse(lang.label()), lang);
+            assert_eq!(SPECS[lang as usize].code, lang.stored());
+            let tag = lang.spec().tags[0];
+            assert_eq!(Language::from_locale_value(&format!("{tag}.UTF-8")), lang);
+            assert_ne!(lang.tr("failure-markers").trim(), "", "{lang:?}");
+        }
+        assert_eq!(
+            Language::from_locale_value("pt_BR.UTF-8"),
+            Language::Portuguese
+        );
+        assert_eq!(
+            Language::from_locale_value("pt_PT.UTF-8"),
+            Language::Portuguese
+        );
+        assert_eq!(
+            Language::from_locale_value("zh_CN.UTF-8"),
+            Language::ChineseSimplified
+        );
+        assert_eq!(
+            Language::from_locale_value("zh-Hans"),
+            Language::ChineseSimplified
+        );
+        assert_eq!(Language::from_locale_value("de_AT@euro"), Language::German);
+        assert_eq!(
+            Language::from_locale_value("ja_JP.UTF-8"),
+            Language::Japanese
+        );
+        assert_eq!(
+            Language::from_locale_value("nl_NL.UTF-8"),
+            Language::English
+        );
+        assert_eq!(Language::from_locale_value("C"), Language::English);
+        assert_eq!(Language::parse("pt-br"), Language::Portuguese);
+        assert_eq!(Language::Portuguese.hl(), "pt");
+        assert_eq!(Language::ChineseSimplified.hl(), "zh-CN");
+    }
+
+    #[test]
+    fn counts_reach_catalogs_as_numbers_and_text_stays_text() {
+        assert!(matches!(arg_value("3"), FluentValue::Number(_)));
+        assert!(matches!(arg_value("0"), FluentValue::Number(_)));
+        for text in ["007", "", "Gym", "3a", "-1", "12345678901234567890"] {
+            assert!(matches!(arg_value(text), FluentValue::String(_)), "{text}");
+        }
+        // Numbers print as written (no grouping, no decimals).
+        let mut b = FluentBundle::new(vec!["ru".parse().unwrap()]);
+        b.set_use_isolating(false);
+        b.add_resource(
+            FluentResource::try_new(
+                "n = { $n -> \n    [one] { $n } песня\n    [few] { $n } песни\n   *[many] { $n } песен\n}\n"
+                    .to_string(),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        let fmt = |n: &str| {
+            let mut args = FluentArgs::new();
+            args.set("n", arg_value(n));
+            Language::format_one(&b, "n", Some(&args)).unwrap()
+        };
+        assert_eq!(fmt("1"), "1 песня");
+        assert_eq!(fmt("3"), "3 песни");
+        assert_eq!(fmt("5"), "5 песен");
+        assert_eq!(fmt("2026"), "2026 песен");
     }
 
     #[test]

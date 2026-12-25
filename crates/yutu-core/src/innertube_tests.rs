@@ -229,6 +229,7 @@ fn library_songs_fixture_parses_to_tracks() {
             thumbnail_large_url: None,
             plays: None,
             is_video: false,
+            explicit: false,
         }
     );
     // Multiple artists join the way the search API pre-joins them.
@@ -258,6 +259,7 @@ fn watch_playlist_fixture_parses_to_tracks() {
             thumbnail_large_url: None,
             plays: None,
             is_video: false,
+            explicit: false,
         }
     );
     assert_eq!(tracks[1].duration_secs, 186);
@@ -471,6 +473,187 @@ fn tolerant_rows_parse_continuation_pages_and_reject_garbage() {
     assert_eq!(tracks[0].duration_secs, 0);
     assert!(tolerant_playlist_rows("not json").is_empty());
     assert!(tolerant_playlist_rows("{}").is_empty());
+}
+
+/// YouTube Music's add time rides on each row (`voteSortValue`, Unix
+/// seconds, a string on the wire): first and continuation pages both
+/// yield it, rows without one or with a non-timestamp value keep their
+/// slot as `None` (copies of a repeated song line up by row).
+#[test]
+fn playlist_added_times_read_vote_sort_values() {
+    let row = |id: &str, v: serde_json::Value| {
+        serde_json::json!({"musicResponsiveListItemRenderer": {"playlistItemData":
+            {"videoId": id, "playlistSetVideoId": "SET", "voteSortValue": v}}})
+    };
+    let now = 1_800_000_000;
+    let first = serde_json::json!({"contents": {"twoColumnBrowseResultsRenderer": {"secondaryContents":
+    {"sectionListRenderer": {"contents": [{"musicPlaylistShelfRenderer": {"contents": [
+        row("newest00001", serde_json::json!("1797551957")),
+        row("number00002", serde_json::json!(1797451629_i64)),
+        // Vote counts (collaborative "Top voted"), far future, junk.
+        row("votes000003", serde_json::json!("12")),
+        row("future00004", serde_json::json!("1900000000")),
+        row("junk0000005", serde_json::json!("soon")),
+        {"musicResponsiveListItemRenderer": {"playlistItemData": {"videoId": "novalue0006"}}},
+        {"continuationItemRenderer": {}},
+    ]}}]}}}}});
+    assert_eq!(
+        playlist_added_times(&first.to_string(), now),
+        vec![
+            ("newest00001".to_string(), Some(1797551957)),
+            ("number00002".to_string(), Some(1797451629)),
+            ("votes000003".to_string(), None),
+            ("future00004".to_string(), None),
+            ("junk0000005".to_string(), None),
+            ("novalue0006".to_string(), None),
+        ]
+    );
+    let appended = serde_json::json!({"onResponseReceivedActions": [{"appendContinuationItemsAction":
+        {"continuationItems": [row("older000007", serde_json::json!("1702487846"))]}}]});
+    assert_eq!(
+        playlist_added_times(&appended.to_string(), now),
+        vec![("older000007".to_string(), Some(1702487846))]
+    );
+    assert!(playlist_added_times("not json", now).is_empty());
+    assert!(playlist_added_times("{}", now).is_empty());
+}
+
+/// A saved sort (Newest first...) is detected from the selected sort
+/// entry's command key; "Default ordering" (`NO_SORT`) and pages with
+/// no sort menu read as the manual order.
+#[test]
+fn playlist_page_sorted_reads_the_selected_sort() {
+    let key = |sort: &str| {
+        let raw = format!("\u{12}Smusic_sort_option_command_entity_key_VLPLx_{sort} ");
+        // Standard base64 of the protobuf-ish key.
+        let table = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let mut out = String::new();
+        for chunk in raw.as_bytes().chunks(3) {
+            let b = [
+                chunk[0],
+                *chunk.get(1).unwrap_or(&0),
+                *chunk.get(2).unwrap_or(&0),
+            ];
+            let n = (u32::from(b[0]) << 16) | (u32::from(b[1]) << 8) | u32::from(b[2]);
+            for i in 0..=chunk.len() {
+                out.push(table[((n >> (18 - 6 * i)) & 63) as usize] as char);
+            }
+        }
+        // Live keys end in "%3D" padding: keep one to cover it.
+        out.push_str("%3D");
+        out
+    };
+    let page = |selected: &str| {
+        let items: Vec<serde_json::Value> = ["NO_SORT", "NEWEST_ADDED", "A_Z_TITLE"]
+            .iter()
+            .map(|sort| {
+                serde_json::json!({"title": sort, "selected": *sort == selected,
+                    "navigationEndpoint": {"executeEntityCommand": {"commandEntityKey": key(sort)}}})
+            })
+            .collect();
+        serde_json::json!({"contents": {"twoColumnBrowseResultsRenderer": {"secondaryContents":
+        {"sectionListRenderer": {"contents": [{"musicPlaylistShelfRenderer": {
+            "header": {"musicSideAlignedItemRenderer": {"startItems": [
+                {"sortFilterSubMenuRenderer": {"subMenuItems": items}}]}},
+            "contents": []}}]}}}}})
+        .to_string()
+    };
+    assert!(!playlist_page_sorted(&page("NO_SORT")));
+    assert!(playlist_page_sorted(&page("NEWEST_ADDED")));
+    assert!(playlist_page_sorted(&page("A_Z_TITLE")));
+    assert!(!playlist_page_sorted(&fabricated_playlist_page()));
+    assert!(!playlist_page_sorted("not json"));
+    assert_eq!(decode_base64("aGk=").as_deref(), Some(&b"hi"[..]));
+    assert_eq!(decode_base64("-_8").as_deref(), Some(&[0xfb, 0xff][..]));
+    assert_eq!(decode_base64("a b"), None);
+}
+
+/// Applies `ACTION_MOVE_VIDEO_BEFORE` moves the way the server does.
+fn apply_moves(rows: &mut Vec<(String, String)>, moves: &[(String, Option<String>)]) {
+    for (set, successor) in moves {
+        let at = rows.iter().position(|r| &r.1 == set).expect("moved row");
+        let row = rows.remove(at);
+        let to = match successor {
+            Some(next) => rows.iter().position(|r| &r.1 == next).expect("successor"),
+            None => rows.len(),
+        };
+        rows.insert(to, row);
+    }
+}
+
+/// Planned moves always land the target order (songs only on one side
+/// left alone), a single drag is a single move, and an order already
+/// in place needs none.
+#[test]
+fn playlist_order_moves_reach_the_target_order() {
+    let server = |ids: &[&str]| -> Vec<(String, String)> {
+        ids.iter()
+            .enumerate()
+            .map(|(i, id)| (id.to_string(), format!("S{i}")))
+            .collect()
+    };
+    let ids = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    let base = server(&["a", "b", "c", "d", "e"]);
+    assert!(playlist_order_moves(&base, &ids(&["a", "b", "c", "d", "e"])).is_empty());
+    // One drag (d to the front, b to the end) is one move.
+    let front = playlist_order_moves(&base, &ids(&["d", "a", "b", "c", "e"]));
+    assert_eq!(front, vec![("S3".to_string(), Some("S0".to_string()))]);
+    let end = playlist_order_moves(&base, &ids(&["a", "c", "d", "e", "b"]));
+    assert_eq!(end, vec![("S1".to_string(), None)]);
+    // Pseudo-random orders, with a server-only row and a local-only id.
+    let mut seed = 0x2545_f491_u64;
+    for _ in 0..200 {
+        let mut target: Vec<&str> = vec!["a", "b", "c", "d", "e", "f", "g"];
+        for i in (1..target.len()).rev() {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            target.swap(i, (seed % (i as u64 + 1)) as usize);
+        }
+        let mut rows = server(&["a", "b", "c", "x", "d", "e", "f", "g"]);
+        let mut want = ids(&target);
+        want.push("local-only".into());
+        let moves = playlist_order_moves(&rows, &want);
+        apply_moves(&mut rows, &moves);
+        let got: Vec<&str> = rows
+            .iter()
+            .map(|r| r.0.as_str())
+            .filter(|id| *id != "x")
+            .collect();
+        assert_eq!(got, target, "moves {moves:?}");
+    }
+}
+
+/// A song listed twice: its copies match by occurrence, so dragging the
+/// second copy moves that row (never the first one) and every target
+/// order with repeats still lands.
+#[test]
+fn playlist_order_moves_handle_repeated_songs() {
+    let server: Vec<(String, String)> = ["a", "d", "b", "d", "c"]
+        .iter()
+        .enumerate()
+        .map(|(i, id)| (id.to_string(), format!("S{i}")))
+        .collect();
+    let ids = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    assert!(playlist_order_moves(&server, &ids(&["a", "d", "b", "d", "c"])).is_empty());
+    // The second "d" to the end is one move that keeps S1 in place.
+    let mut rows = server.clone();
+    let moves = playlist_order_moves(&rows, &ids(&["a", "d", "b", "c", "d"]));
+    assert_eq!(moves.len(), 1, "moves {moves:?}");
+    apply_moves(&mut rows, &moves);
+    let sets: Vec<&str> = rows.iter().map(|r| r.1.as_str()).collect();
+    assert_eq!(sets, vec!["S0", "S1", "S2", "S4", "S3"]);
+    for target in [
+        ["d", "d", "a", "b", "c"],
+        ["c", "d", "b", "a", "d"],
+        ["b", "a", "c", "d", "d"],
+    ] {
+        let mut rows = server.clone();
+        let moves = playlist_order_moves(&rows, &ids(&target));
+        apply_moves(&mut rows, &moves);
+        let got: Vec<&str> = rows.iter().map(|r| r.0.as_str()).collect();
+        assert_eq!(got, target, "moves {moves:?}");
+    }
 }
 
 /// Raw readers page past 100 rows even when the typed parser rejects a
@@ -902,7 +1085,8 @@ async fn live_artist_top_full() {
     let top = backend
         .artist_top_full(&queen.id)
         .await
-        .expect("full top songs");
+        .expect("full top songs")
+        .tracks;
     // Full shelf, not the 5-song typed head.
     assert!(top.len() > 5, "expected full shelf, got {}", top.len());
     assert!(
@@ -1196,6 +1380,46 @@ async fn live_playlist_tracks_stream_all_pages() {
     assert_eq!(*calls.last().unwrap(), tracks.len());
 }
 
+/// Live: a public playlist reads with the typed parser on every page
+/// and carries YouTube Music's add time for (nearly) every row.
+#[tokio::test]
+#[ignore = "live network: playlist rows carry their add times"]
+async fn live_playlist_read_has_add_times() {
+    let Ok(playlist_id) = std::env::var("YUTU_TEST_BIG_PLAYLIST_ID") else {
+        eprintln!("SKIP: set YUTU_TEST_BIG_PLAYLIST_ID to a public 100+ song playlist id");
+        return;
+    };
+    let backend = InnertubeBackend::connect_anonymous()
+        .await
+        .expect("anonymous connect");
+    let mut calls = Vec::new();
+    let read = backend
+        .playlist_read_live(&playlist_id, |n| calls.push(n))
+        .await
+        .expect("read");
+    assert!(read.tracks.len() > 100, "got {}", read.tracks.len());
+    assert!(calls.len() >= 2, "expected page ticks, got {calls:?}");
+    assert_eq!(*calls.last().unwrap(), read.tracks.len());
+    let dated = read
+        .tracks
+        .iter()
+        .filter(|t| {
+            read.added
+                .get(&t.id)
+                .is_some_and(|v| v.iter().any(Option::is_some))
+        })
+        .count();
+    assert!(
+        dated * 10 >= read.tracks.len() * 9,
+        "only {dated} of {} rows dated",
+        read.tracks.len()
+    );
+    // Manual order, whatever sort the owner saved on the website.
+    for t in read.tracks.iter().take(5) {
+        eprintln!("{}\t{:?}", t.id, read.added.get(&t.id));
+    }
+}
+
 #[tokio::test]
 #[ignore = "live network: YTM lyrics for a known video"]
 async fn live_song_lyrics() {
@@ -1347,4 +1571,116 @@ async fn playlist_paging_retries_then_refuses_partial_reads() {
     let (result, seen, _) = run(PAGE_TRIES).await;
     assert!(result.unwrap_err().contains("incomplete: page 2"));
     assert_eq!(seen, 2);
+}
+
+#[test]
+fn connect_errors_split_network_from_rejected_cookies() {
+    use crate::innertube::connect_error_is_transient;
+    // Seen live: a burst of parallel logins failing on the network.
+    let wrap = |inner: &str| {
+        format!(
+            "saved cookie session failed (innertube cookie login failed ({inner}; bad/expired cookie?)): import your cookies file again"
+        )
+    };
+    for inner in [
+        "login page request failed: error sending request for url (https://music.youtube.com/)",
+        "login page read failed: error decoding response body",
+        "login page returned HTTP 503 Service Unavailable",
+        "login page returned HTTP 429 Too Many Requests",
+        // Google's "unusual traffic" answer never signs the user out.
+        &format!("{} (HTTP 302)", crate::ytm_token::RATE_LIMITED),
+        &format!("{} (HTTP 429)", crate::ytm_token::RATE_LIMITED),
+    ] {
+        assert!(connect_error_is_transient(&wrap(inner)), "{inner}");
+    }
+    for inner in [
+        "no SAPISID cookie (export again while signed in)",
+        "login page returned HTTP 401 Unauthorized",
+        "login page says the browser is not supported (user agent changed?)",
+    ] {
+        assert!(!connect_error_is_transient(&wrap(inner)), "{inner}");
+    }
+}
+
+#[test]
+fn explicit_badge_reads_only_the_explicit_icon() {
+    let badge = |icon: &str| serde_json::json!([{"musicInlineBadgeRenderer": {"icon": {"iconType": icon}}}]);
+    let explicit = badge("MUSIC_EXPLICIT_BADGE");
+    assert!(has_explicit_badge(&serde_json::json!({"badges": explicit})));
+    assert!(has_explicit_badge(
+        &serde_json::json!({"subtitleBadges": explicit})
+    ));
+    // Other inline badges (downloads, live) are not explicit.
+    assert!(!has_explicit_badge(
+        &serde_json::json!({"badges": badge("OFFLINE_PIN")})
+    ));
+    assert!(!has_explicit_badge(&serde_json::json!({})));
+}
+
+#[test]
+fn tolerant_row_and_radio_rows_read_the_explicit_badge() {
+    let row = serde_json::json!({"musicResponsiveListItemRenderer": {
+        "flexColumns": [
+            {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": "Song"}]}}},
+            {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": "Artist"}]}}},
+        ],
+        "badges": [{"musicInlineBadgeRenderer": {"icon": {"iconType": "MUSIC_EXPLICIT_BADGE"}}}],
+        "overlay": {"musicItemThumbnailOverlayRenderer": {"content": {"musicPlayButtonRenderer":
+            {"playNavigationEndpoint": {"watchEndpoint": {"videoId": "vid12345678"}}}}}},
+    }});
+    assert!(tolerant_row_to_track(&row).expect("row").explicit);
+    // Radio panel rows, plain and wrapped (counterpart rows).
+    let badge = serde_json::json!([{"musicInlineBadgeRenderer": {"icon": {"iconType": "MUSIC_EXPLICIT_BADGE"}}}]);
+    let raw = serde_json::json!({"contents": {"tabs": [{"contents": [
+        {"playlistPanelVideoRenderer": {"videoId": "e1", "badges": badge}},
+        {"playlistPanelVideoRenderer": {"videoId": "c1"}},
+        {"playlistPanelVideoWrapperRenderer": {"primaryRenderer":
+            {"playlistPanelVideoRenderer": {"videoId": "e2", "badges": badge}}}},
+    ]}]}})
+    .to_string();
+    let ids = explicit_watch_ids(&raw);
+    assert!(ids.contains("e1") && ids.contains("e2"));
+    assert!(!ids.contains("c1"));
+    assert!(explicit_watch_ids("not json").is_empty());
+}
+
+/// Artist "Show all" reads every page of the songs shelf, not just the
+/// first 100 rows (Queen's list runs past 100).
+#[tokio::test]
+#[ignore = "network"]
+async fn artist_full_song_list_reads_past_one_page_live() {
+    let backend = InnertubeBackend::connect_anonymous()
+        .await
+        .expect("connect");
+    let list = backend
+        .artist_top_full("UCiMhD4jzUqG-IgPzUmmytRQ")
+        .await
+        .expect("songs");
+    let songs = &list.tracks;
+    eprintln!("{} songs, header says {:?}", songs.len(), list.total);
+    // The header's count comes along and covers every row.
+    assert!(list.total.is_some_and(|n| n as usize >= songs.len()));
+    assert!(songs.len() > 100, "only {} songs", songs.len());
+    let mut ids: Vec<&str> = songs.iter().map(|t| t.id.as_str()).collect();
+    ids.sort_unstable();
+    ids.dedup();
+    assert_eq!(ids.len(), songs.len(), "duplicate rows");
+}
+
+#[test]
+fn removal_targets_drop_one_copy_only_while_extras_remain() {
+    let pairs: Vec<(String, String)> = [("a", "s1"), ("dup", "s2"), ("b", "s3"), ("dup", "s4")]
+        .iter()
+        .map(|(v, s)| (v.to_string(), s.to_string()))
+        .collect();
+    // No keep: every copy goes (the plain "remove from playlist").
+    assert_eq!(removal_targets(&pairs, "dup", None), ["s2", "s4"]);
+    let one = |occurrence, keep| Some(PlaylistKeep { occurrence, keep });
+    // One copy, the asked one; past the end clamps to the last copy.
+    assert_eq!(removal_targets(&pairs, "dup", one(1, 1)), ["s4"]);
+    assert_eq!(removal_targets(&pairs, "dup", one(0, 1)), ["s2"]);
+    assert_eq!(removal_targets(&pairs, "dup", one(9, 1)), ["s4"]);
+    // Already down to `keep` copies (a replayed push): nothing more.
+    assert!(removal_targets(&pairs, "dup", one(0, 2)).is_empty());
+    assert!(removal_targets(&pairs, "ghost", None).is_empty());
 }

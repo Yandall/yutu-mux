@@ -131,6 +131,35 @@ pub(crate) fn thumbs_down_icon(
         .into()
 }
 
+/// Cloud with hollow/filled states (same fill-flip as [`heart_icon`]):
+/// solid while a playlist is synced with YouTube Music (active),
+/// outline otherwise.
+#[cfg(feature = "innertube")]
+pub(crate) fn cloud_icon(
+    synced: bool,
+    size: f32,
+    color: iced::Color,
+) -> iced::Element<'static, Message> {
+    use iced::widget::svg;
+    if !synced {
+        return btn_icon("cloud", size, color);
+    }
+    pub(crate) const CLOUD: &str = include_str!("../assets/icons/cloud.svg");
+    pub(crate) static FILLED_CLOUD: std::sync::LazyLock<svg::Handle> =
+        std::sync::LazyLock::new(|| {
+            let filled: Vec<u8> = CLOUD
+                .replace("fill=\"none\"", "fill=\"currentColor\"")
+                .replace("stroke-width=\"2\"", "stroke-width=\"2.5\"")
+                .into_bytes();
+            svg::Handle::from_memory(filled)
+        });
+    svg(FILLED_CLOUD.clone())
+        .width(size)
+        .height(size)
+        .style(move |_: &iced::Theme, _| svg::Style { color: Some(color) })
+        .into()
+}
+
 /// Rounded text input (search bar pill, filter fields): dark fill, soft
 /// border, comfortable radius. One style for every input in the app.
 pub(crate) fn rounded_input(
@@ -161,6 +190,18 @@ pub(crate) fn round_button<'a>(
     .width(iced::Length::Fixed(PILL_H))
     .height(iced::Length::Fixed(PILL_H))
     .into()
+}
+
+/// The "more" button of a page header (artist, album, playlist): a
+/// vertical ellipsis in a `PILL_H` outlined circle, so it reads as one
+/// more pill beside Shuffle / Start mix / Subscribe. Every header menu
+/// uses it, so the pages never drift apart.
+pub(crate) fn header_menu_button<'a>(on_press: Message) -> iced::Element<'a, Message> {
+    round_button(
+        btn_icon("ellipsis-vertical", 16.0, tk().text),
+        ghost_button,
+        on_press,
+    )
 }
 
 /// Grey pill with a leading glyph (Shuffle, Start mix): same height and
@@ -489,32 +530,6 @@ pub(crate) fn hover_row(
     }
 }
 
-/// Row hover over a blurred backdrop (Now Playing / Lyrics page
-/// lyrics): a faint translucent white tint and hairline edge instead of
-/// `hover_row`'s solid fill, so the frosted cover glow still shows
-/// through. Pressed reads a touch stronger.
-pub(crate) fn glass_row(
-    _: &iced::Theme,
-    status: iced::widget::button::Status,
-) -> iced::widget::button::Style {
-    use iced::widget::button::Status;
-    let (fill, edge) = match status {
-        Status::Pressed => (0.12, 0.10),
-        Status::Hovered => (0.07, 0.07),
-        _ => (0.0, 0.0),
-    };
-    iced::widget::button::Style {
-        background: (fill > 0.0).then_some(iced::Background::Color(tk().text.scale_alpha(fill))),
-        text_color: tk().text,
-        border: iced::Border {
-            color: tk().text.scale_alpha(edge),
-            width: if edge > 0.0 { 1.0 } else { 0.0 },
-            radius: card_r(8.0).into(),
-        },
-        ..Default::default()
-    }
-}
-
 /// Secondary button: visible dark fill + border at rest, so standalone
 /// text actions never read as plain text. The red `accent_button` stays
 /// the CTA; menus and rows keep `hover_row` (hover feedback only).
@@ -686,7 +701,7 @@ pub(crate) fn tab_underline(
     }
 }
 
-/// Latched-selected row (flyout toggle while its submenu is open).
+/// Latched-selected row (a row whose submenu or pick is open).
 pub(crate) fn selected_row(
     _: &iced::Theme,
     _: iced::widget::button::Status,
@@ -822,22 +837,70 @@ pub(crate) fn menu_item(
     label: impl Into<String>,
     msg: Message,
 ) -> iced::Element<'static, Message> {
+    menu_row(btn_icon(icon_name, 14.0, tk().text), label, msg)
+}
+
+/// Context-menu row with a custom icon (heart, thumbs-down): fixed
+/// `MENU_ROW_H` tall so every menu keeps one row height.
+pub(crate) fn menu_row<'a>(
+    icon: impl Into<iced::Element<'a, Message>>,
+    label: impl Into<String>,
+    msg: Message,
+) -> iced::Element<'a, Message> {
     use iced::widget::row;
     use iced::Fill;
     row_button(
-        row![
-            btn_icon(icon_name, 14.0, tk().text),
-            btn_text(label.into(), 14),
-        ]
-        .spacing(8)
-        .align_y(iced::alignment::Vertical::Center)
-        .width(Fill),
+        row![icon.into(), btn_text(label.into(), 14)]
+            .spacing(8)
+            .align_y(iced::alignment::Vertical::Center)
+            .width(Fill)
+            .height(Fill),
     )
     .style(hover_row)
     .on_press(msg)
     .padding(8)
     .width(Fill)
+    .height(iced::Length::Fixed(MENU_ROW_H))
     .into()
+}
+
+/// Thin line between context-menu groups, `MENU_DIVIDER_H` tall.
+pub(crate) fn menu_divider() -> iced::Element<'static, Message> {
+    let air = (MENU_DIVIDER_H - 1.0) / 2.0;
+    iced::widget::container(
+        iced::widget::container(
+            iced::widget::Space::new()
+                .height(iced::Length::Fixed(1.0))
+                .width(iced::Length::Fill),
+        )
+        .style(hairline),
+    )
+    .padding(iced::Padding {
+        top: air,
+        bottom: air,
+        left: 8.0,
+        right: 8.0,
+    })
+    .width(iced::Length::Fill)
+    .into()
+}
+
+/// Context-menu body: the groups in order, a divider between each
+/// pair, empty groups skipped (never two dividers in a row).
+pub(crate) fn menu_groups<'a>(
+    groups: Vec<Vec<iced::Element<'a, Message>>>,
+) -> iced::Element<'a, Message> {
+    let mut rows: Vec<iced::Element<'a, Message>> = Vec::new();
+    for group in groups.into_iter().filter(|g| !g.is_empty()) {
+        if !rows.is_empty() {
+            rows.push(menu_divider());
+        }
+        rows.extend(group);
+    }
+    iced::widget::Column::with_children(rows)
+        .spacing(0)
+        .width(iced::Length::Fill)
+        .into()
 }
 
 /// Dim backdrop over art for the hover play overlay: darkens the

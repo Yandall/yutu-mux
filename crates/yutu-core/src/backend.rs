@@ -43,6 +43,7 @@ impl MockBackend {
                 thumbnail_large_url: None,
                 plays: None,
                 is_video: false,
+                explicit: false,
             },
             Track {
                 id: "m2".into(),
@@ -55,6 +56,7 @@ impl MockBackend {
                 thumbnail_large_url: None,
                 plays: None,
                 is_video: false,
+                explicit: false,
             },
             Track {
                 id: "m3".into(),
@@ -67,6 +69,7 @@ impl MockBackend {
                 thumbnail_large_url: None,
                 plays: None,
                 is_video: false,
+                explicit: false,
             },
             Track {
                 id: "m4".into(),
@@ -79,6 +82,7 @@ impl MockBackend {
                 thumbnail_large_url: None,
                 plays: None,
                 is_video: false,
+                explicit: false,
             },
             Track {
                 id: "m5".into(),
@@ -91,6 +95,7 @@ impl MockBackend {
                 thumbnail_large_url: None,
                 plays: None,
                 is_video: false,
+                explicit: false,
             },
         ]
     }

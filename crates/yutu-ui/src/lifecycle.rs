@@ -109,12 +109,14 @@ impl AppState {
             lyrics_romaji: false,
             better_lyrics_full: true,
             report_plays: true,
+            hide_explicit: false,
+            autoplay_enabled: true,
             report_listened: 0.0,
             report_sent: false,
             romaji_setup: RomajiSetup::Idle,
             romaji_lines: HashMap::new(),
-            #[cfg(feature = "romaji")]
-            romanizer: None,
+            romaji_queue: Vec::new(),
+            romaji_dict_checked: false,
             lyrics_follow: true,
             lyrics_follow_at: None,
             lyrics_target: 0.0,
@@ -132,6 +134,8 @@ impl AppState {
             suggest_gen: 0,
             show_suggest: false,
             suggest_idx: None,
+            history_tokens: HashMap::new(),
+            history_removed: HashSet::new(),
             link_hits: Vec::new(),
             link_enter_pending: false,
             link_lookup: None,
@@ -145,10 +149,7 @@ impl AppState {
             restored_pending: false,
             control_enabled: false,
             context_menu: None,
-            submenu_playlists_for: None,
-            submenu_trigger_hot: false,
-            submenu_fly_hot: false,
-            submenu_hot_at: None,
+            context_entry: None,
             pl_menu: None,
             sort_menu: None,
             coll_menu: None,
@@ -163,6 +164,10 @@ impl AppState {
             right_w: 285.0,
             drawer_open: false,
             drawer_anim: 0.0,
+            np_fullscreen: false,
+            np_fs_anim: 0.0,
+            np_window_full: false,
+            np_fs_bar: 0.0,
             search_focused: false,
             search_expand: 0.0,
             pl_search_focused: false,
@@ -198,10 +203,12 @@ impl AppState {
             font_rows: font_option_rows(&[]),
             artist_top: HashMap::new(),
             artist_full: HashSet::new(),
+            artist_full_count: HashMap::new(),
             album_live: HashMap::new(),
             remote_playlist_live: HashMap::new(),
             remote_playlist_live_order: Vec::new(),
             remote_playlist_meta: HashMap::new(),
+            playlist_unavailable: HashMap::new(),
             remote_playlist_loading: None,
             artist_alias: HashMap::new(),
             album_alias: HashMap::new(),
@@ -216,6 +223,11 @@ impl AppState {
             pending_menu: None,
             pending: None,
             artist_pages: HashMap::new(),
+            home_feed: Default::default(),
+            home_backdrop: crate::home_backdrop::HomeGradient::random().glow(),
+            lava_t: 0.0,
+            lava_at: None,
+            main_focused: true,
             artist_pages_order: Vec::new(),
             artist_page_loading: None,
             artist_grids: HashMap::new(),
@@ -261,7 +273,10 @@ impl AppState {
             pl_action_hover: None,
             pl_drag_id: None,
             main_window: None,
+            main_closed: false,
+            main_maximized: false,
             mini: None,
+            mini_closing: None,
             mini_lyrics_pref: false,
             mini_pos: None,
             main_pos: None,
@@ -294,13 +309,29 @@ impl AppState {
             update_skipped_tag: None,
             #[cfg(feature = "innertube")]
             pending_signout: false,
+            #[cfg(feature = "innertube")]
+            pending_import_choice: None,
+            #[cfg(feature = "innertube")]
+            sign_in_choice: None,
+            #[cfg(feature = "innertube")]
+            import_keep_local: false,
+            #[cfg(feature = "innertube")]
+            uploading_playlists: HashSet::new(),
+            #[cfg(feature = "innertube")]
+            unsynced_playlists: HashSet::new(),
             #[cfg(feature = "cast")]
             cast: Default::default(),
+            video: Default::default(),
+            #[cfg(feature = "recognize")]
+            recognize: Default::default(),
+            info: Default::default(),
+            save: Default::default(),
             scrobble_modal_open: false,
             artwork: HashMap::new(),
             artwork_loading: HashSet::new(),
             art_blur: HashMap::new(),
             art_blur_tone: HashMap::new(),
+            art_lava: HashMap::new(),
             art_blur_loading: HashSet::new(),
             artwork_failed: HashMap::new(),
             hydrate_cooldown: HashMap::new(),
@@ -335,6 +366,14 @@ impl AppState {
             cookie_refresh_busy: false,
             #[cfg(feature = "innertube")]
             session_gen: 0,
+            #[cfg(feature = "innertube")]
+            server_history: None,
+            #[cfg(feature = "innertube")]
+            server_history_busy: false,
+            #[cfg(feature = "innertube")]
+            server_history_tried: None,
+            #[cfg(feature = "innertube")]
+            server_history_failed: None,
             #[cfg(feature = "innertube")]
             import_songs: 0,
             #[cfg(feature = "innertube")]
@@ -385,6 +424,13 @@ impl AppState {
         #[cfg(feature = "innertube")]
         {
             let (auto_sync, last_sync_unix) = load_sync_prefs(&state.library_path);
+            if let Ok(store) = LibraryStore::open(&state.library_path) {
+                state.unsynced_playlists = store
+                    .unsynced_playlists()
+                    .unwrap_or_default()
+                    .into_iter()
+                    .collect();
+            }
             state.auto_sync = auto_sync;
             state.last_sync_unix = last_sync_unix;
         }
@@ -396,6 +442,9 @@ impl AppState {
                     state.album_alias.insert(route, browse);
                 }
             }
+            if let Some(raw) = store.get_pref(PLAYLIST_UNAVAILABLE_PREF).unwrap_or(None) {
+                state.playlist_unavailable = Self::parse_playlist_unavailable(&raw);
+            }
             if let Some(raw) = store.get_pref(FAVORITES_ORDER_PREF).unwrap_or(None) {
                 state.favorites_order = raw
                     .lines()
@@ -404,20 +453,45 @@ impl AppState {
                     .map(str::to_string)
                     .collect();
             }
+            // Library and queue panels expanded/collapsed, as the user
+            // last left them (pins; overlay modes still start closed).
+            for (key, pinned, latched) in [
+                (
+                    SIDEBAR_PINNED_PREF,
+                    &mut state.sidebar_pinned,
+                    &mut state.sidebar_latched,
+                ),
+                (
+                    RIGHT_PINNED_PREF,
+                    &mut state.right_pinned,
+                    &mut state.right_latched,
+                ),
+            ] {
+                if let Some(v) = store.get_pref(key).unwrap_or(None) {
+                    *pinned = v != "0";
+                    *latched = *pinned;
+                }
+            }
             // Mini player ticker open/closed, as the user last left it.
             state.mini_lyrics_pref = store
                 .get_pref(crate::mini_player::MINI_LYRICS_PREF)
                 .unwrap_or(None)
                 .is_some_and(|v| v == "1");
-            state.mini_pos = store
-                .get_pref(crate::mini_player::MINI_POS_PREF)
+            state.video.quality = store
+                .get_pref(crate::video_view::VIDEO_QUALITY_PREF)
                 .unwrap_or(None)
-                .and_then(|v| crate::mini_player::parse_mini_pos(&v));
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(0);
         }
         // Favorites cover: the saved gradient (random on first launch,
         // then kept); rendered lazily on first display.
         if let Ok(store) = LibraryStore::open(&state.library_path) {
             state.favorites_spec = Some(crate::favorites_cover::load_or_create(&store));
+        }
+        // Last YouTube Music home feed: Home paints it at once, the
+        // first Tick refreshes it.
+        if let Ok(store) = LibraryStore::open(&state.library_path) {
+            state.load_cached_home_feed(&store);
         }
         // Animation duration survives restarts (garbage falls back to
         // the default; the slider clamps, so stored values are in range).
@@ -549,6 +623,18 @@ impl AppState {
                 != Some("0");
             state.report_plays =
                 store.get_pref("report_plays").unwrap_or(None).as_deref() != Some("0");
+            state.autoplay_enabled =
+                store.get_pref("autoplay").unwrap_or(None).as_deref() != Some("0");
+            state.hide_explicit =
+                store.get_pref("hide_explicit").unwrap_or(None).as_deref() == Some("1");
+            #[cfg(feature = "recognize")]
+            if let Some(source) = store
+                .get_pref("recognize_source")
+                .unwrap_or(None)
+                .and_then(|s| yutu_player::capture::CaptureSource::parse(&s))
+            {
+                state.recognize.source = source;
+            }
         }
         // Omitted update tag survives restarts: the auto-modal never
         // re-shows a version the user skipped (manual checks still do).
@@ -628,9 +714,10 @@ impl AppState {
             state.update_checking = true;
             init.push(Self::update_check_task(APP_VERSION.to_string()));
         }
-        // Romaji kept on: load the dictionary built on first enable (a
-        // missing one downloads again, e.g. after a data dir wipe).
-        init.push(state.romaji_setup_task());
+        // Romaji kept on: nothing loads at boot. The first Japanese
+        // lyrics start a job (a missing dictionary downloads again then,
+        // e.g. after a data dir wipe).
+        state.romaji_dict_checked = true;
         // Better Lyrics' browser check, hidden, so the first song finds
         // the full catalog ready.
         init.push(state.better_lyrics_boot_task());
@@ -775,6 +862,13 @@ impl AppState {
         let frames = iced::window::frames().map(|_| Message::Frame(std::time::Instant::now()));
         #[cfg(not(feature = "debug-panel"))]
         let frames = iced::Subscription::none();
+        // Glow lava lamp: only while one can be seen moving.
+        let lava = if self.lava_running() {
+            iced::time::every(std::time::Duration::from_millis(crate::lava::LAVA_TICK_MS))
+                .map(|_| Message::LavaTick)
+        } else {
+            iced::Subscription::none()
+        };
         let anim = if self.animating() {
             iced::time::every(std::time::Duration::from_millis(ANIM_TICK_MS))
                 .map(|_| Message::Animate)
@@ -790,8 +884,8 @@ impl AppState {
             }
             Self::main_event_message(event).map(|msg| (window, msg))
         })
-        .with(self.main_window)
-        .filter_map(|(main, (window, msg))| main.is_none_or(|m| m == window).then_some(msg));
+        .with(self.event_window())
+        .filter_map(|(main, (window, msg))| main.is_none_or(|m| m == Some(window)).then_some(msg));
         // Focus moves on clicks, Tab and Esc, including ones a widget
         // captured (clicking into an input is captured by the input),
         // so this listens to every status, unlike `events` above.
@@ -811,8 +905,8 @@ impl AppState {
             }
             _ => None,
         })
-        .with(self.main_window)
-        .filter_map(|(main, (window, msg))| main.is_none_or(|m| m == window).then_some(msg));
+        .with(self.event_window())
+        .filter_map(|(main, (window, msg))| main.is_none_or(|m| m == Some(window)).then_some(msg));
         let closed = iced::window::close_events().map(Message::WindowClosed);
         // OS light/dark switches (only matters while following system,
         // but cheap enough to always track).
@@ -857,6 +951,8 @@ impl AppState {
             .filter_map(|(id, (window, msg))| (id == window).then_some(msg)),
             None => iced::Subscription::none(),
         };
+        // A second launch shows this instance's main window.
+        let activation = crate::activation::subscription();
         let control = if self.control_enabled {
             control::control_subscription()
         } else {
@@ -866,18 +962,70 @@ impl AppState {
         let swipe_nav = crate::macos_nav::subscription();
         #[cfg(not(target_os = "macos"))]
         let swipe_nav = iced::Subscription::none();
+        // Music video: the picture follows the song clock, only while
+        // it shows.
+        let video = if self.video_showing() {
+            iced::time::every(std::time::Duration::from_millis(
+                crate::video_view::VIDEO_SYNC_MS,
+            ))
+            .map(|_| Message::Video(crate::video_view::VideoMsg::Sync))
+        } else {
+            iced::Subscription::none()
+        };
+        // Picture-in-picture resizes (snapped to the video's shape).
+        let pip_resized = match self.video.pip {
+            Some(pip) => iced::event::listen_with(|event, _status, window| match event {
+                iced::Event::Window(iced::window::Event::Resized(size)) => Some((window, size)),
+                _ => None,
+            })
+            .with(pip)
+            .filter_map(|(id, (window, size))| {
+                (id == window).then_some(Message::Video(crate::video_view::VideoMsg::PipResized(
+                    size,
+                )))
+            }),
+            None => iced::Subscription::none(),
+        };
+        // A PiP corner drag follows the pointer past the window's edge.
+        let pip_drag = match self.video.pip {
+            Some(pip) if self.video.pip_drag.is_some() => {
+                iced::event::listen_with(|event, _status, window| match event {
+                    iced::Event::Mouse(iced::mouse::Event::CursorMoved { position }) => {
+                        Some((window, Some(position)))
+                    }
+                    iced::Event::Mouse(iced::mouse::Event::ButtonReleased(
+                        iced::mouse::Button::Left,
+                    )) => Some((window, None)),
+                    _ => None,
+                })
+                .with(pip)
+                .filter_map(|(id, (window, at))| {
+                    use crate::video_view::VideoMsg;
+                    (id == window).then_some(Message::Video(match at {
+                        Some(at) => VideoMsg::PipResizeMove(at),
+                        None => VideoMsg::PipResizeEnd,
+                    }))
+                })
+            }
+            _ => iced::Subscription::none(),
+        };
         iced::Subscription::batch([
+            video,
+            pip_resized,
+            pip_drag,
             keys,
             swipe_nav,
             suggest_keys,
             tick,
             events,
             anim,
+            lava,
             frames,
             focus,
             closed,
             mini_moved,
             control,
+            activation,
             system_theme,
             marquee,
             vu,
@@ -918,8 +1066,20 @@ impl AppState {
             Key::Character("/") => Some(Message::FocusSearch),
             Key::Character("n") => Some(Message::Next),
             Key::Character("p") => Some(Message::Prev),
+            Key::Character("f") | Key::Named(Named::F11) => Some(Message::ToggleNpFullscreen),
             Key::Named(Named::Escape) => Some(Message::CloseContext),
             _ => None,
+        }
+    }
+
+    /// Which window's events drive the app: `None` accepts every
+    /// window (tests run windowless), `Some(None)` none at all (the
+    /// mini player closed the main window).
+    fn event_window(&self) -> Option<Option<iced::window::Id>> {
+        if self.main_closed {
+            Some(None)
+        } else {
+            self.main_window.map(Some)
         }
     }
 
@@ -932,8 +1092,8 @@ impl AppState {
             }
             // The cursor is gone (left the window, or another window
             // took focus): hover-expanded rails must not stay open.
-            iced::Event::Mouse(iced::mouse::Event::CursorLeft)
-            | iced::Event::Window(iced::window::Event::Unfocused) => Some(Message::HoverLost),
+            iced::Event::Mouse(iced::mouse::Event::CursorLeft) => Some(Message::HoverLost),
+            iced::Event::Window(iced::window::Event::Unfocused) => Some(Message::MainFocus(false)),
             iced::Event::Window(iced::window::Event::Resized(size)) => {
                 Some(Message::WindowResized(size))
             }
@@ -944,7 +1104,7 @@ impl AppState {
                 },
             ) => Some(Message::MainMoved(at)),
             // Back from editing a theme file: pick up the changes.
-            iced::Event::Window(iced::window::Event::Focused) => Some(Message::ReloadThemes),
+            iced::Event::Window(iced::window::Event::Focused) => Some(Message::MainFocus(true)),
             // Mouse side buttons navigate like a browser (press, not
             // release, for browser feel and no drag-commit collision).
             iced::Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Back)) => {

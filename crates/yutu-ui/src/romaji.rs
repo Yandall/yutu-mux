@@ -5,9 +5,14 @@
 //!   stepper's quick toggle and `ctl lyrics romaji` all dispatch
 //!   `Message::SetLyricsRomaji`.
 //! - The first enable downloads + builds the dictionary once (see
-//!   `yutu_core::romaji`); later launches only load it from disk.
-//! - Romaji is computed when lyrics land (or once the dictionary is
-//!   ready), never in `view`: views read `romaji_line` lookups only.
+//!   `yutu_core::romaji`); later launches never touch it until
+//!   Japanese lyrics show up.
+//! - The dictionary is never kept loaded: a job maps it, romanizes
+//!   the queued lines and drops it (~115 MB of mapped pages that a
+//!   kept analyzer would pin for the whole session). Mapping again
+//!   takes milliseconds, and the page cache keeps it warm.
+//! - Romaji is computed when lyrics land (or when the option turns
+//!   on), never in `view`: views read `romaji_line` lookups only.
 //! - Only songs whose lyrics contain kana are romanized; lines with no
 //!   Japanese characters get no second line.
 //! - A provider's own romanization (`LyricLine::romanized`, Better
@@ -27,7 +32,7 @@ pub(crate) const ROMAJI_LINES_CAP: usize = 4000;
 
 /// Where a line's romaji came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum RomajiSource {
+pub enum RomajiSource {
     /// The lyrics provider's own romanization (Better Lyrics).
     Provider,
     /// Generated from the Japanese dictionary.
@@ -39,7 +44,7 @@ pub(crate) enum RomajiSource {
 /// the verse's word-by-word fill). A provider's word timing lives on the
 /// lyric line itself (`LyricLine::romanized_words`).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct RomajiLine {
+pub struct RomajiLine {
     pub(crate) text: String,
     pub(crate) source: RomajiSource,
     pub(crate) words: Vec<yutu_core::romaji::RomajiWord>,
@@ -61,7 +66,7 @@ impl From<&str> for RomajiLine {
 pub(crate) enum RomajiSetup {
     #[default]
     Idle,
-    /// Downloading/building (first enable) or loading (later launches).
+    /// Downloading/building (first enable) or a romanize job running.
     #[cfg_attr(not(feature = "romaji"), allow(dead_code))]
     Preparing,
     /// Setup failed: the toggle stays on, Settings offers a retry.
@@ -74,16 +79,17 @@ pub(crate) fn romaji_data_dir() -> std::path::PathBuf {
     std::path::PathBuf::from(storage::data_dir()).join("romaji")
 }
 
-/// Shared analyzer handle carried by `Message::RomajiReady`.
+/// What a romanize job hands back (`Message::RomajiReady`): each
+/// queued line with its romaji and word ranges (`None` for no
+/// Japanese in it).
 #[cfg(feature = "romaji")]
-pub(crate) type RomanizerHandle = std::sync::Arc<yutu_core::romaji::Romanizer>;
+pub(crate) type RomajiBatch = Vec<(String, Option<RomajiLine>)>;
 
-/// Romaji for every Japanese line of `lyrics` missing from `lines`.
-#[cfg(feature = "romaji")]
-pub(crate) fn romanize_into(
-    romanizer: &yutu_core::romaji::Romanizer,
+/// Japanese lines of `lyrics` missing from `known`, deduped into `out`.
+pub(crate) fn missing_romaji_lines(
     lyrics: &LyricsResult,
-    lines: &mut HashMap<String, Option<RomajiLine>>,
+    known: &HashMap<String, Option<RomajiLine>>,
+    out: &mut Vec<String>,
 ) {
     if lyrics.instrumental || !lyrics_are_japanese(lyrics) {
         return;
@@ -91,15 +97,10 @@ pub(crate) fn romanize_into(
     let synced = lyrics.synced.iter().map(|l| l.text.as_str());
     for line in synced.chain(lyrics.plain.lines()) {
         let line = line.trim();
-        if line.is_empty() || lines.contains_key(line) {
+        if line.is_empty() || known.contains_key(line) || out.iter().any(|l| l == line) {
             continue;
         }
-        let romaji = romanizer.romanize_line_words(line).map(|words| RomajiLine {
-            text: words.iter().map(|w| w.text.as_str()).collect(),
-            source: RomajiSource::Dictionary,
-            words,
-        });
-        lines.insert(line.to_string(), romaji);
+        out.push(line.to_string());
     }
 }
 
@@ -211,36 +212,42 @@ impl AppState {
                 .is_some_and(|(_, l)| !l.instrumental && lyrics_have_romanization(l))
     }
 
-    /// Romanize one freshly cached entry: the provider's own
-    /// romanization always, generated romaji when the analyzer is loaded.
+    /// Take the provider's own romanization of one freshly cached entry
+    /// (no dictionary needed) and queue its Japanese lines still missing
+    /// (the job starts after the message, see [`Self::romaji_job_task`]).
     pub(crate) fn romanize_cached(&mut self, id: &str, provider: LyricsProvider) {
         if self.romaji_lines.len() > ROMAJI_LINES_CAP {
             self.romanize_all();
             return;
         }
-        #[cfg(feature = "romaji")]
-        let romanizer = self.romanizer.clone();
-        if let Some(lyrics) = self.lyrics_cache.get(&(id.to_string(), provider)) {
-            provider_romaji_into(lyrics, &mut self.romaji_lines);
-            #[cfg(feature = "romaji")]
-            if let Some(romanizer) = romanizer {
-                romanize_into(&romanizer, lyrics, &mut self.romaji_lines);
-            }
+        let Some(lyrics) = self.lyrics_cache.get(&(id.to_string(), provider)) else {
+            return;
+        };
+        provider_romaji_into(lyrics, &mut self.romaji_lines);
+        // Builds without the analyzer never run a job: queue nothing.
+        if self.lyrics_romaji && cfg!(feature = "romaji") {
+            missing_romaji_lines(lyrics, &self.romaji_lines, &mut self.romaji_queue);
         }
     }
 
-    /// Rebuild the romaji map from every cached lyrics entry.
+    /// Take every cached entry's provider romanization and queue its
+    /// missing Japanese lines (the map starts over when it passed its
+    /// cap).
     pub(crate) fn romanize_all(&mut self) {
-        self.romaji_lines.clear();
+        if self.romaji_lines.len() > ROMAJI_LINES_CAP {
+            self.romaji_lines.clear();
+        }
         for lyrics in self.lyrics_cache.values() {
             provider_romaji_into(lyrics, &mut self.romaji_lines);
         }
-        #[cfg(feature = "romaji")]
-        if let Some(romanizer) = self.romanizer.clone() {
-            for lyrics in self.lyrics_cache.values() {
-                romanize_into(&romanizer, lyrics, &mut self.romaji_lines);
-            }
+        if !self.lyrics_romaji || !cfg!(feature = "romaji") {
+            return;
         }
+        let mut queue = std::mem::take(&mut self.romaji_queue);
+        for lyrics in self.lyrics_cache.values() {
+            missing_romaji_lines(lyrics, &self.romaji_lines, &mut queue);
+        }
+        self.romaji_queue = queue;
     }
 
     /// Persist the switch.
@@ -250,63 +257,105 @@ impl AppState {
         }
     }
 
-    /// Start dictionary setup when the option is on and no analyzer is
-    /// loaded or in flight. Builds without the feature never set up.
-    pub(crate) fn romaji_setup_task(&mut self) -> iced::Task<Message> {
+    /// Start a job when the option is on, nothing is in flight and
+    /// either lines wait or the dictionary was never set up (first
+    /// enable downloads it up front, so the first Japanese song does
+    /// not wait on 46 MB). Builds without the feature never start one.
+    pub(crate) fn romaji_job_task(&mut self) -> Option<iced::Task<Message>> {
         #[cfg(feature = "romaji")]
         {
             if !self.lyrics_romaji
-                || self.romanizer.is_some()
-                || self.romaji_setup == RomajiSetup::Preparing
+                || self.romaji_setup != RomajiSetup::Idle
+                || (self.romaji_queue.is_empty() && self.romaji_dict_checked)
             {
-                return iced::Task::none();
+                return None;
             }
             self.romaji_setup = RomajiSetup::Preparing;
+            self.romaji_dict_checked = true;
+            let lines = std::mem::take(&mut self.romaji_queue);
             let dir = romaji_data_dir();
-            iced::Task::perform(
+            Some(iced::Task::perform(
                 async move {
                     yutu_core::romaji::ensure_dictionary(dir.clone()).await?;
-                    tokio::task::spawn_blocking(move || {
-                        yutu_core::romaji::Romanizer::load(&dir).map(std::sync::Arc::new)
+                    if lines.is_empty() {
+                        return Ok(Vec::new());
+                    }
+                    tokio::task::spawn_blocking(move || -> Result<RomajiBatch, String> {
+                        // Dropped at the end of the job: nothing stays mapped.
+                        let romanizer = yutu_core::romaji::Romanizer::load(&dir)?;
+                        Ok(lines
+                            .into_iter()
+                            .map(|line| {
+                                let romaji =
+                                    romanizer
+                                        .romanize_line_words(&line)
+                                        .map(|words| RomajiLine {
+                                            text: words.iter().map(|w| w.text.as_str()).collect(),
+                                            source: RomajiSource::Dictionary,
+                                            words,
+                                        });
+                                (line, romaji)
+                            })
+                            .collect())
                     })
                     .await
                     .map_err(|e| format!("romaji load failed: {e}"))?
                 },
                 Message::RomajiReady,
-            )
+            ))
         }
         #[cfg(not(feature = "romaji"))]
-        iced::Task::none()
+        None
     }
 
-    /// `Message::SetLyricsRomaji`: flip the switch, persist, set up the
-    /// dictionary on first use.
-    pub(crate) fn set_lyrics_romaji(&mut self, on: bool) -> iced::Task<Message> {
+    /// `Message::SetLyricsRomaji`: flip the switch, persist, queue what
+    /// is cached (the job runs after the message).
+    pub(crate) fn set_lyrics_romaji(&mut self, on: bool) {
         if self.lyrics_romaji != on {
             self.lyrics_romaji = on;
             self.persist_lyrics_romaji();
             self.publish_mpris();
+            // Turning it on checks the dictionary (first enable downloads).
+            self.romaji_dict_checked = !on;
         }
         if on && self.romaji_setup == RomajiSetup::Failed {
             // Turning it on again is the retry.
             self.romaji_setup = RomajiSetup::Idle;
+            self.romaji_dict_checked = false;
         }
-        self.romaji_setup_task()
+        if on {
+            self.romanize_all();
+        } else {
+            self.romaji_queue.clear();
+        }
     }
 
-    /// `Message::RomajiReady`: keep the analyzer and romanize whatever
-    /// lyrics are already cached; failures log and show in Settings.
+    /// `Message::RomajiReady`: keep the job's lines; failures log and
+    /// show in Settings.
     #[cfg(feature = "romaji")]
-    pub(crate) fn romaji_ready(&mut self, result: Result<RomanizerHandle, String>) {
+    pub(crate) fn romaji_ready(&mut self, result: Result<RomajiBatch, String>) {
         match result {
-            Ok(romanizer) => {
-                self.romanizer = Some(romanizer);
+            Ok(batch) => {
                 self.romaji_setup = RomajiSetup::Idle;
-                self.romanize_all();
+                for (line, romaji) in batch {
+                    // The provider's own romanization keeps its line (it
+                    // may have landed while the job ran).
+                    let provider = matches!(
+                        self.romaji_lines.get(&line),
+                        Some(Some(RomajiLine {
+                            source: RomajiSource::Provider,
+                            ..
+                        }))
+                    );
+                    if !provider {
+                        self.romaji_lines.insert(line, romaji);
+                    }
+                }
             }
             Err(e) => {
                 yutu_core::app_log::warn("romaji", &e);
                 self.romaji_setup = RomajiSetup::Failed;
+                self.romaji_queue.clear();
                 #[cfg(feature = "debug-panel")]
                 {
                     self.status = e;
@@ -396,15 +445,17 @@ impl AppState {
     }
 
     /// One lyric verse with its romaji line beneath (when it has one).
-    /// `main` is the styled original; the romaji follows its alpha.
+    /// `main` is the styled original; the romaji follows its alpha and
+    /// sits on the same side (`align`).
     pub(crate) fn verse_with_romaji<'a>(
         &self,
         main: impl Into<iced::Element<'a, Message>>,
         raw: &str,
         size: f32,
         alpha: f32,
+        align: iced::alignment::Horizontal,
     ) -> iced::Element<'a, Message> {
-        self.verse_with_romaji_in(main, raw, size, alpha, None, None)
+        self.verse_with_romaji_in(main, raw, size, alpha, None, None, align)
     }
 
     /// [`Self::verse_with_romaji`] for a synced verse in a lyrics
@@ -412,6 +463,7 @@ impl AppState {
     /// (`AppState::lyric_romaji_lines`), so it never reflows mid-glide.
     /// On the current verse it sweeps with `levels` (see
     /// [`Self::romaji_sung_levels`]).
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn verse_with_romaji_sweeping<'a>(
         &self,
         main: impl Into<iced::Element<'a, Message>>,
@@ -420,10 +472,12 @@ impl AppState {
         alpha: f32,
         col_w: f32,
         levels: Option<Vec<f32>>,
+        align: iced::alignment::Horizontal,
     ) -> iced::Element<'a, Message> {
-        self.verse_with_romaji_in(main, raw, size, alpha, Some(col_w), levels)
+        self.verse_with_romaji_in(main, raw, size, alpha, Some(col_w), levels, align)
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn verse_with_romaji_in<'a>(
         &self,
         main: impl Into<iced::Element<'a, Message>>,
@@ -432,6 +486,7 @@ impl AppState {
         alpha: f32,
         col_w: Option<f32>,
         levels: Option<Vec<f32>>,
+        align: iced::alignment::Horizontal,
     ) -> iced::Element<'a, Message> {
         use iced::widget::column;
         let Some(entry) = self.romaji_entry(raw) else {
@@ -457,7 +512,7 @@ impl AppState {
             iced::widget::text(broken)
                 .size(romaji_size(size))
                 .color(color)
-                .align_x(iced::alignment::Horizontal::Center)
+                .align_x(align)
                 .width(iced::Fill)
                 .into()
         } else {
@@ -475,6 +530,7 @@ impl AppState {
                 None,
                 color,
                 iced::widget::text::Wrapping::default(),
+                align,
             )
         };
         column![main.into(), romaji]

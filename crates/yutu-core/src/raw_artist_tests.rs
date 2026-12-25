@@ -181,3 +181,27 @@ fn feedback_answers_count_unless_marked_unprocessed() {
         &json!({"feedbackResponses":[{"isProcessed":false}]})
     ));
 }
+
+#[test]
+fn animated_and_unknown_card_art_still_finds_a_still() {
+    use crate::raw_artist::card_thumb;
+    use serde_json::json;
+    let plain = json!({"musicThumbnailRenderer": {"thumbnail": {"thumbnails": [
+        {"url": "s", "width": 60}, {"url": "l", "width": 544}]}}});
+    assert_eq!(card_thumb(&plain).as_deref(), Some("l"));
+    // Recap cards: animated frames plus a still backup; the still wins.
+    let animated = json!({"musicAnimatedThumbnailRenderer": {
+        "animatedThumbnail": {"thumbnails": [{"url": "a.webp", "width": 800}]},
+        "backupRenderer": {"musicThumbnailRenderer": {"thumbnail": {"thumbnails": [
+            {"url": "still", "width": 544}]}}}}});
+    assert_eq!(card_thumb(&animated).as_deref(), Some("still"));
+    // A shape the parser does not know: any still list inside it.
+    let unknown = json!({"someNewRenderer": {
+        "animatedThumbnail": {"thumbnails": [{"url": "a.webp", "width": 800}]},
+        "image": {"thumbnails": [{"url": "new", "width": 400}]}}});
+    assert_eq!(card_thumb(&unknown).as_deref(), Some("new"));
+    // Only animated frames: better than no art.
+    let only = json!({"x": {"animatedThumbnail": {"thumbnails": [{"url": "a.webp", "width": 1}]}}});
+    assert_eq!(card_thumb(&only).as_deref(), Some("a.webp"));
+    assert_eq!(card_thumb(&json!({})), None);
+}

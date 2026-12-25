@@ -33,6 +33,11 @@ pub struct Track {
     /// for old caches and non-search sources.
     #[serde(default)]
     pub is_video: bool,
+    /// True when YouTube Music marks the song explicit (the "E" badge).
+    /// Defaults to false for old caches and sources without the badge
+    /// (uploads, plain videos).
+    #[serde(default)]
+    pub explicit: bool,
 }
 
 /// Rewrite a YTM `=wNN-hNN` thumbnail URL to the requested width (same
@@ -62,9 +67,74 @@ pub fn hires_thumb_url(url: &str, width: u32) -> String {
     format!("{}=w{width}-h{width}{}", &url[..eq], &h_digits[h_end..])
 }
 
+/// Pixel size a thumbnail URL asks for (`=wN-hN`), `None` without one.
+pub fn thumb_size(url: &str) -> Option<(u32, u32)> {
+    let after_w = &url[url.rfind("=w")? + 2..];
+    let w_end = after_w
+        .find(|c: char| !c.is_ascii_digit())
+        .unwrap_or(after_w.len());
+    let w = after_w[..w_end].parse().ok()?;
+    let h_digits = after_w[w_end..].strip_prefix("-h")?;
+    let h_end = h_digits
+        .find(|c: char| !c.is_ascii_digit())
+        .unwrap_or(h_digits.len());
+    Some((w, h_digits[..h_end].parse().ok()?))
+}
+
+/// Banner art (wide artist header images) at `width`, keeping the
+/// image's own aspect ratio (`hires_thumb_url` would square it).
+/// URLs without a `=wN-hN` size come back unchanged.
+pub fn banner_thumb_url(url: &str, width: u32) -> String {
+    let Some(eq) = url.find("=w") else {
+        return url.to_owned();
+    };
+    let after_w = &url[eq + 2..];
+    let w_end = after_w
+        .find(|c: char| !c.is_ascii_digit())
+        .unwrap_or(after_w.len());
+    let Ok(w) = after_w[..w_end].parse::<u32>() else {
+        return url.to_owned();
+    };
+    let Some(h_digits) = after_w[w_end..].strip_prefix("-h") else {
+        return url.to_owned();
+    };
+    let h_end = h_digits
+        .find(|c: char| !c.is_ascii_digit())
+        .unwrap_or(h_digits.len());
+    let Ok(h) = h_digits[..h_end].parse::<u32>() else {
+        return url.to_owned();
+    };
+    if w == 0 {
+        return url.to_owned();
+    }
+    let height = (u64::from(width) * u64::from(h) / u64::from(w)).max(1);
+    format!("{}=w{width}-h{height}{}", &url[..eq], &h_digits[h_end..])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn banner_keeps_its_aspect_ratio() {
+        assert_eq!(
+            banner_thumb_url("https://lh3.example/abc=w2880-h1200-p-l90-rj", 1440),
+            "https://lh3.example/abc=w1440-h600-p-l90-rj"
+        );
+        assert_eq!(
+            banner_thumb_url("https://i.ytimg.com/vi/x/hq.jpg", 1440),
+            "https://i.ytimg.com/vi/x/hq.jpg"
+        );
+        assert_eq!(
+            banner_thumb_url("https://x/a=w0-h10", 100),
+            "https://x/a=w0-h10"
+        );
+        assert_eq!(
+            thumb_size("https://x/a=w1440-h600-p-l90-rj"),
+            Some((1440, 600))
+        );
+        assert_eq!(thumb_size("https://i.ytimg.com/vi/x/hq.jpg"), None);
+    }
 
     #[test]
     fn hires_rewrites_ytm_sizes_and_keeps_suffix() {
@@ -224,6 +294,11 @@ pub struct ShelfItem {
     pub year: Option<u16>,
     /// Largest thumbnail the server sent.
     pub thumbnail_url: Option<String>,
+    /// Artist names linked in the subtitle ("Song · Artist"), when
+    /// any: a video card on Home plays under this name, an album card
+    /// records it. `None` on old caches and artist-less cards.
+    #[serde(default)]
+    pub artist: Option<String>,
 }
 
 /// Where a shelf's "More" button leads. Only targets that work
@@ -246,6 +321,16 @@ pub struct ArtistShelf {
     pub more: Option<ShelfMore>,
 }
 
+/// An artist's full top songs list (every page of the shelf) and the
+/// song count its header states ("150 songs"): the server's own total,
+/// which can be a little above the rows (songs it cannot play are left
+/// out). `None` when the header gave no count.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ArtistSongList {
+    pub tracks: Vec<Track>,
+    pub total: Option<u32>,
+}
+
 /// Every carousel of an artist page plus its header (name, photo).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ArtistPage {
@@ -256,6 +341,64 @@ pub struct ArtistPage {
     /// empty on old caches and pages that offer none.
     #[serde(default)]
     pub actions: ArtistActions,
+    /// The page's About block (biography, views, monthly audience):
+    /// empty on old caches and pages without one.
+    #[serde(default)]
+    pub about: ArtistAbout,
+}
+
+/// Prose from YouTube Music (artist biography, album notes), split
+/// into the text itself and its source line ("From Wikipedia under
+/// Creative Commons Attribution CC-BY-SA 3.0"), whose link opens
+/// `source_url`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AboutText {
+    pub body: String,
+    pub attribution: Option<String>,
+    pub source_url: Option<String>,
+}
+
+/// An artist page's About block, as the server words it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArtistAbout {
+    pub description: Option<AboutText>,
+    /// Lifetime views (e.g. `"11,695,203,861 views"`).
+    pub views: Option<String>,
+    /// Monthly audience (e.g. `"152M monthly audience"`).
+    pub audience: Option<String>,
+}
+
+/// An album page's header facts, as the server words them.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AlbumAbout {
+    pub title: String,
+    pub artist: String,
+    /// Release type and year (e.g. `"Album · 1975"`).
+    pub kind: Option<String>,
+    /// Length (e.g. `"12 songs · 43 minutes"`).
+    pub stats: Option<String>,
+    pub description: Option<AboutText>,
+}
+
+/// One credit line of a song: a role ("Written by") and its people,
+/// both in the server's words (localized by the request language).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CreditGroup {
+    pub role: String,
+    pub names: Vec<String>,
+}
+
+/// A song's credits (YouTube Music's "View song credits"), server
+/// order. Music videos usually have none.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SongCredits {
+    pub groups: Vec<CreditGroup>,
+}
+
+impl SongCredits {
+    pub fn is_empty(&self) -> bool {
+        self.groups.is_empty()
+    }
 }
 
 /// Artist header actions as the server offers them to this session.
@@ -267,6 +410,43 @@ pub struct ArtistActions {
     pub subscribers: Option<String>,
     /// "Hide artist recommendations" toggle, when offered.
     pub recs: Option<ArtistRecs>,
+}
+
+/// One mood/genre chip above the YouTube Music home feed ("Relax",
+/// "Energize", ...). Picking it reloads the feed with `params`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HomeChip {
+    pub title: String,
+    pub params: String,
+}
+
+/// One shelf of the YouTube Music home feed, in server order: either
+/// a card strip (albums, playlists, artists, videos) or a song grid
+/// (Quick picks style rows). Exactly one of `cards` / `songs` holds
+/// items.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HomeShelf {
+    pub title: String,
+    /// Small line above the title ("HITS FROM EVERY DECADE", the
+    /// account name over "Listen again", "SIMILAR TO").
+    pub strapline: Option<String>,
+    /// Header art when the shelf has one (the artist of "Similar to").
+    pub thumbnail_url: Option<String>,
+    pub cards: Vec<ShelfItem>,
+    pub songs: Vec<Track>,
+    /// Song rows per column of a song grid (the server's own count).
+    pub rows: u8,
+}
+
+/// One page of the home feed. The first page carries the chips; each
+/// page may point at the next (`continuation`, plus the visitor id
+/// the server ties it to).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HomePage {
+    pub chips: Vec<HomeChip>,
+    pub shelves: Vec<HomeShelf>,
+    pub continuation: Option<String>,
+    pub visitor: Option<String>,
 }
 
 /// Feedback tokens of the header's hide-recommendations toggle: each
@@ -366,6 +546,31 @@ impl Default for QueueSnapshot {
             muted: false,
             playing_from: None,
             playing_from_playlist: false,
+        }
+    }
+}
+
+/// One search-box text suggestion (`raw_suggest`). `history_token` is
+/// set on rows from the account's search history: the token that
+/// removes it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Suggestion {
+    pub text: String,
+    pub history_token: Option<String>,
+}
+
+impl Suggestion {
+    /// A row from the account's search history (removable).
+    pub fn is_history(&self) -> bool {
+        self.history_token.is_some()
+    }
+}
+
+impl From<&str> for Suggestion {
+    fn from(text: &str) -> Self {
+        Self {
+            text: text.to_string(),
+            history_token: None,
         }
     }
 }

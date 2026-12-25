@@ -13,8 +13,7 @@ radio-of = Radio de { $title } - { $artist }
 start-mix = Iniciar mezcla
 add-to-queue = Añadir a la fila
 remove-from-queue = Quitar de la fila
-remove-from-autoplay = Quitar de la reproducción automática
-show-more = Mostrar más
+show-all = Mostrar todo
 show-more-older = Mostrar más ({ $n } anteriores)
 go-to-album = Ir al álbum
 go-to-artist = Ir al artista
@@ -26,6 +25,7 @@ fail-subscribe = Falló la suscripción a { $name }
 fail-unsubscribe = Falló cancelar la suscripción a { $name }
 fail-hide-artist = Falló ocultar a { $name } de las recomendaciones
 fail-unhide-artist = Falló volver a recomendar a { $name }
+fail-remove-search-history = Falló quitar { $query } del historial de búsqueda
 lyrics-menu = Letra
 add-to-favorites = Añadir a favoritos
 remove-from-favorites = Quitar de favoritos
@@ -39,11 +39,10 @@ rename-playlist-save = Guardar
 rename-playlist-cancel = Cancelar
 rename-playlist-placeholder = Nuevo nombre…
 done-button = Listo
-playlists-toggle = Listas ({ $n })
 add-to-playlist = Añadir a una lista
-flyout-tap-add = Toca para añadir
-flyout-tap-remove = Toca para quitar
-flyout-all-added = Añadido
+save-search = Buscar listas
+save-no-match = Ninguna lista coincide con "{ $query }"
+save-done = Listo
 
 ## Navigation & sidebar
 
@@ -153,6 +152,8 @@ artist-label = Artista
 album-label = Álbum
 playlist-label = Lista
 playlist-meta = { $n } canciones · { $time }
+playlist-unavailable-one = 1 canción más de esta lista en YouTube Music no está disponible: su vídeo se hizo privado o se eliminó. Quítala en YouTube Music.
+playlist-unavailable-other = { $n } canciones más de esta lista en YouTube Music no están disponibles: sus vídeos se hicieron privados o se eliminaron. Quítalas en YouTube Music.
 track-song = Canción
 track-video = Vídeo
 filter-all = Todo
@@ -198,11 +199,13 @@ no-track-selected = Nada seleccionado: elige una canción para ver su letra.
 
 history-title = Historial
 history-plays = { $total } reproducciones
+history-songs = { $total } canciones · YouTube Music
 history-matches = { $total } coincidencias
 history-today = Hoy
 history-yesterday = Ayer
 history-this-week = Esta semana
 history-this-month = Este mes
+history-last-week = La semana pasada
 history-older = { $month } de { $year }
 
 ## Time & greeting
@@ -236,6 +239,16 @@ now-playing = Reproduciendo ahora
 mini-player = Minirreproductor
 mini-open = Abrir
 mini-close = Cerrar
+np-song = Canción
+np-video = Video
+video-fullscreen = Pantalla completa
+video-exit-fullscreen = Salir de pantalla completa
+video-pip = Imagen en imagen
+video-pip-back = Volver a la app
+video-pip-title = Video
+video-in-pip = Reproduciendo en imagen en imagen
+video-play-here = Ver aquí
+video-quality = Calidad
 nothing-queued = Nada en fila
 up-next = A continuación
 autoplay = Reproducción automática
@@ -262,6 +275,22 @@ stay-signed-in = Mantener la sesión
 delete-playlist-title = ¿Eliminar esta lista?
 delete-playlist-body = { $title } ({ $n } canciones) saldrá de tu biblioteca. Esto no se puede deshacer.
 keep-playlist = Conservar lista
+import-choice-title = Ya tienes una biblioteca aquí
+import-choice-body = Este dispositivo tiene { $favorites } favoritos y { $playlists } listas. Tus favoritos de YouTube Music reemplazan los locales y se descartan los cambios pendientes de sincronizar.
+import-choice-keep = Conservar mis listas
+import-choice-keep-hint = Conservar: las listas se quedan. Las que no están en tu cuenta quedan solo en este dispositivo.
+import-choice-fresh = Empezar de cero
+import-choice-fresh-hint = Empezar de cero: borra las listas de aquí y luego importa las tuyas.
+import-choice-cancel = Cancelar
+playlist-synced = Sincronizada con YouTube Music
+playlist-synced-offline = En YouTube Music · inicia sesión para sincronizar
+playlist-uploading = Subiendo a YouTube Music…
+playlist-local = Solo en este dispositivo
+upload-playlist = Subir a YouTube Music
+stop-playlist-sync = Dejar de sincronizar
+playlist-sync-stopped = { $title } ahora vive solo en este dispositivo. La copia de YouTube Music no se toca.
+upload-needs-signin = Error al subir: inicia sesión primero.
+uploading-playlist = Subiendo { $title } a YouTube Music…
 enable-scrobbling = Activar scrobbling
 scrobble-user-placeholder = Nombre visible (informativo)…
 scrobble-lb-placeholder = Token de ListenBrainz…
@@ -376,6 +405,8 @@ eq-off-failed = EQ desactivado (guardado; { $e })
 
 volume-leveling = Nivelar el volumen entre canciones
 volume-leveling-hint = Reproduce cada canción con un volumen parecido.
+hide-explicit-label = Ocultar canciones explícitas
+hide-explicit-hint = Las canciones marcadas con E no aparecen en búsquedas, álbumes, artistas, listas ni en la reproducción automática.
 leveling-on = Nivelación de volumen activada
 leveling-off = Nivelación de volumen desactivada
 leveling-saved = Nivelación de volumen guardada (necesita el backend mpv para aplicarse)
@@ -489,6 +520,10 @@ reading-library = Leyendo la biblioteca y contactando YouTube Music…
 
 ## Errors (status bar, shown in all builds)
 
+# Lowercase words, comma separated: every failure message below (and
+# every other failure line) contains one, no info line does. Release
+# builds show only status lines that contain one.
+failure-markers = fall, error
 fail-search = Búsqueda fallida
 fail-mix = Error de mezcla
 fail-sync = Error de sincronización
@@ -496,6 +531,7 @@ fail-signout = Error al cerrar sesión
 fail-export = Error al exportar { $title }
 fail-signin = Error al iniciar sesión
 fail-check = Error de comprobación
+fail-hint-rate-limited = YouTube está limitando esta red, inténtalo de nuevo en unos minutos
 fail-update-check = Falló la búsqueda de actualizaciones
 fail-update-download = Falló la descarga de la actualización
 fail-update-install = Falló la instalación de la actualización
@@ -542,3 +578,54 @@ cast-eq-note = El ecualizador se desactiva al transmitir (el altavoz reproduce e
 cast-connect-failed = Falló la conexión con { $name }
 cast-lost = Error de conexión con { $name }: en pausa en este equipo
 cast-play-failed = Error al transmitir: { $name } no pudo reproducir esta canción
+
+## Recognize song (search bar listen button and its dialog)
+
+recognize-song = Reconocer canción
+recognize-this-computer = Este equipo
+recognize-microphone = Micrófono
+recognize-hint-system = Reproduce la canción en otra app (una pestaña del navegador, un vídeo) y déjala sonando.
+recognize-hint-mic = Acerca el micrófono a la música.
+recognize-listen = Escuchar
+recognize-listen-again = Escuchar de nuevo
+recognize-listening = Escuchando…
+recognize-paused-note = Tu música está en pausa mientras escucha.
+recognize-stop = Detener
+recognize-no-match = Sin coincidencias
+recognize-no-match-hint = Vuelve a intentarlo con la canción un poco más alta, o desde otra parte.
+recognize-unsupported-system = Este equipo no puede grabar su propio sonido aquí. En Linux instala pulseaudio-utils (parec) o pipewire, o usa el micrófono.
+recognize-unsupported-mic = No se puede grabar el micrófono aquí. Comprueba que la app tenga permiso para usarlo.
+recognize-no-device = No hay ningún dispositivo de audio para grabar.
+recognize-nothing-playing = No parece sonar nada. Inicia la canción y vuelve a escuchar.
+recognize-nothing-heard = El micrófono no oyó nada. Acércate a la música y vuelve a escuchar.
+recognize-offline = No se pudo conectar con el servicio de reconocimiento. Comprueba la conexión.
+recognize-rate-limited = Demasiados intentos. Espera { $secs } s y vuelve a escuchar.
+recognize-recorder-failed = La grabación se detuvo inesperadamente. Vuelve a escuchar para reintentarlo.
+recognize-privacy = Solo se envía una huella del sonido, nunca la grabación.
+
+## Info dialogs (song, album and artist menus) and the lyrics credits
+
+song-info = Información de la canción
+album-info = Información del álbum
+artist-info = Información del artista
+info-credits = Créditos
+info-loading = Cargando detalles…
+info-no-credits = YouTube Music no muestra créditos para esta canción.
+info-no-details = YouTube Music no tiene detalles de esto.
+info-failed = No se pudieron cargar los detalles. Comprueba la conexión.
+info-album = Álbum
+info-artist = Artista
+info-length = Duración
+info-plays = Reproducciones
+info-audio = Audio
+info-type = Tipo
+info-type-song = Canción
+info-type-video = Video musical
+info-explicit = Explícito
+info-release = Lanzamiento
+info-tracks = Pistas
+info-audience = Audiencia
+info-views = Vistas
+info-subscribers = Suscriptores
+info-about = Acerca de
+info-close = Cerrar

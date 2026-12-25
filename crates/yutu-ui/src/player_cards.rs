@@ -266,7 +266,7 @@ impl AppState {
             Self::action_spacer()
         };
         let more: iced::Element<'_, Message> = if hovered {
-            button(btn_icon("ellipsis", 15.0, tk().text_muted))
+            button(btn_icon("ellipsis-vertical", 15.0, tk().text_muted))
                 .style(icon_hover)
                 .on_press(Message::OpenContext(t.id.clone()))
                 .padding(6)
@@ -282,7 +282,7 @@ impl AppState {
     pub(crate) fn coll_more(hovered: bool, open: Message) -> iced::Element<'static, Message> {
         use iced::widget::button;
         if hovered {
-            button(btn_icon("ellipsis", 15.0, tk().text_muted))
+            button(btn_icon("ellipsis-vertical", 15.0, tk().text_muted))
                 .style(icon_hover)
                 .on_press(open)
                 .padding(6)
@@ -313,7 +313,13 @@ impl AppState {
                         .color(tk().text_muted)
                         .width(28),
                     self.art_play_button(t, hovered, play_msg),
-                    Self::track_text_single(&t.title, &t.artist, 14, tk().text),
+                    Self::track_text_single(
+                        &t.title,
+                        &t.artist,
+                        14,
+                        tk().text,
+                        self.is_explicit(t)
+                    ),
                     song_meta_text(self.row_plays(t), self.track_secs(t)),
                     heart,
                     more,
@@ -371,8 +377,16 @@ impl AppState {
         .on_press(play_msg.clone())
         .padding(0);
         let title_color = if live { tk().accent } else { tk().text };
+        let explicit = self.is_explicit(t);
+        let budget = if explicit {
+            row_title_chars()
+                .saturating_sub(EXPLICIT_TITLE_CHARS)
+                .max(1)
+        } else {
+            row_title_chars()
+        };
         let title = row_button(
-            text(truncate_title(&t.title, row_title_chars()))
+            text(truncate_title(&t.title, budget))
                 .size(14)
                 .color(title_color)
                 .wrapping(Wrapping::None),
@@ -384,7 +398,9 @@ impl AppState {
             container(
                 row![
                     num_cell,
-                    container(title).width(Fill).clip(true),
+                    container(with_explicit_badge(title, explicit))
+                        .width(Fill)
+                        .clip(true),
                     song_meta_text(self.row_plays(t), self.track_secs(t)),
                     heart,
                     more,
@@ -464,7 +480,7 @@ impl AppState {
             .map(|u| yutu_core::hires_thumb_url(u, 544));
         row_button(
             column![
-                self.art_thumb(photo.as_deref(), HOME_PICK_ART),
+                self.artist_art(photo.as_deref(), HOME_PICK_ART),
                 column![
                     btn_text(truncate_title(&a.name, 20), 13)
                         .width(Fill)
@@ -547,23 +563,86 @@ impl AppState {
     /// Photo source for an artist: page entities first, else
     /// catalog. Shared by the card-size and row-size keys below.
     pub(crate) fn artist_photo_source(&self, name: &str) -> Option<String> {
+        let same = |n: &str| Self::same_artist_name(n, name);
         self.page_artists
             .iter()
             .rev()
-            .find(|a| a.name == name)
+            .find(|a| a.name == name && a.thumbnail_url.is_some())
+            .or_else(|| {
+                self.page_artists
+                    .iter()
+                    .rev()
+                    .find(|a| same(&a.name) && a.thumbnail_url.is_some())
+            })
             .and_then(|a| a.thumbnail_url.clone())
             .or_else(|| {
                 self.artist_meta
                     .values()
-                    .find(|a| a.name == name && a.thumbnail_url.is_some())
+                    .find(|a| same(&a.name) && a.thumbnail_url.is_some())
                     .and_then(|a| a.thumbnail_url.clone())
             })
             .or_else(|| {
                 self.catalog
                     .values()
-                    .find(|t| t.artist == name)
+                    .find(|t| same(&t.artist))
                     .and_then(|t| t.thumbnail_url.clone())
             })
+    }
+
+    /// Header photo of an artist page (and its songs page, backdrop
+    /// and menu): the channel's own photo once known. While the
+    /// channel or its page is still loading the slot stays a
+    /// placeholder, never a library album cover that the real photo
+    /// would replace a second later. Offline or after a failed fetch,
+    /// the name-based fallback still fills it.
+    pub(crate) fn artist_header_photo(&self, route_id: &str) -> Option<String> {
+        let channel = self.artist_channel_id(route_id);
+        let own = channel.as_deref().and_then(|c| {
+            self.page_artists
+                .iter()
+                .rev()
+                .find(|a| a.id == c && a.thumbnail_url.is_some())
+                .or_else(|| {
+                    self.artist_meta
+                        .get(c)
+                        .filter(|a| a.thumbnail_url.is_some())
+                })
+                .and_then(|a| a.thumbnail_url.as_deref())
+                .map(|u| yutu_core::hires_thumb_url(u, 544))
+        });
+        if own.is_some() {
+            return own;
+        }
+        if self.artist_header_loading(route_id) {
+            return None;
+        }
+        self.artist_photo(&self.resolve_artist_name(route_id))
+    }
+
+    /// Banner of an artist page: the wide header image of the
+    /// artist's YouTube Music page once it landed. While the page is
+    /// still loading the slot stays a placeholder (never the square
+    /// photo that the banner would replace a second later); a page
+    /// without one, offline or failed, falls back to the header photo.
+    pub(crate) fn artist_banner_url(&self, route_id: &str) -> Option<String> {
+        if let Some(url) = self
+            .artist_page(route_id)
+            .and_then(|p| p.thumbnail_url.as_deref())
+        {
+            return Some(yutu_core::banner_thumb_url(url, ARTIST_BANNER_FETCH_W));
+        }
+        if self.artist_header_loading(route_id) {
+            return None;
+        }
+        self.artist_header_photo(route_id)
+    }
+
+    /// The channel behind an artist route is still being looked up,
+    /// or its page or top songs are in flight.
+    pub(crate) fn artist_header_loading(&self, route_id: &str) -> bool {
+        self.artist_resolving.as_deref() == Some(route_id)
+            || self.artist_page_pending(route_id)
+            || self.artist_list_pending(route_id)
     }
 
     /// Photo for an artist: page entities first, else catalog.
