@@ -86,7 +86,7 @@ pub enum Command {
     /// with the artist page loaded.
     HideArtist(String, Option<bool>),
     /// Go to a page: `home`, `search`, `history`, `discovery`,
-    /// `settings`, `back`, `forward`, `artist:<id>`, `album:<id>`,
+    /// `back`, `forward` (`settings` opens the dialog), `artist:<id>`, `album:<id>`,
     /// `playlist:<id>`, `lyrics:<id>`, `artist-more:<channel>:<shelf>`,
     /// `artist-songs:<id>`.
     Nav(String),
@@ -115,6 +115,8 @@ pub enum Command {
     Show,
     /// Romaji under Japanese lyrics (`None` toggles).
     LyricsRomaji(Option<bool>),
+    /// `lyrics full-catalog [on|off]`: Better Lyrics' full catalog.
+    LyricsFullCatalog(Option<bool>),
     /// Upload a device-only playlist to YouTube Music, or stop syncing
     /// a YouTube Music one (it stays as a device-only copy).
     PlaylistSync(String, PlaylistSyncArg),
@@ -138,6 +140,10 @@ pub enum Command {
     Recognize(RecognizeArg),
     /// Info dialog (song credits, album notes, artist About).
     Info(InfoArg),
+    /// Settings dialog: open (on a section), search, close.
+    Settings(SettingsArg),
+    /// The header's account menu (`None` toggles).
+    AccountMenu(Option<bool>),
     /// Add to playlist dialog (search, add, remove).
     SaveTo(SaveToArg),
     /// Open the "Sign in with Google" window. Over a local library
@@ -183,6 +189,18 @@ pub enum HomeArg {
     Reload,
     /// Pick a mood chip by its title (any case), `None` = the plain feed.
     Chip(Option<String>),
+}
+
+/// `settings` subcommands.
+#[derive(Debug, Clone, PartialEq)]
+pub enum SettingsArg {
+    /// Open the dialog, on a section by name when given (`account`,
+    /// `playback`, `lyrics`, `appearance`, `language`, `scrobbling`,
+    /// `about`).
+    Open(Option<String>),
+    /// Open the dialog and search its settings for this text.
+    Search(String),
+    Close,
 }
 
 /// `playlist-sync` actions.
@@ -324,7 +342,7 @@ Playback:
   hide-artist <channel> [on|off]     hide an artist from recommendations
 
 UI:
-  nav <page>               home|search|history|discovery|settings|back|forward
+  nav <page>               home|search|history|discovery|back|forward
                            artist:<id>|album:<id>|playlist:<id>|lyrics:<id>
                            artist-more:<channel>:<shelf> (a shelf's More)
                            artist-songs:<id> (all top songs)
@@ -333,6 +351,10 @@ UI:
   library [on|off]         library panel
   queue-panel [on|off]     queue panel
   escape                   close menus, dialogs and drawers
+  settings [section|close] settings dialog (account|playback|lyrics|
+                           appearance|language|scrobbling|about)
+  settings search <text>   open settings filtered by a search
+  account-menu [on|off]    the header's account menu (toggle or set)
   resize <w> <h>           resize the window (logical px; Hyprland: float first)
   float [on|off]           Hyprland: float, tile or toggle the window
   screenshot [path.png]    capture the window (default: temp dir)
@@ -345,6 +367,7 @@ UI:
   video pip [on|off]                 music video picture in picture
   video quality <1080|720|480|360>   music video quality
   lyrics romaji [on|off]             romaji under Japanese lyrics
+  lyrics full-catalog [on|off]       Better Lyrics' full catalog
   lyrics follow                      back to autoscroll after a manual scroll
   report-plays [on|off]              add plays to the YouTube Music history
   home reload                        fetch the YouTube Music home again
@@ -540,9 +563,14 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
         ),
         "lyrics" => match args.get(1).map(|s| s.to_ascii_lowercase()).as_deref() {
             Some("romaji") => Command::LyricsRomaji(on_off(args.get(2))?),
+            Some("full-catalog") => Command::LyricsFullCatalog(on_off(args.get(2))?),
             Some("follow") => Command::LyricsFollow,
-            Some(other) => return Err(format!("unknown lyrics action `{other}` (romaji|follow)")),
-            None => return Err("missing lyrics action (romaji|follow)".into()),
+            Some(other) => {
+                return Err(format!(
+                    "unknown lyrics action `{other}` (romaji|full-catalog|follow)"
+                ))
+            }
+            None => return Err("missing lyrics action (romaji|full-catalog|follow)".into()),
         },
         "playlist-sync" => {
             let id = need(args, 1, "playlist id")?.to_string();
@@ -577,6 +605,15 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
             },
         ),
         "hide-explicit" => Command::HideExplicit(on_off(args.get(1))?),
+        "settings" => Command::Settings(
+            match args.get(1).map(|s| s.to_ascii_lowercase()).as_deref() {
+                None | Some("open") => SettingsArg::Open(None),
+                Some("close") => SettingsArg::Close,
+                Some("search") => SettingsArg::Search(args[2..].join(" ")),
+                Some(section) => SettingsArg::Open(Some(section.to_string())),
+            },
+        ),
+        "account-menu" => Command::AccountMenu(on_off(args.get(1))?),
         "autoplay" => Command::Autoplay(on_off(args.get(1))?),
         "theme" => Command::Theme(
             match args.get(1).map(|s| s.to_ascii_lowercase()).as_deref() {
@@ -879,6 +916,34 @@ mod tests {
     }
 
     #[test]
+    fn parses_settings_and_account_menu() {
+        assert_eq!(
+            parse_command(&words("settings")),
+            Ok(Command::Settings(SettingsArg::Open(None)))
+        );
+        assert_eq!(
+            parse_command(&words("settings Lyrics")),
+            Ok(Command::Settings(SettingsArg::Open(Some("lyrics".into()))))
+        );
+        assert_eq!(
+            parse_command(&words("settings search dark theme")),
+            Ok(Command::Settings(SettingsArg::Search("dark theme".into())))
+        );
+        assert_eq!(
+            parse_command(&words("settings close")),
+            Ok(Command::Settings(SettingsArg::Close))
+        );
+        assert_eq!(
+            parse_command(&words("account-menu")),
+            Ok(Command::AccountMenu(None))
+        );
+        assert_eq!(
+            parse_command(&words("account-menu off")),
+            Ok(Command::AccountMenu(Some(false)))
+        );
+    }
+
+    #[test]
     fn parses_core_commands() {
         assert_eq!(
             parse_command(&words("cast")),
@@ -1107,6 +1172,10 @@ mod tests {
             Ok(Command::LyricsFollow)
         );
         assert_eq!(
+            parse_command(&words("lyrics full-catalog off")),
+            Ok(Command::LyricsFullCatalog(Some(false)))
+        );
+        assert_eq!(
             parse_command(&words("report-plays off")),
             Ok(Command::ReportPlays(Some(false)))
         );
@@ -1264,6 +1333,7 @@ mod tests {
             "mini",
             "show",
             "lyrics romaji",
+            "lyrics full-catalog",
             "lyrics follow",
             "report-plays",
             "home reload",

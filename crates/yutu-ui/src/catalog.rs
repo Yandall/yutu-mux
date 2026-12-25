@@ -509,7 +509,7 @@ impl AppState {
                 ids
             }
             Route::Lyrics(id) => vec![id.clone()],
-            Route::Settings | Route::ArtistShelf { .. } => Vec::new(),
+            Route::ArtistShelf { .. } => Vec::new(),
         }
     }
 
@@ -945,9 +945,6 @@ impl AppState {
     /// the dialog scrim never highlight or take focus (see
     /// [`Self::modal_freeze`]).
     pub(crate) fn modal_open(&self) -> bool {
-        if self.scrobble_modal_open {
-            return true;
-        }
         #[cfg(feature = "innertube")]
         if self.pending_signout || self.pending_import_choice.is_some() {
             return true;
@@ -972,7 +969,7 @@ impl AppState {
         if self.recognize.open {
             return true;
         }
-        if self.info.open.is_some() {
+        if self.info.open.is_some() || self.settings.open {
             return true;
         }
         if self.save.open.is_some() {
@@ -989,6 +986,7 @@ impl AppState {
             || self.pl_menu.is_some()
             || self.coll_menu.is_some()
             || self.sort_menu.is_some()
+            || self.account.menu_open
             || self.show_suggest
             || self.modal_open()
     }

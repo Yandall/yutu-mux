@@ -83,7 +83,6 @@ pub enum Route {
     Search,
     History,
     Discovery,
-    Settings,
     Artist(String),
     Album(String),
     PlaylistDetail(String),
@@ -667,6 +666,10 @@ pub enum Message {
     Recognize(crate::recognize::RecognizeMsg),
     /// Song / album / artist info dialog (`info.rs`).
     Info(crate::info::InfoMsg),
+    /// Header account button and its menu (`account.rs`).
+    Account(crate::account::AccountMsg),
+    /// Settings dialog (`settings.rs`).
+    Settings(crate::settings::SettingsMsg),
     /// Add to playlist dialog (`save_to_playlist.rs`).
     Save(crate::save_to_playlist::SaveMsg),
     Navigate(Route),
@@ -743,6 +746,9 @@ pub enum Message {
     /// Romaji under Japanese lyrics on/off (Settings toggle, lyrics
     /// stepper quick toggle, `ctl lyrics romaji`).
     SetLyricsRomaji(bool),
+    /// Better Lyrics' full catalog on/off (Settings toggle,
+    /// `ctl lyrics full-catalog`).
+    SetBetterLyricsFull(bool),
     /// Report plays to YouTube Music on/off (Sync toggle,
     /// `ctl report-plays`).
     SetReportPlays(bool),
@@ -877,10 +883,6 @@ pub enum Message {
     ScrobbleFmKeyChanged(String),
     ScrobbleFmSecretChanged(String),
     ScrobbleFmSkChanged(String),
-    /// Open the scrobbling credentials dialog (Settings).
-    OpenScrobbleModal,
-    /// Close the scrobbling credentials dialog (scrim/Esc keeps edits).
-    CloseScrobbleModal,
     ScrobbleSubmitted {
         target: String,
         result: Result<(), String>,
@@ -1284,6 +1286,8 @@ pub enum Message {
     ClassicButton(crate::classic::ClassicButton),
     /// Step the classic window's title marquee.
     ClassicMarqueeTick,
+    /// Word clock for word-timed lyrics on screen (see `karaoke.rs`).
+    KaraokeTick(std::time::Instant),
     /// Read the band levels for the classic skin spectrum analyzer.
     ClassicVisTick,
     /// Classic window scale (`ctl theme size`, clutter bar D).

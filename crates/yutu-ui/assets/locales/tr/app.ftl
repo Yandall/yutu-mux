@@ -301,6 +301,9 @@ scrobble-fm-sk-placeholder = Last.fm oturum anahtarı…
 ## Settings
 
 settings-title = Ayarlar
+settings-search-placeholder = Ayarlarda ara
+settings-no-match = "{ $query }" ile eşleşen ayar yok.
+account-not-signed-in = Oturum açılmadı
 language-section = Dil
 playback-section = Oynatma
 appearance-section = Görünüm
@@ -329,7 +332,6 @@ animations-section = Animasyonlar
 enable-animations = Animasyonları etkinleştir
 animation-duration = Animasyon süresi: { $ms } ms
 scrobbling-section = Scrobbling
-setup-scrobbling = Scrobbling'i ayarla
 lyrics-section = Şarkı sözleri
 default-lyrics-provider = Varsayılan şarkı sözü sağlayıcısı
 lyrics-back-to-autoscroll = Otomatik kaydırmaya dön
@@ -338,6 +340,8 @@ lyrics-romaji-tooltip = Romaji otomatik oluşturulur, bu yüzden hatalar içereb
 lyrics-romaji-hint = Bir kez Japonca sözlük indirir (yaklaşık 46 MB).
 lyrics-romaji-preparing = Japonca sözlük hazırlanıyor…
 lyrics-romaji-failed = Romaji hazırlanamadı. Bağlantınızı kontrol edin, ardından yeniden denemek için kapatıp açın.
+better-lyrics-full = Better Lyrics tam kataloğu
+better-lyrics-full-tooltip = Better Lyrics hizmetinden daha fazla şarkı ve kelime kelime zamanlama. Uygulama günde bir kez arka planda sessizce doğrulanır; bu mümkün olmadığında açık katalog kullanılır.
 cookie-section-title = Hesap
 signed-in-cookies = YouTube Music'te oturum açıldı
 sign-in-google = Google ile oturum aç

@@ -301,6 +301,9 @@ scrobble-fm-sk-placeholder = Last.fm session key…
 ## Settings
 
 settings-title = Settings
+settings-search-placeholder = Search settings
+settings-no-match = No settings match "{ $query }".
+account-not-signed-in = Not signed in
 language-section = Language
 playback-section = Playback
 appearance-section = Appearance
@@ -329,7 +332,6 @@ animations-section = Animations
 enable-animations = Enable animations
 animation-duration = Animation duration: { $ms } ms
 scrobbling-section = Scrobbling
-setup-scrobbling = Set up scrobbling
 lyrics-section = Lyrics
 default-lyrics-provider = Default lyrics provider
 lyrics-back-to-autoscroll = Back to autoscroll
@@ -338,6 +340,8 @@ lyrics-romaji-tooltip = Romaji is generated automatically, so it can contain err
 lyrics-romaji-hint = Downloads a Japanese dictionary once (about 46 MB).
 lyrics-romaji-preparing = Setting up the Japanese dictionary…
 lyrics-romaji-failed = Couldn't set up romaji. Check your connection, then turn it off and on to retry.
+better-lyrics-full = Better Lyrics full catalog
+better-lyrics-full-tooltip = More songs and word-by-word timing from the Better Lyrics service. It verifies the app quietly in the background once a day; when that is not possible, the open catalog is used.
 cookie-section-title = Account
 signed-in-cookies = Signed in to YouTube Music
 sign-in-google = Sign in with Google

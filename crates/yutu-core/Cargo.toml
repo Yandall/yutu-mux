@@ -11,6 +11,9 @@ serde_json = "1"
 thiserror = "1"
 # Theme files (`theme.rs`): TOML parsing, already in the tree.
 toml = "0.5"
+# Better Lyrics TTML lyrics (`better_lyrics.rs`): small pure-Rust XML
+# reader, already in the tree (resvg).
+roxmltree = "0.20"
 # `bundled-windows` links a static SQLite only on Windows targets (no
 # SQLite DLL to ship in the self-contained Windows package); Unix builds
 # keep using the system library installed via packaging/install.sh.

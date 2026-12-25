@@ -12,9 +12,11 @@ mod seek_bar;
 
 pub use i18n::Language;
 
+mod account;
 mod activation;
 mod app;
 mod app_state;
+mod better_lyrics;
 mod catalog;
 mod control;
 pub use control::{ControlCall, ControlReply, ReplySlot};
@@ -24,6 +26,7 @@ mod classic;
 mod fonts;
 mod helpers;
 mod icons;
+mod karaoke;
 mod layout;
 mod playback_sink;
 #[cfg(feature = "cast")]
@@ -31,6 +34,8 @@ pub use cast::CastMsg;
 mod info;
 #[cfg(test)]
 mod info_tests;
+#[cfg(test)]
+mod settings_tests;
 pub use info::{InfoMsg, InfoTarget};
 mod save_to_playlist;
 pub use save_to_playlist::{SaveMsg, SaveTarget};
@@ -41,6 +46,7 @@ mod recognize;
 pub use recognize::RecognizeMsg;
 mod romaji;
 mod search;
+mod settings;
 mod state;
 mod storage;
 mod theme;
@@ -56,6 +62,7 @@ pub(crate) use classic::*;
 pub(crate) use fonts::*;
 pub(crate) use helpers::*;
 pub(crate) use icons::*;
+pub(crate) use karaoke::*;
 pub(crate) use layout::*;
 pub(crate) use pending::*;
 pub(crate) use playback_sink::*;

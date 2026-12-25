@@ -301,6 +301,9 @@ scrobble-fm-sk-placeholder = Last.fm セッションキー…
 ## Settings
 
 settings-title = 設定
+settings-search-placeholder = 設定を検索
+settings-no-match = 「{ $query }」に一致する設定はありません。
+account-not-signed-in = ログインしていません
 language-section = 言語
 playback-section = 再生
 appearance-section = 外観
@@ -329,7 +332,6 @@ animations-section = アニメーション
 enable-animations = アニメーションを有効にする
 animation-duration = アニメーションの長さ：{ $ms } ms
 scrobbling-section = Scrobble
-setup-scrobbling = Scrobble を設定
 lyrics-section = 歌詞
 default-lyrics-provider = デフォルトの歌詞プロバイダ
 lyrics-back-to-autoscroll = 自動スクロールに戻る
@@ -338,6 +340,8 @@ lyrics-romaji-tooltip = romaji は自動生成されるため、誤りが含ま�
 lyrics-romaji-hint = 日本語辞書を一度だけダウンロードします（約 46 MB）。
 lyrics-romaji-preparing = 日本語辞書を準備しています…
 lyrics-romaji-failed = romaji を準備できませんでした。接続を確認してから、オフにしてもう一度オンにしてください。
+better-lyrics-full = Better Lyrics の完全カタログ
+better-lyrics-full-tooltip = Better Lyrics サービスから、より多くの曲と単語単位の同期歌詞を取得します。アプリは 1 日 1 回バックグラウンドで確認されます。確認できない場合はオープンカタログを使用します。
 cookie-section-title = アカウント
 signed-in-cookies = YouTube Music にログイン済み
 sign-in-google = Google でログイン

@@ -391,6 +391,9 @@ scrobble-fm-sk-placeholder = Ключ сеанса Last.fm…
 ## Settings
 
 settings-title = Настройки
+settings-search-placeholder = Поиск по настройкам
+settings-no-match = Нет настроек, подходящих под «{ $query }».
+account-not-signed-in = Вход не выполнен
 language-section = Язык
 playback-section = Воспроизведение
 appearance-section = Внешний вид
@@ -419,7 +422,6 @@ animations-section = Анимации
 enable-animations = Включить анимации
 animation-duration = Длительность анимации: { $ms } мс
 scrobbling-section = Скробблинг
-setup-scrobbling = Настроить скробблинг
 lyrics-section = Текст песни
 default-lyrics-provider = Источник текстов по умолчанию
 lyrics-back-to-autoscroll = Вернуться к автопрокрутке
@@ -428,6 +430,8 @@ lyrics-romaji-tooltip = Romaji создаётся автоматически, п
 lyrics-romaji-hint = Один раз загружается японский словарь (около 46 МБ).
 lyrics-romaji-preparing = Настройка японского словаря…
 lyrics-romaji-failed = Не удалось настроить romaji. Проверьте подключение, затем выключите и снова включите параметр, чтобы повторить.
+better-lyrics-full = Полный каталог Better Lyrics
+better-lyrics-full-tooltip = Больше песен и синхронизация по словам от сервиса Better Lyrics. Приложение незаметно проверяется в фоне раз в день; если это невозможно, используется открытый каталог.
 cookie-section-title = Аккаунт
 signed-in-cookies = Вы вошли в YouTube Music
 sign-in-google = Войти через Google

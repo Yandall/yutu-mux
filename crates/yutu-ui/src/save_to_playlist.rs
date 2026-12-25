@@ -344,7 +344,7 @@ impl AppState {
         .max_height(list_max);
         let footer = row![
             Space::new().width(Fill),
-            button(btn_text(self.language.save_done(), 12))
+            button(pill_label(self.language.save_done()))
                 .style(ghost_button)
                 .on_press(Message::Save(SaveMsg::Close))
                 .padding([12, 16])

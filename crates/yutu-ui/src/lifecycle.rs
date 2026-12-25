@@ -107,6 +107,7 @@ impl AppState {
             lyrics_provider: LyricsProvider::Lrclib,
             lyrics_manual: HashSet::new(),
             lyrics_romaji: false,
+            better_lyrics_full: true,
             report_plays: true,
             hide_explicit: false,
             autoplay_enabled: true,
@@ -166,6 +167,7 @@ impl AppState {
             np_fullscreen: false,
             np_fs_anim: 0.0,
             np_window_full: false,
+            windowed_size: None,
             np_fs_bar: 0.0,
             search_focused: false,
             search_expand: 0.0,
@@ -324,8 +326,9 @@ impl AppState {
             #[cfg(feature = "recognize")]
             recognize: Default::default(),
             info: Default::default(),
+            account: Default::default(),
+            settings: Default::default(),
             save: Default::default(),
-            scrobble_modal_open: false,
             artwork: HashMap::new(),
             artwork_loading: HashSet::new(),
             art_blur: HashMap::new(),
@@ -615,12 +618,25 @@ impl AppState {
             }
             state.lyrics_romaji =
                 store.get_pref("lyrics_romaji").unwrap_or(None).as_deref() == Some("1");
+            state.better_lyrics_full = store
+                .get_pref("better_lyrics_full")
+                .unwrap_or(None)
+                .as_deref()
+                != Some("0");
             state.report_plays =
                 store.get_pref("report_plays").unwrap_or(None).as_deref() != Some("0");
             state.autoplay_enabled =
                 store.get_pref("autoplay").unwrap_or(None).as_deref() != Some("0");
             state.hide_explicit =
                 store.get_pref("hide_explicit").unwrap_or(None).as_deref() == Some("1");
+            // The header avatar paints at boot (re-read once the session
+            // is unlocked; dropped on sign out).
+            if state.signed_in() {
+                state.account.profile = store
+                    .get_pref(crate::account::ACCOUNT_PROFILE_PREF)
+                    .unwrap_or(None)
+                    .and_then(|raw| crate::account::Profile::from_pref(&raw));
+            }
             #[cfg(feature = "recognize")]
             if let Some(source) = store
                 .get_pref("recognize_source")
@@ -712,6 +728,9 @@ impl AppState {
         // lyrics start a job (a missing dictionary downloads again then,
         // e.g. after a data dir wipe).
         state.romaji_dict_checked = true;
+        // Better Lyrics' browser check, hidden, so the first song finds
+        // the full catalog ready.
+        init.push(state.better_lyrics_boot_task());
         (state, iced::Task::batch(init))
     }
 
@@ -898,6 +917,21 @@ impl AppState {
         })
         .with(self.event_window())
         .filter_map(|(main, (window, msg))| main.is_none_or(|m| m == Some(window)).then_some(msg));
+        // Settings focuses its search box, and a focused input captures
+        // Esc (to unfocus itself), so the app never hears it: while the
+        // dialog is open a captured Esc still closes it (an open
+        // dropdown first, like any Esc).
+        let settings_esc = if self.settings.open {
+            iced::event::listen_with(|event, status, window| {
+                crate::settings::captured_esc(&event, status).map(|m| (window, m))
+            })
+            .with(self.event_window())
+            .filter_map(|(main, (window, msg))| {
+                main.is_none_or(|m| m == Some(window)).then_some(msg)
+            })
+        } else {
+            iced::Subscription::none()
+        };
         let closed = iced::window::close_events().map(Message::WindowClosed);
         // OS light/dark switches (only matters while following system,
         // but cheap enough to always track).
@@ -906,6 +940,14 @@ impl AppState {
         let vu = if self.classic_vis_running() {
             iced::time::every(std::time::Duration::from_millis(VIS_TICK_MS))
                 .map(|_| Message::ClassicVisTick)
+        } else {
+            iced::Subscription::none()
+        };
+        // Word-by-word lyrics: a fast position clock, only while
+        // word-timed lyrics are on screen and playing.
+        let karaoke = if self.karaoke_running() {
+            iced::time::every(std::time::Duration::from_millis(KARAOKE_TICK_MS))
+                .map(Message::KaraokeTick)
         } else {
             iced::Subscription::none()
         };
@@ -1005,6 +1047,7 @@ impl AppState {
             lava,
             frames,
             focus,
+            settings_esc,
             closed,
             mini_moved,
             control,
@@ -1012,6 +1055,7 @@ impl AppState {
             system_theme,
             marquee,
             vu,
+            karaoke,
         ])
     }
 

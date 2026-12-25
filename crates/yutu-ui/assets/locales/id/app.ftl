@@ -301,6 +301,9 @@ scrobble-fm-sk-placeholder = Kunci sesi Last.fm…
 ## Settings
 
 settings-title = Setelan
+settings-search-placeholder = Cari setelan
+settings-no-match = Tidak ada setelan yang cocok dengan "{ $query }".
+account-not-signed-in = Belum login
 language-section = Bahasa
 playback-section = Pemutaran
 appearance-section = Tampilan
@@ -329,7 +332,6 @@ animations-section = Animasi
 enable-animations = Aktifkan animasi
 animation-duration = Durasi animasi: { $ms } md
 scrobbling-section = Scrobbling
-setup-scrobbling = Siapkan scrobbling
 lyrics-section = Lirik
 default-lyrics-provider = Penyedia lirik default
 lyrics-back-to-autoscroll = Kembali ke gulir otomatis
@@ -338,6 +340,8 @@ lyrics-romaji-tooltip = Romaji dibuat secara otomatis, jadi bisa mengandung kesa
 lyrics-romaji-hint = Mendownload kamus bahasa Jepang satu kali (sekitar 46 MB).
 lyrics-romaji-preparing = Menyiapkan kamus bahasa Jepang…
 lyrics-romaji-failed = Tidak dapat menyiapkan romaji. Periksa koneksi Anda, lalu nonaktifkan dan aktifkan lagi untuk mencoba ulang.
+better-lyrics-full = Katalog lengkap Better Lyrics
+better-lyrics-full-tooltip = Lebih banyak lagu dan sinkronisasi kata demi kata dari layanan Better Lyrics. Aplikasi diverifikasi diam-diam di latar belakang sekali sehari; jika tidak bisa, katalog terbuka yang digunakan.
 cookie-section-title = Akun
 signed-in-cookies = Login ke YouTube Music
 sign-in-google = Login dengan Google

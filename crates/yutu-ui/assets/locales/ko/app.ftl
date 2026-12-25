@@ -301,6 +301,9 @@ scrobble-fm-sk-placeholder = Last.fm 세션 키…
 ## Settings
 
 settings-title = 설정
+settings-search-placeholder = 설정 검색
+settings-no-match = "{ $query }"와(과) 일치하는 설정이 없습니다.
+account-not-signed-in = 로그인하지 않음
 language-section = 언어
 playback-section = 재생
 appearance-section = 모양
@@ -329,7 +332,6 @@ animations-section = 애니메이션
 enable-animations = 애니메이션 사용
 animation-duration = 애니메이션 시간: { $ms }ms
 scrobbling-section = 스크로블링
-setup-scrobbling = 스크로블링 설정
 lyrics-section = 가사
 default-lyrics-provider = 기본 가사 제공업체
 lyrics-back-to-autoscroll = 자동 스크롤로 돌아가기
@@ -338,6 +340,8 @@ lyrics-romaji-tooltip = romaji는 자동으로 생성되므로 오류가 있을 
 lyrics-romaji-hint = 일본어 사전을 한 번 다운로드합니다 (약 46MB).
 lyrics-romaji-preparing = 일본어 사전 설정 중…
 lyrics-romaji-failed = romaji를 설정할 수 없습니다. 연결을 확인한 다음 껐다가 다시 켜서 재시도하세요.
+better-lyrics-full = Better Lyrics 전체 카탈로그
+better-lyrics-full-tooltip = Better Lyrics 서비스에서 더 많은 곡과 단어 단위 싱크를 가져옵니다. 앱은 하루에 한 번 백그라운드에서 조용히 확인되며, 확인할 수 없으면 공개 카탈로그를 사용합니다.
 cookie-section-title = 계정
 signed-in-cookies = YouTube Music에 로그인됨
 sign-in-google = Google로 로그인

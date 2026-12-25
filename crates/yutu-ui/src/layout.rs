@@ -29,9 +29,16 @@ pub(crate) const GITHUB_URL: &str = "https://github.com/Yandall/yutu-mux";
 /// names truncate with an ellipsis instead of stretching the container.
 /// Containers pair these with `.clip(true)` as a backstop, so even an
 /// untruncated overflow can never move its neighbours.
-pub(crate) const HOME_CARD_W: f32 = 156.0;
-pub(crate) const HOME_PICK_ART: f32 = 140.0;
-pub(crate) const HOME_CARD_H: f32 = 200.0;
+/// One size for every card (home shelves, search grids, artist pages,
+/// skeletons): width and height follow the art (8px padding around
+/// it, two label lines below).
+pub(crate) const HOME_PICK_ART: f32 = 180.0;
+pub(crate) const HOME_CARD_W: f32 = HOME_PICK_ART + 16.0;
+pub(crate) const HOME_CARD_H: f32 = HOME_PICK_ART + 60.0;
+/// Card label budgets (chars) for the title (13px) and subtitle (11px)
+/// lines at [`HOME_CARD_W`].
+pub(crate) const CARD_TITLE_CHARS: usize = 25;
+pub(crate) const CARD_SUB_CHARS: usize = 28;
 /// Unified search list cap (songs + albums + artists mixed): the page
 /// stays fast while every type keeps its head results visible.
 pub(crate) const MIXED_SEARCH_CAP: usize = 30;
@@ -231,7 +238,7 @@ pub(crate) const LYRIC_RESUME_PX: f32 = 120.0;
 /// step each): 60 steps at the ~60fps `Animate` tick is one turn/sec.
 pub(crate) const SPINNER_STEPS: usize = 60;
 /// Shared lazy-art geometry: body padding, uniform row pitch (52px
-/// rows + 2px spacing), card grid pitch (200px cards + 10px wrap
+/// rows + 2px spacing), card grid pitch (card height + 10px wrap
 /// spacing). Declared once so slot math cannot drift per call site.
 pub(crate) const BODY_PAD: f32 = 20.0;
 pub(crate) const ROW_PITCH: f32 = TRACK_ROW_H + 2.0;
@@ -792,6 +799,7 @@ impl AppState {
             return iced::Task::none();
         }
         self.np_window_full = true;
+        self.windowed_size = self.window;
         self.window_mode_task(iced::window::Mode::Fullscreen)
     }
 

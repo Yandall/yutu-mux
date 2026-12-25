@@ -396,6 +396,21 @@ pub(crate) fn page_backdrop_veil(
     }
 }
 
+/// Popup menu over a card (a selector inside a dialog): the menu
+/// surface, outlined, with a drop shadow so it reads as above the card.
+pub(crate) fn raised_menu_bg(_: &iced::Theme) -> iced::widget::container::Style {
+    iced::widget::container::Style {
+        background: Some(iced::Background::Color(tk().menu)),
+        border: iced::Border {
+            color: tk().outline,
+            width: 1.0,
+            radius: tk().shape.card.into(),
+        },
+        shadow: soft_shadow(0.45, 14.0),
+        ..Default::default()
+    }
+}
+
 /// Floating side panel (Medium hover expand, Narrow drawer): the panel
 /// surface plus a soft shadow so it reads as above the content.
 pub(crate) fn floating_panel_bg(_: &iced::Theme) -> iced::widget::container::Style {

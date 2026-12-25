@@ -19,6 +19,7 @@ pub struct Dropdown<'a, Message> {
     content: Element<'a, Message>,
     menu: Option<Element<'a, Message>>,
     gap: f32,
+    align_end: bool,
 }
 
 /// Dropdown from a face element and the open menu card (`None` = closed).
@@ -33,6 +34,7 @@ where
         content: content.into(),
         menu,
         gap: 4.0,
+        align_end: false,
     }
 }
 
@@ -44,6 +46,14 @@ where
     #[must_use]
     pub fn gap(mut self, gap: f32) -> Self {
         self.gap = gap;
+        self
+    }
+
+    /// Line the menu's right edge up with the face's (a button at the
+    /// window's right edge), instead of the left edges.
+    #[must_use]
+    pub fn align_end(mut self) -> Self {
+        self.align_end = true;
         self
     }
 }
@@ -186,6 +196,7 @@ where
                 },
                 viewport: Rectangle::INFINITE,
                 gap: self.gap,
+                align_end: self.align_end,
             }))
         });
         if content.is_some() || menu.is_some() {
@@ -207,6 +218,7 @@ struct MenuOverlay<'a, 'b, Message, Theme, Renderer> {
     face: Rectangle,
     viewport: Rectangle,
     gap: f32,
+    align_end: bool,
 }
 
 impl<Message, Theme, Renderer> overlay::Overlay<Message, Theme, Renderer>
@@ -221,7 +233,11 @@ where
             .as_widget_mut()
             .layout(self.tree, renderer, &limits);
         let size = node.size();
-        let mut x = self.face.x;
+        let mut x = if self.align_end {
+            (self.face.x + self.face.width - size.width).max(0.0)
+        } else {
+            self.face.x
+        };
         if x + size.width > bounds.width {
             x = (bounds.width - size.width).max(0.0);
         }

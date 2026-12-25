@@ -437,10 +437,10 @@ impl AppState {
             column![
                 self.art_thumb(cover.as_deref(), HOME_PICK_ART),
                 column![
-                    btn_text(truncate_title(&a.title, 20), 13)
+                    btn_text(truncate_title(&a.title, CARD_TITLE_CHARS), 13)
                         .width(Fill)
                         .wrapping(Wrapping::None),
-                    btn_text(truncate_title(&sub, 22), 11)
+                    btn_text(truncate_title(&sub, CARD_SUB_CHARS), 11)
                         .color(tk().text_muted)
                         .width(Fill)
                         .wrapping(Wrapping::None),
@@ -482,7 +482,7 @@ impl AppState {
             column![
                 self.artist_art(photo.as_deref(), HOME_PICK_ART),
                 column![
-                    btn_text(truncate_title(&a.name, 20), 13)
+                    btn_text(truncate_title(&a.name, CARD_TITLE_CHARS), 13)
                         .width(Fill)
                         .wrapping(Wrapping::None),
                     btn_text(self.language.artist_label(), 11)

@@ -375,9 +375,19 @@ impl Language {
         self.tr("language-section")
     }
 
-    // Settings page title.
+    // Settings dialog title.
     pub fn settings_title(self) -> String {
         self.tr("settings-title")
+    }
+    pub fn settings_search_placeholder(self) -> String {
+        self.tr("settings-search-placeholder")
+    }
+    pub fn settings_no_match(self, query: &str) -> String {
+        self.tr_args("settings-no-match", &[("query", query)])
+    }
+    // Account menu while signed out.
+    pub fn account_not_signed_in(self) -> String {
+        self.tr("account-not-signed-in")
     }
 
     // Home greeting for a 24h local hour (same 5/12/18 bounds as before).
@@ -1204,6 +1214,12 @@ impl Language {
     pub fn lyrics_romaji_failed(self) -> String {
         self.tr("lyrics-romaji-failed")
     }
+    pub fn better_lyrics_full(self) -> String {
+        self.tr("better-lyrics-full")
+    }
+    pub fn better_lyrics_full_tooltip(self) -> String {
+        self.tr("better-lyrics-full-tooltip")
+    }
     pub fn report_plays_label(self) -> String {
         self.tr("report-plays-label")
     }
@@ -1293,9 +1309,6 @@ impl Language {
     }
     pub fn scrobbling_section(self) -> String {
         self.tr("scrobbling-section")
-    }
-    pub fn setup_scrobbling(self) -> String {
-        self.tr("setup-scrobbling")
     }
     pub fn enable_scrobbling(self) -> String {
         self.tr("enable-scrobbling")
