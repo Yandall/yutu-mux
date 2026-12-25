@@ -799,6 +799,7 @@ impl AppState {
             return iced::Task::none();
         }
         self.np_window_full = true;
+        self.windowed_size = self.window;
         self.window_mode_task(iced::window::Mode::Fullscreen)
     }
 
