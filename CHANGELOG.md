@@ -202,6 +202,8 @@
 
 ### Fixed
 
+- Playing a music video now shows the Song / Video switch on Now Playing,
+  so you can watch the video itself.
 - Long translations no longer break buttons in two: the update and
   playlist dialogs keep each label on one line in every language.
 - Open or Close in the mini player now brings the main window back out
