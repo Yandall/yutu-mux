@@ -4,6 +4,12 @@
 
 ### Added
 
+- Search filters follow YouTube Music's own chips for each search, in
+  its order, now with Videos and Featured playlists (`ctl search-filter`).
+- Search results show the top result's own top songs beside it, like
+  YouTube Music.
+- The search page glows with the top result's colors, like album and
+  artist pages.
 - Better Lyrics as a lyrics provider: community synced lyrics, picked in
   Settings or with the lyrics `< >` switcher.
 - Word-by-word lyrics: when Better Lyrics has word timing, each word of
@@ -130,6 +136,8 @@
 
 ### Changed
 
+- Search results are grouped by kind (songs, videos, albums, artists,
+  playlists) under a bigger top result, each with a Show all button.
 - Settings is now a dialog instead of a page: all settings in one
   scroll, the section list jumps to a section and the rest dim.
 - Scrobbling accounts are set up right in Settings (no extra dialog);

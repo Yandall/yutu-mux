@@ -141,6 +141,7 @@ impl MusicBackend for MockBackend {
                 detail: "25 songs".into(),
                 thumbnail_url: None,
             }],
+            ..SearchResults::default()
         }
     }
 

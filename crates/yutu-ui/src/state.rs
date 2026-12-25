@@ -270,17 +270,49 @@ pub(crate) struct PlaylistEntry {
     pub(crate) occurrence: usize,
 }
 
-/// Search page type filter (chip row above the results). The backend
-/// returns songs, albums, artists and community playlists, so those
-/// are the only chips: no empty categories.
+/// Search page type filter (chip row above the results). The row
+/// follows YouTube Music's own chips for the query (their order, only
+/// kinds the app lists), else this fixed set (see `search_chip_row`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum SearchFilter {
     #[default]
     All,
     Songs,
+    Videos,
     Albums,
     Artists,
+    /// Community playlists.
     Playlists,
+    /// YouTube Music's own playlists.
+    FeaturedPlaylists,
+}
+
+impl SearchFilter {
+    /// The filter behind one of YouTube Music's chips.
+    pub(crate) fn from_chip(kind: yutu_core::SearchChipKind) -> Self {
+        use yutu_core::SearchChipKind as K;
+        match kind {
+            K::Songs => Self::Songs,
+            K::Videos => Self::Videos,
+            K::Albums => Self::Albums,
+            K::Artists => Self::Artists,
+            K::CommunityPlaylists => Self::Playlists,
+            K::FeaturedPlaylists => Self::FeaturedPlaylists,
+        }
+    }
+
+    /// `ctl` spelling (`search-filter <name>`, `state`'s filter).
+    pub(crate) fn ctl_name(self) -> &'static str {
+        match self {
+            Self::All => "all",
+            Self::Songs => "songs",
+            Self::Videos => "videos",
+            Self::Albums => "albums",
+            Self::Artists => "artists",
+            Self::Playlists => "playlists",
+            Self::FeaturedPlaylists => "featured",
+        }
+    }
 }
 
 /// Own-playlist sort pick (PlaylistDetail header): display-only except
