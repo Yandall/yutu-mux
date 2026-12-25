@@ -1540,14 +1540,25 @@ impl AppState {
     /// place windows (X11, macOS, Windows; Wayland compositors decide).
     fn reopen_main_window(&mut self) -> iced::Task<Message> {
         let settings = self.reopen_settings();
-        self.open_main_window(settings)
+        let leave = self.leave_fullscreen_for_reopen();
+        leave.chain(self.open_main_window(settings))
     }
 
-    /// Settings for the reopened main window. A window that was
-    /// fullscreen (Now Playing or video) comes back fullscreen: the
-    /// fullscreen layout survives in state, so a windowed reopen would
-    /// show it in a plain window. It leaves fullscreen at its size from
-    /// before.
+    /// The main window comes back windowed: a fullscreen it had (Now
+    /// Playing or video) ends at once, no slide (the window is closed,
+    /// so there is nothing to animate).
+    fn leave_fullscreen_for_reopen(&mut self) -> iced::Task<Message> {
+        let leave = self.set_video_fullscreen(false);
+        let _ = self.set_np_fullscreen(false);
+        self.np_window_full = false;
+        self.np_fs_anim = 0.0;
+        self.np_fs_bar = 0.0;
+        leave
+    }
+
+    /// Settings for the reopened main window: always windowed, at its
+    /// size from before a fullscreen it had (the screen's size would
+    /// stick otherwise).
     pub(crate) fn reopen_settings(&self) -> iced::window::Settings {
         let mut settings = window_settings();
         let fullscreen = self.np_window_full || self.video.fullscreen;
@@ -1559,7 +1570,6 @@ impl AppState {
         if let Some(size) = size {
             settings.size = size;
         }
-        settings.fullscreen = fullscreen;
         if let Some(at) = self
             .main_pos
             .filter(|_| MiniPlatform::detect().client_positions())

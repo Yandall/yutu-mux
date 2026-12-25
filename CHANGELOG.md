@@ -202,8 +202,8 @@
 
 ### Fixed
 
-- Opening the app from the mini player while Now Playing was full screen
-  now brings it back full screen, not a full-screen layout in a window.
+- Open or Close in the mini player now brings the main window back out
+  of full screen, not with a full-screen layout stuck in a window.
 - Romaji reads 何 as "nani" where it is sung that way and keeps the
   doubled sound of っ ("shimattari", not "shima tari").
 - Dialogs no longer drop their text field focus or scroll position as

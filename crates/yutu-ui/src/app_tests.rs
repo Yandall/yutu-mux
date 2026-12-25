@@ -14603,7 +14603,7 @@ fn mini_player_closes_the_main_window_and_open_brings_it_back() {
 }
 
 #[test]
-fn mini_player_open_from_fullscreen_reopens_the_main_window_fullscreen() {
+fn mini_player_open_and_close_leave_fullscreen() {
     let mut s = test_state();
     s.main_window = Some(iced::window::Id::unique());
     s.window = Some(iced::Size::new(1000.0, 700.0));
@@ -14614,22 +14614,23 @@ fn mini_player_open_from_fullscreen_reopens_the_main_window_fullscreen() {
     let _ = s.update(Message::OpenMiniPlayer);
     assert!(s.main_closed);
     let settings = s.reopen_settings();
-    assert!(
-        settings.fullscreen,
-        "the fullscreen layout needs a fullscreen window"
-    );
+    assert!(!settings.fullscreen);
     assert_eq!(
         settings.size,
         iced::Size::new(1000.0, 700.0),
         "windowed size kept"
     );
+    // Open: back windowed, the fullscreen layout gone with it.
     let _ = s.update(Message::MiniRestore);
-    assert!(s.np_fullscreen && s.np_window_full);
-    // Out of fullscreen, the reopen is a plain window again.
-    let _ = s.set_np_fullscreen(false);
-    s.np_fs_anim = 0.0;
-    let _ = s.sync_np_window();
-    assert!(!s.reopen_settings().fullscreen);
+    assert!(!s.np_fullscreen && !s.np_window_full);
+    assert_eq!(s.np_fs_anim, 0.0);
+    // Close does the same.
+    let _ = s.set_np_fullscreen(true);
+    s.np_fs_anim = 1.0;
+    let _ = s.update(Message::OpenMiniPlayer);
+    let _ = s.update(Message::MiniClose);
+    assert!(!s.np_fullscreen && !s.np_window_full);
+    assert_eq!(s.np_fs_anim, 0.0);
 }
 
 #[test]
