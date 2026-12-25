@@ -86,7 +86,7 @@ impl AppState {
                     .padding([12, 16])
                     .height(iced::Length::Fixed(PILL_H)),
             ]
-            .spacing(4)
+            .spacing(12)
             .into();
         }
         // Sign in with Google is the one login path. Without the helper
@@ -121,7 +121,7 @@ impl AppState {
         card: iced::Element<'a, Message>,
         dismiss: Message,
     ) -> iced::Element<'a, Message> {
-        use iced::widget::{column, container, mouse_area, text, Space, Stack};
+        use iced::widget::{container, mouse_area, text, Stack};
         use iced::Fill;
         /// Card travel below center at entrance start, in px.
         const MODAL_RISE_PX: f32 = 48.0;
@@ -154,8 +154,16 @@ impl AppState {
             .on_press(Message::NoOp)
             .on_right_press(Message::NoOp)
             .into();
+        // The rise is top padding, never a spacer: a column drops a
+        // child of height 0 (iced's `Column::push` skips void sizes), so
+        // the card would change slots as the entrance ends and every
+        // widget in it would start over (scroll offset, input focus).
         let placed: iced::Element<'_, Message> = container(
-            column![Space::new().height(iced::Length::Fixed(rise)), card,]
+            container(card)
+                .padding(iced::Padding {
+                    top: rise,
+                    ..iced::Padding::ZERO
+                })
                 .align_x(iced::alignment::Horizontal::Center),
         )
         .width(Fill)
@@ -880,6 +888,17 @@ impl AppState {
     /// applies, so a locked/missing keychain only costs a re-entry next
     /// launch; only failures surface (success stays quiet to never
     /// clobber a progress status behind the dialog).
+    /// The scrobbling secrets as typed (ListenBrainz token, Last.fm
+    /// key, secret, session key).
+    pub(crate) fn scrobble_secrets(&self) -> [String; 4] {
+        [
+            self.scrobble_lb_token.clone(),
+            self.scrobble_fm_key.clone(),
+            self.scrobble_fm_secret.clone(),
+            self.scrobble_fm_sk.clone(),
+        ]
+    }
+
     pub(crate) fn persist_scrobble_secrets(&mut self) {
         let saves = [
             (yutu_core::SCROBBLE_LB_TOKEN, self.scrobble_lb_token.clone()),
@@ -904,97 +923,82 @@ impl AppState {
         }
     }
 
-    /// Scrobbling credentials dialog: the enable toggle plus the
-    /// ListenBrainz/Last.fm fields, same controls as the old inline
-    /// section. Scrim/Esc closes it, edits are kept.
-    pub(crate) fn scrobble_dialog(&self) -> Option<iced::Element<'_, Message>> {
-        use iced::widget::{button, column, container, text, text_input, toggler};
-        if !self.scrobble_modal_open {
-            return None;
-        }
-        let card: iced::Element<'_, Message> = container(
-            column![
-                text(self.language.scrobbling_section()).size(16),
-                toggler(self.scrobble_enabled)
-                    .label(self.language.enable_scrobbling())
-                    .on_toggle(Message::ScrobbleToggled)
-                    .style(red_toggle),
-                self.edit_menu(
-                    text_input(
-                        &self.language.scrobble_user_placeholder(),
-                        &self.scrobble_user
-                    )
-                    .style(rounded_input)
-                    .on_input(Message::ScrobbleUserChanged)
-                    .padding(10),
-                    &self.scrobble_user,
-                    Some(Message::ScrobbleUserChanged),
-                    false,
-                ),
-                self.edit_menu(
-                    text_input(
-                        &self.language.scrobble_lb_placeholder(),
-                        &self.scrobble_lb_token
-                    )
-                    .style(rounded_input)
-                    .on_input(Message::ScrobbleLbTokenChanged)
-                    .secure(true)
-                    .padding(10),
-                    &self.scrobble_lb_token,
-                    Some(Message::ScrobbleLbTokenChanged),
-                    true,
-                ),
-                self.edit_menu(
-                    text_input(
-                        &self.language.scrobble_fm_key_placeholder(),
-                        &self.scrobble_fm_key
-                    )
-                    .style(rounded_input)
-                    .on_input(Message::ScrobbleFmKeyChanged)
-                    .padding(10),
-                    &self.scrobble_fm_key,
-                    Some(Message::ScrobbleFmKeyChanged),
-                    false,
-                ),
-                self.edit_menu(
-                    text_input(
-                        &self.language.scrobble_fm_secret_placeholder(),
-                        &self.scrobble_fm_secret
-                    )
-                    .style(rounded_input)
-                    .on_input(Message::ScrobbleFmSecretChanged)
-                    .secure(true)
-                    .padding(10),
-                    &self.scrobble_fm_secret,
-                    Some(Message::ScrobbleFmSecretChanged),
-                    true,
-                ),
-                self.edit_menu(
-                    text_input(
-                        &self.language.scrobble_fm_sk_placeholder(),
-                        &self.scrobble_fm_sk
-                    )
-                    .style(rounded_input)
-                    .on_input(Message::ScrobbleFmSkChanged)
-                    .secure(true)
-                    .padding(10),
-                    &self.scrobble_fm_sk,
-                    Some(Message::ScrobbleFmSkChanged),
-                    true,
-                ),
-                button(btn_text(self.language.done_button(), 12))
-                    .style(accent_button)
-                    .on_press(Message::CloseScrobbleModal)
-                    .padding([12, 16])
-                    .height(iced::Length::Fixed(PILL_H)),
-            ]
-            .spacing(8),
-        )
-        .style(card_bg)
-        .padding(16)
-        .width(440)
-        .into();
-        Some(self.modal_frame(card, Message::CloseScrobbleModal))
+    /// Scrobbling (Settings): the enable toggle plus the
+    /// ListenBrainz/Last.fm fields. Secrets are saved when the Settings
+    /// dialog closes.
+    pub(crate) fn scrobble_fields(&self) -> iced::Element<'_, Message> {
+        use iced::widget::{column, text_input, toggler};
+        column![
+            toggler(self.scrobble_enabled)
+                .label(self.language.enable_scrobbling())
+                .on_toggle(Message::ScrobbleToggled)
+                .style(red_toggle),
+            self.edit_menu(
+                text_input(
+                    &self.language.scrobble_user_placeholder(),
+                    &self.scrobble_user
+                )
+                .style(rounded_input)
+                .on_input(Message::ScrobbleUserChanged)
+                .padding(10),
+                &self.scrobble_user,
+                Some(Message::ScrobbleUserChanged),
+                false,
+            ),
+            self.edit_menu(
+                text_input(
+                    &self.language.scrobble_lb_placeholder(),
+                    &self.scrobble_lb_token
+                )
+                .style(rounded_input)
+                .on_input(Message::ScrobbleLbTokenChanged)
+                .secure(true)
+                .padding(10),
+                &self.scrobble_lb_token,
+                Some(Message::ScrobbleLbTokenChanged),
+                true,
+            ),
+            self.edit_menu(
+                text_input(
+                    &self.language.scrobble_fm_key_placeholder(),
+                    &self.scrobble_fm_key
+                )
+                .style(rounded_input)
+                .on_input(Message::ScrobbleFmKeyChanged)
+                .padding(10),
+                &self.scrobble_fm_key,
+                Some(Message::ScrobbleFmKeyChanged),
+                false,
+            ),
+            self.edit_menu(
+                text_input(
+                    &self.language.scrobble_fm_secret_placeholder(),
+                    &self.scrobble_fm_secret
+                )
+                .style(rounded_input)
+                .on_input(Message::ScrobbleFmSecretChanged)
+                .secure(true)
+                .padding(10),
+                &self.scrobble_fm_secret,
+                Some(Message::ScrobbleFmSecretChanged),
+                true,
+            ),
+            self.edit_menu(
+                text_input(
+                    &self.language.scrobble_fm_sk_placeholder(),
+                    &self.scrobble_fm_sk
+                )
+                .style(rounded_input)
+                .on_input(Message::ScrobbleFmSkChanged)
+                .secure(true)
+                .padding(10),
+                &self.scrobble_fm_sk,
+                Some(Message::ScrobbleFmSkChanged),
+                true,
+            ),
+        ]
+        .spacing(8)
+        .into()
     }
 
     /// Sync panel: manual refresh plus the scheduled pull that keeps
@@ -1003,7 +1007,7 @@ impl AppState {
     /// never dropped by the pull.
     #[cfg(feature = "innertube")]
     pub(crate) fn sync_section(&self) -> iced::Element<'_, Message> {
-        use iced::widget::{button, column, row, text, toggler};
+        use iced::widget::{button, column, text, toggler};
         if !self.logged_in && !self.cookie_logged_in {
             return text("").size(1).into();
         }
@@ -1014,22 +1018,18 @@ impl AppState {
             )
             .size(12)
             .color(tk().text_muted),
-            row![
-                button(self.busy_content(self.language.sync_now(), 12.0))
-                    .style(accent_button)
-                    .on_press(Message::SyncNow)
-                    .padding([12, 16])
-                    .height(iced::Length::Fixed(PILL_H)),
-                toggler(self.auto_sync)
-                    .label(self.language.auto_sync_label())
-                    .on_toggle(Message::AutoSyncToggled)
-                    .style(red_toggle),
-            ]
-            .spacing(8)
-            .align_y(iced::alignment::Vertical::Center),
+            button(self.busy_content(self.language.sync_now(), 12.0))
+                .style(accent_button)
+                .on_press(Message::SyncNow)
+                .padding([12, 16])
+                .height(iced::Length::Fixed(PILL_H)),
+            toggler(self.auto_sync)
+                .label(self.language.auto_sync_label())
+                .on_toggle(Message::AutoSyncToggled)
+                .style(red_toggle),
             self.report_plays_setting(),
         ]
-        .spacing(4)
+        .spacing(12)
         .into()
     }
 
@@ -1408,6 +1408,7 @@ impl AppState {
             || self.lyrics_gliding()
             || self.verse_gliding()
             || self.modal_animating()
+            || self.settings_dim_animating()
             || self.accent_glide.is_some()
             || self.drag_edge_velocity().is_some()
             || self.video_drawers_moving()
@@ -1576,6 +1577,7 @@ impl AppState {
         self.pl_menu = None;
         self.sort_menu = None;
         self.coll_menu = None;
+        self.account.menu_open = false;
     }
 
     /// Dismiss the update modal and cancel in-flight download/install
@@ -1749,7 +1751,13 @@ impl AppState {
                 .on_scroll(|v| Message::Scrolled("select", v.absolute_offset().y))
                 .width(Fill),
         )
-        .style(card_bg)
+        // Inside the Settings dialog the card would match the dialog's
+        // own surface: there it takes the raised popup look.
+        .style(if self.settings.open {
+            raised_menu_bg
+        } else {
+            card_bg
+        })
         .padding(14)
         .width(width)
         .max_height(SELECT_MENU_MAX_H)

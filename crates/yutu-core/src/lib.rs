@@ -32,6 +32,8 @@ pub mod pot;
 #[cfg(feature = "innertube")]
 pub mod premium_player;
 #[cfg(feature = "innertube")]
+pub mod raw_account;
+#[cfg(feature = "innertube")]
 pub mod raw_artist;
 #[cfg(all(test, feature = "innertube"))]
 mod raw_artist_tests;
@@ -193,6 +195,8 @@ pub use models::{
 pub use play_report::report_play;
 pub use play_report::{is_video_id, should_report};
 pub use pot::{fetch_po_token, find_botguard_bin, parse_po_output, PoToken};
+#[cfg(feature = "innertube")]
+pub use raw_account::{fetch_account_info, AccountInfo};
 #[cfg(feature = "innertube")]
 pub use raw_search::{
     parse_search_all, raw_search_all, raw_search_filtered, SearchAuth, SearchFilterKind,

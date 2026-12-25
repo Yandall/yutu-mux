@@ -301,6 +301,9 @@ scrobble-fm-sk-placeholder = Last.fm oturum anahtarı…
 ## Settings
 
 settings-title = Ayarlar
+settings-search-placeholder = Ayarlarda ara
+settings-no-match = "{ $query }" ile eşleşen ayar yok.
+account-not-signed-in = Oturum açılmadı
 language-section = Dil
 playback-section = Oynatma
 appearance-section = Görünüm
@@ -329,7 +332,6 @@ animations-section = Animasyonlar
 enable-animations = Animasyonları etkinleştir
 animation-duration = Animasyon süresi: { $ms } ms
 scrobbling-section = Scrobbling
-setup-scrobbling = Scrobbling'i ayarla
 lyrics-section = Şarkı sözleri
 default-lyrics-provider = Varsayılan şarkı sözü sağlayıcısı
 lyrics-back-to-autoscroll = Otomatik kaydırmaya dön

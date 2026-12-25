@@ -577,6 +577,27 @@
   the artist page parse (`ArtistPage.about`). `info_sync` (after every
   update) starts a read once an album browse id or artist channel
   lands. Wikipedia prose keeps its CC-BY-SA source line as a link.
+- **Account button + Settings dialog** (`account.rs`, `settings.rs`,
+  `yutu_core::raw_account`): the header's top-right button is the
+  account's avatar (`account/account_menu` photo, its initial until
+  the photo lands, the person placeholder signed out), read once per
+  `session_gen` from Tick only once `session_unlocked`, saved as the
+  `account_profile` pref (painted at boot, dropped on sign out). It
+  opens a menu (dropdown `align_end`): the account, Settings, Sign in
+  with Google / Sign out (the confirm dialog). Settings is a modal
+  dialog, never a page (no `Route::Settings`; `ctl nav settings` opens
+  it): sections on the left (an icon strip on narrow cards), every
+  setting on the right in one continuous scroll; a section pick
+  scrolls there (`SectionProbe` measures the blocks, tail room lets
+  the last reach the top) and the section in view stays lit while the
+  others dim (`settings.dim` veils, eased on Animate). One
+  `SettingItem` per setting with its section and search words (UI
+  language labels + section title, accents folded); a search shows
+  only the matches, grouped, nothing dimmed. No volume (player bar
+  only); scrobbling fields are inline, secrets saved on close. Other
+  dialogs (sign-out) stack above it; Esc closes an open dropdown in
+  it first. New settings add a
+  `SettingItem` (keywords included); `ctl settings`, `ctl account-menu`.
 - **MPRIS**: `PlayerCommand` inbox drained on Tick (≤0.5s lag) +
   1Hz `PropertiesChanged` watch loop with `Rate`. Must support
   play/pause/next/prev/seek/volume/shuffle/loop and track the timeline.
@@ -627,6 +648,10 @@
   of the chain**. Never insert `.padding` mid-chain inside `row!`/`column!`
   macros: it breaks macro parsing ("no rules expected `.`"). Never let
   scripted edits eat/restore legitimate `,`-terminated chain lines.
+- `Column`/`Row::push` silently drops a child whose width or height is
+  `Fixed(0.0)`: a spacer animated to 0 in front of siblings shifts them
+  a slot and rebuilds their state (scroll, focus). Animate padding
+  instead (`modal_frame`'s entrance rise).
 - Art placeholders must keep **full fixed dimensions**
   (`Length::Fixed(size)`, centered) so rows don't jump when art lands.
 - `scrollable.on_scroll(|v| ... v.absolute_offset().y ...)` is how sticky

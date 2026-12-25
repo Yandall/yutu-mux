@@ -13,6 +13,10 @@
 - Better Lyrics full catalog: many more songs with word-by-word timing,
   set up quietly in the background (switch in Settings > Lyrics) (#173).
 - Romaji under word-by-word lyrics now fills along with the singing (#173).
+- The header shows your YouTube Music profile picture (a placeholder
+  when signed out); it opens a menu to sign in or out and open Settings.
+- Settings has a search box that finds any setting across sections
+  (`ctl settings search`).
 - Add to playlist dialog: song and album menus open a searchable list
   of your playlists; tap one to check or uncheck it (`ctl save-to`).
 - The app now speaks Portuguese (Brazil), French, German, Italian,
@@ -126,6 +130,10 @@
 
 ### Changed
 
+- Settings is now a dialog instead of a page: all settings in one
+  scroll, the section list jumps to a section and the rest dim.
+- Scrobbling accounts are set up right in Settings (no extra dialog);
+  the volume slider lives only in the player bar now.
 - Menu buttons look the same everywhere: a "⋮" in a round outline on
   artist, album and playlist headers, and only on hover in song rows.
 - Song, album, artist and playlist menus group their options (play,
@@ -194,6 +202,8 @@
 
 - Romaji reads 何 as "nani" where it is sung that way and keeps the
   doubled sound of っ ("shimattari", not "shima tari").
+- Dialogs no longer drop their text field focus or scroll position as
+  they finish opening.
 - Lower memory use: with romaji on, the Japanese dictionary is only
   open while new lyrics are romanized (up to ~115 MB less).
 - Lower memory use with Japanese or styled song titles: missing

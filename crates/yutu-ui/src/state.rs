@@ -83,7 +83,6 @@ pub enum Route {
     Search,
     History,
     Discovery,
-    Settings,
     Artist(String),
     Album(String),
     PlaylistDetail(String),
@@ -667,6 +666,10 @@ pub enum Message {
     Recognize(crate::recognize::RecognizeMsg),
     /// Song / album / artist info dialog (`info.rs`).
     Info(crate::info::InfoMsg),
+    /// Header account button and its menu (`account.rs`).
+    Account(crate::account::AccountMsg),
+    /// Settings dialog (`settings.rs`).
+    Settings(crate::settings::SettingsMsg),
     /// Add to playlist dialog (`save_to_playlist.rs`).
     Save(crate::save_to_playlist::SaveMsg),
     Navigate(Route),
@@ -880,10 +883,6 @@ pub enum Message {
     ScrobbleFmKeyChanged(String),
     ScrobbleFmSecretChanged(String),
     ScrobbleFmSkChanged(String),
-    /// Open the scrobbling credentials dialog (Settings).
-    OpenScrobbleModal,
-    /// Close the scrobbling credentials dialog (scrim/Esc keeps edits).
-    CloseScrobbleModal,
     ScrobbleSubmitted {
         target: String,
         result: Result<(), String>,

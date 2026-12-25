@@ -648,10 +648,13 @@ pub struct AppState {
     pub(crate) recognize: crate::recognize::RecognizeUi,
     /// Song / album / artist info dialog and its reads (`info.rs`).
     pub(crate) info: crate::info::InfoUi,
+    /// Header account button: menu, signed-in profile (`account.rs`).
+    pub(crate) account: crate::account::AccountUi,
+    /// Settings dialog (`settings.rs`).
+    pub(crate) settings: crate::settings::SettingsUi,
     /// Add to playlist dialog (`save_to_playlist.rs`).
     pub(crate) save: crate::save_to_playlist::SaveUi,
     /// Scrobbling credentials dialog open (Settings button).
-    pub(crate) scrobble_modal_open: bool,
     /// Artwork by thumbnail URL (iced image handles) + in-flight set.
     /// In-memory artwork handles with their fetch time: entries older
     /// than the TTL read as missing (see [`art_mem`]); the count cap

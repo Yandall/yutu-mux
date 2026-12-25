@@ -151,7 +151,8 @@ the portable tarball, `docs/TROUBLESHOOTING.md` for common failures.
 
 ## Sign in
 
-Settings > Account > **Sign in with Google** opens Google's sign-in
+The profile button (top right) > **Sign in with Google** (also in
+Settings > Account) opens Google's sign-in
 page in its own window (the system web engine: WebKitGTK on Linux).
 Your password goes only to Google; the app keeps the YouTube Music
 session in the OS keychain. Never paste cookie contents anywhere.
