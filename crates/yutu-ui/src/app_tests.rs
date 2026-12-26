@@ -7011,6 +7011,16 @@ fn home_search_stays_home_until_navigation() {
     assert_eq!(s.results.tracks.len(), 1);
 }
 
+#[cfg(feature = "innertube")]
+#[test]
+fn live_search_waits_longer_than_suggestions() {
+    // Signed-in searches land in the account's search history: a slow
+    // typist's mid-word pause must not record a half-typed query, while
+    // suggestions (never recorded) stay quick.
+    assert!(crate::tasks::SEARCH_DEBOUNCE >= std::time::Duration::from_millis(900));
+    assert!(crate::tasks::SUGGEST_DEBOUNCE < crate::tasks::SEARCH_DEBOUNCE);
+}
+
 #[test]
 fn stale_search_completion_never_clobbers_newer_query() {
     let mut s = test_state();
