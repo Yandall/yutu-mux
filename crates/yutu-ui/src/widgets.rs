@@ -848,6 +848,24 @@ pub(crate) fn row_click(
         ..Default::default()
     }
 }
+/// Text link (Now Playing artist / album lines): no background, muted
+/// at rest, full text color on hover so the line reads as clickable.
+/// The label must not set its own color (it would override this).
+pub(crate) fn link_click(
+    _: &iced::Theme,
+    status: iced::widget::button::Status,
+) -> iced::widget::button::Style {
+    use iced::widget::button::Status;
+    iced::widget::button::Style {
+        background: None,
+        text_color: match status {
+            Status::Hovered | Status::Pressed => tk().text,
+            _ => tk().text_muted,
+        },
+        border: iced::Border::default().rounded(card_r(8.0)),
+        ..Default::default()
+    }
+}
 /// Full-row hover background: transparent at rest, soft card highlight when
 /// the cursor is anywhere over the row (the row container owns this; the
 /// inner buttons keep their own `hover_row` press targets).

@@ -19846,4 +19846,40 @@ fn clear_queue_keeps_the_live_song() {
     s.audio = None;
     let _ = s.update(Message::QueueClear);
     assert!(s.queue.is_empty());
+
+#[test]
+fn now_playing_artist_and_album_open_their_pages() {
+    let mut s = test_state();
+    let _ = s.update(Message::WindowResized(iced::Size::new(1230.0, 800.0)));
+    let mut t = mk_track("np1", "Ahora Te Puedes Marchar", "Luis Miguel");
+    t.album = Some("Soy Como Quiero Ser".into());
+    s.catalog.insert(t.id.clone(), t.clone());
+    s.queue.push(t);
+    let _ = s.update(Message::ToggleDrawer);
+    for _ in 0..80 {
+        let _ = s.update(Message::Animate);
+    }
+    assert!(s.drawer_open);
+    let size = iced::Size::new(1230.0, 800.0);
+    let clicked = |s: &AppState, label: &str| -> Vec<Message> {
+        let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), size, s.view());
+        sim.click(label).expect("the line is on screen");
+        sim.into_messages().collect()
+    };
+    let msgs = clicked(&s, "Soy Como Quiero Ser");
+    assert!(
+        msgs.iter()
+            .any(|m| matches!(m, Message::OpenTrackAlbum(id) if id == "np1")),
+        "album line sent {msgs:?}"
+    );
+    let msgs = clicked(&s, "Luis Miguel");
+    assert!(
+        msgs.iter()
+            .any(|m| matches!(m, Message::OpenTrackArtist(id) if id == "np1")),
+        "artist line sent {msgs:?}"
+    );
+    // Opening a page closes Now Playing.
+    let _ = s.update(Message::OpenTrackArtist("np1".into()));
+    assert_eq!(s.route, Route::Artist("Luis Miguel".into()));
+    assert!(!s.drawer_open);
 }

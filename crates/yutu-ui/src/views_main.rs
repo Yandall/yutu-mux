@@ -2639,10 +2639,21 @@ impl AppState {
             text(t.title.clone())
                 .size(24.0 * k)
                 .align_x(iced::alignment::Horizontal::Center),
-            text(t.artist.clone()).size(15.0 * k).color(tk().text_muted),
-            text(t.album.clone().unwrap_or_else(|| "Single".into()))
-                .size(12.0 * k)
-                .color(tk().text_muted),
+            // Artist and album open their pages (navigation closes the
+            // drawer); a song without an album keeps a plain label.
+            button(text(t.artist.clone()).size(15.0 * k))
+                .style(link_click)
+                .on_press(Message::OpenTrackArtist(t.id.clone()))
+                .padding([0, 4]),
+            match t.album.clone() {
+                Some(album) => iced::Element::from(
+                    button(text(album).size(12.0 * k))
+                        .style(link_click)
+                        .on_press(Message::OpenTrackAlbum(t.id.clone()))
+                        .padding([0, 4]),
+                ),
+                None => text("Single").size(12.0 * k).color(tk().text_muted).into(),
+            },
             row![button(heart_icon(
                 self.liked.contains(&t.id),
                 16.0 * k,

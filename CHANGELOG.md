@@ -6,6 +6,7 @@
 
 - Add to playlist dialog: a New playlist button creates a list that
   already holds the song or album (`ctl save-to new`) (#226).
+- Now Playing: click the artist or album name to open its page.
 - Better Lyrics as a lyrics provider: community synced lyrics, picked in
   Settings or with the lyrics `< >` switcher.
 - Word-by-word lyrics: when Better Lyrics has word timing, each word of
