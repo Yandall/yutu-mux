@@ -786,13 +786,6 @@ impl AppState {
         }
     }
 
-    /// Persist the default lyrics provider pref (best effort, same as EQ).
-    pub(crate) fn persist_lyrics_provider(&self) {
-        if let Ok(store) = LibraryStore::open(&self.library_path) {
-            let _ = store.set_pref("lyrics_provider", self.lyrics_provider.as_pref());
-        }
-    }
-
     /// Persisted play history for discovery (up to 200 entries).
     pub(crate) fn discovery_history(&self) -> Vec<HistoryEntry> {
         LibraryStore::open(&self.library_path)

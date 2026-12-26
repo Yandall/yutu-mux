@@ -139,6 +139,18 @@ pub(crate) const LYRICS_CACHE_CAP: usize = 100;
 /// Manual lyrics-provider pins cap (track ids pinned to strict display
 /// by the stepper; a dropped pin simply falls back to automatic).
 pub(crate) const LYRICS_MANUAL_CAP: usize = 200;
+/// Tie order of the automatic lyrics pick (equal richness): Better
+/// Lyrics first (often richer timing), YouTube Music last.
+pub(crate) const LYRICS_AUTO_ORDER: [LyricsProvider; 3] = [
+    LyricsProvider::BetterLyrics,
+    LyricsProvider::Lrclib,
+    LyricsProvider::YouTubeMusic,
+];
+/// How long the automatic lyrics pick waits for a provider still in
+/// flight that could beat the richest one already here (word-by-word
+/// lyrics never wait). Past it the best so far shows, and a richer
+/// late answer still takes over.
+pub(crate) const LYRICS_AUTO_WAIT: std::time::Duration = std::time::Duration::from_millis(2500);
 /// Resolved stream-URL cap (entries expire in hours; the sweep below
 /// drops the dead ones first).
 pub(crate) const URL_CACHE_CAP: usize = 200;

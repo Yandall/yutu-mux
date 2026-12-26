@@ -1107,7 +1107,7 @@ impl AppState {
         };
         let provider = match self.queue.current() {
             Some(t) => self.lyrics_shown_provider(&t.id),
-            None => self.lyrics_provider,
+            None => LYRICS_AUTO_ORDER[0],
         };
         let stepper: iced::Element<'static, Message> = row![
             button(btn_icon("chevron-left", 14.0, tk().text_muted))
