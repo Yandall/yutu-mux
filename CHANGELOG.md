@@ -211,6 +211,8 @@
 
 ### Fixed
 
+- Typing a search slowly no longer saves half-typed words to your
+  search history: the search waits a little longer after you stop typing.
 - Playing a music video now shows the Song / Video switch on Now Playing,
   so you can watch the video itself.
 - Long translations no longer break buttons in two: the update and
