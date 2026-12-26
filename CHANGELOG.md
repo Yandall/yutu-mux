@@ -166,6 +166,8 @@
 
 - macOS: the window has no title bar band anymore; the window buttons
   sit in the top-left corner and the header's empty space moves it.
+- Volume is one button in the player bar: hover it for a vertical
+  slider above the bar (wheel works too), click it to mute (#238).
 - Search results are grouped by kind (songs, videos, albums, artists,
   playlists) under a bigger top result, each with a Show all button
   beside its title.
@@ -250,6 +252,8 @@
 - Full screen Now Playing hides the player bar while you drag a song (#222).
 - Dragging a song in the queue or a playlist is steadier: rows no
   longer shift under the cursor and the drop spot follows it (#222).
+- Player bar on narrow windows: the song title and artist stay on one
+  line (cut with "…") instead of breaking letter by letter (#238).
 - The search top result matches YouTube Music's again when its card
   arrives in another layout or language (it could show another song).
 - Searches whose words span a song's title and artist show every

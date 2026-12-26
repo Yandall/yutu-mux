@@ -304,9 +304,10 @@ pub(crate) const PLAYER_ZONE_H: f32 = 105.0;
 /// Minimal stacked player reserve (4 rows + status + padding).
 pub(crate) const PLAYER_ZONE_MINIMAL_H: f32 = 150.0;
 /// Player breakpoints on window width: single row down to 700,
-/// tight single row down to 500, stacked below that.
+/// tight single row down to 600 (below it the title had no room),
+/// stacked below that.
 pub(crate) const PLAYER_COMPACT_BELOW: f32 = 700.0;
-pub(crate) const PLAYER_MINIMAL_BELOW: f32 = 500.0;
+pub(crate) const PLAYER_MINIMAL_BELOW: f32 = 600.0;
 
 /// Player bar layout mode (responsive narrow/medium/wide).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -453,10 +454,12 @@ pub(crate) const PAGE_BACKDROP_OPACITY: f32 = 0.65;
 /// How strongly the stretched cover shows through the sheet.
 pub(crate) const NP_BACKDROP_OPACITY: f32 = 0.7;
 /// Stacked player: horizontal chrome beside the title (art, padding,
-/// heart, menu, cast, mini player and Now Playing buttons) and the volume
-/// slider's width cap.
+/// heart, menu, cast, mini player and Now Playing buttons).
 pub(crate) const MINI_INFO_CHROME: f32 = 272.0;
-pub(crate) const MINI_VOLUME_W: f32 = 110.0;
+/// Player bar volume card: vertical slider height.
+pub(crate) const VOLUME_POPUP_SLIDER_H: f32 = 120.0;
+/// Volume card: narrowest content column (room for the slider handle).
+pub(crate) const VOLUME_CARD_MIN_CONTENT_W: f32 = 28.0;
 /// Mute button width: 18px `ctrl_box` + 6px padding per side.
 pub(crate) const MUTE_BUTTON_W: f32 = 30.0;
 /// Side slot width in the stacked player: holds the time labels on the

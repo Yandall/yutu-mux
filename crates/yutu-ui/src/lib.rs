@@ -10,6 +10,7 @@ mod pointing_slider;
 mod reveal;
 mod row_button;
 mod seek_bar;
+mod volume_popup;
 
 pub use i18n::Language;
 
