@@ -348,7 +348,6 @@ np-lyrics-provider = Penyedia lirik
 np-romaji = Romaji
 np-lyrics-size = Ukuran lirik
 lyrics-translate = Terjemahkan lirik
-lyrics-translate-hint = Menampilkan terjemahan di bawah setiap baris: terjemahan bawaan lirik jika ada, jika tidak dibuat otomatis oleh Better Lyrics atau Google Terjemahan (lirik dikirim ke sana).
 lyrics-translate-default = Bahasa terjemahan default
 lyrics-translate-app-language = Bahasa aplikasi ({ $lang })
 lyrics-translate-default-pick = Default ({ $lang })

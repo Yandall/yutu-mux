@@ -438,7 +438,6 @@ np-lyrics-provider = Источник текстов
 np-romaji = Ромадзи
 np-lyrics-size = Размер текста песни
 lyrics-translate = Переводить текст песни
-lyrics-translate-hint = Показывает перевод под каждой строкой: собственный перевод текста, если он есть, иначе автоматический от Better Lyrics или Google Переводчика (текст отправляется туда).
 lyrics-translate-default = Язык перевода по умолчанию
 lyrics-translate-app-language = Язык приложения ({ $lang })
 lyrics-translate-default-pick = По умолчанию ({ $lang })

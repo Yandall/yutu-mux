@@ -625,7 +625,6 @@ impl AppState {
             SettingItem::Translate => {
                 words.extend([
                     l.lyrics_translate(),
-                    l.lyrics_translate_hint(),
                     l.lyrics_translate_default(),
                     "Google Translate".into(),
                     "Better Lyrics".into(),

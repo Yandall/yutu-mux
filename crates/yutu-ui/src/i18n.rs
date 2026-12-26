@@ -1244,9 +1244,6 @@ impl Language {
     pub fn lyrics_translate(self) -> String {
         self.tr("lyrics-translate")
     }
-    pub fn lyrics_translate_hint(self) -> String {
-        self.tr("lyrics-translate-hint")
-    }
     pub fn lyrics_translate_default(self) -> String {
         self.tr("lyrics-translate-default")
     }

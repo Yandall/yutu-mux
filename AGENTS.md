@@ -129,6 +129,10 @@
   actions below it.
 - Never write em dashes (neither in the UI nor in code comments/docs):
   use a hyphen, comma, colon, or the `·` separator instead.
+- Helper text under settings and controls stays very short (one
+  clause) and appears only when something truly needs explaining: a
+  self-explanatory switch gets none. Sources, privacy notes, edge cases
+  and gotchas belong in the docs, never in the UI.
 - Search-only UX: no video-ID paste field. The one paste field is the
   New playlist dialog's playlist-link import (playlists only).
 - Theme: the default (built-in Dark) keeps the vivid red accent

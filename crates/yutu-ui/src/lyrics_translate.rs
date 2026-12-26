@@ -448,16 +448,10 @@ impl AppState {
             use iced::widget::{column, text, toggler};
             let l = self.language;
             column![
-                column![
-                    toggler(self.translate.on)
-                        .label(l.lyrics_translate())
-                        .on_toggle(|on| Message::Translate(TranslateMsg::SetOn(on)))
-                        .style(red_toggle),
-                    text(l.lyrics_translate_hint())
-                        .size(12)
-                        .color(tk().text_muted),
-                ]
-                .spacing(4),
+                toggler(self.translate.on)
+                    .label(l.lyrics_translate())
+                    .on_toggle(|on| Message::Translate(TranslateMsg::SetOn(on)))
+                    .style(red_toggle),
                 column![
                     text(l.lyrics_translate_default()).size(13),
                     self.settings_select(
