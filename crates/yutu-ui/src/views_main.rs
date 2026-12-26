@@ -3972,6 +3972,7 @@ impl AppState {
                                     self.language.shuffle_label(),
                                     Message::PlaySearchPlaylistShuffled(id.clone())
                                 ),
+                                header_menu_button(Message::OpenSearchPlaylistMenu(id.clone())),
                             ]
                             .spacing(8)
                             .align_y(iced::alignment::Vertical::Center)
@@ -4832,12 +4833,24 @@ impl AppState {
                         Message::ShufflePlaylist(pid3.clone()),
                     ),
                     menu_item(
+                        "list-plus",
+                        self.language.play_next(),
+                        Message::PlaylistMenu {
+                            id: pid3.clone(),
+                            action: PlaylistMenuAction::Next,
+                        },
+                    ),
+                    menu_item(
                         "plus",
                         self.language.add_to_queue(),
                         Message::QueuePlaylist(pid3.clone()),
                     ),
                 ];
-                let mut share_group: Vec<iced::Element<'_, Message>> = Vec::new();
+                let mut share_group: Vec<iced::Element<'_, Message>> = vec![menu_item(
+                    "list-plus",
+                    self.language.add_to_playlist(),
+                    Message::Save(SaveMsg::Open(SaveTarget::Playlist(pid3.clone()))),
+                )];
                 // Only lists that live on YouTube Music have a link
                 // (local shells and Favorites hide the entry).
                 if let Some(url) = yutu_core::share::playlist_link(&pid3) {
@@ -5096,7 +5109,30 @@ impl AppState {
                         play.push(menu_item(
                             "shuffle",
                             self.language.shuffle_play(),
-                            Message::PlaySearchPlaylistShuffled(id),
+                            Message::PlaySearchPlaylistShuffled(id.clone()),
+                        ));
+                        // Songs not fetched yet: the press waits for
+                        // them (never a late entry).
+                        play.push(menu_item(
+                            "list-plus",
+                            self.language.play_next(),
+                            Message::PlaylistMenu {
+                                id: id.clone(),
+                                action: PlaylistMenuAction::Next,
+                            },
+                        ));
+                        play.push(menu_item(
+                            "plus",
+                            self.language.add_to_queue(),
+                            Message::PlaylistMenu {
+                                id: id.clone(),
+                                action: PlaylistMenuAction::Queue,
+                            },
+                        ));
+                        library.push(menu_item(
+                            "list-plus",
+                            self.language.add_to_playlist(),
+                            Message::Save(SaveMsg::Open(SaveTarget::Playlist(id))),
                         ));
                     }
                     CollectionMenu::HomeAlbum { album, artist } => {

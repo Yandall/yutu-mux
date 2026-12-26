@@ -117,6 +117,46 @@ impl AppState {
         iced::Task::none()
     }
 
+    /// Bulk Play next: every song goes right after the one playing, in
+    /// list order (an empty queue just starts the list, like an add).
+    /// Songs already queued move up instead of doubling, like the song
+    /// menu's Play next.
+    pub(crate) fn insert_tracks_next(
+        &mut self,
+        tracks: Vec<Track>,
+        label: &str,
+    ) -> iced::Task<Message> {
+        if self.queue.is_empty() {
+            return self.append_tracks(tracks, label);
+        }
+        let mut seen = std::collections::HashSet::new();
+        let tracks: Vec<Track> = tracks
+            .into_iter()
+            .filter(|t| !self.hides_track(t) && seen.insert(t.id.clone()))
+            .collect();
+        let n = tracks.len();
+        if n == 0 {
+            self.status = self.language.nothing_to_queue(label);
+            return iced::Task::none();
+        }
+        self.cancel_drag();
+        let incoming: std::collections::HashSet<&str> =
+            tracks.iter().map(|t| t.id.as_str()).collect();
+        self.autoplay.retain(|t| !incoming.contains(t.id.as_str()));
+        let resolved: Vec<Track> = tracks
+            .iter()
+            .map(|t| self.resolve_for_play_mem(t))
+            .collect();
+        self.cache_tracks(&resolved);
+        // Last first: each insert lands right after the live song.
+        for rt in resolved.into_iter().rev() {
+            self.queue.insert_next(rt);
+        }
+        self.status = self.language.queued_tracks(label, n);
+        self.publish_mpris();
+        iced::Task::none()
+    }
+
     /// Play-all for the current detail view (artist/album/playlist/
     /// radio/discovery/search). With `shuffle`, the fresh queue plays in
     /// fully shuffled order (random first track, always reshuffled).

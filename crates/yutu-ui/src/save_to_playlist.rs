@@ -1,4 +1,4 @@
-//! "Add to playlist" dialog: the song and album menus open one modal
+//! "Add to playlist" dialog: the song, album and playlist menus open one modal
 //! with a search field over every playlist (Favorites first); each row
 //! toggles with a round check on its right (`ctl save-to`).
 //!
@@ -10,8 +10,9 @@
 //! - A song menu opened from a row of an own playlist removes just
 //!   that row's copy when the list holds the song more than once (the
 //!   entry is captured when the dialog opens, the menu then closes).
-//! - Albums only add (songs already there are skipped); a playlist
-//!   holding every song of the album shows checked and is inert.
+//! - Albums and playlists only add (songs already there are skipped);
+//!   a playlist holding every song of the source shows checked and is
+//!   inert. A public playlist's songs fetch when the dialog opens.
 //! - The filter is a case-insensitive title match, kept per open.
 //! - "New playlist" opens a name field in place (prefilled with the
 //!   filter); Create makes the list already holding the song (or the
@@ -38,12 +39,13 @@ pub(crate) const SAVE_NEW_ID: &str = "save-to-playlist-new";
 /// Playlist list scrollable id (scrolled to a new playlist's row).
 const SAVE_LIST_ID: &str = "save-to-playlist-list";
 
-/// What the dialog adds: a song id, or an album route (the ids their
-/// menus use).
+/// What the dialog adds: a song id, an album route or a playlist id
+/// (own or public; the ids their menus use).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SaveTarget {
     Song(String),
     Album(String),
+    Playlist(String),
 }
 
 #[derive(Debug, Clone)]
@@ -128,7 +130,7 @@ impl AppState {
                         .clone()
                         .filter(|e| &e.track_id == id)
                         .filter(|e| self.user_playlists.iter().any(|p| p.id == e.playlist_id)),
-                    SaveTarget::Album(_) => None,
+                    SaveTarget::Album(_) | SaveTarget::Playlist(_) => None,
                 };
                 self.close_menu();
                 self.show_suggest = false;
@@ -153,6 +155,18 @@ impl AppState {
                             tasks.extend(self.album_fetch_tasks(route));
                         }
                         if let Some(url) = self.album_menu_cover(route) {
+                            tasks.extend(self.artwork_tasks_for_urls(&[url]));
+                        }
+                    }
+                    SaveTarget::Playlist(id) => {
+                        // The songs decide Added (and the add).
+                        #[cfg(feature = "innertube")]
+                        if self.playlist_source_tracks(id).is_empty()
+                            && self.find_playlist(id).is_none()
+                        {
+                            tasks.push(self.remote_playlist_fetch(id));
+                        }
+                        if let Some(url) = self.remote_playlist_cover(id) {
                             tasks.extend(self.artwork_tasks_for_urls(&[url]));
                         }
                     }
@@ -206,7 +220,7 @@ impl AppState {
     }
 
     /// Create a playlist titled `title` already holding the open
-    /// target (the song, or the album's songs), keep the dialog open
+    /// target (the song, or the album's or playlist's songs), keep the dialog open
     /// and bring the new row into view.
     fn save_create(&mut self, title: String) -> iced::Task<Message> {
         let Some(target) = self.save.open.clone() else {
@@ -224,8 +238,14 @@ impl AppState {
                 .iter()
                 .map(|t| self.resolve_for_play_mem(t))
                 .collect(),
+            SaveTarget::Playlist(pid) => self
+                .playlist_source_tracks(pid)
+                .iter()
+                .map(|t| self.resolve_for_play_mem(t))
+                .collect(),
         };
         let wait_album = matches!(target, SaveTarget::Album(_)) && seed.is_empty();
+        let wait_playlist = matches!(target, SaveTarget::Playlist(_)) && seed.is_empty();
         let (id, sync) = self.create_playlist(NewPlaylistSpec::titled(title), seed);
         let Some(id) = id else {
             return sync;
@@ -235,6 +255,16 @@ impl AppState {
             if wait_album {
                 // Tracklist still on its way: the add waits for it.
                 tasks.push(self.add_album_to_playlist(&id, route));
+            }
+        }
+        if let SaveTarget::Playlist(source) = &target {
+            if wait_playlist {
+                // Songs still on their way: the add waits for them.
+                tasks.push(self.playlist_menu_action(
+                    source.clone(),
+                    PlaylistMenuAction::AddToPlaylist(id.clone()),
+                    true,
+                ));
             }
         }
         self.save.creating = None;
@@ -255,10 +285,7 @@ impl AppState {
         let Some(target) = &self.save.open else {
             return Vec::new();
         };
-        let album_tracks = match target {
-            SaveTarget::Album(route) => self.album_display_tracks(route),
-            SaveTarget::Song(_) => Vec::new(),
-        };
+        let source_tracks = self.save_source_tracks(target);
         self.playlist_heads()
             .iter()
             .filter(|pl| filter_matches(pl.title, &self.save.filter))
@@ -268,7 +295,9 @@ impl AppState {
                 len: pl.len,
                 has: match target {
                     SaveTarget::Song(id) => self.playlist_has(pl.id, id),
-                    SaveTarget::Album(_) => self.album_in_playlist(pl.id, &album_tracks),
+                    SaveTarget::Album(_) | SaveTarget::Playlist(_) => {
+                        self.album_in_playlist(pl.id, &source_tracks)
+                    }
                 },
             })
             .collect()
@@ -300,11 +329,24 @@ impl AppState {
                 playlist_id: row.id.clone(),
                 track_id: track_id.clone(),
             }),
-            SaveTarget::Album(_) if row.has => None,
+            SaveTarget::Album(_) | SaveTarget::Playlist(_) if row.has => None,
             SaveTarget::Album(album_id) => Some(Message::AddAlbumToPlaylist {
                 playlist_id: row.id.clone(),
                 album_id: album_id.clone(),
             }),
+            SaveTarget::Playlist(id) => Some(Message::PlaylistMenu {
+                id: id.clone(),
+                action: PlaylistMenuAction::AddToPlaylist(row.id.clone()),
+            }),
+        }
+    }
+
+    /// Songs of an album or playlist target (empty for a song).
+    fn save_source_tracks(&self, target: &SaveTarget) -> Vec<yutu_core::Track> {
+        match target {
+            SaveTarget::Album(route) => self.album_display_tracks(route),
+            SaveTarget::Playlist(id) => self.playlist_source_tracks(id),
+            SaveTarget::Song(_) => Vec::new(),
         }
     }
 
@@ -322,6 +364,18 @@ impl AppState {
                     title,
                     artist,
                 )
+            }
+            SaveTarget::Playlist(id) => {
+                let art = match self.find_playlist(id) {
+                    Some(p) if p.id == Self::FAVORITES_ID => self.favorites_art(SAVE_ART),
+                    Some(p) => self.mosaic_cover(&p.tracks, SAVE_ART),
+                    None => self.art_thumb(self.remote_playlist_cover(id).as_deref(), SAVE_ART),
+                };
+                let sub = self
+                    .remote_playlist_hit(id)
+                    .map(|p| p.author)
+                    .unwrap_or_default();
+                (art, self.playlist_source_title(id), sub)
             }
         }
     }
@@ -508,6 +562,7 @@ impl AppState {
             None => serde_json::Value::Null,
             Some(SaveTarget::Song(id)) => serde_json::json!({ "song": id }),
             Some(SaveTarget::Album(id)) => serde_json::json!({ "album": id }),
+            Some(SaveTarget::Playlist(id)) => serde_json::json!({ "playlist": id }),
         };
         let rows: Vec<serde_json::Value> = self
             .save_rows()
@@ -544,8 +599,8 @@ impl AppState {
             len: head.len,
             has: match target {
                 SaveTarget::Song(id) => self.playlist_has(head.id, id),
-                SaveTarget::Album(route) => {
-                    self.album_in_playlist(head.id, &self.album_display_tracks(route))
+                SaveTarget::Album(_) | SaveTarget::Playlist(_) => {
+                    self.album_in_playlist(head.id, &self.save_source_tracks(target))
                 }
             },
         };
