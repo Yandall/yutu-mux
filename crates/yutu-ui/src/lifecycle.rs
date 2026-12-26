@@ -277,6 +277,8 @@ impl AppState {
             pl_action_hover: None,
             pl_drag_id: None,
             main_window: None,
+            #[cfg(target_os = "macos")]
+            mac_lights_x: None,
             main_closed: false,
             main_maximized: false,
             mini: None,

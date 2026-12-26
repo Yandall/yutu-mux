@@ -1167,6 +1167,12 @@ pub enum Message {
     /// Bring the main window back (reopen it when the mini player
     /// closed it): a second launch, MPRIS Raise, `ctl show`.
     ShowMainWindow,
+    /// macOS (no title bar): a press on the window's blank top strips
+    /// or the header's empty space moves the main window.
+    DragMainWindow,
+    /// macOS: a double-click there zooms the main window, like a
+    /// title bar.
+    ZoomMainWindow,
     /// Drawer lyrics scroll offset (sticky header past 200px), the
     /// viewport height it was measured in and the content height
     /// (0 = unknown, for both).

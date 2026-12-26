@@ -149,6 +149,8 @@
 
 ### Changed
 
+- macOS: the window has no title bar band anymore; the window buttons
+  sit in the top-left corner and the header's empty space moves it.
 - Search results are grouped by kind (songs, videos, albums, artists,
   playlists) under a bigger top result, each with a Show all button
   beside its title.
