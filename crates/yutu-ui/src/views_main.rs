@@ -1127,6 +1127,7 @@ impl AppState {
         let volume = self.volume;
         crate::volume_popup::volume_popup(face, card)
             .on_wheel(move |d| Message::SetVolume((volume + d).clamp(0.0, 1.0)))
+            .on_toggle(Message::VolumePopupOpen)
             .start_open(crate::volume_popup::snapshot_open())
             .into()
     }

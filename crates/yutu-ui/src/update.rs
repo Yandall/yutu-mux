@@ -634,6 +634,9 @@ impl AppState {
                 self.muted = false;
                 self.apply_volume();
             }
+            Message::VolumePopupOpen(open) => {
+                self.volume_popup_open = open;
+            }
             Message::ToggleMute => {
                 self.muted = !self.muted;
                 self.apply_volume();

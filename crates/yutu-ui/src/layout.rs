@@ -883,12 +883,13 @@ impl AppState {
     }
 
     /// Fullscreen hover bar target: shown while the cursor is near the
-    /// window's bottom edge, once fullscreen has settled, never while a
-    /// song is dragged (it returns once the drag ends).
+    /// window's bottom edge or its volume card is open (the card floats
+    /// above the reveal band), once fullscreen has settled, never while
+    /// a song is dragged (it returns once the drag ends).
     pub(crate) fn np_fs_bar_target(&self) -> f32 {
         if self.np_fullscreen
             && self.np_fs_anim >= 1.0
-            && self.np_fullscreen_bar_shown()
+            && (self.np_fullscreen_bar_shown() || self.volume_popup_open)
             && !self.song_drag_held()
         {
             1.0
@@ -986,6 +987,8 @@ impl AppState {
             return iced::Task::none();
         }
         self.np_fullscreen = on;
+        // The bar's volume popup is rebuilt across the switch, closed.
+        self.volume_popup_open = false;
         if !on {
             return iced::Task::none();
         }

@@ -37,7 +37,8 @@ Window layout modes, Now Playing fullscreen, tabs, live visualizer. Read before 
   `content_cap`) follows it. The window goes fullscreen at once on
   entry; on exit the chrome slides back first, then `sync_np_window`
   restores the window. The hover player bar (`np_fs_bar`) slides up
-  from the bottom edge. Esc leaves fullscreen before closing the
+  from the bottom edge and stays while its volume card is open
+  (`volume_popup_open`, the card floats above the reveal band). Esc leaves fullscreen before closing the
   drawer; anything that closes the drawer leaves fullscreen.
   Fullscreen (this or the music video's) while playing keeps the
   screen on (`sleep_guard::set_fullscreen`, after every update; the
