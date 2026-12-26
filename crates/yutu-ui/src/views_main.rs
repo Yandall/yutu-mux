@@ -1162,6 +1162,10 @@ impl AppState {
             .align_x(iced::alignment::Horizontal::Center),
         )
         .style(raised_menu_bg)
+        // One width for every level: sized for the widest reading
+        // ("100" in the UI font), so 89 -> 100 never widens the card.
+        .width(volume_card_width())
+        .align_x(iced::alignment::Horizontal::Center)
         .padding(iced::Padding::from([10, 6]));
         let volume = self.volume;
         crate::volume_popup::volume_popup(face, card)
@@ -5678,6 +5682,13 @@ impl AppState {
 /// The player bar's like control: the heart, then a vertical `⋮` that
 /// opens the current song's context menu (same menu as right-clicking
 /// a row), so both always travel together in the `Like` slot.
+/// Volume card width: the widest level ("100" at 12px, measured in the
+/// UI font) or the slider's handle, plus the card's side padding.
+pub(crate) fn volume_card_width() -> f32 {
+    let widest = crate::fonts::text_line_width("100") * 12.0 / 16.0;
+    (widest.max(VOLUME_CARD_MIN_CONTENT_W) + 2.0 * 6.0).ceil()
+}
+
 /// Laid-out width of one player bar item beside the title (the title
 /// fills the rest): art, the heart + menu pair, or one icon button.
 fn bar_item_width(item: yutu_core::theme_style::BarItem, art_size: f32) -> f32 {

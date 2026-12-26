@@ -13350,6 +13350,34 @@ fn volume_lives_in_a_card_above_the_bar_at_every_width() {
 }
 
 #[test]
+fn volume_card_keeps_its_width_at_every_level() {
+    // The level reads 89, then 100: the card (and the slider in it)
+    // must not move or widen.
+    let size = iced::Size::new(1000.0, 900.0);
+    let level_box = |vol: f32, label: &'static str| {
+        let mut s = test_state();
+        s.queue.push(mk_track("v1", "T", "A"));
+        s.volume = vol;
+        let _ = s.update(Message::WindowResized(size));
+        settle(&mut s);
+        crate::volume_popup::set_snapshot_open(true);
+        let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), size, s.view());
+        crate::volume_popup::set_snapshot_open(false);
+        sim.find(label).unwrap().visible_bounds().unwrap()
+    };
+    let narrow = level_box(0.89, "89");
+    let wide = level_box(1.0, "100");
+    assert!(
+        (narrow.center_x() - wide.center_x()).abs() < 0.5,
+        "card moved: {narrow:?} vs {wide:?}"
+    );
+    assert!(
+        crate::views_main::volume_card_width() - 12.0 >= wide.width,
+        "100 overflows the card"
+    );
+}
+
+#[test]
 fn new_playlist_dialog_creates_and_opens_the_list() {
     let mut s = test_state();
     let _ = s.update(Message::OpenNewPlaylist);

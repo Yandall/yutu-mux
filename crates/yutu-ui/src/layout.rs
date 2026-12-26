@@ -458,6 +458,8 @@ pub(crate) const NP_BACKDROP_OPACITY: f32 = 0.7;
 pub(crate) const MINI_INFO_CHROME: f32 = 272.0;
 /// Player bar volume card: vertical slider height.
 pub(crate) const VOLUME_POPUP_SLIDER_H: f32 = 120.0;
+/// Volume card: narrowest content column (room for the slider handle).
+pub(crate) const VOLUME_CARD_MIN_CONTENT_W: f32 = 28.0;
 /// Mute button width: 18px `ctrl_box` + 6px padding per side.
 pub(crate) const MUTE_BUTTON_W: f32 = 30.0;
 /// Side slot width in the stacked player: holds the time labels on the
