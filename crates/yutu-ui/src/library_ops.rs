@@ -1467,7 +1467,8 @@ impl AppState {
                         &Self::artist_album_sub(&t.artist, t.album.as_deref()),
                         14,
                         tk().text,
-                        self.is_explicit(t)
+                        self.is_explicit(t),
+                        Some(&t.artist)
                     ),
                     song_meta_text(self.row_plays(t), self.track_secs(t)),
                     heart,

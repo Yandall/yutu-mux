@@ -848,6 +848,80 @@ pub(crate) fn row_click(
         ..Default::default()
     }
 }
+/// The pieces of `line` around the first `name` inside it, cut to
+/// `budget` chars like [`truncate_title`]: `(before, name, after)`.
+/// `None` when the name is empty, absent or starts past the budget.
+pub(crate) fn split_link(
+    line: &str,
+    name: &str,
+    budget: usize,
+) -> Option<(String, String, String)> {
+    let name = name.trim();
+    if name.is_empty() {
+        return None;
+    }
+    let at = line.find(name)?;
+    let (before, after) = (&line[..at], &line[at + name.len()..]);
+    let left = budget
+        .checked_sub(before.chars().count())
+        .filter(|n| *n > 0)?;
+    let name_n = name.chars().count();
+    let after = match name_n.cmp(&left) {
+        std::cmp::Ordering::Less => truncate_title(after, left - name_n),
+        std::cmp::Ordering::Equal if !after.is_empty() => "…".to_string(),
+        _ => String::new(),
+    };
+    Some((before.to_string(), truncate_title(name, left), after))
+}
+
+/// Muted line with a name inside it as a link (artist on song rows,
+/// cards, album lines): one rich-text paragraph, so the link is
+/// underlined on hover, shows the pointer, and its press never
+/// reaches the row or card around it (that still plays or opens on
+/// the rest of its area). `budget` cuts the whole line like
+/// [`truncate_title`]; without the name in reach, a plain line.
+pub(crate) fn linked_line<'a>(
+    line: &str,
+    name: &str,
+    link: Message,
+    budget: usize,
+) -> iced::widget::text::Rich<'a, Message, Message> {
+    use iced::widget::{rich_text, span};
+    let muted = tk().text_muted;
+    let spans: Vec<iced::widget::text::Span<'a, Message>> = match split_link(line, name, budget) {
+        Some((before, name, after)) => vec![
+            span(before).color(muted),
+            span(name).color(muted).link(link),
+            span(after).color(muted),
+        ],
+        None => vec![span(truncate_title(line, budget)).color(muted)],
+    };
+    rich_text(spans).on_link_click(|m| m)
+}
+
+/// [`linked_line`] for an artist: the link opens the artist page.
+pub(crate) fn artist_line<'a>(
+    line: &str,
+    artist: &str,
+    budget: usize,
+) -> iced::widget::text::Rich<'a, Message, Message> {
+    linked_line(
+        line,
+        artist,
+        Message::OpenArtist(artist.trim().to_string()),
+        budget,
+    )
+}
+/// Card subtitle (11px, button weight, one line): `artist`, when
+/// the line holds it, opens the artist page ([`artist_line`]).
+pub(crate) fn card_sub<'a>(sub: &str, artist: Option<&str>) -> iced::Element<'a, Message> {
+    artist_line(sub, artist.unwrap_or_default(), CARD_SUB_CHARS)
+        .size(11)
+        .font(medium_font())
+        .width(iced::Fill)
+        .wrapping(iced::widget::text::Wrapping::None)
+        .into()
+}
 /// Full-row hover background: transparent at rest, soft card highlight when
 /// the cursor is anywhere over the row (the row container owns this; the
 /// inner buttons keep their own `hover_row` press targets).

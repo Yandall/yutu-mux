@@ -92,7 +92,8 @@ impl AppState {
                         &t.artist,
                         14,
                         tk().text,
-                        self.is_explicit(t)
+                        self.is_explicit(t),
+                        Some(&t.artist)
                     ),
                     song_meta_text(self.row_plays(t), self.track_secs(t)),
                     self.row_heart(t),
@@ -156,7 +157,8 @@ impl AppState {
                         &t.artist,
                         14,
                         tk().text,
-                        self.is_explicit(t)
+                        self.is_explicit(t),
+                        Some(&t.artist)
                     ))
                     .style(row_click)
                     .on_press(play_here_text)
@@ -242,7 +244,8 @@ impl AppState {
                         &t.artist,
                         14,
                         tk().text,
-                        self.is_explicit(t)
+                        self.is_explicit(t),
+                        None
                     ))
                     .padding(3)
                     .width(Fill),
@@ -351,8 +354,9 @@ impl AppState {
                         self.thumb_sized(t, 32.0),
                         column![
                             with_explicit_badge(title, explicit),
-                            btn_text(truncate_title(&t.artist, 28), 11)
-                                .color(tk().text_muted)
+                            artist_line(&t.artist, &t.artist, 28)
+                                .size(11)
+                                .font(medium_font())
                                 .width(Fill)
                                 .wrapping(Wrapping::None),
                         ]
@@ -662,14 +666,17 @@ impl AppState {
                             .size(12)
                             .color(tk().text_muted),
                         with_explicit_badge(text(t.title.clone()).size(20), self.is_explicit(t)),
-                        text(Self::hero_song_subtitle(
-                            t.is_video,
+                        artist_line(
+                            &Self::hero_song_subtitle(
+                                t.is_video,
+                                &t.artist,
+                                t.album.as_deref(),
+                                t.plays.as_deref().or_else(|| self.top_hit_plays(&t.id))
+                            ),
                             &t.artist,
-                            t.album.as_deref(),
-                            t.plays.as_deref().or_else(|| self.top_hit_plays(&t.id))
-                        ))
-                        .size(13)
-                        .color(tk().text_muted),
+                            usize::MAX
+                        )
+                        .size(13),
                         row![
                             self.play_pill(Message::PlayNow(t.id.clone())),
                             button(heart_icon(self.liked.contains(&t.id), 15.0, heart_color))
@@ -741,7 +748,7 @@ impl AppState {
                         .on_press(Message::OpenAlbum(a.id.clone()))
                         .padding(0)
                         .width(Fill),
-                    text(sub).size(13).color(tk().text_muted),
+                    artist_line(&sub, &a.artist, usize::MAX).size(13),
                     actions,
                 ]
                 .spacing(4)
@@ -843,7 +850,8 @@ impl AppState {
                         &format!("{} · {}", self.language.track_kind(t.is_video), t.artist),
                         14,
                         tk().text,
-                        self.is_explicit(t)
+                        self.is_explicit(t),
+                        Some(&t.artist)
                     ),
                     song_meta_text(self.row_plays(t), self.track_secs(t)),
                     heart,
@@ -891,8 +899,9 @@ impl AppState {
                                 .color(tk().text)
                                 .width(Fill)
                                 .wrapping(Wrapping::None),
-                            btn_text(truncate_title(&sub, 40), 11)
-                                .color(tk().text_muted)
+                            artist_line(&sub, &a.artist, 40)
+                                .size(11)
+                                .font(medium_font())
                                 .width(Fill)
                                 .wrapping(Wrapping::None),
                         ]

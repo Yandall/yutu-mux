@@ -270,7 +270,21 @@ impl AppState {
     /// the same height while the list behind the counts still loads
     /// ("0 songs · 0:00" would read as an empty page).
     pub(crate) fn meta_line(&self, pending: bool, meta: String) -> iced::Element<'static, Message> {
+        self.meta_line_linked(pending, meta, None)
+    }
+
+    /// [`Self::meta_line`] whose `artist`, when the line holds it,
+    /// opens the artist page (album header: "Queen · 1975 · 12 songs").
+    pub(crate) fn meta_line_linked(
+        &self,
+        pending: bool,
+        meta: String,
+        artist: Option<&str>,
+    ) -> iced::Element<'static, Message> {
         use iced::widget::{container, text};
+        if let (false, Some(artist)) = (pending, artist) {
+            return artist_line(&meta, artist, usize::MAX).size(12).into();
+        }
         if pending {
             container(self.skel_block(iced::Length::Fixed(160.0), 10.0, 0))
                 .height(iced::Length::Fixed(16.0))
