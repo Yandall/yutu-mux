@@ -42,7 +42,6 @@ done-button = Selesai
 add-to-playlist = Tambahkan ke playlist
 save-search = Telusuri playlist
 save-no-match = Tidak ada playlist yang cocok dengan "{ $query }"
-save-done = Selesai
 
 ## Navigation & sidebar
 
@@ -630,4 +629,3 @@ info-audience = Penonton
 info-views = Ditonton
 info-subscribers = Subscriber
 info-about = Tentang
-info-close = Tutup

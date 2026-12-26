@@ -42,7 +42,6 @@ done-button = 완료
 add-to-playlist = 재생목록에 추가
 save-search = 재생목록 검색
 save-no-match = "{ $query }"와(과) 일치하는 재생목록이 없습니다
-save-done = 완료
 
 ## Navigation & sidebar
 
@@ -630,4 +629,3 @@ info-audience = 시청자층
 info-views = 조회수
 info-subscribers = 구독자
 info-about = 정보
-info-close = 닫기

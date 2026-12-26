@@ -1095,9 +1095,6 @@ impl Language {
     pub fn save_no_match(self, query: &str) -> String {
         self.tr_args("save-no-match", &[("query", query)])
     }
-    pub fn save_done(self) -> String {
-        self.tr("save-done")
-    }
     pub fn no_playlists_menu(self) -> String {
         self.tr("no-playlists-menu")
     }
@@ -2163,9 +2160,6 @@ impl Language {
     }
     pub fn info_about(self) -> String {
         self.tr("info-about")
-    }
-    pub fn info_close(self) -> String {
-        self.tr("info-close")
     }
     // Cast picker and session.
     pub fn recognize_song(self) -> String {

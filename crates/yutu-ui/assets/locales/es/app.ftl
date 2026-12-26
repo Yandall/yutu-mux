@@ -42,7 +42,6 @@ done-button = Listo
 add-to-playlist = Añadir a una lista
 save-search = Buscar listas
 save-no-match = Ninguna lista coincide con "{ $query }"
-save-done = Listo
 
 ## Navigation & sidebar
 
@@ -630,4 +629,3 @@ info-audience = Audiencia
 info-views = Vistas
 info-subscribers = Suscriptores
 info-about = Acerca de
-info-close = Cerrar
