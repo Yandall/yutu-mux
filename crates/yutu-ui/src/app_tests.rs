@@ -10436,15 +10436,22 @@ fn layout_snapshots() {
         });
     std::fs::create_dir_all(&dir).unwrap();
     let only = std::env::var("YUTU_SNAPSHOT_ONLY").unwrap_or_default();
-    let sizes: [(f32, f32); 9] = [
+    let sizes: [(f32, f32); 14] = [
         // Smallest allowed window (short: the library panel scrolls).
         (MIN_WINDOW_W, MIN_WINDOW_H),
         (360.0, 720.0),
         (420.0, 800.0),
+        // Widest stacked player bar.
+        (590.0, 800.0),
+        // Tight single-row bar: its narrowest, middle and widest.
         (600.0, 800.0),
+        (650.0, 800.0),
+        (690.0, 800.0),
         // Narrow layout with the full-width player bar (tightest bar).
         (720.0, 800.0),
+        (760.0, 800.0),
         (900.0, 800.0),
+        (1000.0, 800.0),
         (1280.0, 800.0),
         (1920.0, 1000.0),
         (2560.0, 1080.0),
@@ -10493,6 +10500,7 @@ fn layout_snapshots() {
         "albumloading",
         "artistloading",
         "playlistloading",
+        "volume",
     ];
     for (w, h) in sizes {
         for name in names {
@@ -11361,6 +11369,8 @@ fn layout_snapshots() {
                 ..iced::Settings::default()
             };
             let theme = s.theme();
+            // The player bar's volume card, open (no cursor to hover).
+            crate::volume_popup::set_snapshot_open(name == "volume");
             let root = match name {
                 "videofull" => s.video_fullscreen_view(),
                 "videopip" => s.video_pip_view(),
@@ -11397,8 +11407,8 @@ fn layout_snapshots() {
 
 #[test]
 fn player_layout_breakpoints() {
-    assert_eq!(player_layout_mode(499.0), PlayerLayout::Minimal);
-    assert_eq!(player_layout_mode(500.0), PlayerLayout::Compact);
+    assert_eq!(player_layout_mode(599.0), PlayerLayout::Minimal);
+    assert_eq!(player_layout_mode(600.0), PlayerLayout::Compact);
     assert_eq!(player_layout_mode(699.0), PlayerLayout::Compact);
     assert_eq!(player_layout_mode(700.0), PlayerLayout::Wide);
     assert_eq!(player_layout_mode(1280.0), PlayerLayout::Wide);
@@ -13297,25 +13307,74 @@ fn never_bounces_at(w: f32, h: f32, text: &str, from: u64) {
 }
 
 #[test]
-fn volume_slider_stays_capped_on_wide_windows() {
-    let mut s = test_state();
-    let size = iced::Size::new(1786.0, 900.0);
-    let _ = s.update(Message::WindowResized(size));
-    settle(&mut s);
-    let hits = |x: f32| {
-        // Scan the player bar rows for any volume vote at column `x`.
-        (0..60).step_by(4).any(|dy| {
-            click_view(&s, size, iced::Point::new(x, size.height - 8.0 - dy as f32))
-                .iter()
-                .any(|m| matches!(m, Message::SetVolume(_)))
-        })
+fn volume_lives_in_a_card_above_the_bar_at_every_width() {
+    for w in [1786.0, 1000.0, 650.0, 420.0] {
+        let mut s = test_state();
+        s.queue.push(mk_track("v1", "T", "A"));
+        s.volume = 0.37;
+        let size = iced::Size::new(w, 900.0);
+        let _ = s.update(Message::WindowResized(size));
+        settle(&mut s);
+        fn sim(s: &AppState, size: iced::Size) -> iced_test::Simulator<'_, Message> {
+            iced_test::Simulator::with_size(iced::Settings::default(), size, s.view())
+        }
+        // Closed: only the button (the card shows the level, "37").
+        assert!(
+            sim(&s, size).find("37").is_err(),
+            "card open at rest at {w}"
+        );
+        crate::volume_popup::set_snapshot_open(true);
+        let mut open = sim(&s, size);
+        crate::volume_popup::set_snapshot_open(false);
+        let level = open
+            .find("37")
+            .unwrap_or_else(|_| panic!("no volume card at {w}"))
+            .visible_bounds()
+            .unwrap();
+        let bar_top = size.height - s.player_zone_h();
+        if player_layout_mode(w) != PlayerLayout::Minimal {
+            assert!(level.y < bar_top, "card not above the bar at {w}");
+        }
+        // The slider sits under the level and answers.
+        open.point_at(iced::Point::new(
+            level.center_x(),
+            level.y + level.height + 50.0,
+        ));
+        let _ = open.simulate(iced_test::simulator::click());
+        let msgs: Vec<Message> = open.into_messages().collect();
+        assert!(
+            msgs.iter().any(|m| matches!(m, Message::SetVolume(_))),
+            "slider missed at {w}: {msgs:?}"
+        );
+    }
+}
+
+#[test]
+fn volume_card_keeps_its_width_at_every_level() {
+    // The level reads 89, then 100: the card (and the slider in it)
+    // must not move or widen.
+    let size = iced::Size::new(1000.0, 900.0);
+    let level_box = |vol: f32, label: &'static str| {
+        let mut s = test_state();
+        s.queue.push(mk_track("v1", "T", "A"));
+        s.volume = vol;
+        let _ = s.update(Message::WindowResized(size));
+        settle(&mut s);
+        crate::volume_popup::set_snapshot_open(true);
+        let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), size, s.view());
+        crate::volume_popup::set_snapshot_open(false);
+        sim.find(label).unwrap().visible_bounds().unwrap()
     };
-    // Inside the 120px cap, right of the mute button and left of the
-    // cast / mini player / Now Playing toggles: the slider answers.
-    assert!(hits(size.width - 170.0), "slider not found inside its cap");
-    // Far left of the cap (where the uncapped slider used to reach):
-    // nothing.
-    assert!(!hits(size.width - 350.0), "volume slider grew past its cap");
+    let narrow = level_box(0.89, "89");
+    let wide = level_box(1.0, "100");
+    assert!(
+        (narrow.center_x() - wide.center_x()).abs() < 0.5,
+        "card moved: {narrow:?} vs {wide:?}"
+    );
+    assert!(
+        crate::views_main::volume_card_width() - 12.0 >= wide.width,
+        "100 overflows the card"
+    );
 }
 
 #[test]

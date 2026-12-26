@@ -225,6 +225,12 @@
   height `NP_TWO_COL_MIN_BODY_H`) (hero and provider stepper fixed, only
   the lyrics scroll; grows with `np_scale`), Wide caps the body at 1400. Row
   titles ellipsize to a per-frame char budget (`row_title_chars`).
+  Player bar: title and artist one line each, cut to the measured room
+  (`fit_lines`, never wrapped); the right group never shrinks below its
+  buttons; volume is one button whose vertical slider card floats
+  above it (`volume_popup.rs`: hover/press opens, a click mutes /
+  unmutes, leaving or Esc closes, never mid-drag). Snapshot widths
+  cover every bar mode.
 - **Now Playing fullscreen** (`np_fullscreen`, `ToggleNpFullscreen`,
   header top-right button, `f` / F11, `ctl fullscreen`): one layout
   tree at every step (never a separate fullscreen view: a swap resets
