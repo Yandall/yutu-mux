@@ -1,7 +1,7 @@
 //! The Better Lyrics API (`lyrics.api.dacubeking.com`), the full
 //! catalog behind the Better Lyrics extension: Apple-style word-timed
-//! TTML (its own "golyrics" and BiniLyrics), QQ Music's word timing
-//! (QRC), KuGou and LRCLIB, streamed in one answer.
+//! TTML (its own "golyrics", Spicy Lyrics and BiniLyrics), QQ Music's
+//! word timing (QRC), KuGou and LRCLIB, streamed in one answer.
 //!
 //! Access: the API gives a 24 h session (a JWT, bound to the caller's
 //! IP) to a browser that passed Cloudflare Turnstile on its own
@@ -15,8 +15,7 @@
 //!
 //! The session is kept in one file of the data folder (`0600`), renewed
 //! an hour before it expires, and dropped when the API refuses it. One
-//! request per song; Spicy Lyrics answers are ignored (their terms cap
-//! storage at 30 days and the lyrics cache keeps entries for good).
+//! request per song.
 
 use std::path::Path;
 #[cfg(feature = "lyrics")]
@@ -267,8 +266,9 @@ fn unwrap_json<'a>(raw: &'a str, key: &str) -> std::borrow::Cow<'a, str> {
 }
 
 /// The best lyrics in one API answer: word timing first (the API's own
-/// TTML, then BiniLyrics, then QQ), then line timing (TTML, LRCLIB,
-/// KuGou), then LRCLIB's plain text.
+/// TTML, then Spicy Lyrics, BiniLyrics, QQ), then line timing (same
+/// TTML order, LRCLIB, KuGou, QQ), then LRCLIB's plain text. Spicy sits
+/// where the Better Lyrics extension ranks it.
 pub fn stream_to_result(body: &str) -> Result<LyricsResult, String> {
     let mut best: Option<(u8, LyricsResult)> = None;
     let mut offer = |rank: u8, result: Result<LyricsResult, String>| {
@@ -281,7 +281,7 @@ pub fn stream_to_result(body: &str) -> Result<LyricsResult, String> {
     let timed = |r: &Result<LyricsResult, String>, word: u8, line: u8| match r {
         Ok(r) if has_words(r) => word,
         Ok(r) if !r.synced.is_empty() => line,
-        _ => 9,
+        _ => 11,
     };
     for (event, data) in sse_events(body) {
         if event != "provider" {
@@ -296,39 +296,45 @@ pub fn stream_to_result(body: &str) -> Result<LyricsResult, String> {
             "golyrics" => {
                 if let Some(raw) = field("lyrics") {
                     let r = unison_to_result("ttml", &unwrap_json(raw, "ttml"));
-                    let rank = timed(&r, 0, 3);
+                    let rank = timed(&r, 0, 4);
+                    offer(rank, r);
+                }
+            }
+            "spicy" => {
+                if let Some(raw) = field("lyrics") {
+                    let r = unison_to_result("ttml", raw);
+                    let rank = timed(&r, 1, 5);
                     offer(rank, r);
                 }
             }
             "binimum" => {
                 if let Some(raw) = field("lyrics") {
                     let r = unison_to_result("ttml", raw);
-                    let rank = timed(&r, 1, 4);
+                    let rank = timed(&r, 2, 6);
                     offer(rank, r);
                 }
             }
             "qq" => {
                 if let Some(raw) = field("lyrics") {
                     let r = qrc_result(&unwrap_json(raw, "lyrics"));
-                    let rank = timed(&r, 2, 7);
+                    let rank = timed(&r, 3, 9);
                     offer(rank, r);
                 }
             }
             "lrclib" => {
                 if let Some(raw) = field("synced") {
-                    offer(5, unison_to_result("lrc", raw).and_then(require_synced));
+                    offer(7, unison_to_result("lrc", raw).and_then(require_synced));
                 }
                 if let Some(raw) = field("plain") {
-                    offer(8, unison_to_result("plain", raw));
+                    offer(10, unison_to_result("plain", raw));
                 }
             }
             "kugou" => {
                 if let Some(raw) = field("lyrics") {
                     let lrc = unwrap_json(raw, "lyrics");
-                    offer(6, unison_to_result("lrc", &lrc).and_then(require_synced));
+                    offer(8, unison_to_result("lrc", &lrc).and_then(require_synced));
                 }
             }
-            // "spicy" is skipped on purpose (see the module docs).
             _ => {}
         }
     }
@@ -1042,9 +1048,13 @@ mod tests {
         assert_eq!(r.plain, "Paper boats");
 
         assert!(stream_to_result(&format!("{head}{done}")).is_err());
-        // Spicy Lyrics never counts (storage terms).
+        // Spicy Lyrics' TTML counts, ranked after the API's own and
+        // ahead of BiniLyrics.
         let spicy = event("spicy", serde_json::json!({"lyrics": TTML_WORDS}));
-        assert!(stream_to_result(&format!("{spicy}{done}")).is_err());
+        let r = stream_to_result(&format!("{spicy}{done}")).unwrap();
+        assert_eq!(r.synced[0].words.len(), 2, "spicy word timing is read");
+        let r = stream_to_result(&format!("{line_only}{spicy}{done}")).unwrap();
+        assert_eq!(r.synced[0].words.len(), 2, "spicy words beat line timing");
     }
 
     #[test]
