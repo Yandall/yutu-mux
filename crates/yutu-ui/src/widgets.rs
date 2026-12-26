@@ -811,6 +811,9 @@ pub(crate) fn hairline(_: &iced::Theme) -> iced::widget::container::Style {
     }
 }
 
+/// Layout height of [`hairline_rule`] (1px line plus 2px either side).
+pub(crate) const HAIRLINE_RULE_H: f32 = 5.0;
+
 pub(crate) fn hairline_rule() -> iced::Element<'static, Message> {
     iced::widget::container(
         iced::widget::container(

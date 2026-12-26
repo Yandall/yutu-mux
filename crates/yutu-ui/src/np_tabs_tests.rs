@@ -714,3 +714,40 @@ fn queue_drags_ignore_autoplay_lanes() {
     assert_eq!(queue_titles(&s), ["Played", "Now", "Last", "Later"]);
     assert_eq!(s.autoplay.len(), 3);
 }
+
+/// Where `label` sits on screen (first match).
+fn y_of(s: &AppState, label: &str) -> f32 {
+    let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), SIZE, s.view());
+    sim.find(label).expect(label).bounds().y
+}
+
+#[test]
+fn holding_an_autoplay_song_never_shifts_the_rows_below() {
+    // Up next (fullscreen) and the queue panel (windowed).
+    for fullscreen in [true, false] {
+        let mut s = with_autoplay();
+        s.np_fullscreen = fullscreen;
+        if !fullscreen {
+            s.drawer_open = false;
+            s.drawer_anim = 0.0;
+        }
+        let rest = y_of(&s, "Radio three");
+        let _ = s.update(Message::AutoHover(Some(0)));
+        let _ = s.update(Message::GlobalPress);
+        // Live over its own spot: the gap holds the row's place.
+        let _ = s.update(Message::AutoDragSlot(0));
+        assert!(s.auto_dragging());
+        let y = y_of(&s, "Radio three");
+        assert!(
+            (y - rest).abs() < 0.5,
+            "fullscreen {fullscreen}: {rest} -> {y}"
+        );
+        // Over the queue: a gap opens there, the old spot closes.
+        let _ = s.update(Message::DragSlot(4));
+        let y = y_of(&s, "Radio three");
+        assert!(
+            (y - rest).abs() < 0.5,
+            "fullscreen {fullscreen}: {rest} -> {y}"
+        );
+    }
+}

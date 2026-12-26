@@ -619,7 +619,11 @@ impl AppState {
         if self.auto_dragging() {
             // An autoplay song held over the queue: it can land after
             // the current song.
-            rows.extend(self.queue_drop_rows(pos, pos + 1, TRACK_ROW_H, |k| self.np_queue_row(k)));
+            rows.extend(
+                self.queue_drop_rows(pos, pos + 1, TRACK_ROW_H, TRACK_ROW_H, |k| {
+                    self.np_queue_row(k)
+                }),
+            );
         } else if self.dragging() && from < n && from >= pos {
             let to = self
                 .effective_drag_slot()

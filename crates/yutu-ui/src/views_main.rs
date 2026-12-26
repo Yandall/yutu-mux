@@ -866,7 +866,12 @@ impl AppState {
         } else if self.auto_dragging() {
             // An autoplay song held over the queue: lanes everywhere,
             // a gap where it would land.
-            upcoming = self.queue_drop_rows(0, 0, QUEUE_ROW_H, |k| self.queue_row(k));
+            // The gap gives back the autoplay row it takes (its hairline
+            // comes with it here), so nothing below moves.
+            upcoming =
+                self.queue_drop_rows(0, 0, QUEUE_ROW_H, TRACK_ROW_H - HAIRLINE_RULE_H, |k| {
+                    self.queue_row(k)
+                });
         } else {
             for k in 0..n {
                 upcoming.push(self.queue_row(k));

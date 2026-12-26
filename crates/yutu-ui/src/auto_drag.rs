@@ -84,59 +84,71 @@ impl AppState {
             .is_some_and(|d| d.auto && d.live && d.from < self.autoplay.len())
     }
 
-    /// Autoplay insertion lane `k` (transparent hover strip; the armed
-    /// one collapses since the gap marks the spot).
-    fn auto_lane(&self, k: usize, edge: bool) -> iced::Element<'_, Message> {
-        use iced::widget::{container, mouse_area, Space};
-        let h = if self.effective_auto_slot() == Some(k) {
-            0.0
-        } else if edge {
-            10.0
-        } else {
-            4.0
+    /// A row split into two invisible hover halves for an autoplay
+    /// drag: the top half sends `top`, the bottom half `bottom`. Rows
+    /// keep their height (no lanes between them), so nothing shifts
+    /// while the song is held except the gap where it would land.
+    fn half_targets<'a>(
+        row: iced::Element<'a, Message>,
+        row_h: f32,
+        top: Message,
+        bottom: Message,
+    ) -> iced::Element<'a, Message> {
+        use iced::widget::{column, mouse_area, stack, Space};
+        let half = |msg: Message| {
+            mouse_area(
+                Space::new()
+                    .width(iced::Fill)
+                    .height(iced::Length::Fixed(row_h / 2.0)),
+            )
+            .on_enter(msg)
         };
-        mouse_area(container(
-            Space::new()
-                .height(iced::Length::Fixed(h))
-                .width(iced::Fill),
-        ))
-        .on_enter(Message::AutoDragSlot(k))
-        .into()
+        stack![row, column![half(top), half(bottom)]].into()
     }
 
     /// Autoplay rows during a live autoplay drag: the held row leaves a
-    /// gap that follows the hovered lane (`row(i)` draws row `i`).
+    /// gap that follows the hovered half (`row(i)` draws row `i`); held
+    /// over the queue instead, the gap closes (the song shows there).
     pub(crate) fn auto_drag_rows<'a>(
         &'a self,
         row_h: f32,
         row: impl Fn(usize) -> iced::Element<'a, Message>,
     ) -> Vec<iced::Element<'a, Message>> {
         let m = self.autoplay.len();
-        let from = self.drag.map(|d| d.from).unwrap_or(0);
+        let Some(d) = self.drag.filter(|d| d.auto) else {
+            return (0..m).map(row).collect();
+        };
+        let over_queue = d.slot.is_some();
         let to = self
             .effective_auto_slot()
-            .and_then(|s| slot_commit(m, from, s))
-            .unwrap_or(from);
-        let (seq, lanes) = drag_display_order(m, from, to);
-        let mut out = vec![self.auto_lane(lanes[0], true)];
-        for (p, item) in seq.iter().enumerate() {
-            out.push(match item {
-                Some(k) => row(*k),
-                None => drag_gap_box(row_h),
-            });
-            out.push(self.auto_lane(lanes[p + 1], p + 1 >= m));
-        }
-        out
+            .and_then(|s| slot_commit(m, d.from, s))
+            .unwrap_or(d.from);
+        let (seq, _) = drag_display_order(m, d.from, to);
+        seq.iter()
+            .filter_map(|item| match item {
+                Some(k) => Some(Self::half_targets(
+                    row(*k),
+                    row_h,
+                    Message::AutoDragSlot(*k),
+                    Message::AutoDragSlot(*k + 1),
+                )),
+                None if over_queue => None,
+                None => Some(drag_gap_box(row_h)),
+            })
+            .collect()
     }
 
-    /// Queue rows `start..n` while an autoplay song is held: lanes
-    /// between them (from slot `first_slot` on) and a gap at the
-    /// hovered slot, where the song would land.
+    /// Queue rows `start..n` (each `row_h` tall) while an autoplay song
+    /// is held: hover halves pick the insertion slot (never before
+    /// `first_slot`) and a `gap_h` gap opens there, where the song
+    /// would land. `gap_h` matches what the autoplay list gives back
+    /// (its own gap closes), so the rows below never move.
     pub(crate) fn queue_drop_rows<'a>(
         &'a self,
         start: usize,
         first_slot: usize,
         row_h: f32,
+        gap_h: f32,
         row: impl Fn(usize) -> iced::Element<'a, Message>,
     ) -> Vec<iced::Element<'a, Message>> {
         let n = self.queue.len();
@@ -145,29 +157,20 @@ impl AppState {
             .filter(|d| d.auto && d.live)
             .and_then(|d| d.slot)
             .filter(|&k| k <= n && k >= first_slot);
-        let lane = |k: usize| {
-            if k == 0 || k == n {
-                self.drop_slot(k)
-            } else {
-                self.drop_divider(k)
-            }
-        };
         let mut out = Vec::new();
-        if first_slot <= start {
-            out.push(lane(start));
-            if at == Some(start) {
-                out.push(drag_gap_box(row_h));
-            }
-        }
         for i in start..n {
-            out.push(row(i));
-            let k = i + 1;
-            if k >= first_slot {
-                out.push(lane(k));
-                if at == Some(k) {
-                    out.push(drag_gap_box(row_h));
-                }
+            if at == Some(i) {
+                out.push(drag_gap_box(gap_h));
             }
+            out.push(Self::half_targets(
+                row(i),
+                row_h,
+                Message::DragSlot(i.max(first_slot)),
+                Message::DragSlot((i + 1).max(first_slot)),
+            ));
+        }
+        if at == Some(n) || (n == start && at.is_some()) {
+            out.push(drag_gap_box(gap_h));
         }
         out
     }
