@@ -10,6 +10,8 @@
   again need no new requests.
 - Pick the translation language in the Now Playing menu; Settings sets
   the default (`ctl lyrics translate`, `ctl lyrics translate-lang`).
+- Lyrics from Spicy Lyrics are now used too, so more songs get
+  word-by-word lyrics (#241).
 - Now Playing tabs: Lyrics, Comments (grayed out when a song has none),
   Related from YouTube Music and, in full screen, Up next (`ctl np-tab`).
 - Up next reorders by dragging and carries the Autoplay switch; songs
