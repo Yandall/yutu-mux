@@ -169,7 +169,8 @@ fn escape_and_close_dismiss_the_dialog() {
         "BSTsnWoslP4".into(),
     ))));
     let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), SIZE, s.view());
-    let _ = sim.click("Close");
+    assert!(sim.find("Close").is_err());
+    let _ = sim.click(iced::widget::Id::new(crate::info::INFO_CLOSE_ID));
     for m in sim.into_messages() {
         let _ = s.update(m);
     }

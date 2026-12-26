@@ -139,6 +139,8 @@
 
 ### Changed
 
+- Song, album and artist info and Add to playlist close with an X in the
+  top-right corner instead of a button at the bottom.
 - Settings is now a dialog instead of a page: all settings in one
   scroll, the section list jumps to a section and the rest dim.
 - Scrobbling accounts are set up right in Settings (no extra dialog);

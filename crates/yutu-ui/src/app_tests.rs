@@ -1713,6 +1713,26 @@ fn save_dialog_opens_from_the_song_menu_and_esc_closes_it() {
 }
 
 #[test]
+fn save_dialog_top_right_x_closes_it() {
+    use crate::save_to_playlist::{SaveMsg, SaveTarget, SAVE_CLOSE_ID};
+    let mut s = test_state();
+    let _ = s.update(Message::Save(SaveMsg::Open(SaveTarget::Song("m1".into()))));
+    let mut sim = iced_test::Simulator::with_size(
+        iced::Settings::default(),
+        iced::Size::new(1280.0, 800.0),
+        s.view(),
+    );
+    // No footer button any more: the X is the one close control.
+    assert!(sim.find("Done").is_err());
+    let _ = sim.click(iced::widget::Id::new(SAVE_CLOSE_ID));
+    for m in sim.into_messages() {
+        let _ = s.update(m);
+    }
+    assert!(s.save.open.is_none());
+    assert!(!s.modal_open());
+}
+
+#[test]
 fn save_dialog_filters_adds_and_removes_while_open() {
     use crate::save_to_playlist::{SaveMsg, SaveTarget};
     let mut s = test_state();
@@ -19620,7 +19640,7 @@ fn button_and_menu_labels_fit_in_every_language() {
                                 (l.new_playlist_create(), 12.0),
                             ]
                         } else {
-                            vec![(l.new_playlist(), ICON_PILL_TEXT), (l.save_done(), 12.0)]
+                            vec![(l.new_playlist(), ICON_PILL_TEXT)]
                         }
                     }
                     "songmenu" => {

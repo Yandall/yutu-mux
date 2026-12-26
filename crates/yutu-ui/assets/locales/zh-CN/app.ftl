@@ -42,7 +42,6 @@ done-button = 完成
 add-to-playlist = 添加到播放列表
 save-search = 搜索播放列表
 save-no-match = 没有与“{ $query }”匹配的播放列表
-save-done = 完成
 
 ## Navigation & sidebar
 
@@ -630,4 +629,3 @@ info-audience = 受众
 info-views = 观看次数
 info-subscribers = 订阅者
 info-about = 简介
-info-close = 关闭

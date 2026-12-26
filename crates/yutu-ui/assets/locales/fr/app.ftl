@@ -42,7 +42,6 @@ done-button = Terminé
 add-to-playlist = Ajouter à une playlist
 save-search = Rechercher des playlists
 save-no-match = Aucune playlist ne correspond à « { $query } »
-save-done = OK
 
 ## Navigation & sidebar
 
@@ -706,4 +705,3 @@ info-audience = Audience
 info-views = Vues
 info-subscribers = Abonnés
 info-about = À propos
-info-close = Fermer

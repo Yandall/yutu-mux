@@ -28,6 +28,8 @@ use crate::row_button::row_button;
 const SAVE_W: f32 = 440.0;
 /// Header art size.
 const SAVE_ART: f32 = 56.0;
+/// The close button's widget id (tests click it).
+pub(crate) const SAVE_CLOSE_ID: &str = "save-close";
 /// Playlist row cover size.
 const SAVE_COVER: f32 = 44.0;
 /// Scroll key of the playlist list (scrollbar fade).
@@ -427,7 +429,7 @@ impl AppState {
         SAVE_W.min((self.center_width() - 32.0).max(280.0))
     }
 
-    /// The open "Add to playlist" dialog (scrim/Esc/Done dismiss it).
+    /// The open "Add to playlist" dialog (scrim/Esc/the top-right X dismiss it).
     pub(crate) fn save_dialog(&self) -> Option<iced::Element<'_, Message>> {
         use iced::widget::{button, column, container, row, scrollable, text, text_input, Space};
         use iced::Fill;
@@ -444,6 +446,18 @@ impl AppState {
             ]
             .spacing(2)
             .width(Fill),
+            // Pinned to the card's top-right corner, above the title.
+            container(
+                container(
+                    button(btn_icon("x", 16.0, tk().text_muted))
+                        .style(icon_hover)
+                        .on_press(Message::Save(SaveMsg::Close))
+                        .padding(6),
+                )
+                .id(iced::widget::Id::new(SAVE_CLOSE_ID)),
+            )
+            .height(iced::Length::Fixed(SAVE_ART))
+            .align_y(iced::alignment::Vertical::Top),
         ]
         .spacing(12)
         .align_y(iced::alignment::Vertical::Center);
@@ -527,19 +541,11 @@ impl AppState {
                 .spacing(10)
                 .into()
             }
-            None => row![
-                icon_pill_button(
-                    "plus",
-                    self.language.new_playlist(),
-                    Message::Save(SaveMsg::NewStart),
-                ),
-                Space::new().width(Fill),
-                button(pill_label(self.language.save_done()))
-                    .style(ghost_button)
-                    .on_press(Message::Save(SaveMsg::Close))
-                    .padding([12, 16])
-                    .height(iced::Length::Fixed(PILL_H)),
-            ]
+            None => row![icon_pill_button(
+                "plus",
+                self.language.new_playlist(),
+                Message::Save(SaveMsg::NewStart),
+            ),]
             .spacing(8)
             .align_y(iced::alignment::Vertical::Center)
             .into(),

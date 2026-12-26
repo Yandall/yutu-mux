@@ -42,7 +42,6 @@ done-button = Fertig
 add-to-playlist = Zur Playlist hinzufügen
 save-search = Playlists durchsuchen
 save-no-match = Keine Playlist passt zu „{ $query }“
-save-done = Fertig
 
 ## Navigation & sidebar
 
@@ -642,4 +641,3 @@ info-audience = Zielgruppe
 info-views = Aufrufe
 info-subscribers = Abonnenten
 info-about = Info
-info-close = Schließen
