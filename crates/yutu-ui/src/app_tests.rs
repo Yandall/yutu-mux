@@ -19460,6 +19460,7 @@ fn button_and_menu_labels_fit_in_every_language() {
         "rename",
         "songmenu",
         "playlistmenu",
+        "npmenu",
     ];
     let mut failures = Vec::new();
     for (lang, pseudo) in langs {
@@ -19530,6 +19531,24 @@ fn button_and_menu_labels_fit_in_every_language() {
                             .into_iter()
                             .map(|x| (x, 14.0))
                             .collect()
+                    }
+                    "npmenu" => {
+                        // Now Playing options with translation on (its
+                        // language row shows).
+                        let _ = s.update(Message::QueueJump(0));
+                        s.drawer_open = true;
+                        s.drawer_anim = 1.0;
+                        s.translate.on = true;
+                        let _ = s.update(Message::OpenSelectMenu(SelectMenu::NowPlaying));
+                        vec![
+                            l.np_lyrics_provider(),
+                            l.np_translate(),
+                            l.np_translate_language(),
+                            l.np_lyrics_size(),
+                        ]
+                        .into_iter()
+                        .map(|x| (x, 13.0))
+                        .collect()
                     }
                     _ => {
                         let _ = s.update(Message::OpenPlaylist(pid.clone()));

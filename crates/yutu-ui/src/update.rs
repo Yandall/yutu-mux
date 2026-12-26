@@ -35,8 +35,13 @@ impl AppState {
                 unreachable!("recognize messages are dispatched in update()")
             }
             Message::Info(_) => unreachable!("info messages are dispatched in update()"),
-            Message::NpTabs(_) | Message::Account(_) | Message::Settings(_) => {
-                unreachable!("tab, account and settings messages are dispatched in update()")
+            Message::NpTabs(_)
+            | Message::Translate(_)
+            | Message::Account(_)
+            | Message::Settings(_) => {
+                unreachable!(
+                    "tab, translate, account and settings messages are dispatched in update()"
+                )
             }
             Message::Save(_) => unreachable!("save messages are dispatched in update()"),
             Message::PlayTrack(_) | Message::EnqueueTrack(_) => {

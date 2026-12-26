@@ -1235,6 +1235,32 @@ impl Language {
     pub fn np_lyrics_size(self) -> String {
         self.tr("np-lyrics-size")
     }
+    pub fn lyrics_translate(self) -> String {
+        self.tr("lyrics-translate")
+    }
+    pub fn lyrics_translate_hint(self) -> String {
+        self.tr("lyrics-translate-hint")
+    }
+    pub fn lyrics_translate_default(self) -> String {
+        self.tr("lyrics-translate-default")
+    }
+    /// `lang` is the language's own name ("English").
+    pub fn lyrics_translate_app_language(self, lang: &str) -> String {
+        self.tr_args("lyrics-translate-app-language", &[("lang", lang)])
+    }
+    /// `lang` is the language's own name ("English").
+    pub fn lyrics_translate_default_pick(self, lang: &str) -> String {
+        self.tr_args("lyrics-translate-default-pick", &[("lang", lang)])
+    }
+    pub fn lyrics_translate_unavailable(self) -> String {
+        self.tr("lyrics-translate-unavailable")
+    }
+    pub fn np_translate(self) -> String {
+        self.tr("np-translate")
+    }
+    pub fn np_translate_language(self) -> String {
+        self.tr("np-translate-language")
+    }
     pub fn comments_loading(self) -> String {
         self.tr("comments-loading")
     }

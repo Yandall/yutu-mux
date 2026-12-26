@@ -255,6 +255,10 @@ impl AppState {
                 "romaji_setup": format!("{:?}", self.romaji_setup).to_ascii_lowercase(),
                 "full_catalog": self.better_lyrics_full,
                 "full_catalog_state": self.better_lyrics_full_state(),
+                "translate": self.translate.on,
+                "translate_lang": self.translate_lang(),
+                "translate_default": self.translate.default_lang,
+                "translating": self.translate.running,
             },
             "report_plays": self.report_plays,
             "hide_explicit": self.hide_explicit,
@@ -941,6 +945,16 @@ impl AppState {
             Command::LyricsFullCatalog(want) => vec![Message::SetBetterLyricsFull(
                 want.unwrap_or(!self.better_lyrics_full),
             )],
+            Command::LyricsTranslate(want) => {
+                use crate::lyrics_translate::TranslateMsg;
+                vec![Message::Translate(TranslateMsg::SetOn(
+                    want.unwrap_or(!self.translate.on),
+                ))]
+            }
+            Command::LyricsTranslateLang(code) => {
+                use crate::lyrics_translate::TranslateMsg;
+                vec![Message::Translate(TranslateMsg::SetLanguage(code))]
+            }
             Command::LyricsFollow => vec![Message::LyricsResumeFollow],
             Command::LyricsSize(step) => {
                 vec![Message::NpTabs(crate::np_tabs::NpTabsMsg::LyricsSize(step))]

@@ -1826,9 +1826,10 @@ impl AppState {
         )
     }
 
-    /// Romaji counterpart of [`Self::lyric_verse_lines`].
+    /// Romaji (and translation) counterpart of
+    /// [`Self::lyric_verse_lines`]: each part of the note broken alone.
     pub(crate) fn lyric_romaji_lines(&self, romaji: &str, col_w: f32) -> String {
-        verse_breaks(
+        crate::lyrics_translate::note_breaks(
             romaji,
             Self::lyric_text_w(col_w),
             romaji_size(self.lyric_top_size()),
@@ -1911,8 +1912,8 @@ impl AppState {
                 continue;
             }
             let current = vi == at;
-            let romaji = self.romaji_line(&l.text);
-            let h = self.lyric_row_h(&l.text, romaji, vi.abs_diff(at), col_w);
+            let note = self.lyric_note(&l.text);
+            let h = self.lyric_row_h(&l.text, note.as_deref(), vi.abs_diff(at), col_w);
             if current {
                 target = Some(y + h / 2.0 - viewport * LYRIC_ANCHOR_FRAC);
             }
@@ -2301,7 +2302,7 @@ impl AppState {
                             }
                             let h = self.lyric_row_h_at(
                                 &l.text,
-                                self.romaji_line(&l.text),
+                                self.lyric_note(&l.text).as_deref(),
                                 ci as f32 - focus,
                                 col_w,
                             );
@@ -2334,7 +2335,7 @@ impl AppState {
                     let size = size * self.lyric_text_scale();
                     let row_h = self.lyric_row_h_at(
                         &l.text,
-                        self.romaji_line(&l.text),
+                        self.lyric_note(&l.text).as_deref(),
                         vi as f32 - focus,
                         col_w,
                     );
@@ -2366,7 +2367,7 @@ impl AppState {
                     // Its romaji sweeps along (own timing or following
                     // the verse).
                     let romaji_levels = if is_current {
-                        self.romaji_sung_levels(l, levels.as_deref())
+                        self.note_sung_levels(l, levels.as_deref())
                     } else {
                         None
                     };

@@ -368,6 +368,8 @@ fn search_finds_settings_across_sections() {
         vec![
             SettingItem::LyricsProvider,
             SettingItem::Romaji,
+            #[cfg(feature = "lyrics")]
+            SettingItem::Translate,
             SettingItem::BetterLyrics
         ]
     );

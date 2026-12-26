@@ -333,6 +333,7 @@ impl AppState {
             recognize: Default::default(),
             info: Default::default(),
             np_tabs: Default::default(),
+            translate: Default::default(),
             account: Default::default(),
             settings: Default::default(),
             save: Default::default(),
@@ -626,6 +627,7 @@ impl AppState {
             state.lyrics_romaji =
                 store.get_pref("lyrics_romaji").unwrap_or(None).as_deref() == Some("1");
             state.np_tabs.load_lyrics_size(&store);
+            state.translate.load(&store);
             state.better_lyrics_full = store
                 .get_pref("better_lyrics_full")
                 .unwrap_or(None)

@@ -89,8 +89,8 @@
   token) answers and the check rests (`check_backoff`). Never show a
   window or prompt for it. Session file `<data>/better-lyrics-session`
   (`0600`), renewed an hour early, dropped on 401/403. Spicy Lyrics
-  answers are ignored (30-day storage terms). `/translate` is a Google
-  relay, unused. TTML word spans and QRC syllables become
+  answers are ignored (30-day storage terms). Better Lyrics' `/translate`
+  (a Google relay) stays unused: translations go to Google directly. TTML word spans and QRC syllables become
   `LyricLine::words`, transliterations `romanized`. No
   Genius/Musixmatch for MVP.
 - No mock data in the app. Real search, real click-to-play, real queue.
@@ -343,6 +343,23 @@
   (`lyrics_shown_romanizable`). Every lyrics view shows it (page, drawer,
   mini ticker); `lyric_row_h` and the ticker fit
   (`ticker_slot_height`) count the romaji line.
+- **Lyrics translation** (`yutu_core::lyrics_translate`,
+  `yutu-ui/src/lyrics_translate.rs`, `lyrics` feature): one switch
+  (`lyrics_translate` pref, off by default: Settings, the Now Playing
+  `⋮` menu, `ctl lyrics translate`). Language: the menu's pick for
+  this run (`lang_override`, its own list page, `ctl lyrics
+  translate-lang`), else the Settings default (`lyrics_translate_lang`,
+  empty = the app language via `target_for_ui_language`). Google
+  Translate's free anonymous `gtx` endpoint, lines joined by newlines
+  in one POST per batch, a misaligned answer retried line by line;
+  only the lyric text and target go out. One job at a time, only for
+  the lyrics on screen, started after every update
+  (`translate_job_task`), never in `view`; a failure rests those
+  lyrics until the switch or language changes. Lines already in the
+  target language get none. The note under a verse is romaji then
+  translation (`lyric_note`, one `\n` between, `note_breaks` breaks
+  each part alone, `note_sung_levels` keeps the translation lit), so
+  every lyrics view and row height counts it.
 - **Word-by-word lyrics** (`karaoke.rs`): lines with `words` (their
   texts joined always spell the line) sweep only on the current verse:
   a soft edge `KARAOKE_EDGE_CHARS` wide fills the sung word like a

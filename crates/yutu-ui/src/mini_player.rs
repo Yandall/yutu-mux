@@ -512,7 +512,9 @@ pub(crate) fn ticker_verse(verse: &str, romaji: Option<&str>) -> (String, f32, O
     let at = |size: f32| {
         (
             verse_breaks(verse, w, size, bold_font()),
-            romaji.map(|r| verse_breaks(r, w, romaji_size(size), body_font())),
+            romaji.map(|r| {
+                crate::lyrics_translate::note_breaks(r, w, romaji_size(size), body_font())
+            }),
         )
     };
     let budget = ticker_budget();
@@ -2165,8 +2167,10 @@ impl AppState {
                         .map(|l| l.text.trim())
                         .filter(|t| !t.is_empty())
                         .collect();
-                    let romaji: Vec<Option<&str>> =
-                        visible.iter().map(|l| self.romaji_line(l)).collect();
+                    // Romaji and/or translation under each verse.
+                    let notes: Vec<Option<std::borrow::Cow<'_, str>>> =
+                        visible.iter().map(|l| self.lyric_note(l)).collect();
+                    let romaji: Vec<Option<&str>> = notes.iter().map(|n| n.as_deref()).collect();
                     let at = self.lyric_cursor_at(id);
                     // Word timing of the current verse (karaoke sweep).
                     let current = at.and_then(|at| {
@@ -2185,7 +2189,7 @@ impl AppState {
                     });
                     // Its romaji sweeps along (own timing or following).
                     let romaji_sung =
-                        current.and_then(|l| self.romaji_sung_levels(l, sung.as_deref()));
+                        current.and_then(|l| self.note_sung_levels(l, sung.as_deref()));
                     return self.mini_wheel(
                         &visible,
                         &romaji,

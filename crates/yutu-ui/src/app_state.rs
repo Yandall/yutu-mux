@@ -664,6 +664,8 @@ pub struct AppState {
     /// Song / album / artist info dialog and its reads (`info.rs`).
     pub(crate) info: crate::info::InfoUi,
     pub(crate) np_tabs: crate::np_tabs::NpTabsUi,
+    /// Lyrics translation (`lyrics_translate.rs`).
+    pub(crate) translate: crate::lyrics_translate::TranslateUi,
     /// Header account button: menu, signed-in profile (`account.rs`).
     pub(crate) account: crate::account::AccountUi,
     /// Settings dialog (`settings.rs`).

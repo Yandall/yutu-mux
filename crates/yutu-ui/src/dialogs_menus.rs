@@ -1624,6 +1624,8 @@ impl AppState {
     pub(crate) fn open_select_menu(&mut self, menu: SelectMenu) {
         self.menu_at = self.cursor;
         self.sort_menu = Some(menu);
+        // The Now Playing menu always opens on its options page.
+        self.translate.menu_langs = false;
         self.context_menu = None;
         self.pl_menu = None;
         self.coll_menu = None;
@@ -1720,6 +1722,7 @@ impl AppState {
                 .collect(),
             // Its own card (`np_menu_card`), never a pick list.
             SelectMenu::NowPlaying => Vec::new(),
+            SelectMenu::TranslateLanguage => self.translate_default_rows(),
         };
         // Theme rows lead with a swatch strip (window, surface, accent,
         // text), in the same order as `rows` ("Follow system" has none).

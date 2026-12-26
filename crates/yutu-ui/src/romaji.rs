@@ -489,10 +489,11 @@ impl AppState {
         align: iced::alignment::Horizontal,
     ) -> iced::Element<'a, Message> {
         use iced::widget::column;
-        let Some(entry) = self.romaji_entry(raw) else {
+        // The note: romaji, translation, or both (one per row group).
+        let Some(note) = self.lyric_note(raw) else {
             return main.into();
         };
-        let roma = entry.text.as_str();
+        let roma = note.as_ref();
         let broken = match col_w {
             Some(w) => self.lyric_romaji_lines(roma, w),
             None => roma.to_string(),
@@ -501,7 +502,7 @@ impl AppState {
         let levels = levels.filter(|l| l.len() == roma.chars().count());
         // Debug builds tag each romaji line with its source.
         #[cfg(feature = "debug-panel")]
-        let tag = Some(match entry.source {
+        let tag = self.romaji_entry(raw).map(|entry| match entry.source {
             RomajiSource::Provider => "  [API]",
             RomajiSource::Dictionary => "  [auto]",
         });

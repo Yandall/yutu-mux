@@ -380,6 +380,7 @@ fn lyrics_follow_runs_only_on_the_lyrics_tab() {
                 .map(|i| yutu_core::LyricLine {
                     start_ms: i * 5_000,
                     text: format!("verse {i}"),
+                    ..Default::default()
                 })
                 .collect(),
             instrumental: false,

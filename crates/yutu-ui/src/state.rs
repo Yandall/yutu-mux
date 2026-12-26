@@ -395,8 +395,11 @@ pub enum SelectMenu {
     Theme,
     ThemeLight,
     ThemeDark,
-    /// Now Playing options (lyrics provider, romaji, lyrics size).
+    /// Now Playing options (lyrics provider, romaji, translation,
+    /// lyrics size).
     NowPlaying,
+    /// Settings default translation language pick.
+    TranslateLanguage,
 }
 
 /// Which sign-in started an import (status wording only). `Sync` is a
@@ -675,6 +678,8 @@ pub enum Message {
     Info(crate::info::InfoMsg),
     /// Now Playing tabs (Up next, Lyrics, Comments, Related) and their menu.
     NpTabs(crate::np_tabs::NpTabsMsg),
+    /// Lyrics translation switch, language and jobs (`lyrics_translate.rs`).
+    Translate(crate::lyrics_translate::TranslateMsg),
     /// Header account button and its menu (`account.rs`).
     Account(crate::account::AccountMsg),
     /// Settings dialog (`settings.rs`).

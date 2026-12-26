@@ -2298,6 +2298,10 @@ impl AppState {
         if let Some(romaji) = self.romaji_job_task() {
             task = iced::Task::batch([task, romaji]);
         }
+        // Same for translations of the lyrics on screen.
+        if let Some(translate) = self.translate_job_task() {
+            task = iced::Task::batch([task, translate]);
+        }
         match self.queue_scroll_restore() {
             Some(restore) => iced::Task::batch([task, restore]),
             None => task,
@@ -2325,6 +2329,7 @@ impl AppState {
             Message::Recognize(msg) => self.update_recognize(msg),
             Message::Info(msg) => self.update_info(msg),
             Message::NpTabs(msg) => self.update_np_tabs(msg),
+            Message::Translate(msg) => self.update_translate(msg),
             Message::Account(msg) => self.update_account(msg),
             Message::Settings(msg) => self.update_settings(msg),
             Message::Save(msg) => self.update_save(msg),
