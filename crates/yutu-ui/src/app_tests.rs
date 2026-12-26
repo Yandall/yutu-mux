@@ -2853,7 +2853,7 @@ fn play_artist_at_queues_clicked_plus_suffix() {
 }
 
 #[test]
-fn play_album_at_queues_clicked_plus_suffix() {
+fn play_album_at_queues_whole_album_from_click() {
     let mut s = test_state();
     for (i, title) in ["A Song", "B Song", "C Song"].iter().enumerate() {
         let mut t = mk_track(&format!("v{}", i + 1), title, "Queen");
@@ -2867,6 +2867,18 @@ fn play_album_at_queues_clicked_plus_suffix() {
     });
     let ids: Vec<&str> = s.queue.items().iter().map(|t| t.id.as_str()).collect();
     assert_eq!(ids, vec!["v1", "v2", "v3"]);
+    // A later row queues the whole album too: earlier songs sit
+    // behind the clicked one (Prev reaches them), playback starts
+    // at the click.
+    s.queue.clear();
+    let _ = s.update(Message::PlayAlbumAt {
+        album_id: "Jazz".into(),
+        index: 1,
+        track_id: "v2".into(),
+    });
+    let ids: Vec<&str> = s.queue.items().iter().map(|t| t.id.as_str()).collect();
+    assert_eq!(ids, vec!["v1", "v2", "v3"]);
+    assert_eq!(s.queue.current().map(|t| t.id.as_str()), Some("v2"));
 }
 
 #[test]

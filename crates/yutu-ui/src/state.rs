@@ -208,8 +208,8 @@ pub(crate) struct PlaylistHead<'a> {
 }
 
 /// Click behavior for a numbered song row: plain `PlayNow`, or play
-/// from here (artists/albums: the clicked song plus the suffix
-/// behind it; playlists: the whole list, starting at the click)
+/// from here (artists: the clicked song plus the suffix behind it;
+/// albums and playlists: the whole list, starting at the click)
 /// anchored at a list position. The route id re-resolves
 /// the displayed list at click time, so live arrivals between render
 /// and click still queue what the row showed.
