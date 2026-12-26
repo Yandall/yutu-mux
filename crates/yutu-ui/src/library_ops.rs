@@ -2304,6 +2304,9 @@ impl AppState {
     /// position moves in many handlers; one place catches them all).
     pub fn update(&mut self, message: Message) -> iced::Task<Message> {
         let dragging = self.drag.is_some();
+        if !matches!(message, Message::ImageSweep) {
+            self.image_sweep.touch();
+        }
         let mut task = self.dispatch(message);
         self.verse_sync();
         // The spectrum analyzer runs only while the Winamp skin shows it.

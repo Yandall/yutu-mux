@@ -20635,3 +20635,20 @@ fn mac_traffic_lights_line_up_with_the_left_panel() {
     assert_eq!(traffic_lights_x(8.0, 1.0), 8.0 + MAC_LIGHTS_IN_PANEL);
     assert_eq!(traffic_lights_x(0.0, 1.5), MAC_LIGHTS_IN_PANEL * 1.5);
 }
+
+#[test]
+fn image_sweep_runs_twice_after_activity_then_rests() {
+    // GPU cover eviction (`image_sweep.rs`): any message arms two
+    // swaps; the swaps themselves do not re-arm, so an idle app stops
+    // waking up.
+    let mut s = test_state();
+    let _ = s.update(Message::ImageSweep);
+    let _ = s.update(Message::ImageSweep);
+    assert!(!s.image_sweep.running());
+    let _ = s.update(Message::HoverLost);
+    assert!(s.image_sweep.running());
+    let _ = s.update(Message::ImageSweep);
+    assert!(s.image_sweep.running());
+    let _ = s.update(Message::ImageSweep);
+    assert!(!s.image_sweep.running());
+}

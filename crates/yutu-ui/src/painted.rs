@@ -1,4 +1,5 @@
-//! Rounded quads painted under a child widget, from the child's bounds.
+//! Drawing under a child widget, from the child's bounds: rounded quads
+//! (`painted`) or any renderer call (`underlay`).
 //!
 //! Canvas paths are triangle meshes, and the first mesh iced's wgpu
 //! renderer draws makes it allocate a window-sized 4x multisample
@@ -62,7 +63,7 @@ impl Shape {
     }
 }
 
-type PaintFn<'a> = Box<dyn Fn(Size) -> Vec<Shape> + 'a>;
+type PaintFn<'a> = Box<dyn Fn(&mut iced::Renderer, Rectangle) + 'a>;
 
 pub struct Painted<'a, Message> {
     content: Element<'a, Message>,
@@ -72,7 +73,36 @@ pub struct Painted<'a, Message> {
 /// `content` with the shapes `paint` returns for its size drawn under it.
 pub fn painted<'a, Message>(
     content: impl Into<Element<'a, Message>>,
-    paint: impl Fn(Size) -> Vec<Shape> + 'a,
+    shapes: impl Fn(Size) -> Vec<Shape> + 'a,
+) -> Painted<'a, Message> {
+    underlay(content, move |renderer, bounds| {
+        let origin = Vector::new(bounds.x, bounds.y);
+        for s in shapes(bounds.size()) {
+            if s.rect.width <= 0.0 || s.rect.height <= 0.0 {
+                continue;
+            }
+            let (width, color) = s.edge.unwrap_or((0.0, Color::TRANSPARENT));
+            renderer.fill_quad(
+                Quad {
+                    bounds: s.rect + origin,
+                    border: iced::Border {
+                        color,
+                        width,
+                        radius: s.radius.into(),
+                    },
+                    ..Quad::default()
+                },
+                s.color,
+            );
+        }
+    })
+}
+
+/// `content` with `paint` run first on every draw, given the renderer
+/// and the content's bounds (skipped while they are empty).
+pub fn underlay<'a, Message>(
+    content: impl Into<Element<'a, Message>>,
+    paint: impl Fn(&mut iced::Renderer, Rectangle) + 'a,
 ) -> Painted<'a, Message> {
     Painted {
         content: content.into(),
@@ -117,25 +147,7 @@ where
     ) {
         let bounds = layout.bounds();
         if bounds.width > 0.0 && bounds.height > 0.0 {
-            let origin = Vector::new(bounds.x, bounds.y);
-            for s in (self.paint)(bounds.size()) {
-                if s.rect.width <= 0.0 || s.rect.height <= 0.0 {
-                    continue;
-                }
-                let (width, color) = s.edge.unwrap_or((0.0, Color::TRANSPARENT));
-                renderer.fill_quad(
-                    Quad {
-                        bounds: s.rect + origin,
-                        border: iced::Border {
-                            color,
-                            width,
-                            radius: s.radius.into(),
-                        },
-                        ..Quad::default()
-                    },
-                    s.color,
-                );
-            }
+            (self.paint)(renderer, bounds);
         }
         if let Some(child) = layout.children().next() {
             self.content.as_widget().draw(

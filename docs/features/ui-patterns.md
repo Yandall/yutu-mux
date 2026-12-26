@@ -92,6 +92,13 @@ App-wide visual rules and the Iced gaps we work around. Read before changing thi
   live visualizer); a canvas that only handles events returns no
   geometry. Real canvas drawing stays for views opened on purpose (EQ
   graph, mini player ring, Winamp skin).
+- GPU cover eviction: iced's image cache keeps a texture per decoded
+  image (~1.2 MB per 544px cover) and only evicts undrawn ones in a
+  frame where a new image arrives, so browsing cached art or idling
+  pinned every cover seen. Every window draws a transparent pixel
+  (`image_sweep.rs`, `view_for`) whose handle is replaced twice,
+  `IMAGE_SWEEP_SECS` apart, after any message: covers off screen for a
+  few seconds leave the GPU; an idle app stops ticking.
 - `text_input` padding: use the widget's own `.padding(10)` **at the end
   of the chain**. Never insert `.padding` mid-chain inside `row!`/`column!`
   macros: it breaks macro parsing ("no rules expected `.`"). Never let

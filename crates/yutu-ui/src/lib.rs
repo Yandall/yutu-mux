@@ -4,6 +4,7 @@ mod dropdown;
 mod eq_graph;
 mod favorites_cover;
 mod i18n;
+mod image_sweep;
 mod input_menu;
 mod menu_anchor;
 mod painted;

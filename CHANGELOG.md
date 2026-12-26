@@ -4,9 +4,9 @@
 
 ### Fixed
 
-- Much lower memory use: the seek bar and the playing-song bars no
-  longer make the app keep a window-sized graphics buffer (about
-  160 MB on a large window), and freed memory goes back to macOS too.
+- Much lower memory use: covers no longer stay in graphics memory
+  after they leave the screen, the seek bar no longer keeps a
+  window-sized graphics buffer, and freed memory goes back to macOS too.
 - Lower CPU use while playing: the Winamp skin's spectrum analyzer
   only runs while that skin is open.
 
