@@ -2840,6 +2840,10 @@ impl AppState {
                 }
                 // Then the Add to playlist dialog.
                 if self.save.open.is_some() {
+                    // Its New playlist field closes first.
+                    if self.save.creating.is_some() {
+                        return self.update_save(crate::save_to_playlist::SaveMsg::NewCancel);
+                    }
                     self.close_save_dialog();
                     return iced::Task::none();
                 }

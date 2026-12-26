@@ -13,6 +13,11 @@
 //! - Albums only add (songs already there are skipped); a playlist
 //!   holding every song of the album shows checked and is inert.
 //! - The filter is a case-insensitive title match, kept per open.
+//! - "New playlist" opens a name field in place (prefilled with the
+//!   filter); Create makes the list already holding the song (or the
+//!   album's songs) through `create_playlist`, like the library's own
+//!   create, and the dialog stays open with the new row checked
+//!   (`ctl save-to new <title>`). Esc closes that field first.
 
 #[allow(unused_imports)]
 use super::*;
@@ -28,6 +33,10 @@ const SAVE_COVER: f32 = 44.0;
 const SAVE_SCROLL: &str = "save-to-playlist";
 /// Search field id (focused when the dialog opens).
 pub(crate) const SAVE_SEARCH_ID: &str = "save-to-playlist-search";
+/// New playlist name field id (focused when it opens).
+pub(crate) const SAVE_NEW_ID: &str = "save-to-playlist-new";
+/// Playlist list scrollable id (scrolled to a new playlist's row).
+const SAVE_LIST_ID: &str = "save-to-playlist-list";
 
 /// What the dialog adds: a song id, or an album route (the ids their
 /// menus use).
@@ -42,6 +51,16 @@ pub enum SaveMsg {
     Open(SaveTarget),
     Close,
     Filter(String),
+    /// "New playlist": open the name field.
+    NewStart,
+    NewTitle(String),
+    /// Close the name field (Cancel, Esc).
+    NewCancel,
+    /// Create the field's playlist holding the dialog's target.
+    NewSubmit,
+    /// Create a playlist with this title holding the target
+    /// (`ctl save-to new`).
+    Create(String),
 }
 
 #[derive(Default)]
@@ -50,6 +69,8 @@ pub(crate) struct SaveUi {
     pub(crate) filter: String,
     /// The playlist row the song menu was opened from (see the rules).
     pub(crate) entry: Option<PlaylistEntry>,
+    /// The New playlist name field, while it shows.
+    pub(crate) creating: Option<String>,
 }
 
 /// One playlist as the dialog lists it.
@@ -114,6 +135,7 @@ impl AppState {
                 self.clear_hovers();
                 self.scroll_offsets.remove(SAVE_SCROLL);
                 self.save.filter.clear();
+                self.save.creating = None;
                 self.save.entry = entry;
                 self.save.open = Some(target.clone());
                 // Every playlist cover can show at once.
@@ -146,6 +168,31 @@ impl AppState {
                 self.save.filter = text;
                 self.scroll_offsets.remove(SAVE_SCROLL);
             }
+            SaveMsg::NewStart => {
+                if self.save.open.is_some() {
+                    self.save.creating = Some(self.save.filter.trim().to_string());
+                    return iced::widget::operation::focus(SAVE_NEW_ID);
+                }
+            }
+            SaveMsg::NewTitle(text) => {
+                if let Some(c) = self.save.creating.as_mut() {
+                    *c = text;
+                }
+            }
+            SaveMsg::NewCancel => {
+                self.save.creating = None;
+                return iced::widget::operation::focus(SAVE_SEARCH_ID);
+            }
+            SaveMsg::NewSubmit => {
+                let Some(title) = self.save.creating.clone() else {
+                    return iced::Task::none();
+                };
+                if title.trim().is_empty() {
+                    return iced::Task::none();
+                }
+                return self.update_save(SaveMsg::Create(title));
+            }
+            SaveMsg::Create(title) => return self.save_create(title),
         }
         iced::Task::none()
     }
@@ -155,6 +202,51 @@ impl AppState {
         self.save.open = None;
         self.save.filter.clear();
         self.save.entry = None;
+        self.save.creating = None;
+    }
+
+    /// Create a playlist titled `title` already holding the open
+    /// target (the song, or the album's songs), keep the dialog open
+    /// and bring the new row into view.
+    fn save_create(&mut self, title: String) -> iced::Task<Message> {
+        let Some(target) = self.save.open.clone() else {
+            return iced::Task::none();
+        };
+        if title.trim().is_empty() {
+            self.status = self.language.playlist_name_empty();
+            self.publish_mpris();
+            return iced::Task::none();
+        }
+        let seed: Vec<yutu_core::Track> = match &target {
+            SaveTarget::Song(id) => self.find_track(id).into_iter().collect(),
+            SaveTarget::Album(route) => self
+                .album_display_tracks(route)
+                .iter()
+                .map(|t| self.resolve_for_play_mem(t))
+                .collect(),
+        };
+        let wait_album = matches!(target, SaveTarget::Album(_)) && seed.is_empty();
+        let (id, sync) = self.create_playlist(NewPlaylistSpec::titled(title), seed);
+        let Some(id) = id else {
+            return sync;
+        };
+        let mut tasks = vec![sync];
+        if let SaveTarget::Album(route) = &target {
+            if wait_album {
+                // Tracklist still on its way: the add waits for it.
+                tasks.push(self.add_album_to_playlist(&id, route));
+            }
+        }
+        self.save.creating = None;
+        self.save.filter.clear();
+        // New playlists list last.
+        self.scroll_offsets.remove(SAVE_SCROLL);
+        tasks.push(iced::widget::operation::snap_to(
+            SAVE_LIST_ID,
+            iced::widget::scrollable::RelativeOffset::END,
+        ));
+        tasks.push(iced::widget::operation::focus(SAVE_SEARCH_ID));
+        iced::Task::batch(tasks)
     }
 
     /// Every playlist (Favorites first) passing the filter, with its
@@ -338,18 +430,66 @@ impl AppState {
             .direction(iced::widget::scrollable::Direction::Vertical(slim_bar()))
             .style(move |t, s| slim_scroll_alpha(t, s, self.scroll_opacity(SAVE_SCROLL)))
             .on_scroll(|v| Message::Scrolled(SAVE_SCROLL, v.absolute_offset().y))
+            .id(SAVE_LIST_ID)
             .height(iced::Length::Shrink)
             .width(Fill),
         )
         .max_height(list_max);
-        let footer = row![
-            Space::new().width(Fill),
-            button(pill_label(self.language.save_done()))
-                .style(ghost_button)
-                .on_press(Message::Save(SaveMsg::Close))
-                .padding([12, 16])
-                .height(iced::Length::Fixed(PILL_H)),
-        ];
+        let footer: iced::Element<'_, Message> = match &self.save.creating {
+            // The name field on its own line, its buttons below it (a
+            // narrow card still gives the name its full width).
+            Some(name) => {
+                let submit = (!name.trim().is_empty()).then_some(Message::Save(SaveMsg::NewSubmit));
+                let field = self.edit_menu(
+                    text_input(&self.language.new_playlist_title_placeholder(), name)
+                        .id(iced::widget::Id::new(SAVE_NEW_ID))
+                        .style(rounded_input)
+                        .on_input(|s| Message::Save(SaveMsg::NewTitle(s)))
+                        .on_submit_maybe(submit.clone())
+                        .width(Fill)
+                        .padding(10),
+                    name,
+                    Some(|s| Message::Save(SaveMsg::NewTitle(s))),
+                    false,
+                );
+                column![
+                    field,
+                    row![
+                        Space::new().width(Fill),
+                        button(pill_label(self.language.new_playlist_cancel()))
+                            .style(ghost_button)
+                            .on_press(Message::Save(SaveMsg::NewCancel))
+                            .padding([12, 16])
+                            .height(iced::Length::Fixed(PILL_H)),
+                        button(pill_label(self.language.new_playlist_create()))
+                            .style(accent_button)
+                            .on_press_maybe(submit)
+                            .padding([12, 18])
+                            .height(iced::Length::Fixed(PILL_H)),
+                    ]
+                    .spacing(8)
+                    .align_y(iced::alignment::Vertical::Center),
+                ]
+                .spacing(10)
+                .into()
+            }
+            None => row![
+                icon_pill_button(
+                    "plus",
+                    self.language.new_playlist(),
+                    Message::Save(SaveMsg::NewStart),
+                ),
+                Space::new().width(Fill),
+                button(pill_label(self.language.save_done()))
+                    .style(ghost_button)
+                    .on_press(Message::Save(SaveMsg::Close))
+                    .padding([12, 16])
+                    .height(iced::Length::Fixed(PILL_H)),
+            ]
+            .spacing(8)
+            .align_y(iced::alignment::Vertical::Center)
+            .into(),
+        };
         let card: iced::Element<'_, Message> = container(
             column![header, search, body, footer]
                 .spacing(14)
@@ -374,7 +514,12 @@ impl AppState {
             .into_iter()
             .map(|r| serde_json::json!({ "id": r.id, "title": r.title, "tracks": r.len, "saved": r.has }))
             .collect();
-        serde_json::json!({ "open": target, "filter": self.save.filter, "playlists": rows })
+        serde_json::json!({
+            "open": target,
+            "filter": self.save.filter,
+            "new_playlist": self.save.creating,
+            "playlists": rows,
+        })
     }
 
     /// `ctl save-to add|remove <playlist>`: press that row's button.

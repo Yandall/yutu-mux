@@ -1755,6 +1755,46 @@ fn save_dialog_filters_adds_and_removes_while_open() {
 }
 
 #[test]
+fn save_dialog_creates_a_playlist_holding_the_song() {
+    use crate::save_to_playlist::{SaveMsg, SaveTarget};
+    let mut s = test_state();
+    let _ = s.update(Message::Save(SaveMsg::Open(SaveTarget::Song("m1".into()))));
+    // The name field starts from the filter.
+    let _ = s.update(Message::Save(SaveMsg::Filter("Gym".into())));
+    let _ = s.update(Message::Save(SaveMsg::NewStart));
+    assert_eq!(s.save.creating.as_deref(), Some("Gym"));
+    let _ = s.view();
+    // Esc closes the field first, the dialog stays.
+    let _ = s.update(Message::CloseContext);
+    assert!(s.save.creating.is_none());
+    assert!(s.save.open.is_some());
+    // A blank name creates nothing.
+    let _ = s.update(Message::Save(SaveMsg::NewStart));
+    let _ = s.update(Message::Save(SaveMsg::NewTitle("  ".into())));
+    let _ = s.update(Message::Save(SaveMsg::NewSubmit));
+    assert!(s.user_playlists.is_empty());
+    let _ = s.update(Message::Save(SaveMsg::NewTitle("Gym mix".into())));
+    let _ = s.update(Message::Save(SaveMsg::NewSubmit));
+    let pl = s
+        .user_playlists
+        .iter()
+        .find(|p| p.title == "Gym mix")
+        .unwrap();
+    let id = pl.id.clone();
+    assert!(s.playlist_has(&id, "m1"));
+    // The dialog stays open with the new row checked, field closed.
+    assert!(s.save.open.is_some());
+    assert!(s.save.creating.is_none());
+    assert!(s.save.filter.is_empty());
+    assert!(s.save_rows().iter().any(|r| r.id == id && r.has));
+    let _ = s.view();
+    // `ctl save-to new` takes the same path.
+    let _ = s.update(Message::Save(SaveMsg::Create("Road".into())));
+    let road = s.user_playlists.iter().find(|p| p.title == "Road").unwrap();
+    assert!(road.tracks.iter().any(|t| t.id == "m1"));
+}
+
+#[test]
 fn playlist_has_tracks_membership() {
     let mut s = test_state();
     let _ = s.update(Message::CreatePlaylist("Gym".into()));
@@ -10356,6 +10396,7 @@ fn layout_snapshots() {
         "queue",
         "newplaylist",
         "savetoplaylist",
+        "savenewplaylist",
         "importplaylist",
         "importsummary",
         "favorites",
@@ -11087,7 +11128,7 @@ fn layout_snapshots() {
                         .map(|i| 0.35 + 0.3 * ((i as f32) * 0.9).sin().abs())
                         .collect();
                 }
-                "savetoplaylist" => {
+                "savetoplaylist" | "savenewplaylist" => {
                     use crate::save_to_playlist::{SaveMsg, SaveTarget};
                     s.navigate(Route::Home);
                     let _ = s.register_tracks_mem(tracks.clone());
@@ -11097,6 +11138,10 @@ fn layout_snapshots() {
                         track_id: "t2".into(),
                     });
                     let _ = s.update(Message::Save(SaveMsg::Open(SaveTarget::Song("t2".into()))));
+                    if name == "savenewplaylist" {
+                        let _ = s.update(Message::Save(SaveMsg::NewStart));
+                        let _ = s.update(Message::Save(SaveMsg::NewTitle("Gym mix".into())));
+                    }
                     s.modal_anim = 1.0;
                 }
                 "newplaylist" => {
@@ -19460,6 +19505,8 @@ fn button_and_menu_labels_fit_in_every_language() {
         "rename",
         "songmenu",
         "playlistmenu",
+        "savedialog",
+        "savenew",
     ];
     let mut failures = Vec::new();
     for (lang, pseudo) in langs {
@@ -19521,6 +19568,22 @@ fn button_and_menu_labels_fit_in_every_language() {
                     "rename" => {
                         s.pending_playlist_rename = Some(pid.clone());
                         vec![(l.rename_playlist_cancel(), 12.0)]
+                    }
+                    "savedialog" | "savenew" => {
+                        use crate::save_to_playlist::{SaveMsg, SaveTarget};
+                        let _ = s.update(Message::Save(SaveMsg::Open(SaveTarget::Song(
+                            tracks[0].id.clone(),
+                        ))));
+                        if scene == "savenew" {
+                            let _ = s.update(Message::Save(SaveMsg::NewStart));
+                            let _ = s.update(Message::Save(SaveMsg::NewTitle("Gym".into())));
+                            vec![
+                                (l.new_playlist_cancel(), 12.0),
+                                (l.new_playlist_create(), 12.0),
+                            ]
+                        } else {
+                            vec![(l.new_playlist(), ICON_PILL_TEXT), (l.save_done(), 12.0)]
+                        }
                     }
                     "songmenu" => {
                         s.autoplay = vec![tracks[3].clone()];

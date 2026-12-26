@@ -965,6 +965,13 @@ impl AppState {
                     SaveToArg::Album(id) => {
                         vec![Message::Save(SaveMsg::Open(SaveTarget::Album(id)))]
                     }
+                    SaveToArg::New(title) => {
+                        if self.save.open.is_none() {
+                            reply.err("the Add to playlist dialog is not open");
+                            return iced::Task::none();
+                        }
+                        vec![Message::Save(SaveMsg::Create(title))]
+                    }
                     SaveToArg::Filter(text) => {
                         if self.save.open.is_none() {
                             reply.err("the Add to playlist dialog is not open");
