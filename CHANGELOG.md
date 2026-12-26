@@ -162,7 +162,7 @@
   (45ee893).
 - Album, artist and playlist links work too: Enter opens their page
   (45ee893).
-- Artist handle links (music.youtube.com/@name) open the artist, and
+- Artist handle links (`music.youtube.com/@name`) open the artist, and
   typing `@name` in search lists matching artists (45ee893).
 - Pressing Enter while a pasted link is still loading now plays or opens
   it as soon as it loads (45ee893).
