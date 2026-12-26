@@ -4,10 +4,11 @@
 //! - An autoplay row arms the shared queue drag (`DragState::auto`):
 //!   `GlobalPress` from the hovered row, live past click slop, ghost,
 //!   edge auto-scroll and Esc behave exactly like a queue drag.
-//! - Autoplay lanes (`Message::AutoDragSlot`) reorder the autoplay list;
-//!   queue lanes (`Message::DragSlot`) drop the song into the queue at
-//!   that spot (it leaves autoplay, nothing plays). The last lane
-//!   hovered wins.
+//! - One row builder for both lists (`drag_list_rows`): autoplay
+//!   slots (`Message::AutoDragSlot`) reorder the autoplay list; queue
+//!   slots (`Message::DragSlot`) drop the song into the queue at that
+//!   spot (it leaves autoplay, nothing plays). The last slot hovered
+//!   wins.
 //! - A clean press and release on the same row plays it, like a click
 //!   (`Message::PlayAutoplay`). Presses on the row's own buttons
 //!   (`hover_auto_actions`) never arm. Snapshot-guarded: an autoplay
@@ -79,6 +80,7 @@ impl AppState {
     }
 
     /// A live autoplay drag (the held song rides the ghost).
+    #[cfg(test)]
     pub(crate) fn auto_dragging(&self) -> bool {
         self.drag
             .is_some_and(|d| d.auto && d.live && d.from < self.autoplay.len())
@@ -106,103 +108,75 @@ impl AppState {
         stack![row, column![half(top), half(bottom)]].into()
     }
 
-    /// Autoplay rows during a live autoplay drag: the held row leaves a
-    /// gap that follows the hovered half (`row(i)` draws row `i`); held
-    /// over the queue instead, the gap closes (the song shows there).
-    pub(crate) fn auto_drag_rows<'a>(
+    /// The rows of one draggable list (queue or autoplay), shared by
+    /// the queue panel and Up next so both lists drag the same way:
+    /// - At rest, or with the press only armed: the rows as they are.
+    /// - Live: every row splits into two invisible hover halves (top =
+    ///   before it, bottom = after it, `half_targets`) that send this
+    ///   list's slot message. Rows keep their height (no lanes), so
+    ///   only the gap moves.
+    /// - The held row (from this list) leaves a `row_h` gap that
+    ///   follows the hovered slot; held over the other list, its spot
+    ///   here closes.
+    /// - An autoplay song held over the queue opens a `arrive_h` gap
+    ///   there (sized to what its own list gives back, so the rows
+    ///   below never move). Queue songs never drop into autoplay.
+    pub(crate) fn drag_list_rows<'a>(
         &'a self,
+        list: DragList,
         row_h: f32,
+        arrive_h: f32,
         row: impl Fn(usize) -> iced::Element<'a, Message>,
     ) -> Vec<iced::Element<'a, Message>> {
-        let m = self.autoplay.len();
-        let Some(d) = self.drag.filter(|d| d.auto) else {
-            return (0..m).map(row).collect();
+        let (len, slot_msg, target): (usize, fn(usize) -> Message, Option<usize>) = match list {
+            DragList::Queue => (
+                self.queue.len(),
+                Message::DragSlot,
+                self.effective_drag_slot(),
+            ),
+            DragList::Autoplay => (
+                self.autoplay.len(),
+                Message::AutoDragSlot,
+                self.effective_auto_slot(),
+            ),
         };
-        let over_queue = d.slot.is_some();
-        let to = self
-            .effective_auto_slot()
-            .and_then(|s| slot_commit(m, d.from, s))
-            .unwrap_or(d.from);
-        let (seq, _) = drag_display_order(m, d.from, to);
-        seq.iter()
-            .filter_map(|item| match item {
-                Some(k) => Some(Self::half_targets(
-                    row(*k),
-                    row_h,
-                    Message::AutoDragSlot(*k),
-                    Message::AutoDragSlot(*k + 1),
-                )),
-                None if over_queue => None,
-                None => Some(drag_gap_box(row_h)),
-            })
-            .collect()
-    }
-
-    /// Queue rows during a live queue drag: the held row leaves a gap
-    /// that follows the hovered row half (top = before it, bottom =
-    /// after it). Rows keep their height (no lanes), so only the gap
-    /// moves: the same feel as the autoplay drag.
-    pub(crate) fn queue_drag_rows<'a>(
-        &'a self,
-        row_h: f32,
-        row: impl Fn(usize) -> iced::Element<'a, Message>,
-    ) -> Vec<iced::Element<'a, Message>> {
-        let n = self.queue.len();
-        let Some(d) = self.drag.filter(|d| !d.auto && d.from < n) else {
-            return (0..n).map(row).collect();
+        let Some(d) = self.drag.filter(|d| d.live) else {
+            return (0..len).map(row).collect();
         };
-        let to = self
-            .effective_drag_slot()
-            .and_then(|s| slot_commit(n, d.from, s))
-            .unwrap_or(d.from);
-        let (seq, _) = drag_display_order(n, d.from, to);
+        let from_here = d.auto == (list == DragList::Autoplay);
+        let seq: Vec<Option<usize>> = if from_here && d.from < len {
+            let to = target
+                .and_then(|s| slot_commit(len, d.from, s))
+                .unwrap_or(d.from);
+            let (mut seq, _) = drag_display_order(len, d.from, to);
+            // An autoplay song held over the queue shows there.
+            if list == DragList::Autoplay && d.slot.is_some() {
+                seq.retain(Option::is_some);
+            }
+            seq
+        } else if list == DragList::Queue && d.auto {
+            let mut seq: Vec<Option<usize>> = (0..len).map(Some).collect();
+            if let Some(k) = target {
+                seq.insert(k.min(len), None);
+            }
+            seq
+        } else {
+            // Nothing can land here (a queue song over autoplay).
+            return (0..len).map(row).collect();
+        };
+        let gap_h = if from_here { row_h } else { arrive_h };
         seq.iter()
             .map(|item| match item {
-                Some(k) => Self::half_targets(
-                    row(*k),
-                    row_h,
-                    Message::DragSlot(*k),
-                    Message::DragSlot(*k + 1),
-                ),
-                None => drag_gap_box(row_h),
+                Some(k) => Self::half_targets(row(*k), row_h, slot_msg(*k), slot_msg(*k + 1)),
+                None => drag_gap_box(gap_h),
             })
             .collect()
     }
+}
 
-    /// Queue rows `start..n` (each `row_h` tall) while an autoplay song
-    /// is held: hover halves pick the insertion slot (never before
-    /// `first_slot`) and a `gap_h` gap opens there, where the song
-    /// would land. `gap_h` matches what the autoplay list gives back
-    /// (its own gap closes), so the rows below never move.
-    pub(crate) fn queue_drop_rows<'a>(
-        &'a self,
-        start: usize,
-        first_slot: usize,
-        row_h: f32,
-        gap_h: f32,
-        row: impl Fn(usize) -> iced::Element<'a, Message>,
-    ) -> Vec<iced::Element<'a, Message>> {
-        let n = self.queue.len();
-        let at = self
-            .drag
-            .filter(|d| d.auto && d.live)
-            .and_then(|d| d.slot)
-            .filter(|&k| k <= n && k >= first_slot);
-        let mut out = Vec::new();
-        for i in start..n {
-            if at == Some(i) {
-                out.push(drag_gap_box(gap_h));
-            }
-            out.push(Self::half_targets(
-                row(i),
-                row_h,
-                Message::DragSlot(i.max(first_slot)),
-                Message::DragSlot((i + 1).max(first_slot)),
-            ));
-        }
-        if at == Some(n) || (n == start && at.is_some()) {
-            out.push(drag_gap_box(gap_h));
-        }
-        out
-    }
+/// The two draggable lists ([`AppState::drag_list_rows`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum DragList {
+    Queue,
+    Autoplay,
 }

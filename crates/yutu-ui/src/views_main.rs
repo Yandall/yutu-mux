@@ -801,27 +801,15 @@ impl AppState {
         // full-row gap at the commit target (siblings shift to make room).
         // Armed-but-unmoved presses render the rest layout, so clicks never
         // shift rows. At rest rows render plain with dividers.
-        let n = self.queue.len();
-        let from = self.drag.map(|d| d.from).unwrap_or(0);
-        let live = self.dragging() && !self.auto_dragging() && from < n;
-        let mut upcoming: Vec<iced::Element<'_, Message>> =
-            Vec::with_capacity(if live { 2 * n + 1 } else { n });
-        if live {
-            upcoming = self.queue_drag_rows(QUEUE_ROW_H, |k| self.queue_row(k));
-        } else if self.auto_dragging() {
-            // An autoplay song held over the queue: lanes everywhere,
-            // a gap where it would land.
-            // The gap gives back the autoplay row it takes (its hairline
-            // comes with it here), so nothing below moves.
-            upcoming =
-                self.queue_drop_rows(0, 0, QUEUE_ROW_H, TRACK_ROW_H - HAIRLINE_RULE_H, |k| {
-                    self.queue_row(k)
-                });
-        } else {
-            for k in 0..n {
-                upcoming.push(self.queue_row(k));
-            }
-        }
+        // The gap a held autoplay song opens here gives back the
+        // autoplay row it leaves (its hairline comes with it), so
+        // nothing below moves.
+        let upcoming = self.drag_list_rows(
+            DragList::Queue,
+            QUEUE_ROW_H,
+            TRACK_ROW_H - HAIRLINE_RULE_H,
+            |k| self.queue_row(k),
+        );
         // Single panel (Recent moved to the History page): a plain
         // heading where the tab row used to be, same height.
         let queue_title = container(btn_text(self.language.queue_tab(), 12)).padding(8);
@@ -878,11 +866,7 @@ impl AppState {
                 .into()
             }
         };
-        let auto_mini: Vec<iced::Element<'_, Message>> = if self.auto_dragging() {
-            self.auto_drag_rows(TRACK_ROW_H, auto_row)
-        } else {
-            (0..self.autoplay.len()).map(auto_row).collect()
-        };
+        let auto_mini = self.drag_list_rows(DragList::Autoplay, TRACK_ROW_H, TRACK_ROW_H, auto_row);
         // A loading mix shows placeholder rows where its songs will land.
         let auto_mini = if self.mix_loading() {
             self.skeleton_rows(MIX_SKELETON_ROWS, SkelRow::PANEL)

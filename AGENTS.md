@@ -588,7 +588,8 @@
   several picks; no hover flyout.
 - Drag-drop queue: grip press + hover target + release-anywhere; ghost row
   + live preview.
-  Queue and autoplay rows pick the drop slot by row half
+  Queue and autoplay lists render through one builder
+  (`drag_list_rows`, `DragList`): rows pick the drop slot by row half
   (`half_targets`: top = before, bottom = after) instead of lanes, so
   rows keep their height and only the gap moves (dividers stay; the
   gap takes the held row's place). Playlist pages still use lanes.

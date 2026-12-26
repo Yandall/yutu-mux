@@ -615,15 +615,11 @@ impl AppState {
         // Live drags: the held row rides the ghost and a gap opens where
         // it would land; row halves pick the spot (the queue panel's
         // own drag, so release and commit work the same).
-        if self.auto_dragging() {
-            rows.extend(
-                self.queue_drop_rows(0, 0, TRACK_ROW_H, TRACK_ROW_H, |k| self.np_queue_row(k)),
-            );
-        } else if self.dragging() {
-            rows.extend(self.queue_drag_rows(TRACK_ROW_H, |k| self.np_queue_row(k)));
-        } else {
-            rows.extend((0..n).map(|i| self.np_queue_row(i)));
-        }
+        rows.extend(
+            self.drag_list_rows(DragList::Queue, TRACK_ROW_H, TRACK_ROW_H, |k| {
+                self.np_queue_row(k)
+            }),
+        );
         if n <= pos + 1 && self.autoplay.is_empty() && self.autoplay_enabled {
             rows.push(self.np_notice(self.language.up_next_empty()));
         }
@@ -646,11 +642,11 @@ impl AppState {
             })
             .into(),
         );
-        if self.auto_dragging() {
-            rows.extend(self.auto_drag_rows(TRACK_ROW_H, |i| self.np_auto_row(i)));
-        } else {
-            rows.extend((0..self.autoplay.len()).map(|i| self.np_auto_row(i)));
-        }
+        rows.extend(
+            self.drag_list_rows(DragList::Autoplay, TRACK_ROW_H, TRACK_ROW_H, |i| {
+                self.np_auto_row(i)
+            }),
+        );
         column(rows)
             .spacing(2)
             .padding([NP_UP_NEXT_PAD, 0.0])

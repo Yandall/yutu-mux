@@ -52,6 +52,7 @@ mod video_view;
 mod widgets;
 pub use app::*;
 pub use app_state::*;
+pub(crate) use auto_drag::DragList;
 pub(crate) use classic::*;
 pub(crate) use fonts::*;
 pub(crate) use helpers::*;
