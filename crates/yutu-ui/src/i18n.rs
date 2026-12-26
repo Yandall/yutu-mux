@@ -137,6 +137,45 @@ thread_local! {
         .collect();
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Test-only pseudo-locale switch (this thread): every looked-up
+    /// string comes back stretched (`pseudo_stretch`), so layout tests
+    /// catch labels that only fit English before a longer language
+    /// ships.
+    pub(crate) static PSEUDO_LOCALE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Pseudo-locale text: every vowel doubled inside brackets, about a
+/// third longer than English, like German or Finnish labels.
+#[cfg(test)]
+pub(crate) fn pseudo_stretch(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() * 2 + 2);
+    out.push('[');
+    for c in s.chars() {
+        out.push(c);
+        if "aeiouAEIOU".contains(c) {
+            out.push(c);
+        }
+    }
+    out.push(']');
+    out
+}
+
+#[cfg(test)]
+fn pseudo_finish(s: String) -> String {
+    if PSEUDO_LOCALE.with(|p| p.get()) {
+        pseudo_stretch(&s)
+    } else {
+        s
+    }
+}
+
+#[cfg(not(test))]
+fn pseudo_finish(s: String) -> String {
+    s
+}
+
 /// Parse one catalog; a broken `.ftl` file is a programming error and
 /// fails fast at first use (tests render views in every language).
 fn load_bundle(locale: LanguageIdentifier, src: &'static str) -> FluentBundle<FluentResource> {
@@ -237,10 +276,11 @@ impl Language {
     /// falling back to English and then to the id itself (a missing
     /// key degrades to English, never to blank).
     fn resolve(self, id: &str, args: Option<&FluentArgs<'_>>) -> String {
-        BUNDLES.with(|all| {
+        let s = BUNDLES.with(|all| {
             Self::resolve_in(&all[self as usize], &all[0], id, args)
                 .unwrap_or_else(|| id.to_string())
-        })
+        });
+        pseudo_finish(s)
     }
 
     /// Resolve a plain message id.
@@ -335,9 +375,19 @@ impl Language {
         self.tr("language-section")
     }
 
-    // Settings page title.
+    // Settings dialog title.
     pub fn settings_title(self) -> String {
         self.tr("settings-title")
+    }
+    pub fn settings_search_placeholder(self) -> String {
+        self.tr("settings-search-placeholder")
+    }
+    pub fn settings_no_match(self, query: &str) -> String {
+        self.tr_args("settings-no-match", &[("query", query)])
+    }
+    // Account menu while signed out.
+    pub fn account_not_signed_in(self) -> String {
+        self.tr("account-not-signed-in")
     }
 
     // Home greeting for a 24h local hour (same 5/12/18 bounds as before).
@@ -1003,6 +1053,38 @@ impl Language {
     pub fn rename_playlist_placeholder(self) -> String {
         self.tr("rename-playlist-placeholder")
     }
+    /// Every row label the context menus can show (song, playlist,
+    /// album, artist): the menus share one width wide enough for the
+    /// longest of them in this language (`widgets::menu_width`). New
+    /// menu rows add their label here.
+    pub fn context_menu_labels(self) -> Vec<String> {
+        vec![
+            self.play_now(),
+            self.play_next(),
+            self.add_to_queue(),
+            self.start_mix(),
+            self.lyrics_menu(),
+            self.add_to_favorites(),
+            self.remove_from_favorites(),
+            self.dont_recommend(),
+            self.recommend_again(),
+            self.go_to_album(),
+            self.go_to_artist(),
+            self.song_info(),
+            self.copy_link(),
+            self.remove_from_queue(),
+            self.add_to_playlist(),
+            self.play_label(),
+            self.shuffle_play(),
+            self.export_playlist_csv(),
+            self.upload_playlist(),
+            self.stop_playlist_sync(),
+            self.rename_playlist(),
+            self.delete_playlist(),
+            self.album_info(),
+            self.artist_info(),
+        ]
+    }
     pub fn add_to_playlist(self) -> String {
         self.tr("add-to-playlist")
     }
@@ -1181,6 +1263,12 @@ impl Language {
     pub fn up_next_empty(self) -> String {
         self.tr("up-next-empty")
     }
+    pub fn better_lyrics_full(self) -> String {
+        self.tr("better-lyrics-full")
+    }
+    pub fn better_lyrics_full_tooltip(self) -> String {
+        self.tr("better-lyrics-full-tooltip")
+    }
     pub fn report_plays_label(self) -> String {
         self.tr("report-plays-label")
     }
@@ -1270,9 +1358,6 @@ impl Language {
     }
     pub fn scrobbling_section(self) -> String {
         self.tr("scrobbling-section")
-    }
-    pub fn setup_scrobbling(self) -> String {
-        self.tr("setup-scrobbling")
     }
     pub fn enable_scrobbling(self) -> String {
         self.tr("enable-scrobbling")

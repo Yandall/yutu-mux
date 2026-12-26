@@ -797,6 +797,9 @@ impl AppState {
         let Some(main) = self.main_window else {
             return close_pip;
         };
+        if on && !self.np_window_full {
+            self.windowed_size = self.window;
+        }
         let mode = if on {
             iced::window::Mode::Fullscreen
         } else {

@@ -18,6 +18,19 @@
   panel and Up next (#222).
 - Now Playing options menu (top right): lyrics provider, romaji, lyrics
   text size (`ctl lyrics size`) and the playing song's actions (#222).
+- Better Lyrics as a lyrics provider: community synced lyrics, picked in
+  Settings or with the lyrics `< >` switcher.
+- Word-by-word lyrics: when Better Lyrics has word timing, each word of
+  the current line fills smoothly as it is sung.
+- Romanized lyrics from Better Lyrics (Korean, Chinese and more) show
+  under each line when the romaji option is on.
+- Better Lyrics full catalog: many more songs with word-by-word timing,
+  set up quietly in the background (switch in Settings > Lyrics) (#173).
+- Romaji under word-by-word lyrics now fills along with the singing (#173).
+- The header shows your YouTube Music profile picture (a placeholder
+  when signed out); it opens a menu to sign in or out and open Settings.
+- Settings has a search box that finds any setting across sections
+  (`ctl settings search`).
 - Add to playlist dialog: song and album menus open a searchable list
   of your playlists; tap one to check or uncheck it (`ctl save-to`).
 - The app now speaks Portuguese (Brazil), French, German, Italian,
@@ -42,6 +55,8 @@
   controls; full screen also picks the quality, 360p to 1080p (#184).
 - The picture-in-picture window resizes from its corner on the video's
   shape, and replaces the mini player: only one is open at a time (#184).
+- While playing in full screen (Now Playing or a music video), the
+  screen stays on and the computer never sleeps (#221).
 - Picture-in-picture Close leaves focus where it was; Back to app is
   the button that brings the app forward (#184).
 - Video controls slide in from the window edge, and changing the video
@@ -129,6 +144,12 @@
 
 ### Changed
 
+- Settings is now a dialog instead of a page: all settings in one
+  scroll, the section list jumps to a section and the rest dim.
+- Scrobbling accounts are set up right in Settings (no extra dialog);
+  the volume slider lives only in the player bar now.
+- Bigger cards on Home, search, artist pages and every other card grid,
+  with room for longer titles.
 - Menu buttons look the same everywhere: a "⋮" in a round outline on
   artist, album and playlist headers, and only on hover in song rows.
 - Song, album, artist and playlist menus group their options (play,
@@ -198,6 +219,14 @@
 - Clicking blank space inside a menu or dialog no longer closes it (#222).
 - Song menus no longer offer Play now for the song already playing (#222).
 - Full screen Now Playing hides the player bar while you drag a song (#222).
+- Long translations no longer break buttons in two: the update and
+  playlist dialogs keep each label on one line in every language.
+- Open or Close in the mini player now brings the main window back out
+  of full screen, not with a full-screen layout stuck in a window.
+- Romaji reads 何 as "nani" where it is sung that way and keeps the
+  doubled sound of っ ("shimattari", not "shima tari").
+- Dialogs no longer drop their text field focus or scroll position as
+  they finish opening.
 - Lower memory use: with romaji on, the Japanese dictionary is only
   open while new lyrics are romanized (up to ~115 MB less).
 - Lower memory use with Japanese or styled song titles: missing

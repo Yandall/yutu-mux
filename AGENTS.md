@@ -33,7 +33,8 @@
 - Dependency rule (hard): `yutu-ui -> yutu-player -> yutu-core`.
   `yutu-desktop` and `yutu-cast` depend only on `yutu-core`
   (`yutu-ui` uses `yutu-cast` behind the default `cast` feature).
-  Only `yutu-mux-login` may use wry/tao: the app binary spawns it and
+  Only `yutu-mux-login` may use wry/tao (sign-in window, hidden lyrics
+  check): the app binary spawns it and
   must never link a web engine (`tests/link_check.rs`). No cycles.
   UI never touches HTTP or audio directly: it goes through traits/tasks.
 
@@ -75,7 +76,23 @@
   itag_141_live` (ignored, `YUTU_TEST_COOKIE_FILE` of a Premium account).
   Cookies reach yt-dlp only via `cookie_jar.rs` (private 0700 dir,
   0600 file, `.youtube.com` rows, removed after the run): never argv/env.
-- Lyrics: **LRCLIB** (free, no credentials). No Genius/Musixmatch for MVP.
+- Lyrics: **LRCLIB** (free, no credentials) default, plus **Better
+  Lyrics**. Its full API (`better_lyrics_api.rs`: golyrics/BiniLyrics
+  TTML, QQ QRC, KuGou, LRCLIB in one SSE answer, richest kept) needs a
+  24 h session from Cloudflare Turnstile on the API's own `/challenge`
+  page, which `yutu-mux-login --lyrics-check` loads in a window that is
+  never shown, like the extension's zero-size frame (`better_lyrics_full`
+  pref, on by default, `ctl lyrics full-catalog`). The real page runs
+  as itself: never fake, solve, spoof or disguise the check (no UA or
+  stealth tricks, no solver services, no proxies); when it wants a
+  person the open Unison catalog (`better_lyrics.rs`, by video id, no
+  token) answers and the check rests (`check_backoff`). Never show a
+  window or prompt for it. Session file `<data>/better-lyrics-session`
+  (`0600`), renewed an hour early, dropped on 401/403. Spicy Lyrics
+  answers are ignored (30-day storage terms). `/translate` is a Google
+  relay, unused. TTML word spans and QRC syllables become
+  `LyricLine::words`, transliterations `romanized`. No
+  Genius/Musixmatch for MVP.
 - No mock data in the app. Real search, real click-to-play, real queue.
   `MockBackend` exists only for tests.
 - Zero emoji in the app. **Lucide SVG icons only** (ISC, pinned 0.469.0,
@@ -219,6 +236,9 @@
   restores the window. The hover player bar (`np_fs_bar`) slides up
   from the bottom edge. Esc leaves fullscreen before closing the
   drawer; anything that closes the drawer leaves fullscreen.
+  Fullscreen (this or the music video's) while playing keeps the
+  screen on (`sleep_guard::set_fullscreen`, after every update; the
+  guard thread adds a display hold to the sleep hold, same grace).
 - **History follows YouTube** (`yutu_core::server_history`,
   `history_rows`): signed in, the History page shows the account's
   YouTube Music history (`FEmusic_history`, raw signed-in POST with
@@ -317,9 +337,31 @@
   out of reach by design. Romaji is computed when lyrics land, never
   in `view`, by a job that opens the dictionary, romanizes the queued
   lines and drops it (never kept loaded: ~115 MB mapped). Songs need kana to count as Japanese; lines without
-  Japanese get no romaji. Every lyrics view shows it (page, drawer,
+  Japanese get no romaji. A provider's own romanization
+  (`LyricLine::romanized`, any language, no dictionary) wins for its
+  line under the same switch, and also shows the stepper toggle
+  (`lyrics_shown_romanizable`). Every lyrics view shows it (page, drawer,
   mini ticker); `lyric_row_h` and the ticker fit
   (`ticker_slot_height`) count the romaji line.
+- **Word-by-word lyrics** (`karaoke.rs`): lines with `words` (their
+  texts joined always spell the line) sweep only on the current verse:
+  a soft edge `KARAOKE_EDGE_CHARS` wide fills the sung word like a
+  loading bar (`LyricLine::sung_levels`: a word starts fully dim, every
+  letter takes at least `KARAOKE_MIN_FADE_MS` to light so fast words
+  never flash), glyphs eased between the verse color and
+  `KARAOKE_REST_ALPHA`, equal shades sharing a span, mapped onto the
+  pre-broken verse (`karaoke_runs`, never re-wrap). A `KaraokeTick` at
+  the animation rate refreshes the position only while word lyrics are
+  on screen and playing (`karaoke_running`) and only in the
+  free-running clock state (drag, load, queued seek, seek hold and
+  pause keep their own clocks). Line-timed providers look as before.
+  The current verse's romaji sweeps too (`romaji_sung_levels`): a
+  provider's timed transliteration on its own clock
+  (`LyricLine::romanized_words`), generated romaji following the
+  verse's fill word by word (`RomajiWord` char ranges from the
+  analyzer, `follow_levels`, sampled inside each word only). Each map
+  entry knows its source (`RomajiLine`, `RomajiSource`); `debug-panel`
+  builds tag romaji lines `[API]` / `[auto]`.
 - **Home feed** (`yutu_core::raw_home`, `yutu-ui/src/home_feed.rs`):
   Home is YouTube Music's own `FEmusic_home` (raw browse as the
   session), shelves in server order, mood chips reload it with their
@@ -566,6 +608,27 @@
   and the resume pill run only on the Lyrics tab (`np_lyrics_open`);
   other tabs scroll in their own area (`np_tab_scroll`, wrapped so the
   lyrics scroll state never leaks between them).
+- **Account button + Settings dialog** (`account.rs`, `settings.rs`,
+  `yutu_core::raw_account`): the header's top-right button is the
+  account's avatar (`account/account_menu` photo, its initial until
+  the photo lands, the person placeholder signed out), read once per
+  `session_gen` from Tick only once `session_unlocked`, saved as the
+  `account_profile` pref (painted at boot, dropped on sign out). It
+  opens a menu (dropdown `align_end`): the account, Settings, Sign in
+  with Google / Sign out (the confirm dialog). Settings is a modal
+  dialog, never a page (no `Route::Settings`; `ctl nav settings` opens
+  it): sections on the left (an icon strip on narrow cards), every
+  setting on the right in one continuous scroll; a section pick
+  scrolls there (`SectionProbe` measures the blocks, tail room lets
+  the last reach the top) and the section in view stays lit while the
+  others dim (`settings.dim` veils, eased on Animate). One
+  `SettingItem` per setting with its section and search words (UI
+  language labels + section title, accents folded); a search shows
+  only the matches, grouped, nothing dimmed. No volume (player bar
+  only); scrobbling fields are inline, secrets saved on close. Other
+  dialogs (sign-out) stack above it; Esc closes an open dropdown in
+  it first. New settings add a
+  `SettingItem` (keywords included); `ctl settings`, `ctl account-menu`.
 - **MPRIS**: `PlayerCommand` inbox drained on Tick (≤0.5s lag) +
   1Hz `PropertiesChanged` watch loop with `Rate`. Must support
   play/pause/next/prev/seek/volume/shuffle/loop and track the timeline.
@@ -618,6 +681,10 @@
   of the chain**. Never insert `.padding` mid-chain inside `row!`/`column!`
   macros: it breaks macro parsing ("no rules expected `.`"). Never let
   scripted edits eat/restore legitimate `,`-terminated chain lines.
+- `Column`/`Row::push` silently drops a child whose width or height is
+  `Fixed(0.0)`: a spacer animated to 0 in front of siblings shifts them
+  a slot and rebuilds their state (scroll, focus). Animate padding
+  instead (`modal_frame`'s entrance rise).
 - Art placeholders must keep **full fixed dimensions**
   (`Length::Fixed(size)`, centered) so rows don't jump when art lands.
 - `scrollable.on_scroll(|v| ... v.absolute_offset().y ...)` is how sticky
@@ -633,6 +700,16 @@
   menu button on Medium windows). The playlist action row never wraps
   from Medium up; Narrow gives the "…" menu its own line on purpose
   (`pl_menu_own_line`), so the search keeps its width.
+- Translations never break a label: pill buttons use `pill_label`
+  (one line, never wraps) and rows of side by side pills `.wrap()`
+  so a long label moves its whole pill down. Context menus share
+  `menu_width(language.context_menu_labels())` (300px, wider when a
+  label needs it): a new menu row adds its label to
+  `context_menu_labels`. Fixed widths that hold text come from
+  measured labels (`button_text_width`), never an English-sized
+  constant. `button_and_menu_labels_fit_in_every_language` checks
+  every language plus a pseudo-locale (`PSEUDO_LOCALE`, every
+  string about a third longer); add new dialogs and menus to it.
 - Handle radius literal must be `8.0` (f32), not `8.0.into()` (clippy
   `useless_conversion` + `float_literal_f32_fallback` are deny-level).
 
@@ -788,6 +865,11 @@ cargo test -p yutu-ui --lib layout_snapshots -- --ignored
 - `crates/yutu-core/src/ytdlp.rs`: yt-dlp resolver flags.
 - `crates/yutu-core/src/lyrics_providers.rs`: `parse_lrc`, `line_at`,
   LRCLIB fetch.
+- `crates/yutu-core/src/better_lyrics.rs`: Better Lyrics (Unison) fetch,
+  TTML flattening to line timing.
+- `crates/yutu-core/src/better_lyrics_api.rs`: Better Lyrics full API
+  (session, hidden check runner, SSE pick, QRC);
+  `src/login/lyrics_check.rs`: the hidden check itself.
 - `crates/yutu-core/src/theme.rs`: theme file model (palette keys,
   derivation, contrast, folder scan, art accent picking).
 - `crates/yutu-core/src/theme_style.rs`: the non-color sections

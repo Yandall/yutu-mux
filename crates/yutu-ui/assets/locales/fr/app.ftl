@@ -361,6 +361,9 @@ scrobble-fm-sk-placeholder = Clé de session Last.fm…
 ## Settings
 
 settings-title = Paramètres
+settings-search-placeholder = Rechercher dans les paramètres
+settings-no-match = Aucun paramètre ne correspond à « { $query } ».
+account-not-signed-in = Non connecté
 language-section = Langue
 playback-section = Lecture
 appearance-section = Apparence
@@ -389,7 +392,6 @@ animations-section = Animations
 enable-animations = Activer les animations
 animation-duration = Durée des animations : { $ms } ms
 scrobbling-section = Scrobbling
-setup-scrobbling = Configurer le scrobbling
 lyrics-section = Paroles
 default-lyrics-provider = Fournisseur de paroles par défaut
 lyrics-back-to-autoscroll = Revenir au défilement auto
@@ -415,6 +417,8 @@ related-loading = Chargement de la musique similaire…
 related-none = Rien de similaire pour ce titre
 related-error = Impossible de charger la musique similaire
 up-next-empty = Rien à suivre
+better-lyrics-full = Catalogue complet de Better Lyrics
+better-lyrics-full-tooltip = Plus de titres et une synchronisation mot à mot grâce au service Better Lyrics. L'appli est vérifiée discrètement en arrière-plan une fois par jour ; si ce n'est pas possible, le catalogue ouvert est utilisé.
 cookie-section-title = Compte
 signed-in-cookies = Connecté à YouTube Music
 sign-in-google = Se connecter avec Google

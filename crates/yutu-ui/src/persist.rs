@@ -313,7 +313,7 @@ impl AppState {
         self.romanize_cached(&id, provider);
     }
 
-    /// Any lyrics fetch in flight for `id` (either provider).
+    /// Any lyrics fetch in flight for `id` (any provider).
     pub(crate) fn lyrics_fetch_pending(&self, id: &str) -> bool {
         self.lyrics_loading.iter().any(|(t, _)| t == id)
     }
@@ -372,9 +372,11 @@ impl AppState {
             }
         }
         // Default first so its arrival (and any error log) reads as the
-        // primary; the other rides along for instant stepper switches.
-        let order = [self.lyrics_provider, self.lyrics_provider.next()];
-        for provider in order {
+        // primary; the others ride along for instant stepper switches.
+        let others = LyricsProvider::all()
+            .into_iter()
+            .filter(|p| *p != self.lyrics_provider);
+        for provider in std::iter::once(self.lyrics_provider).chain(others) {
             let key = (t.id.clone(), provider);
             if self.lyrics_cache.contains_key(&key) || self.lyrics_loading.contains(&key) {
                 continue;

@@ -69,17 +69,20 @@ pub(crate) fn refresh_due(
 }
 
 /// Context-menu origin from the last cursor position, clamped so the
-/// 300px menu never runs off screen. Falls back to a sane default when
+/// `menu_w` wide menu never runs off screen. Falls back to a sane default when
 /// the cursor/window are still unknown (e.g. keyboard-opened).
-pub(crate) fn menu_pos(cursor: Option<iced::Point>, window: Option<iced::Size>) -> (f32, f32) {
-    pub(crate) const MENU_W: f32 = 300.0;
+pub(crate) fn menu_pos(
+    cursor: Option<iced::Point>,
+    window: Option<iced::Size>,
+    menu_w: f32,
+) -> (f32, f32) {
     pub(crate) const MENU_H: f32 = 560.0;
     let (cx, cy) = cursor.map(|p| (p.x, p.y)).unwrap_or((200.0, 150.0));
     let (ww, hh) = window
         .map(|s| (s.width, s.height))
         .unwrap_or((1280.0, 800.0));
     (
-        cx.min((ww - MENU_W).max(0.0)).max(0.0),
+        cx.min((ww - menu_w).max(0.0)).max(0.0),
         cy.min((hh - MENU_H).max(0.0)).max(0.0),
     )
 }
