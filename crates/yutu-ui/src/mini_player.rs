@@ -1718,6 +1718,11 @@ impl AppState {
     /// View per window: the mini player for its window, the app for
     /// every other.
     pub fn view_for(&self, window: iced::window::Id) -> iced::Element<'_, Message> {
+        // Every window has its own image cache: each draws the pixel.
+        self.image_sweep.with_sweep(self.window_view(window))
+    }
+
+    fn window_view(&self, window: iced::window::Id) -> iced::Element<'_, Message> {
         if self.mini.is_some_and(|m| m.id == window) {
             self.mini_view()
         } else if self.video.pip == Some(window) {

@@ -1326,6 +1326,8 @@ pub enum Message {
     LavaTick,
     /// Live song visualizer frame (cards, album row).
     LiveVisTick(std::time::Instant),
+    /// Swap the image sweep pixel (`image_sweep.rs`).
+    ImageSweep,
     WindowResized(iced::Size),
     /// Context menu: jump to this track's album/artist detail.
     OpenTrackAlbum(String),

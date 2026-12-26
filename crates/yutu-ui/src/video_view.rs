@@ -146,15 +146,38 @@ pub(crate) enum NpFace {
     Video,
 }
 
-/// Hand glibc's freed pages back to the OS. mpv and ffmpeg allocate
-/// through glibc (Rust uses mimalloc), and glibc keeps a closed video
-/// engine's buffers (~20 MB) cached in its arenas. Linux/glibc only.
-fn trim_c_heap() {
-    #[cfg(all(target_os = "linux", target_env = "gnu"))]
-    // SAFETY: plain glibc call with no pointer arguments.
-    unsafe {
-        libc::malloc_trim(0);
+/// Hand the C allocator's freed pages back to the OS, on a helper
+/// thread (a trim can take a few milliseconds). mpv, ffmpeg and the
+/// GPU driver allocate through the system malloc (Rust uses mimalloc),
+/// which keeps freed buffers (a closed video engine's ~20 MB) cached:
+/// glibc in its arenas, macOS in its malloc zones. Runs after the video
+/// engine closes and when the main window loses focus.
+pub(crate) fn trim_c_heap() {
+    #[cfg(any(all(target_os = "linux", target_env = "gnu"), target_os = "macos"))]
+    {
+        let _ = std::thread::Builder::new()
+            .name("heap-trim".into())
+            .spawn(|| {
+                #[cfg(all(target_os = "linux", target_env = "gnu"))]
+                // SAFETY: plain glibc call with no pointer arguments.
+                unsafe {
+                    libc::malloc_trim(0);
+                }
+                #[cfg(target_os = "macos")]
+                // SAFETY: libSystem call; a null zone means every zone
+                // and a zero goal means release as much as possible.
+                unsafe {
+                    malloc_zone_pressure_relief(std::ptr::null_mut(), 0);
+                }
+            });
     }
+}
+
+#[cfg(target_os = "macos")]
+extern "C" {
+    /// `<malloc/malloc.h>`: frees cached pages of `zone` (all zones when
+    /// null) until `goal` bytes are released (0: as many as it can).
+    fn malloc_zone_pressure_relief(zone: *mut std::ffi::c_void, goal: usize) -> usize;
 }
 
 /// Remembered Video picks (song ids) before the set starts over.

@@ -2304,8 +2304,15 @@ impl AppState {
     /// position moves in many handlers; one place catches them all).
     pub fn update(&mut self, message: Message) -> iced::Task<Message> {
         let dragging = self.drag.is_some();
+        if !matches!(message, Message::ImageSweep) {
+            self.image_sweep.touch();
+        }
         let mut task = self.dispatch(message);
         self.verse_sync();
+        // The spectrum analyzer runs only while the Winamp skin shows it.
+        if let Some(audio) = &self.audio {
+            audio.set_meter(self.mini.is_some_and(|m| m.classic) && self.classic.is_some());
+        }
         // Follow the current song with its music video (drop a stale
         // one, look up / buffer the new one while it could be seen).
         let video = self.video_after_update();

@@ -8,9 +8,10 @@
 //! on release when it was playing. Pure math is unit-tested; the
 //! [`Program`] only wires pointer events to preview/commit messages.
 
+use crate::painted::{painted, Shape};
 use crate::{knob_edge_width, tk, Message};
-use iced::widget::canvas::{self, Action, Event, Frame, Geometry, LineCap, Path, Program, Stroke};
-use iced::{Length, Point, Rectangle};
+use iced::widget::canvas::{self, Action, Event, Geometry, Program};
+use iced::{Length, Point, Rectangle, Size};
 
 /// Bar height: knob + touch padding.
 pub const SEEK_HEIGHT: f32 = 26.0;
@@ -133,55 +134,57 @@ impl Program<Message> for SeekBar {
     fn draw(
         &self,
         _state: &Self::State,
-        renderer: &iced::Renderer,
+        _renderer: &iced::Renderer,
         _theme: &iced::Theme,
-        bounds: Rectangle,
+        _bounds: Rectangle,
         _cursor: iced::mouse::Cursor,
     ) -> Vec<Geometry> {
-        if bounds.width <= 0.0 || bounds.height <= 0.0 {
-            return vec![];
-        }
-        let mut frame = Frame::new(renderer, bounds.size());
-        let mid = bounds.height / 2.0;
-        let from = Point::new(KNOB_R, mid);
-        let to = Point::new((bounds.width - KNOB_R).max(KNOB_R), mid);
-        // Track, then red fill up to the knob, then the white knob.
-        frame.stroke(
-            &Path::line(from, to),
-            Stroke::default()
-                .with_color(tk().outline)
-                .with_width(TRACK_W)
-                .with_line_cap(LineCap::Round),
-        );
-        let knob = Point::new(value_to_x(self.value, self.max, bounds.width), mid);
-        if self.max > 0.0 {
-            frame.stroke(
-                &Path::line(from, knob),
-                Stroke::default()
-                    .with_color(tk().accent)
-                    .with_width(TRACK_W)
-                    .with_line_cap(LineCap::Round),
-            );
-            frame.fill(&Path::circle(knob, KNOB_R), tk().handle);
-            if knob_edge_width() > 0.0 {
-                frame.stroke(
-                    &Path::circle(knob, KNOB_R - 0.5),
-                    Stroke::default()
-                        .with_color(tk().handle_edge)
-                        .with_width(knob_edge_width()),
-                );
-            }
-        }
-        vec![frame.into_geometry()]
+        // Painted as quads under the canvas (`shapes`): a canvas path
+        // would make the renderer allocate its window-sized MSAA buffer.
+        vec![]
     }
+}
+
+/// The bar's shapes for a `size` box: the track, the accent fill up to
+/// the knob, then the knob (with the theme's edge ring). Round caps
+/// stick out half the track width past each end, like a stroked line.
+#[must_use]
+pub fn shapes(value: f32, max: f32, size: Size) -> Vec<Shape> {
+    let mid = size.height / 2.0;
+    let cap = TRACK_W / 2.0;
+    let end = (size.width - KNOB_R).max(KNOB_R);
+    let span = |to: f32, color| {
+        Shape::rounded(
+            Rectangle::new(
+                Point::new(KNOB_R - cap, mid - cap),
+                Size::new(to - KNOB_R + TRACK_W, TRACK_W),
+            ),
+            cap,
+            color,
+        )
+    };
+    let mut out = vec![span(end, tk().outline)];
+    if max > 0.0 {
+        let knob = value_to_x(value, max, size.width);
+        out.push(span(knob, tk().accent));
+        out.push(
+            Shape::circle(Point::new(knob, mid), KNOB_R, tk().handle)
+                .with_edge(knob_edge_width(), tk().handle_edge),
+        );
+    }
+    out
 }
 
 /// Widget constructor: fixed height, full width, fresh value per view.
 #[must_use]
-pub fn seek_bar(value: f32, max: f32) -> iced::widget::canvas::Canvas<SeekBar, Message> {
-    canvas::Canvas::new(SeekBar { value, max })
-        .width(Length::Fill)
-        .height(Length::Fixed(SEEK_HEIGHT))
+pub fn seek_bar<'a>(value: f32, max: f32) -> iced::Element<'a, Message> {
+    painted(
+        canvas::Canvas::new(SeekBar { value, max })
+            .width(Length::Fill)
+            .height(Length::Fixed(SEEK_HEIGHT)),
+        move |size| shapes(value, max, size),
+    )
+    .into()
 }
 
 #[cfg(test)]
@@ -209,6 +212,29 @@ mod tests {
         assert_eq!(x_to_value(500.0, 200.0, 400.0), 200.0);
         assert_eq!(x_to_value(200.0, 0.0, 400.0), 0.0);
         assert_eq!(value_to_x(50.0, 200.0, 0.0), KNOB_R);
+    }
+
+    #[test]
+    fn shapes_match_the_stroked_bar() {
+        // Quads in place of canvas paths (no MSAA buffer): the track
+        // spans the knob-inset line plus its round caps, the fill ends
+        // at the knob, the knob is a circle on the value.
+        let size = Size::new(400.0, SEEK_HEIGHT);
+        let s = shapes(100.0, 200.0, size);
+        assert_eq!(s.len(), 3);
+        let (track, fill, knob) = (s[0], s[1], s[2]);
+        let cap = TRACK_W / 2.0;
+        assert_eq!(track.rect.x, KNOB_R - cap);
+        assert_eq!(track.rect.x + track.rect.width, 400.0 - KNOB_R + cap);
+        assert_eq!(track.rect.center_y(), SEEK_HEIGHT / 2.0);
+        assert_eq!(track.radius, cap);
+        let x = value_to_x(100.0, 200.0, 400.0);
+        assert_eq!(fill.rect.x + fill.rect.width, x + cap);
+        assert_eq!(knob.rect.center(), Point::new(x, SEEK_HEIGHT / 2.0));
+        assert_eq!(knob.radius, KNOB_R);
+        assert_eq!(knob.rect.width, 2.0 * KNOB_R);
+        // No duration yet: the track alone.
+        assert_eq!(shapes(0.0, 0.0, size).len(), 1);
     }
 
     #[test]

@@ -251,6 +251,10 @@ pub struct MpvBackend {
     /// leveling flag: both halves of the one `af` property.
     eq_chain: Mutex<String>,
     leveling: AtomicBool,
+    /// The spectrum analyzer ([`meter_filter`]) ends the chain. Off by
+    /// default: its 19 band filters cost real CPU on every audio frame,
+    /// so it only runs while something shows the bars.
+    meter: AtomicBool,
 }
 
 /// No Lua in an embedded mpv: it starts one LuaJIT VM and thread per
@@ -301,14 +305,12 @@ impl MpvBackend {
             Ok(())
         })
         .map_err(|e| PlayerError::NoDevice(format!("mpv init failed: {e}")))?;
-        // The analyzer from the start (flat EQ: the analyzer alone).
-        // Best effort: a build without lavfi just shows no bars.
-        let _ = mpv.set_property("af", meter_filter().as_str());
         Ok(Self {
             mpv,
             temp_files: Mutex::new(Vec::new()),
             eq_chain: Mutex::new(String::new()),
             leveling: AtomicBool::new(false),
+            meter: AtomicBool::new(false),
         })
     }
 
@@ -447,13 +449,12 @@ impl MpvBackend {
         preamp_db: f32,
     ) -> Result<(), PlayerError> {
         let chain = af_chain_with_preamp(gains, preamp_db);
-        let full = with_meter(&af_chain_with_leveling(
+        self.push_af(
             &chain,
             self.leveling.load(Ordering::Relaxed),
-        ));
-        self.mpv
-            .set_property("af", full.as_str())
-            .map_err(|e| mpv_op_err("apply EQ", e))?;
+            self.meter.load(Ordering::Relaxed),
+        )
+        .map_err(|e| mpv_op_err("apply EQ", e))?;
         if let Ok(mut slot) = self.eq_chain.lock() {
             *slot = chain;
         }
@@ -464,12 +465,34 @@ impl MpvBackend {
     /// current EQ chain. The flag only flips once mpv accepted the chain.
     pub fn set_leveling(&self, on: bool) -> Result<(), PlayerError> {
         let eq = self.eq_chain.lock().map(|c| c.clone()).unwrap_or_default();
-        let full = with_meter(&af_chain_with_leveling(&eq, on));
-        self.mpv
-            .set_property("af", full.as_str())
+        self.push_af(&eq, on, self.meter.load(Ordering::Relaxed))
             .map_err(|e| mpv_op_err("set volume leveling", e))?;
         self.leveling.store(on, Ordering::Relaxed);
         Ok(())
+    }
+
+    /// Run the spectrum analyzer or take it out of the chain, keeping
+    /// the EQ and leveling. Best effort like the analyzer itself (a
+    /// build without lavfi shows no bars). The flag flips even when mpv
+    /// refuses the chain, so a caller syncing it every update asks once.
+    pub fn set_meter(&self, on: bool) -> Result<(), PlayerError> {
+        self.meter.store(on, Ordering::Relaxed);
+        let eq = self.eq_chain.lock().map(|c| c.clone()).unwrap_or_default();
+        self.push_af(&eq, self.leveling.load(Ordering::Relaxed), on)
+            .map_err(|e| mpv_op_err("set analyzer", e))
+    }
+
+    /// Whether the spectrum analyzer runs.
+    #[must_use]
+    pub fn meter(&self) -> bool {
+        self.meter.load(Ordering::Relaxed)
+    }
+
+    /// Push the whole `af` chain: EQ, leveling, then the analyzer.
+    fn push_af(&self, eq: &str, leveling: bool, meter: bool) -> Result<(), libmpv2::Error> {
+        let chain = af_chain_with_leveling(eq, leveling);
+        let full = if meter { with_meter(&chain) } else { chain };
+        self.mpv.set_property("af", full.as_str())
     }
 
     /// Whether volume leveling is on.
@@ -646,6 +669,7 @@ mod tests {
             temp_files: Mutex::new(Vec::new()),
             eq_chain: Mutex::new(String::new()),
             leveling: AtomicBool::new(false),
+            meter: AtomicBool::new(true),
         };
         let mut got = None;
         for _ in 0..30 {

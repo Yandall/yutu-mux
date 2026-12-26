@@ -238,6 +238,7 @@ impl AppState {
             live_vis_at: None,
             live_vis_drawn: std::cell::Cell::new(false),
             main_focused: true,
+            image_sweep: Default::default(),
             artist_pages_order: Vec::new(),
             artist_page_loading: None,
             artist_grids: HashMap::new(),
@@ -899,6 +900,15 @@ impl AppState {
         } else {
             iced::Subscription::none()
         };
+        // GPU image eviction: two swaps after the last activity.
+        let image_sweep = if self.image_sweep.running() {
+            iced::time::every(std::time::Duration::from_secs(
+                crate::image_sweep::IMAGE_SWEEP_SECS,
+            ))
+            .map(|_| Message::ImageSweep)
+        } else {
+            iced::Subscription::none()
+        };
         let anim = if self.animating() {
             iced::time::every(std::time::Duration::from_millis(ANIM_TICK_MS))
                 .map(|_| Message::Animate)
@@ -1066,6 +1076,7 @@ impl AppState {
             anim,
             lava,
             live_vis,
+            image_sweep,
             frames,
             focus,
             settings_esc,

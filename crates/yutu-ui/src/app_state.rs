@@ -489,6 +489,8 @@ pub struct AppState {
     pub(crate) live_vis_drawn: std::cell::Cell<bool>,
     /// The main window has focus (the glows only move then).
     pub(crate) main_focused: bool,
+    /// Pixel that makes iced evict off-screen covers from the GPU.
+    pub(crate) image_sweep: crate::image_sweep::ImageSweep,
     pub(crate) artist_pages_order: Vec<String>,
     /// In-flight shelf page fetch (channel id).
     pub(crate) artist_page_loading: Option<String>,

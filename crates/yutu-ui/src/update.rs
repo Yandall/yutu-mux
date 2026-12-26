@@ -3111,6 +3111,10 @@ impl AppState {
             }
             Message::MainFocus(focused) => {
                 self.main_focused = focused;
+                if !focused {
+                    // Away from the app: return freed C memory.
+                    crate::video_view::trim_c_heap();
+                }
                 return self.update(if focused {
                     Message::ReloadThemes
                 } else {
@@ -3121,6 +3125,7 @@ impl AppState {
                 self.lava_tick(std::time::Instant::now());
             }
             Message::LiveVisTick(now) => self.live_vis_tick(now),
+            Message::ImageSweep => self.image_sweep.sweep(),
             Message::ReloadThemes => {
                 self.reload_themes();
                 return self.sync_mini_style(false);

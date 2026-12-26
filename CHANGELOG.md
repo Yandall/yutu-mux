@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Fixed
+
+- Much lower memory use: covers no longer stay in graphics memory
+  after they leave the screen, the seek bar no longer keeps a
+  window-sized graphics buffer, and freed memory goes back to macOS too.
+- Lower CPU use while playing: the Winamp skin's spectrum analyzer
+  only runs while that skin is open.
+
 ## 0.4.1 - 2026-12-26
 
 ### Fixed

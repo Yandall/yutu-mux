@@ -243,6 +243,27 @@ impl AudioOut {
         }
     }
 
+    /// Run the spectrum analyzer (mpv only) while the Winamp skin
+    /// shows its bars: it costs CPU on every audio frame otherwise.
+    /// No-op when it already is in that state.
+    pub(crate) fn set_meter(&self, on: bool) {
+        #[cfg(not(feature = "mpv"))]
+        let _ = on;
+        match self {
+            Self::Rodio(_) => {}
+            #[cfg(feature = "mpv")]
+            Self::Mpv(a) => {
+                if a.meter() != on {
+                    if let Err(e) = a.set_meter(on) {
+                        yutu_core::app_log::warn("mpv", format_args!("{e}"));
+                    }
+                }
+            }
+            #[cfg(feature = "cast")]
+            Self::Cast(_) => {}
+        }
+    }
+
     /// Apply the EQ curve with a preamp in front (dB, 0 = none).
     pub(crate) fn apply_eq(&self, preset: &EqPreset, preamp_db: f32) -> Result<(), String> {
         #[cfg(not(feature = "mpv"))]
