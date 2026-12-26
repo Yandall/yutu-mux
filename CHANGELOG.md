@@ -4,8 +4,10 @@
 
 ### Added
 
-- Lyrics translation: a translated line under each lyric line, from
-  Google Translate (switch in Settings and the Now Playing menu).
+- Lyrics translation: a translated line under each lyric line, from the
+  lyrics' own translation, Better Lyrics or Google Translate (#235).
+- Lyrics, translations and romaji are saved on disk, so songs heard
+  again need no new requests.
 - Pick the translation language in the Now Playing menu; Settings sets
   the default (`ctl lyrics translate`, `ctl lyrics translate-lang`).
 - Now Playing tabs: Lyrics, Comments (grayed out when a song has none),

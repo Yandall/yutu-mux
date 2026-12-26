@@ -1,6 +1,12 @@
-//! Lyrics translation through Google Translate's free web endpoint.
+//! Lyrics translation: the lyrics' own translation first (Better
+//! Lyrics TTML, picked by the UI), then Better Lyrics' Unison translate
+//! service, then Google Translate's free web endpoint for what is left.
 //!
 //! Rules:
+//! - Unison (`POST /translate`, JSON lines + target) answers every line
+//!   in one request and caches server side, so most songs never reach
+//!   Google. Google gets only the lines Unison says need a translation
+//!   but left without one, or every line when Unison fails.
 //! - One request per batch of lines: the lines go joined by newlines
 //!   (POST form body, so long lyrics never hit a URL cap) and come back
 //!   in the same order, one translated line per sent line. A batch whose
@@ -124,6 +130,18 @@ pub fn same_language(detected: &str, target: &str) -> bool {
     !detected.trim().is_empty() && norm(detected) == norm(target)
 }
 
+/// The lyrics' own translation (`LyricLine::translations`, keyed by
+/// language tag) for `target`, when the provider ships one.
+pub fn provider_translation<'a>(
+    translations: &'a std::collections::BTreeMap<String, String>,
+    target: &str,
+) -> Option<&'a str> {
+    translations
+        .iter()
+        .find(|(lang, text)| same_language(lang, target) && !text.trim().is_empty())
+        .map(|(_, text)| text.trim())
+}
+
 /// `lines` cut into batches of at most [`MAX_BATCH_CHARS`] (a longer
 /// line gets a batch of its own).
 pub fn batches(lines: &[String]) -> Vec<Vec<String>> {
@@ -235,13 +253,168 @@ async fn request(text: &str, target: &str) -> Result<(String, String), Translate
     parse_response(&body)
 }
 
-/// Translate `lines` into `target` (an offered code): one result per
-/// line, in order (`None` = no translation for that line).
+/// Better Lyrics' translate service (Unison).
+#[cfg(feature = "lyrics")]
+pub const UNISON_TRANSLATE_URL: &str = "https://unison.betterlyrics.org/translate";
+
+/// One Unison answer read into `(translation per line, needs a
+/// translation per line)`. `{"lines":[{"translation":..,
+/// "needsTranslation":bool},..],"detectedLang":"ja",..}`: a line that
+/// needs none, a translation equal to its line and every line of a song
+/// already in `target` read as `None` and not needed. A line count that
+/// differs from `sent` is an unreadable answer.
+pub fn parse_unison(
+    sent: &[String],
+    body: &str,
+    target: &str,
+) -> Result<(Vec<Option<String>>, Vec<bool>), TranslateError> {
+    let v: serde_json::Value =
+        serde_json::from_str(body).map_err(|e| TranslateError::Answer(e.to_string()))?;
+    let lines = v
+        .get("lines")
+        .and_then(|l| l.as_array())
+        .ok_or_else(|| TranslateError::Answer("no lines".into()))?;
+    if lines.len() != sent.len() {
+        return Err(TranslateError::Answer(format!(
+            "{} lines for {} sent",
+            lines.len(),
+            sent.len()
+        )));
+    }
+    let detected = v
+        .get("detectedLang")
+        .and_then(|d| d.as_str())
+        .unwrap_or_default();
+    if same_language(detected, target) {
+        return Ok((vec![None; sent.len()], vec![false; sent.len()]));
+    }
+    let mut out = Vec::with_capacity(sent.len());
+    let mut needs = Vec::with_capacity(sent.len());
+    for (orig, line) in sent.iter().zip(lines) {
+        let need = line
+            .get("needsTranslation")
+            .and_then(|n| n.as_bool())
+            .unwrap_or(true)
+            && !orig.trim().is_empty();
+        let tr = if need {
+            line.get("translation")
+                .and_then(|t| t.as_str())
+                .and_then(|t| keep_translation(orig, t))
+        } else {
+            None
+        };
+        out.push(tr);
+        needs.push(need);
+    }
+    Ok((out, needs))
+}
+
+/// One Unison request for `lines` (a batch).
+#[cfg(feature = "lyrics")]
+async fn unison_request(
+    lines: &[String],
+    target: &str,
+) -> Result<(Vec<Option<String>>, Vec<bool>), TranslateError> {
+    let client = crate::lyrics_providers::lyrics_client().map_err(TranslateError::Network)?;
+    let resp = client
+        .post(UNISON_TRANSLATE_URL)
+        .json(&serde_json::json!({ "lines": lines, "to": target }))
+        .send()
+        .await
+        .map_err(|e| TranslateError::Network(e.to_string()))?;
+    let status = resp.status();
+    if !status.is_success() {
+        return Err(TranslateError::Refused(status.as_u16()));
+    }
+    let body = resp
+        .text()
+        .await
+        .map_err(|e| TranslateError::Network(e.to_string()))?;
+    parse_unison(lines, &body, target)
+}
+
+/// Unison translations for every line, batched like Google's.
+#[cfg(feature = "lyrics")]
+async fn unison_translate(
+    lines: &[String],
+    target: &str,
+) -> Result<(Vec<Option<String>>, Vec<bool>), TranslateError> {
+    let mut out = Vec::with_capacity(lines.len());
+    let mut needs = Vec::with_capacity(lines.len());
+    for batch in batches(lines) {
+        let (tr, need) = unison_request(&batch, target).await?;
+        out.extend(tr);
+        needs.extend(need);
+    }
+    Ok((out, needs))
+}
+
+/// What [`translate_lines`] hands back: one result per sent line, in
+/// order (`None` = no translation for that line). `complete` is false
+/// when Google failed on Unison's leftovers: those `None`s mean "not
+/// known", so callers must not keep them as "needs none".
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Translated {
+    pub lines: Vec<Option<String>>,
+    pub complete: bool,
+}
+
+/// Translate `lines` into `target` (an offered code). Unison first;
+/// Google for the lines it left (a Google failure there keeps Unison's
+/// answer, incomplete) or for every line when Unison fails.
 #[cfg(feature = "lyrics")]
 pub async fn translate_lines(
     lines: Vec<String>,
     target: String,
+) -> Result<Translated, TranslateError> {
+    known_language(&target)
+        .ok_or_else(|| TranslateError::Answer(format!("unknown language {target}")))?;
+    match unison_translate(&lines, &target).await {
+        Ok((mut out, needs)) => {
+            let left: Vec<usize> = (0..lines.len())
+                .filter(|&i| needs[i] && out[i].is_none())
+                .collect();
+            if left.is_empty() {
+                return Ok(Translated {
+                    lines: out,
+                    complete: true,
+                });
+            }
+            let rest: Vec<String> = left.iter().map(|&i| lines[i].clone()).collect();
+            let complete = match google_translate_lines(rest, &target).await {
+                Ok(tr) => {
+                    for (i, t) in left.into_iter().zip(tr) {
+                        out[i] = t;
+                    }
+                    true
+                }
+                Err(e) => {
+                    crate::app_log::warn("translate", format!("google leftovers: {e}"));
+                    false
+                }
+            };
+            Ok(Translated {
+                lines: out,
+                complete,
+            })
+        }
+        Err(e) => {
+            crate::app_log::warn("translate", format!("unison: {e}"));
+            Ok(Translated {
+                lines: google_translate_lines(lines, &target).await?,
+                complete: true,
+            })
+        }
+    }
+}
+
+/// Google `gtx` translations for `lines`, one result per line.
+#[cfg(feature = "lyrics")]
+async fn google_translate_lines(
+    lines: Vec<String>,
+    target: &str,
 ) -> Result<Vec<Option<String>>, TranslateError> {
+    let target = target.to_string();
     let mut out: Vec<Option<String>> = vec![None; lines.len()];
     let mut at = 0usize;
     for batch in batches(&lines) {
@@ -280,6 +453,53 @@ pub async fn translate_lines(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unison_answers_read_per_line() {
+        let sent = s(&["Ciao amore", "OK", "", "Hello"]);
+        let body = r#"{"lines":[
+            {"translation":"Hello love","romanization":null,"needsTranslation":true},
+            {"translation":"OK","romanization":null,"needsTranslation":true},
+            {"translation":"","romanization":null,"needsTranslation":true},
+            {"translation":null,"romanization":null,"needsTranslation":false}
+        ],"detectedLang":"it","provider":"google-lyrics-translate","cached":true}"#;
+        let (tr, needs) = parse_unison(&sent, body, "en").unwrap();
+        assert_eq!(tr, vec![Some("Hello love".into()), None, None, None]);
+        // "OK" was needed but came back unchanged: Google may try it;
+        // the blank line and the English one are never needed.
+        assert_eq!(needs, vec![true, true, false, false]);
+    }
+
+    #[test]
+    fn unison_answer_in_the_target_or_misaligned() {
+        let sent = s(&["Hello", "World"]);
+        let same = r#"{"lines":[{"translation":"Hola","needsTranslation":true},
+            {"translation":"Mundo","needsTranslation":true}],"detectedLang":"es"}"#;
+        assert_eq!(
+            parse_unison(&sent, same, "es").unwrap(),
+            (vec![None, None], vec![false, false])
+        );
+        let short = r#"{"lines":[{"translation":"Hola","needsTranslation":true}]}"#;
+        assert!(matches!(
+            parse_unison(&sent, short, "es"),
+            Err(TranslateError::Answer(_))
+        ));
+        assert!(matches!(
+            parse_unison(&sent, "<html>", "es"),
+            Err(TranslateError::Answer(_))
+        ));
+    }
+
+    #[test]
+    fn provider_translation_matches_the_target_language() {
+        let mut map = std::collections::BTreeMap::new();
+        map.insert("en-US".to_string(), " Hello ".to_string());
+        map.insert("zh-Hant".to_string(), "你好".to_string());
+        assert_eq!(provider_translation(&map, "en"), Some("Hello"));
+        assert_eq!(provider_translation(&map, "zh-TW"), Some("你好"));
+        assert_eq!(provider_translation(&map, "zh-CN"), None);
+        assert_eq!(provider_translation(&map, "es"), None);
+    }
 
     fn s(v: &[&str]) -> Vec<String> {
         v.iter().map(|x| x.to_string()).collect()
@@ -353,7 +573,20 @@ mod tests {
         let got = translate_lines(s(&["Non mi tradiscon mai", "Sono i compagni"]), "en".into())
             .await
             .unwrap();
+        assert!(got.complete);
+        let got = got.lines;
         assert_eq!(got.len(), 2);
         assert!(got[0].is_some(), "{got:?}");
+    }
+
+    #[cfg(feature = "lyrics")]
+    #[tokio::test]
+    #[ignore = "network"]
+    async fn unison_and_google_each_translate_live() {
+        let lines = s(&["Non mi tradiscon mai", "Sono i compagni"]);
+        let (tr, _) = unison_translate(&lines, "en").await.unwrap();
+        assert!(tr[0].is_some(), "unison {tr:?}");
+        let tr = google_translate_lines(lines, "en").await.unwrap();
+        assert!(tr[0].is_some(), "google {tr:?}");
     }
 }

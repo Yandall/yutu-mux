@@ -8,11 +8,14 @@
 //!   (`lang_override`, `ctl lyrics translate-lang`), else the Settings
 //!   default (`lyrics_translate_lang` pref, empty = the app language).
 //!   A new default drops the run's pick.
-//! - Translations come from `yutu_core::lyrics_translate` (Google's free
-//!   endpoint), one job at a time, only for the lyrics on screen (the
-//!   playing song, plus a lyrics page opened for another song), only
-//!   while the switch is on. Started after every update
-//!   ([`AppState::translate_job_task`]), never in `view`.
+//! - Sources in order: the lyrics' own translation (Better Lyrics
+//!   TTML), saved translations (`lyric_translations` table, line keyed),
+//!   then `yutu_core::lyrics_translate` (Unison, Google for leftovers),
+//!   one job at a time, only for the lyrics on screen (the playing song,
+//!   plus a lyrics page opened for another song), only while the switch
+//!   is on. Started after every update
+//!   ([`AppState::translate_job_task`]), never in `view`. Answers are
+//!   saved (an incomplete one keeps only its translated lines).
 //! - Lines are keyed by language then trimmed line text; `None` = no
 //!   translation (already in that language). A failed job marks its
 //!   lyrics (`failed`, with why) and they rest for
@@ -61,7 +64,7 @@ pub enum TranslateMsg {
         lang: String,
         key: String,
         sent: Vec<String>,
-        result: Result<Vec<Option<String>>, TranslateError>,
+        result: Result<yutu_core::lyrics_translate::Translated, TranslateError>,
     },
 }
 
@@ -127,6 +130,23 @@ pub(crate) fn lines_to_translate(lyrics: &yutu_core::LyricsResult) -> Vec<String
         }
     }
     out
+}
+
+/// The lyrics' own translations into `lang` (Better Lyrics TTML),
+/// trimmed line text keyed, for the lines that ship one.
+pub(crate) fn own_translations(
+    lyrics: &yutu_core::LyricsResult,
+    lang: &str,
+) -> Vec<(String, Option<String>)> {
+    lyrics
+        .synced
+        .iter()
+        .filter_map(|l| {
+            let tr = yutu_core::lyrics_translate::provider_translation(&l.translations, lang)?;
+            let line = l.text.trim();
+            (!line.is_empty()).then(|| (line.to_string(), Some(tr.to_string())))
+        })
+        .collect()
 }
 
 /// A note (romaji and/or translation, one per `\n`) broken like a
@@ -211,15 +231,17 @@ impl AppState {
     }
 
     /// Start a translate job when the switch is on, none runs and the
-    /// lyrics on screen have untranslated lines. Builds without the
-    /// `lyrics` feature never start one.
+    /// lyrics on screen have untranslated lines. The lyrics' own
+    /// translations (Better Lyrics TTML) and the ones saved on disk
+    /// fill the map first; only what is still missing goes online.
+    /// Builds without the `lyrics` feature never start one.
     pub(crate) fn translate_job_task(&mut self) -> Option<iced::Task<Message>> {
-        if !self.translate.on || self.translate.running {
+        if !self.translate.on || self.translate.running || !cfg!(feature = "lyrics") {
             return None;
         }
         let lang = self.translate_lang().to_string();
         let known = self.translate.lines.get(&lang);
-        let (key, missing) =
+        let (key, missing, own) =
             self.translate_targets().into_iter().find_map(|id| {
                 let (provider, lyrics) = self.lyrics_display_entry(&id)?;
                 if lyrics.instrumental {
@@ -236,8 +258,33 @@ impl AppState {
                     .into_iter()
                     .filter(|l| known.is_none_or(|k| !k.contains_key(l)))
                     .collect();
-                (!missing.is_empty()).then_some((key, missing))
+                let own = own_translations(lyrics, &lang);
+                (!missing.is_empty()).then_some((key, missing, own))
             })?;
+        let total: usize = self.translate.lines.values().map(HashMap::len).sum();
+        if total > TRANSLATED_LINES_CAP {
+            self.translate.lines.clear();
+        }
+        let map = self.translate.lines.entry(lang.clone()).or_default();
+        map.extend(own);
+        let mut missing: Vec<String> = missing
+            .into_iter()
+            .filter(|l| !map.contains_key(l))
+            .collect();
+        if !missing.is_empty() {
+            if let Ok(store) = LibraryStore::open(&self.library_path) {
+                let saved = store.cached_translations(&lang, &missing);
+                missing.retain(|l| !saved.contains_key(l));
+                map.extend(saved);
+            }
+        }
+        if missing.is_empty() {
+            // Filled without a request: rows changed height.
+            return self.lyrics_follow.then(|| {
+                self.lyrics_follow_at = None;
+                self.lyric_follow_task()
+            });
+        }
         #[cfg(feature = "lyrics")]
         {
             self.translate.running = true;
@@ -257,7 +304,7 @@ impl AppState {
         }
         #[cfg(not(feature = "lyrics"))]
         {
-            let _ = (key, missing);
+            let _ = key;
             None
         }
     }
@@ -307,16 +354,20 @@ impl AppState {
             } => {
                 self.translate.running = false;
                 match result {
-                    Ok(got) if got.len() == sent.len() => {
-                        let total: usize = self.translate.lines.values().map(HashMap::len).sum();
-                        if total > TRANSLATED_LINES_CAP {
-                            self.translate.lines.clear();
+                    Ok(got) if got.lines.len() == sent.len() => {
+                        let rows: Vec<(String, Option<String>)> =
+                            sent.into_iter().zip(got.lines).collect();
+                        // Unknown lines of an incomplete answer are not
+                        // "needs none": only what is sure goes to disk.
+                        let sure: Vec<_> = rows
+                            .iter()
+                            .filter(|(_, tr)| got.complete || tr.is_some())
+                            .cloned()
+                            .collect();
+                        if let Ok(store) = LibraryStore::open(&self.library_path) {
+                            let _ = store.save_translations(&lang, &sure);
                         }
-                        self.translate
-                            .lines
-                            .entry(lang)
-                            .or_default()
-                            .extend(sent.into_iter().zip(got));
+                        self.translate.lines.entry(lang).or_default().extend(rows);
                         if self.translate.failed.as_ref().is_some_and(|f| f.key == key) {
                             self.translate.failed = None;
                         }

@@ -373,12 +373,22 @@ impl AppState {
         }
         // Default first so its arrival (and any error log) reads as the
         // primary; the others ride along for instant stepper switches.
+        let first = self.lyrics_provider;
         let others = LyricsProvider::all()
             .into_iter()
-            .filter(|p| *p != self.lyrics_provider);
-        for provider in std::iter::once(self.lyrics_provider).chain(others) {
+            .filter(move |p| *p != first);
+        // Lyrics saved on disk (`lyric_cache`) answer without a request.
+        let store = LibraryStore::open(&self.library_path).ok();
+        for provider in std::iter::once(first).chain(others) {
             let key = (t.id.clone(), provider);
             if self.lyrics_cache.contains_key(&key) || self.lyrics_loading.contains(&key) {
+                continue;
+            }
+            if let Some(saved) = store
+                .as_ref()
+                .and_then(|s| s.cached_lyrics(&t.id, provider.as_pref()))
+            {
+                self.cache_lyrics(t.id.clone(), saved, provider);
                 continue;
             }
             self.lyrics_loading.insert(key);
@@ -387,6 +397,24 @@ impl AppState {
         // Credits ride along: the lyrics views end with them.
         tasks.extend(self.credits_fetch(&t.id));
         tasks
+    }
+
+    /// Keep found lyrics on disk (`lyric_cache`): the next time the song
+    /// plays they answer without a request. Empty answers are not kept.
+    pub(crate) fn save_lyrics_to_disk(
+        &self,
+        track_id: &str,
+        provider: LyricsProvider,
+        lyrics: &yutu_core::LyricsResult,
+    ) {
+        let found =
+            lyrics.instrumental || !lyrics.synced.is_empty() || !lyrics.plain.trim().is_empty();
+        if !found {
+            return;
+        }
+        if let Ok(store) = LibraryStore::open(&self.library_path) {
+            let _ = store.save_lyrics(track_id, provider.as_pref(), lyrics);
+        }
     }
 
     /// Record a play in history, capped: Home picks read the last 8,

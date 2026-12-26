@@ -324,7 +324,7 @@ impl LibraryStore {
     /// instead of one per statement. Multi-row playlist writes ran one
     /// transaction per row on the event thread, stalling it long enough
     /// on large lists that the app looked frozen. Rolls back on error.
-    fn with_tx(&self, f: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
+    pub(crate) fn with_tx(&self, f: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
         self.conn
             .execute_batch("BEGIN IMMEDIATE")
             .map_err(|e| e.to_string())?;
@@ -391,6 +391,7 @@ impl LibraryStore {
         // One-time cleanup: pre-release installs may hold a `downloads`
         // table from the removed offline-download surface.
         let _ = self.conn.execute_batch("DROP TABLE IF EXISTS downloads");
+        self.migrate_lyric_caches()?;
         self.conn
             .execute_batch(
                 "CREATE TABLE IF NOT EXISTS queue_items(

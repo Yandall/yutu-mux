@@ -717,6 +717,7 @@ impl AppState {
                 self.lyrics_loading.remove(&(track_id.clone(), provider));
                 match result {
                     Ok(lyrics) => {
+                        self.save_lyrics_to_disk(&track_id, provider, &lyrics);
                         self.cache_lyrics(track_id, lyrics, provider);
                     }
                     Err(e) => {

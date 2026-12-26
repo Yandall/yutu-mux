@@ -13,6 +13,8 @@
 //!   takes milliseconds, and the page cache keeps it warm.
 //! - Romaji is computed when lyrics land (or when the option turns
 //!   on), never in `view`: views read `romaji_line` lookups only.
+//!   Generated lines are saved (`lyric_romaji` table, keyed by
+//!   `ROMAJI_CACHE_VERSION`) and read back before any dictionary load.
 //! - Only songs whose lyrics contain kana are romanized; lines with no
 //!   Japanese characters get no second line.
 //! - A provider's own romanization (`LyricLine::romanized`, Better
@@ -270,6 +272,10 @@ impl AppState {
             {
                 return None;
             }
+            self.romaji_from_disk();
+            if self.romaji_queue.is_empty() && self.romaji_dict_checked {
+                return None;
+            }
             self.romaji_setup = RomajiSetup::Preparing;
             self.romaji_dict_checked = true;
             let lines = std::mem::take(&mut self.romaji_queue);
@@ -308,6 +314,49 @@ impl AppState {
         None
     }
 
+    /// Queued lines with romaji saved on disk (`lyric_romaji` table)
+    /// take it from there and leave the queue: only the rest needs the
+    /// dictionary (none left, and none is loaded).
+    #[cfg(feature = "romaji")]
+    fn romaji_from_disk(&mut self) {
+        if self.romaji_queue.is_empty() {
+            return;
+        }
+        let Ok(store) = LibraryStore::open(&self.library_path) else {
+            return;
+        };
+        let saved =
+            store.cached_romaji(yutu_core::romaji::ROMAJI_CACHE_VERSION, &self.romaji_queue);
+        if saved.is_empty() {
+            return;
+        }
+        self.romaji_queue.retain(|l| !saved.contains_key(l));
+        for (line, entry) in saved {
+            let romaji = entry.map(|(text, words)| RomajiLine {
+                text,
+                source: RomajiSource::Dictionary,
+                words,
+            });
+            self.keep_generated_romaji(line, romaji);
+        }
+    }
+
+    /// Store generated romaji for `line` unless the provider's own
+    /// romanization holds it (it may have landed while a job ran).
+    #[cfg(feature = "romaji")]
+    fn keep_generated_romaji(&mut self, line: String, romaji: Option<RomajiLine>) {
+        let provider = matches!(
+            self.romaji_lines.get(&line),
+            Some(Some(RomajiLine {
+                source: RomajiSource::Provider,
+                ..
+            }))
+        );
+        if !provider {
+            self.romaji_lines.insert(line, romaji);
+        }
+    }
+
     /// `Message::SetLyricsRomaji`: flip the switch, persist, queue what
     /// is cached (the job runs after the message).
     pub(crate) fn set_lyrics_romaji(&mut self, on: bool) {
@@ -337,19 +386,23 @@ impl AppState {
         match result {
             Ok(batch) => {
                 self.romaji_setup = RomajiSetup::Idle;
-                for (line, romaji) in batch {
-                    // The provider's own romanization keeps its line (it
-                    // may have landed while the job ran).
-                    let provider = matches!(
-                        self.romaji_lines.get(&line),
-                        Some(Some(RomajiLine {
-                            source: RomajiSource::Provider,
-                            ..
-                        }))
-                    );
-                    if !provider {
-                        self.romaji_lines.insert(line, romaji);
+                // Saved for next time: the same lines need no dictionary.
+                let rows: Vec<(String, yutu_core::lyric_cache::CachedRomaji)> = batch
+                    .iter()
+                    .map(|(line, r)| {
+                        (
+                            line.clone(),
+                            r.as_ref().map(|r| (r.text.clone(), r.words.clone())),
+                        )
+                    })
+                    .collect();
+                if !rows.is_empty() {
+                    if let Ok(store) = LibraryStore::open(&self.library_path) {
+                        let _ = store.save_romaji(yutu_core::romaji::ROMAJI_CACHE_VERSION, &rows);
                     }
+                }
+                for (line, romaji) in batch {
+                    self.keep_generated_romaji(line, romaji);
                 }
             }
             Err(e) => {

@@ -89,8 +89,11 @@
   token) answers and the check rests (`check_backoff`). Never show a
   window or prompt for it. Session file `<data>/better-lyrics-session`
   (`0600`), renewed an hour early, dropped on 401/403. Spicy Lyrics
-  answers are ignored (30-day storage terms). Better Lyrics' `/translate`
-  (a Google relay) stays unused: translations go to Google directly. TTML word spans and QRC syllables become
+  answers are ignored (30-day storage terms). Translations: the TTML's
+  own `<translations>` (`LyricLine::translations`, by language), then
+  Unison's `POST /translate`, Google only for what it leaves (see Lyrics
+  translation). Never Google's extension-only endpoints (`clients5`,
+  `dict-chrome-ex`): that is posing as another client. TTML word spans and QRC syllables become
   `LyricLine::words`, transliterations `romanized`. No
   Genius/Musixmatch for MVP.
 - No mock data in the app. Real search, real click-to-play, real queue.
@@ -363,11 +366,16 @@
   empty = the app language via `target_for_ui_language`). The menu
   keeps it to one row (`translate_menu_row`: label, warning icon when
   the last job failed with the reason in its tooltip, language button,
-  switch); `np_menu_width` measures it. Google Translate's free
-  anonymous `gtx` endpoint, lines joined by newlines in one POST per
-  batch, a misaligned answer split in halves until the parts line up
-  (never one request per line: Google rate limits); only the lyric
-  text and target go out. One job at a time, only for the lyrics on
+  switch); `np_menu_width` measures it. Sources in order: the
+  lyrics' own translation (`own_translations`, Better Lyrics TTML), the
+  saved ones (`lyric_translations`), Unison's translate service (JSON
+  lines + target, one POST per batch, `needsTranslation` honored), then
+  Google Translate's free anonymous `gtx` endpoint only for Unison's
+  leftovers or when Unison fails (lines joined by newlines, a
+  misaligned answer split in halves until the parts line up, never one
+  request per line: Google rate limits); only the lyric text and target
+  go out. Answers are saved (`Translated::complete` false: only the
+  translated lines). One job at a time, only for the lyrics on
   screen, started after every update (`translate_job_task`), never in
   `view`; a failure (`TranslateError`: network, refused, unreadable)
   rests those lyrics `TRANSLATE_RETRY_SECS`, or until the switch or
@@ -377,6 +385,15 @@
   `note_sung_levels` keeps the translation lit), so every lyrics view
   and row height counts it. The dropdown forwards its menu's own
   overlays (tooltips in menus show).
+- **Lyrics caches on disk** (`yutu_core::lyric_cache`, tables in the
+  library db): found lyrics per (track, provider) for
+  `LYRICS_CACHE_TTL_SECS` (read in `start_lyrics_fetch` before any
+  request, saved on `LyricsReady`; misses never kept), translations
+  per (language, line) with `NULL` = needs none, generated romaji per
+  (`ROMAJI_CACHE_VERSION`, line) with its word ranges, read before the
+  dictionary loads (bump the version with the dictionary or the
+  joining rules). `prune_lyric_caches` once per launch (TTL, other
+  romaji versions, row cap).
 - **Word-by-word lyrics** (`karaoke.rs`): lines with `words` (their
   texts joined always spell the line) sweep only on the current verse:
   a soft edge `KARAOKE_EDGE_CHARS` wide fills the sung word like a

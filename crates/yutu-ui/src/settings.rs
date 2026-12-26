@@ -628,6 +628,7 @@ impl AppState {
                     l.lyrics_translate_hint(),
                     l.lyrics_translate_default(),
                     "Google Translate".into(),
+                    "Better Lyrics".into(),
                 ]);
                 words.extend(
                     yutu_core::lyrics_translate::TRANSLATE_LANGUAGES

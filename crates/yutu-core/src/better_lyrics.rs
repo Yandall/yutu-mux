@@ -294,6 +294,7 @@ pub(crate) fn parse_ttml(input: &str) -> Result<TtmlLyrics, String> {
         return Err("better lyrics: no lyrics found".to_string());
     };
     let romanized = transliterations(&doc);
+    let translated = translations(&doc);
 
     struct Read {
         start: Option<u64>,
@@ -343,6 +344,9 @@ pub(crate) fn parse_ttml(input: &str) -> Result<TtmlLyrics, String> {
                 words,
                 romanized: roman,
                 romanized_words: roman_words,
+                translations: attr(p, "key")
+                    .and_then(|k| translated.get(k).cloned())
+                    .unwrap_or_default(),
             },
             new_stanza,
         });
@@ -375,6 +379,44 @@ pub(crate) fn parse_ttml(input: &str) -> Result<TtmlLyrics, String> {
         out.push(r.line);
     }
     Ok(TtmlLyrics::Synced(out))
+}
+
+/// Translated line texts by `itunes:key`, then language, from the
+/// head's `<translations>` (first translation wins per key and
+/// language; a translation equal to the line is still kept, the UI
+/// drops it).
+fn translations(
+    doc: &roxmltree::Document<'_>,
+) -> HashMap<String, std::collections::BTreeMap<String, String>> {
+    let mut out: HashMap<String, std::collections::BTreeMap<String, String>> = HashMap::new();
+    for t in doc
+        .descendants()
+        .filter(|n| n.is_element() && n.tag_name().name() == "translation")
+    {
+        let Some(lang) = t
+            .attribute(("http://www.w3.org/XML/1998/namespace", "lang"))
+            .or_else(|| attr(t, "lang"))
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+        else {
+            continue;
+        };
+        for item in t.children().filter(|n| n.is_element()) {
+            let Some(key) = attr(item, "for") else {
+                continue;
+            };
+            let mut parts = LineParts::default();
+            collect_parts(item, &mut parts);
+            let (text, _) = assemble(&parts.pieces);
+            if !text.is_empty() {
+                out.entry(key.to_string())
+                    .or_default()
+                    .entry(lang.to_string())
+                    .or_insert(text);
+            }
+        }
+    }
+    out
 }
 
 /// Romanized line text by `itunes:key`, from the head's
@@ -735,6 +777,38 @@ mod tests {
         assert_eq!(lines[1].text, "해요");
         assert_eq!(lines[1].romanized.as_deref(), Some("haeyo"));
         assert_eq!(lines[2].romanized, None);
+    }
+
+    #[test]
+    fn ttml_translations_land_on_their_lines_by_language() {
+        let doc = r#"<tt xmlns="http://www.w3.org/ns/ttml" xmlns:itunes="http://music.apple.com/lyric-ttml-internal">
+  <head><metadata><iTunesMetadata xmlns="http://music.apple.com/lyric-ttml-internal">
+    <translations>
+      <translation xml:lang="en"><text for="L1">Love</text></translation>
+      <translation xml:lang="es"><text for="L1">Amor</text><text for="L2">Te quiero</text></translation>
+    </translations>
+  </iTunesMetadata></metadata></head>
+  <body><div>
+    <p begin="1.0" end="2.0" itunes:key="L1">사랑</p>
+    <p begin="3.0" end="4.0" itunes:key="L2">해요</p>
+    <p begin="5.0" end="6.0">love</p>
+  </div></body>
+</tt>"#;
+        let TtmlLyrics::Synced(lines) = parse_ttml(doc).unwrap() else {
+            panic!("expected synced lines");
+        };
+        assert_eq!(
+            lines[0].translations.get("en").map(String::as_str),
+            Some("Love")
+        );
+        assert_eq!(
+            lines[0].translations.get("es").map(String::as_str),
+            Some("Amor")
+        );
+        assert_eq!(lines[1].translations.len(), 1);
+        assert!(lines[2].translations.is_empty(), "no key, no translation");
+        // The translation never leaks into the sung text.
+        assert_eq!(lines[0].text, "사랑");
     }
 
     #[test]

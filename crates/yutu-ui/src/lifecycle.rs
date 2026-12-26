@@ -631,6 +631,9 @@ impl AppState {
                 store.get_pref("lyrics_romaji").unwrap_or(None).as_deref() == Some("1");
             state.np_tabs.load_lyrics_size(&store);
             state.translate.load(&store);
+            // Saved lyrics, translations and romaji: expired rows and old
+            // dictionary versions go, once per launch.
+            let _ = store.prune_lyric_caches(yutu_core::romaji::ROMAJI_CACHE_VERSION);
             state.better_lyrics_full = store
                 .get_pref("better_lyrics_full")
                 .unwrap_or(None)

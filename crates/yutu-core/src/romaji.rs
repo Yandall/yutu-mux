@@ -155,6 +155,12 @@ mod kana {
 
 pub use kana::to_romaji as kana_to_romaji;
 
+/// Version of saved romaji (`lyric_cache`): the dictionary folder plus
+/// a rules revision. Bump the revision whenever the joining or spelling
+/// rules change, and the dictionary part with `BUILT_DIR`: rows of any
+/// other version are dropped at the next launch.
+pub const ROMAJI_CACHE_VERSION: &str = "unidic-lindera-7.0.0/r1";
+
 /// Lyrics count as Japanese when any kana appears (kanji alone could be
 /// Chinese, which this romanizer would misread).
 pub fn is_japanese(text: &str) -> bool {
@@ -191,7 +197,7 @@ pub struct Morpheme {
 /// One word of a romaji line and the characters of the original line
 /// it reads (`from..to`, char indexes). The words' texts joined spell
 /// the romaji line exactly (separators ride on the word before them).
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub struct RomajiWord {
     pub text: String,
     pub from: usize,

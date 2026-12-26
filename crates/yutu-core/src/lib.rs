@@ -22,6 +22,7 @@ mod innertube_tests;
 pub mod library;
 #[cfg(test)]
 mod library_tests;
+pub mod lyric_cache;
 pub mod lyrics_providers;
 #[cfg(test)]
 mod lyrics_tests;

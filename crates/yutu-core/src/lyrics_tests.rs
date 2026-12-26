@@ -297,6 +297,7 @@ fn sung_levels_sweep_a_soft_edge_through_the_current_word() {
         ],
         romanized: None,
         romanized_words: Vec::new(),
+        ..Default::default()
     };
     let at = |ms| line.sung_levels(ms, 2.0, 300.0).unwrap();
     assert_eq!(at(500).len(), 10, "one level per char");
@@ -331,6 +332,7 @@ fn sung_levels_sweep_a_soft_edge_through_the_current_word() {
         }],
         romanized: None,
         romanized_words: Vec::new(),
+        ..Default::default()
     };
     let lit = |ms| quick.sung_levels(ms, 2.0, 300.0).unwrap()[0];
     assert!(lit(80) < 0.3, "not lit at the end of an 80ms word");

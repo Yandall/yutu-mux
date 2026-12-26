@@ -11060,6 +11060,7 @@ fn layout_snapshots() {
                             yutu_core::LyricLine {
                                 start_ms: start,
                                 text: (*v).into(),
+                                translations: Default::default(),
                                 words: parts
                                     .iter()
                                     .enumerate()
@@ -11133,6 +11134,7 @@ fn layout_snapshots() {
                         synced.push(yutu_core::LyricLine {
                             start_ms: start,
                             text: text.clone(),
+                            translations: Default::default(),
                             words: jp.iter().enumerate().map(|(k, w)| timed(k, w)).collect(),
                             romanized: provider.then(|| romaji.clone()),
                             romanized_words: if provider {
@@ -18827,6 +18829,7 @@ fn karaoke_state() -> AppState {
             synced: vec![yutu_core::LyricLine {
                 start_ms: 1_000,
                 text: "Hello road".into(),
+                translations: Default::default(),
                 words: vec![
                     yutu_core::LyricWord {
                         start_ms: 1_000,

@@ -92,7 +92,10 @@ fn land(s: &mut AppState, lang: &str, lines: &[(&str, Option<&str>)]) {
             lang: lang.into(),
             key: String::new(),
             sent: lines.iter().map(|(l, _)| l.to_string()).collect(),
-            result: Ok(lines.iter().map(|(_, t)| t.map(str::to_string)).collect()),
+            result: Ok(yutu_core::lyrics_translate::Translated {
+                lines: lines.iter().map(|(_, t)| t.map(str::to_string)).collect(),
+                complete: true,
+            }),
         },
     );
 }
@@ -316,4 +319,124 @@ fn the_translation_follows_a_sweeping_romaji_fully_lit() {
     };
     // No romaji: no sweep to follow.
     assert_eq!(s.note_sung_levels(&line, Some(&[0.5; 20])), None);
+}
+
+#[cfg(feature = "lyrics")]
+#[test]
+fn the_lyrics_own_translation_needs_no_request() {
+    let mut s = playing();
+    let key = (SONG.to_string(), LyricsProvider::Lrclib);
+    let lyrics = s.lyrics_cache.get_mut(&key).unwrap();
+    lyrics.synced[0]
+        .translations
+        .insert("en-US".into(), "Never betray me".into());
+    lyrics.synced[2]
+        .translations
+        .insert("en".into(), "Oh yeah".into());
+    translate(&mut s, TranslateMsg::SetOn(true));
+    assert!(!s.translate.running, "every line came with the lyrics");
+    assert_eq!(
+        s.translation_line("Non mi tradiscon mai"),
+        Some("Never betray me")
+    );
+    // Another language has none: that one goes online.
+    translate(&mut s, TranslateMsg::SetLanguage(Some("de".into())));
+    assert!(s.translate.running);
+}
+
+#[cfg(feature = "lyrics")]
+#[test]
+fn translations_are_saved_and_read_back_before_any_request() {
+    let path = db_path();
+    let mut s = state_at(&path);
+    s.translate.on = true;
+    land(
+        &mut s,
+        "en",
+        &[
+            ("Non mi tradiscon mai", Some("They never betray me")),
+            ("Oh yeah", None),
+        ],
+    );
+    // A later run: the same song translates from disk.
+    let mut s = playing();
+    s.library_path = path.clone();
+    translate(&mut s, TranslateMsg::SetOn(true));
+    assert!(!s.translate.running, "no request");
+    assert_eq!(
+        s.translation_line("Non mi tradiscon mai"),
+        Some("They never betray me")
+    );
+    // An incomplete answer keeps only its translated lines on disk.
+    translate(
+        &mut s,
+        TranslateMsg::Ready {
+            lang: "fr".into(),
+            key: String::new(),
+            sent: vec!["Uno".into(), "Due".into()],
+            result: Ok(yutu_core::lyrics_translate::Translated {
+                lines: vec![Some("Un".into()), None],
+                complete: false,
+            }),
+        },
+    );
+    let store = yutu_core::LibraryStore::open(&path).unwrap();
+    let saved = store.cached_translations("fr", &["Uno".into(), "Due".into()]);
+    assert_eq!(saved.len(), 1);
+    assert_eq!(saved["Uno"], Some("Un".into()));
+}
+
+#[cfg(any(feature = "lyrics", feature = "innertube"))]
+#[test]
+fn found_lyrics_are_saved_and_answer_the_next_fetch() {
+    let path = db_path();
+    let mut s = state_at(&path);
+    let lyrics = LyricsResult {
+        plain: "Ciao".into(),
+        synced: vec![LyricLine {
+            start_ms: 0,
+            text: "Ciao".into(),
+            ..Default::default()
+        }],
+        instrumental: false,
+    };
+    let _ = s.update(Message::LyricsReady {
+        track_id: SONG.into(),
+        provider: LyricsProvider::BetterLyrics,
+        result: Ok(lyrics.clone()),
+    });
+    let mut s = state_at(&path);
+    let _ = s.start_lyrics_fetch(track());
+    let key = (SONG.to_string(), LyricsProvider::BetterLyrics);
+    assert_eq!(s.lyrics_cache.get(&key), Some(&lyrics));
+    assert!(!s.lyrics_loading.contains(&key), "no request for it");
+    #[cfg(feature = "lyrics")]
+    assert!(
+        s.lyrics_loading
+            .contains(&(SONG.to_string(), LyricsProvider::Lrclib)),
+        "the others still fetch"
+    );
+}
+
+#[cfg(feature = "romaji")]
+#[test]
+fn saved_romaji_skips_the_dictionary() {
+    let path = db_path();
+    let store = yutu_core::LibraryStore::open(&path).unwrap();
+    store
+        .save_romaji(
+            yutu_core::romaji::ROMAJI_CACHE_VERSION,
+            &[(
+                "君の名は".into(),
+                Some(("kimi no na wa".into(), Vec::new())),
+            )],
+        )
+        .unwrap();
+    let mut s = state_at(&path);
+    s.lyrics_romaji = true;
+    s.romaji_dict_checked = true;
+    s.romaji_queue = vec!["君の名は".into()];
+    assert!(s.romaji_job_task().is_none(), "no dictionary job");
+    assert!(s.romaji_queue.is_empty());
+    assert_eq!(s.romaji_line("君の名は"), Some("kimi no na wa"));
 }
