@@ -3,7 +3,8 @@
 //! face's own bounds (below it, viewport-clamped), never from the cursor.
 //! Open state lives in the app (like the menus); this only owns placement.
 //! Dismissal stays top-level (fullscreen scrim + Esc), exactly like the
-//! context menus, so outside clicks land underneath as before.
+//! context menus, so outside clicks land underneath as before. The
+//! open card gets the shared menu drop shadow (`theme::draw_menu_shadow`).
 
 use iced::advanced::layout::{self, Layout, Node};
 use iced::advanced::mouse;
@@ -260,6 +261,8 @@ where
         cursor: mouse::Cursor,
     ) {
         let child = layout.children().next().unwrap();
+        // Every dropdown menu floats with the shared menu shadow.
+        crate::theme::draw_menu_shadow(renderer, child.bounds());
         self.menu.as_widget().draw(
             self.tree,
             renderer,

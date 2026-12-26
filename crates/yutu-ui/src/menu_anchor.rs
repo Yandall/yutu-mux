@@ -8,7 +8,6 @@
 //! soft drop shadow is drawn beneath it (outside the scrollable, which
 //! would clip it).
 
-use crate::theme::tk;
 // A menu keeps this width even when the margins would squeeze it (it
 // gives up the side margins first on a very narrow window).
 use crate::widgets::MENU_MIN_W;
@@ -17,7 +16,7 @@ use iced::advanced::mouse;
 use iced::advanced::overlay;
 use iced::advanced::renderer;
 use iced::advanced::widget::{self, Tree};
-use iced::advanced::{Clipboard, Renderer as _, Shell};
+use iced::advanced::{Clipboard, Shell};
 use iced::{Element, Event, Length, Point, Rectangle, Size, Vector};
 
 /// Gap kept between a menu and the window edges when there is room.
@@ -105,21 +104,7 @@ where
         viewport: &Rectangle,
     ) {
         if let Some(child) = layout.children().next() {
-            if tk().shape.shadows {
-                renderer.fill_quad(
-                    renderer::Quad {
-                        bounds: child.bounds(),
-                        border: iced::Border::default().rounded(tk().shape.card),
-                        shadow: iced::Shadow {
-                            color: tk().shadow.scale_alpha(0.5),
-                            offset: Vector::new(0.0, 6.0),
-                            blur_radius: 20.0,
-                        },
-                        snap: true,
-                    },
-                    tk().surface,
-                );
-            }
+            crate::theme::draw_menu_shadow(renderer, child.bounds());
             self.content.as_widget().draw(
                 &tree.children[0],
                 renderer,

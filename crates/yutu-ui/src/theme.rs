@@ -196,6 +196,41 @@ pub(crate) fn soft_shadow(alpha: f32, blur: f32) -> iced::Shadow {
     }
 }
 
+/// Drop shadow under a floating menu card. The menu primitives
+/// (`menu_anchor` for cursor menus, `dropdown` for button menus) draw
+/// it beneath every card themselves, so menu cards never set one.
+pub(crate) fn menu_shadow() -> iced::Shadow {
+    if tk().shape.shadows {
+        iced::Shadow {
+            color: tk().shadow.scale_alpha(0.5),
+            offset: iced::Vector::new(0.0, 6.0),
+            blur_radius: 20.0,
+        }
+    } else {
+        iced::Shadow::default()
+    }
+}
+
+/// Paints [`menu_shadow`] under a menu card at `bounds` (nothing when
+/// the theme turns shadows off). Call it before drawing the card.
+pub(crate) fn draw_menu_shadow<R: iced::advanced::Renderer>(
+    renderer: &mut R,
+    bounds: iced::Rectangle,
+) {
+    if !tk().shape.shadows {
+        return;
+    }
+    renderer.fill_quad(
+        iced::advanced::renderer::Quad {
+            bounds,
+            border: iced::Border::default().rounded(tk().shape.card),
+            shadow: menu_shadow(),
+            snap: true,
+        },
+        tk().surface,
+    );
+}
+
 /// Content drawn over cover art or video (play overlays, the mini
 /// player's art glow): always white, whatever the theme, because the
 /// art underneath is not a theme surface.
@@ -400,8 +435,9 @@ pub(crate) fn page_backdrop_veil(
 }
 
 /// Popup menu over a card (a selector inside a dialog): the menu
-/// surface, outlined, with a drop shadow so it reads as above the card.
-pub(crate) fn raised_menu_bg(_: &iced::Theme) -> iced::widget::container::Style {
+/// surface, outlined. No shadow of its own: the menu primitives draw
+/// it (see [`menu_shadow`]).
+pub(crate) fn raised_menu_surface(_: &iced::Theme) -> iced::widget::container::Style {
     iced::widget::container::Style {
         background: Some(iced::Background::Color(tk().menu)),
         border: iced::Border {
@@ -409,8 +445,16 @@ pub(crate) fn raised_menu_bg(_: &iced::Theme) -> iced::widget::container::Style 
             width: 1.0,
             radius: tk().shape.card.into(),
         },
-        shadow: soft_shadow(0.45, 14.0),
         ..Default::default()
+    }
+}
+
+/// [`raised_menu_surface`] plus a drop shadow, for popups that do not
+/// go through a menu primitive (the volume card).
+pub(crate) fn raised_menu_bg(t: &iced::Theme) -> iced::widget::container::Style {
+    iced::widget::container::Style {
+        shadow: soft_shadow(0.45, 14.0),
+        ..raised_menu_surface(t)
     }
 }
 

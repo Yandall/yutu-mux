@@ -252,6 +252,8 @@
 
 ### Fixed
 
+- The Now Playing menu, account menu and playlist sort menu now cast a
+  drop shadow, like the other menus (#239).
 - Clicking blank space inside a menu or dialog no longer closes it (#222).
 - Song menus no longer offer Play now for the song already playing (#222).
 - Full screen Now Playing hides the player bar while you drag a song (#222).

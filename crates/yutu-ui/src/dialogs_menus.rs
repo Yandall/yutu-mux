@@ -1762,7 +1762,7 @@ impl AppState {
             // Inside the Settings dialog the card would match the dialog's
             // own surface: there it takes the raised popup look.
             .style(if self.settings.open {
-                raised_menu_bg
+                raised_menu_surface
             } else {
                 card_bg
             })
