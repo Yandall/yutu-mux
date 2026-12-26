@@ -52,7 +52,7 @@ pub(crate) fn window_settings() -> iced::window::Settings {
     }
     // macOS: no title bar band. The content runs under a transparent
     // title bar and the traffic lights float in the window's top-left
-    // corner, above the left panel (`MAC_TOP_PAD`, `MAC_LIGHTS_INSET`).
+    // corner, in the top strip above the panels (`MAC_TOP_PAD`).
     // The window title still names the song in the Window menu and
     // Mission Control.
     #[cfg(target_os = "macos")]

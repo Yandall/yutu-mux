@@ -353,12 +353,10 @@ pub(crate) const PANEL_GAP: f32 = 8.0;
 /// transparent title bar with the traffic lights in its top-left corner
 /// (`window_settings`).
 pub(crate) const MAC_TITLEBAR: bool = cfg!(target_os = "macos");
-/// Smallest top padding under the transparent title bar, so header
-/// controls stay below the traffic lights' row.
-pub(crate) const MAC_TOP_PAD: f32 = 24.0;
-/// Extra top inset of the panel on the window's left: it starts below
-/// the traffic lights, which sit in the corner above it.
-pub(crate) const MAC_LIGHTS_INSET: f32 = 10.0;
+/// Smallest top padding under the transparent title bar: the traffic
+/// lights sit in this strip, and the header and both panels start
+/// below it at the same height (never one panel lower than the other).
+pub(crate) const MAC_TOP_PAD: f32 = 34.0;
 
 /// Close button's left edge inside the left panel (its content inset),
 /// so the traffic lights line up with the panel below them.

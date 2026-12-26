@@ -643,28 +643,23 @@ impl AppState {
                 .into()
         };
         let swapped = self.library_right();
-        // The panel on the window's left starts below the traffic
-        // lights (macOS), its floating background included.
-        let at_side = |panel: iced::Element<'a, Message>, on_right: bool, w: f32| {
+        let at_side = |panel: iced::Element<'a, Message>, on_right: bool| {
             let row: iced::Element<'a, Message> = if on_right {
                 row![Space::new().width(Fill), float(panel)]
                     .height(Fill)
                     .into()
             } else {
-                row![
-                    below_traffic_lights(float(panel), w),
-                    Space::new().width(Fill)
-                ]
-                .height(Fill)
-                .into()
+                row![float(panel), Space::new().width(Fill)]
+                    .height(Fill)
+                    .into()
             };
             row
         };
         if let Some(w) = left {
-            layers.push(at_side(self.sidebar_view_at(w), swapped, w));
+            layers.push(at_side(self.sidebar_view_at(w), swapped));
         }
         if let Some(w) = right {
-            layers.push(at_side(self.right_panel_view_at(w), !swapped, w));
+            layers.push(at_side(self.right_panel_view_at(w), !swapped));
         }
         Stack::with_children(layers).width(Fill).height(Fill).into()
     }
@@ -4529,16 +4524,12 @@ impl AppState {
         }
         if swapped && right_slot > 0.0 {
             main_children.push(slot(
-                below_traffic_lights(self.right_panel_view_at(right_slot), right_slot),
+                self.right_panel_view_at(right_slot),
                 chrome,
                 Keep::End,
             ));
         } else if !swapped && left_slot > 0.0 {
-            main_children.push(slot(
-                below_traffic_lights(self.sidebar_view_at(left_slot), left_slot),
-                chrome,
-                Keep::End,
-            ));
+            main_children.push(slot(self.sidebar_view_at(left_slot), chrome, Keep::End));
         }
         main_children.push(center);
         if swapped && left_slot > 0.0 {
@@ -5665,26 +5656,4 @@ pub(crate) fn window_drag_area<'a>(
         .on_press(Message::DragMainWindow)
         .on_double_click(Message::ZoomMainWindow)
         .into()
-}
-
-/// The panel on the window's left, `w` wide: on macOS it starts
-/// `MAC_LIGHTS_INSET` lower so the traffic lights sit in the corner
-/// above it, and that strip moves the window. Elsewhere unchanged.
-pub(crate) fn below_traffic_lights(
-    panel: iced::Element<'_, Message>,
-    w: f32,
-) -> iced::Element<'_, Message> {
-    if !MAC_TITLEBAR {
-        return panel;
-    }
-    iced::widget::column![
-        window_drag_area(
-            iced::widget::Space::new()
-                .width(iced::Length::Fixed(w))
-                .height(iced::Length::Fixed(MAC_LIGHTS_INSET))
-        ),
-        panel
-    ]
-    .height(iced::Length::Fill)
-    .into()
 }
