@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.0 - 2026-12-26
+
 ### Added
 
 - Lyrics translation: a translated line under each lyric line, from the

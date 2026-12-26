@@ -303,7 +303,7 @@ published `.sha256` files are integrity checks, not signatures.
 ## 7. Version-bump checklist (next release)
 
 There are SIX `Cargo.toml` version fields (the binary crate counts
-too); today all read `0.3.0`:
+too); today all read `0.4.0`:
 
 1. `Cargo.toml` (binary `yutu-mux`)
 2. `crates/yutu-core/Cargo.toml`
