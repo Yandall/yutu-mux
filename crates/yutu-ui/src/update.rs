@@ -732,64 +732,41 @@ impl AppState {
                     }
                 }
             }
-            Message::SetLyricsProvider(provider) => {
-                self.sort_menu = None;
-                if self.lyrics_provider != provider {
-                    self.lyrics_provider = provider;
-                    self.persist_lyrics_provider();
-                    self.publish_mpris();
-                }
-                // Every provider preloads at song start, so switching is
-                // instant when cached; fetch here only tops up whatever
-                // is still missing (e.g. an earlier failure).
-                #[cfg(any(feature = "lyrics", feature = "innertube"))]
-                {
-                    let target = match &self.route {
-                        Route::Lyrics(id) => Some(id.clone()),
-                        _ => self.queue.current().map(|t| t.id.clone()),
-                    };
-                    if let Some(id) = target {
-                        if let Some(t) = self.find_track(&id) {
-                            let tasks = self.start_lyrics_fetch(t);
-                            if !tasks.is_empty() {
-                                self.status = self.language.fetching_lyrics(provider.label());
-                                return iced::Task::batch(tasks);
-                            }
-                        }
-                    }
-                }
-            }
             Message::CycleLyricsProvider(dir) => {
-                let next = if dir >= 0 {
-                    self.lyrics_provider.next()
-                } else {
-                    self.lyrics_provider.prev()
-                };
-                // Manual pick pins this track to strict display (no
-                // automatic fallback); fresh song loads stay automatic.
-                // The pin records the viewed track, not the provider:
-                // picking already makes it the default.
+                // Picking closes pick lists, but the Now Playing options
+                // menu stays open for more steps.
+                if self.sort_menu != Some(SelectMenu::NowPlaying) {
+                    self.sort_menu = None;
+                }
+                // A manual pick pins the viewed track to that provider
+                // (no automatic pick); fresh songs stay automatic.
                 let target = match &self.route {
                     Route::Lyrics(id) => Some(id.clone()),
                     _ => self.queue.current().map(|t| t.id.clone()),
                 };
-                if let Some(id) = target {
-                    self.lyrics_manual.insert(id);
-                    if self.lyrics_manual.len() > LYRICS_MANUAL_CAP {
-                        self.lyrics_manual.clear();
+                let Some(id) = target else {
+                    return iced::Task::none();
+                };
+                let shown = self.lyrics_shown_provider(&id);
+                let next = if dir >= 0 { shown.next() } else { shown.prev() };
+                if self.lyrics_manual.len() >= LYRICS_MANUAL_CAP {
+                    self.lyrics_manual.clear();
+                }
+                self.lyrics_manual.insert(id.clone(), next);
+                self.publish_mpris();
+                // Every provider preloads at song start, so switching is
+                // instant when cached; fetch here only tops up whatever
+                // is still missing (e.g. an earlier failure).
+                #[cfg(any(feature = "lyrics", feature = "innertube"))]
+                if let Some(t) = self.find_track(&id) {
+                    let tasks = self.start_lyrics_fetch(t);
+                    if !tasks.is_empty() {
+                        self.status = self.language.fetching_lyrics(next.label());
+                        return iced::Task::batch(tasks);
                     }
                 }
-                // Picking closes pick lists, but the Now Playing options
-                // menu stays open for more steps.
-                let menu = self.sort_menu.clone();
-                let task = self.update(Message::SetLyricsProvider(next));
-                if menu == Some(SelectMenu::NowPlaying) {
-                    self.sort_menu = menu;
-                }
-                return task;
             }
             Message::SetLyricsRomaji(on) => self.set_lyrics_romaji(on),
-            Message::SetBetterLyricsFull(on) => return self.set_better_lyrics_full(on),
             Message::SetReportPlays(on) => self.set_report_plays(on),
             Message::SetHideExplicit(on) => self.set_hide_explicit(on),
             Message::SetLogVolume(on) => self.set_log_volume(on),

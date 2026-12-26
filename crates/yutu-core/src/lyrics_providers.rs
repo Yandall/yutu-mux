@@ -395,6 +395,34 @@ pub struct LyricsResult {
     pub instrumental: bool,
 }
 
+impl LyricsResult {
+    /// How rich these lyrics are, for picking the provider to show:
+    /// word-by-word timing beats a provider's own romanization, which
+    /// beats line timing, which beats plain text (or an instrumental
+    /// mark). Nothing at all scores 0. Higher is richer.
+    pub fn richness(&self) -> u8 {
+        let mut score = 0;
+        if self.synced.iter().any(|l| !l.words.is_empty()) {
+            score |= 8;
+        }
+        if self.synced.iter().any(|l| l.romanized.is_some()) {
+            score |= 4;
+        }
+        if self.synced.iter().any(|l| !l.text.trim().is_empty()) {
+            score |= 2;
+        }
+        if !self.plain.trim().is_empty() || self.instrumental {
+            score |= 1;
+        }
+        score
+    }
+
+    /// Word-by-word timed: nothing a provider sends can beat it.
+    pub fn is_richest(&self) -> bool {
+        self.richness() >= 8
+    }
+}
+
 /// Parse an LRC timestamp tag body (without brackets) into milliseconds.
 ///
 /// Accepts `mm:ss`, `mm:ss.xx` (centiseconds, 2 digits) and `mm:ss.xxx`

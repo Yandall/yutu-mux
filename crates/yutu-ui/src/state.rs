@@ -419,8 +419,6 @@ pub enum SelectMenu {
     Sort(String),
     /// Settings language pick.
     Language,
-    /// Settings lyrics-provider pick.
-    LyricsProvider,
     /// Settings display-font pick.
     FontFamily,
     /// Settings theme pick, and the Follow system light/dark pair.
@@ -796,18 +794,13 @@ pub enum Message {
     OpenAlbum(String),
     OpenPlaylist(String),
     OpenLyrics(String),
-    /// Default lyrics provider pick (Settings + drawer stepper).
-    SetLyricsProvider(LyricsProvider),
     /// Step the lyrics provider (`+1` next, `-1` previous): the drawer
-    /// and lyrics page `< >` stepper. Pins the viewed track to strict
-    /// display (no automatic fallback) and tops up missing fetches.
+    /// and lyrics page `< >` stepper. Pins the viewed track to that
+    /// provider (no automatic pick) and tops up missing fetches.
     CycleLyricsProvider(i8),
     /// Romaji under Japanese lyrics on/off (Settings toggle, lyrics
     /// stepper quick toggle, `ctl lyrics romaji`).
     SetLyricsRomaji(bool),
-    /// Better Lyrics' full catalog on/off (Settings toggle,
-    /// `ctl lyrics full-catalog`).
-    SetBetterLyricsFull(bool),
     /// Report plays to YouTube Music on/off (Sync toggle,
     /// `ctl report-plays`).
     SetReportPlays(bool),

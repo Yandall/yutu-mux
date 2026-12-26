@@ -1199,9 +1199,6 @@ impl Language {
     pub fn lyrics_section(self) -> String {
         self.tr("lyrics-section")
     }
-    pub fn default_lyrics_provider(self) -> String {
-        self.tr("default-lyrics-provider")
-    }
     pub fn lyrics_back_to_autoscroll(self) -> String {
         self.tr("lyrics-back-to-autoscroll")
     }
@@ -1268,12 +1265,6 @@ impl Language {
     }
     pub fn up_next_empty(self) -> String {
         self.tr("up-next-empty")
-    }
-    pub fn better_lyrics_full(self) -> String {
-        self.tr("better-lyrics-full")
-    }
-    pub fn better_lyrics_full_tooltip(self) -> String {
-        self.tr("better-lyrics-full-tooltip")
     }
     pub fn report_plays_label(self) -> String {
         self.tr("report-plays-label")

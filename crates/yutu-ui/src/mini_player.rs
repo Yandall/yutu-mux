@@ -2210,9 +2210,10 @@ impl AppState {
                 )])
                 .height(Fill)
                 .into(),
-                None if self.lyrics_fetch_pending(id) => {
-                    notice(self.language.loading_lyrics(self.lyrics_provider.label()))
-                }
+                None if self.lyrics_fetch_pending(id) => notice(
+                    self.language
+                        .loading_lyrics(self.lyrics_shown_provider(id).label()),
+                ),
                 None => notice(self.language.no_lyrics()),
             },
         };

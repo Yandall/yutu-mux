@@ -122,8 +122,6 @@ pub enum Command {
     Show,
     /// Romaji under Japanese lyrics (`None` toggles).
     LyricsRomaji(Option<bool>),
-    /// `lyrics full-catalog [on|off]`: Better Lyrics' full catalog.
-    LyricsFullCatalog(Option<bool>),
     /// Upload a device-only playlist to YouTube Music, or stop syncing
     /// a YouTube Music one (it stays as a device-only copy).
     PlaylistSync(String, PlaylistSyncArg),
@@ -398,7 +396,6 @@ UI:
   video pip [on|off]                 music video picture in picture
   video quality <1080|720|480|360>   music video quality
   lyrics romaji [on|off]             romaji under Japanese lyrics
-  lyrics full-catalog [on|off]       Better Lyrics' full catalog
   lyrics follow                      back to autoscroll after a manual scroll
   lyrics size <bigger|smaller|reset> lyrics text size
   np-tab <up-next|lyrics|comments|related>  Now Playing tab
@@ -617,7 +614,6 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
         ),
         "lyrics" => match args.get(1).map(|s| s.to_ascii_lowercase()).as_deref() {
             Some("romaji") => Command::LyricsRomaji(on_off(args.get(2))?),
-            Some("full-catalog") => Command::LyricsFullCatalog(on_off(args.get(2))?),
             Some("follow") => Command::LyricsFollow,
             Some("size") => match args.get(2).map(|s| s.to_ascii_lowercase()).as_deref() {
                 Some("bigger" | "+" | "up") => Command::LyricsSize(1),
@@ -627,10 +623,10 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
             },
             Some(other) => {
                 return Err(format!(
-                    "unknown lyrics action `{other}` (romaji|full-catalog|follow|size)"
+                    "unknown lyrics action `{other}` (romaji|follow|size)"
                 ))
             }
-            None => return Err("missing lyrics action (romaji|full-catalog|follow|size)".into()),
+            None => return Err("missing lyrics action (romaji|follow|size)".into()),
         },
         "np-tab" => {
             let tab = need(args, 1, "tab")?.to_ascii_lowercase();
@@ -1264,10 +1260,6 @@ mod tests {
             Ok(Command::LyricsFollow)
         );
         assert_eq!(
-            parse_command(&words("lyrics full-catalog off")),
-            Ok(Command::LyricsFullCatalog(Some(false)))
-        );
-        assert_eq!(
             parse_command(&words("lyrics size bigger")),
             Ok(Command::LyricsSize(1))
         );
@@ -1454,7 +1446,6 @@ mod tests {
             "mini",
             "show",
             "lyrics romaji",
-            "lyrics full-catalog",
             "lyrics follow",
             "lyrics size",
             "np-tab",

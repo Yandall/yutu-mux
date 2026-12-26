@@ -383,7 +383,7 @@ fn clicks_on_blank_menu_areas_keep_menus_open() {
 fn lyrics_follow_runs_only_on_the_lyrics_tab() {
     let mut s = playing();
     s.lyrics_cache.insert(
-        (SONG.into(), s.lyrics_provider),
+        (SONG.into(), yutu_core::LyricsProvider::Lrclib),
         yutu_core::LyricsResult {
             plain: String::new(),
             synced: (0..12)

@@ -15,7 +15,6 @@
 use super::*;
 use crate::dropdown::dropdown;
 use crate::pointing_slider::pointing_slider;
-use yutu_core::LyricsProvider;
 use yutu_player::{EqPreset, MAX_GAIN_DB, MIN_GAIN_DB};
 
 /// Card size caps (clamped to the window).
@@ -114,9 +113,7 @@ pub(crate) enum SettingItem {
     LogVolume,
     HideExplicit,
     Equalizer,
-    LyricsProvider,
     Romaji,
-    BetterLyrics,
     Theme,
     Font,
     Scale,
@@ -130,16 +127,14 @@ pub(crate) enum SettingItem {
 
 impl SettingItem {
     /// Every item in display order.
-    pub(crate) const ALL: [SettingItem; 18] = [
+    pub(crate) const ALL: [SettingItem; 16] = [
         SettingItem::SignIn,
         SettingItem::Sync,
         SettingItem::Leveling,
         SettingItem::LogVolume,
         SettingItem::HideExplicit,
         SettingItem::Equalizer,
-        SettingItem::LyricsProvider,
         SettingItem::Romaji,
-        SettingItem::BetterLyrics,
         SettingItem::Theme,
         SettingItem::Font,
         SettingItem::Scale,
@@ -158,7 +153,7 @@ impl SettingItem {
             I::Leveling | I::LogVolume | I::HideExplicit | I::Equalizer => {
                 SettingsSection::Playback
             }
-            I::LyricsProvider | I::Romaji | I::BetterLyrics => SettingsSection::Lyrics,
+            I::Romaji => SettingsSection::Lyrics,
             I::Theme | I::Font | I::Scale | I::Animations => SettingsSection::Appearance,
             I::Language => SettingsSection::Language,
             I::Scrobbling => SettingsSection::Scrobbling,
@@ -616,15 +611,8 @@ impl AppState {
                 words.extend([l.enable_custom_eq(), l.eq_preamp(0.0), "EQ".into()]);
                 words.extend(EqPreset::builtin_presets().into_iter().map(|p| p.name));
             }
-            SettingItem::LyricsProvider => {
-                words.push(l.default_lyrics_provider());
-                words.extend(LyricsProvider::all().iter().map(|p| p.label().to_string()));
-            }
             SettingItem::Romaji => {
                 words.extend([l.lyrics_romaji(), l.lyrics_romaji_hint(), "romaji".into()])
-            }
-            SettingItem::BetterLyrics => {
-                words.extend([l.better_lyrics_full(), "Better Lyrics".into()]);
             }
             SettingItem::Theme => {
                 words.extend([
@@ -992,17 +980,7 @@ impl AppState {
             .into(),
             SettingItem::HideExplicit => self.hide_explicit_setting(),
             SettingItem::Equalizer => self.equalizer_setting(),
-            SettingItem::LyricsProvider => column![
-                text(l.default_lyrics_provider()).size(13),
-                self.settings_select(
-                    SelectMenu::LyricsProvider,
-                    self.lyrics_provider.label().to_string()
-                ),
-            ]
-            .spacing(6)
-            .into(),
             SettingItem::Romaji => self.romaji_settings(),
-            SettingItem::BetterLyrics => self.better_lyrics_settings(),
             SettingItem::Theme => self.theme_settings(),
             SettingItem::Font => {
                 let mut block = column![

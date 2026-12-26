@@ -1672,16 +1672,6 @@ impl AppState {
                     )
                 })
                 .collect(),
-            SelectMenu::LyricsProvider => LyricsProvider::all()
-                .iter()
-                .map(|p| {
-                    (
-                        p.label().to_string(),
-                        *p == self.lyrics_provider,
-                        Message::SetLyricsProvider(*p),
-                    )
-                })
-                .collect(),
             SelectMenu::FontFamily => self
                 .font_rows
                 .iter()

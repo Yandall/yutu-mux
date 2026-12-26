@@ -2412,9 +2412,10 @@ impl AppState {
             // Unsynced: the synced look (sizes, spacing, stanza gaps)
             // with no line current: no highlight, no fade, no seek.
             Some((_, cached)) => self.static_lyrics(cached.plain.lines(), col_w, align),
-            None if self.lyrics_fetch_pending(id) => {
-                notice(self.language.loading_lyrics(self.lyrics_provider.label()))
-            }
+            None if self.lyrics_fetch_pending(id) => notice(
+                self.language
+                    .loading_lyrics(self.lyrics_shown_provider(id).label()),
+            ),
             None => notice(self.language.no_lyrics()),
         };
         // The song's credits close the lyrics like a footnote (after

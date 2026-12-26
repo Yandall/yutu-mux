@@ -105,10 +105,9 @@ impl AppState {
             prefetched: None,
             lyrics_cache: HashMap::new(),
             lyrics_loading: HashSet::new(),
-            lyrics_provider: LyricsProvider::Lrclib,
-            lyrics_manual: HashSet::new(),
+            lyrics_manual: HashMap::new(),
+            lyrics_started: HashMap::new(),
             lyrics_romaji: false,
-            better_lyrics_full: true,
             report_plays: true,
             hide_explicit: false,
             autoplay_enabled: true,
@@ -625,20 +624,10 @@ impl AppState {
             state.log_volume = store.get_pref("log_volume").unwrap_or(None).as_deref() == Some("1");
             state.apply_volume();
         }
-        // Lyrics provider survives restarts (unknown values fall back to
-        // LRCLIB, which carries synced timing).
         if let Ok(store) = LibraryStore::open(&state.library_path) {
-            if let Some(raw) = store.get_pref("lyrics_provider").unwrap_or(None) {
-                state.lyrics_provider = LyricsProvider::parse(&raw);
-            }
             state.lyrics_romaji =
                 store.get_pref("lyrics_romaji").unwrap_or(None).as_deref() == Some("1");
             state.np_tabs.load_lyrics_size(&store);
-            state.better_lyrics_full = store
-                .get_pref("better_lyrics_full")
-                .unwrap_or(None)
-                .as_deref()
-                != Some("0");
             state.report_plays =
                 store.get_pref("report_plays").unwrap_or(None).as_deref() != Some("0");
             state.autoplay_enabled =

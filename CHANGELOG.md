@@ -33,14 +33,14 @@
 - Artist names on song rows, cards and album pages open the artist page.
 - The song playing shows a small animated visualizer on its art (cards,
   song rows, top search result) and on its album page row.
-- Better Lyrics as a lyrics provider: community synced lyrics, picked in
-  Settings or with the lyrics `< >` switcher.
+- Better Lyrics as a lyrics provider: community synced lyrics, also
+  reachable with the lyrics `< >` switcher.
 - Word-by-word lyrics: when Better Lyrics has word timing, each word of
   the current line fills smoothly as it is sung.
 - Romanized lyrics from Better Lyrics (Korean, Chinese and more) show
   under each line when the romaji option is on.
 - Better Lyrics full catalog: many more songs with word-by-word timing,
-  set up quietly in the background (switch in Settings > Lyrics) (#173).
+  set up quietly in the background (#173).
 - Romaji under word-by-word lyrics now fills along with the singing (#173).
 - The header shows your YouTube Music profile picture (a placeholder
   when signed out); it opens a menu to sign in or out and open Settings.
@@ -166,6 +166,9 @@
 
 ### Changed
 
+- Lyrics pick the richest provider by themselves (word-by-word timing
+  first, then romanization, then synced lines), replacing the Default
+  lyrics provider setting; the `< >` switcher still picks one by hand.
 - macOS: the window has no title bar band anymore; the window buttons
   sit in the top-left corner and the header's empty space moves it.
 - Volume is one button in the player bar: hover it for a vertical

@@ -81,13 +81,18 @@
   itag_141_live` (ignored, `YUTU_TEST_COOKIE_FILE` of a Premium account).
   Cookies reach yt-dlp only via `cookie_jar.rs` (private 0700 dir,
   0600 file, `.youtube.com` rows, removed after the run): never argv/env.
-- Lyrics: **LRCLIB** (free, no credentials) default, plus **Better
-  Lyrics**. Its full API (`better_lyrics_api.rs`: golyrics/BiniLyrics
-  TTML, QQ QRC, KuGou, LRCLIB in one SSE answer, richest kept) needs a
+- Lyrics: **LRCLIB** (free, no credentials), **Better Lyrics** and
+  YouTube Music, all fetched at song start; no default provider: the
+  richest answer shows (`LyricsResult::richness`: words, then the
+  provider's romanization, then line timing, then plain; ties
+  `LYRICS_AUTO_ORDER`), a poorer one waits `LYRICS_AUTO_WAIT` for
+  providers in flight, the `< >` stepper pins one per track
+  (`lyrics_manual`). Better Lyrics' full API (`better_lyrics_api.rs`:
+  golyrics/BiniLyrics TTML, QQ QRC, KuGou, LRCLIB in one SSE answer, richest kept) needs a
   24 h session from Cloudflare Turnstile on the API's own `/challenge`
   page, which `yutu-mux-login --lyrics-check` loads in a window that is
-  never shown, like the extension's zero-size frame (`better_lyrics_full`
-  pref, on by default, `ctl lyrics full-catalog`). The real page runs
+  never shown, like the extension's zero-size frame (always on, no
+  switch). The real page runs
   as itself: never fake, solve, spoof or disguise the check (no UA or
   stealth tricks, no solver services, no proxies); when it wants a
   person the open Unison catalog (`better_lyrics.rs`, by video id, no
