@@ -59,6 +59,8 @@ pub enum Command {
     Mute,
     /// Volume leveling between songs; `None` toggles.
     Level(Option<bool>),
+    /// Logarithmic volume slider; `None` toggles.
+    LogVolume(Option<bool>),
     /// `None` toggles.
     Shuffle(Option<bool>),
     /// `None` cycles.
@@ -120,8 +122,6 @@ pub enum Command {
     Show,
     /// Romaji under Japanese lyrics (`None` toggles).
     LyricsRomaji(Option<bool>),
-    /// `lyrics full-catalog [on|off]`: Better Lyrics' full catalog.
-    LyricsFullCatalog(Option<bool>),
     /// `lyrics translate [on|off]`: a translation under each line
     /// (`None` toggles).
     LyricsTranslate(Option<bool>),
@@ -355,6 +355,7 @@ Playback:
   volume <0..1>            set volume (unmutes)
   mute                     toggle mute
   level [on|off]           volume leveling between songs (toggle or set)
+  log-volume [on|off]      logarithmic volume slider (toggle or set)
   shuffle [on|off]         toggle or set
   autoplay [on|off]        related songs after the queue (toggle or set)
   repeat [off|all|one]     cycle or set
@@ -401,7 +402,6 @@ UI:
   video pip [on|off]                 music video picture in picture
   video quality <1080|720|480|360>   music video quality
   lyrics romaji [on|off]             romaji under Japanese lyrics
-  lyrics full-catalog [on|off]       Better Lyrics' full catalog
   lyrics translate [on|off]          translation under each lyric line
   lyrics translate-lang <code|default>  translation language (en, es, ja...)
   lyrics follow                      back to autoscroll after a manual scroll
@@ -524,6 +524,7 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
         }
         "mute" => Command::Mute,
         "level" => Command::Level(on_off(args.get(1))?),
+        "log-volume" => Command::LogVolume(on_off(args.get(1))?),
         "shuffle" => Command::Shuffle(on_off(args.get(1))?),
         "repeat" => Command::Repeat(match args.get(1).map(String::as_str) {
             None => None,
@@ -621,7 +622,6 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
         ),
         "lyrics" => match args.get(1).map(|s| s.to_ascii_lowercase()).as_deref() {
             Some("romaji") => Command::LyricsRomaji(on_off(args.get(2))?),
-            Some("full-catalog") => Command::LyricsFullCatalog(on_off(args.get(2))?),
             Some("translate") => Command::LyricsTranslate(on_off(args.get(2))?),
             Some("translate-lang") => {
                 let code = need(args, 2, "language code")?;
@@ -643,12 +643,12 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
             },
             Some(other) => {
                 return Err(format!(
-                    "unknown lyrics action `{other}` (romaji|full-catalog|translate|translate-lang|follow|size)"
+                    "unknown lyrics action `{other}` (romaji|translate|translate-lang|follow|size)"
                 ))
             }
             None => {
                 return Err(
-                    "missing lyrics action (romaji|full-catalog|translate|translate-lang|follow|size)"
+                    "missing lyrics action (romaji|translate|translate-lang|follow|size)"
                         .into(),
                 )
             }
@@ -1316,9 +1316,19 @@ mod tests {
             Ok(Command::LyricsFollow)
         );
         assert_eq!(
-            parse_command(&words("lyrics full-catalog off")),
-            Ok(Command::LyricsFullCatalog(Some(false)))
+            parse_command(&words("lyrics size bigger")),
+            Ok(Command::LyricsSize(1))
         );
+        assert_eq!(
+            parse_command(&words("lyrics size reset")),
+            Ok(Command::LyricsSize(0))
+        );
+        assert!(parse_command(&words("lyrics size huge")).is_err());
+        assert_eq!(
+            parse_command(&words("np-tab Related")),
+            Ok(Command::NpTab("related".into()))
+        );
+        assert!(parse_command(&words("np-tab video")).is_err());
         assert_eq!(
             parse_command(&words("report-plays off")),
             Ok(Command::ReportPlays(Some(false)))
@@ -1334,6 +1344,14 @@ mod tests {
         assert_eq!(
             parse_command(&words("hide-explicit")),
             Ok(Command::HideExplicit(None))
+        );
+        assert_eq!(
+            parse_command(&words("log-volume on")),
+            Ok(Command::LogVolume(Some(true)))
+        );
+        assert_eq!(
+            parse_command(&words("log-volume")),
+            Ok(Command::LogVolume(None))
         );
         assert_eq!(
             parse_command(&words("autoplay off")),
@@ -1484,7 +1502,6 @@ mod tests {
             "mini",
             "show",
             "lyrics romaji",
-            "lyrics full-catalog",
             "lyrics translate",
             "lyrics translate-lang",
             "lyrics follow",
@@ -1494,6 +1511,7 @@ mod tests {
             "home reload",
             "home chip",
             "hide-explicit",
+            "log-volume",
             "autoplay",
             "search-filter",
             "recognize",

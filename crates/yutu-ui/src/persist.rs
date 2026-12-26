@@ -318,43 +318,61 @@ impl AppState {
         self.lyrics_loading.iter().any(|(t, _)| t == id)
     }
 
-    /// The entry to display for `id`: the default provider's result when
-    /// cached; while the default fetch is still in flight, nothing (the
-    /// view shows loading, never a flash of the other provider); once
-    /// the default has settled without a result, any other cached
-    /// provider's result as automatic fallback — unless the track was
-    /// manually pinned by the stepper, which shows only the default
-    /// (loading, or the empty state when it has none). `None` renders
-    /// loading or empty states.
+    /// The entry to display for `id`. A track pinned by the stepper
+    /// shows only its pinned provider (`None` while it loads or when it
+    /// has nothing). Otherwise the richest cached result wins
+    /// (`LyricsResult::richness`: word-by-word, then the provider's own
+    /// romanization, then line timing, then plain text), ties going to
+    /// `LYRICS_AUTO_ORDER`. While a provider that could beat it is still
+    /// in flight, nothing shows for up to `LYRICS_AUTO_WAIT` (the view
+    /// stays on loading, never a flash of a poorer provider); after
+    /// that the best so far shows and a richer late answer takes over.
+    /// `None` renders loading or empty states.
     pub(crate) fn lyrics_display_entry(&self, id: &str) -> Option<(LyricsProvider, &LyricsResult)> {
-        let default_key = (id.to_string(), self.lyrics_provider);
-        if let Some(cached) = self.lyrics_cache.get(&default_key) {
-            return Some((self.lyrics_provider, cached));
+        if let Some(pinned) = self.lyrics_manual.get(id) {
+            return self
+                .lyrics_cache
+                .get(&(id.to_string(), *pinned))
+                .map(|cached| (*pinned, cached));
         }
-        if self.lyrics_loading.contains(&default_key) {
-            return None;
-        }
-        if self.lyrics_manual.contains(id) {
-            return None;
-        }
-        for provider in LyricsProvider::all() {
-            if provider != self.lyrics_provider {
-                if let Some(cached) = self.lyrics_cache.get(&(id.to_string(), provider)) {
-                    return Some((provider, cached));
+        let mut best: Option<(LyricsProvider, &LyricsResult)> = None;
+        for provider in LYRICS_AUTO_ORDER {
+            if let Some(cached) = self.lyrics_cache.get(&(id.to_string(), provider)) {
+                if best.is_none_or(|(_, b)| cached.richness() > b.richness()) {
+                    best = Some((provider, cached));
                 }
             }
         }
-        None
+        let pending = self.lyrics_fetch_pending(id);
+        match best {
+            Some((_, cached)) if cached.is_richest() || !pending => best,
+            Some((_, cached)) if cached.richness() > 0 && self.lyrics_wait_over(id) => best,
+            _ => None,
+        }
     }
 
-    /// The provider actually on screen for `id`: the displayed entry's
-    /// source when lyrics show, else the default (loading and empty
-    /// states). The stepper label reads through here so it never
-    /// credits the wrong provider.
+    /// The automatic pick has waited long enough for slow providers.
+    fn lyrics_wait_over(&self, id: &str) -> bool {
+        self.lyrics_started
+            .get(id)
+            .is_none_or(|at| at.elapsed() >= LYRICS_AUTO_WAIT)
+    }
+
+    /// The provider credited for `id`: the pin, else the displayed
+    /// entry's source, else the first provider still loading (loading
+    /// state), else the first of `LYRICS_AUTO_ORDER`. The stepper label
+    /// reads through here so it never credits the wrong provider.
     pub(crate) fn lyrics_shown_provider(&self, id: &str) -> LyricsProvider {
-        self.lyrics_display_entry(id)
-            .map(|(provider, _)| provider)
-            .unwrap_or(self.lyrics_provider)
+        if let Some(pinned) = self.lyrics_manual.get(id) {
+            return *pinned;
+        }
+        if let Some((provider, _)) = self.lyrics_display_entry(id) {
+            return provider;
+        }
+        LYRICS_AUTO_ORDER
+            .into_iter()
+            .find(|p| self.lyrics_loading.contains(&(id.to_string(), *p)))
+            .unwrap_or(LYRICS_AUTO_ORDER[0])
     }
 
     /// Start lyrics fetches for `t`, one parallel task per provider
@@ -364,6 +382,9 @@ impl AppState {
     #[cfg(any(feature = "lyrics", feature = "innertube"))]
     pub(crate) fn start_lyrics_fetch(&mut self, t: Track) -> Vec<iced::Task<Message>> {
         let mut tasks = Vec::new();
+        // Lyrics already on screen never blank for a top-up fetch (a
+        // provider that failed earlier): its wait counts as over.
+        let showing = self.lyrics_display_entry(&t.id).is_some();
         #[cfg(feature = "lyrics")]
         if !self.lyrics_cache.keys().any(|(id, _)| id == &t.id) && !self.lyrics_fetch_pending(&t.id)
         {
@@ -371,15 +392,11 @@ impl AppState {
                 self.cache_lyrics(t.id.clone(), cached, LyricsProvider::Lrclib);
             }
         }
-        // Default first so its arrival (and any error log) reads as the
-        // primary; the others ride along for instant stepper switches.
-        let first = self.lyrics_provider;
-        let others = LyricsProvider::all()
-            .into_iter()
-            .filter(move |p| *p != first);
+        // Every provider at once: the automatic pick compares them, and
+        // the stepper switches instantly.
         // Lyrics saved on disk (`lyric_cache`) answer without a request.
         let store = LibraryStore::open(&self.library_path).ok();
-        for provider in std::iter::once(first).chain(others) {
+        for provider in LYRICS_AUTO_ORDER {
             let key = (t.id.clone(), provider);
             if self.lyrics_cache.contains_key(&key) || self.lyrics_loading.contains(&key) {
                 continue;
@@ -393,6 +410,18 @@ impl AppState {
             }
             self.lyrics_loading.insert(key);
             tasks.push(Self::lyrics_task(t.clone(), provider));
+        }
+        if !tasks.is_empty() && !self.lyrics_started.contains_key(&t.id) {
+            if self.lyrics_started.len() >= LYRICS_CACHE_CAP {
+                self.lyrics_started.clear();
+            }
+            let now = std::time::Instant::now();
+            let at = if showing {
+                now.checked_sub(LYRICS_AUTO_WAIT).unwrap_or(now)
+            } else {
+                now
+            };
+            self.lyrics_started.insert(t.id.clone(), at);
         }
         // Credits ride along: the lyrics views end with them.
         tasks.extend(self.credits_fetch(&t.id));

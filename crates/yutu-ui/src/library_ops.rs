@@ -670,10 +670,6 @@ impl AppState {
     }
 
     /// True while a manual playlist drag has moved past slop.
-    pub(crate) fn pl_dragging(&self) -> bool {
-        self.pl_drag.is_some_and(|d| d.live)
-    }
-
     /// Latched playlist slot filtered to real moves (own-spot hovers are
     /// None, mirroring the queue drag). Needs the list length: stale
     /// drags from a navigated-away list never open a gap.
@@ -2334,6 +2330,11 @@ impl AppState {
             task = iced::Task::batch([task, self.set_np_fullscreen(false)]);
         }
         task = iced::Task::batch([task, self.sync_np_window()]);
+        // macOS: the traffic lights follow the left panel's edge.
+        #[cfg(target_os = "macos")]
+        if let Some(place) = self.traffic_lights_sync() {
+            task = iced::Task::batch([task, place]);
+        }
         // Fullscreen playback keeps the screen on (the sleep guard
         // combines this with the playing state on its own thread).
         yutu_desktop::sleep_guard::set_fullscreen(self.np_fullscreen || self.video.fullscreen);

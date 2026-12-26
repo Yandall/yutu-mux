@@ -48,7 +48,6 @@ yutu-mux ctl video fullscreen on         # music video full screen (on|off)
 yutu-mux ctl video pip on                # music video picture in picture (on|off)
 yutu-mux ctl video quality 1080          # music video quality (1080|720|480|360)
 yutu-mux ctl lyrics romaji on            # romaji under Japanese lyrics
-yutu-mux ctl lyrics full-catalog off     # Better Lyrics' full catalog
 yutu-mux ctl lyrics translate on         # translation under each lyric line
 yutu-mux ctl lyrics translate-lang ja    # translate into Japanese (this run; `default` = Settings)
 yutu-mux ctl lyrics follow               # back to autoscroll after a manual scroll
@@ -58,6 +57,7 @@ yutu-mux ctl report-plays on             # add plays to the YouTube Music histor
 yutu-mux ctl home reload                 # fetch the YouTube Music home again
 yutu-mux ctl home chip relax             # pick a home mood chip (off: plain feed)
 yutu-mux ctl hide-explicit on            # hide songs marked explicit (E)
+yutu-mux ctl log-volume on               # logarithmic volume slider
 yutu-mux ctl autoplay off                # no related songs after the queue
 yutu-mux ctl theme                       # themes, picks, failures
 yutu-mux ctl theme set nord              # a theme id, or `system`

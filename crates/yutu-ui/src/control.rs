@@ -216,6 +216,7 @@ impl AppState {
             },
             "muted": self.muted,
             "volume_leveling": self.volume_leveling,
+            "log_volume": self.log_volume,
             "shuffle": self.queue.shuffle,
             "repeat": format!("{:?}", self.queue.repeat).to_ascii_lowercase(),
             "queue": {
@@ -253,7 +254,6 @@ impl AppState {
             "lyrics": {
                 "romaji": self.lyrics_romaji,
                 "romaji_setup": format!("{:?}", self.romaji_setup).to_ascii_lowercase(),
-                "full_catalog": self.better_lyrics_full,
                 "full_catalog_state": self.better_lyrics_full_state(),
                 "translate": self.translate.on,
                 "translate_lang": self.translate_lang(),
@@ -613,6 +613,9 @@ impl AppState {
             Command::Level(want) => vec![Message::VolumeLevelingToggled(
                 want.unwrap_or(!self.volume_leveling),
             )],
+            Command::LogVolume(want) => {
+                vec![Message::SetLogVolume(want.unwrap_or(!self.log_volume))]
+            }
             Command::Shuffle(want) => {
                 if want.is_some_and(|w| w == self.queue.shuffle) {
                     vec![]
@@ -951,9 +954,6 @@ impl AppState {
                     want.unwrap_or(!self.lyrics_romaji),
                 )]
             }
-            Command::LyricsFullCatalog(want) => vec![Message::SetBetterLyricsFull(
-                want.unwrap_or(!self.better_lyrics_full),
-            )],
             Command::LyricsTranslate(want) => {
                 use crate::lyrics_translate::TranslateMsg;
                 vec![Message::Translate(TranslateMsg::SetOn(

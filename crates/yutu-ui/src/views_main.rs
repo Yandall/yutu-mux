@@ -567,42 +567,6 @@ impl AppState {
             .into()
     }
 
-    /// Edge insertion lane: slot 0 before the first row or slot len
-    /// after the last. Transparent hover strips only, never a visible bar:
-    /// the armed lane collapses to zero (the full-row gap marks the target
-    /// instead) and idle lanes stay thin and invisible, so rows never
-    /// restyle mid-drag.
-    pub(crate) fn drop_slot(&self, k: usize) -> iced::Element<'_, Message> {
-        use iced::widget::{container, mouse_area};
-        use iced::Fill;
-        let armed = self.effective_drag_slot() == Some(k);
-        let h = if armed { 0.0 } else { 10.0 };
-        mouse_area(container(
-            iced::widget::Space::new()
-                .height(iced::Length::Fixed(h))
-                .width(Fill),
-        ))
-        .on_enter(Message::DragSlot(k))
-        .into()
-    }
-
-    /// Middle insertion lane: slot `k` (1..=len-1) as a transparent 4px
-    /// hover strip. The armed lane collapses to zero since the gap box
-    /// already marks the target; at rest there are no lanes at all.
-    pub(crate) fn drop_divider(&self, k: usize) -> iced::Element<'_, Message> {
-        use iced::widget::{container, mouse_area};
-        use iced::Fill;
-        let armed = self.effective_drag_slot() == Some(k);
-        let h = if armed { 0.0 } else { 4.0 };
-        mouse_area(container(
-            iced::widget::Space::new()
-                .height(iced::Length::Fixed(h))
-                .width(Fill),
-        ))
-        .on_enter(Message::DragSlot(k))
-        .into()
-    }
-
     /// Main area with the floating side panels stacked above the slot
     /// row (Medium hover expand, Narrow drawers). The layers cover only
     /// the main area, so the player bar below stays usable. A floating
@@ -668,7 +632,7 @@ impl AppState {
     /// song as art + text on the elevated card, gliding per-pixel at the
     /// cursor (Space-offset idiom shared with the context menu, grab offset
     /// preserved from the press so it never jumps on grab). No handlers
-    /// anywhere inside, so lane hovers and release-anywhere still land on
+    /// anywhere inside, so row-half hovers and release-anywhere still land on
     /// the list underneath. Sits right above the base (modal layers cover
     /// it) and hides whenever a menu or the suggest popup is open.
     pub(crate) fn drag_ghost_layer(&self) -> Option<iced::Element<'_, Message>> {
@@ -839,41 +803,15 @@ impl AppState {
         // full-row gap at the commit target (siblings shift to make room).
         // Armed-but-unmoved presses render the rest layout, so clicks never
         // shift rows. At rest rows render plain with dividers.
-        let n = self.queue.len();
-        let from = self.drag.map(|d| d.from).unwrap_or(0);
-        let live = self.dragging() && !self.auto_dragging() && from < n;
-        let mut upcoming: Vec<iced::Element<'_, Message>> =
-            Vec::with_capacity(if live { 2 * n + 1 } else { n });
-        if live {
-            let slot = self.effective_drag_slot();
-            let to = slot.and_then(|s| slot_commit(n, from, s)).unwrap_or(from);
-            let (seq, lanes) = drag_display_order(n, from, to);
-            // Constant full-row gap while live: teleporting the gap must
-            // never change the list height (an eased grow/shrink here
-            // collapses the rows below on every latch around the origin).
-            // Only the position snaps, one row at a time.
-            let gap_h = QUEUE_ROW_H;
-            upcoming.push(self.drop_slot(lanes[0]));
-            for (p, item) in seq.iter().enumerate() {
-                match item {
-                    Some(k) => upcoming.push(self.queue_row(*k)),
-                    None => upcoming.push(drag_gap_box(gap_h)),
-                }
-                if p + 1 < n {
-                    upcoming.push(self.drop_divider(lanes[p + 1]));
-                } else {
-                    upcoming.push(self.drop_slot(lanes[p + 1]));
-                }
-            }
-        } else if self.auto_dragging() {
-            // An autoplay song held over the queue: lanes everywhere,
-            // a gap where it would land.
-            upcoming = self.queue_drop_rows(0, 0, QUEUE_ROW_H, |k| self.queue_row(k));
-        } else {
-            for k in 0..n {
-                upcoming.push(self.queue_row(k));
-            }
-        }
+        // The gap a held autoplay song opens here gives back the
+        // autoplay row it leaves (its hairline comes with it), so
+        // nothing below moves.
+        let upcoming = self.drag_list_rows(
+            DragList::Queue,
+            QUEUE_ROW_H,
+            TRACK_ROW_H - HAIRLINE_RULE_H,
+            |k| self.queue_row(k),
+        );
         // Single panel (Recent moved to the History page): a plain
         // heading where the tab row used to be, same height.
         let queue_title = container(btn_text(self.language.queue_tab(), 12)).padding(8);
@@ -931,11 +869,7 @@ impl AppState {
                 .into()
             }
         };
-        let auto_mini: Vec<iced::Element<'_, Message>> = if self.auto_dragging() {
-            self.auto_drag_rows(TRACK_ROW_H, auto_row)
-        } else {
-            (0..self.autoplay.len()).map(auto_row).collect()
-        };
+        let auto_mini = self.drag_list_rows(DragList::Autoplay, TRACK_ROW_H, TRACK_ROW_H, auto_row);
         // A loading mix shows placeholder rows where its songs will land.
         let auto_mini = if self.mix_loading() {
             self.skeleton_rows(MIX_SKELETON_ROWS, SkelRow::PANEL)
@@ -1007,12 +941,9 @@ impl AppState {
             parts.push(
                 scrollable(
                     column![
-                        column(if live {
-                            upcoming
-                        } else {
-                            with_dividers(upcoming)
-                        })
-                        .spacing(0),
+                        // Dividers during drags too: the gap takes the
+                        // held row's place, so the list keeps its height.
+                        column(with_dividers(upcoming)).spacing(0),
                         auto_block,
                     ]
                     .spacing(2)
@@ -1150,6 +1081,56 @@ impl AppState {
         .into()
     }
 
+    /// Player bar volume: one button (the level's icon) that floats a
+    /// vertical slider card above the bar on hover or press, closing
+    /// once the cursor leaves both (`volume_popup`). A click on the
+    /// button mutes / unmutes; the card holds the level (0 while muted,
+    /// the slider keeps the level) and the slider; the wheel over
+    /// either steps the volume. One button wide at every window width, so the
+    /// bar never squeezes a slider (or the title) to nothing.
+    pub(crate) fn volume_button(&self, pad: u16) -> iced::Element<'_, Message> {
+        use iced::widget::{button, column, container, text, vertical_slider};
+        let level = if self.muted { 0.0 } else { self.volume };
+        let face = button(ctrl_box(btn_icon(
+            if self.muted || self.volume <= 0.0 {
+                "volume-x"
+            } else {
+                "volume"
+            },
+            14.0,
+            tk().text_muted,
+        )))
+        .style(icon_hover)
+        .on_press(Message::ToggleMute)
+        .padding(pad);
+        let card = container(
+            column![
+                text(format!("{}", (level * 100.0).round() as i32))
+                    .size(12)
+                    .color(tk().text_muted),
+                crate::pointing_slider::pointing(
+                    vertical_slider(0.0..=1.0, self.volume, Message::SetVolume)
+                        .step(0.01_f32)
+                        .style(themed_slider)
+                        .height(VOLUME_POPUP_SLIDER_H),
+                ),
+            ]
+            .spacing(8)
+            .align_x(iced::alignment::Horizontal::Center),
+        )
+        .style(raised_menu_bg)
+        // One width for every level: sized for the widest reading
+        // ("100" in the UI font), so 89 -> 100 never widens the card.
+        .width(volume_card_width())
+        .align_x(iced::alignment::Horizontal::Center)
+        .padding(iced::Padding::from([10, 6]));
+        let volume = self.volume;
+        crate::volume_popup::volume_popup(face, card)
+            .on_wheel(move |d| Message::SetVolume((volume + d).clamp(0.0, 1.0)))
+            .start_open(crate::volume_popup::snapshot_open())
+            .into()
+    }
+
     /// Mute button + volume slider, right-aligned in whatever width the
     /// parent row leaves, the slider capped at `slider_w`. The cap lives
     /// on an inner container laid out with loose limits: iced hands a
@@ -1264,12 +1245,13 @@ impl AppState {
         // Compact mode tightens everything but keeps every control.
         let tight = mode == PlayerLayout::Compact;
         let art_size = if tight { 32.0 } else { 40.0 };
-        let title_size = if tight { 13 } else { 14 };
-        let (left_part, center_part) = if tight { (3, 4) } else { (2, 3) };
+        let title_size: f32 = if tight { 13.0 } else { 14.0 };
+        // Tight bars give the title a bit more than the transport (whose
+        // buttons still fit), and the right group only its buttons.
+        let (left_part, center_part) = if tight { (5, 4) } else { (2, 3) };
         let transport_gap = if tight { 4.0 } else { 6.0 };
         let pad_side = if tight { 6 } else { 8 };
         let pad_play = if tight { 8 } else { 10 };
-        let volume_w = if tight { 80.0 } else { 120.0 };
         let main_gap = if tight { 8.0 } else { 12.0 };
         let like_button: iced::Element<'_, Message> = match &current {
             Some(t) => {
@@ -1431,14 +1413,13 @@ impl AppState {
             ]
             .spacing(4)
             .align_y(iced::alignment::Vertical::Center);
-            // Transport on the left, volume on the right: one row
-            // instead of two (the slider shrinks first, never the icons).
+            // Transport on the left, the volume button on the right.
             let volume: iced::Element<'_, Message> = if bar.has(BarItem::Volume) {
-                self.volume_group(MINI_VOLUME_W, 6.0, false)
+                self.volume_button(6)
             } else {
                 iced::widget::Space::new().into()
             };
-            let controls = row![transport, volume]
+            let controls = row![transport, iced::widget::Space::new().width(Fill), volume]
                 .spacing(6)
                 .align_y(iced::alignment::Vertical::Center);
             let mut bar_col = iced::widget::Column::new().spacing(6);
@@ -1488,7 +1469,6 @@ impl AppState {
         let est = |i: BarItem| match i {
             BarItem::Art => art_size + 8.0,
             BarItem::Title => 90.0,
-            BarItem::Volume => MUTE_BUTTON_W + 8.0 + 40.0,
             _ => button_w,
         };
         let themed = *bar != yutu_core::theme_style::PlayerBar::default();
@@ -1512,24 +1492,35 @@ impl AppState {
         let kept_left = fit(&bar.left, left_part as f32);
         let kept_center = fit(&bar.center, center_part as f32);
         let kept_right = fit(&bar.right, 2.0);
-        // A volume slider away from its default slot keeps a fixed width,
-        // shrunk to the room its group has beside the other buttons.
-        let fixed_volume_w = {
-            let (group, share) = if kept_right.contains(&BarItem::Volume) {
-                (&kept_right, 2.0)
-            } else if kept_left.contains(&BarItem::Volume) {
-                (&kept_left, left_part as f32)
-            } else {
-                (&kept_center, center_part as f32)
-            };
-            let others: f32 = group
-                .iter()
-                .filter(|i| **i != BarItem::Volume)
-                .map(|i| est(*i))
-                .sum();
-            let room = inner * share / portions - others - MUTE_BUTTON_W - 8.0;
-            room.clamp(40.0, volume_w)
+        // The right group never shrinks below its buttons: past its share
+        // it takes its natural width and the other two split the rest.
+        let right_natural = kept_right
+            .iter()
+            .map(|i| bar_item_width(*i, art_size))
+            .sum::<f32>()
+            + 8.0 * kept_right.len().saturating_sub(1) as f32;
+        let right_share = inner * 2.0 / portions;
+        let right_fixed = tight || right_natural > right_share;
+        let left_w = if right_fixed {
+            (inner - right_natural).max(0.0) * left_part as f32 / (left_part + center_part) as f32
+        } else {
+            inner * left_part as f32 / portions
         };
+        // The title and artist get one line each, cut with "…" to the
+        // room the other left items leave (never wrapped into a tower).
+        let left_others: Vec<BarItem> = kept_left
+            .iter()
+            .copied()
+            .filter(|i| *i != BarItem::Title)
+            .collect();
+        let title_w = (left_w
+            - left_others
+                .iter()
+                .map(|i| bar_item_width(*i, art_size))
+                .sum::<f32>()
+            - 8.0 * left_others.len() as f32
+            - 4.0)
+            .max(24.0);
         let mut like_slot = Some(like_button);
         let mut shuffle_slot = Some(shuffle_button);
         let mut item = |it: BarItem| -> Option<iced::Element<'_, Message>> {
@@ -1542,19 +1533,29 @@ impl AppState {
                         .into(),
                 },
                 BarItem::Title => {
+                    let artist_line =
+                        fit_lines_font(&artist, title_w, 12.0, 1, crate::fonts::medium_font());
                     let artist_el: iced::Element<'_, Message> = match &current {
-                        Some(t) => button(btn_text(artist.clone(), 12).color(tk().text_muted))
-                            .style(row_click)
-                            .on_press(Message::OpenTrackArtist(t.id.clone()))
-                            .padding(0)
+                        Some(t) => button(
+                            btn_text(artist_line, 12)
+                                .color(tk().text_muted)
+                                .wrapping(Wrapping::None),
+                        )
+                        .style(row_click)
+                        .on_press(Message::OpenTrackArtist(t.id.clone()))
+                        .padding(0)
+                        .into(),
+                        None => text(artist_line)
+                            .size(12)
+                            .color(tk().text_muted)
+                            .wrapping(Wrapping::None)
                             .into(),
-                        None => text(artist.clone()).size(12).color(tk().text_muted).into(),
                     };
                     column![
-                        text(title.clone())
+                        text(fit_lines(&title, title_w, title_size, 1))
                             .size(title_size)
                             .width(Fill)
-                            .wrapping(Wrapping::WordOrGlyph),
+                            .wrapping(Wrapping::None),
                         artist_el,
                     ]
                     .spacing(1)
@@ -1584,24 +1585,7 @@ impl AppState {
                     .on_press(Message::Stop)
                     .padding(pad_side)
                     .into(),
-                // First on the right (the default) it stretches and gives
-                // up width on tight bars; anywhere else it keeps its size
-                // so the controls beside it stay close.
-                BarItem::Volume if bar.right.first() == Some(&BarItem::Volume) => {
-                    self.volume_group(volume_w, 8.0, true)
-                }
-                BarItem::Volume => container(
-                    row![
-                        self.mute_button(),
-                        pointing_slider(0.0..=1.0, self.volume, Message::SetVolume)
-                            .step(0.01_f32)
-                            .style(themed_slider)
-                            .width(iced::Length::Fixed(fixed_volume_w)),
-                    ]
-                    .spacing(8)
-                    .align_y(iced::alignment::Vertical::Center),
-                )
-                .into(),
+                BarItem::Volume => self.volume_button(7),
                 // Builds without casting have no button to show.
                 #[cfg(feature = "cast")]
                 BarItem::Cast => self.cast_button(),
@@ -1706,16 +1690,19 @@ impl AppState {
                 row![
                     container(left_boxed).width(iced::Length::FillPortion(left_part)),
                     center_col,
-                    // Right-aligned group: on a tight bar only the volume
-                    // slider gives up width (capped at its normal size),
-                    // so the other icons never shrink.
+                    // Right-aligned group: its share of the bar, or its
+                    // buttons' own width once the share is too small.
                     container(
                         iced::widget::Row::with_children(right_items)
                             .spacing(8)
                             .align_y(iced::alignment::Vertical::Center)
                     )
                     .align_x(iced::alignment::Horizontal::Right)
-                    .width(iced::Length::FillPortion(2)),
+                    .width(if right_fixed {
+                        iced::Length::Fixed(right_natural)
+                    } else {
+                        iced::Length::FillPortion(2)
+                    }),
                 ]
                 .spacing(main_gap)
                 .align_y(iced::alignment::Vertical::Center),
@@ -2426,9 +2413,10 @@ impl AppState {
             // Unsynced: the synced look (sizes, spacing, stanza gaps)
             // with no line current: no highlight, no fade, no seek.
             Some((_, cached)) => self.static_lyrics(cached.plain.lines(), col_w, align),
-            None if self.lyrics_fetch_pending(id) => {
-                notice(self.language.loading_lyrics(self.lyrics_provider.label()))
-            }
+            None if self.lyrics_fetch_pending(id) => notice(
+                self.language
+                    .loading_lyrics(self.lyrics_shown_provider(id).label()),
+            ),
             None => notice(self.language.no_lyrics()),
         };
         // The song's credits close the lyrics like a footnote (after
@@ -3252,7 +3240,17 @@ impl AppState {
             h = h.push(back_btn).push(fwd_btn);
         }
         h = h.push(pill);
-        let spacer: iced::Element<'_, Message> = iced::widget::Space::new().width(Fill).into();
+        // macOS (no title bar): the header's empty middle moves the
+        // window, as a title bar would.
+        let spacer: iced::Element<'_, Message> = if MAC_TITLEBAR {
+            window_drag_area(
+                iced::widget::Space::new()
+                    .width(Fill)
+                    .height(iced::Length::Fixed(MAC_HEADER_DRAG_H)),
+            )
+        } else {
+            iced::widget::Space::new().width(Fill).into()
+        };
         h = h.push(spacer);
         if narrow {
             h = h.push(if swapped { menu_btn() } else { queue_btn() });
@@ -4232,8 +4230,8 @@ impl AppState {
                     // no dividers); drag arming is invisible. A live drag
                     // holds the origin in the floating ghost and opens one
                     // full-row gap at the commit target (siblings shift to
-                    // make room); only the transparent slot lanes appear
-                    // on top of that.
+                    // make room); the row halves pick the slot
+                    // without changing any row height.
                     // Search: display-only filter on title/artist. Rows
                     // keep their full-list index, so a click queues the
                     // whole playlist from that song on exactly like the
@@ -4265,43 +4263,18 @@ impl AppState {
                             column(rows).spacing(2).into()
                         }
                     } else if sort == PlaylistSort::Manual && ordered.len() >= 2 {
-                        let len = ordered.len();
-                        let from = self.pl_drag.map(|d| d.from).unwrap_or(0);
-                        let live = self.pl_dragging()
-                            && self.pl_drag_id.as_deref() == Some(pid.as_str())
-                            && from < len;
-                        if live {
-                            let slot = self.pl_effective_slot(len);
-                            let to = slot.and_then(|s| slot_commit(len, from, s)).unwrap_or(from);
-                            let (seq, lanes) = drag_display_order(len, from, to);
-                            // Constant full-row gap like the queue: a
-                            // teleporting gap must never resize the list.
-                            let gap_h = TRACK_ROW_H;
-                            let mut items: Vec<iced::Element<'_, Message>> =
-                                Vec::with_capacity(2 * len + 1);
-                            items.push(self.pl_drop_slot(len, lanes[0]));
-                            for (p, item) in seq.iter().enumerate() {
-                                match item {
-                                    Some(k) => {
-                                        items.push(self.playlist_manual_row(&pid, &ordered[*k], *k))
-                                    }
-                                    None => items.push(drag_gap_box(gap_h)),
-                                }
-                                if p + 1 < len {
-                                    items.push(self.pl_drop_divider(len, lanes[p + 1]));
-                                } else {
-                                    items.push(self.pl_drop_slot(len, lanes[p + 1]));
-                                }
-                            }
-                            iced::widget::Column::with_children(items).spacing(0).into()
-                        } else {
-                            let rows: Vec<iced::Element<'_, Message>> = ordered
-                                .iter()
-                                .enumerate()
-                                .map(|(i, t)| self.playlist_manual_row(&pid, t, i))
-                                .collect();
-                            column(rows).spacing(2).into()
-                        }
+                        // Same drag rows as the queue (row halves, the
+                        // held row's gap; nothing shifts).
+                        let rows = self.drag_list_rows(
+                            DragList::Playlist {
+                                len: ordered.len(),
+                                held_here: self.pl_drag_id.as_deref() == Some(pid.as_str()),
+                            },
+                            TRACK_ROW_H,
+                            TRACK_ROW_H,
+                            |k| self.playlist_manual_row(&pid, &ordered[k], k),
+                        );
+                        column(rows).spacing(2).into()
                     } else {
                         let rows: Vec<iced::Element<'_, Message>> = ordered
                             .iter()
@@ -4807,13 +4780,34 @@ impl AppState {
             bottom: self.np_edge_pad(),
         })
         .into();
+        // macOS (no title bar): the blank strip along the window's top
+        // edge moves the window. Always the same Stack, even once
+        // fullscreen Now Playing shrinks the strip away.
+        let base = if MAC_TITLEBAR {
+            let strip_h = self.np_top_pad(top);
+            Stack::with_children(vec![
+                base,
+                column![window_drag_area(
+                    iced::widget::Space::new()
+                        .width(Fill)
+                        .height(iced::Length::Fixed(strip_h))
+                )]
+                .width(Fill)
+                .into(),
+            ])
+            .width(Fill)
+            .height(Fill)
+            .into()
+        } else {
+            base
+        };
         (base, window_popup)
     }
 
     /// Fullscreen Now Playing's player bar: slides up from the bottom
     /// window edge while the cursor is near it, back down after. Gone
     /// at once while a song is dragged: it would cover the bottom drop
-    /// slots and swallow their hover lanes.
+    /// slots and swallow their hover halves.
     fn np_fs_bar_layer(&self) -> iced::Element<'_, Message> {
         use iced::widget::{column, container, Space};
         use iced::Fill;
@@ -5789,6 +5783,28 @@ impl AppState {
 /// The player bar's like control: the heart, then a vertical `⋮` that
 /// opens the current song's context menu (same menu as right-clicking
 /// a row), so both always travel together in the `Like` slot.
+/// Volume card width: the widest level ("100" at 12px, measured in the
+/// UI font) or the slider's handle, plus the card's side padding.
+pub(crate) fn volume_card_width() -> f32 {
+    let widest = crate::fonts::text_line_width("100") * 12.0 / 16.0;
+    (widest.max(VOLUME_CARD_MIN_CONTENT_W) + 2.0 * 6.0).ceil()
+}
+
+/// Laid-out width of one player bar item beside the title (the title
+/// fills the rest): art, the heart + menu pair, or one icon button.
+fn bar_item_width(item: yutu_core::theme_style::BarItem, art_size: f32) -> f32 {
+    use yutu_core::theme_style::BarItem;
+    match item {
+        BarItem::Art => art_size,
+        // Heart and menu: two 30px buttons, 2px apart.
+        BarItem::Like => 62.0,
+        BarItem::Title => 0.0,
+        BarItem::Play => 38.0,
+        // `ctrl_box` (18px) plus 7px padding per side.
+        _ => 32.0,
+    }
+}
+
 fn with_bar_more<'a>(heart: iced::Element<'a, Message>, id: &str) -> iced::Element<'a, Message> {
     use iced::widget::{button, row};
     let more = button(ctrl_box(btn_icon(
@@ -5802,5 +5818,21 @@ fn with_bar_more<'a>(heart: iced::Element<'a, Message>, id: &str) -> iced::Eleme
     row![heart, more]
         .spacing(2)
         .align_y(iced::alignment::Vertical::Center)
+        .into()
+}
+
+/// macOS header: height of the draggable empty space between the
+/// search pill and the account button (no taller than the header's
+/// controls, so the band keeps its height).
+const MAC_HEADER_DRAG_H: f32 = 40.0;
+
+/// macOS (no title bar): a press moves the main window, a double-click
+/// zooms it, like the title bar it replaces.
+pub(crate) fn window_drag_area<'a>(
+    content: impl Into<iced::Element<'a, Message>>,
+) -> iced::Element<'a, Message> {
+    iced::widget::mouse_area(content)
+        .on_press(Message::DragMainWindow)
+        .on_double_click(Message::ZoomMainWindow)
         .into()
 }

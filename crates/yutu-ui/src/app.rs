@@ -50,7 +50,25 @@ pub(crate) fn window_settings() -> iced::window::Settings {
             ..Default::default()
         }
     }
-    #[cfg(not(target_os = "linux"))]
+    // macOS: no title bar band. The content runs under a transparent
+    // title bar and the traffic lights float in the window's top-left
+    // corner, in the top strip above the panels (`MAC_TOP_PAD`).
+    // The window title still names the song in the Window menu and
+    // Mission Control.
+    #[cfg(target_os = "macos")]
+    {
+        iced::window::Settings {
+            icon,
+            min_size: Some(iced::Size::new(MIN_WINDOW_W, MIN_WINDOW_H)),
+            platform_specific: iced::window::settings::PlatformSpecific {
+                title_hidden: true,
+                titlebar_transparent: true,
+                fullsize_content_view: true,
+            },
+            ..Default::default()
+        }
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     {
         iced::window::Settings {
             icon,
@@ -70,6 +88,10 @@ impl AppState {
         let (main, open) = iced::window::open(settings);
         self.main_window = Some(main);
         self.main_closed = false;
+        #[cfg(target_os = "macos")]
+        {
+            self.mac_lights_x = None;
+        }
         // Its position (where reported) centers the mini player's
         // first open; later moves arrive as window events.
         let open = open
@@ -133,4 +155,28 @@ pub fn run(mpris: Option<yutu_desktop::SharedPlayer>, control: bool) -> iced::Re
         .theme(AppState::theme_for)
         .subscription(AppState::subscription)
         .run()
+}
+
+#[cfg(target_os = "macos")]
+impl AppState {
+    /// Place the main window's traffic lights in line with the left
+    /// panel when the spot changed (theme density, UI scale) or AppKit
+    /// laid them out again (resize, reopen).
+    pub(crate) fn traffic_lights_sync(&mut self) -> Option<iced::Task<Message>> {
+        let id = self.main_window?;
+        if self.main_closed {
+            return None;
+        }
+        let x = traffic_lights_x(density_pads().0, clamp_scale(self.ui_scale));
+        if self.mac_lights_x == Some(x) {
+            return None;
+        }
+        self.mac_lights_x = Some(x);
+        Some(
+            iced::window::run(id, move |w| {
+                yutu_desktop::macos_window::place_traffic_lights(w, f64::from(x));
+            })
+            .discard(),
+        )
+    }
 }

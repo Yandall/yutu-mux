@@ -213,8 +213,9 @@ pub(crate) fn mini_window_settings(
         application_id: MINI_APP_ID.into(),
         ..base.platform_specific.clone()
     };
+    // Never the main window's macOS title bar setup (frameless here).
     #[cfg(not(target_os = "linux"))]
-    let platform_specific = base.platform_specific.clone();
+    let platform_specific = iced::window::settings::PlatformSpecific::default();
     iced::window::Settings {
         size,
         min_size: None,
@@ -268,7 +269,7 @@ fn macos_pin_layers(id: iced::window::Id) -> iced::Task<Message> {
 /// focused is not the press and snaps the corner to the cursor; see
 /// `yutu_desktop::macos_window::begin_drag`).
 #[cfg(target_os = "macos")]
-fn macos_drag(id: iced::window::Id) -> iced::Task<Message> {
+pub(crate) fn macos_drag(id: iced::window::Id) -> iced::Task<Message> {
     iced::window::run(id, |w| {
         yutu_desktop::macos_window::begin_drag(w);
     })
@@ -2213,9 +2214,10 @@ impl AppState {
                 )])
                 .height(Fill)
                 .into(),
-                None if self.lyrics_fetch_pending(id) => {
-                    notice(self.language.loading_lyrics(self.lyrics_provider.label()))
-                }
+                None if self.lyrics_fetch_pending(id) => notice(
+                    self.language
+                        .loading_lyrics(self.lyrics_shown_provider(id).label()),
+                ),
                 None => notice(self.language.no_lyrics()),
             },
         };

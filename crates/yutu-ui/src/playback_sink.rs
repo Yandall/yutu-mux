@@ -147,12 +147,16 @@ impl AudioOut {
         }
     }
 
-    pub(crate) fn set_volume(&self, volume: f32) {
+    /// Set the slider position (`0.0..=1.0`). `log` picks the
+    /// logarithmic curve (`yutu_player::volume_curve`) for local
+    /// output; a speaker gets the position as-is (its own curve).
+    pub(crate) fn set_volume(&self, volume: f32, log: bool) {
+        use yutu_player::volume_curve;
         match self {
-            Self::Rodio(a) => a.set_volume(volume),
+            Self::Rodio(a) => a.set_volume(volume_curve::amplitude(volume, log)),
             #[cfg(feature = "mpv")]
             Self::Mpv(a) => {
-                let _ = a.set_volume(volume);
+                let _ = a.set_volume(volume_curve::mpv_level(volume, log));
             }
             #[cfg(feature = "cast")]
             Self::Cast(c) => c.set_volume(volume),

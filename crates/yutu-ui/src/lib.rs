@@ -10,6 +10,7 @@ mod pointing_slider;
 mod reveal;
 mod row_button;
 mod seek_bar;
+mod volume_popup;
 
 pub use i18n::Language;
 
@@ -62,6 +63,7 @@ mod video_view;
 mod widgets;
 pub use app::*;
 pub use app_state::*;
+pub(crate) use auto_drag::DragList;
 pub(crate) use classic::*;
 pub(crate) use fonts::*;
 pub(crate) use helpers::*;

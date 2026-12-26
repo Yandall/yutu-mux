@@ -1199,9 +1199,6 @@ impl Language {
     pub fn lyrics_section(self) -> String {
         self.tr("lyrics-section")
     }
-    pub fn default_lyrics_provider(self) -> String {
-        self.tr("default-lyrics-provider")
-    }
     pub fn lyrics_back_to_autoscroll(self) -> String {
         self.tr("lyrics-back-to-autoscroll")
     }
@@ -1223,35 +1220,15 @@ impl Language {
     pub fn np_tab_up_next(self) -> String {
         self.tr("up-next")
     }
-    pub fn np_tab_lyrics(self) -> String {
-        self.tr("lyrics-menu")
-    }
-    pub fn np_tab_comments(self) -> String {
-        self.tr("np-tab-comments")
-    }
-    pub fn np_tab_related(self) -> String {
-        self.tr("np-tab-related")
-    }
-    pub fn np_lyrics_provider(self) -> String {
-        self.tr("np-lyrics-provider")
-    }
-    pub fn np_romaji(self) -> String {
-        self.tr("np-romaji")
-    }
-    pub fn np_lyrics_size(self) -> String {
-        self.tr("np-lyrics-size")
-    }
     pub fn lyrics_translate(self) -> String {
         self.tr("lyrics-translate")
     }
     pub fn lyrics_translate_default(self) -> String {
         self.tr("lyrics-translate-default")
     }
-    /// `lang` is the language's own name ("English").
     pub fn lyrics_translate_app_language(self, lang: &str) -> String {
         self.tr_args("lyrics-translate-app-language", &[("lang", lang)])
     }
-    /// `lang` is the language's own name ("English").
     pub fn lyrics_translate_default_pick(self, lang: &str) -> String {
         self.tr_args("lyrics-translate-default-pick", &[("lang", lang)])
     }
@@ -1269,6 +1246,24 @@ impl Language {
     }
     pub fn np_translate_language(self) -> String {
         self.tr("np-translate-language")
+    }
+    pub fn np_tab_lyrics(self) -> String {
+        self.tr("lyrics-menu")
+    }
+    pub fn np_tab_comments(self) -> String {
+        self.tr("np-tab-comments")
+    }
+    pub fn np_tab_related(self) -> String {
+        self.tr("np-tab-related")
+    }
+    pub fn np_lyrics_provider(self) -> String {
+        self.tr("np-lyrics-provider")
+    }
+    pub fn np_romaji(self) -> String {
+        self.tr("np-romaji")
+    }
+    pub fn np_lyrics_size(self) -> String {
+        self.tr("np-lyrics-size")
     }
     pub fn comments_loading(self) -> String {
         self.tr("comments-loading")
@@ -1298,17 +1293,17 @@ impl Language {
     pub fn up_next_empty(self) -> String {
         self.tr("up-next-empty")
     }
-    pub fn better_lyrics_full(self) -> String {
-        self.tr("better-lyrics-full")
-    }
-    pub fn better_lyrics_full_tooltip(self) -> String {
-        self.tr("better-lyrics-full-tooltip")
-    }
     pub fn report_plays_label(self) -> String {
         self.tr("report-plays-label")
     }
     pub fn report_plays_hint(self) -> String {
         self.tr("report-plays-hint")
+    }
+    pub fn log_volume_label(self) -> String {
+        self.tr("log-volume-label")
+    }
+    pub fn log_volume_hint(self) -> String {
+        self.tr("log-volume-hint")
     }
     pub fn hide_explicit_label(self) -> String {
         self.tr("hide-explicit-label")

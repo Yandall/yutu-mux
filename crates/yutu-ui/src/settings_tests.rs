@@ -366,17 +366,12 @@ fn search_finds_settings_across_sections() {
     assert_eq!(
         search(&mut s, "lyrics"),
         vec![
-            SettingItem::LyricsProvider,
             SettingItem::Romaji,
             #[cfg(feature = "lyrics")]
             SettingItem::Translate,
-            SettingItem::BetterLyrics
         ]
     );
-    assert_eq!(
-        search(&mut s, "full catalog"),
-        vec![SettingItem::BetterLyrics]
-    );
+    assert!(search(&mut s, "full catalog").is_empty());
     assert_eq!(search(&mut s, "last.fm"), vec![SettingItem::Scrobbling]);
     assert_eq!(
         search(&mut s, "listenbrainz token"),

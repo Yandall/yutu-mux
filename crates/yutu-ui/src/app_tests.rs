@@ -2294,11 +2294,7 @@ fn playlist_sort_menu_opens_picks_and_dismisses() {
 #[test]
 fn settings_select_menus_open_pick_and_dismiss() {
     let mut s = test_state();
-    for kind in [
-        SelectMenu::Language,
-        SelectMenu::LyricsProvider,
-        SelectMenu::FontFamily,
-    ] {
+    for kind in [SelectMenu::Language, SelectMenu::FontFamily] {
         let _ = s.update(Message::OpenPlaylistMenu("x".into()));
         let _ = s.update(Message::OpenSelectMenu(kind.clone()));
         assert_eq!(s.sort_menu, Some(kind.clone()));
@@ -2310,6 +2306,43 @@ fn settings_select_menus_open_pick_and_dismiss() {
     let _ = s.update(Message::LanguageChanged(Language::parse("Español")));
     assert_eq!(s.language, Language::Spanish);
     assert!(s.sort_menu.is_none());
+}
+
+#[test]
+fn playlist_manual_drag_never_shifts_the_rows_below() {
+    let mut s = test_state();
+    let size = iced::Size::new(1280.0, 800.0);
+    let _ = s.update(Message::WindowResized(size));
+    let ids = ["t0", "t1", "t2", "t3"];
+    for id in ids {
+        let t = mk_track(id, &format!("Song {id}"), "A");
+        s.catalog.insert(t.id.clone(), t);
+    }
+    let _ = s.update(Message::CreatePlaylist("Gym".into()));
+    let pid = "u1".to_string();
+    for tid in ids {
+        let _ = s.update(Message::AddToPlaylist {
+            playlist_id: pid.clone(),
+            track_id: tid.into(),
+        });
+    }
+    let _ = s.update(Message::OpenPlaylist(pid.clone()));
+    let y = |s: &AppState| {
+        let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), size, s.view());
+        sim.find("Song t3").expect("last row").bounds().y
+    };
+    let rest = y(&s);
+    let _ = s.update(Message::PlDragStart {
+        playlist_id: pid.clone(),
+        index: 0,
+    });
+    // Live over its own spot, then further down: the gap takes the held
+    // row's place, rows keep their height (row halves, no lanes).
+    for slot in [0, 2] {
+        let _ = s.update(Message::PlDragSlot(slot));
+        let live = y(&s);
+        assert!((live - rest).abs() < 0.5, "slot {slot}: {rest} -> {live}");
+    }
 }
 
 #[test]
@@ -2458,7 +2491,7 @@ fn playlist_manual_drag_needs_a_move_and_ignores_action_presses() {
         index: 0,
     });
     assert!(s.pl_drag.is_some());
-    assert!(!s.pl_dragging());
+    assert!(!s.pl_drag.is_some_and(|d| d.live));
     let _ = s.update(Message::DragEnd);
     assert_eq!(order_of(&s), before);
     assert!(!s.status.contains("reordered"));
@@ -5037,6 +5070,21 @@ fn eq_bypass_keeps_curve() {
 }
 
 #[test]
+fn log_volume_switch_defaults_off_persists_and_keeps_the_slider() {
+    let mut s = test_state();
+    assert!(!s.log_volume, "off by default");
+    let _ = s.update(Message::SetVolume(0.5));
+    let _ = s.update(Message::SetLogVolume(true));
+    assert!(s.log_volume);
+    assert_eq!(s.volume, 0.5, "the slider position never moves");
+    let (reopened, _) = AppState::with_library_path(s.library_path.clone());
+    assert!(reopened.log_volume, "the switch survives restarts");
+    let _ = s.update(Message::SetLogVolume(false));
+    let (reopened, _) = AppState::with_library_path(s.library_path.clone());
+    assert!(!reopened.log_volume);
+}
+
+#[test]
 fn volume_leveling_toggle_persists() {
     let mut s = test_state();
     assert!(!s.volume_leveling, "off by default");
@@ -6985,8 +7033,8 @@ fn lyrics_ready_caches_and_open_lyrics_fetches_once() {
     let _ = s.update(Message::OpenLyrics("m1".into()));
     #[cfg(any(feature = "lyrics", feature = "innertube"))]
     assert_eq!(s.lyrics_loading.len(), 3);
-    // First arrival caches and displays while the other provider is
-    // still in flight.
+    // First arrival caches; line-timed lyrics wait (up to
+    // `LYRICS_AUTO_WAIT`) for a richer provider still in flight.
     let _ = s.update(Message::LyricsReady {
         track_id: "m1".into(),
         provider: LyricsProvider::Lrclib,
@@ -7006,6 +7054,9 @@ fn lyrics_ready_caches_and_open_lyrics_fetches_once() {
     assert!(s.lyrics_loading.is_empty());
     let lrclib_key = ("m1".to_string(), LyricsProvider::Lrclib);
     assert_eq!(s.lyrics_cache[&lrclib_key].synced.len(), 1);
+    #[cfg(any(feature = "lyrics", feature = "innertube"))]
+    assert_eq!(s.lyrics_display_entry("m1"), None);
+    #[cfg(not(any(feature = "lyrics", feature = "innertube")))]
     assert_eq!(
         s.lyrics_display_entry("m1").map(|(p, _)| p),
         Some(LyricsProvider::Lrclib)
@@ -7022,6 +7073,10 @@ fn lyrics_ready_caches_and_open_lyrics_fetches_once() {
         result: Err("offline".into()),
     });
     assert!(!s.lyrics_fetch_pending("m1"));
+    assert_eq!(
+        s.lyrics_display_entry("m1").map(|(p, _)| p),
+        Some(LyricsProvider::Lrclib)
+    );
     let _ = s.update(Message::LyricsReady {
         track_id: "m2".into(),
         provider: LyricsProvider::Lrclib,
@@ -8651,30 +8706,22 @@ fn drag_display_order_opens_gap_at_commit_target() {
     // gap (None) at the commit target.
     assert_eq!(
         drag_display_order(5, 1, 3),
-        (
-            vec![Some(0), Some(2), Some(3), None, Some(4)],
-            vec![0, 1, 3, 4, 4, 5],
-        )
+        vec![Some(0), Some(2), Some(3), None, Some(4)]
     );
     // Own spot: gap sits where the origin was (rest layout, content held).
-    assert_eq!(
-        drag_display_order(3, 0, 0),
-        (vec![None, Some(1), Some(2)], vec![0, 0, 2, 3])
-    );
+    assert_eq!(drag_display_order(3, 0, 0), vec![None, Some(1), Some(2)]);
     // Dragging the last row to the top.
     assert_eq!(
         drag_display_order(4, 3, 0),
-        (vec![None, Some(0), Some(1), Some(2)], vec![0, 0, 1, 2, 3],)
+        vec![None, Some(0), Some(1), Some(2)]
     );
-    // Every lane id is a valid slot for its list length.
+    // Always the list's length with exactly one gap.
     for len in 2..=6 {
         for from in 0..len {
             for to in 0..len {
-                let (seq, lanes) = drag_display_order(len, from, to);
+                let seq = drag_display_order(len, from, to);
                 assert_eq!(seq.len(), len);
-                assert_eq!(lanes.len(), len + 1);
                 assert_eq!(seq.iter().filter(|s| s.is_none()).count(), 1);
-                assert!(lanes.iter().all(|&s| s <= len));
             }
         }
     }
@@ -8961,220 +9008,225 @@ fn lyrics_follow_every_track_start() {
     assert!(!s.lyrics_fetch_pending("m2"));
 }
 
-#[test]
-fn lyrics_provider_switch_is_instant_when_preloaded() {
+fn plain_lyrics(text: &str) -> LyricsResult {
+    LyricsResult {
+        plain: text.into(),
+        synced: vec![],
+        instrumental: false,
+    }
+}
+
+fn line_synced_lyrics(text: &str) -> LyricsResult {
+    LyricsResult {
+        plain: text.into(),
+        synced: vec![yutu_core::LyricLine {
+            start_ms: 1000,
+            text: text.into(),
+            ..Default::default()
+        }],
+        instrumental: false,
+    }
+}
+
+fn word_synced_lyrics(text: &str) -> LyricsResult {
+    LyricsResult {
+        plain: text.into(),
+        synced: vec![yutu_core::LyricLine {
+            start_ms: 1000,
+            text: text.into(),
+            words: vec![yutu_core::LyricWord {
+                start_ms: 1000,
+                end_ms: 1500,
+                text: text.into(),
+            }],
+            ..Default::default()
+        }],
+        instrumental: false,
+    }
+}
+
+/// `m1` with every provider in flight, as at song start.
+fn lyrics_all_loading() -> AppState {
     let mut s = test_state();
     let _ = s.update(Message::EnqueueTrack("m1".into()));
-    assert_eq!(s.lyrics_provider, LyricsProvider::Lrclib);
-    // Every provider preloads at song start: no waiting on switch.
-    #[cfg(any(feature = "lyrics", feature = "innertube"))]
-    assert_eq!(s.lyrics_loading.len(), 3);
+    for p in LyricsProvider::all() {
+        s.lyrics_loading.insert(("m1".into(), p));
+    }
+    s.lyrics_started
+        .insert("m1".into(), std::time::Instant::now());
+    s
+}
+
+fn lyrics_answer(s: &mut AppState, provider: LyricsProvider, result: Result<LyricsResult, String>) {
     let _ = s.update(Message::LyricsReady {
         track_id: "m1".into(),
-        provider: LyricsProvider::YouTubeMusic,
-        result: Ok(LyricsResult {
-            plain: "hello".into(),
-            synced: vec![],
-            instrumental: false,
-        }),
+        provider,
+        result,
     });
-    // Switching to the preloaded provider needs no fetch: no
-    // loading marker, no status spam.
-    let _ = s.update(Message::SetLyricsProvider(LyricsProvider::YouTubeMusic));
-    assert_eq!(s.lyrics_provider, LyricsProvider::YouTubeMusic);
-    let stored = LibraryStore::open(&s.library_path)
-        .expect("test store")
-        .get_pref("lyrics_provider")
-        .expect("pref read");
-    assert_eq!(stored.as_deref(), Some("youtubemusic"));
-    assert_eq!(
-        s.lyrics_display_entry("m1").map(|(p, _)| p),
-        Some(LyricsProvider::YouTubeMusic)
-    );
-    // The `< >` stepper cycles back (and persists the default);
-    // the others may still be in flight, but nothing new is
-    // spawned for them.
-    let pending_before = s.lyrics_loading.len();
-    let _ = s.update(Message::CycleLyricsProvider(-1));
-    assert_eq!(s.lyrics_provider, LyricsProvider::BetterLyrics);
-    let _ = s.update(Message::CycleLyricsProvider(-1));
-    assert_eq!(s.lyrics_provider, LyricsProvider::Lrclib);
-    assert_eq!(s.lyrics_loading.len(), pending_before);
 }
 
 #[test]
-fn lyrics_fallback_shows_silently_after_default_fails() {
-    let mut s = test_state();
-    let _ = s.update(Message::EnqueueTrack("m1".into()));
-    // Non-default answers first while the default is in flight:
-    // nothing displays yet. (Without fetch features nothing is
-    // ever in flight, so it displays at once.)
-    let _ = s.update(Message::LyricsReady {
-        track_id: "m1".into(),
-        provider: LyricsProvider::YouTubeMusic,
-        result: Ok(LyricsResult {
-            plain: "hello".into(),
-            synced: vec![],
-            instrumental: false,
-        }),
-    });
-    #[cfg(any(feature = "lyrics", feature = "innertube"))]
+fn lyrics_richness_ranks_word_timing_first() {
+    let romanized = LyricsResult {
+        plain: String::new(),
+        synced: vec![yutu_core::LyricLine {
+            start_ms: 0,
+            text: "a".into(),
+            romanized: Some("a".into()),
+            ..Default::default()
+        }],
+        instrumental: false,
+    };
+    let empty = plain_lyrics("");
+    assert_eq!(empty.richness(), 0);
+    assert!(plain_lyrics("x").richness() > empty.richness());
+    assert!(line_synced_lyrics("x").richness() > plain_lyrics("x").richness());
+    assert!(romanized.richness() > line_synced_lyrics("x").richness());
+    assert!(word_synced_lyrics("x").richness() > romanized.richness());
+    assert!(word_synced_lyrics("x").is_richest());
+    assert!(!romanized.is_richest());
+}
+
+#[test]
+fn lyrics_auto_pick_shows_the_richest_provider() {
+    let mut s = lyrics_all_loading();
+    // A poorer answer first: loading while richer ones may come.
+    lyrics_answer(
+        &mut s,
+        LyricsProvider::YouTubeMusic,
+        Ok(plain_lyrics("plain")),
+    );
     assert_eq!(s.lyrics_display_entry("m1"), None);
-    #[cfg(not(any(feature = "lyrics", feature = "innertube")))]
+    lyrics_answer(
+        &mut s,
+        LyricsProvider::Lrclib,
+        Ok(line_synced_lyrics("synced")),
+    );
+    assert_eq!(s.lyrics_display_entry("m1"), None);
+    // Everyone settled: line timing beats plain text.
+    lyrics_answer(&mut s, LyricsProvider::BetterLyrics, Err("none".into()));
     assert_eq!(
         s.lyrics_display_entry("m1").map(|(p, _)| p),
-        Some(LyricsProvider::YouTubeMusic)
+        Some(LyricsProvider::Lrclib)
     );
-    // Once the default settles without a result, the cached
-    // fallback displays (with no "via" label).
-    let _ = s.update(Message::LyricsReady {
-        track_id: "m1".into(),
-        provider: LyricsProvider::Lrclib,
-        result: Err("no lyrics found".into()),
-    });
-    assert_eq!(
-        s.lyrics_display_entry("m1").map(|(p, _)| p),
-        Some(LyricsProvider::YouTubeMusic)
+    assert_eq!(s.lyrics_shown_provider("m1"), LyricsProvider::Lrclib);
+}
+
+#[test]
+fn lyrics_auto_pick_word_timing_shows_without_waiting() {
+    let mut s = lyrics_all_loading();
+    lyrics_answer(
+        &mut s,
+        LyricsProvider::BetterLyrics,
+        Ok(word_synced_lyrics("w")),
     );
-    // Better Lyrics outranks YouTube Music in the fallback order.
-    let _ = s.update(Message::LyricsReady {
-        track_id: "m1".into(),
-        provider: LyricsProvider::BetterLyrics,
-        result: Ok(LyricsResult {
-            plain: "better".into(),
-            synced: vec![],
-            instrumental: false,
-        }),
-    });
+    // Nothing can beat it: shows while the others are in flight.
+    assert!(s.lyrics_fetch_pending("m1"));
     assert_eq!(
         s.lyrics_display_entry("m1").map(|(p, _)| p),
         Some(LyricsProvider::BetterLyrics)
     );
-    assert!(!s.lyrics_fetch_pending("m1"));
+    // A later line-timed answer never takes over.
+    lyrics_answer(&mut s, LyricsProvider::Lrclib, Ok(line_synced_lyrics("l")));
+    assert_eq!(
+        s.lyrics_display_entry("m1").map(|(p, _)| p),
+        Some(LyricsProvider::BetterLyrics)
+    );
 }
 
 #[test]
-fn lyrics_waits_for_default_before_fallback() {
-    let mut s = test_state();
-    let _ = s.update(Message::EnqueueTrack("m1".into()));
-    let _ = s.update(Message::SetLyricsProvider(LyricsProvider::YouTubeMusic));
-    // Fallback answers first while the default is in flight:
-    // still loading, never a "via" flash. (Without fetch features
-    // nothing is ever in flight, so it displays at once.)
-    let _ = s.update(Message::LyricsReady {
-        track_id: "m1".into(),
-        provider: LyricsProvider::Lrclib,
-        result: Ok(LyricsResult {
-            plain: "hola".into(),
-            synced: vec![],
-            instrumental: false,
-        }),
-    });
-    #[cfg(any(feature = "lyrics", feature = "innertube"))]
-    {
-        assert_eq!(s.lyrics_display_entry("m1"), None);
-        assert!(s.lyrics_fetch_pending("m1"));
+fn lyrics_auto_pick_stops_waiting_for_slow_providers() {
+    let mut s = lyrics_all_loading();
+    lyrics_answer(&mut s, LyricsProvider::Lrclib, Ok(line_synced_lyrics("l")));
+    assert_eq!(s.lyrics_display_entry("m1"), None);
+    assert_eq!(s.lyrics_shown_provider("m1"), LyricsProvider::BetterLyrics);
+    // Past the wait, the best so far shows...
+    s.lyrics_started.insert(
+        "m1".into(),
+        std::time::Instant::now() - LYRICS_AUTO_WAIT - std::time::Duration::from_millis(10),
+    );
+    assert_eq!(
+        s.lyrics_display_entry("m1").map(|(p, _)| p),
+        Some(LyricsProvider::Lrclib)
+    );
+    // ...and a richer late answer takes over.
+    lyrics_answer(
+        &mut s,
+        LyricsProvider::BetterLyrics,
+        Ok(word_synced_lyrics("w")),
+    );
+    assert_eq!(
+        s.lyrics_display_entry("m1").map(|(p, _)| p),
+        Some(LyricsProvider::BetterLyrics)
+    );
+}
+
+#[test]
+fn lyrics_auto_pick_ties_prefer_better_lyrics() {
+    let mut s = lyrics_all_loading();
+    lyrics_answer(&mut s, LyricsProvider::Lrclib, Ok(line_synced_lyrics("l")));
+    lyrics_answer(
+        &mut s,
+        LyricsProvider::YouTubeMusic,
+        Ok(line_synced_lyrics("y")),
+    );
+    lyrics_answer(
+        &mut s,
+        LyricsProvider::BetterLyrics,
+        Ok(line_synced_lyrics("b")),
+    );
+    assert_eq!(
+        s.lyrics_display_entry("m1").map(|(p, _)| p),
+        Some(LyricsProvider::BetterLyrics)
+    );
+    // Empty answers everywhere: the empty state, never loading.
+    let mut s = lyrics_all_loading();
+    for p in LyricsProvider::all() {
+        lyrics_answer(&mut s, p, Ok(plain_lyrics("")));
     }
-    #[cfg(not(any(feature = "lyrics", feature = "innertube")))]
-    assert_eq!(
-        s.lyrics_display_entry("m1").map(|(p, _)| p),
-        Some(LyricsProvider::Lrclib)
-    );
-    // Default failure falls back to the cached result.
-    let _ = s.update(Message::LyricsReady {
-        track_id: "m1".into(),
-        provider: LyricsProvider::YouTubeMusic,
-        result: Err("gone".into()),
-    });
-    assert_eq!(
-        s.lyrics_display_entry("m1").map(|(p, _)| p),
-        Some(LyricsProvider::Lrclib)
-    );
-    let _ = s.update(Message::LyricsReady {
-        track_id: "m1".into(),
-        provider: LyricsProvider::BetterLyrics,
-        result: Err("gone".into()),
-    });
     assert!(!s.lyrics_fetch_pending("m1"));
+    assert!(s
+        .lyrics_display_entry("m1")
+        .is_some_and(|(_, l)| l.richness() == 0));
 }
 
 #[test]
-fn lyrics_label_names_displayed_provider() {
-    let mut s = test_state();
-    let _ = s.update(Message::EnqueueTrack("m1".into()));
-    // Nothing cached yet: label names the default we wait on.
-    assert_eq!(s.lyrics_shown_provider("m1"), LyricsProvider::Lrclib);
-    // Fallback cached while the default is still in flight: still
-    // loading, so the label still names the default. (Without fetch
-    // features nothing is ever in flight, so it shows at once.)
-    s.lyrics_cache.insert(
-        ("m1".to_string(), LyricsProvider::YouTubeMusic),
-        LyricsResult {
-            plain: "hello".into(),
-            synced: vec![],
-            instrumental: false,
-        },
+fn lyrics_stepper_pins_the_track_to_one_provider() {
+    let mut s = lyrics_all_loading();
+    lyrics_answer(
+        &mut s,
+        LyricsProvider::BetterLyrics,
+        Ok(word_synced_lyrics("w")),
     );
-    #[cfg(any(feature = "lyrics", feature = "innertube"))]
-    assert_eq!(s.lyrics_shown_provider("m1"), LyricsProvider::Lrclib);
-    #[cfg(not(any(feature = "lyrics", feature = "innertube")))]
-    assert_eq!(s.lyrics_shown_provider("m1"), LyricsProvider::YouTubeMusic);
-    // Default settled without a result: label follows the fallback
-    // actually on screen (both directions).
-    s.lyrics_loading.clear();
-    assert_eq!(s.lyrics_shown_provider("m1"), LyricsProvider::YouTubeMusic);
-    let _ = s.update(Message::SetLyricsProvider(LyricsProvider::YouTubeMusic));
-    assert_eq!(s.lyrics_shown_provider("m1"), LyricsProvider::YouTubeMusic);
-    s.lyrics_cache.insert(
-        ("m1".to_string(), LyricsProvider::Lrclib),
-        LyricsResult {
-            plain: "hola".into(),
-            synced: vec![],
-            instrumental: false,
-        },
-    );
-    assert_eq!(s.lyrics_shown_provider("m1"), LyricsProvider::YouTubeMusic);
-}
-
-#[test]
-fn lyrics_manual_pin_disables_fallback() {
-    let mut s = test_state();
-    let _ = s.update(Message::EnqueueTrack("m1".into()));
-    // Fallback answers first while the default is pending.
-    let _ = s.update(Message::LyricsReady {
-        track_id: "m1".into(),
-        provider: LyricsProvider::YouTubeMusic,
-        result: Ok(LyricsResult {
-            plain: "hello".into(),
-            synced: vec![],
-            instrumental: false,
-        }),
-    });
-    #[cfg(any(feature = "lyrics", feature = "innertube"))]
-    assert_eq!(s.lyrics_display_entry("m1"), None);
-    // Pinning via the stepper disables the fallback: the pinned
-    // default has nothing, so the empty state shows even though
-    // the other provider has lyrics cached.
-    let _ = s.update(Message::CycleLyricsProvider(-1));
-    assert_eq!(s.lyrics_provider, LyricsProvider::YouTubeMusic);
+    lyrics_answer(&mut s, LyricsProvider::YouTubeMusic, Ok(plain_lyrics("y")));
+    assert_eq!(s.lyrics_shown_provider("m1"), LyricsProvider::BetterLyrics);
+    // Stepping from the shown provider: Better Lyrics -> YouTube Music.
+    let pending_before = s.lyrics_loading.len();
     let _ = s.update(Message::CycleLyricsProvider(1));
-    assert_eq!(s.lyrics_provider, LyricsProvider::Lrclib);
-    let _ = s.update(Message::LyricsReady {
-        track_id: "m1".into(),
-        provider: LyricsProvider::Lrclib,
-        result: Err("no lyrics found".into()),
-    });
-    let _ = s.update(Message::LyricsReady {
-        track_id: "m1".into(),
-        provider: LyricsProvider::BetterLyrics,
-        result: Err("no lyrics found".into()),
-    });
+    assert_eq!(s.lyrics_shown_provider("m1"), LyricsProvider::YouTubeMusic);
+    assert_eq!(
+        s.lyrics_display_entry("m1").map(|(p, _)| p),
+        Some(LyricsProvider::YouTubeMusic)
+    );
+    // Preloaded: nothing new is fetched.
+    assert_eq!(s.lyrics_loading.len(), pending_before);
+    // Back to LRCLIB, still in flight: loading, never the richer one.
+    let _ = s.update(Message::CycleLyricsProvider(1));
+    assert_eq!(s.lyrics_shown_provider("m1"), LyricsProvider::Lrclib);
+    assert_eq!(s.lyrics_display_entry("m1"), None);
+    lyrics_answer(
+        &mut s,
+        LyricsProvider::Lrclib,
+        Err("no lyrics found".into()),
+    );
     assert_eq!(s.lyrics_display_entry("m1"), None);
     assert!(!s.lyrics_fetch_pending("m1"));
-    // The preloaded fallback stays cached (a later switch back to
-    // it is instant), it just never displays while pinned.
-    let ytm_key = ("m1".to_string(), LyricsProvider::YouTubeMusic);
-    assert!(s.lyrics_cache.contains_key(&ytm_key));
+    // Nothing about the pick is saved as a pref.
+    let stored = LibraryStore::open(&s.library_path)
+        .expect("test store")
+        .get_pref("lyrics_provider")
+        .expect("pref read");
+    assert_eq!(stored, None);
 }
 
 #[test]
@@ -10436,15 +10488,22 @@ fn layout_snapshots() {
         });
     std::fs::create_dir_all(&dir).unwrap();
     let only = std::env::var("YUTU_SNAPSHOT_ONLY").unwrap_or_default();
-    let sizes: [(f32, f32); 9] = [
+    let sizes: [(f32, f32); 14] = [
         // Smallest allowed window (short: the library panel scrolls).
         (MIN_WINDOW_W, MIN_WINDOW_H),
         (360.0, 720.0),
         (420.0, 800.0),
+        // Widest stacked player bar.
+        (590.0, 800.0),
+        // Tight single-row bar: its narrowest, middle and widest.
         (600.0, 800.0),
+        (650.0, 800.0),
+        (690.0, 800.0),
         // Narrow layout with the full-width player bar (tightest bar).
         (720.0, 800.0),
+        (760.0, 800.0),
         (900.0, 800.0),
+        (1000.0, 800.0),
         (1280.0, 800.0),
         (1920.0, 1000.0),
         (2560.0, 1080.0),
@@ -10493,6 +10552,7 @@ fn layout_snapshots() {
         "albumloading",
         "artistloading",
         "playlistloading",
+        "volume",
     ];
     for (w, h) in sizes {
         for name in names {
@@ -11363,6 +11423,8 @@ fn layout_snapshots() {
                 ..iced::Settings::default()
             };
             let theme = s.theme();
+            // The player bar's volume card, open (no cursor to hover).
+            crate::volume_popup::set_snapshot_open(name == "volume");
             let root = match name {
                 "videofull" => s.video_fullscreen_view(),
                 "videopip" => s.video_pip_view(),
@@ -11399,8 +11461,8 @@ fn layout_snapshots() {
 
 #[test]
 fn player_layout_breakpoints() {
-    assert_eq!(player_layout_mode(499.0), PlayerLayout::Minimal);
-    assert_eq!(player_layout_mode(500.0), PlayerLayout::Compact);
+    assert_eq!(player_layout_mode(599.0), PlayerLayout::Minimal);
+    assert_eq!(player_layout_mode(600.0), PlayerLayout::Compact);
     assert_eq!(player_layout_mode(699.0), PlayerLayout::Compact);
     assert_eq!(player_layout_mode(700.0), PlayerLayout::Wide);
     assert_eq!(player_layout_mode(1280.0), PlayerLayout::Wide);
@@ -13299,25 +13361,74 @@ fn never_bounces_at(w: f32, h: f32, text: &str, from: u64) {
 }
 
 #[test]
-fn volume_slider_stays_capped_on_wide_windows() {
-    let mut s = test_state();
-    let size = iced::Size::new(1786.0, 900.0);
-    let _ = s.update(Message::WindowResized(size));
-    settle(&mut s);
-    let hits = |x: f32| {
-        // Scan the player bar rows for any volume vote at column `x`.
-        (0..60).step_by(4).any(|dy| {
-            click_view(&s, size, iced::Point::new(x, size.height - 8.0 - dy as f32))
-                .iter()
-                .any(|m| matches!(m, Message::SetVolume(_)))
-        })
+fn volume_lives_in_a_card_above_the_bar_at_every_width() {
+    for w in [1786.0, 1000.0, 650.0, 420.0] {
+        let mut s = test_state();
+        s.queue.push(mk_track("v1", "T", "A"));
+        s.volume = 0.37;
+        let size = iced::Size::new(w, 900.0);
+        let _ = s.update(Message::WindowResized(size));
+        settle(&mut s);
+        fn sim(s: &AppState, size: iced::Size) -> iced_test::Simulator<'_, Message> {
+            iced_test::Simulator::with_size(iced::Settings::default(), size, s.view())
+        }
+        // Closed: only the button (the card shows the level, "37").
+        assert!(
+            sim(&s, size).find("37").is_err(),
+            "card open at rest at {w}"
+        );
+        crate::volume_popup::set_snapshot_open(true);
+        let mut open = sim(&s, size);
+        crate::volume_popup::set_snapshot_open(false);
+        let level = open
+            .find("37")
+            .unwrap_or_else(|_| panic!("no volume card at {w}"))
+            .visible_bounds()
+            .unwrap();
+        let bar_top = size.height - s.player_zone_h();
+        if player_layout_mode(w) != PlayerLayout::Minimal {
+            assert!(level.y < bar_top, "card not above the bar at {w}");
+        }
+        // The slider sits under the level and answers.
+        open.point_at(iced::Point::new(
+            level.center_x(),
+            level.y + level.height + 50.0,
+        ));
+        let _ = open.simulate(iced_test::simulator::click());
+        let msgs: Vec<Message> = open.into_messages().collect();
+        assert!(
+            msgs.iter().any(|m| matches!(m, Message::SetVolume(_))),
+            "slider missed at {w}: {msgs:?}"
+        );
+    }
+}
+
+#[test]
+fn volume_card_keeps_its_width_at_every_level() {
+    // The level reads 89, then 100: the card (and the slider in it)
+    // must not move or widen.
+    let size = iced::Size::new(1000.0, 900.0);
+    let level_box = |vol: f32, label: &'static str| {
+        let mut s = test_state();
+        s.queue.push(mk_track("v1", "T", "A"));
+        s.volume = vol;
+        let _ = s.update(Message::WindowResized(size));
+        settle(&mut s);
+        crate::volume_popup::set_snapshot_open(true);
+        let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), size, s.view());
+        crate::volume_popup::set_snapshot_open(false);
+        sim.find(label).unwrap().visible_bounds().unwrap()
     };
-    // Inside the 120px cap, right of the mute button and left of the
-    // cast / mini player / Now Playing toggles: the slider answers.
-    assert!(hits(size.width - 170.0), "slider not found inside its cap");
-    // Far left of the cap (where the uncapped slider used to reach):
-    // nothing.
-    assert!(!hits(size.width - 350.0), "volume slider grew past its cap");
+    let narrow = level_box(0.89, "89");
+    let wide = level_box(1.0, "100");
+    assert!(
+        (narrow.center_x() - wide.center_x()).abs() < 0.5,
+        "card moved: {narrow:?} vs {wide:?}"
+    );
+    assert!(
+        crate::views_main::volume_card_width() - 12.0 >= wide.width,
+        "100 overflows the card"
+    );
 }
 
 #[test]
@@ -18955,34 +19066,6 @@ fn karaoke_row_runs_split_at_verse_breaks() {
 }
 
 #[test]
-fn better_lyrics_full_catalog_is_on_by_default_and_survives_restart() {
-    let s = test_state();
-    assert!(s.better_lyrics_full, "on by default");
-    let path = s.library_path.clone();
-    let mut s = s;
-    let _ = s.update(Message::SetBetterLyricsFull(false));
-    assert!(!s.better_lyrics_full);
-    let (s2, _) = AppState::with_library_path(path.clone());
-    assert!(!s2.better_lyrics_full);
-    let mut s2 = s2;
-    let _ = s2.update(Message::SetBetterLyricsFull(true));
-    let (s3, _) = AppState::with_library_path(path);
-    assert!(s3.better_lyrics_full);
-}
-
-#[test]
-fn ctl_switches_the_better_lyrics_full_catalog() {
-    let mut s = test_state();
-    let st = control_call(&mut s, "state").unwrap();
-    assert_eq!(st["lyrics"]["full_catalog"], true);
-    control_call(&mut s, "lyrics full-catalog off").unwrap();
-    assert!(!s.better_lyrics_full);
-    // Bare toggles.
-    control_call(&mut s, "lyrics full-catalog").unwrap();
-    assert!(s.better_lyrics_full);
-}
-
-#[test]
 fn romaji_sweeps_with_its_own_timing_or_follows_the_verse() {
     use crate::romaji::{RomajiLine, RomajiSource};
     use yutu_core::romaji::RomajiWord;
@@ -20505,4 +20588,23 @@ fn live_visualizer_draws_only_on_the_live_song() {
     s.paused = false;
     let _ = s.view();
     assert!(!s.live_vis_running());
+}
+
+#[test]
+fn mac_titlebar_top_pad_clears_the_traffic_lights() {
+    // macOS raises a short top padding so header controls stay below
+    // the traffic lights; roomier ones and other platforms are untouched.
+    assert_eq!(titlebar_top_pad(16.0, true), MAC_TOP_PAD);
+    assert_eq!(titlebar_top_pad(4.0, true), MAC_TOP_PAD);
+    assert_eq!(titlebar_top_pad(40.0, true), 40.0);
+    assert_eq!(titlebar_top_pad(16.0, false), 16.0);
+    assert_eq!(MAC_TITLEBAR, cfg!(target_os = "macos"));
+}
+
+#[test]
+fn mac_traffic_lights_line_up_with_the_left_panel() {
+    // The close button sits the panel's content inset past the window
+    // side padding, scaled with the UI.
+    assert_eq!(traffic_lights_x(8.0, 1.0), 8.0 + MAC_LIGHTS_IN_PANEL);
+    assert_eq!(traffic_lights_x(0.0, 1.5), MAC_LIGHTS_IN_PANEL * 1.5);
 }

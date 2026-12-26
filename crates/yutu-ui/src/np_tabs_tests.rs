@@ -277,7 +277,7 @@ fn queue_of_three() -> AppState {
 }
 
 #[test]
-fn up_next_lists_the_rest_of_the_queue_then_autoplay() {
+fn up_next_lists_the_whole_queue_then_autoplay() {
     let s = queue_of_three();
     assert_eq!(s.np_tabs.tab, NpTab::UpNext);
     // The tab body alone (the queue panel beside it lists every song).
@@ -287,7 +287,10 @@ fn up_next_lists_the_rest_of_the_queue_then_autoplay() {
         s.np_up_next(),
     );
     assert!(sim.find("Now").is_ok());
-    assert!(sim.find("Played").is_err(), "songs already played stay out");
+    assert!(
+        sim.find("Played").is_ok(),
+        "played songs sit above to scroll back to"
+    );
     assert!(sim.find("Later").is_ok());
     assert!(sim.find("Radio pick").is_ok());
 }
@@ -358,38 +361,29 @@ fn clicks_on_blank_menu_areas_keep_menus_open() {
     );
     // The song menu's header (title text, no button) too.
     let _ = s.update(Message::CloseContext);
+    // The menu opens at the cursor: its card's top-left corner (padding
+    // above the header) is blank.
+    s.cursor = Some(iced::Point::new(300.0, 200.0));
     let _ = s.update(Message::OpenContext(SONG.into()));
     assert!(s.context_menu.is_some());
-    let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), SIZE, s.view());
-    // Artist names elsewhere on the page are links too: aim at the
-    // menu's own (plain) one, the last drawn.
-    let mut header = None;
-    let _ = sim.find(|c: iced_test::selector::Candidate<'_>| -> Option<()> {
-        if let iced_test::selector::Candidate::Text {
-            content, bounds, ..
-        } = c
-        {
-            if content == "Queen" {
-                header = Some(bounds);
-            }
-        }
-        None
-    });
-    let header = header.expect("menu header artist");
-    sim.point_at(header.center());
-    let _ = sim.simulate(iced_test::simulator::click());
-    let msgs: Vec<Message> = sim.into_messages().collect();
-    assert!(
-        !msgs.iter().any(|m| matches!(m, Message::CloseContext)),
-        "{msgs:?}"
-    );
+    let click_at = |at: iced::Point| -> Vec<Message> {
+        let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), SIZE, s.view());
+        sim.point_at(at);
+        let _ = sim.simulate(iced_test::simulator::click());
+        sim.into_messages().collect()
+    };
+    let closes = |m: &[Message]| m.iter().any(|m| matches!(m, Message::CloseContext));
+    let msgs = click_at(iced::Point::new(310.0, 206.0));
+    assert!(!closes(&msgs), "{msgs:?}");
+    // Outside the card the scrim still dismisses.
+    assert!(closes(&click_at(iced::Point::new(150.0, 120.0))));
 }
 
 #[test]
 fn lyrics_follow_runs_only_on_the_lyrics_tab() {
     let mut s = playing();
     s.lyrics_cache.insert(
-        (SONG.into(), s.lyrics_provider),
+        (SONG.into(), yutu_core::LyricsProvider::Lrclib),
         yutu_core::LyricsResult {
             plain: String::new(),
             synced: (0..12)
@@ -676,7 +670,7 @@ fn autoplay_songs_drag_to_reorder() {
     let _ = s.update(Message::GlobalPress);
     assert!(s.drag.is_some_and(|d| d.auto));
     let _ = s.update(Message::AutoDragSlot(3));
-    assert!(s.auto_dragging());
+    assert!(s.drag.is_some_and(|d| d.auto && d.live));
     // The live lists render (gap and lanes, in Up next and the panel).
     let _ = iced_test::Simulator::with_size(iced::Settings::default(), SIZE, s.view());
     let _ = s.update(Message::DragEnd);
@@ -730,4 +724,79 @@ fn queue_drags_ignore_autoplay_lanes() {
     let _ = s.update(Message::DragEnd);
     assert_eq!(queue_titles(&s), ["Played", "Now", "Last", "Later"]);
     assert_eq!(s.autoplay.len(), 3);
+}
+
+/// Where `label` sits on screen (first match).
+fn y_of(s: &AppState, label: &str) -> f32 {
+    let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), SIZE, s.view());
+    sim.find(label).expect(label).bounds().y
+}
+
+#[test]
+fn holding_an_autoplay_song_never_shifts_the_rows_below() {
+    // Up next (fullscreen) and the queue panel (windowed).
+    for fullscreen in [true, false] {
+        let mut s = with_autoplay();
+        s.np_fullscreen = fullscreen;
+        if !fullscreen {
+            s.drawer_open = false;
+            s.drawer_anim = 0.0;
+        }
+        let rest = y_of(&s, "Radio three");
+        let _ = s.update(Message::AutoHover(Some(0)));
+        let _ = s.update(Message::GlobalPress);
+        // Live over its own spot: the gap holds the row's place.
+        let _ = s.update(Message::AutoDragSlot(0));
+        assert!(s.drag.is_some_and(|d| d.auto && d.live));
+        let y = y_of(&s, "Radio three");
+        assert!(
+            (y - rest).abs() < 0.5,
+            "fullscreen {fullscreen}: {rest} -> {y}"
+        );
+        // Over the queue: a gap opens there, the old spot closes.
+        let _ = s.update(Message::DragSlot(4));
+        let y = y_of(&s, "Radio three");
+        assert!(
+            (y - rest).abs() < 0.5,
+            "fullscreen {fullscreen}: {rest} -> {y}"
+        );
+    }
+}
+
+#[test]
+fn up_next_opens_scrolled_to_the_current_song() {
+    let mut s = queue_of_three();
+    s.np_tabs.tab = NpTab::Lyrics;
+    let _ = s.update(Message::WindowResized(iced::Size::new(1600.0, 1000.0)));
+    // The current song (second) starts one row down the list.
+    let first = s.np_up_next_top();
+    let _ = s.queue.jump_to(3);
+    assert!(s.np_up_next_top() - first > 2.0 * TRACK_ROW_H);
+    select(&mut s, NpTab::UpNext);
+    assert_eq!(s.np_tabs.tab, NpTab::UpNext);
+}
+
+#[test]
+fn holding_a_queue_song_never_shifts_the_rows_below() {
+    for fullscreen in [true, false] {
+        let mut s = with_autoplay();
+        s.np_fullscreen = fullscreen;
+        if !fullscreen {
+            s.drawer_open = false;
+            s.drawer_anim = 0.0;
+        }
+        let rest = y_of(&s, "Radio three");
+        let _ = s.update(Message::PanelHover(2));
+        let _ = s.update(Message::GlobalPress);
+        // Live over its own spot, then a few rows away.
+        for slot in [2, 0, 4] {
+            let _ = s.update(Message::DragSlot(slot));
+            assert!(s.dragging());
+            let y = y_of(&s, "Radio three");
+            assert!(
+                (y - rest).abs() < 0.5,
+                "fullscreen {fullscreen} slot {slot}: {rest} -> {y}"
+            );
+        }
+    }
 }

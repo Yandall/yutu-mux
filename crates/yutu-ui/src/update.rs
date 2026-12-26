@@ -738,66 +738,44 @@ impl AppState {
                     }
                 }
             }
-            Message::SetLyricsProvider(provider) => {
-                self.sort_menu = None;
-                if self.lyrics_provider != provider {
-                    self.lyrics_provider = provider;
-                    self.persist_lyrics_provider();
-                    self.publish_mpris();
-                }
-                // Every provider preloads at song start, so switching is
-                // instant when cached; fetch here only tops up whatever
-                // is still missing (e.g. an earlier failure).
-                #[cfg(any(feature = "lyrics", feature = "innertube"))]
-                {
-                    let target = match &self.route {
-                        Route::Lyrics(id) => Some(id.clone()),
-                        _ => self.queue.current().map(|t| t.id.clone()),
-                    };
-                    if let Some(id) = target {
-                        if let Some(t) = self.find_track(&id) {
-                            let tasks = self.start_lyrics_fetch(t);
-                            if !tasks.is_empty() {
-                                self.status = self.language.fetching_lyrics(provider.label());
-                                return iced::Task::batch(tasks);
-                            }
-                        }
-                    }
-                }
-            }
             Message::CycleLyricsProvider(dir) => {
-                let next = if dir >= 0 {
-                    self.lyrics_provider.next()
-                } else {
-                    self.lyrics_provider.prev()
-                };
-                // Manual pick pins this track to strict display (no
-                // automatic fallback); fresh song loads stay automatic.
-                // The pin records the viewed track, not the provider:
-                // picking already makes it the default.
+                // Picking closes pick lists, but the Now Playing options
+                // menu stays open for more steps.
+                if self.sort_menu != Some(SelectMenu::NowPlaying) {
+                    self.sort_menu = None;
+                }
+                // A manual pick pins the viewed track to that provider
+                // (no automatic pick); fresh songs stay automatic.
                 let target = match &self.route {
                     Route::Lyrics(id) => Some(id.clone()),
                     _ => self.queue.current().map(|t| t.id.clone()),
                 };
-                if let Some(id) = target {
-                    self.lyrics_manual.insert(id);
-                    if self.lyrics_manual.len() > LYRICS_MANUAL_CAP {
-                        self.lyrics_manual.clear();
+                let Some(id) = target else {
+                    return iced::Task::none();
+                };
+                let shown = self.lyrics_shown_provider(&id);
+                let next = if dir >= 0 { shown.next() } else { shown.prev() };
+                if self.lyrics_manual.len() >= LYRICS_MANUAL_CAP {
+                    self.lyrics_manual.clear();
+                }
+                self.lyrics_manual.insert(id.clone(), next);
+                self.publish_mpris();
+                // Every provider preloads at song start, so switching is
+                // instant when cached; fetch here only tops up whatever
+                // is still missing (e.g. an earlier failure).
+                #[cfg(any(feature = "lyrics", feature = "innertube"))]
+                if let Some(t) = self.find_track(&id) {
+                    let tasks = self.start_lyrics_fetch(t);
+                    if !tasks.is_empty() {
+                        self.status = self.language.fetching_lyrics(next.label());
+                        return iced::Task::batch(tasks);
                     }
                 }
-                // Picking closes pick lists, but the Now Playing options
-                // menu stays open for more steps.
-                let menu = self.sort_menu.clone();
-                let task = self.update(Message::SetLyricsProvider(next));
-                if menu == Some(SelectMenu::NowPlaying) {
-                    self.sort_menu = menu;
-                }
-                return task;
             }
             Message::SetLyricsRomaji(on) => self.set_lyrics_romaji(on),
-            Message::SetBetterLyricsFull(on) => return self.set_better_lyrics_full(on),
             Message::SetReportPlays(on) => self.set_report_plays(on),
             Message::SetHideExplicit(on) => self.set_hide_explicit(on),
+            Message::SetLogVolume(on) => self.set_log_volume(on),
             Message::SetAutoplay(on) => self.set_autoplay(on),
             Message::PlayReported { id, result } => self.on_play_reported(&id, result),
             #[cfg(feature = "romaji")]
@@ -2066,7 +2044,7 @@ impl AppState {
                 // Two-row lists reorder via the trailing edge slot, so
                 // drags start at two rows and up. Never from the remove
                 // button: slipping off delete must not reorder. Arming
-                // is invisible: lanes appear only after the cursor moves
+                // is invisible: slots go live only after the cursor moves
                 // past click slop, so a plain click never shifts rows.
                 if from < self.queue.len()
                     && self.queue.len() >= 2
@@ -2134,11 +2112,11 @@ impl AppState {
                 }
             }
             Message::DragSlot(k) => {
-                // Slot lanes only exist while live (edges included);
+                // Slots only count while live (edges included);
                 // anything else is a stale hover (no-op). Latching a slot
                 // goes live: in tests the hover is sent without a cursor
-                // move, and in the app the lane cannot be hovered before
-                // the move made it visible.
+                // move, and in the app a row half only reports a slot
+                // once the drag is moving.
                 if let Some(drag) = self.drag.as_mut() {
                     if k <= self.queue.len() {
                         drag.slot = Some(k);
@@ -2148,7 +2126,7 @@ impl AppState {
                 }
             }
             Message::AutoDragSlot(k) => {
-                // Autoplay lanes: only an autoplay drag reorders there.
+                // Autoplay slots: only an autoplay drag reorders there.
                 if let Some(drag) = self.drag.as_mut().filter(|d| d.auto) {
                     if k <= self.autoplay.len() {
                         drag.auto_slot = Some(k);
@@ -2178,7 +2156,7 @@ impl AppState {
                             && self.queue.items().get(s.from).is_some_and(|t| t.id == s.id)
                     });
                     let mut committed = false;
-                    // Only a live drag (moved past slop, lanes visible)
+                    // Only a live drag (moved past slop, slots live)
                     // can reorder: an armed press released in place is a
                     // click even if a stale slot hover arrived.
                     if snap_ok && drag.live {
@@ -2248,7 +2226,7 @@ impl AppState {
                 // Manual mode only, two rows and up (single rows have no
                 // order to change). Never from an action button: slipping
                 // off like/menu must not reorder. Arming is invisible:
-                // lanes appear only after the cursor moves past click
+                // slots go live only after the cursor moves past click
                 // slop, so a plain click never shifts rows.
                 if self.pl_action_hover == Some(index) {
                     return iced::Task::none();
@@ -2447,6 +2425,19 @@ impl AppState {
             Message::MainMoved(at) => self.main_pos = Some(at),
             Message::MainMaximized(max) => self.main_maximized = max,
             Message::ShowMainWindow => return self.show_main_window(),
+            Message::DragMainWindow => {
+                if let Some(id) = self.main_window {
+                    #[cfg(target_os = "macos")]
+                    return crate::mini_player::macos_drag(id);
+                    #[cfg(not(target_os = "macos"))]
+                    return iced::window::drag(id);
+                }
+            }
+            Message::ZoomMainWindow => {
+                if let Some(id) = self.main_window {
+                    return iced::window::toggle_maximize(id);
+                }
+            }
             Message::WindowClosed(id) => {
                 // The main window owns the session: closing it quits
                 // (the daemon would otherwise keep running headless).
@@ -2777,7 +2768,7 @@ impl AppState {
             Message::CursorMoved(p) => {
                 self.cursor = Some(p);
                 // Press moved past click slop: the armed drag goes live
-                // and the slot lanes appear. Until then the layout stays
+                // and the drop slots go live. Until then the layout stays
                 // exactly as at rest, so a plain click never shifts rows
                 // under the cursor.
                 if let Some(drag) = self.drag.as_mut() {
@@ -2831,6 +2822,11 @@ impl AppState {
                 let first = self.window.is_none();
                 let before = self.layout();
                 self.window = Some(sz);
+                // AppKit put the traffic lights back: place them again.
+                #[cfg(target_os = "macos")]
+                {
+                    self.mac_lights_x = None;
+                }
                 let after = self.layout();
                 // Crossing a layout breakpoint resets the panels: overlay
                 // modes start closed, push modes go back to the pins.

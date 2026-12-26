@@ -25,8 +25,18 @@ impl AppState {
         if let Some(a) = &self.audio {
             // Muted plays silence; the slider level is untouched so
             // unmuting restores it exactly.
-            a.set_volume(if self.muted { 0.0 } else { self.volume });
+            a.set_volume(if self.muted { 0.0 } else { self.volume }, self.log_volume);
         }
+    }
+
+    /// `Message::SetLogVolume`: switch the slider curve, persist it and
+    /// re-apply the level (the slider stays where it is).
+    pub(crate) fn set_log_volume(&mut self, on: bool) {
+        self.log_volume = on;
+        if let Ok(store) = LibraryStore::open(&self.library_path) {
+            let _ = store.set_pref("log_volume", if on { "1" } else { "0" });
+        }
+        self.apply_volume();
     }
 
     /// Backend clock (drives the progress bar + MPRIS position).
