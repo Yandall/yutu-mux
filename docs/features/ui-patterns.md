@@ -84,6 +84,14 @@ App-wide visual rules and the Iced gaps we work around. Read before changing thi
   arrow on purpose. Text fields keep
   the I-beam, disabled rows keep the arrow, invisible dismiss scrims
   keep the arrow.
+- Canvas paths cost memory: the first triangle mesh (any canvas
+  `fill`/`stroke`/`fill_rectangle`) makes iced's wgpu renderer allocate
+  a window-sized 4x MSAA buffer plus its resolve copy (~160 MB on a
+  3600x2260 window) that it never frees. Shapes that are only rounded
+  rectangles and circles paint as quads through `painted` (seek bar,
+  live visualizer); a canvas that only handles events returns no
+  geometry. Real canvas drawing stays for views opened on purpose (EQ
+  graph, mini player ring, Winamp skin).
 - `text_input` padding: use the widget's own `.padding(10)` **at the end
   of the chain**. Never insert `.padding` mid-chain inside `row!`/`column!`
   macros: it breaks macro parsing ("no rules expected `.`"). Never let

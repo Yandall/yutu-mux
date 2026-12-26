@@ -12,6 +12,7 @@
 
 #[allow(unused_imports)]
 use super::*;
+use crate::painted::Shape;
 
 /// Frame interval: bars look smooth at 30 fps.
 pub(crate) const LIVE_VIS_TICK_MS: u64 = 33;
@@ -41,55 +42,24 @@ pub(crate) fn bar_level(i: usize, t: f32) -> f32 {
     BAR_MIN + (1.0 - BAR_MIN) * raw.clamp(0.0, 1.0)
 }
 
-/// Draws `BARS` rounded bars bottom-aligned in `area`.
-fn draw_bars(
-    frame: &mut iced::widget::canvas::Frame,
-    area: iced::Rectangle,
-    t: f32,
-    color: iced::Color,
-) {
-    use iced::widget::canvas::Path;
-    let gap = (area.width / (BARS as f32 * 3.0 - 1.0)).max(1.0);
+/// `BARS` rounded bars bottom-aligned in a `size` box, as quads (a
+/// canvas path would make the renderer allocate its window-sized MSAA
+/// buffer, see `painted`).
+pub(crate) fn bar_shapes(size: iced::Size, t: f32, color: iced::Color) -> Vec<Shape> {
+    let gap = (size.width / (BARS as f32 * 3.0 - 1.0)).max(1.0);
     let bar_w = gap * 2.0;
-    for i in 0..BARS {
-        let h = (area.height * bar_level(i, t)).max(bar_w);
-        let x = area.x + i as f32 * (bar_w + gap);
-        let y = area.y + area.height - h;
-        let bar = Path::rounded_rectangle(
-            iced::Point::new(x, y),
-            iced::Size::new(bar_w, h),
-            (bar_w / 2.0).into(),
-        );
-        frame.fill(&bar, color);
-    }
-}
-
-/// The bars, bottom-aligned in their square.
-struct RowBars {
-    t: f32,
-    color: iced::Color,
-}
-
-impl iced::widget::canvas::Program<Message> for RowBars {
-    type State = ();
-
-    fn draw(
-        &self,
-        _state: &Self::State,
-        renderer: &iced::Renderer,
-        _theme: &iced::Theme,
-        bounds: iced::Rectangle,
-        _cursor: iced::mouse::Cursor,
-    ) -> Vec<iced::widget::canvas::Geometry> {
-        let mut frame = iced::widget::canvas::Frame::new(renderer, bounds.size());
-        draw_bars(
-            &mut frame,
-            iced::Rectangle::new(iced::Point::ORIGIN, bounds.size()),
-            self.t,
-            self.color,
-        );
-        vec![frame.into_geometry()]
-    }
+    (0..BARS)
+        .map(|i| {
+            let h = (size.height * bar_level(i, t)).max(bar_w);
+            let x = i as f32 * (bar_w + gap);
+            let y = size.height - h;
+            Shape::rounded(
+                iced::Rectangle::new(iced::Point::new(x, y), iced::Size::new(bar_w, h)),
+                bar_w / 2.0,
+                color,
+            )
+        })
+        .collect()
 }
 
 impl AppState {
@@ -137,12 +107,13 @@ impl AppState {
     }
 
     fn live_bars(&self, side: f32, color: iced::Color) -> iced::Element<'static, Message> {
-        iced::widget::canvas(RowBars {
-            t: self.live_vis_t,
-            color,
-        })
-        .width(iced::Length::Fixed(side))
-        .height(iced::Length::Fixed(side))
+        let t = self.live_vis_t;
+        crate::painted::painted(
+            iced::widget::Space::new()
+                .width(iced::Length::Fixed(side))
+                .height(iced::Length::Fixed(side)),
+            move |size| bar_shapes(size, t, color),
+        )
         .into()
     }
 
@@ -181,6 +152,17 @@ mod tests {
             for k in 0..500 {
                 let l = bar_level(i, k as f32 * 0.033);
                 assert!((BAR_MIN..=1.0).contains(&l), "bar {i} at {k}: {l}");
+            }
+        }
+        // Quads fill the box bottom-aligned, side by side, never past it.
+        let side = iced::Size::new(16.0, 16.0);
+        for k in 0..50 {
+            let shapes = bar_shapes(side, k as f32 * 0.1, ART_FG);
+            assert_eq!(shapes.len(), BARS);
+            for s in &shapes {
+                assert!((s.rect.y + s.rect.height - side.height).abs() < 1e-4);
+                assert!(s.rect.y >= 0.0 && s.rect.x + s.rect.width <= side.width + 1e-4);
+                assert_eq!(s.radius, s.rect.width / 2.0);
             }
         }
         // Not in step: two bars differ at some point of the clock.

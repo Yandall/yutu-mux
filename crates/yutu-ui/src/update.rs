@@ -3111,6 +3111,10 @@ impl AppState {
             }
             Message::MainFocus(focused) => {
                 self.main_focused = focused;
+                if !focused {
+                    // Away from the app: return freed C memory.
+                    crate::video_view::trim_c_heap();
+                }
                 return self.update(if focused {
                     Message::ReloadThemes
                 } else {

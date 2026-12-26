@@ -2306,6 +2306,10 @@ impl AppState {
         let dragging = self.drag.is_some();
         let mut task = self.dispatch(message);
         self.verse_sync();
+        // The spectrum analyzer runs only while the Winamp skin shows it.
+        if let Some(audio) = &self.audio {
+            audio.set_meter(self.mini.is_some_and(|m| m.classic) && self.classic.is_some());
+        }
         // Follow the current song with its music video (drop a stale
         // one, look up / buffer the new one while it could be seen).
         let video = self.video_after_update();

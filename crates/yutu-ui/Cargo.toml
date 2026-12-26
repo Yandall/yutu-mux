@@ -49,7 +49,7 @@ unic-langid = { version = "0.9", features = ["macros"] }
 # Font fallback script type (same crate cosmic-text uses, see
 # `fonts::install_font_fallback`).
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
-# glibc `malloc_trim` after the video engine closes (`trim_c_heap`).
+# glibc `malloc_trim` (`trim_c_heap`).
 libc = "0.2"
 unicode-script = "0.5"
 
