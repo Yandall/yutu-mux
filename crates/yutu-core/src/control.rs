@@ -33,6 +33,8 @@ pub enum Command {
     Page,
     /// Run a search and show the search page.
     Search(String),
+    /// Pick a search filter chip (one of [`SEARCH_FILTERS`]).
+    SearchFilter(String),
     /// Play a track by id (replaces the queue, like a row click).
     Play(String),
     /// Play the nth track (0-based) of the current search results.
@@ -306,6 +308,18 @@ pub enum RepeatArg {
 }
 
 /// Command list for `ctl help` (one line per command).
+/// Search filter chip names `search-filter` takes (the UI's own
+/// `ctl` spellings, also reported by `state`).
+pub const SEARCH_FILTERS: [&str; 7] = [
+    "all",
+    "songs",
+    "videos",
+    "albums",
+    "artists",
+    "playlists",
+    "featured",
+];
+
 pub const HELP: &str = "\
 yutu-mux ctl <command> [args]   (start the app with --control or YUTU_CONTROL=1)
 
@@ -319,6 +333,7 @@ Inspect:
 
 Playback:
   search <query...>        search and open the results page
+  search-filter <name>     all|songs|videos|albums|artists|playlists|featured
   play <track-id>          play a track (replaces the queue)
   play-result <n>          play the nth search result (0-based)
   play-playlist <id>       play a playlist
@@ -449,6 +464,16 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
                 return Err("missing search query".into());
             }
             Command::Search(q)
+        }
+        "search-filter" => {
+            let name = need(args, 1, "filter name")?.to_ascii_lowercase();
+            if !SEARCH_FILTERS.contains(&name.as_str()) {
+                return Err(format!(
+                    "unknown search filter `{name}` ({})",
+                    SEARCH_FILTERS.join("|")
+                ));
+            }
+            Command::SearchFilter(name)
         }
         "play" => Command::Play(need(args, 1, "track id")?.into()),
         "play-result" => Command::PlayResult(num(need(args, 1, "result index")?, "index")?),
@@ -1240,6 +1265,12 @@ mod tests {
             parse_command(&words("autoplay")),
             Ok(Command::Autoplay(None))
         );
+        assert_eq!(
+            parse_command(&words("search-filter Featured")),
+            Ok(Command::SearchFilter("featured".into()))
+        );
+        assert!(parse_command(&words("search-filter podcasts")).is_err());
+        assert!(parse_command(&words("search-filter")).is_err());
         assert!(parse_command(&words("lyrics")).is_err());
         assert_eq!(
             parse_command(&words("home reload")),
@@ -1382,6 +1413,7 @@ mod tests {
             "home chip",
             "hide-explicit",
             "autoplay",
+            "search-filter",
             "recognize",
             "info album",
             "save-to album",

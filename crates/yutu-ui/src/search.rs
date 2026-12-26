@@ -241,6 +241,189 @@ pub(crate) fn order_all_hits<'a>(all: &'a SearchAll) -> Vec<SearchHit<'a>> {
     rows
 }
 
+/// One section of the All tab under the top block: the server's hits
+/// of one kind, in server order.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum AllSection<'a> {
+    Songs(Vec<&'a Track>),
+    Videos(Vec<&'a Track>),
+    Albums(Vec<&'a Album>),
+    Artists(Vec<&'a Artist>),
+    Playlists(Vec<&'a PlaylistHit>),
+}
+
+impl AllSection<'_> {
+    /// The filter chip its "Show all" opens.
+    pub(crate) fn filter(&self) -> SearchFilter {
+        match self {
+            AllSection::Songs(_) => SearchFilter::Songs,
+            AllSection::Videos(_) => SearchFilter::Videos,
+            AllSection::Albums(_) => SearchFilter::Albums,
+            AllSection::Artists(_) => SearchFilter::Artists,
+            AllSection::Playlists(_) => SearchFilter::Playlists,
+        }
+    }
+}
+
+/// What the All tab shows, decided once for the view and the art
+/// slots alike: the top result, the songs beside it (the top card's
+/// own songs first, like YouTube Music, topped up with the best song
+/// rows), then one section per kind in the order the server ranked
+/// each kind's best hit (a query that finds an album first lists
+/// albums first). The side list stands in for its kind's section
+/// (songs or videos), so that kind never gets a second list below.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct AllPlan<'a> {
+    pub(crate) hero: Option<SearchHit<'a>>,
+    pub(crate) side: Vec<&'a Track>,
+    pub(crate) sections: Vec<AllSection<'a>>,
+}
+
+impl AllPlan<'_> {
+    /// The side list is all videos (a video top result's other cuts).
+    pub(crate) fn side_videos(&self) -> bool {
+        !self.side.is_empty() && self.side.iter().all(|t| t.is_video)
+    }
+}
+
+/// Build the [`AllPlan`] for a response; `hidden` drops songs the
+/// explicit filter hides (everywhere, hero included).
+pub(crate) fn all_plan<'a>(all: &'a SearchAll, hidden: impl Fn(&Track) -> bool) -> AllPlan<'a> {
+    let hero = top_hero(all).filter(|h| !matches!(h, SearchHit::Song(t) if hidden(t)));
+    let hero_id = hero.map(|h| match h {
+        SearchHit::Song(t) => t.id.as_str(),
+        SearchHit::Album(a) => a.id.as_str(),
+        SearchHit::Artist(a) => a.id.as_str(),
+        SearchHit::Playlist(p) => p.id.as_str(),
+    });
+    let rows: Vec<SearchHit<'a>> = order_all_hits(all)
+        .into_iter()
+        .filter(|h| !matches!(h, SearchHit::Song(t) if hidden(t)))
+        .collect();
+    let mut side: Vec<&'a Track> = Vec::new();
+    if hero.is_some() {
+        for t in &all.top_tracks {
+            if side.len() < SEARCH_SIDE_MAX
+                && !hidden(t)
+                && hero_id != Some(t.id.as_str())
+                && !side.iter().any(|s| s.id == t.id)
+            {
+                side.push(t);
+            }
+        }
+        // Top up with the best song rows (videos stay in their own
+        // section unless the card itself listed videos).
+        let card_videos = !side.is_empty() && side.iter().all(|t| t.is_video);
+        for h in &rows {
+            if side.len() >= SEARCH_SIDE_MAX {
+                break;
+            }
+            if let SearchHit::Song(t) = h {
+                if t.is_video == card_videos && !side.iter().any(|s| s.id == t.id) {
+                    side.push(t);
+                }
+            }
+        }
+    }
+    let mut sections: Vec<AllSection<'a>> = Vec::new();
+    fn slot<'a, 'b>(
+        sections: &'b mut Vec<AllSection<'a>>,
+        same: impl Fn(&AllSection<'a>) -> bool,
+        make: impl FnOnce() -> AllSection<'a>,
+    ) -> &'b mut AllSection<'a> {
+        let i = match sections.iter().position(same) {
+            Some(i) => i,
+            None => {
+                sections.push(make());
+                sections.len() - 1
+            }
+        };
+        &mut sections[i]
+    }
+    // The side list is that kind's section: its "Show all" opens the
+    // rest, so no second list of the same kind repeats under it.
+    let side_kind = (!side.is_empty()).then(|| side.iter().all(|t| t.is_video));
+    for h in rows {
+        match h {
+            SearchHit::Song(t) if side.iter().any(|s| s.id == t.id) => {}
+            SearchHit::Song(t) if side_kind == Some(t.is_video) => {}
+            SearchHit::Song(t) if t.is_video => {
+                if let AllSection::Videos(v) = slot(
+                    &mut sections,
+                    |s| matches!(s, AllSection::Videos(_)),
+                    || AllSection::Videos(Vec::new()),
+                ) {
+                    v.push(t);
+                }
+            }
+            SearchHit::Song(t) => {
+                if let AllSection::Songs(v) = slot(
+                    &mut sections,
+                    |s| matches!(s, AllSection::Songs(_)),
+                    || AllSection::Songs(Vec::new()),
+                ) {
+                    v.push(t);
+                }
+            }
+            SearchHit::Album(a) => {
+                if let AllSection::Albums(v) = slot(
+                    &mut sections,
+                    |s| matches!(s, AllSection::Albums(_)),
+                    || AllSection::Albums(Vec::new()),
+                ) {
+                    v.push(a);
+                }
+            }
+            SearchHit::Artist(a) => {
+                if let AllSection::Artists(v) = slot(
+                    &mut sections,
+                    |s| matches!(s, AllSection::Artists(_)),
+                    || AllSection::Artists(Vec::new()),
+                ) {
+                    v.push(a);
+                }
+            }
+            SearchHit::Playlist(p) => {
+                if let AllSection::Playlists(v) = slot(
+                    &mut sections,
+                    |s| matches!(s, AllSection::Playlists(_)),
+                    || AllSection::Playlists(Vec::new()),
+                ) {
+                    v.push(p);
+                }
+            }
+        }
+    }
+    AllPlan {
+        hero,
+        side,
+        sections,
+    }
+}
+
+/// The chip row after "All": YouTube Music's own chips for the query
+/// (server order), else the fixed set. The active filter always keeps
+/// its chip, so a pick the new query lacks still shows as picked.
+pub(crate) fn search_chip_row(all: &SearchAll, active: SearchFilter) -> Vec<SearchFilter> {
+    let mut row: Vec<SearchFilter> = if all.chips.is_empty() {
+        vec![
+            SearchFilter::Songs,
+            SearchFilter::Albums,
+            SearchFilter::Artists,
+            SearchFilter::Playlists,
+        ]
+    } else {
+        all.chips
+            .iter()
+            .map(|k| SearchFilter::from_chip(*k))
+            .collect()
+    };
+    if active != SearchFilter::All && !row.contains(&active) {
+        row.push(active);
+    }
+    row
+}
+
 /// True when every result list is empty (drives the search page
 /// loading/empty states, never per-type placeholders).
 pub(crate) fn results_empty(results: &SearchResults) -> bool {
@@ -250,10 +433,14 @@ pub(crate) fn results_empty(results: &SearchResults) -> bool {
         && results.playlists.is_empty()
 }
 
-/// Accent-insensitive haystack match for a narrowed query `q`
-/// (already folded): "Héroes" matches a "heroes" query.
-pub(crate) fn hit_matches(text: &str, q: &str) -> bool {
-    fold_diacritics(&text.to_lowercase()).contains(q)
+/// Accent-insensitive match for a narrowed query `q` (already
+/// folded): every word of the query appears somewhere in the fields
+/// (title + artist), so "una muchacha y una guitarra sandro" keeps
+/// Sandro's "Una Muchacha y una Guitarra" (the words span both).
+/// "Héroes" matches a "heroes" query.
+pub(crate) fn hit_matches(fields: &[&str], q: &str) -> bool {
+    let hay = fold_diacritics(&fields.join(" ").to_lowercase());
+    q.split_whitespace().all(|w| hay.contains(w))
 }
 
 /// Order-preserving substring narrow of an unfiltered response (the
@@ -265,34 +452,42 @@ pub(crate) fn filter_all(base: &SearchAll, query: &str) -> SearchAll {
     if q.trim().is_empty() {
         return SearchAll::default();
     }
+    let top = base
+        .top
+        .clone()
+        .filter(|t| hit_matches(&[&t.title, &t.artist], &q));
     SearchAll {
-        top: base
-            .top
-            .clone()
-            .filter(|t| hit_matches(&t.title, &q) || hit_matches(&t.artist, &q)),
+        // The card's songs go with the card.
+        top_tracks: if top.is_some() {
+            base.top_tracks.clone()
+        } else {
+            Vec::new()
+        },
+        top,
+        chips: base.chips.clone(),
         mixed: base.mixed.clone(),
         tracks: base
             .tracks
             .iter()
-            .filter(|t| hit_matches(&t.title, &q) || hit_matches(&t.artist, &q))
+            .filter(|t| hit_matches(&[&t.title, &t.artist], &q))
             .cloned()
             .collect(),
         artists: base
             .artists
             .iter()
-            .filter(|a| hit_matches(&a.name, &q))
+            .filter(|a| hit_matches(&[&a.name], &q))
             .cloned()
             .collect(),
         albums: base
             .albums
             .iter()
-            .filter(|a| hit_matches(&a.title, &q) || hit_matches(&a.artist, &q))
+            .filter(|a| hit_matches(&[&a.title, &a.artist], &q))
             .cloned()
             .collect(),
         playlists: base
             .playlists
             .iter()
-            .filter(|p| hit_matches(&p.title, &q) || hit_matches(&p.author, &q))
+            .filter(|p| hit_matches(&[&p.title, &p.author], &q))
             .cloned()
             .collect(),
     }
@@ -308,25 +503,37 @@ pub(crate) fn filter_results(base: &SearchResults, query: &str) -> SearchResults
         tracks: base
             .tracks
             .iter()
-            .filter(|t| hit_matches(&t.title, &q) || hit_matches(&t.artist, &q))
+            .filter(|t| hit_matches(&[&t.title, &t.artist], &q))
             .cloned()
             .collect(),
         albums: base
             .albums
             .iter()
-            .filter(|a| hit_matches(&a.title, &q) || hit_matches(&a.artist, &q))
+            .filter(|a| hit_matches(&[&a.title, &a.artist], &q))
             .cloned()
             .collect(),
         artists: base
             .artists
             .iter()
-            .filter(|a| hit_matches(&a.name, &q))
+            .filter(|a| hit_matches(&[&a.name], &q))
             .cloned()
             .collect(),
         playlists: base
             .playlists
             .iter()
-            .filter(|p| hit_matches(&p.title, &q) || hit_matches(&p.author, &q))
+            .filter(|p| hit_matches(&[&p.title, &p.author], &q))
+            .cloned()
+            .collect(),
+        videos: base
+            .videos
+            .iter()
+            .filter(|t| hit_matches(&[&t.title, &t.artist], &q))
+            .cloned()
+            .collect(),
+        featured_playlists: base
+            .featured_playlists
+            .iter()
+            .filter(|p| hit_matches(&[&p.title, &p.author], &q))
             .cloned()
             .collect(),
     }
@@ -599,24 +806,30 @@ pub(crate) async fn warm_for_fetch(url: &str) {
 /// Real search over the live Innertube API: the web-style unfiltered
 /// search (server relevance order for the All tab) plus one raw
 /// filtered search per type (depth for the filter tabs, same `params`
-/// the web client sends). Five round trips, each failing open; only a
-/// total failure errors. Uses the signed-in session when one exists
+/// the web client sends). Seven round trips in parallel, each failing
+/// open; only a total failure errors. Uses the signed-in session when one exists
 /// (the server then ranks like the logged-in web client, from the
 /// account's own activity), else anonymous.
 #[cfg(feature = "innertube")]
 pub(crate) async fn live_search(query: &str) -> Result<Box<SearchBundle>, String> {
     use yutu_core::{raw_search_all, raw_search_filtered, SearchFilterKind};
     let auth = AppState::session_search_auth();
-    let (all, songs, albums, artists, playlists) = tokio::join!(
+    let (all, songs, albums, artists, playlists, videos, featured) = tokio::join!(
         raw_search_all(query, &auth),
         raw_search_filtered(query, &auth, SearchFilterKind::Songs),
         raw_search_filtered(query, &auth, SearchFilterKind::Albums),
         raw_search_filtered(query, &auth, SearchFilterKind::Artists),
         raw_search_filtered(query, &auth, SearchFilterKind::Playlists),
+        raw_search_filtered(query, &auth, SearchFilterKind::Videos),
+        raw_search_filtered(query, &auth, SearchFilterKind::FeaturedPlaylists),
     );
-    if let (Err(e), Err(_), Err(_), Err(_), Err(_)) = (&all, &songs, &albums, &artists, &playlists)
+    if [&songs, &albums, &artists, &playlists, &videos, &featured]
+        .iter()
+        .all(|r| r.is_err())
     {
-        return Err(e.clone());
+        if let Err(e) = &all {
+            return Err(e.clone());
+        }
     }
     let all = all.unwrap_or_default();
     let filtered = SearchResults {
@@ -624,6 +837,12 @@ pub(crate) async fn live_search(query: &str) -> Result<Box<SearchBundle>, String
         albums: albums.map(|s| s.albums).unwrap_or_default(),
         artists: artists.map(|s| s.artists).unwrap_or_default(),
         playlists: playlists.map(|s| s.playlists).unwrap_or_default(),
+        // The Videos tab lists videos only (an odd song row stays in
+        // the Songs tab).
+        videos: videos
+            .map(|s| s.tracks.into_iter().filter(|t| t.is_video).collect())
+            .unwrap_or_default(),
+        featured_playlists: featured.map(|s| s.playlists).unwrap_or_default(),
     };
     // Either half backs the other: a failed raw response still leaves
     // server-ordered filtered shelves for All, and failed filtered
@@ -654,6 +873,12 @@ pub(crate) async fn live_search(query: &str) -> Result<Box<SearchBundle>, String
         } else {
             filtered.playlists
         },
+        videos: if filtered.videos.is_empty() {
+            all.tracks.iter().filter(|t| t.is_video).cloned().collect()
+        } else {
+            filtered.videos
+        },
+        featured_playlists: filtered.featured_playlists,
     };
     Ok(Box::new(SearchBundle { all, filtered }))
 }
@@ -695,6 +920,7 @@ pub(crate) fn all_from_filtered(filtered: &SearchResults) -> SearchAll {
         albums: filtered.albums.clone(),
         playlists: filtered.playlists.clone(),
         mixed,
+        ..SearchAll::default()
     }
 }
 

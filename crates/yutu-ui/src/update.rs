@@ -428,8 +428,15 @@ impl AppState {
             }
             Message::SearchChanged(q) => {
                 self.search_query = q.clone();
-                self.results = filter_results(&self.search_base, &q);
-                self.all_results = filter_all(&self.search_all_base, &q);
+                // Typed back to a query the server already answered:
+                // its whole answer, never a narrowed older one.
+                if let Some(hit) = self.search_cache_get(&q) {
+                    self.results = hit.filtered;
+                    self.all_results = hit.all;
+                } else {
+                    self.results = filter_results(&self.search_base, &q);
+                    self.all_results = filter_all(&self.search_all_base, &q);
+                }
             }
             Message::Search => {
                 // Same debounce cancel as SearchStay: the explicit submit

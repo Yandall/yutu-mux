@@ -3542,12 +3542,14 @@ impl AppState {
             }
             Route::Search => {
                 let query = self.search_query.trim().to_string();
-                // Empty query: a hint to use the bar above (never a
-                // blank page). Single characters show it too (no
-                // network fires below 2 chars for results).
+                // Empty query with nothing searched yet: a hint to use
+                // the bar above (never a blank page). Clearing the box
+                // keeps the last results (they stay until the next
+                // search). Single characters fire no network.
                 // Every branch below is page content only: the header
                 // (search input) and scroll wrapper always render.
-                let content: iced::Element<'_, Message> = if query.len() < 2 {
+                let kept = !(results_empty(&self.results) && all_empty(&self.all_results));
+                let content: iced::Element<'_, Message> = if query.len() < 2 && !kept {
                     column![text(self.language.search_hint_empty()).color(tk().text_muted),]
                         .spacing(10)
                         .into()
@@ -3560,30 +3562,9 @@ impl AppState {
                 } else {
                     let chips = self.search_filter_chips();
                     match self.search_filter {
-                        SearchFilter::All => {
-                            // Server relevance order straight from the
-                            // unfiltered response: top hit in the hero
-                            // card, shelves as type-labelled rows.
-                            // Hidden explicit songs drop out of both.
-                            let hero_hit = top_hero(&self.all_results).filter(
-                                |h| !matches!(h, SearchHit::Song(t) if self.hides_track(t)),
-                            );
-                            let hero: iced::Element<'_, Message> = match &hero_hit {
-                                Some(h) => self.search_hero(h),
-                                None => text("").size(1).into(),
-                            };
-                            let rows: Vec<iced::Element<'_, Message>> =
-                                order_all_hits(&self.all_results)
-                                    .into_iter()
-                                    .filter(
-                                        |h| !matches!(h, SearchHit::Song(t) if self.hides_track(t)),
-                                    )
-                                    .map(|h| self.search_hit_row(&h))
-                                    .collect();
-                            column![chips, hero, column(rows).spacing(2),]
-                                .spacing(10)
-                                .into()
-                        }
+                        SearchFilter::All => column![chips, self.search_all_view()]
+                            .spacing(SEARCH_CHIPS_GAP)
+                            .into(),
                         SearchFilter::Songs => {
                             let songs: Vec<iced::Element<'_, Message>> = self
                                 .results
@@ -3602,7 +3583,43 @@ impl AppState {
                             } else {
                                 column(songs).spacing(2).into()
                             };
-                            column![chips, list,].spacing(10).into()
+                            column![chips, list,].spacing(SEARCH_CHIPS_GAP).into()
+                        }
+                        SearchFilter::Videos => {
+                            let rows: Vec<iced::Element<'_, Message>> = self
+                                .results
+                                .videos
+                                .iter()
+                                .filter(|t| !self.hides_track(t))
+                                .enumerate()
+                                .map(|(i, t)| {
+                                    self.numbered_track_row("videos", t, i + 1, &RowPlay::Now)
+                                })
+                                .collect();
+                            let list: iced::Element<'_, Message> = if rows.is_empty() {
+                                text(self.language.no_results())
+                                    .color(tk().text_muted)
+                                    .into()
+                            } else {
+                                column(rows).spacing(2).into()
+                            };
+                            column![chips, list,].spacing(SEARCH_CHIPS_GAP).into()
+                        }
+                        SearchFilter::FeaturedPlaylists => {
+                            let rows: Vec<iced::Element<'_, Message>> = self
+                                .results
+                                .featured_playlists
+                                .iter()
+                                .map(|p| self.search_playlist_row(p))
+                                .collect();
+                            let list: iced::Element<'_, Message> = if rows.is_empty() {
+                                text(self.language.no_playlists_for(&query))
+                                    .color(tk().text_muted)
+                                    .into()
+                            } else {
+                                column(rows).spacing(2).into()
+                            };
+                            column![chips, list,].spacing(SEARCH_CHIPS_GAP).into()
                         }
                         SearchFilter::Albums => {
                             let cards: Vec<iced::Element<'_, Message>> = self
@@ -3618,7 +3635,7 @@ impl AppState {
                             } else {
                                 Self::card_strip(cards)
                             };
-                            column![chips, list,].spacing(10).into()
+                            column![chips, list,].spacing(SEARCH_CHIPS_GAP).into()
                         }
                         SearchFilter::Artists => {
                             let cards: Vec<iced::Element<'_, Message>> = self
@@ -3639,7 +3656,7 @@ impl AppState {
                             } else {
                                 Self::card_strip(cards)
                             };
-                            column![chips, list,].spacing(10).into()
+                            column![chips, list,].spacing(SEARCH_CHIPS_GAP).into()
                         }
                         SearchFilter::Playlists => {
                             let rows: Vec<iced::Element<'_, Message>> = self
@@ -3655,7 +3672,7 @@ impl AppState {
                             } else {
                                 column(rows).spacing(2).into()
                             };
-                            column![chips, list,].spacing(10).into()
+                            column![chips, list,].spacing(SEARCH_CHIPS_GAP).into()
                         }
                     }
                 };

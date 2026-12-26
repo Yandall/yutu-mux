@@ -859,7 +859,6 @@ impl AppState {
     /// and grids are exact.
     pub(crate) fn body_art_slots(&self) -> Vec<(String, f32)> {
         const CHIPS_H: f32 = 34.0;
-        const HERO_H: f32 = 124.0;
         const SECTION_H: f32 = 32.0;
         match &self.route {
             Route::Home if self.home_feed_showing() => self.home_feed_art_slots(BODY_PAD),
@@ -914,84 +913,16 @@ impl AppState {
             }
             Route::Search => {
                 let mut slots = Vec::new();
+                let y0 = BODY_PAD + CHIPS_H + SEARCH_CHIPS_GAP;
                 match self.search_filter {
-                    SearchFilter::All => {
-                        // Hero art, then one entry per mixed row.
-                        if let Some(hero) = top_hero(&self.all_results) {
-                            let y = BODY_PAD + CHIPS_H + 10.0;
-                            match hero {
-                                SearchHit::Song(t) => {
-                                    // The hero card renders the 544px key.
-                                    if let Some(url) = Self::hero_art_url(t) {
-                                        slots.push((url, y));
-                                    }
-                                }
-                                SearchHit::Album(a) => {
-                                    if let Some(url) = self.album_cover(a) {
-                                        slots.push((url, y));
-                                    }
-                                }
-                                SearchHit::Artist(a) => {
-                                    if let Some(url) = a
-                                        .thumbnail_url
-                                        .as_deref()
-                                        .map(|u| yutu_core::hires_thumb_url(u, 544))
-                                    {
-                                        slots.push((url, y));
-                                    }
-                                }
-                                SearchHit::Playlist(p) => {
-                                    if let Some(url) = p
-                                        .thumbnail_url
-                                        .as_deref()
-                                        .map(|u| yutu_core::hires_thumb_url(u, 544))
-                                    {
-                                        slots.push((url, y));
-                                    }
-                                }
-                            }
-                        }
-                        for (i, hit) in order_all_hits(&self.all_results).iter().enumerate() {
-                            let y =
-                                BODY_PAD + CHIPS_H + 10.0 + HERO_H + 10.0 + i as f32 * ROW_PITCH;
-                            match hit {
-                                SearchHit::Song(t) => {
-                                    // Mixed rows render the row raster.
-                                    if let Some(url) =
-                                        t.thumbnail_url.as_deref().map(Self::row_art_url)
-                                    {
-                                        slots.push((url, y));
-                                    }
-                                }
-                                SearchHit::Album(a) => {
-                                    if let Some(url) = self.album_row_cover(a) {
-                                        slots.push((url, y));
-                                    }
-                                }
-                                SearchHit::Artist(a) => {
-                                    if let Some(url) =
-                                        a.thumbnail_url.as_deref().map(Self::row_art_url)
-                                    {
-                                        slots.push((url, y));
-                                    }
-                                }
-                                SearchHit::Playlist(p) => {
-                                    if let Some(url) = Self::playlist_row_art(p) {
-                                        slots.push((url, y));
-                                    }
-                                }
-                            }
-                        }
+                    SearchFilter::All => slots.extend(self.search_all_art_slots(y0)),
+                    SearchFilter::Songs => {
+                        slots.extend(Self::track_row_slots(&self.results.tracks, y0, ROW_PITCH))
                     }
-                    SearchFilter::Songs => slots.extend(Self::track_row_slots(
-                        &self.results.tracks,
-                        BODY_PAD + CHIPS_H + 10.0,
-                        ROW_PITCH,
-                    )),
                     SearchFilter::Albums => {
                         slots.extend(
                             self.grid_art_slots(
-                                BODY_PAD + CHIPS_H + 10.0,
+                                y0,
                                 self.results
                                     .albums
                                     .iter()
@@ -1003,7 +934,7 @@ impl AppState {
                     SearchFilter::Artists => {
                         slots.extend(
                             self.grid_art_slots(
-                                BODY_PAD + CHIPS_H + 10.0,
+                                y0,
                                 self.results
                                     .artists
                                     .iter()
@@ -1016,14 +947,29 @@ impl AppState {
                             ),
                         );
                     }
-                    SearchFilter::Playlists => {
+                    SearchFilter::Playlists | SearchFilter::FeaturedPlaylists => {
                         // Playlist rows (same order as the view).
-                        for (i, p) in self.results.playlists.iter().enumerate() {
-                            let y = BODY_PAD + CHIPS_H + 10.0 + i as f32 * ROW_PITCH;
+                        let list = if self.search_filter == SearchFilter::Playlists {
+                            &self.results.playlists
+                        } else {
+                            &self.results.featured_playlists
+                        };
+                        for (i, p) in list.iter().enumerate() {
+                            let y = y0 + i as f32 * ROW_PITCH;
                             if let Some(url) = Self::playlist_row_art(p) {
                                 slots.push((url, y));
                             }
                         }
+                    }
+                    SearchFilter::Videos => {
+                        let shown: Vec<Track> = self
+                            .results
+                            .videos
+                            .iter()
+                            .filter(|t| !self.hides_track(t))
+                            .cloned()
+                            .collect();
+                        slots.extend(Self::track_row_slots(&shown, y0, ROW_PITCH));
                     }
                 }
                 slots
@@ -1152,6 +1098,134 @@ impl AppState {
             }
             _ => Vec::new(),
         }
+    }
+
+    /// The top result card's art key (the 544px one for every kind).
+    pub(crate) fn search_hero_url(&self, hero: &SearchHit) -> Option<String> {
+        match hero {
+            SearchHit::Song(t) => Self::hero_art_url(t),
+            SearchHit::Album(a) => self.album_cover(a),
+            SearchHit::Artist(a) => a
+                .thumbnail_url
+                .as_deref()
+                .map(|u| yutu_core::hires_thumb_url(u, 544)),
+            SearchHit::Playlist(p) => p
+                .thumbnail_url
+                .as_deref()
+                .map(|u| yutu_core::hires_thumb_url(u, 544)),
+        }
+    }
+
+    /// Art slots for the search All tab, from `y0` (under the chips):
+    /// the same [`all_plan`] the view renders, at the same geometry
+    /// (tall card beside the side rows when wide, else the compact
+    /// card above them; sections stacked under fixed heading rows).
+    pub(crate) fn search_all_art_slots(&self, y0: f32) -> Vec<(String, f32)> {
+        /// Compact top result card (96px art + 14px padding each side).
+        const HERO_H: f32 = 124.0;
+        let plan = all_plan(&self.all_results, |t| self.hides_track(t));
+        let wide = self.search_split();
+        let head = SEARCH_HEAD_H + SEARCH_HEAD_GAP;
+        let mut slots = Vec::new();
+        let mut y = y0;
+        let row_url = |t: &Track| t.thumbnail_url.as_deref().map(Self::row_art_url);
+        if let Some(hero) = &plan.hero {
+            let hero_url = self.search_hero_url(hero);
+            if wide && !plan.side.is_empty() {
+                if let Some(url) = hero_url {
+                    slots.push((url, y + head + 20.0));
+                }
+                for (i, t) in plan.side.iter().enumerate() {
+                    if let Some(url) = row_url(t) {
+                        slots.push((url, y + head + i as f32 * ROW_PITCH));
+                    }
+                }
+                y += head + SEARCH_TOP_H + SEARCH_SECTION_GAP;
+            } else {
+                if let Some(url) = hero_url {
+                    slots.push((url, y + 14.0));
+                }
+                y += HERO_H + SEARCH_SECTION_GAP;
+                if !plan.side.is_empty() {
+                    y += head;
+                    for (i, t) in plan.side.iter().enumerate() {
+                        if let Some(url) = row_url(t) {
+                            slots.push((url, y + i as f32 * ROW_PITCH));
+                        }
+                    }
+                    y += plan.side.len() as f32 * ROW_PITCH + SEARCH_SECTION_GAP;
+                }
+            }
+        }
+        let cols = if wide { 2 } else { 1 };
+        let cards = self.grid_cols();
+        for section in &plan.sections {
+            y += head;
+            let body_h = match section {
+                AllSection::Songs(v) | AllSection::Videos(v) => {
+                    for (i, t) in v.iter().enumerate() {
+                        if let Some(url) = row_url(t) {
+                            slots.push((url, y + (i / cols) as f32 * ROW_PITCH));
+                        }
+                    }
+                    v.len().div_ceil(cols) as f32 * ROW_PITCH
+                }
+                // Narrow: compact rows with the row raster.
+                AllSection::Albums(v) if !wide => {
+                    for (i, a) in v.iter().enumerate() {
+                        if let Some(url) = self.album_row_cover(a) {
+                            slots.push((url, y + i as f32 * ROW_PITCH));
+                        }
+                    }
+                    v.len() as f32 * ROW_PITCH
+                }
+                AllSection::Artists(v) if !wide => {
+                    for (i, a) in v.iter().enumerate() {
+                        if let Some(url) = a.thumbnail_url.as_deref().map(Self::row_art_url) {
+                            slots.push((url, y + i as f32 * ROW_PITCH));
+                        }
+                    }
+                    v.len() as f32 * ROW_PITCH
+                }
+                AllSection::Playlists(v) if !wide => {
+                    for (i, p) in v.iter().enumerate() {
+                        if let Some(url) = Self::playlist_row_art(p) {
+                            slots.push((url, y + i as f32 * ROW_PITCH));
+                        }
+                    }
+                    v.len() as f32 * ROW_PITCH
+                }
+                AllSection::Albums(v) => {
+                    slots.extend(
+                        v.iter()
+                            .take(cards)
+                            .filter_map(|a| self.album_cover(a))
+                            .map(|u| (u, y)),
+                    );
+                    HOME_CARD_H
+                }
+                AllSection::Artists(v) => {
+                    slots.extend(
+                        v.iter()
+                            .take(cards)
+                            .filter_map(|a| a.thumbnail_url.as_deref())
+                            .map(|u| (yutu_core::hires_thumb_url(u, 544), y)),
+                    );
+                    HOME_CARD_H
+                }
+                AllSection::Playlists(v) => {
+                    slots.extend(
+                        v.iter()
+                            .take(cards)
+                            .filter_map(|p| p.thumbnail_url.as_deref())
+                            .map(|u| (yutu_core::hires_thumb_url(u, 544), y)),
+                    );
+                    HOME_CARD_H
+                }
+            };
+            y += body_h + SEARCH_SECTION_GAP;
+        }
+        slots
     }
 
     /// Card-grid art slots: row-major at the wrapped column count.

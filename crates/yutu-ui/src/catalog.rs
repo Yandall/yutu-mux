@@ -81,21 +81,27 @@ impl AppState {
         bundle: SearchBundle,
     ) -> (SearchBundle, Vec<iced::Task<Message>>) {
         let all_tracks = self.register_tracks_mem(bundle.all.tracks);
+        let top_tracks = self.register_tracks_mem(bundle.all.top_tracks);
         let filtered_tracks = self.register_tracks_mem(bundle.filtered.tracks);
+        let videos = self.register_tracks_mem(bundle.filtered.videos);
         // Search completions land on every typing pause: the SQLite
         // write-through (open + migrate + write lock, which can wait
         // on a background import) runs off the GUI thread so typing
         // never freezes. Same order as above: filtered rows win.
         let mut persist = all_tracks.clone();
+        persist.extend(top_tracks.iter().cloned());
         persist.extend(filtered_tracks.iter().cloned());
+        persist.extend(videos.iter().cloned());
         self.cache_tracks_background(persist);
         let bundle = SearchBundle {
             all: SearchAll {
                 tracks: all_tracks,
+                top_tracks,
                 ..bundle.all
             },
             filtered: SearchResults {
                 tracks: filtered_tracks,
+                videos,
                 ..bundle.filtered
             },
         };
@@ -132,6 +138,7 @@ impl AppState {
                     .filtered
                     .playlists
                     .iter()
+                    .chain(bundle.filtered.featured_playlists.iter())
                     .chain(bundle.all.playlists.iter())
                     .filter_map(|p| p.thumbnail_url.clone()),
             )
@@ -143,6 +150,8 @@ impl AppState {
         }
         let mut tasks = self.artwork_tasks(&bundle.filtered.tracks);
         tasks.extend(self.artwork_tasks(&bundle.all.tracks));
+        tasks.extend(self.artwork_tasks(&bundle.all.top_tracks));
+        tasks.extend(self.artwork_tasks(&bundle.filtered.videos));
         tasks.extend(self.artwork_tasks_for_urls(&art_urls));
         (bundle, tasks)
     }
@@ -168,13 +177,22 @@ impl AppState {
         self.absorb_bundle_entities(&bundle);
         self.search_base = bundle.filtered.clone();
         self.search_all_base = bundle.all.clone();
-        self.results = filter_results(&bundle.filtered, &self.search_query);
-        if self.results.tracks.is_empty() && !bundle.filtered.tracks.is_empty() {
-            self.results = bundle.filtered.clone();
-        }
-        self.all_results = filter_all(&bundle.all, &self.search_query);
-        if self.all_results.tracks.is_empty() && !bundle.all.tracks.is_empty() {
+        // The answer for the query on screen is the server's own: shown
+        // whole (narrowing it dropped rows whose words span title and
+        // artist). Only an answer for an older query, landing while
+        // the user typed on, narrows to what is typed now.
+        if search_cache_key(query) == search_cache_key(&self.search_query) {
+            self.results = bundle.filtered;
             self.all_results = bundle.all;
+        } else {
+            self.results = filter_results(&bundle.filtered, &self.search_query);
+            if self.results.tracks.is_empty() && !bundle.filtered.tracks.is_empty() {
+                self.results = bundle.filtered.clone();
+            }
+            self.all_results = filter_all(&bundle.all, &self.search_query);
+            if self.all_results.tracks.is_empty() && !bundle.all.tracks.is_empty() {
+                self.all_results = bundle.all;
+            }
         }
         self.prune_coll_menu();
         self.status = if m == 0 {

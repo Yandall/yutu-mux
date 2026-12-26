@@ -542,48 +542,50 @@ impl AppState {
             .into()
     }
 
-    /// Filter chip row for the search page (All/Songs/Albums/Artists).
-    /// Chips filter the unified list in place; the selection survives
-    /// new queries until the user picks another chip.
+    /// Filter chip row: "All", then YouTube Music's own chips for the
+    /// query in its order (`search_chip_row`), filled pills like the
+    /// web's. Chips filter in place; the pick survives new queries
+    /// until the user picks another chip.
     pub(crate) fn search_filter_chips(&self) -> iced::Element<'_, Message> {
         use iced::widget::button;
         use iced::Fill;
-        fn chip(
-            label: String,
-            f: SearchFilter,
-            active: SearchFilter,
-        ) -> iced::Element<'static, Message> {
-            button(btn_text(label, 13))
-                .style(nav_style(active == f))
-                .on_press(Message::SetSearchFilter(f))
-                .padding(8)
-                .into()
-        }
         let active = self.search_filter;
-        iced::widget::Row::with_children(vec![
-            chip(self.language.filter_all(), SearchFilter::All, active),
-            chip(self.language.filter_songs(), SearchFilter::Songs, active),
-            chip(self.language.filter_albums(), SearchFilter::Albums, active),
-            chip(
-                self.language.filter_artists(),
-                SearchFilter::Artists,
-                active,
-            ),
-            chip(
-                self.language.filter_playlists(),
-                SearchFilter::Playlists,
-                active,
-            ),
-        ])
-        .spacing(8)
-        .width(Fill)
-        .wrap()
-        .into()
+        let server = !self.all_results.chips.is_empty();
+        let chips: Vec<iced::Element<'_, Message>> = std::iter::once(SearchFilter::All)
+            .chain(search_chip_row(&self.all_results, active))
+            .map(|f| {
+                button(btn_text(self.search_filter_label(f, server), 13))
+                    .style(search_chip(f == active))
+                    .on_press(Message::SetSearchFilter(f))
+                    .padding([7, 14])
+                    .into()
+            })
+            .collect();
+        iced::widget::Row::with_children(chips)
+            .spacing(8)
+            .width(Fill)
+            .wrap()
+            .vertical_spacing(8)
+            .into()
     }
 
-    /// Top-result hero for the unified search list: the head hit in a
-    /// nice card with its type in the subtitle. Songs keep play/like
-    /// controls; albums and artists open their detail page.
+    /// Chip / section label for a filter. Server chips name community
+    /// playlists as such (featured ones have their own chip); the
+    /// fixed fallback row keeps the plain "Playlists".
+    pub(crate) fn search_filter_label(&self, f: SearchFilter, server: bool) -> String {
+        let l = self.language;
+        match f {
+            SearchFilter::All => l.filter_all(),
+            SearchFilter::Songs => l.filter_songs(),
+            SearchFilter::Videos => l.filter_videos(),
+            SearchFilter::Albums => l.filter_albums(),
+            SearchFilter::Artists => l.filter_artists(),
+            SearchFilter::Playlists if server => l.filter_community_playlists(),
+            SearchFilter::Playlists => l.filter_playlists(),
+            SearchFilter::FeaturedPlaylists => l.filter_featured_playlists(),
+        }
+    }
+
     /// Top-result card body: art beside the text block, or stacked
     /// (art on top) when the content is too narrow for both, so the
     /// title and buttons never get crushed.
@@ -600,15 +602,6 @@ impl AppState {
                 .spacing(14)
                 .align_y(iced::alignment::Vertical::Center)
                 .into()
-        }
-    }
-
-    pub(crate) fn search_hero(&self, hit: &SearchHit) -> iced::Element<'_, Message> {
-        match hit {
-            SearchHit::Song(t) => self.search_track_hero(t),
-            SearchHit::Album(a) => self.search_album_hero(a),
-            SearchHit::Artist(a) => self.search_artist_hero(a),
-            SearchHit::Playlist(p) => self.search_playlist_hero(p),
         }
     }
 
@@ -633,7 +626,6 @@ impl AppState {
             .join(" · ")
     }
 
-    /// "Song" vs "Video" label for unified search rows.
     /// Card view/play count for a hero track id (the card is the only
     /// source when the recording has no shelf row): `Some` only when
     /// the card id matches, so unrelated heroes never borrow it.
@@ -644,54 +636,178 @@ impl AppState {
             .and_then(|top| (top.id == id).then_some(top.plays.as_deref()).flatten())
     }
 
-    /// Track hero: the previous top-result card, now with the result
-    /// type in the subtitle (the mixed list has no sections). The
-    /// view/play count joins the subtitle here (the card is the only
-    /// source when the recording has no shelf row); rows show it on
-    /// the right instead.
-    pub(crate) fn search_track_hero(&self, t: &Track) -> iced::Element<'_, Message> {
-        use iced::widget::{button, column, container, mouse_area, row, text};
+    /// The pieces of a top result card, shared by the compact card
+    /// (narrow content) and the tall one beside its songs. Songs play
+    /// from the title and the round play button; albums, artists and
+    /// playlists open from the art and title and end in the header
+    /// `⋮`. Shuffle / Start mix show only once tracks are known.
+    /// `title_chars` caps the title (the tall card keeps one line).
+    pub(crate) fn hero_parts(
+        &self,
+        hit: &SearchHit,
+        art: f32,
+        title_size: f32,
+        title_chars: usize,
+    ) -> HeroParts<'_> {
+        use iced::widget::row;
         use iced::Fill;
-        let heart_color = if self.liked.contains(&t.id) {
-            tk().accent
-        } else {
-            tk().text_muted
+        let title_button = |title: &str, msg: Message| -> iced::Element<'_, Message> {
+            row_button(
+                btn_text(truncate_title(title, title_chars), title_size)
+                    .wrapping(iced::widget::text::Wrapping::None),
+            )
+            .style(row_click)
+            .on_press(msg)
+            .padding(0)
+            .width(Fill)
+            .into()
         };
+        let pills = |items: Vec<iced::Element<'static, Message>>| -> iced::Element<'_, Message> {
+            row(items)
+                .spacing(8)
+                .align_y(iced::alignment::Vertical::Center)
+                .into()
+        };
+        match hit {
+            SearchHit::Song(t) => {
+                let heart_color = if self.liked.contains(&t.id) {
+                    tk().accent
+                } else {
+                    tk().text_muted
+                };
+                HeroParts {
+                    art: self.live_art(self.thumb_sized(t, art), &t.id, art),
+                    title: with_explicit_badge(
+                        title_button(&t.title, Message::PlayNow(t.id.clone())),
+                        self.is_explicit(t),
+                    ),
+                    sub: Self::hero_song_subtitle(
+                        t.is_video,
+                        &t.artist,
+                        t.album.as_deref(),
+                        t.plays.as_deref().or_else(|| self.top_hit_plays(&t.id)),
+                    ),
+                    sub_artist: t.artist.clone(),
+                    actions: row![
+                        self.play_pill(Message::PlayNow(t.id.clone())),
+                        iced::widget::button(heart_icon(
+                            self.liked.contains(&t.id),
+                            15.0,
+                            heart_color
+                        ))
+                        .style(icon_hover)
+                        .on_press(Message::Like(t.id.clone()))
+                        .padding(8),
+                        iced::widget::button(btn_icon("ellipsis-vertical", 15.0, tk().text_muted))
+                            .style(icon_hover)
+                            .on_press(Message::OpenContext(t.id.clone()))
+                            .padding(8),
+                    ]
+                    .spacing(4)
+                    .align_y(iced::alignment::Vertical::Center)
+                    .into(),
+                    menu: Message::OpenContext(t.id.clone()),
+                }
+            }
+            SearchHit::Album(a) => {
+                let cover = self.album_cover(a);
+                let mut items: Vec<iced::Element<'static, Message>> = Vec::new();
+                if let Some(seed) = self.album_display_tracks(&a.id).first() {
+                    items.push(self.shuffle_pill(
+                        self.language.shuffle_label(),
+                        Message::PlayAlbumShuffled(a.id.clone()),
+                    ));
+                    items.push(self.mix_pill(
+                        self.language.mix_pill_label(),
+                        Message::StartRadio(seed.id.clone()),
+                    ));
+                }
+                items.push(header_menu_button(Message::OpenAlbumMenu(a.id.clone())));
+                HeroParts {
+                    art: row_button(self.art_thumb(cover.as_deref(), art))
+                        .style(row_click)
+                        .on_press(Message::OpenAlbum(a.id.clone()))
+                        .padding(0)
+                        .into(),
+                    title: title_button(&a.title, Message::OpenAlbum(a.id.clone())),
+                    sub: match a.year {
+                        Some(y) => self.language.album_sub_year(&a.artist, y),
+                        None => self.language.album_sub(&a.artist),
+                    },
+                    sub_artist: a.artist.clone(),
+                    actions: pills(items),
+                    menu: Message::OpenAlbumMenu(a.id.clone()),
+                }
+            }
+            SearchHit::Artist(a) => {
+                let photo = a
+                    .thumbnail_url
+                    .as_deref()
+                    .map(|u| yutu_core::hires_thumb_url(u, 544));
+                let mut items: Vec<iced::Element<'static, Message>> = Vec::new();
+                if let Some(seed) = self.artist_tracks(&a.name).first() {
+                    items.push(self.shuffle_pill(
+                        self.language.shuffle_label(),
+                        Message::PlayArtistShuffled(a.name.clone()),
+                    ));
+                    items.push(self.mix_pill(
+                        self.language.mix_pill_label(),
+                        Message::StartRadio(seed.id.clone()),
+                    ));
+                }
+                items.push(header_menu_button(Message::OpenArtistMenu(a.id.clone())));
+                HeroParts {
+                    art: row_button(self.artist_art(photo.as_deref(), art))
+                        .style(row_click)
+                        .on_press(Message::OpenArtist(a.id.clone()))
+                        .padding(0)
+                        .into(),
+                    title: title_button(&a.name, Message::OpenArtist(a.id.clone())),
+                    sub: self.language.artist_label(),
+                    sub_artist: String::new(),
+                    actions: pills(items),
+                    menu: Message::OpenArtistMenu(a.id.clone()),
+                }
+            }
+            SearchHit::Playlist(p) => HeroParts {
+                art: row_button(self.playlist_art(p, art))
+                    .style(row_click)
+                    .on_press(Message::OpenSearchPlaylist(p.id.clone()))
+                    .padding(0)
+                    .into(),
+                title: title_button(&p.title, Message::OpenSearchPlaylist(p.id.clone())),
+                sub: self.language.playlist_sub_full(&p.author, &p.detail),
+                sub_artist: String::new(),
+                actions: pills(vec![
+                    self.play_pill(Message::PlaySearchPlaylist(p.id.clone())),
+                    self.shuffle_pill(
+                        self.language.shuffle_label(),
+                        Message::PlaySearchPlaylistShuffled(p.id.clone()),
+                    ),
+                    header_menu_button(Message::OpenSearchPlaylistMenu(p.id.clone())),
+                ]),
+                menu: Message::OpenSearchPlaylistMenu(p.id.clone()),
+            },
+        }
+    }
+
+    /// Compact top result card (narrow content, or nothing to list
+    /// beside it): art beside the text, "Top result" over the title.
+    pub(crate) fn search_hero(&self, hit: &SearchHit) -> iced::Element<'_, Message> {
+        use iced::widget::{column, container, mouse_area, text};
+        use iced::Fill;
+        let p = self.hero_parts(hit, 96.0, 20.0, 80);
         mouse_area(
             container(
                 self.search_card(
-                    self.live_art(self.thumb_sized(t, 96.0), &t.id, 96.0),
+                    p.art,
                     column![
                         text(self.language.top_result())
                             .size(12)
                             .color(tk().text_muted),
-                        with_explicit_badge(text(t.title.clone()).size(20), self.is_explicit(t)),
-                        artist_line(
-                            &Self::hero_song_subtitle(
-                                t.is_video,
-                                &t.artist,
-                                t.album.as_deref(),
-                                t.plays.as_deref().or_else(|| self.top_hit_plays(&t.id))
-                            ),
-                            &t.artist,
-                            usize::MAX
-                        )
-                        .size(13),
-                        row![
-                            self.play_pill(Message::PlayNow(t.id.clone())),
-                            button(heart_icon(self.liked.contains(&t.id), 15.0, heart_color))
-                                .style(icon_hover)
-                                .on_press(Message::Like(t.id.clone()))
-                                .padding(8),
-                            button(btn_icon("ellipsis-vertical", 15.0, tk().text_muted))
-                                .style(icon_hover)
-                                .on_press(Message::OpenContext(t.id.clone()))
-                                .padding(8),
-                        ]
-                        .spacing(4)
-                        .align_y(iced::alignment::Vertical::Center)
-                        .wrap()
-                        .vertical_spacing(8),
+                        p.title,
+                        artist_line(&p.sub, &p.sub_artist, usize::MAX).size(13),
+                        p.actions,
                     ]
                     .spacing(4)
                     .width(Fill),
@@ -700,132 +816,281 @@ impl AppState {
             .style(card_bg)
             .padding(14),
         )
-        .on_right_press(Message::OpenContext(t.id.clone()))
+        .on_right_press(p.menu)
         .into()
     }
 
-    /// Album hero: clickable cover/title open the album; Shuffle and
-    /// Start mix play the album's list (live tracklist when fetched,
-    /// hidden while none is known). The `…` button and right-click
-    /// open the album menu, which fetches the tracklist when needed.
-    pub(crate) fn search_album_hero(&self, a: &Album) -> iced::Element<'_, Message> {
-        use iced::widget::{column, container, mouse_area, row, text};
-        use iced::Fill;
-        let cover = self.album_cover(a);
-        let sub = match a.year {
-            Some(y) => self.language.album_sub_year(&a.artist, y),
-            None => self.language.album_sub(&a.artist),
-        };
-        let tracks = self.album_display_tracks(&a.id);
-        let more = header_menu_button(Message::OpenAlbumMenu(a.id.clone()));
-        let mut pills: Vec<iced::Element<'_, Message>> = Vec::new();
-        if let Some(seed) = tracks.first().map(|t| t.id.clone()) {
-            pills.push(self.shuffle_pill(
-                self.language.shuffle_label(),
-                Message::PlayAlbumShuffled(a.id.clone()),
-            ));
-            pills.push(self.mix_pill(self.language.mix_pill_label(), Message::StartRadio(seed)));
-        }
-        pills.push(more);
-        let actions: iced::Element<'_, Message> = row(pills)
-            .spacing(8)
-            .align_y(iced::alignment::Vertical::Center)
-            .wrap()
-            .vertical_spacing(8)
-            .into();
-        let hero = container(
-            self.search_card(
-                row_button(self.art_thumb(cover.as_deref(), 96.0))
-                    .style(row_click)
-                    .on_press(Message::OpenAlbum(a.id.clone()))
-                    .padding(0),
+    /// Tall top result card beside its songs (wide content): big art
+    /// with a drop shadow, a large one-line title, the subtitle, and
+    /// the actions pinned to the bottom. Exactly as tall as the side
+    /// list ([`SEARCH_TOP_H`]), so both columns end together.
+    pub(crate) fn search_hero_tall(&self, hit: &SearchHit, w: f32) -> iced::Element<'_, Message> {
+        use iced::widget::text::Wrapping;
+        use iced::widget::{column, container, mouse_area, Space};
+        use iced::{Fill, Length};
+        let inner = (w - 40.0).max(0.0);
+        let title_chars = ((inner / (26.0 * 0.56)) as usize).max(8);
+        let sub_chars = ((inner / (13.0 * 0.56)) as usize).max(8);
+        let p = self.hero_parts(hit, SEARCH_TOP_ART, 26.0, title_chars);
+        mouse_area(
+            container(
                 column![
-                    text(self.language.top_result())
-                        .size(12)
-                        .color(tk().text_muted),
-                    row_button(btn_text(a.title.clone(), 20))
-                        .style(row_click)
-                        .on_press(Message::OpenAlbum(a.id.clone()))
-                        .padding(0)
-                        .width(Fill),
-                    artist_line(&sub, &a.artist, usize::MAX).size(13),
-                    actions,
-                ]
-                .spacing(4)
-                .width(Fill),
-            ),
-        )
-        .style(card_bg)
-        .padding(14);
-        mouse_area(hero)
-            .on_right_press(Message::OpenAlbumMenu(a.id.clone()))
-            .into()
-    }
-
-    /// Artist hero: clickable photo/name open the artist; Shuffle and
-    /// Radio play the known catalog tracks (hidden when none are known).
-    pub(crate) fn search_artist_hero(&self, a: &Artist) -> iced::Element<'_, Message> {
-        use iced::widget::{column, container, row, text};
-        use iced::Fill;
-        let photo = a
-            .thumbnail_url
-            .as_deref()
-            .map(|u| yutu_core::hires_thumb_url(u, 544));
-        let tracks = self.artist_tracks(&a.name);
-        let actions: iced::Element<'_, Message> = if tracks.is_empty() {
-            text("").size(1).into()
-        } else {
-            let seed = tracks.first().map(|t| t.id.clone()).unwrap_or_default();
-            row![
-                self.shuffle_pill(
-                    self.language.shuffle_label(),
-                    Message::PlayArtistShuffled(a.name.clone())
-                ),
-                self.mix_pill(self.language.mix_pill_label(), Message::StartRadio(seed)),
-            ]
-            .spacing(8)
-            .align_y(iced::alignment::Vertical::Center)
-            .wrap()
-            .vertical_spacing(8)
-            .into()
-        };
-        container(
-            self.search_card(
-                row_button(self.artist_art(photo.as_deref(), 96.0))
-                    .style(row_click)
-                    .on_press(Message::OpenArtist(a.id.clone()))
-                    .padding(0),
-                column![
-                    text(self.language.top_result())
-                        .size(12)
-                        .color(tk().text_muted),
-                    row_button(btn_text(a.name.clone(), 20))
-                        .style(row_click)
-                        .on_press(Message::OpenArtist(a.id.clone()))
-                        .padding(0)
-                        .width(Fill),
-                    text(self.language.artist_label())
+                    // Artists round, everything else the theme's art radius.
+                    container(p.art).style(hero_art_shadow_round(
+                        if matches!(hit, SearchHit::Artist(_)) {
+                            SEARCH_TOP_ART
+                        } else {
+                            2.0 * tk().shape.art
+                        }
+                    )),
+                    Space::new().height(Length::Fixed(14.0)),
+                    p.title,
+                    artist_line(&p.sub, &p.sub_artist, sub_chars)
                         .size(13)
-                        .color(tk().text_muted),
-                    actions,
+                        .wrapping(Wrapping::None),
+                    Space::new().height(Fill),
+                    p.actions,
                 ]
-                .spacing(4)
-                .width(Fill),
-            ),
+                .spacing(2)
+                .width(Fill)
+                .height(Fill),
+            )
+            .style(card_bg)
+            .padding(20)
+            .width(Length::Fixed(w))
+            .height(Length::Fixed(SEARCH_TOP_H))
+            .clip(true),
         )
-        .style(card_bg)
-        .padding(14)
+        .on_right_press(p.menu)
         .into()
     }
 
-    /// One row of the unified search list, dispatched by result type.
-    pub(crate) fn search_hit_row(&self, hit: &SearchHit) -> iced::Element<'_, Message> {
-        match hit {
-            SearchHit::Song(t) => self.search_song_row(t),
-            SearchHit::Album(a) => self.search_album_row(a),
-            SearchHit::Artist(a) => self.search_artist_row(a),
-            SearchHit::Playlist(p) => self.search_playlist_row(p),
+    /// The All tab sits the top result beside its songs.
+    pub(crate) fn search_split(&self) -> bool {
+        self.content_width() >= SEARCH_SPLIT_MIN
+    }
+
+    /// Tall top result card width at the current content width.
+    pub(crate) fn search_top_w(&self) -> f32 {
+        (self.content_width() * 0.4).clamp(SEARCH_TOP_MIN_W, SEARCH_TOP_MAX_W)
+    }
+
+    /// Section heading row: the title with its "Show all" (opens the
+    /// section's filter chip) right beside it. Fixed height
+    /// ([`SEARCH_HEAD_H`]).
+    pub(crate) fn search_section_head(
+        &self,
+        title: String,
+        show_all: Option<SearchFilter>,
+    ) -> iced::Element<'_, Message> {
+        use iced::widget::{button, container, row, text};
+        use iced::Fill;
+        let mut head = row![text(title).size(19)]
+            .spacing(14)
+            .align_y(iced::alignment::Vertical::Center);
+        if let Some(f) = show_all {
+            head = head.push(
+                button(btn_text(self.language.show_all(), 12))
+                    .style(ghost_button)
+                    .on_press(Message::SetSearchFilter(f))
+                    .padding([6, 14]),
+            );
         }
+        container(head)
+            .width(Fill)
+            .height(iced::Length::Fixed(SEARCH_HEAD_H))
+            .align_y(iced::alignment::Vertical::Center)
+            .into()
+    }
+
+    /// The All tab: the top result (tall beside its songs on wide
+    /// content, compact above them otherwise), then one section per
+    /// kind (see [`all_plan`]): songs and videos as rows (two columns
+    /// when wide), albums, artists and playlists as one line of cards.
+    pub(crate) fn search_all_view(&self) -> iced::Element<'_, Message> {
+        use iced::widget::{column, row};
+        use iced::{Fill, Length};
+        let plan = all_plan(&self.all_results, |t| self.hides_track(t));
+        let wide = self.search_split();
+        let mut blocks: Vec<iced::Element<'_, Message>> = Vec::new();
+        if let Some(hero) = &plan.hero {
+            let (side_title, side_filter) = if plan.side_videos() {
+                (self.language.filter_videos(), SearchFilter::Videos)
+            } else {
+                (self.language.filter_songs(), SearchFilter::Songs)
+            };
+            if wide && !plan.side.is_empty() {
+                let w = self.search_top_w();
+                let side_w = self.content_width() - w - 16.0 - SEARCH_BUDGET_SLACK;
+                let rows = with_row_title_budget(side_w, || {
+                    plan.side
+                        .iter()
+                        .map(|t| self.search_song_row_in("top", t))
+                        .collect::<Vec<_>>()
+                });
+                blocks.push(
+                    row![
+                        column![
+                            self.search_section_head(self.language.top_result(), None),
+                            self.search_hero_tall(hero, w),
+                        ]
+                        .spacing(SEARCH_HEAD_GAP)
+                        .width(Length::Fixed(w)),
+                        column![
+                            self.search_section_head(side_title, Some(side_filter)),
+                            column(rows).spacing(2),
+                        ]
+                        .spacing(SEARCH_HEAD_GAP)
+                        .width(Fill),
+                    ]
+                    .spacing(16)
+                    .into(),
+                );
+            } else {
+                blocks.push(self.search_hero(hero));
+                if !plan.side.is_empty() {
+                    let rows: Vec<iced::Element<'_, Message>> = plan
+                        .side
+                        .iter()
+                        .map(|t| self.search_song_row_in("top", t))
+                        .collect();
+                    blocks.push(
+                        column![
+                            self.search_section_head(side_title, Some(side_filter)),
+                            column(rows).spacing(2),
+                        ]
+                        .spacing(SEARCH_HEAD_GAP)
+                        .into(),
+                    );
+                }
+            }
+        }
+        for section in &plan.sections {
+            blocks.push(self.search_all_section(section, wide));
+        }
+        column(blocks).spacing(SEARCH_SECTION_GAP).into()
+    }
+
+    /// One All tab section (heading + body). Narrow content lists
+    /// albums, artists and playlists as compact rows; wider content
+    /// shows one line of cards.
+    pub(crate) fn search_all_section(
+        &self,
+        section: &AllSection,
+        wide: bool,
+    ) -> iced::Element<'_, Message> {
+        use iced::widget::column;
+        let cards = self.grid_cols();
+        let (title, body) = match section {
+            AllSection::Songs(v) => (self.language.filter_songs(), self.search_row_grid(v, wide)),
+            AllSection::Videos(v) => (self.language.filter_videos(), self.search_row_grid(v, wide)),
+            AllSection::Albums(v) if !wide => (
+                self.language.filter_albums(),
+                column(v.iter().map(|a| self.search_album_row(a)))
+                    .spacing(2)
+                    .into(),
+            ),
+            AllSection::Albums(v) => (
+                self.language.filter_albums(),
+                Self::card_line(v.iter().take(cards).map(|a| self.album_card(a)).collect()),
+            ),
+            AllSection::Artists(v) if !wide => (
+                self.language.filter_artists(),
+                column(v.iter().map(|a| self.search_artist_row(a)))
+                    .spacing(2)
+                    .into(),
+            ),
+            AllSection::Artists(v) => (
+                self.language.filter_artists(),
+                Self::card_line(
+                    v.iter()
+                        .take(cards)
+                        .map(|a| {
+                            iced::widget::mouse_area(self.artist_card(a))
+                                .on_right_press(Message::OpenArtistMenu(a.id.clone()))
+                                .into()
+                        })
+                        .collect(),
+                ),
+            ),
+            AllSection::Playlists(v) if !wide => (
+                self.language.filter_playlists(),
+                column(v.iter().map(|p| self.search_playlist_row(p)))
+                    .spacing(2)
+                    .into(),
+            ),
+            AllSection::Playlists(v) => (
+                self.language.filter_playlists(),
+                Self::card_line(
+                    v.iter()
+                        .take(cards)
+                        .map(|p| self.search_playlist_card(p))
+                        .collect(),
+                ),
+            ),
+        };
+        column![
+            self.search_section_head(title, Some(section.filter())),
+            body
+        ]
+        .spacing(SEARCH_HEAD_GAP)
+        .into()
+    }
+
+    /// Song/video rows of an All section: two columns (row-major) on
+    /// wide content, each with the half-width title budget.
+    pub(crate) fn search_row_grid(
+        &self,
+        tracks: &[&Track],
+        wide: bool,
+    ) -> iced::Element<'_, Message> {
+        use iced::widget::{column, container, row, Space};
+        use iced::{Fill, Length};
+        if !wide {
+            let rows: Vec<iced::Element<'_, Message>> = tracks
+                .iter()
+                .map(|t| self.search_song_row_in("hits", t))
+                .collect();
+            return column(rows).spacing(2).into();
+        }
+        let half = (self.content_width() - SEARCH_GRID_GAP) / 2.0 - SEARCH_BUDGET_SLACK;
+        with_row_title_budget(half, || {
+            let lines: Vec<iced::Element<'_, Message>> = tracks
+                .chunks(2)
+                .map(|pair| {
+                    let left = self.search_song_row_in("hits", pair[0]);
+                    let right: iced::Element<'_, Message> = match pair.get(1) {
+                        Some(t) => self.search_song_row_in("hits", t),
+                        // Same footprint as a row (a zero-size child
+                        // would be dropped).
+                        None => container(Space::new())
+                            .width(Fill)
+                            .height(Length::Fixed(TRACK_ROW_H))
+                            .into(),
+                    };
+                    row![left, right].spacing(SEARCH_GRID_GAP).into()
+                })
+                .collect();
+            column(lines).spacing(2).into()
+        })
+    }
+
+    /// One line of fixed-size cards (the caller takes as many as fit,
+    /// `grid_cols`): never wraps, "Show all" holds the rest.
+    pub(crate) fn card_line(cards: Vec<iced::Element<'_, Message>>) -> iced::Element<'_, Message> {
+        iced::widget::Row::with_children(cards).spacing(10).into()
+    }
+
+    /// Playlist card (All tab): opens the playlist, right-click menu.
+    pub(crate) fn search_playlist_card(&self, p: &PlaylistHit) -> iced::Element<'_, Message> {
+        self.home_card(
+            self.playlist_art(p, HOME_PICK_ART),
+            p.title.clone(),
+            self.playlist_sub_for(p),
+            None,
+            Message::OpenSearchPlaylist(p.id.clone()),
+            Message::OpenSearchPlaylistMenu(p.id.clone()),
+        )
     }
 
     /// Track row for the unified search list: art with a hover play
@@ -835,10 +1100,12 @@ impl AppState {
     /// same-size spacers so rows never jump. The liked heart stays
     /// visible: it is state, not just an action. Raw All results carry
     /// no durations, so a zero one renders blank.
-    pub(crate) fn search_song_row(&self, t: &Track) -> iced::Element<'_, Message> {
+    /// Scoped by `scope` (hover key): the same song beside the top
+    /// result and in a section below highlights only under the cursor.
+    pub(crate) fn search_song_row_in(&self, scope: &str, t: &Track) -> iced::Element<'_, Message> {
         use iced::widget::{container, mouse_area, row};
         use iced::Fill;
-        let hover_id = track_hover_key("hits", &t.id);
+        let hover_id = track_hover_key(scope, &t.id);
         let hovered = self.hovered_track.as_deref() == Some(hover_id.as_str());
         let (heart, more) = self.song_actions(t, hovered);
         mouse_area(
@@ -998,49 +1265,6 @@ impl AppState {
     /// (row slots warm this key; hero and menu keep the 544px key).
     pub(crate) fn playlist_row_art(p: &PlaylistHit) -> Option<String> {
         p.thumbnail_url.as_deref().map(Self::row_art_url)
-    }
-
-    /// Playlist hero: art, type-led subtitle, Play + Shuffle pills.
-    /// Clicking the art or title opens the playlist page.
-    pub(crate) fn search_playlist_hero(&self, p: &PlaylistHit) -> iced::Element<'_, Message> {
-        use iced::widget::{column, container, row, text};
-        use iced::Fill;
-        let sub = self.language.playlist_sub_full(&p.author, &p.detail);
-        container(
-            self.search_card(
-                row_button(self.playlist_art(p, 96.0))
-                    .style(row_click)
-                    .on_press(Message::OpenSearchPlaylist(p.id.clone()))
-                    .padding(0),
-                column![
-                    text(self.language.top_result())
-                        .size(12)
-                        .color(tk().text_muted),
-                    row_button(btn_text(p.title.clone(), 20))
-                        .style(row_click)
-                        .on_press(Message::OpenSearchPlaylist(p.id.clone()))
-                        .padding(0)
-                        .width(Fill),
-                    text(sub).size(13).color(tk().text_muted),
-                    row![
-                        self.play_pill(Message::PlaySearchPlaylist(p.id.clone())),
-                        self.shuffle_pill(
-                            self.language.shuffle_label(),
-                            Message::PlaySearchPlaylistShuffled(p.id.clone())
-                        ),
-                    ]
-                    .spacing(8)
-                    .align_y(iced::alignment::Vertical::Center)
-                    .wrap()
-                    .vertical_spacing(8),
-                ]
-                .spacing(4)
-                .width(Fill),
-            ),
-        )
-        .style(card_bg)
-        .padding(14)
-        .into()
     }
 
     /// Playlist row for the unified search list: art, type-led subtitle,
@@ -1256,4 +1480,26 @@ impl HistoryHeader {
             yutu_core::ServerPeriod::Other(name) => Self::Named(name.clone()),
         }
     }
+}
+
+/// The pieces of a top result card (see [`AppState::hero_parts`]).
+pub(crate) struct HeroParts<'a> {
+    pub(crate) art: iced::Element<'a, Message>,
+    pub(crate) title: iced::Element<'a, Message>,
+    pub(crate) sub: String,
+    /// The artist inside `sub` that opens its page (empty: plain).
+    pub(crate) sub_artist: String,
+    pub(crate) actions: iced::Element<'a, Message>,
+    pub(crate) menu: Message,
+}
+
+/// Build rows under a narrower title budget (half-width grids, the
+/// side list): the per-frame budget is for full-width rows. Restored
+/// after, and never raised.
+pub(crate) fn with_row_title_budget<T>(width: f32, build: impl FnOnce() -> T) -> T {
+    let full = row_title_chars();
+    set_row_title_chars(row_title_budget(width).min(full));
+    let out = build();
+    set_row_title_chars(full);
+    out
 }

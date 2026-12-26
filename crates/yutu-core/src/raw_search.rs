@@ -13,7 +13,9 @@ use serde_json::Value;
 use sha1::{Digest, Sha1};
 
 use crate::innertube::{parse_duration_secs, web_context, USER_AGENT};
-use crate::models::{Album, Artist, MixedRef, PlaylistHit, SearchAll, TopHit, TopKind, Track};
+use crate::models::{
+    Album, Artist, MixedRef, PlaylistHit, SearchAll, SearchChipKind, TopHit, TopKind, Track,
+};
 
 const SEARCH_URL: &str =
     "https://music.youtube.com/youtubei/v1/search?alt=json&prettyPrint=false&key=AIzaSyC9XL3ZjWddXya6X74dJoCTL-WEYFDNX30";
@@ -123,9 +125,12 @@ pub enum SearchFilterKind {
     Songs,
     Albums,
     Artists,
+    /// Community playlists tab.
     Playlists,
     /// Videos tab (the music video lookup).
     Videos,
+    /// Featured playlists tab (YouTube Music's own lists).
+    FeaturedPlaylists,
 }
 
 impl SearchFilterKind {
@@ -138,6 +143,7 @@ impl SearchFilterKind {
             SearchFilterKind::Artists => "EgWKAQIgAWoMEA4QChADEAQQCRAF",
             SearchFilterKind::Playlists => "EgeKAQQoAEABagwQDhAKEAMQBBAJEAU%3D",
             SearchFilterKind::Videos => "EgWKAQIQAWoMEA4QChADEAQQCRAF",
+            SearchFilterKind::FeaturedPlaylists => "EgeKAQQoADgBagwQDhAKEAMQBBAJEAU%3D",
         }
     }
 }
@@ -259,11 +265,13 @@ pub fn parse_search_all(text: &str) -> Result<SearchAll, String> {
     let mut rows: Vec<TrackRow> = Vec::new();
     let mut top_art: Option<(Option<String>, Option<String>)> = None;
     let mut top_explicit = false;
+    out.chips = search_chips(&root);
     for section in sections {
         if let Some(card) = section.get("musicCardShelfRenderer") {
             if let Some(top) = parse_top_card(card) {
                 top_art = Some(thumbs(card));
                 top_explicit = crate::innertube::has_explicit_badge(card);
+                out.top_tracks = card_tracks(card, &top);
                 out.top = Some(top);
             }
         } else if let Some(item) = section.get("itemSectionRenderer") {
@@ -283,6 +291,131 @@ pub fn parse_search_all(text: &str) -> Result<SearchAll, String> {
     prefer_song_versions(&mut out, &rows);
     synthesize_top_hit(&mut out, top_art, top_explicit);
     Ok(out)
+}
+
+/// The chip row over the results (`sectionListRenderer.header`), in
+/// server order, each chip's kind read from its search `params` (the
+/// label is in the response language). Unknown kinds (episodes,
+/// podcasts, profiles) and repeats drop out.
+pub(crate) fn search_chips(root: &Value) -> Vec<SearchChipKind> {
+    let chips = root
+        .pointer("/contents/tabbedSearchResultsRenderer/tabs")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .find_map(|t| {
+            t.pointer("/tabRenderer/content/sectionListRenderer/header/chipCloudRenderer/chips")?
+                .as_array()
+        });
+    let mut out: Vec<SearchChipKind> = Vec::new();
+    for chip in chips.into_iter().flatten() {
+        let Some(params) = chip
+            .pointer("/chipCloudChipRenderer/navigationEndpoint/searchEndpoint/params")
+            .and_then(Value::as_str)
+        else {
+            continue;
+        };
+        if let Some(kind) = chip_kind(params) {
+            if !out.contains(&kind) {
+                out.push(kind);
+            }
+        }
+    }
+    out
+}
+
+/// A chip's kind from its `params`: base64 of a protobuf whose filter
+/// field number names the tab (`EgWKAQI` + `IA` songs, `QA` videos,
+/// `YA` albums, `gA` artists; playlists carry a longer message whose
+/// `EAB` / `DgB` tail picks community vs featured). The trailing
+/// ranking bytes vary by client version, so only the head is read.
+pub(crate) fn chip_kind(params: &str) -> Option<SearchChipKind> {
+    const KINDS: [(&str, SearchChipKind); 6] = [
+        ("EgWKAQIIA", SearchChipKind::Songs),
+        ("EgWKAQIQA", SearchChipKind::Videos),
+        ("EgWKAQIYA", SearchChipKind::Albums),
+        ("EgWKAQIgA", SearchChipKind::Artists),
+        ("EgeKAQQoAEAB", SearchChipKind::CommunityPlaylists),
+        ("EgeKAQQoADgB", SearchChipKind::FeaturedPlaylists),
+    ];
+    KINDS
+        .iter()
+        .find(|(head, _)| params.starts_with(head))
+        .map(|(_, kind)| *kind)
+}
+
+/// Songs and videos the top card lists under itself, in card order.
+/// Their subtitles differ from list rows: an artist card's songs read
+/// `Song • 5:55` (the artist is the card's), a video card's read
+/// `uploader • 74M views • 5:16` (no type token). Anything without a
+/// video id (the "More from YouTube" header) is skipped.
+pub(crate) fn card_tracks(card: &Value, top: &TopHit) -> Vec<Track> {
+    let card_artist = match top.kind {
+        TopKind::Artist => top.title.clone(),
+        _ => top.artist.clone(),
+    };
+    card.get("contents")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|c| c.get("musicResponsiveListItemRenderer"))
+        .filter_map(|item| card_track(item, &card_artist))
+        .filter(|t| t.id != top.id)
+        .collect()
+}
+
+/// One top card row as a track (see [`card_tracks`]).
+pub(crate) fn card_track(item: &Value, card_artist: &str) -> Option<Track> {
+    let title: String = flex_runs(item, 0).concat();
+    let id = item
+        .get("playlistItemData")
+        .and_then(|p| p.get("videoId"))
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .or_else(|| play_video_id(item))?
+        .to_string();
+    if title.is_empty() || music_video_type(item).is_some_and(|t| t.contains("PODCAST")) {
+        return None;
+    }
+    let segs = segments(&flex_runs(item, 1));
+    let token = segs.first().and_then(|t| token_kind(t));
+    let rest: &[String] = if token.is_some() { &segs[1..] } else { &segs };
+    let is_count = |s: &str| {
+        let lower = s.to_lowercase();
+        (lower.contains("view") || lower.contains("play")) && s.bytes().any(|b| b.is_ascii_digit())
+    };
+    let is_time = |s: &str| s.contains(':') && s.bytes().all(|b| b.is_ascii_digit() || b == b':');
+    let song = match (token, music_video_type(item)) {
+        (Some(0), _) => true,
+        (Some(1), _) => false,
+        (_, Some(t)) => t == "MUSIC_VIDEO_TYPE_ATV",
+        _ => false,
+    };
+    let artist = rest
+        .iter()
+        .find(|s| !is_count(s) && !is_time(s))
+        .cloned()
+        .unwrap_or_else(|| card_artist.to_string());
+    let duration = rest
+        .iter()
+        .find(|s| is_time(s))
+        .map(|d| parse_duration_secs(d))
+        .unwrap_or(0);
+    let plays = third_col_plays(item).or_else(|| rest.iter().find(|s| is_count(s)).cloned());
+    let art = thumbs(item);
+    Some(Track {
+        id,
+        title,
+        artist,
+        album: None,
+        album_id: None,
+        duration_secs: duration,
+        thumbnail_url: art.0,
+        thumbnail_large_url: art.1,
+        plays,
+        is_video: !song,
+        explicit: crate::innertube::has_explicit_badge(item),
+    })
 }
 
 /// First tab carrying a section list (the response nests it under
@@ -785,28 +918,37 @@ pub(crate) fn parse_top_card(card: &Value) -> Option<TopHit> {
     }
     let runs = card.get("subtitle").map(run_texts).unwrap_or_default();
     let token = runs.first().cloned().unwrap_or_default();
+    let target = card_target(card);
     let kind = match token_kind(&token) {
         Some(0) => TopKind::Song,
         Some(1) => TopKind::Video,
         Some(2) => TopKind::Artist,
         Some(3) => TopKind::Album,
         Some(4) => TopKind::Playlist,
-        _ => TopKind::Other,
+        // Unknown word (a locale the list lacks, a new label): the
+        // tap target still says what the card is.
+        _ => match &target {
+            Some(CardTarget::Watch { song: true, .. }) => TopKind::Song,
+            Some(CardTarget::Watch { song: false, .. }) => TopKind::Video,
+            Some(CardTarget::Browse(id)) if id.starts_with("UC") => TopKind::Artist,
+            Some(CardTarget::Browse(id)) if id.starts_with("MPRE") => TopKind::Album,
+            Some(CardTarget::Browse(id)) if id.starts_with("VL") || id.starts_with("PL") => {
+                TopKind::Playlist
+            }
+            _ => TopKind::Other,
+        },
     };
-    let id = card
-        .get("onTap")
-        .and_then(|t| t.get("watchEndpoint"))
-        .and_then(|w| w.get("videoId"))
-        .and_then(Value::as_str)
-        .map(str::to_string)
-        .or_else(|| {
-            card.get("onTap")
-                .and_then(|t| t.get("browseEndpoint"))
-                .and_then(|b| b.get("browseId"))
-                .and_then(Value::as_str)
-                .map(str::to_string)
-        })
-        .unwrap_or_default();
+    let id = match target {
+        Some(CardTarget::Watch { id, .. }) | Some(CardTarget::Browse(id)) => id,
+        None => String::new(),
+    };
+    if id.is_empty() || kind == TopKind::Other {
+        // The hero then falls back to a row: say why, for reports.
+        crate::app_log::warn(
+            "yutu-search",
+            format!("top card unresolved (subtitle {runs:?}, id {id:?})"),
+        );
+    }
     let (small, _) = thumbs(card);
     let plays = runs
         .iter()
@@ -824,6 +966,62 @@ pub(crate) fn parse_top_card(card: &Value) -> Option<TopHit> {
         thumbnail_url: small,
         plays,
     })
+}
+
+/// What tapping the top card opens: a watch target (song when the
+/// player type is official audio) or a browse id.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum CardTarget {
+    Watch { id: String, song: bool },
+    Browse(String),
+}
+
+/// The card's tap target, from the first place that names one:
+/// `onTap`, the title link, the art's play button, then the buttons
+/// (some signed-in cards carry no `onTap`). Radio and playlist-play
+/// buttons are skipped: they play a list, not the card's item.
+pub(crate) fn card_target(card: &Value) -> Option<CardTarget> {
+    fn from_endpoint(e: &Value) -> Option<CardTarget> {
+        if let Some(w) = e.get("watchEndpoint") {
+            let id = w
+                .get("videoId")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())?;
+            let kind = w
+                .pointer(
+                    "/watchEndpointMusicSupportedConfigs/watchEndpointMusicConfig/musicVideoType",
+                )
+                .and_then(Value::as_str);
+            return Some(CardTarget::Watch {
+                id: id.to_string(),
+                song: kind.is_none_or(|k| k == "MUSIC_VIDEO_TYPE_ATV"),
+            });
+        }
+        let id = e
+            .pointer("/browseEndpoint/browseId")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())?;
+        Some(CardTarget::Browse(id.to_string()))
+    }
+    let candidates = [
+        card.get("onTap"),
+        card.pointer("/title/runs/0/navigationEndpoint"),
+        card.pointer(
+            "/thumbnailOverlay/musicItemThumbnailOverlayRenderer/content/musicPlayButtonRenderer/playNavigationEndpoint",
+        ),
+    ];
+    candidates
+        .into_iter()
+        .flatten()
+        .find_map(from_endpoint)
+        .or_else(|| {
+            card.get("buttons")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(|b| b.pointer("/buttonRenderer/command"))
+                .find_map(from_endpoint)
+        })
 }
 
 /// Text runs of flex column `i` (unwraps the per-column renderer).

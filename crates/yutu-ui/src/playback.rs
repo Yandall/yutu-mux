@@ -119,6 +119,16 @@ impl AppState {
             Route::RemotePlaylist(id) => self.remote_playlist_cover(id),
             Route::Artist(id) => self.artist_banner_url(id),
             Route::ArtistSongs(id) => self.artist_header_photo(id),
+            // The All tab glows with its top result (a song's row art
+            // serves when the large cover is not on disk yet).
+            Route::Search if self.search_filter == SearchFilter::All => {
+                match all_plan(&self.all_results, |t| self.hides_track(t)).hero? {
+                    SearchHit::Song(t) => self
+                        .blur_source_url(t)
+                        .or_else(|| self.search_hero_url(&SearchHit::Song(t))),
+                    hero => self.search_hero_url(&hero),
+                }
+            }
             _ => None,
         }
     }

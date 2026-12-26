@@ -42,6 +42,32 @@ pub(crate) const CARD_SUB_CHARS: usize = 28;
 /// Unified search list cap (songs + albums + artists mixed): the page
 /// stays fast while every type keeps its head results visible.
 pub(crate) const MIXED_SEARCH_CAP: usize = 30;
+/// Search All tab: songs listed beside the top result (wide content).
+pub(crate) const SEARCH_SIDE_MAX: usize = 5;
+/// Content width from which the top result sits beside its songs
+/// (narrower stacks them).
+pub(crate) const SEARCH_SPLIT_MIN: f32 = 640.0;
+/// Top result card height beside its songs: exactly the side rows.
+pub(crate) const SEARCH_TOP_H: f32 = SEARCH_SIDE_MAX as f32 * ROW_PITCH - 2.0;
+/// Top result art in the tall card.
+pub(crate) const SEARCH_TOP_ART: f32 = 120.0;
+/// Top result card width range (a share of the content width).
+pub(crate) const SEARCH_TOP_MIN_W: f32 = 320.0;
+pub(crate) const SEARCH_TOP_MAX_W: f32 = 460.0;
+/// Search section heading row ("Songs ... Show all"), fixed so the art
+/// slots know where rows start.
+pub(crate) const SEARCH_HEAD_H: f32 = 32.0;
+/// Gap under a heading row, and between sections.
+pub(crate) const SEARCH_HEAD_GAP: f32 = 10.0;
+pub(crate) const SEARCH_SECTION_GAP: f32 = 28.0;
+/// Gap between the chip row and the results.
+pub(crate) const SEARCH_CHIPS_GAP: f32 = 14.0;
+/// Column gap of the two-column song/video rows.
+pub(crate) const SEARCH_GRID_GAP: f32 = 12.0;
+/// Width held back from a narrow column's title budget: the per-char
+/// estimate runs wide on short columns, which clipped a last glyph
+/// instead of ellipsizing.
+pub(crate) const SEARCH_BUDGET_SLACK: f32 = 40.0;
 /// Breathing room below the home pick strip: the floating horizontal
 /// scrollbar sits on the strip's bottom edge, clear of the cards above
 /// and the next section below.

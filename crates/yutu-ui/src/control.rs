@@ -124,10 +124,10 @@ pub(crate) fn route_word(r: &Route) -> String {
 impl AppState {
     /// Search-page tracks for the active filter chip.
     fn control_search_tracks(&self) -> &[Track] {
-        if self.search_filter == SearchFilter::All && !self.all_results.tracks.is_empty() {
-            &self.all_results.tracks
-        } else {
-            &self.results.tracks
+        match self.search_filter {
+            SearchFilter::All if !self.all_results.tracks.is_empty() => &self.all_results.tracks,
+            SearchFilter::Videos => &self.results.videos,
+            _ => &self.results.tracks,
         }
     }
 
@@ -226,7 +226,7 @@ impl AppState {
             "search": {
                 "query": self.search_query,
                 "searching": self.searching,
-                "filter": format!("{:?}", self.search_filter).to_ascii_lowercase(),
+                "filter": self.search_filter.ctl_name(),
                 "tracks": self.control_search_tracks().len(),
                 "popup": self.suggest_open(),
                 "suggestions": self.suggest.iter().map(|s| json!({
@@ -1047,6 +1047,24 @@ impl AppState {
             }
             Command::ReportPlays(want) => {
                 vec![Message::SetReportPlays(want.unwrap_or(!self.report_plays))]
+            }
+            Command::SearchFilter(name) => {
+                const ALL: [SearchFilter; 7] = [
+                    SearchFilter::All,
+                    SearchFilter::Songs,
+                    SearchFilter::Videos,
+                    SearchFilter::Albums,
+                    SearchFilter::Artists,
+                    SearchFilter::Playlists,
+                    SearchFilter::FeaturedPlaylists,
+                ];
+                match ALL.into_iter().find(|f| f.ctl_name() == name) {
+                    Some(f) => vec![Message::SetSearchFilter(f)],
+                    None => {
+                        reply.err(format!("unknown search filter `{name}`"));
+                        return iced::Task::none();
+                    }
+                }
             }
             Command::Autoplay(want) => {
                 vec![Message::SetAutoplay(want.unwrap_or(!self.autoplay_enabled))]

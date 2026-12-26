@@ -188,8 +188,9 @@ pub use models::{
     banner_thumb_url, hires_thumb_url, thumb_size, AboutText, Album, AlbumAbout, Artist,
     ArtistAbout, ArtistActions, ArtistPage, ArtistRecs, ArtistShelf, ArtistSongList, CreditGroup,
     HistoryEntry, HomeChip, HomePage, HomeShelf, Lyrics, LyricsLine, MixedRef, NewPlaylistSpec,
-    Playlist, PlaylistHit, PlaylistPrivacy, QueueSnapshot, SearchAll, SearchResults, ShelfItem,
-    ShelfItemKind, ShelfMore, SongCredits, Suggestion, TopHit, TopKind, Track,
+    Playlist, PlaylistHit, PlaylistPrivacy, QueueSnapshot, SearchAll, SearchChipKind,
+    SearchResults, ShelfItem, ShelfItemKind, ShelfMore, SongCredits, Suggestion, TopHit, TopKind,
+    Track,
 };
 #[cfg(feature = "innertube")]
 pub use play_report::report_play;

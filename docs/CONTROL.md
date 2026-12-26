@@ -30,6 +30,7 @@ There is no TCP listener and no Windows support.
 yutu-mux ctl ping
 yutu-mux ctl state                       # route, now playing, position, window
 yutu-mux ctl --wait search daft punk     # waits, then prints the results
+yutu-mux ctl search-filter videos        # pick a filter chip (all|songs|videos|albums|artists|playlists|featured)
 yutu-mux ctl play-result 0
 yutu-mux ctl seek 60
 yutu-mux ctl settings appearance         # Settings dialog on a section (bare: last one)

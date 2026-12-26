@@ -4,6 +4,12 @@
 
 ### Added
 
+- Search filters follow YouTube Music's own chips for each search, in
+  its order, now with Videos and Featured playlists (`ctl search-filter`).
+- Search results show the top result's own top songs beside it, like
+  YouTube Music.
+- The search page glows with the top result's colors, like album and
+  artist pages.
 - Add to playlist dialog: a New playlist button creates a list that
   already holds the song or album (`ctl save-to new`) (#226).
 - Now Playing: click the artist or album name to open its page.
@@ -143,6 +149,11 @@
 
 ### Changed
 
+- Search results are grouped by kind (songs, videos, albums, artists,
+  playlists) under a bigger top result, each with a Show all button
+  beside its title.
+- Clearing the search box keeps the last results on the page until
+  you search again.
 - Song, album and artist info and Add to playlist close with an X in the
   top-right corner instead of a button at the bottom.
 - Settings is now a dialog instead of a page: all settings in one
@@ -217,6 +228,10 @@
 
 ### Fixed
 
+- The search top result matches YouTube Music's again when its card
+  arrives in another layout or language (it could show another song).
+- Searches whose words span a song's title and artist show every
+  result again instead of a lone top result.
 - Typing a search slowly no longer saves half-typed words to your
   search history: the search waits a little longer after you stop typing.
 - Playing a music video now shows the Song / Video switch on Now Playing,

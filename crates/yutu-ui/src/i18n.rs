@@ -863,6 +863,15 @@ impl Language {
     pub fn filter_playlists(self) -> String {
         self.tr("filter-playlists")
     }
+    pub fn filter_videos(self) -> String {
+        self.tr("filter-videos")
+    }
+    pub fn filter_community_playlists(self) -> String {
+        self.tr("filter-community-playlists")
+    }
+    pub fn filter_featured_playlists(self) -> String {
+        self.tr("filter-featured-playlists")
+    }
     pub fn no_songs_for(self, q: &str) -> String {
         self.tr_args("no-songs-for", &[("q", q)])
     }
