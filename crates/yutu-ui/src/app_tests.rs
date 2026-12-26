@@ -19815,3 +19815,32 @@ fn answer_for_the_typed_query_shows_whole() {
     ));
     assert_eq!(s.all_results.tracks.len(), 2);
 }
+
+#[test]
+fn clearing_the_search_box_keeps_the_last_results() {
+    let mut s = test_state();
+    s.route = Route::Search;
+    s.search_query = "queen".into();
+    s.results = SearchResults {
+        tracks: vec![mk_track("q1", "Bohemian Rhapsody", "Queen")],
+        ..Default::default()
+    };
+    s.all_results = yutu_core::SearchAll {
+        tracks: s.results.tracks.clone(),
+        ..Default::default()
+    };
+    // The x button and erasing to one letter both keep them.
+    let _ = s.update(Message::HomeSearchChanged(String::new()));
+    assert_eq!(s.results.tracks.len(), 1);
+    assert_eq!(s.all_results.tracks.len(), 1);
+    let _ = s.update(Message::HomeSearchChanged("q".into()));
+    assert_eq!(s.results.tracks.len(), 1);
+    // The page still renders them (not the empty hint).
+    {
+        let mut ui = iced_test::simulator(s.view());
+        assert!(ui.find("Bohemian Rhapsody").is_ok());
+    }
+    // A new search replaces them.
+    let _ = s.update(Message::HomeSearchChanged("abba".into()));
+    assert!(s.results.tracks.is_empty());
+}

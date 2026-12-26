@@ -2015,8 +2015,8 @@ impl AppState {
             self.go(Route::Search);
         }
         if trimmed.is_empty() {
-            self.results = SearchResults::default();
-            self.all_results = SearchAll::default();
+            // Cleared box: the last results stay on the page until the
+            // next search replaces them (never the empty hint).
             self.suggest.clear();
             self.show_suggest = false;
             self.searching = false;
@@ -2051,9 +2051,7 @@ impl AppState {
                 return iced::Task::batch(tasks);
             }
         } else {
-            // Single character: no stale results, no network yet.
-            self.results = SearchResults::default();
-            self.all_results = SearchAll::default();
+            // Single character: no network yet, the last results stay.
             self.suggest.clear();
             self.searching = false;
         }

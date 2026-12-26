@@ -266,6 +266,8 @@
   kind in the order the server ranked each kind's best hit, each with
   Show all. View and art slots (`search_all_art_slots`) read the same
   plan: change one, change both. The page glows with the top result.
+  The answer for the query on screen shows whole (never narrowed);
+  clearing the box keeps the last results until the next search.
 - **Search history** (`yutu_core::raw_suggest`): suggestions are a raw
   `get_search_suggestions` as the session; history rows carry their
   `feedback` token, and the trash button sends it (account-side, never

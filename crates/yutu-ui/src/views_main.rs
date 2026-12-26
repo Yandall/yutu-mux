@@ -3516,12 +3516,14 @@ impl AppState {
             }
             Route::Search => {
                 let query = self.search_query.trim().to_string();
-                // Empty query: a hint to use the bar above (never a
-                // blank page). Single characters show it too (no
-                // network fires below 2 chars for results).
+                // Empty query with nothing searched yet: a hint to use
+                // the bar above (never a blank page). Clearing the box
+                // keeps the last results (they stay until the next
+                // search). Single characters fire no network.
                 // Every branch below is page content only: the header
                 // (search input) and scroll wrapper always render.
-                let content: iced::Element<'_, Message> = if query.len() < 2 {
+                let kept = !(results_empty(&self.results) && all_empty(&self.all_results));
+                let content: iced::Element<'_, Message> = if query.len() < 2 && !kept {
                     column![text(self.language.search_hint_empty()).color(tk().text_muted),]
                         .spacing(10)
                         .into()

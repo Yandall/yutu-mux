@@ -139,6 +139,8 @@
 - Search results are grouped by kind (songs, videos, albums, artists,
   playlists) under a bigger top result, each with a Show all button
   beside its title.
+- Clearing the search box keeps the last results on the page until
+  you search again.
 - Settings is now a dialog instead of a page: all settings in one
   scroll, the section list jumps to a section and the rest dim.
 - Scrobbling accounts are set up right in Settings (no extra dialog);
