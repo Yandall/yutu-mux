@@ -1247,15 +1247,15 @@ impl AppState {
                 } else {
                     tk().text_muted
                 };
-                button(ctrl_box(heart_icon(
+                let heart = button(ctrl_box(heart_icon(
                     self.liked.contains(&t.id),
                     15.0,
                     heart_color,
                 )))
                 .style(icon_hover)
                 .on_press(Message::Like(t.id.clone()))
-                .padding(6)
-                .into()
+                .padding(6);
+                with_bar_more(heart.into(), &t.id)
             }
             None => text("").size(1).into(),
         };
@@ -1295,15 +1295,15 @@ impl AppState {
                     } else {
                         tk().text_muted
                     };
-                    button(ctrl_box(heart_icon(
+                    let heart = button(ctrl_box(heart_icon(
                         self.liked.contains(&t.id),
                         15.0,
                         heart_color,
                     )))
                     .style(icon_hover)
                     .on_press(Message::Like(t.id.clone()))
-                    .padding(6)
-                    .into()
+                    .padding(6);
+                    with_bar_more(heart.into(), &t.id)
                 }
                 None => text("").size(1).into(),
             };
@@ -4800,17 +4800,7 @@ impl AppState {
                         .interaction(iced::mouse::Interaction::Idle)
                         .into();
                 // Cursor-anchored placement (clamped on screen), YTM-style.
-                let (mx, my) = menu_pos(self.menu_at, self.window, menu_w);
-                let placed: iced::Element<'_, Message> = container(column![
-                    iced::widget::Space::new().height(iced::Length::Fixed(my)),
-                    row![
-                        iced::widget::Space::new().width(iced::Length::Fixed(mx)),
-                        menu,
-                    ],
-                ])
-                .width(Fill)
-                .height(Fill)
-                .into();
+                let placed = place_menu(menu.into(), self.menu_at);
                 layers.push(scrim);
                 layers.push(placed);
             }
@@ -4919,17 +4909,7 @@ impl AppState {
                         .on_exit(Message::ClearHovers)
                         .interaction(iced::mouse::Interaction::Idle)
                         .into();
-                let (mx, my) = menu_pos(self.menu_at, self.window, menu_w);
-                let pl_placed: iced::Element<'_, Message> = container(column![
-                    iced::widget::Space::new().height(iced::Length::Fixed(my)),
-                    row![
-                        iced::widget::Space::new().width(iced::Length::Fixed(mx)),
-                        pl_menu,
-                    ],
-                ])
-                .width(Fill)
-                .height(Fill)
-                .into();
+                let pl_placed = place_menu(pl_menu.into(), self.menu_at);
                 layers.push(pl_scrim);
                 layers.push(pl_placed);
             }
@@ -5227,17 +5207,7 @@ impl AppState {
                         .on_exit(Message::ClearHovers)
                         .interaction(iced::mouse::Interaction::Idle)
                         .into();
-                let (mx, my) = menu_pos(self.menu_at, self.window, menu_w);
-                let coll_placed: iced::Element<'_, Message> = container(column![
-                    iced::widget::Space::new().height(iced::Length::Fixed(my)),
-                    row![
-                        iced::widget::Space::new().width(iced::Length::Fixed(mx)),
-                        coll_menu,
-                    ],
-                ])
-                .width(Fill)
-                .height(Fill)
-                .into();
+                let coll_placed = place_menu(coll_menu.into(), self.menu_at);
                 layers.push(coll_scrim);
                 layers.push(coll_placed);
             }
@@ -5539,4 +5509,23 @@ impl AppState {
         .height(Fill)
         .into()
     }
+}
+
+/// The player bar's like control: the heart, then a vertical `⋮` that
+/// opens the current song's context menu (same menu as right-clicking
+/// a row), so both always travel together in the `Like` slot.
+fn with_bar_more<'a>(heart: iced::Element<'a, Message>, id: &str) -> iced::Element<'a, Message> {
+    use iced::widget::{button, row};
+    let more = button(ctrl_box(btn_icon(
+        "ellipsis-vertical",
+        15.0,
+        tk().text_muted,
+    )))
+    .style(icon_hover)
+    .on_press(Message::OpenContext(id.to_string()))
+    .padding(6);
+    row![heart, more]
+        .spacing(2)
+        .align_y(iced::alignment::Vertical::Center)
+        .into()
 }

@@ -5,6 +5,7 @@ mod eq_graph;
 mod favorites_cover;
 mod i18n;
 mod input_menu;
+mod menu_anchor;
 mod pointing_slider;
 mod reveal;
 mod row_button;

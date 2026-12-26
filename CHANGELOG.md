@@ -17,6 +17,9 @@
   when signed out); it opens a menu to sign in or out and open Settings.
 - Settings has a search box that finds any setting across sections
   (`ctl settings search`).
+- Player bar: a `⋮` button beside the heart opens the playing song's
+  menu.
+- Menus keep a small gap from the window edges and cast a soft shadow.
 - Add to playlist dialog: song and album menus open a searchable list
   of your playlists; tap one to check or uncheck it (`ctl save-to`).
 - The app now speaks Portuguese (Brazil), French, German, Italian,
@@ -224,6 +227,8 @@
   in picture and full screen are all closed.
 - A song's music video loads the first time you pick Video, instead of
   in the background; switching back to it after that stays instant.
+- Menus opened near the bottom of the window open upward or shift to
+  fit, so their last items are never cut off or scrolled away.
 - Reordering a playlist that has the same song twice now sticks and
   reaches YouTube Music, instead of being undone.
 - Newest first and Oldest first place each copy of a repeated song by
