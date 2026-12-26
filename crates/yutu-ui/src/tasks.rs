@@ -20,10 +20,16 @@ use yutu_player::MpvBackend;
 #[allow(unused_imports)]
 use yutu_player::{EqPreset, Queue, RodioBackend, BAND_COUNT, MAX_GAIN_DB, MIN_GAIN_DB};
 
-/// Search input debounce: both the live search and the suggestion
-/// fetch wait this long after the last keystroke, so typing or
-/// deleting characters one by one fires nothing until the user pauses.
-pub(crate) const SEARCH_DEBOUNCE: std::time::Duration = std::time::Duration::from_millis(300);
+/// Live search debounce: the typed search waits this long after the
+/// last keystroke. Signed in, every search lands in the account's
+/// YouTube Music search history, so a short pause mid-word (slow
+/// typists) must not record a half-typed query. Enter skips the wait.
+pub(crate) const SEARCH_DEBOUNCE: std::time::Duration = std::time::Duration::from_millis(1000);
+
+/// Suggestion debounce: suggestions never enter the history, so they
+/// keep a short pause (a typing burst still fetches nothing mid-word).
+#[cfg(feature = "innertube")]
+pub(crate) const SUGGEST_DEBOUNCE: std::time::Duration = std::time::Duration::from_millis(300);
 
 impl AppState {
     /// Debounced keystroke: wait [`SEARCH_DEBOUNCE`] for the user to keep
@@ -1596,13 +1602,13 @@ impl AppState {
             .collect();
     }
 
-    /// Suggestion debounce (same [`SEARCH_DEBOUNCE`] as the search, so a
-    /// typing burst fetches nothing mid-word).
+    /// Suggestion debounce ([`SUGGEST_DEBOUNCE`], shorter than the
+    /// search's: suggestions are not recorded in the search history).
     #[cfg(feature = "innertube")]
     pub(crate) fn suggest_debounce_task(gen: u64, query: String) -> iced::Task<Message> {
         iced::Task::perform(
             async move {
-                tokio::time::sleep(SEARCH_DEBOUNCE).await;
+                tokio::time::sleep(SUGGEST_DEBOUNCE).await;
                 let result = Self::live_suggest(&query).await;
                 (gen, result)
             },

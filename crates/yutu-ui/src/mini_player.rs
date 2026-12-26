@@ -1539,8 +1539,35 @@ impl AppState {
     /// maximized state, same position where the platform lets a client
     /// place windows (X11, macOS, Windows; Wayland compositors decide).
     fn reopen_main_window(&mut self) -> iced::Task<Message> {
+        let settings = self.reopen_settings();
+        let leave = self.leave_fullscreen_for_reopen();
+        leave.chain(self.open_main_window(settings))
+    }
+
+    /// The main window comes back windowed: a fullscreen it had (Now
+    /// Playing or video) ends at once, no slide (the window is closed,
+    /// so there is nothing to animate).
+    fn leave_fullscreen_for_reopen(&mut self) -> iced::Task<Message> {
+        let leave = self.set_video_fullscreen(false);
+        let _ = self.set_np_fullscreen(false);
+        self.np_window_full = false;
+        self.np_fs_anim = 0.0;
+        self.np_fs_bar = 0.0;
+        leave
+    }
+
+    /// Settings for the reopened main window: always windowed, at its
+    /// size from before a fullscreen it had (the screen's size would
+    /// stick otherwise).
+    pub(crate) fn reopen_settings(&self) -> iced::window::Settings {
         let mut settings = window_settings();
-        if let Some(size) = self.window {
+        let fullscreen = self.np_window_full || self.video.fullscreen;
+        let size = if fullscreen {
+            self.windowed_size.or(self.window)
+        } else {
+            self.window
+        };
+        if let Some(size) = size {
             settings.size = size;
         }
         if let Some(at) = self
@@ -1550,7 +1577,7 @@ impl AppState {
             settings.position = iced::window::Position::Specific(at);
         }
         settings.maximized = self.main_maximized;
-        self.open_main_window(settings)
+        settings
     }
 
     /// Bring the main window forward: un-minimize, then ask for focus.

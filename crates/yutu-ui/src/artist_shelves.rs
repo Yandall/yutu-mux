@@ -163,6 +163,14 @@ impl AppState {
             ShelfItemKind::Playlist => self.pending_playlist_look(&item.id),
             _ => None,
         };
+        // Album and video cards link their artist, except on that
+        // artist's own page (`owner`).
+        let linked_artist = match item.kind {
+            ShelfItemKind::Album | ShelfItemKind::Video => {
+                item.artist.as_deref().filter(|a| *a != owner)
+            }
+            _ => None,
+        };
         self.home_card(
             self.pending_art(
                 self.art_or_artist(
@@ -176,6 +184,7 @@ impl AppState {
             ),
             item.title.clone(),
             item.subtitle.clone(),
+            linked_artist,
             press,
             right,
         )

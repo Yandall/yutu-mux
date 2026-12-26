@@ -27,6 +27,8 @@ pub enum VersionSource {
     Server,
     /// Matched by a video search: the clocks still need lining up.
     Search,
+    /// The track is a video itself: its own picture, same clock.
+    Itself,
 }
 
 /// The video version of one song.
@@ -40,6 +42,23 @@ pub struct VideoVersion {
 }
 
 impl VideoVersion {
+    /// A video track's own picture: same id, clocks already together
+    /// (no lookup, no alignment). `None` for songs and bad ids.
+    #[must_use]
+    pub fn of_video_track(track: &Track) -> Option<Self> {
+        if !track.is_video || !crate::security::is_valid_video_id(&track.id) {
+            return None;
+        }
+        let mut v = Self {
+            song_id: track.id.clone(),
+            video_id: track.id.clone(),
+            segments: Vec::new(),
+            source: VersionSource::Itself,
+        };
+        v.set_offset(0.0);
+        Some(v)
+    }
+
     /// True when the clocks still need lining up by ear.
     #[must_use]
     pub fn needs_alignment(&self) -> bool {
@@ -245,12 +264,15 @@ mod net {
     /// The video version of `song`: YouTube Music's own counterpart
     /// first (signed-in sessions get one, segment map included), then a
     /// filtered video search. `Ok(None)` when the song has no video.
-    /// Videos themselves have no video version.
+    /// A video track is its own video version (no request).
     pub async fn find_video_version(
         song: &Track,
         auth: &SearchAuth,
     ) -> Result<Option<VideoVersion>, String> {
-        if song.is_video || !crate::security::is_valid_video_id(&song.id) {
+        if song.is_video {
+            return Ok(VideoVersion::of_video_track(song));
+        }
+        if !crate::security::is_valid_video_id(&song.id) {
             return Ok(None);
         }
         if let Ok(Some(v)) = counterpart(&song.id, auth).await {
@@ -333,6 +355,19 @@ mod tests {
             segments,
             source: VersionSource::Server,
         }
+    }
+
+    #[test]
+    fn a_video_track_is_its_own_aligned_video() {
+        let v = VideoVersion::of_video_track(&track("fJ9rUzIMcZQ", "S", "A", 360, true))
+            .expect("video track");
+        assert_eq!(v.video_id, "fJ9rUzIMcZQ");
+        assert_eq!(v.source, VersionSource::Itself);
+        assert!(!v.needs_alignment());
+        assert_eq!(v.video_time(42.0), Some(42.0));
+        assert!(
+            VideoVersion::of_video_track(&track("fJ9rUzIMcZQ", "S", "A", 360, false)).is_none()
+        );
     }
 
     #[test]

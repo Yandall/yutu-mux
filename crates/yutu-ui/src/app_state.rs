@@ -313,6 +313,10 @@ pub struct AppState {
     /// on exit cleared once `np_fs_anim` is back to 0 (the chrome
     /// slides back first, then the window shrinks).
     pub(crate) np_window_full: bool,
+    /// Main window size before it went fullscreen (Now Playing or
+    /// video): a main window reopened fullscreen after the mini player
+    /// leaves fullscreen at this size, not the screen's.
+    pub(crate) windowed_size: Option<iced::Size>,
     /// Fullscreen hover player bar slide 0 (hidden) .. 1 (shown).
     pub(crate) np_fs_bar: f32,
     /// Search fields grow while focused: focus flags come from the

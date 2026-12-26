@@ -574,6 +574,14 @@ impl AppState {
                     vec![Message::PlaySearchPlaylist(id)]
                 }
             }
+            Command::QueuePlaylist(id, next) => vec![Message::PlaylistMenu {
+                id,
+                action: if next {
+                    PlaylistMenuAction::Next
+                } else {
+                    PlaylistMenuAction::Queue
+                },
+            }],
             Command::Radio(id) => vec![Message::StartRadio(id)],
             Command::Pause => {
                 if self.paused {
@@ -964,6 +972,16 @@ impl AppState {
                     },
                     SaveToArg::Album(id) => {
                         vec![Message::Save(SaveMsg::Open(SaveTarget::Album(id)))]
+                    }
+                    SaveToArg::Playlist(id) => {
+                        vec![Message::Save(SaveMsg::Open(SaveTarget::Playlist(id)))]
+                    }
+                    SaveToArg::New(title) => {
+                        if self.save.open.is_none() {
+                            reply.err("the Add to playlist dialog is not open");
+                            return iced::Task::none();
+                        }
+                        vec![Message::Save(SaveMsg::Create(title))]
                     }
                     SaveToArg::Filter(text) => {
                         if self.save.open.is_none() {

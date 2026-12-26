@@ -117,6 +117,46 @@ impl AppState {
         iced::Task::none()
     }
 
+    /// Bulk Play next: every song goes right after the one playing, in
+    /// list order (an empty queue just starts the list, like an add).
+    /// Songs already queued move up instead of doubling, like the song
+    /// menu's Play next.
+    pub(crate) fn insert_tracks_next(
+        &mut self,
+        tracks: Vec<Track>,
+        label: &str,
+    ) -> iced::Task<Message> {
+        if self.queue.is_empty() {
+            return self.append_tracks(tracks, label);
+        }
+        let mut seen = std::collections::HashSet::new();
+        let tracks: Vec<Track> = tracks
+            .into_iter()
+            .filter(|t| !self.hides_track(t) && seen.insert(t.id.clone()))
+            .collect();
+        let n = tracks.len();
+        if n == 0 {
+            self.status = self.language.nothing_to_queue(label);
+            return iced::Task::none();
+        }
+        self.cancel_drag();
+        let incoming: std::collections::HashSet<&str> =
+            tracks.iter().map(|t| t.id.as_str()).collect();
+        self.autoplay.retain(|t| !incoming.contains(t.id.as_str()));
+        let resolved: Vec<Track> = tracks
+            .iter()
+            .map(|t| self.resolve_for_play_mem(t))
+            .collect();
+        self.cache_tracks(&resolved);
+        // Last first: each insert lands right after the live song.
+        for rt in resolved.into_iter().rev() {
+            self.queue.insert_next(rt);
+        }
+        self.status = self.language.queued_tracks(label, n);
+        self.publish_mpris();
+        iced::Task::none()
+    }
+
     /// Play-all for the current detail view (artist/album/playlist/
     /// radio/discovery/search). With `shuffle`, the fresh queue plays in
     /// fully shuffled order (random first track, always reshuffled).
@@ -1306,8 +1346,9 @@ impl AppState {
         title_size: u16,
         color: iced::Color,
         explicit: bool,
+        link: Option<&str>,
     ) -> iced::Element<'a, Message> {
-        Self::track_text_weighted(title, artist, title_size, color, false, explicit)
+        Self::track_text_weighted(title, artist, title_size, color, false, explicit, link)
     }
 
     /// Button-row variant of [`track_text_single`]: same two-line
@@ -1318,11 +1359,15 @@ impl AppState {
         title_size: u16,
         color: iced::Color,
         explicit: bool,
+        link: Option<&str>,
     ) -> iced::Element<'a, Message> {
-        Self::track_text_weighted(title, artist, title_size, color, true, explicit)
+        Self::track_text_weighted(title, artist, title_size, color, true, explicit, link)
     }
 
     /// Two-line title/artist cell shared by both variants above.
+    /// `link` names the artist inside the `artist` line ("Song ·
+    /// Queen" holds "Queen"): that part opens the artist page
+    /// ([`artist_line`]), the rest of the cell still plays.
     pub(crate) fn track_text_weighted<'a>(
         title: &str,
         artist: &str,
@@ -1330,6 +1375,7 @@ impl AppState {
         color: iced::Color,
         bold: bool,
         explicit: bool,
+        link: Option<&str>,
     ) -> iced::Element<'a, Message> {
         use iced::widget::text::Wrapping;
         use iced::widget::{column, text};
@@ -1354,15 +1400,32 @@ impl AppState {
             title
         };
         let title = with_explicit_badge(title, explicit);
-        let artist = text(truncate_title(artist, row_title_chars().min(40)))
-            .size(f32::from(title_size.saturating_sub(2).max(11)))
-            .color(tk().text_muted)
-            .width(Fill)
-            .wrapping(Wrapping::None);
-        let artist = if bold {
-            artist.font(medium_font())
-        } else {
-            artist
+        let artist_budget = row_title_chars().min(40);
+        let artist_px = f32::from(title_size.saturating_sub(2).max(11));
+        let artist: iced::Element<'a, Message> = match link {
+            Some(name) => {
+                let line = artist_line(artist, name, artist_budget)
+                    .size(artist_px)
+                    .width(Fill)
+                    .wrapping(Wrapping::None);
+                if bold {
+                    line.font(medium_font()).into()
+                } else {
+                    line.into()
+                }
+            }
+            None => {
+                let line = text(truncate_title(artist, artist_budget))
+                    .size(artist_px)
+                    .color(tk().text_muted)
+                    .width(Fill)
+                    .wrapping(Wrapping::None);
+                if bold {
+                    line.font(medium_font()).into()
+                } else {
+                    line.into()
+                }
+            }
         };
         column![title, artist,]
             .spacing(2)

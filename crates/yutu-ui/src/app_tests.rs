@@ -196,7 +196,7 @@ fn search_preserves_play_counts() {
     // Queue text boxes hold 2 title lines + 1 artist line always.
     for explicit in [false, true] {
         let _ = AppState::track_text(&long, &long, 12, tk().text, explicit);
-        let _ = AppState::track_text_single(&long, &long, 14, tk().text, explicit);
+        let _ = AppState::track_text_single(&long, &long, 14, tk().text, explicit, Some(&long));
     }
     // Home pick strip renders with real picks (long names truncate).
     s.history.push("m1".into());
@@ -886,8 +886,13 @@ fn every_fresh_context_sets_playing_from() {
     // Append-only adds never relabel a live queue...
     let _ = s.append_tracks(vec![mk_track("v2", "C", "D")], "Playlist Other");
     assert_eq!(s.playing_from.as_deref(), Some("Album Probe"));
-    // ...but an add into an empty queue starts that list.
+    // ...but an add into an empty queue starts that list. Nothing
+    // live, so Clear empties it (a live song would stay).
+    s.loading_track = None;
+    s.paused = false;
+    s.audio = None;
     let _ = s.update(Message::QueueClear);
+    assert!(s.queue.is_empty());
     assert!(s.playing_from.is_none());
     let _ = s.append_tracks(vec![mk_track("v3", "E", "F")], "Playlist Other");
     assert_eq!(s.playing_from.as_deref(), Some("Playlist Other"));
@@ -1770,6 +1775,46 @@ fn save_dialog_filters_adds_and_removes_while_open() {
     let fav = s.control_save_press("Favorites", true).unwrap();
     let _ = s.update(fav);
     assert!(s.liked.contains("m1"));
+}
+
+#[test]
+fn save_dialog_creates_a_playlist_holding_the_song() {
+    use crate::save_to_playlist::{SaveMsg, SaveTarget};
+    let mut s = test_state();
+    let _ = s.update(Message::Save(SaveMsg::Open(SaveTarget::Song("m1".into()))));
+    // The name field starts from the filter.
+    let _ = s.update(Message::Save(SaveMsg::Filter("Gym".into())));
+    let _ = s.update(Message::Save(SaveMsg::NewStart));
+    assert_eq!(s.save.creating.as_deref(), Some("Gym"));
+    let _ = s.view();
+    // Esc closes the field first, the dialog stays.
+    let _ = s.update(Message::CloseContext);
+    assert!(s.save.creating.is_none());
+    assert!(s.save.open.is_some());
+    // A blank name creates nothing.
+    let _ = s.update(Message::Save(SaveMsg::NewStart));
+    let _ = s.update(Message::Save(SaveMsg::NewTitle("  ".into())));
+    let _ = s.update(Message::Save(SaveMsg::NewSubmit));
+    assert!(s.user_playlists.is_empty());
+    let _ = s.update(Message::Save(SaveMsg::NewTitle("Gym mix".into())));
+    let _ = s.update(Message::Save(SaveMsg::NewSubmit));
+    let pl = s
+        .user_playlists
+        .iter()
+        .find(|p| p.title == "Gym mix")
+        .unwrap();
+    let id = pl.id.clone();
+    assert!(s.playlist_has(&id, "m1"));
+    // The dialog stays open with the new row checked, field closed.
+    assert!(s.save.open.is_some());
+    assert!(s.save.creating.is_none());
+    assert!(s.save.filter.is_empty());
+    assert!(s.save_rows().iter().any(|r| r.id == id && r.has));
+    let _ = s.view();
+    // `ctl save-to new` takes the same path.
+    let _ = s.update(Message::Save(SaveMsg::Create("Road".into())));
+    let road = s.user_playlists.iter().find(|p| p.title == "Road").unwrap();
+    assert!(road.tracks.iter().any(|t| t.id == "m1"));
 }
 
 #[test]
@@ -2836,7 +2881,7 @@ fn play_artist_at_queues_clicked_plus_suffix() {
 }
 
 #[test]
-fn play_album_at_queues_clicked_plus_suffix() {
+fn play_album_at_queues_whole_album_from_click() {
     let mut s = test_state();
     for (i, title) in ["A Song", "B Song", "C Song"].iter().enumerate() {
         let mut t = mk_track(&format!("v{}", i + 1), title, "Queen");
@@ -2850,6 +2895,18 @@ fn play_album_at_queues_clicked_plus_suffix() {
     });
     let ids: Vec<&str> = s.queue.items().iter().map(|t| t.id.as_str()).collect();
     assert_eq!(ids, vec!["v1", "v2", "v3"]);
+    // A later row queues the whole album too: earlier songs sit
+    // behind the clicked one (Prev reaches them), playback starts
+    // at the click.
+    s.queue.clear();
+    let _ = s.update(Message::PlayAlbumAt {
+        album_id: "Jazz".into(),
+        index: 1,
+        track_id: "v2".into(),
+    });
+    let ids: Vec<&str> = s.queue.items().iter().map(|t| t.id.as_str()).collect();
+    assert_eq!(ids, vec!["v1", "v2", "v3"]);
+    assert_eq!(s.queue.current().map(|t| t.id.as_str()), Some("v2"));
 }
 
 #[test]
@@ -7040,6 +7097,16 @@ fn home_search_stays_home_until_navigation() {
     assert_eq!(s.results.tracks.len(), 1);
 }
 
+#[cfg(feature = "innertube")]
+#[test]
+fn live_search_waits_longer_than_suggestions() {
+    // Signed-in searches land in the account's search history: a slow
+    // typist's mid-word pause must not record a half-typed query, while
+    // suggestions (never recorded) stay quick.
+    assert!(crate::tasks::SEARCH_DEBOUNCE >= std::time::Duration::from_millis(900));
+    assert!(crate::tasks::SUGGEST_DEBOUNCE < crate::tasks::SEARCH_DEBOUNCE);
+}
+
 #[test]
 fn stale_search_completion_never_clobbers_newer_query() {
     let mut s = test_state();
@@ -8440,20 +8507,22 @@ fn eq_selection_reports_backend_honestly() {
 }
 
 #[test]
-fn menu_pos_anchors_at_cursor_and_clamps() {
-    let win = Some(iced::Size::new(1280.0, 800.0));
-    // Free space: origin == cursor.
-    assert_eq!(
-        menu_pos(Some(iced::Point::new(100.0, 120.0)), win),
-        (100.0, 120.0)
-    );
-    // Near the bottom-right: clamped so 300x560 stays visible.
-    assert_eq!(
-        menu_pos(Some(iced::Point::new(1200.0, 700.0)), win),
-        (980.0, 240.0)
-    );
-    // Unknown cursor/window: sane on-screen default.
-    assert_eq!(menu_pos(None, None), (200.0, 150.0));
+fn menu_origin_prefers_below_then_above_then_fits() {
+    use crate::menu_anchor::menu_origin;
+    let slot = iced::Size::new(1280.0, 800.0);
+    let menu = iced::Size::new(300.0, 600.0);
+    let at = |x, y| iced::Point::new(x, y);
+    // Room below: opens down from the cursor.
+    assert_eq!(menu_origin(at(100.0, 120.0), menu, slot), at(100.0, 120.0));
+    // Player bar click: opens up from the cursor.
+    assert_eq!(menu_origin(at(100.0, 760.0), menu, slot), at(100.0, 160.0));
+    // Fits neither side: shifted to stay whole (bottom margin kept).
+    assert_eq!(menu_origin(at(100.0, 400.0), menu, slot), at(100.0, 192.0));
+    // Right edge: shifted left.
+    assert_eq!(menu_origin(at(1200.0, 120.0), menu, slot), at(972.0, 120.0));
+    // Taller than the window: pinned to the top (it scrolls).
+    let tall = iced::Size::new(300.0, 800.0);
+    assert_eq!(menu_origin(at(100.0, 400.0), tall, slot), at(100.0, 0.0));
 }
 
 #[test]
@@ -10369,6 +10438,7 @@ fn layout_snapshots() {
         "artist",
         "artistmore",
         "artistmenu",
+        "songmenu",
         "settings",
         "settingssearch",
         "accountmenu",
@@ -10389,6 +10459,7 @@ fn layout_snapshots() {
         "queue",
         "newplaylist",
         "savetoplaylist",
+        "savenewplaylist",
         "importplaylist",
         "importsummary",
         "favorites",
@@ -10475,6 +10546,14 @@ fn layout_snapshots() {
             }
             let _ = s.update(Message::WindowResized(iced::Size::new(w, h)));
             match name {
+                "songmenu" => {
+                    // Opened from the player bar's menu button: the
+                    // menu grows up from the cursor, fully on screen.
+                    s.merge_live_tracks(tracks.clone());
+                    let id = s.queue.current().map(|t| t.id.clone()).unwrap_or_default();
+                    s.cursor = Some(iced::Point::new(w * 0.25, h - 40.0));
+                    let _ = s.update(Message::OpenContext(id));
+                }
                 "homefeed" => {
                     // The YouTube Music home: chips, a song grid with a
                     // strapline, and a card strip with header art.
@@ -11160,7 +11239,7 @@ fn layout_snapshots() {
                         .map(|i| 0.35 + 0.3 * ((i as f32) * 0.9).sin().abs())
                         .collect();
                 }
-                "savetoplaylist" => {
+                "savetoplaylist" | "savenewplaylist" => {
                     use crate::save_to_playlist::{SaveMsg, SaveTarget};
                     s.navigate(Route::Home);
                     let _ = s.register_tracks_mem(tracks.clone());
@@ -11170,6 +11249,10 @@ fn layout_snapshots() {
                         track_id: "t2".into(),
                     });
                     let _ = s.update(Message::Save(SaveMsg::Open(SaveTarget::Song("t2".into()))));
+                    if name == "savenewplaylist" {
+                        let _ = s.update(Message::Save(SaveMsg::NewStart));
+                        let _ = s.update(Message::Save(SaveMsg::NewTitle("Gym mix".into())));
+                    }
                     s.modal_anim = 1.0;
                 }
                 "newplaylist" => {
@@ -14673,6 +14756,37 @@ fn mini_player_closes_the_main_window_and_open_brings_it_back() {
     let shown = s.main_window;
     let _ = s.update(Message::ShowMainWindow);
     assert_eq!(s.main_window, shown);
+}
+
+#[test]
+fn mini_player_open_and_close_leave_fullscreen() {
+    let mut s = test_state();
+    s.main_window = Some(iced::window::Id::unique());
+    s.window = Some(iced::Size::new(1000.0, 700.0));
+    s.drawer_open = true;
+    let _ = s.set_np_fullscreen(true);
+    // The fullscreen window reports the screen size.
+    let _ = s.update(Message::WindowResized(iced::Size::new(1920.0, 1080.0)));
+    let _ = s.update(Message::OpenMiniPlayer);
+    assert!(s.main_closed);
+    let settings = s.reopen_settings();
+    assert!(!settings.fullscreen);
+    assert_eq!(
+        settings.size,
+        iced::Size::new(1000.0, 700.0),
+        "windowed size kept"
+    );
+    // Open: back windowed, the fullscreen layout gone with it.
+    let _ = s.update(Message::MiniRestore);
+    assert!(!s.np_fullscreen && !s.np_window_full);
+    assert_eq!(s.np_fs_anim, 0.0);
+    // Close does the same.
+    let _ = s.set_np_fullscreen(true);
+    s.np_fs_anim = 1.0;
+    let _ = s.update(Message::OpenMiniPlayer);
+    let _ = s.update(Message::MiniClose);
+    assert!(!s.np_fullscreen && !s.np_window_full);
+    assert_eq!(s.np_fs_anim, 0.0);
 }
 
 #[test]
@@ -19478,6 +19592,187 @@ fn autoplay_refills_once_the_last_song_of_the_queue_plays() {
     assert_eq!(s.peek_next_id().as_deref(), Some("a2"));
 }
 
+/// Button and menu labels never break or overflow, in every language
+/// plus a pseudo-locale about a third longer than English (so a new,
+/// longer translation is caught before it ships): each label renders
+/// at its full one-line width in the update, sign-out, delete and
+/// rename dialogs and in the song and playlist context menus, at a
+/// phone, a medium and a normal window.
+#[test]
+fn button_and_menu_labels_fit_in_every_language() {
+    struct Pseudo;
+    impl Drop for Pseudo {
+        fn drop(&mut self) {
+            crate::i18n::PSEUDO_LOCALE.with(|p| p.set(false));
+        }
+    }
+    let _reset = Pseudo;
+    let langs = Language::ALL
+        .iter()
+        .map(|l| (*l, false))
+        .chain([(Language::English, true)]);
+    let scenes = [
+        "update",
+        #[cfg(feature = "innertube")]
+        "signout",
+        "delete",
+        "rename",
+        "songmenu",
+        "playlistmenu",
+        "savedialog",
+        "savenew",
+    ];
+    let mut failures = Vec::new();
+    for (lang, pseudo) in langs {
+        crate::i18n::PSEUDO_LOCALE.with(|p| p.set(pseudo));
+        let tag = if pseudo {
+            "pseudo".to_string()
+        } else {
+            format!("{lang:?}")
+        };
+        for size in [
+            iced::Size::new(360.0, 720.0),
+            iced::Size::new(900.0, 800.0),
+            iced::Size::new(1280.0, 800.0),
+        ] {
+            for scene in scenes {
+                let mut s = test_state();
+                s.language = lang;
+                let tracks: Vec<Track> = (0..4)
+                    .map(|i| mk_track(&format!("t{i}"), &format!("Song {i}"), "Artist"))
+                    .collect();
+                for t in &tracks {
+                    s.queue.push(t.clone());
+                    s.catalog.insert(t.id.clone(), t.clone());
+                }
+                let _ = s.update(Message::CreatePlaylist("Road trip".into()));
+                let pid = s
+                    .user_playlists
+                    .iter()
+                    .find(|p| p.title == "Road trip")
+                    .map(|p| p.id.clone())
+                    .unwrap();
+                let _ = s.update(Message::WindowResized(size));
+                let l = s.language;
+                // (label, px size) this scene must show at full width.
+                let labels: Vec<(String, f32)> = match scene {
+                    "update" => {
+                        let _ = s.update(Message::UpdateCheckCompleted {
+                            result: Ok(yutu_core::UpdateInfo {
+                                latest_tag: "v9.9.9".into(),
+                                html_url: "https://example.test/r".into(),
+                                notes: "Notes.".into(),
+                                newer: true,
+                            }),
+                        });
+                        vec![l.update_and_restart(), l.omit_version(), l.update_later()]
+                            .into_iter()
+                            .map(|x| (x, 12.0))
+                            .collect()
+                    }
+                    #[cfg(feature = "innertube")]
+                    "signout" => {
+                        s.pending_signout = true;
+                        vec![(l.sign_out(), 12.0), (l.stay_signed_in(), 12.0)]
+                    }
+                    "delete" => {
+                        s.pending_playlist_delete = Some(pid.clone());
+                        vec![(l.delete_playlist(), 12.0), (l.keep_playlist(), 12.0)]
+                    }
+                    "rename" => {
+                        s.pending_playlist_rename = Some(pid.clone());
+                        vec![(l.rename_playlist_cancel(), 12.0)]
+                    }
+                    "savedialog" | "savenew" => {
+                        use crate::save_to_playlist::{SaveMsg, SaveTarget};
+                        let _ = s.update(Message::Save(SaveMsg::Open(SaveTarget::Song(
+                            tracks[0].id.clone(),
+                        ))));
+                        if scene == "savenew" {
+                            let _ = s.update(Message::Save(SaveMsg::NewStart));
+                            let _ = s.update(Message::Save(SaveMsg::NewTitle("Gym".into())));
+                            vec![
+                                (l.new_playlist_cancel(), 12.0),
+                                (l.new_playlist_create(), 12.0),
+                            ]
+                        } else {
+                            vec![(l.new_playlist(), ICON_PILL_TEXT), (l.save_done(), 12.0)]
+                        }
+                    }
+                    "songmenu" => {
+                        s.autoplay = vec![tracks[3].clone()];
+                        let _ = s.update(Message::CursorMoved(iced::Point::new(40.0, 40.0)));
+                        let _ = s.update(Message::OpenContext(tracks[3].id.clone()));
+                        l.context_menu_labels()
+                            .into_iter()
+                            .map(|x| (x, 14.0))
+                            .collect()
+                    }
+                    _ => {
+                        let _ = s.update(Message::OpenPlaylist(pid.clone()));
+                        let _ = s.update(Message::CursorMoved(iced::Point::new(40.0, 40.0)));
+                        let _ = s.update(Message::OpenPlaylistMenu(pid.clone()));
+                        l.context_menu_labels()
+                            .into_iter()
+                            .map(|x| (x, 14.0))
+                            .collect()
+                    }
+                };
+                s.modal_anim = 1.0;
+                for _ in 0..80 {
+                    let _ = s.update(Message::Animate);
+                }
+                let settings = iced::Settings {
+                    fonts: vec![include_bytes!("../assets/fonts/AdwaitaSans-Regular.ttf")
+                        .as_slice()
+                        .into()],
+                    default_font: iced::Font::with_name("Adwaita Sans"),
+                    ..iced::Settings::default()
+                };
+                let mut sim = iced_test::Simulator::with_size(settings, size, s.view());
+                let mut seen = 0;
+                let mut cut: Vec<String> = Vec::new();
+                let _ = sim.find(|c: iced_test::selector::Candidate<'_>| -> Option<()> {
+                    if let iced_test::selector::Candidate::Text {
+                        content, bounds, ..
+                    } = c
+                    {
+                        if let Some((_, px)) = labels.iter().find(|(x, _)| x == content) {
+                            // Same text at another size (a page pill
+                            // sharing the menu label) is not this label:
+                            // match by its line height (1.3 x size), one
+                            // line or a wrapped few.
+                            let line = px * 1.3;
+                            let lines = (bounds.height / line).round().max(1.0);
+                            if (bounds.height - lines * line).abs() > 0.6 * lines {
+                                return None;
+                            }
+                            seen += 1;
+                            let full = crate::fonts::button_text_width(content, *px);
+                            if lines > 1.0 || bounds.width + 1.0 < full {
+                                cut.push(format!(
+                                    "{content:?} {:.0}px of {full:.0}px",
+                                    bounds.width
+                                ));
+                            }
+                        }
+                    }
+                    None
+                });
+                assert!(seen > 0, "{tag} {scene} at {size:?}: no label rendered");
+                for c in cut {
+                    failures.push(format!("{tag} {scene} {}x{}: {c}", size.width, size.height));
+                }
+            }
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "labels cut short:\n{}",
+        failures.join("\n")
+    );
+}
+
 #[cfg(feature = "romaji")]
 #[test]
 fn a_romaji_job_never_overwrites_the_providers_romanization() {
@@ -19843,4 +20138,287 @@ fn clearing_the_search_box_keeps_the_last_results() {
     // A new search replaces them.
     let _ = s.update(Message::HomeSearchChanged("abba".into()));
     assert!(s.results.tracks.is_empty());
+}
+
+/// Public playlists fetch their songs (online builds only).
+#[cfg(feature = "innertube")]
+#[test]
+fn public_playlist_menu_queues_plays_next_and_adds_to_playlist() {
+    use crate::save_to_playlist::{SaveMsg, SaveTarget};
+    let mut s = test_state();
+    s.results.playlists.push(PlaylistHit {
+        id: "PLpub".into(),
+        title: "Queen for the Holidays".into(),
+        author: "Queen".into(),
+        detail: "29 songs".into(),
+        thumbnail_url: None,
+    });
+    s.queue.push(mk_track("m1", "One", "A"));
+    s.queue.push(mk_track("m2", "Two", "A"));
+    assert!(s.queue.jump_to(0));
+    // The page header carries the menu button, and it opens.
+    let _ = s.update(Message::OpenSearchPlaylist("PLpub".into()));
+    let _ = s.view();
+    let _ = s.update(Message::OpenSearchPlaylistMenu("PLpub".into()));
+    assert_eq!(s.coll_menu, Some(CollectionMenu::Playlist("PLpub".into())));
+    let _ = s.view();
+    // Play next pressed before the songs landed waits for them.
+    let _ = s.update(Message::PlaylistMenu {
+        id: "PLpub".into(),
+        action: PlaylistMenuAction::Next,
+    });
+    assert!(s.coll_menu.is_none());
+    assert!(s.pending_menu.is_some());
+    assert_eq!(s.queue.len(), 2);
+    let _ = s.update(Message::RemotePlaylistLoaded {
+        id: "PLpub".into(),
+        result: Ok(vec![
+            mk_track("p1", "Thank God It's Christmas", "Queen"),
+            mk_track("m2", "Two", "A"),
+        ]),
+    });
+    assert!(s.pending_menu.is_none());
+    // In list order right after the live song; the queued m2 moved up.
+    let ids: Vec<&str> = s.queue.items().iter().map(|t| t.id.as_str()).collect();
+    assert_eq!(ids, ["m1", "p1", "m2"]);
+    assert_eq!(s.queue.current().map(|t| t.id.as_str()), Some("m1"));
+    // Add to queue appends at once now that the songs are known.
+    let _ = s.update(Message::PlaylistMenu {
+        id: "PLpub".into(),
+        action: PlaylistMenuAction::Queue,
+    });
+    let ids: Vec<&str> = s.queue.items().iter().map(|t| t.id.as_str()).collect();
+    assert_eq!(ids, ["m1", "p1", "m2", "p1", "m2"]);
+    // Add to playlist: the dialog lists own playlists, a press adds
+    // every song, then the row reads Added and is inert.
+    let _ = s.update(Message::CreatePlaylist("Road".into()));
+    let pid = s.user_playlists[0].id.clone();
+    let _ = s.update(Message::Save(SaveMsg::Open(SaveTarget::Playlist(
+        "PLpub".into(),
+    ))));
+    let _ = s.view();
+    let msg = s.control_save_press(&pid, true).expect("row press");
+    let _ = s.update(msg);
+    assert!(s.save.open.is_some(), "the dialog stays open");
+    let ids: Vec<&str> = s.user_playlists[0]
+        .tracks
+        .iter()
+        .map(|t| t.id.as_str())
+        .collect();
+    assert_eq!(ids, ["p1", "m2"]);
+    assert!(s.control_save_press(&pid, true).is_err());
+}
+
+#[test]
+fn own_playlist_menu_plays_next_and_copies_into_another() {
+    use crate::save_to_playlist::{SaveMsg, SaveTarget};
+    let mut s = test_state();
+    s.user_playlists.push(yutu_core::Playlist {
+        id: "u1".into(),
+        title: "Mine".into(),
+        tracks: vec![mk_track("a1", "A1", "X"), mk_track("a2", "A2", "X")],
+    });
+    s.user_playlists.push(yutu_core::Playlist {
+        id: "u2".into(),
+        title: "Other".into(),
+        tracks: vec![mk_track("a2", "A2", "X")],
+    });
+    s.queue.push(mk_track("m1", "One", "A"));
+    s.queue.push(mk_track("m2", "Two", "A"));
+    assert!(s.queue.jump_to(0));
+    let _ = s.update(Message::OpenPlaylistMenu("u1".into()));
+    let _ = s.view();
+    let _ = s.update(Message::PlaylistMenu {
+        id: "u1".into(),
+        action: PlaylistMenuAction::Next,
+    });
+    assert!(s.pl_menu.is_none());
+    let ids: Vec<&str> = s.queue.items().iter().map(|t| t.id.as_str()).collect();
+    assert_eq!(ids, ["m1", "a1", "a2", "m2"]);
+    let _ = s.update(Message::Save(SaveMsg::Open(SaveTarget::Playlist(
+        "u1".into(),
+    ))));
+    let msg = s.control_save_press("u2", true).expect("row press");
+    let _ = s.update(msg);
+    let ids: Vec<&str> = s.user_playlists[1]
+        .tracks
+        .iter()
+        .map(|t| t.id.as_str())
+        .collect();
+    assert_eq!(ids, ["a2", "a1"]);
+}
+
+#[test]
+fn clear_queue_keeps_the_live_song() {
+    let mut s = test_state();
+    for (id, t) in [("v1", "A"), ("v2", "B"), ("v3", "C")] {
+        s.queue.push(mk_track(id, t, "X"));
+    }
+    assert!(s.queue.jump_to(1));
+    s.paused = true; // a live session (no backend in tests)
+    assert_eq!(s.clearable_queue_len(), 2);
+    let _ = s.update(Message::QueueClear);
+    assert_eq!(s.queue.len(), 1);
+    assert_eq!(s.queue.current().map(|t| t.id.as_str()), Some("v2"));
+    assert_eq!(s.clearable_queue_len(), 0);
+    // Nothing live: the whole queue goes (rodio always counts as live).
+    s.paused = false;
+    s.audio = None;
+    let _ = s.update(Message::QueueClear);
+    assert!(s.queue.is_empty());
+}
+
+/// Messages from a click `dy` px below the middle (`centered`) or the
+/// left edge of the text `label` (artist and album lines sit under
+/// their title; rich text is not findable by its words).
+fn click_below(
+    el: iced::Element<'_, Message>,
+    size: iced::Size,
+    label: &str,
+    dy: f32,
+    centered: bool,
+) -> Vec<Message> {
+    let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), size, el);
+    let b = sim
+        .find(label)
+        .expect("label on screen")
+        .visible_bounds()
+        .expect("label visible");
+    let x = if centered { b.center_x() } else { b.x + 4.0 };
+    sim.point_at(iced::Point::new(x, b.y + b.height + dy));
+    let _ = sim.simulate(iced_test::simulator::click());
+    sim.into_messages().collect()
+}
+
+fn opens_artist(msgs: &[Message], artist: &str) -> bool {
+    msgs.iter()
+        .any(|m| matches!(m, Message::OpenArtist(a) if a == artist))
+}
+
+#[test]
+fn now_playing_artist_and_album_open_their_pages() {
+    let mut s = test_state();
+    let _ = s.update(Message::WindowResized(iced::Size::new(1230.0, 800.0)));
+    let mut t = mk_track("np1", "Ahora Te Puedes Marchar", "Luis Miguel");
+    t.album = Some("Soy Como Quiero Ser".into());
+    s.catalog.insert(t.id.clone(), t.clone());
+    s.queue.push(t);
+    let _ = s.update(Message::ToggleDrawer);
+    for _ in 0..80 {
+        let _ = s.update(Message::Animate);
+    }
+    assert!(s.drawer_open);
+    let size = iced::Size::new(1230.0, 800.0);
+    let title = "Ahora Te Puedes Marchar";
+    // Artist line right under the title, album line under that.
+    let msgs = click_below(s.view(), size, title, 18.0, true);
+    assert!(
+        msgs.iter()
+            .any(|m| matches!(m, Message::OpenTrackArtist(id) if id == "np1")),
+        "artist line sent {msgs:?}"
+    );
+    let msgs = click_below(s.view(), size, title, 43.0, true);
+    assert!(
+        msgs.iter()
+            .any(|m| matches!(m, Message::OpenTrackAlbum(id) if id == "np1")),
+        "album line sent {msgs:?}"
+    );
+    // Opening a page closes Now Playing.
+    let _ = s.update(Message::OpenTrackArtist("np1".into()));
+    assert_eq!(s.route, Route::Artist("Luis Miguel".into()));
+    assert!(!s.drawer_open);
+}
+
+#[test]
+fn song_rows_link_the_artist_and_still_play_on_the_title() {
+    let mut s = test_state();
+    let _ = s.update(Message::WindowResized(iced::Size::new(1230.0, 800.0)));
+    let t = mk_track("r1", "Bohemian Rhapsody", "Queen");
+    let size = iced::Size::new(900.0, 200.0);
+    // The artist opens its page and never plays the row.
+    let msgs = click_below(
+        s.home_song_row("x", &t),
+        size,
+        "Bohemian Rhapsody",
+        7.0,
+        false,
+    );
+    assert!(opens_artist(&msgs, "Queen"), "artist sent {msgs:?}");
+    assert!(
+        !msgs.iter().any(|m| matches!(m, Message::PlayNow(_))),
+        "artist click played the row: {msgs:?}"
+    );
+    // The title still plays.
+    let msgs = click_below(
+        s.home_song_row("x", &t),
+        size,
+        "Bohemian Rhapsody",
+        -8.0,
+        false,
+    );
+    assert!(
+        msgs.iter()
+            .any(|m| matches!(m, Message::PlayNow(id) if id == "r1")),
+        "title sent {msgs:?}"
+    );
+    // Search rows lead with the kind: only the name is the link.
+    let msgs = click_below(
+        s.search_song_row_in("search", &t),
+        size,
+        "Bohemian Rhapsody",
+        7.0,
+        false,
+    );
+    assert!(!opens_artist(&msgs, "Queen"), "kind label linked: {msgs:?}");
+}
+
+#[test]
+fn album_cards_link_the_artist_and_open_the_album_elsewhere() {
+    let s = test_state();
+    let a = Album {
+        id: "MPREx".into(),
+        title: "A Night at the Opera".into(),
+        artist: "Queen".into(),
+        year: Some(1975),
+        thumbnail_url: None,
+    };
+    let size = iced::Size::new(600.0, 400.0);
+    let msgs = click_below(s.album_card(&a), size, "A Night at the Opera", 7.0, false);
+    assert!(opens_artist(&msgs, "Queen"), "card artist sent {msgs:?}");
+    assert!(
+        !msgs.iter().any(|m| matches!(m, Message::OpenAlbum(_))),
+        "artist click opened the album: {msgs:?}"
+    );
+    let msgs = click_below(s.album_card(&a), size, "A Night at the Opera", -8.0, false);
+    assert!(
+        msgs.iter()
+            .any(|m| matches!(m, Message::OpenAlbum(id) if id == "MPREx")),
+        "card title sent {msgs:?}"
+    );
+}
+
+#[test]
+fn split_link_keeps_the_name_inside_the_budget() {
+    let split = |l: &str, n: &str, b: usize| crate::widgets::split_link(l, n, b);
+    assert_eq!(
+        split("Album · Queen · 1975", "Queen", 40),
+        Some(("Album · ".into(), "Queen".into(), " · 1975".into()))
+    );
+    // Cut inside the tail, inside the name, or exactly at its end.
+    assert_eq!(
+        split("Album · Queen · 1975", "Queen", 15),
+        Some(("Album · ".into(), "Queen".into(), " ·…".into()))
+    );
+    assert_eq!(
+        split("Album · Queen · 1975", "Queen", 10),
+        Some(("Album · ".into(), "Qu…".into(), String::new()))
+    );
+    assert_eq!(
+        split("Album · Queen · 1975", "Queen", 13),
+        Some(("Album · ".into(), "Queen".into(), "…".into()))
+    );
+    // Starts past the budget, absent, or empty: no link.
+    assert_eq!(split("Album · Queen", "Queen", 8), None);
+    assert_eq!(split("Album · Queen", "ABBA", 40), None);
+    assert_eq!(split("Album · Queen", " ", 40), None);
 }

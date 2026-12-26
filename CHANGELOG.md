@@ -10,6 +10,10 @@
   YouTube Music.
 - The search page glows with the top result's colors, like album and
   artist pages.
+- Add to playlist dialog: a New playlist button creates a list that
+  already holds the song or album (`ctl save-to new`) (#226).
+- Now Playing: click the artist or album name to open its page.
+- Artist names on song rows, cards and album pages open the artist page.
 - Better Lyrics as a lyrics provider: community synced lyrics, picked in
   Settings or with the lyrics `< >` switcher.
 - Word-by-word lyrics: when Better Lyrics has word timing, each word of
@@ -23,8 +27,15 @@
   when signed out); it opens a menu to sign in or out and open Settings.
 - Settings has a search box that finds any setting across sections
   (`ctl settings search`).
+- Player bar: a `⋮` button beside the heart opens the playing song's
+  menu.
+- Menus keep a small gap from the window edges and cast a soft shadow.
 - Add to playlist dialog: song and album menus open a searchable list
   of your playlists; tap one to check or uncheck it (`ctl save-to`).
+- Playlists you don't own get a menu button in their header, like your
+  own playlists.
+- Playlist menus offer Play next, Add to queue and Add to playlist, for
+  your own and public playlists (`ctl queue-playlist`).
 - The app now speaks Portuguese (Brazil), French, German, Italian,
   Russian, Turkish, Indonesian, Japanese, Korean and Simplified Chinese (#217).
 - The language follows your system on first launch; Settings switches
@@ -217,6 +228,18 @@
   arrives in another layout or language (it could show another song).
 - Searches whose words span a song's title and artist show every
   result again instead of a lone top result.
+- Typing a search slowly no longer saves half-typed words to your
+  search history: the search waits a little longer after you stop typing.
+- Playing a music video now shows the Song / Video switch on Now Playing,
+  so you can watch the video itself.
+- Playing a song from an album page queues the whole album: earlier
+  songs sit behind it, so Previous reaches them (#231).
+- Clear queue keeps the song that is playing and removes only the rest;
+  the Save as playlist button beside it is now a circle (#229).
+- Long translations no longer break buttons in two: the update and
+  playlist dialogs keep each label on one line in every language.
+- Open or Close in the mini player now brings the main window back out
+  of full screen, not with a full-screen layout stuck in a window.
 - Romaji reads 何 as "nani" where it is sung that way and keeps the
   doubled sound of っ ("shimattari", not "shima tari").
 - Dialogs no longer drop their text field focus or scroll position as
@@ -233,6 +256,8 @@
   in picture and full screen are all closed.
 - A song's music video loads the first time you pick Video, instead of
   in the background; switching back to it after that stays instant.
+- Menus opened near the bottom of the window open upward or shift to
+  fit, so their last items are never cut off or scrolled away.
 - Reordering a playlist that has the same song twice now sticks and
   reaches YouTube Music, instead of being undone.
 - Newest first and Oldest first place each copy of a repeated song by

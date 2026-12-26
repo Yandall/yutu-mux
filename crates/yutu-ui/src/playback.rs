@@ -625,12 +625,44 @@ impl AppState {
     /// on top of a queue the user replaced or cleared meanwhile.
     pub(crate) fn clear_queue(&mut self) {
         self.queue.clear();
+        self.clear_queue_context();
+    }
+
+    /// The part of [`Self::clear_queue`] that is not the rows: "Playing
+    /// from", deferred album actions and in-flight mixes.
+    fn clear_queue_context(&mut self) {
         self.playing_from = None;
         self.playing_from_playlist = false;
         // A newer fresh play wins over a deferred album action.
         self.pending_album = None;
         self.mix_gen = self.mix_gen.wrapping_add(1);
         self.cancel_pending(&[PendingKind::Mix, PendingKind::Album]);
+    }
+
+    /// The queue panel's Clear: drops every manual row except the live
+    /// song (it keeps playing and stays "Now playing"), plus the
+    /// "Playing from" context like [`Self::clear_queue`]. With nothing
+    /// live, the whole queue goes.
+    pub(crate) fn clear_up_next(&mut self) {
+        let live = self.playback_alive();
+        let shuffle = self.queue.shuffle;
+        self.clear_queue_context();
+        if live {
+            self.queue.clear_except_current();
+        } else {
+            self.queue.clear();
+        }
+        if shuffle {
+            // The unshuffle snapshot holds only what is left.
+            self.pre_shuffle = Some(self.queue.items().iter().map(|t| t.id.clone()).collect());
+            self.pre_shuffle_cur = self.queue.current().map(|t| (t.id.clone(), 0));
+        }
+    }
+
+    /// Rows the queue panel's Clear would remove (the live song stays).
+    pub(crate) fn clearable_queue_len(&self) -> usize {
+        let live = self.playback_alive() && self.queue.current().is_some();
+        self.queue.len() - usize::from(live)
     }
 
     /// Whether the current queue entry holds a live session: loading,

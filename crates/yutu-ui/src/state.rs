@@ -208,8 +208,8 @@ pub(crate) struct PlaylistHead<'a> {
 }
 
 /// Click behavior for a numbered song row: plain `PlayNow`, or play
-/// from here (artists/albums: the clicked song plus the suffix
-/// behind it; playlists: the whole list, starting at the click)
+/// from here (artists: the clicked song plus the suffix behind it;
+/// albums and playlists: the whole list, starting at the click)
 /// anchored at a list position. The route id re-resolves
 /// the displayed list at click time, so live arrivals between render
 /// and click still queue what the row showed.
@@ -646,6 +646,20 @@ pub enum AlbumMenuAction {
     AddToPlaylist(String),
 }
 
+/// Playlist menu action for the entries that work on any playlist
+/// (own or public): same instant-menu rule as albums, a public list
+/// whose songs are not fetched yet waits for them (see [`PendingMenu`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PlaylistMenuAction {
+    /// Insert every song right after the one playing.
+    Next,
+    /// Append every song to the queue.
+    Queue,
+    /// Add every song to this playlist (Add to playlist dialog: the
+    /// dialog stays open for more adds).
+    AddToPlaylist(String),
+}
+
 /// Artist menu action, same instant-menu rule: songs (Shuffle, Start
 /// mix) or the page's feedback token (Don't recommend) are waited for.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -668,6 +682,10 @@ pub(crate) enum PendingMenu {
     Artist {
         id: String,
         action: ArtistMenuAction,
+    },
+    Playlist {
+        id: String,
+        action: PlaylistMenuAction,
     },
 }
 
@@ -1245,6 +1263,11 @@ pub enum Message {
         result: Result<(), String>,
     },
     OpenSearchPlaylistMenu(String),
+    /// Playlist menu entry that works on any playlist (own or public).
+    PlaylistMenu {
+        id: String,
+        action: PlaylistMenuAction,
+    },
     /// Play a playlist from the top (clears the queue first).
     PlayPlaylist(String),
     /// Append a whole playlist to the queue (never interrupts).

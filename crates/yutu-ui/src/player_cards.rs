@@ -318,7 +318,8 @@ impl AppState {
                         &t.artist,
                         14,
                         tk().text,
-                        self.is_explicit(t)
+                        self.is_explicit(t),
+                        Some(&t.artist)
                     ),
                     song_meta_text(self.row_plays(t), self.track_secs(t)),
                     heart,
@@ -440,10 +441,7 @@ impl AppState {
                     btn_text(truncate_title(&a.title, CARD_TITLE_CHARS), 13)
                         .width(Fill)
                         .wrapping(Wrapping::None),
-                    btn_text(truncate_title(&sub, CARD_SUB_CHARS), 11)
-                        .color(tk().text_muted)
-                        .width(Fill)
-                        .wrapping(Wrapping::None),
+                    card_sub(&sub, Some(&a.artist)),
                 ]
                 .spacing(2)
                 .width(Fill)

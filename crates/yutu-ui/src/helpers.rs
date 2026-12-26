@@ -68,20 +68,22 @@ pub(crate) fn refresh_due(
     ready && unlocked && last.is_none_or(|t| now.duration_since(t).as_secs() >= interval)
 }
 
-/// Context-menu origin from the last cursor position, clamped so the
-/// 300px menu never runs off screen. Falls back to a sane default when
-/// the cursor/window are still unknown (e.g. keyboard-opened).
-pub(crate) fn menu_pos(cursor: Option<iced::Point>, window: Option<iced::Size>) -> (f32, f32) {
-    pub(crate) const MENU_W: f32 = 300.0;
-    pub(crate) const MENU_H: f32 = 560.0;
-    let (cx, cy) = cursor.map(|p| (p.x, p.y)).unwrap_or((200.0, 150.0));
-    let (ww, hh) = window
-        .map(|s| (s.width, s.height))
-        .unwrap_or((1280.0, 800.0));
-    (
-        cx.min((ww - MENU_W).max(0.0)).max(0.0),
-        cy.min((hh - MENU_H).max(0.0)).max(0.0),
+/// Places a context menu card at the cursor (`menu_anchor`: below,
+/// else above, else shifted on screen, from the card's measured size).
+/// The card scrolls only when it is taller than the window.
+pub(crate) fn place_menu<'a>(
+    menu: iced::Element<'a, Message>,
+    cursor: Option<iced::Point>,
+) -> iced::Element<'a, Message> {
+    use iced::widget::scrollable;
+    let at = cursor.unwrap_or(iced::Point::new(200.0, 150.0));
+    menu_anchor::anchored(
+        scrollable(menu)
+            .direction(scrollable::Direction::Vertical(slim_bar()))
+            .height(iced::Length::Shrink),
+        at,
     )
+    .into()
 }
 
 /// Commit mapping for an insertion slot: `slot == from` and `slot ==
@@ -173,7 +175,7 @@ pub(crate) fn drag_display_order(
 pub(crate) const GHOST_GRAB_DX_FALLBACK: f32 = 28.0;
 
 /// Floating ghost origin from the live cursor, clamped to the window
-/// (same Space-offset idiom as [`menu_pos`]): the held row glides
+/// (Space-offset idiom): the held row glides
 /// per-pixel under the pointer while the list snaps discretely beneath
 /// it (Iced never reports widget geometry, so the slot itself stays
 /// lane-discrete). `None` while the cursor is still unknown (no ghost

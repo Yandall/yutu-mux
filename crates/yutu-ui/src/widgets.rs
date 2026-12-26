@@ -32,6 +32,37 @@ pub(crate) fn btn_text<'a>(
     text(label).size(size).font(medium_font())
 }
 
+/// Pill button label (12px, the dialog and section pills): never
+/// breaks onto a second line. A translation longer than the room
+/// moves the whole pill instead: rows of side by side pills
+/// `.wrap()`, so the last pill drops to a second line.
+pub(crate) fn pill_label<'a>(
+    label: impl iced::widget::text::IntoFragment<'a>,
+) -> iced::widget::Text<'a, iced::Theme, iced::Renderer> {
+    btn_text(label, 12).wrapping(iced::widget::text::Wrapping::None)
+}
+
+/// Context-menu rows: card padding, row padding, icon and gap around
+/// a 14px label (`menu_item` and the inline menu rows).
+pub(crate) const MENU_CHROME_W: f32 = 2.0 * 14.0 + 2.0 * 8.0 + 14.0 + 8.0;
+/// Narrowest context menu (the width every English menu fits).
+pub(crate) const MENU_MIN_W: f32 = 300.0;
+
+/// Context-menu width for these row labels: 300px, or wider when a
+/// label would not fit on one line (longer translations), measured
+/// in the button font. `window_w` caps it so the menu stays on screen.
+pub(crate) fn menu_width<S: AsRef<str>>(labels: &[S], window_w: Option<f32>) -> f32 {
+    let widest = labels
+        .iter()
+        .map(|l| crate::fonts::button_text_width(l.as_ref(), 14.0))
+        .fold(0.0_f32, f32::max);
+    let w = MENU_MIN_W.max((widest + MENU_CHROME_W + 2.0).ceil());
+    match window_w {
+        Some(ww) => w.min((ww - 16.0).max(MENU_MIN_W.min(ww))),
+        None => w,
+    }
+}
+
 /// Underlined release link: accent text plus a 1px accent rule
 /// pinned to the text width (Iced 0.14 text has no underline style,
 /// so the rule draws it). Shrinks to the label, so it reads as a
@@ -816,6 +847,80 @@ pub(crate) fn row_click(
         border: iced::Border::default().rounded(card_r(8.0)),
         ..Default::default()
     }
+}
+/// The pieces of `line` around the first `name` inside it, cut to
+/// `budget` chars like [`truncate_title`]: `(before, name, after)`.
+/// `None` when the name is empty, absent or starts past the budget.
+pub(crate) fn split_link(
+    line: &str,
+    name: &str,
+    budget: usize,
+) -> Option<(String, String, String)> {
+    let name = name.trim();
+    if name.is_empty() {
+        return None;
+    }
+    let at = line.find(name)?;
+    let (before, after) = (&line[..at], &line[at + name.len()..]);
+    let left = budget
+        .checked_sub(before.chars().count())
+        .filter(|n| *n > 0)?;
+    let name_n = name.chars().count();
+    let after = match name_n.cmp(&left) {
+        std::cmp::Ordering::Less => truncate_title(after, left - name_n),
+        std::cmp::Ordering::Equal if !after.is_empty() => "…".to_string(),
+        _ => String::new(),
+    };
+    Some((before.to_string(), truncate_title(name, left), after))
+}
+
+/// Muted line with a name inside it as a link (artist on song rows,
+/// cards, album lines): one rich-text paragraph, so the link is
+/// underlined on hover, shows the pointer, and its press never
+/// reaches the row or card around it (that still plays or opens on
+/// the rest of its area). `budget` cuts the whole line like
+/// [`truncate_title`]; without the name in reach, a plain line.
+pub(crate) fn linked_line<'a>(
+    line: &str,
+    name: &str,
+    link: Message,
+    budget: usize,
+) -> iced::widget::text::Rich<'a, Message, Message> {
+    use iced::widget::{rich_text, span};
+    let muted = tk().text_muted;
+    let spans: Vec<iced::widget::text::Span<'a, Message>> = match split_link(line, name, budget) {
+        Some((before, name, after)) => vec![
+            span(before).color(muted),
+            span(name).color(muted).link(link),
+            span(after).color(muted),
+        ],
+        None => vec![span(truncate_title(line, budget)).color(muted)],
+    };
+    rich_text(spans).on_link_click(|m| m)
+}
+
+/// [`linked_line`] for an artist: the link opens the artist page.
+pub(crate) fn artist_line<'a>(
+    line: &str,
+    artist: &str,
+    budget: usize,
+) -> iced::widget::text::Rich<'a, Message, Message> {
+    linked_line(
+        line,
+        artist,
+        Message::OpenArtist(artist.trim().to_string()),
+        budget,
+    )
+}
+/// Card subtitle (11px, button weight, one line): `artist`, when
+/// the line holds it, opens the artist page ([`artist_line`]).
+pub(crate) fn card_sub<'a>(sub: &str, artist: Option<&str>) -> iced::Element<'a, Message> {
+    artist_line(sub, artist.unwrap_or_default(), CARD_SUB_CHARS)
+        .size(11)
+        .font(medium_font())
+        .width(iced::Fill)
+        .wrapping(iced::widget::text::Wrapping::None)
+        .into()
 }
 /// Full-row hover background: transparent at rest, soft card highlight when
 /// the cursor is anywhere over the row (the row container owns this; the
