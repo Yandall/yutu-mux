@@ -122,6 +122,12 @@ pub enum Command {
     Show,
     /// Romaji under Japanese lyrics (`None` toggles).
     LyricsRomaji(Option<bool>),
+    /// `lyrics translate [on|off]`: a translation under each line
+    /// (`None` toggles).
+    LyricsTranslate(Option<bool>),
+    /// `lyrics translate-lang <code|default>`: translation language for
+    /// this run (`None` = back to the Settings default).
+    LyricsTranslateLang(Option<String>),
     /// Upload a device-only playlist to YouTube Music, or stop syncing
     /// a YouTube Music one (it stays as a device-only copy).
     PlaylistSync(String, PlaylistSyncArg),
@@ -396,6 +402,8 @@ UI:
   video pip [on|off]                 music video picture in picture
   video quality <1080|720|480|360>   music video quality
   lyrics romaji [on|off]             romaji under Japanese lyrics
+  lyrics translate [on|off]          translation under each lyric line
+  lyrics translate-lang <code|default>  translation language (en, es, ja...)
   lyrics follow                      back to autoscroll after a manual scroll
   lyrics size <bigger|smaller|reset> lyrics text size
   np-tab <up-next|lyrics|comments|related>  Now Playing tab
@@ -614,6 +622,18 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
         ),
         "lyrics" => match args.get(1).map(|s| s.to_ascii_lowercase()).as_deref() {
             Some("romaji") => Command::LyricsRomaji(on_off(args.get(2))?),
+            Some("translate") => Command::LyricsTranslate(on_off(args.get(2))?),
+            Some("translate-lang") => {
+                let code = need(args, 2, "language code")?;
+                if code.eq_ignore_ascii_case("default") {
+                    Command::LyricsTranslateLang(None)
+                } else {
+                    match crate::lyrics_translate::known_language(code) {
+                        Some(c) => Command::LyricsTranslateLang(Some(c.to_string())),
+                        None => return Err(format!("unknown translation language `{code}`")),
+                    }
+                }
+            }
             Some("follow") => Command::LyricsFollow,
             Some("size") => match args.get(2).map(|s| s.to_ascii_lowercase()).as_deref() {
                 Some("bigger" | "+" | "up") => Command::LyricsSize(1),
@@ -623,10 +643,15 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
             },
             Some(other) => {
                 return Err(format!(
-                    "unknown lyrics action `{other}` (romaji|follow|size)"
+                    "unknown lyrics action `{other}` (romaji|translate|translate-lang|follow|size)"
                 ))
             }
-            None => return Err("missing lyrics action (romaji|follow|size)".into()),
+            None => {
+                return Err(
+                    "missing lyrics action (romaji|translate|translate-lang|follow|size)"
+                        .into(),
+                )
+            }
         },
         "np-tab" => {
             let tab = need(args, 1, "tab")?.to_ascii_lowercase();
@@ -1256,6 +1281,37 @@ mod tests {
             Ok(Command::LyricsRomaji(None))
         );
         assert_eq!(
+            parse_command(&words("lyrics translate off")),
+            Ok(Command::LyricsTranslate(Some(false)))
+        );
+        assert_eq!(
+            parse_command(&words("lyrics translate-lang ZH-tw")),
+            Ok(Command::LyricsTranslateLang(Some("zh-TW".into())))
+        );
+        assert_eq!(
+            parse_command(&words("lyrics translate-lang default")),
+            Ok(Command::LyricsTranslateLang(None))
+        );
+        assert!(parse_command(&words("lyrics translate-lang klingon")).is_err());
+        assert_eq!(
+            parse_command(&words("lyrics follow")),
+            Ok(Command::LyricsFollow)
+        );
+        assert_eq!(
+            parse_command(&words("lyrics size bigger")),
+            Ok(Command::LyricsSize(1))
+        );
+        assert_eq!(
+            parse_command(&words("lyrics size reset")),
+            Ok(Command::LyricsSize(0))
+        );
+        assert!(parse_command(&words("lyrics size huge")).is_err());
+        assert_eq!(
+            parse_command(&words("np-tab Related")),
+            Ok(Command::NpTab("related".into()))
+        );
+        assert!(parse_command(&words("np-tab video")).is_err());
+        assert_eq!(
             parse_command(&words("lyrics follow")),
             Ok(Command::LyricsFollow)
         );
@@ -1446,6 +1502,8 @@ mod tests {
             "mini",
             "show",
             "lyrics romaji",
+            "lyrics translate",
+            "lyrics translate-lang",
             "lyrics follow",
             "lyrics size",
             "np-tab",

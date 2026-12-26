@@ -11120,6 +11120,7 @@ fn layout_snapshots() {
                             yutu_core::LyricLine {
                                 start_ms: start,
                                 text: (*v).into(),
+                                translations: Default::default(),
                                 words: parts
                                     .iter()
                                     .enumerate()
@@ -11193,6 +11194,7 @@ fn layout_snapshots() {
                         synced.push(yutu_core::LyricLine {
                             start_ms: start,
                             text: text.clone(),
+                            translations: Default::default(),
                             words: jp.iter().enumerate().map(|(k, w)| timed(k, w)).collect(),
                             romanized: provider.then(|| romaji.clone()),
                             romanized_words: if provider {
@@ -18938,6 +18940,7 @@ fn karaoke_state() -> AppState {
             synced: vec![yutu_core::LyricLine {
                 start_ms: 1_000,
                 text: "Hello road".into(),
+                translations: Default::default(),
                 words: vec![
                     yutu_core::LyricWord {
                         start_ms: 1_000,
@@ -19741,6 +19744,7 @@ fn button_and_menu_labels_fit_in_every_language() {
         "rename",
         "songmenu",
         "playlistmenu",
+        "npmenu",
         "savedialog",
         "savenew",
     ];
@@ -19828,6 +19832,19 @@ fn button_and_menu_labels_fit_in_every_language() {
                         l.context_menu_labels()
                             .into_iter()
                             .map(|x| (x, 14.0))
+                            .collect()
+                    }
+                    "npmenu" => {
+                        // Now Playing options with translation on (its
+                        // language row shows).
+                        let _ = s.update(Message::QueueJump(0));
+                        s.drawer_open = true;
+                        s.drawer_anim = 1.0;
+                        s.translate.on = true;
+                        let _ = s.update(Message::OpenSelectMenu(SelectMenu::NowPlaying));
+                        vec![l.np_lyrics_provider(), l.np_translate(), l.np_lyrics_size()]
+                            .into_iter()
+                            .map(|x| (x, 13.0))
                             .collect()
                     }
                     _ => {

@@ -84,6 +84,7 @@ pub(crate) fn icon_bytes(name: &str) -> &'static [u8] {
         "minus" => include_bytes!("../assets/icons/minus.svg"),
         "pencil" => include_bytes!("../assets/icons/pencil.svg"),
         "info" => include_bytes!("../assets/icons/info.svg"),
+        "triangle-alert" => include_bytes!("../assets/icons/triangle-alert.svg"),
         "file-up" => include_bytes!("../assets/icons/file-up.svg"),
         "file-down" => include_bytes!("../assets/icons/file-down.svg"),
         "cloud" => include_bytes!("../assets/icons/cloud.svg"),

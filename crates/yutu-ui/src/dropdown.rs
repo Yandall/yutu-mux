@@ -319,6 +319,18 @@ where
             .as_widget()
             .mouse_interaction(self.tree, child, cursor, &self.viewport, renderer)
     }
+
+    /// The menu's own overlays (tooltips inside it) float above it.
+    fn overlay<'c>(
+        &'c mut self,
+        layout: Layout<'c>,
+        renderer: &Renderer,
+    ) -> Option<overlay::Element<'c, Message, Theme, Renderer>> {
+        let child = layout.children().next()?;
+        self.menu
+            .as_widget_mut()
+            .overlay(self.tree, child, renderer, &self.viewport, Vector::ZERO)
+    }
 }
 
 impl<'a, Message> From<Dropdown<'a, Message>> for Element<'a, Message>

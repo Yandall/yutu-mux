@@ -114,6 +114,7 @@ pub(crate) enum SettingItem {
     HideExplicit,
     Equalizer,
     Romaji,
+    Translate,
     Theme,
     Font,
     Scale,
@@ -127,7 +128,7 @@ pub(crate) enum SettingItem {
 
 impl SettingItem {
     /// Every item in display order.
-    pub(crate) const ALL: [SettingItem; 16] = [
+    pub(crate) const ALL: [SettingItem; 17] = [
         SettingItem::SignIn,
         SettingItem::Sync,
         SettingItem::Leveling,
@@ -135,6 +136,7 @@ impl SettingItem {
         SettingItem::HideExplicit,
         SettingItem::Equalizer,
         SettingItem::Romaji,
+        SettingItem::Translate,
         SettingItem::Theme,
         SettingItem::Font,
         SettingItem::Scale,
@@ -153,7 +155,7 @@ impl SettingItem {
             I::Leveling | I::LogVolume | I::HideExplicit | I::Equalizer => {
                 SettingsSection::Playback
             }
-            I::Romaji => SettingsSection::Lyrics,
+            I::Romaji | I::Translate => SettingsSection::Lyrics,
             I::Theme | I::Font | I::Scale | I::Animations => SettingsSection::Appearance,
             I::Language => SettingsSection::Language,
             I::Scrobbling => SettingsSection::Scrobbling,
@@ -566,13 +568,15 @@ impl AppState {
     }
 
     /// Items this build and session show (sync only signed in, the
-    /// debug census only with `debug-panel`).
+    /// debug census only with `debug-panel`, translation only with
+    /// `lyrics`).
     pub(crate) fn settings_items(&self) -> Vec<SettingItem> {
         SettingItem::ALL
             .into_iter()
             .filter(|item| match item {
                 SettingItem::Sync => self.signed_in(),
                 SettingItem::Debug => cfg!(feature = "debug-panel"),
+                SettingItem::Translate => cfg!(feature = "lyrics"),
                 _ => true,
             })
             .collect()
@@ -613,6 +617,19 @@ impl AppState {
             }
             SettingItem::Romaji => {
                 words.extend([l.lyrics_romaji(), l.lyrics_romaji_hint(), "romaji".into()])
+            }
+            SettingItem::Translate => {
+                words.extend([
+                    l.lyrics_translate(),
+                    l.lyrics_translate_default(),
+                    "Google Translate".into(),
+                    "Better Lyrics".into(),
+                ]);
+                words.extend(
+                    yutu_core::lyrics_translate::TRANSLATE_LANGUAGES
+                        .iter()
+                        .map(|(_, label)| label.to_string()),
+                );
             }
             SettingItem::Theme => {
                 words.extend([
@@ -910,7 +927,11 @@ impl AppState {
     }
 
     /// Dropdown select face for a settings picker.
-    fn settings_select(&self, kind: SelectMenu, label: String) -> iced::Element<'_, Message> {
+    pub(crate) fn settings_select(
+        &self,
+        kind: SelectMenu,
+        label: String,
+    ) -> iced::Element<'_, Message> {
         use iced::widget::{button, row};
         use iced::Fill;
         let face: iced::Element<'_, Message> = button(
@@ -981,6 +1002,7 @@ impl AppState {
             SettingItem::HideExplicit => self.hide_explicit_setting(),
             SettingItem::Equalizer => self.equalizer_setting(),
             SettingItem::Romaji => self.romaji_settings(),
+            SettingItem::Translate => self.translate_settings(),
             SettingItem::Theme => self.theme_settings(),
             SettingItem::Font => {
                 let mut block = column![

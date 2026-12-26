@@ -4,6 +4,12 @@
 
 ### Added
 
+- Lyrics translation: a translated line under each lyric line, from the
+  lyrics' own translation, Better Lyrics or Google Translate (#235).
+- Lyrics, translations and romaji are saved on disk, so songs heard
+  again need no new requests.
+- Pick the translation language in the Now Playing menu; Settings sets
+  the default (`ctl lyrics translate`, `ctl lyrics translate-lang`).
 - Now Playing tabs: Lyrics, Comments (grayed out when a song has none),
   Related from YouTube Music and, in full screen, Up next (`ctl np-tab`).
 - Up next reorders by dragging and carries the Autoplay switch; songs

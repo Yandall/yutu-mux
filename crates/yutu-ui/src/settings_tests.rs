@@ -363,7 +363,14 @@ fn search_finds_settings_across_sections() {
     assert_eq!(search(&mut s, "romaji"), vec![SettingItem::Romaji]);
     assert_eq!(search(&mut s, "LEVEL"), vec![SettingItem::Leveling]);
     // A section title finds every setting in it.
-    assert_eq!(search(&mut s, "lyrics"), vec![SettingItem::Romaji]);
+    assert_eq!(
+        search(&mut s, "lyrics"),
+        vec![
+            SettingItem::Romaji,
+            #[cfg(feature = "lyrics")]
+            SettingItem::Translate,
+        ]
+    );
     assert!(search(&mut s, "full catalog").is_empty());
     assert_eq!(search(&mut s, "last.fm"), vec![SettingItem::Scrobbling]);
     assert_eq!(

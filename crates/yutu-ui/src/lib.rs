@@ -46,6 +46,9 @@ mod radio;
 mod recognize;
 #[cfg(feature = "recognize")]
 pub use recognize::RecognizeMsg;
+mod lyrics_translate;
+#[cfg(test)]
+mod lyrics_translate_tests;
 mod romaji;
 mod search;
 mod settings;

@@ -27,8 +27,21 @@ const NP_STRIP_KEY: &str = "np-strip";
 pub(crate) const LYRICS_SIZE_MIN: i8 = -3;
 pub(crate) const LYRICS_SIZE_MAX: i8 = 6;
 const LYRICS_SIZE_PREF: &str = "lyrics_size";
-/// Options menu card width.
+/// Options menu card width at least (wider when a label needs it, see
+/// [`AppState::np_menu_width`]).
 const NP_MENU_W: f32 = 300.0;
+/// Widest control beside an options label: the provider stepper (two
+/// 22px buttons, the label, 4px gaps), plus the 8px row gap.
+const NP_MENU_CONTROL_W: f32 = 2.0 * 22.0 + LYRICS_PROVIDER_LABEL_W + 2.0 * 4.0 + 8.0;
+/// Warning icon beside the translate switch (14px glyph, 4px padding,
+/// 4px gap).
+const NP_TRANSLATE_ICON_W: f32 = 26.0;
+/// The translate row's fixed parts: the language button's chevron, gap
+/// and padding (14 + 4 + 12), the switch (40) and the gaps around it
+/// (4 + 8 row gap).
+const NP_TRANSLATE_FIXED_W: f32 = 30.0 + 40.0 + 12.0;
+/// Card padding, both sides.
+const NP_MENU_PAD_X: f32 = 2.0 * 14.0;
 /// Comment avatar size.
 const AVATAR: f32 = 32.0;
 /// Estimated pitch of one comment (art sweeps only).
@@ -1093,7 +1106,28 @@ impl AppState {
         dropdown(face, menu).into()
     }
 
-    /// Options menu: lyrics provider stepper, romaji switch, lyrics
+    /// Options card width: [`NP_MENU_W`], or wider when a translated
+    /// label would not fit beside its control (measured, never an
+    /// English-sized guess).
+    pub(crate) fn np_menu_width(&self) -> f32 {
+        let l = self.language;
+        let width = |s: &str| crate::fonts::button_text_width(s, 13.0);
+        let widest = [l.np_lyrics_provider(), l.np_romaji(), l.np_lyrics_size()]
+            .iter()
+            .map(|s| width(s) + NP_MENU_CONTROL_W)
+            .fold(0.0_f32, f32::max);
+        // The translate row: warning icon room, the language button
+        // (its name at 12px, chevron, padding) and the switch.
+        let lang = yutu_core::lyrics_translate::language_label(self.translate_lang());
+        let translate = width(&l.np_translate())
+            + NP_TRANSLATE_ICON_W
+            + crate::fonts::button_text_width(lang, 12.0)
+            + NP_TRANSLATE_FIXED_W;
+        NP_MENU_W.max((widest.max(translate) + NP_MENU_PAD_X + 2.0).ceil())
+    }
+
+    /// Options menu: lyrics provider stepper, romaji switch,
+    /// translation switch and language (a page of its own), lyrics
     /// size. Its controls leave the menu open (several changes in a
     /// row); the scrim or Esc closes it.
     pub(crate) fn np_menu_card(&self) -> iced::Element<'_, Message> {
@@ -1177,6 +1211,11 @@ impl AppState {
             )
             .into(),
         );
+        #[cfg(feature = "lyrics")]
+        {
+            let song = self.queue.current().map(|t| t.id.as_str());
+            rows.push(self.translate_menu_row(song, &|label, control| line(label, control).into()));
+        }
         rows.push(line(self.language.np_lyrics_size(), sizes).into());
         // The playing song's own actions below a divider (Lyrics left
         // out: this page already shows them).
@@ -1184,11 +1223,17 @@ impl AppState {
             rows.push(menu_divider());
             rows.push(menu_groups(self.song_menu_groups(t, false)));
         }
+        // The language list replaces the options while it shows.
+        let body: iced::Element<'_, Message> = if self.translate.menu_langs {
+            self.translate_language_page()
+        } else {
+            column(rows).spacing(4).into()
+        };
         click_shield(
-            container(column(rows).spacing(4))
+            container(body)
                 .style(card_bg)
                 .padding([10, 14])
-                .width(NP_MENU_W),
+                .width(self.np_menu_width()),
         )
     }
 }

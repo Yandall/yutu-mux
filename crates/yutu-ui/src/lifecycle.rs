@@ -338,6 +338,7 @@ impl AppState {
             recognize: Default::default(),
             info: Default::default(),
             np_tabs: Default::default(),
+            translate: Default::default(),
             account: Default::default(),
             settings: Default::default(),
             save: Default::default(),
@@ -628,6 +629,10 @@ impl AppState {
             state.lyrics_romaji =
                 store.get_pref("lyrics_romaji").unwrap_or(None).as_deref() == Some("1");
             state.np_tabs.load_lyrics_size(&store);
+            state.translate.load(&store);
+            // Saved lyrics, translations and romaji: expired rows and old
+            // dictionary versions go, once per launch.
+            let _ = store.prune_lyric_caches(yutu_core::romaji::ROMAJI_CACHE_VERSION);
             state.report_plays =
                 store.get_pref("report_plays").unwrap_or(None).as_deref() != Some("0");
             state.autoplay_enabled =

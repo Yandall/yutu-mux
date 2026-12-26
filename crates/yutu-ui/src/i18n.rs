@@ -1220,6 +1220,33 @@ impl Language {
     pub fn np_tab_up_next(self) -> String {
         self.tr("up-next")
     }
+    pub fn lyrics_translate(self) -> String {
+        self.tr("lyrics-translate")
+    }
+    pub fn lyrics_translate_default(self) -> String {
+        self.tr("lyrics-translate-default")
+    }
+    pub fn lyrics_translate_app_language(self, lang: &str) -> String {
+        self.tr_args("lyrics-translate-app-language", &[("lang", lang)])
+    }
+    pub fn lyrics_translate_default_pick(self, lang: &str) -> String {
+        self.tr_args("lyrics-translate-default-pick", &[("lang", lang)])
+    }
+    pub fn lyrics_translate_offline(self) -> String {
+        self.tr("lyrics-translate-offline")
+    }
+    pub fn lyrics_translate_refused(self) -> String {
+        self.tr("lyrics-translate-refused")
+    }
+    pub fn lyrics_translate_unreadable(self) -> String {
+        self.tr("lyrics-translate-unreadable")
+    }
+    pub fn np_translate(self) -> String {
+        self.tr("np-translate")
+    }
+    pub fn np_translate_language(self) -> String {
+        self.tr("np-translate-language")
+    }
     pub fn np_tab_lyrics(self) -> String {
         self.tr("lyrics-menu")
     }

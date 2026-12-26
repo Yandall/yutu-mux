@@ -305,6 +305,10 @@ pub struct LyricLine {
     /// joined spell it exactly). Empty when the romanization is untimed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub romanized_words: Vec<LyricWord>,
+    /// The provider's own translations of this line, by language code
+    /// (`en`, `pt-BR`), when it ships them (Apple-style TTML).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub translations: std::collections::BTreeMap<String, String>,
 }
 
 /// One timed word (or syllable) of a [`LyricLine`].

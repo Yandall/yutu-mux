@@ -35,8 +35,13 @@ impl AppState {
                 unreachable!("recognize messages are dispatched in update()")
             }
             Message::Info(_) => unreachable!("info messages are dispatched in update()"),
-            Message::NpTabs(_) | Message::Account(_) | Message::Settings(_) => {
-                unreachable!("tab, account and settings messages are dispatched in update()")
+            Message::NpTabs(_)
+            | Message::Translate(_)
+            | Message::Account(_)
+            | Message::Settings(_) => {
+                unreachable!(
+                    "tab, translate, account and settings messages are dispatched in update()"
+                )
             }
             Message::Save(_) => unreachable!("save messages are dispatched in update()"),
             Message::PlayTrack(_) | Message::EnqueueTrack(_) => {
@@ -712,6 +717,7 @@ impl AppState {
                 self.lyrics_loading.remove(&(track_id.clone(), provider));
                 match result {
                     Ok(lyrics) => {
+                        self.save_lyrics_to_disk(&track_id, provider, &lyrics);
                         self.cache_lyrics(track_id, lyrics, provider);
                     }
                     Err(e) => {
