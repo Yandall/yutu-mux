@@ -868,8 +868,9 @@ impl AppState {
         (self.content_width() * 0.4).clamp(SEARCH_TOP_MIN_W, SEARCH_TOP_MAX_W)
     }
 
-    /// Section heading row: the title, and a "Show all" that opens the
-    /// section's filter chip. Fixed height ([`SEARCH_HEAD_H`]).
+    /// Section heading row: the title with its "Show all" (opens the
+    /// section's filter chip) right beside it. Fixed height
+    /// ([`SEARCH_HEAD_H`]).
     pub(crate) fn search_section_head(
         &self,
         title: String,
@@ -877,8 +878,9 @@ impl AppState {
     ) -> iced::Element<'_, Message> {
         use iced::widget::{button, container, row, text};
         use iced::Fill;
-        let mut head =
-            row![text(title).size(19).width(Fill)].align_y(iced::alignment::Vertical::Center);
+        let mut head = row![text(title).size(19)]
+            .spacing(14)
+            .align_y(iced::alignment::Vertical::Center);
         if let Some(f) = show_all {
             head = head.push(
                 button(btn_text(self.language.show_all(), 12))
@@ -888,6 +890,7 @@ impl AppState {
             );
         }
         container(head)
+            .width(Fill)
             .height(iced::Length::Fixed(SEARCH_HEAD_H))
             .align_y(iced::alignment::Vertical::Center)
             .into()

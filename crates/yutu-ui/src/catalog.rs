@@ -177,13 +177,22 @@ impl AppState {
         self.absorb_bundle_entities(&bundle);
         self.search_base = bundle.filtered.clone();
         self.search_all_base = bundle.all.clone();
-        self.results = filter_results(&bundle.filtered, &self.search_query);
-        if self.results.tracks.is_empty() && !bundle.filtered.tracks.is_empty() {
-            self.results = bundle.filtered.clone();
-        }
-        self.all_results = filter_all(&bundle.all, &self.search_query);
-        if self.all_results.tracks.is_empty() && !bundle.all.tracks.is_empty() {
+        // The answer for the query on screen is the server's own: shown
+        // whole (narrowing it dropped rows whose words span title and
+        // artist). Only an answer for an older query, landing while
+        // the user typed on, narrows to what is typed now.
+        if search_cache_key(query) == search_cache_key(&self.search_query) {
+            self.results = bundle.filtered;
             self.all_results = bundle.all;
+        } else {
+            self.results = filter_results(&bundle.filtered, &self.search_query);
+            if self.results.tracks.is_empty() && !bundle.filtered.tracks.is_empty() {
+                self.results = bundle.filtered.clone();
+            }
+            self.all_results = filter_all(&bundle.all, &self.search_query);
+            if self.all_results.tracks.is_empty() && !bundle.all.tracks.is_empty() {
+                self.all_results = bundle.all;
+            }
         }
         self.prune_coll_menu();
         self.status = if m == 0 {

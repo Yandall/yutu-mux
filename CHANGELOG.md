@@ -137,7 +137,8 @@
 ### Changed
 
 - Search results are grouped by kind (songs, videos, albums, artists,
-  playlists) under a bigger top result, each with a Show all button.
+  playlists) under a bigger top result, each with a Show all button
+  beside its title.
 - Settings is now a dialog instead of a page: all settings in one
   scroll, the section list jumps to a section and the rest dim.
 - Scrobbling accounts are set up right in Settings (no extra dialog);
@@ -212,6 +213,8 @@
 
 - The search top result matches YouTube Music's again when its card
   arrives in another layout or language (it could show another song).
+- Searches whose words span a song's title and artist show every
+  result again instead of a lone top result.
 - Romaji reads 何 as "nani" where it is sung that way and keeps the
   doubled sound of っ ("shimattari", not "shima tari").
 - Dialogs no longer drop their text field focus or scroll position as

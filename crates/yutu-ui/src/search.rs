@@ -433,10 +433,14 @@ pub(crate) fn results_empty(results: &SearchResults) -> bool {
         && results.playlists.is_empty()
 }
 
-/// Accent-insensitive haystack match for a narrowed query `q`
-/// (already folded): "Héroes" matches a "heroes" query.
-pub(crate) fn hit_matches(text: &str, q: &str) -> bool {
-    fold_diacritics(&text.to_lowercase()).contains(q)
+/// Accent-insensitive match for a narrowed query `q` (already
+/// folded): every word of the query appears somewhere in the fields
+/// (title + artist), so "una muchacha y una guitarra sandro" keeps
+/// Sandro's "Una Muchacha y una Guitarra" (the words span both).
+/// "Héroes" matches a "heroes" query.
+pub(crate) fn hit_matches(fields: &[&str], q: &str) -> bool {
+    let hay = fold_diacritics(&fields.join(" ").to_lowercase());
+    q.split_whitespace().all(|w| hay.contains(w))
 }
 
 /// Order-preserving substring narrow of an unfiltered response (the
@@ -451,7 +455,7 @@ pub(crate) fn filter_all(base: &SearchAll, query: &str) -> SearchAll {
     let top = base
         .top
         .clone()
-        .filter(|t| hit_matches(&t.title, &q) || hit_matches(&t.artist, &q));
+        .filter(|t| hit_matches(&[&t.title, &t.artist], &q));
     SearchAll {
         // The card's songs go with the card.
         top_tracks: if top.is_some() {
@@ -465,25 +469,25 @@ pub(crate) fn filter_all(base: &SearchAll, query: &str) -> SearchAll {
         tracks: base
             .tracks
             .iter()
-            .filter(|t| hit_matches(&t.title, &q) || hit_matches(&t.artist, &q))
+            .filter(|t| hit_matches(&[&t.title, &t.artist], &q))
             .cloned()
             .collect(),
         artists: base
             .artists
             .iter()
-            .filter(|a| hit_matches(&a.name, &q))
+            .filter(|a| hit_matches(&[&a.name], &q))
             .cloned()
             .collect(),
         albums: base
             .albums
             .iter()
-            .filter(|a| hit_matches(&a.title, &q) || hit_matches(&a.artist, &q))
+            .filter(|a| hit_matches(&[&a.title, &a.artist], &q))
             .cloned()
             .collect(),
         playlists: base
             .playlists
             .iter()
-            .filter(|p| hit_matches(&p.title, &q) || hit_matches(&p.author, &q))
+            .filter(|p| hit_matches(&[&p.title, &p.author], &q))
             .cloned()
             .collect(),
     }
@@ -499,37 +503,37 @@ pub(crate) fn filter_results(base: &SearchResults, query: &str) -> SearchResults
         tracks: base
             .tracks
             .iter()
-            .filter(|t| hit_matches(&t.title, &q) || hit_matches(&t.artist, &q))
+            .filter(|t| hit_matches(&[&t.title, &t.artist], &q))
             .cloned()
             .collect(),
         albums: base
             .albums
             .iter()
-            .filter(|a| hit_matches(&a.title, &q) || hit_matches(&a.artist, &q))
+            .filter(|a| hit_matches(&[&a.title, &a.artist], &q))
             .cloned()
             .collect(),
         artists: base
             .artists
             .iter()
-            .filter(|a| hit_matches(&a.name, &q))
+            .filter(|a| hit_matches(&[&a.name], &q))
             .cloned()
             .collect(),
         playlists: base
             .playlists
             .iter()
-            .filter(|p| hit_matches(&p.title, &q) || hit_matches(&p.author, &q))
+            .filter(|p| hit_matches(&[&p.title, &p.author], &q))
             .cloned()
             .collect(),
         videos: base
             .videos
             .iter()
-            .filter(|t| hit_matches(&t.title, &q) || hit_matches(&t.artist, &q))
+            .filter(|t| hit_matches(&[&t.title, &t.artist], &q))
             .cloned()
             .collect(),
         featured_playlists: base
             .featured_playlists
             .iter()
-            .filter(|p| hit_matches(&p.title, &q) || hit_matches(&p.author, &q))
+            .filter(|p| hit_matches(&[&p.title, &p.author], &q))
             .cloned()
             .collect(),
     }

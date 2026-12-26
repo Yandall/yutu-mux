@@ -405,7 +405,16 @@ fn accented_hits_match_unaccented_queries() {
     );
     assert_eq!(fold_diacritics(&"Beyoncé".to_lowercase()), "beyonce");
     assert_eq!(fold_diacritics(&"Motörhead".to_lowercase()), "motorhead");
-    assert!(hit_matches("Héroes del Silencio", "heroes"));
+    assert!(hit_matches(&["Héroes del Silencio"], "heroes"));
+    // Words may span title and artist, in any order.
+    assert!(hit_matches(
+        &["Una Muchacha y una Guitarra", "Sandro"],
+        "una muchacha y una guitarra sandro"
+    ));
+    assert!(!hit_matches(
+        &["Una Muchacha y una Guitarra", "José Luis Rodríguez"],
+        "una muchacha y una guitarra sandro"
+    ));
     // The server-ranked accented artist survives the All narrow.
     let all = SearchAll {
         top: None,
@@ -19762,4 +19771,47 @@ fn search_page_glows_with_its_top_result() {
     // Other tabs keep the plain page.
     s.search_filter = SearchFilter::Albums;
     assert!(s.page_backdrop_url().is_none());
+}
+
+#[test]
+fn answer_for_the_typed_query_shows_whole() {
+    // The server's answer for the query on screen is never narrowed:
+    // rows whose words span title and artist, or miss a word (other
+    // artists' covers), stay.
+    let mut s = test_state();
+    s.search_query = "una muchacha y una guitarra sandro".into();
+    let mut sandro = mk_track("s1", "Una Muchacha y una Guitarra", "Sandro");
+    sandro.is_video = false;
+    let cover = mk_track("c1", "Una Muchacha y Una Guitarra", "José Luis Rodríguez");
+    let all = yutu_core::SearchAll {
+        tracks: vec![sandro.clone(), cover.clone()],
+        mixed: ["s1", "c1"]
+            .into_iter()
+            .map(|id| yutu_core::MixedRef {
+                kind: 0,
+                id: id.into(),
+            })
+            .collect(),
+        ..Default::default()
+    };
+    let bundle = SearchBundle {
+        all: all.clone(),
+        filtered: SearchResults {
+            tracks: vec![sandro, cover],
+            ..Default::default()
+        },
+    };
+    let _ = s.apply_search_hit("una muchacha y una guitarra sandro", bundle.clone());
+    assert_eq!(s.all_results.tracks.len(), 2);
+    assert_eq!(s.results.tracks.len(), 2);
+    // An older query's answer landing late narrows to what is typed.
+    let _ = s.apply_search_hit("una muchacha", bundle.clone());
+    assert_eq!(s.all_results.tracks.len(), 1);
+    assert_eq!(s.all_results.tracks[0].id, "s1");
+    // Typing back to an answered query shows its whole answer.
+    s.search_cache_put("una muchacha y una guitarra sandro", bundle);
+    let _ = s.update(Message::SearchChanged(
+        "una muchacha y una guitarra sandro ".into(),
+    ));
+    assert_eq!(s.all_results.tracks.len(), 2);
 }
