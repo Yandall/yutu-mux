@@ -24,6 +24,10 @@
 - Menus keep a small gap from the window edges and cast a soft shadow.
 - Add to playlist dialog: song and album menus open a searchable list
   of your playlists; tap one to check or uncheck it (`ctl save-to`).
+- Playlists you don't own get a menu button in their header, like your
+  own playlists.
+- Playlist menus offer Play next, Add to queue and Add to playlist, for
+  your own and public playlists (`ctl queue-playlist`).
 - The app now speaks Portuguese (Brazil), French, German, Italian,
   Russian, Turkish, Indonesian, Japanese, Korean and Simplified Chinese (#217).
 - The language follows your system on first launch; Settings switches

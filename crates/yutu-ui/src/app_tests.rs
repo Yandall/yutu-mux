@@ -19692,3 +19692,111 @@ fn a_romaji_job_never_overwrites_the_providers_romanization() {
     assert_eq!(s.romaji_line("君の名は"), Some("kimi no na wa"));
     assert_eq!(s.romaji_line("夜"), Some("yoru"));
 }
+
+/// Public playlists fetch their songs (online builds only).
+#[cfg(feature = "innertube")]
+#[test]
+fn public_playlist_menu_queues_plays_next_and_adds_to_playlist() {
+    use crate::save_to_playlist::{SaveMsg, SaveTarget};
+    let mut s = test_state();
+    s.results.playlists.push(PlaylistHit {
+        id: "PLpub".into(),
+        title: "Queen for the Holidays".into(),
+        author: "Queen".into(),
+        detail: "29 songs".into(),
+        thumbnail_url: None,
+    });
+    s.queue.push(mk_track("m1", "One", "A"));
+    s.queue.push(mk_track("m2", "Two", "A"));
+    assert!(s.queue.jump_to(0));
+    // The page header carries the menu button, and it opens.
+    let _ = s.update(Message::OpenSearchPlaylist("PLpub".into()));
+    let _ = s.view();
+    let _ = s.update(Message::OpenSearchPlaylistMenu("PLpub".into()));
+    assert_eq!(s.coll_menu, Some(CollectionMenu::Playlist("PLpub".into())));
+    let _ = s.view();
+    // Play next pressed before the songs landed waits for them.
+    let _ = s.update(Message::PlaylistMenu {
+        id: "PLpub".into(),
+        action: PlaylistMenuAction::Next,
+    });
+    assert!(s.coll_menu.is_none());
+    assert!(s.pending_menu.is_some());
+    assert_eq!(s.queue.len(), 2);
+    let _ = s.update(Message::RemotePlaylistLoaded {
+        id: "PLpub".into(),
+        result: Ok(vec![
+            mk_track("p1", "Thank God It's Christmas", "Queen"),
+            mk_track("m2", "Two", "A"),
+        ]),
+    });
+    assert!(s.pending_menu.is_none());
+    // In list order right after the live song; the queued m2 moved up.
+    let ids: Vec<&str> = s.queue.items().iter().map(|t| t.id.as_str()).collect();
+    assert_eq!(ids, ["m1", "p1", "m2"]);
+    assert_eq!(s.queue.current().map(|t| t.id.as_str()), Some("m1"));
+    // Add to queue appends at once now that the songs are known.
+    let _ = s.update(Message::PlaylistMenu {
+        id: "PLpub".into(),
+        action: PlaylistMenuAction::Queue,
+    });
+    let ids: Vec<&str> = s.queue.items().iter().map(|t| t.id.as_str()).collect();
+    assert_eq!(ids, ["m1", "p1", "m2", "p1", "m2"]);
+    // Add to playlist: the dialog lists own playlists, a press adds
+    // every song, then the row reads Added and is inert.
+    let _ = s.update(Message::CreatePlaylist("Road".into()));
+    let pid = s.user_playlists[0].id.clone();
+    let _ = s.update(Message::Save(SaveMsg::Open(SaveTarget::Playlist(
+        "PLpub".into(),
+    ))));
+    let _ = s.view();
+    let msg = s.control_save_press(&pid, true).expect("row press");
+    let _ = s.update(msg);
+    assert!(s.save.open.is_some(), "the dialog stays open");
+    let ids: Vec<&str> = s.user_playlists[0]
+        .tracks
+        .iter()
+        .map(|t| t.id.as_str())
+        .collect();
+    assert_eq!(ids, ["p1", "m2"]);
+    assert!(s.control_save_press(&pid, true).is_err());
+}
+
+#[test]
+fn own_playlist_menu_plays_next_and_copies_into_another() {
+    use crate::save_to_playlist::{SaveMsg, SaveTarget};
+    let mut s = test_state();
+    s.user_playlists.push(yutu_core::Playlist {
+        id: "u1".into(),
+        title: "Mine".into(),
+        tracks: vec![mk_track("a1", "A1", "X"), mk_track("a2", "A2", "X")],
+    });
+    s.user_playlists.push(yutu_core::Playlist {
+        id: "u2".into(),
+        title: "Other".into(),
+        tracks: vec![mk_track("a2", "A2", "X")],
+    });
+    s.queue.push(mk_track("m1", "One", "A"));
+    s.queue.push(mk_track("m2", "Two", "A"));
+    assert!(s.queue.jump_to(0));
+    let _ = s.update(Message::OpenPlaylistMenu("u1".into()));
+    let _ = s.view();
+    let _ = s.update(Message::PlaylistMenu {
+        id: "u1".into(),
+        action: PlaylistMenuAction::Next,
+    });
+    assert!(s.pl_menu.is_none());
+    let ids: Vec<&str> = s.queue.items().iter().map(|t| t.id.as_str()).collect();
+    assert_eq!(ids, ["m1", "a1", "a2", "m2"]);
+    let _ = s.update(Message::Save(SaveMsg::Open(SaveTarget::Playlist(
+        "u1".into(),
+    ))));
+    let msg = s.control_save_press("u2", true).expect("row press");
+    let _ = s.update(msg);
+    let ids: Vec<&str> = s.user_playlists[1]
+        .tracks
+        .iter()
+        .map(|t| t.id.as_str())
+        .collect();
+    assert_eq!(ids, ["a2", "a1"]);
+}

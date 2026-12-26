@@ -1,10 +1,10 @@
-//! yutu-ui menu_actions: instant album and artist menus.
+//! yutu-ui menu_actions: instant album, artist and playlist menus.
 //!
 //! Rules:
 //! - Every entry shows the moment its menu opens; none appears later
 //!   when a fetch lands.
 //! - An entry pressed before its data is known (album tracklist or
-//!   browse id, artist songs or page) waits for that fetch in
+//!   browse id, artist songs or page, public playlist songs) waits for that fetch in
 //!   `pending_menu`, then runs exactly once: a settle never waits
 //!   again, so a failed fetch ends in a status line, not a loop.
 //! - Ready entries dispatch the same messages the old gated entries
@@ -186,5 +186,97 @@ impl AppState {
             return None;
         };
         Some(self.artist_menu_action(id, action, false))
+    }
+
+    /// Songs of any playlist, own (in its shown order) or public
+    /// (fetched order; empty until its tracklist is known).
+    pub(crate) fn playlist_source_tracks(&self, id: &str) -> Vec<yutu_core::Track> {
+        match self.find_playlist(id) {
+            Some(p) => self.playlist_ordered_tracks(&p),
+            None => self.remote_playlist_tracks(id),
+        }
+    }
+
+    /// Title of any playlist, own or public (the id when unknown).
+    pub(crate) fn playlist_source_title(&self, id: &str) -> String {
+        match self.find_playlist(id) {
+            Some(p) => p.title,
+            None => self.search_playlist_label(id),
+        }
+    }
+
+    /// Run a playlist menu entry (Play next, Add to queue, Add to
+    /// playlist), waiting for a public list's songs when allowed.
+    pub(crate) fn playlist_menu_action(
+        &mut self,
+        id: String,
+        action: PlaylistMenuAction,
+        may_wait: bool,
+    ) -> iced::Task<Message> {
+        // Playlist adds come from the Add to playlist dialog, which
+        // stays open (multi-add).
+        if !matches!(action, PlaylistMenuAction::AddToPlaylist(_)) {
+            self.close_menu();
+        }
+        self.show_suggest = false;
+        let title = self.playlist_source_title(&id);
+        let label = self.language.playlist_queue_label(&title);
+        let tracks = self.playlist_source_tracks(&id);
+        if !tracks.is_empty() {
+            return match action {
+                PlaylistMenuAction::Next => self.insert_tracks_next(tracks, &label),
+                PlaylistMenuAction::Queue => self.append_tracks(tracks, &label),
+                PlaylistMenuAction::AddToPlaylist(pl) => {
+                    self.add_tracks_to_playlist(&pl, &title, tracks)
+                }
+            };
+        }
+        #[cfg(feature = "innertube")]
+        if may_wait && self.find_playlist(&id).is_none() {
+            self.begin_pending(PendingKind::Playlist, &id, false);
+            self.status = self.language.loading_playlist(&title);
+            let task = self.remote_playlist_fetch(&id);
+            self.pending_menu = Some(PendingMenu::Playlist { id, action });
+            self.publish_mpris();
+            return task;
+        }
+        #[cfg(not(feature = "innertube"))]
+        let _ = may_wait;
+        self.status = self.language.nothing_to_queue(&label);
+        self.publish_mpris();
+        iced::Task::none()
+    }
+
+    /// Fetch a public playlist's tracklist unless it is known or on its
+    /// way (`RemotePlaylistLoaded` stores it like a page open).
+    #[cfg(feature = "innertube")]
+    pub(crate) fn remote_playlist_fetch(&mut self, id: &str) -> iced::Task<Message> {
+        if self.remote_playlist_live.contains_key(id)
+            || self.remote_playlist_loading.as_deref() == Some(id)
+        {
+            return iced::Task::none();
+        }
+        // Never steal another page's loading mark (its skeleton).
+        if self.remote_playlist_loading.is_none() {
+            self.remote_playlist_loading = Some(id.to_string());
+        }
+        Self::remote_playlist_task(id.to_string())
+    }
+
+    /// Run the waiting playlist entry once the tracklist fetch for
+    /// `id` settled (landed or failed): runs once, never waits again.
+    pub(crate) fn settle_pending_playlist_menu(&mut self, id: &str) -> Option<iced::Task<Message>> {
+        let Some(PendingMenu::Playlist { id: want, .. }) = &self.pending_menu else {
+            return None;
+        };
+        if want != id {
+            return None;
+        }
+        let Some(PendingMenu::Playlist { id, action }) = self.pending_menu.take() else {
+            return None;
+        };
+        let ok = !self.playlist_source_tracks(&id).is_empty();
+        self.finish_pending(PendingKind::Playlist, &id, ok);
+        Some(self.playlist_menu_action(id, action, false))
     }
 }

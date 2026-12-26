@@ -1078,36 +1078,14 @@ impl AppState {
                 if watching {
                     self.remote_playlist_loading = None;
                 }
-                match result {
-                    Ok(tracks) => {
-                        let ids = self.merge_live_tracks(tracks);
-                        if ids.is_empty() {
-                            if self.route == Route::RemotePlaylist(id.clone()) {
-                                let label = self.search_playlist_label(&id);
-                                self.status = self.language.playlist_nothing_playable(&label);
-                            }
-                        } else {
-                            let _ = Self::capped_detail_insert(
-                                &mut self.remote_playlist_live,
-                                &mut self.remote_playlist_live_order,
-                                id.clone(),
-                                ids,
-                            );
-                            if self.route == Route::RemotePlaylist(id) {
-                                return self.ensure_visible_tasks();
-                            }
-                        }
-                    }
-                    Err(e) => {
-                        yutu_core::app_log::warn(
-                            "live-detail",
-                            format_args!("playlist tracklist failed: {id} ({e})"),
-                        );
-                        if watching && self.route == Route::RemotePlaylist(id) {
-                            self.status = self.failure_line(self.language.fail_live_playlist(), &e);
-                        }
-                    }
-                }
+                // A menu entry waiting on these songs runs once they
+                // are stored (or the fetch failed).
+                let key = id.clone();
+                let page = self.remote_playlist_loaded(id, result, watching);
+                return match self.settle_pending_playlist_menu(&key) {
+                    Some(menu) => iced::Task::batch([page, menu]),
+                    None => page,
+                };
             }
             Message::PlayRemotePlaylistAt {
                 playlist_id,
@@ -2645,6 +2623,9 @@ impl AppState {
                     self.publish_mpris();
                     return iced::Task::batch(self.artwork_tasks_for_urls(&[url]));
                 }
+            }
+            Message::PlaylistMenu { id, action } => {
+                return self.playlist_menu_action(id, action, true);
             }
             Message::PlayPlaylist(id) => {
                 self.close_menu();

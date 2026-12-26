@@ -71,6 +71,8 @@ yutu-mux ctl save-to                     # Add to playlist dialog for the song p
 yutu-mux ctl save-to add "Night chill"   # add it to a playlist (id or title; remove too)
 yutu-mux ctl save-to new "Gym mix"       # new playlist already holding it
 yutu-mux ctl save-to show                # the dialog's playlists and what is saved
+yutu-mux ctl save-to playlist PLabc      # Add to playlist dialog for a playlist's songs
+yutu-mux ctl queue-playlist PLabc next   # a playlist's songs after the song playing
 yutu-mux ctl sign-in                     # open the Sign in with Google window
 yutu-mux ctl search-history              # recent searches under the empty box
 yutu-mux ctl search-history remove queen # remove a search from your history
