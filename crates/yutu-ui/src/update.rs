@@ -1036,27 +1036,27 @@ impl AppState {
                     return iced::Task::none();
                 }
                 self.cancel_drag();
-                // Same suffix rule as playlists: the displayed tracklist
-                // (`track_no` order when live) plays from the click.
+                // Same rule as playlists: the whole displayed tracklist
+                // (`track_no` order when live) is queued and playback
+                // starts at the click, earlier songs sit behind it.
                 let display = self.album_display_tracks(&album_id);
                 let start = display
                     .iter()
                     .position(|t| t.id == track_id)
                     .unwrap_or(index.min(display.len()));
-                let tracks: Vec<Track> = display.into_iter().skip(start).collect();
-                let album_title = tracks
-                    .first()
+                let album_title = display
+                    .get(start)
                     .and_then(|t| t.album.clone())
                     .unwrap_or_else(|| self.resolve_album_title(&album_id));
                 let label = self.language.album_queue_label(&album_title);
-                if tracks.is_empty() {
+                if start >= display.len() {
                     self.status = self.language.nothing_to_play(&label);
                     return iced::Task::none();
                 }
                 self.clear_queue();
                 self.autoplay.clear();
                 self.autoplay_for = None;
-                return self.queue_many(tracks, &label);
+                return self.queue_many_at(display, &label, start);
             }
             Message::PlayArtistShuffled(name) => {
                 self.close_menu();
