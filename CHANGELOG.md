@@ -19,6 +19,8 @@
   panel and Up next (#222).
 - Now Playing options menu (top right): lyrics provider, romaji, lyrics
   text size (`ctl lyrics size`) and the playing song's actions (#222).
+- Settings: Logarithmic volume, for finer volume control when quiet
+  (`ctl log-volume`) (#237).
 - Search filters follow YouTube Music's own chips for each search, in
   its order, now with Videos and Featured playlists (`ctl search-filter`).
 - Search results show the top result's own top songs beside it, like

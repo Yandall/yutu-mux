@@ -101,6 +101,9 @@ pub struct AppState {
     /// Volume leveling (persisted pref, default off): an mpv loudness
     /// stage after the EQ so every song plays near one loudness.
     pub volume_leveling: bool,
+    /// Logarithmic volume slider (`log_volume` pref, off by default):
+    /// equal slider steps are equal dB steps on local output.
+    pub log_volume: bool,
     /// Seek-bar drag preview in seconds (Some while held): display only
     /// (time label, lyrics, MPRIS follow it). The backend seek and the
     /// auto-advance wait for release; in-memory only, never persisted.

@@ -111,6 +111,7 @@ pub(crate) enum SettingItem {
     SignIn,
     Sync,
     Leveling,
+    LogVolume,
     HideExplicit,
     Equalizer,
     LyricsProvider,
@@ -129,10 +130,11 @@ pub(crate) enum SettingItem {
 
 impl SettingItem {
     /// Every item in display order.
-    pub(crate) const ALL: [SettingItem; 17] = [
+    pub(crate) const ALL: [SettingItem; 18] = [
         SettingItem::SignIn,
         SettingItem::Sync,
         SettingItem::Leveling,
+        SettingItem::LogVolume,
         SettingItem::HideExplicit,
         SettingItem::Equalizer,
         SettingItem::LyricsProvider,
@@ -153,7 +155,9 @@ impl SettingItem {
         use SettingItem as I;
         match self {
             I::SignIn | I::Sync => SettingsSection::Account,
-            I::Leveling | I::HideExplicit | I::Equalizer => SettingsSection::Playback,
+            I::Leveling | I::LogVolume | I::HideExplicit | I::Equalizer => {
+                SettingsSection::Playback
+            }
             I::LyricsProvider | I::Romaji | I::BetterLyrics => SettingsSection::Lyrics,
             I::Theme | I::Font | I::Scale | I::Animations => SettingsSection::Appearance,
             I::Language => SettingsSection::Language,
@@ -602,6 +606,9 @@ impl AppState {
             SettingItem::Leveling => {
                 words.extend([l.volume_leveling(), l.volume_leveling_hint()]);
             }
+            SettingItem::LogVolume => {
+                words.extend([l.log_volume_label(), l.log_volume_hint()]);
+            }
             SettingItem::HideExplicit => {
                 words.extend([l.hide_explicit_label(), l.hide_explicit_hint()]);
             }
@@ -971,6 +978,15 @@ impl AppState {
                 text(l.volume_leveling_hint())
                     .size(12)
                     .color(tk().text_muted),
+            ]
+            .spacing(4)
+            .into(),
+            SettingItem::LogVolume => column![
+                toggler(self.log_volume)
+                    .label(l.log_volume_label())
+                    .on_toggle(Message::SetLogVolume)
+                    .style(red_toggle),
+                text(l.log_volume_hint()).size(12).color(tk().text_muted),
             ]
             .spacing(4)
             .into(),

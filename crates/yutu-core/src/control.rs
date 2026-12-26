@@ -59,6 +59,8 @@ pub enum Command {
     Mute,
     /// Volume leveling between songs; `None` toggles.
     Level(Option<bool>),
+    /// Logarithmic volume slider; `None` toggles.
+    LogVolume(Option<bool>),
     /// `None` toggles.
     Shuffle(Option<bool>),
     /// `None` cycles.
@@ -349,6 +351,7 @@ Playback:
   volume <0..1>            set volume (unmutes)
   mute                     toggle mute
   level [on|off]           volume leveling between songs (toggle or set)
+  log-volume [on|off]      logarithmic volume slider (toggle or set)
   shuffle [on|off]         toggle or set
   autoplay [on|off]        related songs after the queue (toggle or set)
   repeat [off|all|one]     cycle or set
@@ -516,6 +519,7 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
         }
         "mute" => Command::Mute,
         "level" => Command::Level(on_off(args.get(1))?),
+        "log-volume" => Command::LogVolume(on_off(args.get(1))?),
         "shuffle" => Command::Shuffle(on_off(args.get(1))?),
         "repeat" => Command::Repeat(match args.get(1).map(String::as_str) {
             None => None,
@@ -1294,6 +1298,14 @@ mod tests {
             Ok(Command::HideExplicit(None))
         );
         assert_eq!(
+            parse_command(&words("log-volume on")),
+            Ok(Command::LogVolume(Some(true)))
+        );
+        assert_eq!(
+            parse_command(&words("log-volume")),
+            Ok(Command::LogVolume(None))
+        );
+        assert_eq!(
             parse_command(&words("autoplay off")),
             Ok(Command::Autoplay(Some(false)))
         );
@@ -1450,6 +1462,7 @@ mod tests {
             "home reload",
             "home chip",
             "hide-explicit",
+            "log-volume",
             "autoplay",
             "search-filter",
             "recognize",

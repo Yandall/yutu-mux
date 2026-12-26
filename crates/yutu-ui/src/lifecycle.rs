@@ -85,6 +85,7 @@ impl AppState {
             eq_dirty: false,
             eq_enabled: true,
             volume_leveling: false,
+            log_volume: false,
             eq_saved: None,
             eq_preamp: 0.0,
             seek_drag: None,
@@ -621,6 +622,8 @@ impl AppState {
                     }
                 }
             }
+            state.log_volume = store.get_pref("log_volume").unwrap_or(None).as_deref() == Some("1");
+            state.apply_volume();
         }
         // Lyrics provider survives restarts (unknown values fall back to
         // LRCLIB, which carries synced timing).

@@ -216,6 +216,7 @@ impl AppState {
             },
             "muted": self.muted,
             "volume_leveling": self.volume_leveling,
+            "log_volume": self.log_volume,
             "shuffle": self.queue.shuffle,
             "repeat": format!("{:?}", self.queue.repeat).to_ascii_lowercase(),
             "queue": {
@@ -608,6 +609,9 @@ impl AppState {
             Command::Level(want) => vec![Message::VolumeLevelingToggled(
                 want.unwrap_or(!self.volume_leveling),
             )],
+            Command::LogVolume(want) => {
+                vec![Message::SetLogVolume(want.unwrap_or(!self.log_volume))]
+            }
             Command::Shuffle(want) => {
                 if want.is_some_and(|w| w == self.queue.shuffle) {
                     vec![]
