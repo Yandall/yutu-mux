@@ -349,18 +349,40 @@ pub(crate) const MIN_WINDOW_H: f32 = 480.0;
 pub(crate) const WINDOW_PAD_X: f32 = 16.0;
 pub(crate) const PANEL_GAP: f32 = 8.0;
 
+/// macOS main window: no title bar band, the content runs under a
+/// transparent title bar with the traffic lights in its top-left corner
+/// (`window_settings`).
+pub(crate) const MAC_TITLEBAR: bool = cfg!(target_os = "macos");
+/// Smallest top padding under the transparent title bar, so header
+/// controls stay below the traffic lights' row.
+pub(crate) const MAC_TOP_PAD: f32 = 24.0;
+/// Extra top inset of the panel on the window's left: it starts below
+/// the traffic lights, which sit in the corner above it.
+pub(crate) const MAC_LIGHTS_INSET: f32 = 10.0;
+
+/// Window top padding for a theme's `top`, raised on macOS
+/// (`mac_titlebar`) to clear the traffic lights.
+pub(crate) fn titlebar_top_pad(top: f32, mac_titlebar: bool) -> f32 {
+    if mac_titlebar {
+        top.max(MAC_TOP_PAD)
+    } else {
+        top
+    }
+}
+
 /// Window edge padding (each side and bottom), top padding and the gap
 /// between the main parts, for the theme's `layout.density`.
 pub(crate) fn density_pads() -> (f32, f32, f32) {
     use yutu_core::theme_style::Density;
-    match tk().density {
+    let (side, top, gap) = match tk().density {
         // Edge to edge (a sliver of top room keeps the header off the
         // window's edge).
         Density::Flush => (0.0, 4.0, 0.0),
         Density::Compact => (4.0, 10.0, 4.0),
         Density::Normal => (WINDOW_PAD_X / 2.0, 16.0, PANEL_GAP),
         Density::Roomy => (14.0, 22.0, 14.0),
-    }
+    };
+    (side, titlebar_top_pad(top, MAC_TITLEBAR), gap)
 }
 
 /// Window padding, left + right.

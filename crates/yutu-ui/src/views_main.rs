@@ -656,10 +656,22 @@ impl AppState {
             row
         };
         if let Some(w) = left {
-            layers.push(at_side(self.sidebar_view_at(w), swapped));
+            let panel = self.sidebar_view_at(w);
+            let panel = if swapped {
+                panel
+            } else {
+                below_traffic_lights(panel, w)
+            };
+            layers.push(at_side(panel, swapped));
         }
         if let Some(w) = right {
-            layers.push(at_side(self.right_panel_view_at(w), !swapped));
+            let panel = self.right_panel_view_at(w);
+            let panel = if swapped {
+                below_traffic_lights(panel, w)
+            } else {
+                panel
+            };
+            layers.push(at_side(panel, !swapped));
         }
         Stack::with_children(layers).width(Fill).height(Fill).into()
     }
@@ -3108,7 +3120,17 @@ impl AppState {
             h = h.push(back_btn).push(fwd_btn);
         }
         h = h.push(pill);
-        let spacer: iced::Element<'_, Message> = iced::widget::Space::new().width(Fill).into();
+        // macOS (no title bar): the header's empty middle moves the
+        // window, as a title bar would.
+        let spacer: iced::Element<'_, Message> = if MAC_TITLEBAR {
+            window_drag_area(
+                iced::widget::Space::new()
+                    .width(Fill)
+                    .height(iced::Length::Fixed(MAC_HEADER_DRAG_H)),
+            )
+        } else {
+            iced::widget::Space::new().width(Fill).into()
+        };
         h = h.push(spacer);
         if narrow {
             h = h.push(if swapped { menu_btn() } else { queue_btn() });
@@ -4514,12 +4536,16 @@ impl AppState {
         }
         if swapped && right_slot > 0.0 {
             main_children.push(slot(
-                self.right_panel_view_at(right_slot),
+                below_traffic_lights(self.right_panel_view_at(right_slot), right_slot),
                 chrome,
                 Keep::End,
             ));
         } else if !swapped && left_slot > 0.0 {
-            main_children.push(slot(self.sidebar_view_at(left_slot), chrome, Keep::End));
+            main_children.push(slot(
+                below_traffic_lights(self.sidebar_view_at(left_slot), left_slot),
+                chrome,
+                Keep::End,
+            ));
         }
         main_children.push(center);
         if swapped && left_slot > 0.0 {
@@ -4647,6 +4673,27 @@ impl AppState {
             bottom: self.np_edge_pad(),
         })
         .into();
+        // macOS (no title bar): the blank strip along the window's top
+        // edge moves the window. Always the same Stack, even once
+        // fullscreen Now Playing shrinks the strip away.
+        let base = if MAC_TITLEBAR {
+            let strip_h = self.np_top_pad(top);
+            Stack::with_children(vec![
+                base,
+                column![window_drag_area(
+                    iced::widget::Space::new()
+                        .width(Fill)
+                        .height(iced::Length::Fixed(strip_h))
+                )]
+                .width(Fill)
+                .into(),
+            ])
+            .width(Fill)
+            .height(Fill)
+            .into()
+        } else {
+            base
+        };
         (base, window_popup)
     }
 
@@ -5609,4 +5656,42 @@ fn with_bar_more<'a>(heart: iced::Element<'a, Message>, id: &str) -> iced::Eleme
         .spacing(2)
         .align_y(iced::alignment::Vertical::Center)
         .into()
+}
+
+/// macOS header: height of the draggable empty space between the
+/// search pill and the account button (no taller than the header's
+/// controls, so the band keeps its height).
+const MAC_HEADER_DRAG_H: f32 = 40.0;
+
+/// macOS (no title bar): a press moves the main window, a double-click
+/// zooms it, like the title bar it replaces.
+pub(crate) fn window_drag_area<'a>(
+    content: impl Into<iced::Element<'a, Message>>,
+) -> iced::Element<'a, Message> {
+    iced::widget::mouse_area(content)
+        .on_press(Message::DragMainWindow)
+        .on_double_click(Message::ZoomMainWindow)
+        .into()
+}
+
+/// The panel on the window's left, `w` wide: on macOS it starts
+/// `MAC_LIGHTS_INSET` lower so the traffic lights sit in the corner
+/// above it, and that strip moves the window. Elsewhere unchanged.
+pub(crate) fn below_traffic_lights(
+    panel: iced::Element<'_, Message>,
+    w: f32,
+) -> iced::Element<'_, Message> {
+    if !MAC_TITLEBAR {
+        return panel;
+    }
+    iced::widget::column![
+        window_drag_area(
+            iced::widget::Space::new()
+                .width(iced::Length::Fixed(w))
+                .height(iced::Length::Fixed(MAC_LIGHTS_INSET))
+        ),
+        panel
+    ]
+    .height(iced::Length::Fill)
+    .into()
 }

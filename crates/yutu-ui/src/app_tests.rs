@@ -20489,3 +20489,14 @@ fn live_visualizer_draws_only_on_the_live_song() {
     let _ = s.view();
     assert!(!s.live_vis_running());
 }
+
+#[test]
+fn mac_titlebar_top_pad_clears_the_traffic_lights() {
+    // macOS raises a short top padding so header controls stay below
+    // the traffic lights; roomier ones and other platforms are untouched.
+    assert_eq!(titlebar_top_pad(16.0, true), MAC_TOP_PAD);
+    assert_eq!(titlebar_top_pad(4.0, true), MAC_TOP_PAD);
+    assert_eq!(titlebar_top_pad(30.0, true), 30.0);
+    assert_eq!(titlebar_top_pad(16.0, false), 16.0);
+    assert_eq!(MAC_TITLEBAR, cfg!(target_os = "macos"));
+}

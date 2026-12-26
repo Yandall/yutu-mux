@@ -2390,6 +2390,16 @@ impl AppState {
             Message::MainMoved(at) => self.main_pos = Some(at),
             Message::MainMaximized(max) => self.main_maximized = max,
             Message::ShowMainWindow => return self.show_main_window(),
+            Message::DragMainWindow => {
+                if let Some(id) = self.main_window {
+                    return iced::window::drag(id);
+                }
+            }
+            Message::ZoomMainWindow => {
+                if let Some(id) = self.main_window {
+                    return iced::window::toggle_maximize(id);
+                }
+            }
             Message::WindowClosed(id) => {
                 // The main window owns the session: closing it quits
                 // (the daemon would otherwise keep running headless).

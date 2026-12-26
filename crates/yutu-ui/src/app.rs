@@ -50,7 +50,25 @@ pub(crate) fn window_settings() -> iced::window::Settings {
             ..Default::default()
         }
     }
-    #[cfg(not(target_os = "linux"))]
+    // macOS: no title bar band. The content runs under a transparent
+    // title bar and the traffic lights float in the window's top-left
+    // corner, above the left panel (`MAC_TOP_PAD`, `MAC_LIGHTS_INSET`).
+    // The window title still names the song in the Window menu and
+    // Mission Control.
+    #[cfg(target_os = "macos")]
+    {
+        iced::window::Settings {
+            icon,
+            min_size: Some(iced::Size::new(MIN_WINDOW_W, MIN_WINDOW_H)),
+            platform_specific: iced::window::settings::PlatformSpecific {
+                title_hidden: true,
+                titlebar_transparent: true,
+                fullsize_content_view: true,
+            },
+            ..Default::default()
+        }
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     {
         iced::window::Settings {
             icon,

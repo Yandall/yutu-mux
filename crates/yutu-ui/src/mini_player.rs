@@ -213,8 +213,9 @@ pub(crate) fn mini_window_settings(
         application_id: MINI_APP_ID.into(),
         ..base.platform_specific.clone()
     };
+    // Never the main window's macOS title bar setup (frameless here).
     #[cfg(not(target_os = "linux"))]
-    let platform_specific = base.platform_specific.clone();
+    let platform_specific = iced::window::settings::PlatformSpecific::default();
     iced::window::Settings {
         size,
         min_size: None,
