@@ -714,16 +714,86 @@ fn autoplay_row_click_plays_and_its_buttons_never_arm() {
 }
 
 #[test]
-fn queue_drags_ignore_autoplay_lanes() {
+fn queue_song_drops_into_autoplay() {
     let mut s = with_autoplay();
     let _ = s.update(Message::PanelHover(2));
     let _ = s.update(Message::GlobalPress);
+    let _ = s.update(Message::DragSlot(0));
+    // Then over autoplay: the autoplay lane wins.
     let _ = s.update(Message::AutoDragSlot(1));
-    assert!(!s.dragging(), "no autoplay lane latches a queue drag");
-    let _ = s.update(Message::DragSlot(4));
+    assert!(s
+        .drag
+        .is_some_and(|d| !d.auto && d.live && d.slot.is_none()));
+    let _ = iced_test::Simulator::with_size(iced::Settings::default(), SIZE, s.view());
     let _ = s.update(Message::DragEnd);
-    assert_eq!(queue_titles(&s), ["Played", "Now", "Last", "Later"]);
-    assert_eq!(s.autoplay.len(), 3);
+    assert_eq!(queue_titles(&s), ["Played", "Now", "Last"]);
+    assert_eq!(
+        auto_titles(&s),
+        ["Radio one", "Later", "Radio two", "Radio three"]
+    );
+    assert_eq!(s.queue.position(), Some(1), "nothing new plays");
+}
+
+#[test]
+fn the_playing_song_never_drops_into_autoplay() {
+    for (row, autoplay_on) in [(1, true), (2, false)] {
+        let mut s = with_autoplay();
+        s.autoplay_enabled = autoplay_on;
+        let _ = s.update(Message::PanelHover(row));
+        let _ = s.update(Message::GlobalPress);
+        let _ = s.update(Message::AutoDragSlot(1));
+        assert!(!s.dragging(), "row {row}: no autoplay lane latches");
+        let _ = s.update(Message::DragEnd);
+        assert_eq!(queue_titles(&s), ["Played", "Now", "Later", "Last"]);
+        assert_eq!(s.autoplay.len(), 3);
+    }
+}
+
+#[test]
+fn menu_moves_a_queued_song_to_the_top_of_autoplay() {
+    let mut s = with_autoplay();
+    let _ = s.update(Message::MoveToAutoplay("eeeeeeeee05".into()));
+    assert_eq!(queue_titles(&s), ["Played", "Now", "Later"]);
+    assert_eq!(
+        auto_titles(&s),
+        ["Last", "Radio one", "Radio two", "Radio three"]
+    );
+    // Earlier songs move too and the playing one stays current.
+    let _ = s.update(Message::MoveToAutoplay("aaaaaaaaaa1".into()));
+    assert_eq!(queue_titles(&s), ["Now", "Later"]);
+    assert_eq!(s.queue.current().map(|t| t.title.as_str()), Some("Now"));
+    // The playing song never moves.
+    let _ = s.update(Message::MoveToAutoplay(SONG.into()));
+    assert_eq!(queue_titles(&s), ["Now", "Later"]);
+    assert_eq!(s.autoplay.len(), 5);
+    // An autoplay copy of the moved song is not duplicated.
+    s.autoplay.push(track("ccccccccc03", "Later"));
+    let _ = s.update(Message::MoveToAutoplay("ccccccccc03".into()));
+    assert_eq!(auto_titles(&s)[0], "Later");
+    assert_eq!(s.autoplay.iter().filter(|t| t.title == "Later").count(), 1);
+}
+
+/// Offline builds have no autoplay list, so no menu item.
+#[cfg(feature = "innertube")]
+#[test]
+fn move_to_autoplay_shows_only_for_queued_songs_that_can_move() {
+    let s = with_autoplay();
+    let label = s.language.move_to_autoplay();
+    let has = |s: &AppState, id: &str| {
+        let groups = s.song_menu_groups(&track(id, "x"), true);
+        let mut sim = iced_test::Simulator::with_size(
+            iced::Settings::default(),
+            SIZE,
+            iced::widget::column(groups.into_iter().flatten()),
+        );
+        sim.find(label.as_str()).is_ok()
+    };
+    assert!(has(&s, "ccccccccc03"));
+    assert!(!has(&s, SONG), "not the song playing");
+    assert!(!has(&s, "ddddddddd04"), "not an autoplay song");
+    let mut off = with_autoplay();
+    off.autoplay_enabled = false;
+    assert!(!has(&off, "ccccccccc03"), "not with the switch off");
 }
 
 /// Where `label` sits on screen (first match).
@@ -798,5 +868,12 @@ fn holding_a_queue_song_never_shifts_the_rows_below() {
                 "fullscreen {fullscreen} slot {slot}: {rest} -> {y}"
             );
         }
+        // Over autoplay: a gap opens there, the old spot closes.
+        let _ = s.update(Message::AutoDragSlot(1));
+        let y = y_of(&s, "Radio three");
+        assert!(
+            (y - rest).abs() < 0.5,
+            "fullscreen {fullscreen} over autoplay: {rest} -> {y}"
+        );
     }
 }

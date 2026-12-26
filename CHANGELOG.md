@@ -6,6 +6,8 @@
 
 - Discord presence: turn on Show on Discord in Settings to share the
   song you are playing on your Discord profile (#248).
+- Move songs from the queue to Autoplay: drag them onto the Autoplay
+  list or pick Move to autoplay in the song menu (#247).
 
 ### Fixed
 
