@@ -42,7 +42,6 @@ done-button = Done
 add-to-playlist = Add to playlist
 save-search = Search playlists
 save-no-match = No playlists match "{ $query }"
-save-done = Done
 
 ## Navigation & sidebar
 
@@ -161,6 +160,9 @@ filter-songs = Songs
 filter-albums = Albums
 filter-artists = Artists
 filter-playlists = Playlists
+filter-videos = Videos
+filter-community-playlists = Community playlists
+filter-featured-playlists = Featured playlists
 album-sub = Album · { $artist }
 album-sub-year = Album · { $artist } · { $year }
 playlist-sub-full = Playlist · { $author } · { $detail }
@@ -350,7 +352,9 @@ lyrics-translate-hint = Shows a translation under each line, made automatically 
 lyrics-translate-default = Default translation language
 lyrics-translate-app-language = App language ({ $lang })
 lyrics-translate-default-pick = Default ({ $lang })
-lyrics-translate-unavailable = Translation isn't available right now. Turn it off and on to try again.
+lyrics-translate-offline = Translation unavailable: Google Translate can't be reached. Trying again in a minute.
+lyrics-translate-refused = Translation unavailable: Google Translate turned the request down (often too many requests). Trying again in a minute.
+lyrics-translate-unreadable = Translation unavailable: Google Translate's answer couldn't be read. Trying again in a minute.
 np-translate = Translate
 np-translate-language = Translate to
 comments-loading = Loading comments…
@@ -655,4 +659,3 @@ info-audience = Audience
 info-views = Views
 info-subscribers = Subscribers
 info-about = About
-info-close = Close

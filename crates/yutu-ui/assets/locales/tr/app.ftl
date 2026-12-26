@@ -42,7 +42,6 @@ done-button = Bitti
 add-to-playlist = Oynatma listesine ekle
 save-search = Oynatma listelerinde ara
 save-no-match = "{ $query }" ile eşleşen oynatma listesi yok
-save-done = Bitti
 
 ## Navigation & sidebar
 
@@ -161,6 +160,9 @@ filter-songs = Şarkılar
 filter-albums = Albümler
 filter-artists = Sanatçılar
 filter-playlists = Oynatma listeleri
+filter-videos = Videolar
+filter-community-playlists = Topluluk oynatma listeleri
+filter-featured-playlists = Öne çıkan oynatma listeleri
 album-sub = Albüm · { $artist }
 album-sub-year = Albüm · { $artist } · { $year }
 playlist-sub-full = Oynatma listesi · { $author } · { $detail }
@@ -350,7 +352,9 @@ lyrics-translate-hint = Her satırın altında Google Çeviri'nin otomatik yapt�
 lyrics-translate-default = Varsayılan çeviri dili
 lyrics-translate-app-language = Uygulama dili ({ $lang })
 lyrics-translate-default-pick = Varsayılan ({ $lang })
-lyrics-translate-unavailable = Çeviri şu anda kullanılamıyor. Yeniden denemek için kapatıp açın.
+lyrics-translate-offline = Çeviri kullanılamıyor: Google Çeviri'ye ulaşılamıyor. Bir dakika içinde yeniden denenecek.
+lyrics-translate-refused = Çeviri kullanılamıyor: Google Çeviri isteği reddetti (genellikle çok fazla istek). Bir dakika içinde yeniden denenecek.
+lyrics-translate-unreadable = Çeviri kullanılamıyor: Google Çeviri'nin yanıtı okunamadı. Bir dakika içinde yeniden denenecek.
 np-translate = Çevir
 np-translate-language = Çeviri dili
 comments-loading = Yorumlar yükleniyor…
@@ -652,4 +656,3 @@ info-audience = Kitle
 info-views = Görüntüleme
 info-subscribers = Abone
 info-about = Hakkında
-info-close = Kapat

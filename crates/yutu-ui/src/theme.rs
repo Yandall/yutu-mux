@@ -204,6 +204,9 @@ pub(crate) const ART_FG: iced::Color = iced::Color::WHITE;
 /// bars like any player).
 pub(crate) const VIDEO_BG: iced::Color = iced::Color::BLACK;
 /// Buttons over the video: dark discs that read on any frame.
+/// Dim under the live song visualizer (`live_vis.rs`): the white bars
+/// read on any cover, the art still shows through.
+pub(crate) const LIVE_VIS_VEIL: iced::Color = iced::Color::from_rgba(0.0, 0.0, 0.0, 0.4);
 pub(crate) const VIDEO_CHIP: iced::Color = iced::Color::from_rgba(0.0, 0.0, 0.0, 0.55);
 pub(crate) const VIDEO_CHIP_HOVER: iced::Color = iced::Color::from_rgba(0.0, 0.0, 0.0, 0.75);
 /// Bottom of the artist banner's fade: dark enough that `ART_FG` text
@@ -438,6 +441,43 @@ pub(crate) fn hero_art_shadow(_: &iced::Theme) -> iced::widget::container::Style
             iced::Shadow::default()
         },
         ..Default::default()
+    }
+}
+
+/// [`hero_art_shadow`] for a round picture (artist photos).
+pub(crate) fn hero_art_shadow_round(
+    size: f32,
+) -> impl Fn(&iced::Theme) -> iced::widget::container::Style {
+    move |t: &iced::Theme| iced::widget::container::Style {
+        border: iced::Border::default().rounded(size / 2.0),
+        ..hero_art_shadow(t)
+    }
+}
+
+/// Search filter chip (YouTube Music's look): a filled surface pill,
+/// the picked one inverted (text color fill, window color label, a
+/// pair the contrast floors keep readable in every theme).
+pub(crate) fn search_chip(
+    active: bool,
+) -> impl Fn(&iced::Theme, iced::widget::button::Status) -> iced::widget::button::Style {
+    move |_: &iced::Theme, status: iced::widget::button::Status| {
+        let hovered = matches!(
+            status,
+            iced::widget::button::Status::Hovered | iced::widget::button::Status::Pressed
+        );
+        let (background, text_color) = if active {
+            (tk().text, tk().window)
+        } else if hovered {
+            (tk().surface_hover, tk().text)
+        } else {
+            (tk().surface, tk().text)
+        };
+        iced::widget::button::Style {
+            background: Some(iced::Background::Color(background)),
+            text_color,
+            border: iced::Border::default().rounded(card_r(8.0)),
+            ..Default::default()
+        }
     }
 }
 

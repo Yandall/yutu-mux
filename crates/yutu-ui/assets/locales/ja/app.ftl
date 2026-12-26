@@ -42,7 +42,6 @@ done-button = 完了
 add-to-playlist = プレイリストに追加
 save-search = プレイリストを検索
 save-no-match = 「{ $query }」に一致するプレイリストはありません
-save-done = 完了
 
 ## Navigation & sidebar
 
@@ -161,6 +160,9 @@ filter-songs = 曲
 filter-albums = アルバム
 filter-artists = アーティスト
 filter-playlists = プレイリスト
+filter-videos = 動画
+filter-community-playlists = コミュニティの再生リスト
+filter-featured-playlists = おすすめの再生リスト
 album-sub = アルバム · { $artist }
 album-sub-year = アルバム · { $artist } · { $year }
 playlist-sub-full = プレイリスト · { $author } · { $detail }
@@ -350,7 +352,9 @@ lyrics-translate-hint = 各行の下に Google 翻訳による自動翻訳を表
 lyrics-translate-default = 既定の翻訳言語
 lyrics-translate-app-language = アプリの言語（{ $lang }）
 lyrics-translate-default-pick = 既定（{ $lang }）
-lyrics-translate-unavailable = 現在、翻訳を利用できません。オフにしてもう一度オンにすると再試行します。
+lyrics-translate-offline = 翻訳を利用できません: Google 翻訳に接続できません。1 分後に再試行します。
+lyrics-translate-refused = 翻訳を利用できません: Google 翻訳がリクエストを拒否しました（多くはリクエストが多すぎるため）。1 分後に再試行します。
+lyrics-translate-unreadable = 翻訳を利用できません: Google 翻訳の応答を読み取れません。1 分後に再試行します。
 np-translate = 翻訳
 np-translate-language = 翻訳先
 comments-loading = コメントを読み込んでいます…
@@ -652,4 +656,3 @@ info-audience = 視聴者
 info-views = 視聴回数
 info-subscribers = チャンネル登録者数
 info-about = 情報
-info-close = 閉じる

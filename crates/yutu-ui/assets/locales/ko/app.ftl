@@ -42,7 +42,6 @@ done-button = 완료
 add-to-playlist = 재생목록에 추가
 save-search = 재생목록 검색
 save-no-match = "{ $query }"와(과) 일치하는 재생목록이 없습니다
-save-done = 완료
 
 ## Navigation & sidebar
 
@@ -161,6 +160,9 @@ filter-songs = 노래
 filter-albums = 앨범
 filter-artists = 아티스트
 filter-playlists = 재생목록
+filter-videos = 동영상
+filter-community-playlists = 커뮤니티 재생목록
+filter-featured-playlists = 추천 재생목록
 album-sub = 앨범 · { $artist }
 album-sub-year = 앨범 · { $artist } · { $year }
 playlist-sub-full = 재생목록 · { $author } · { $detail }
@@ -350,7 +352,9 @@ lyrics-translate-hint = 각 줄 아래에 Google 번역이 자동으로 만든 �
 lyrics-translate-default = 기본 번역 언어
 lyrics-translate-app-language = 앱 언어({ $lang })
 lyrics-translate-default-pick = 기본값({ $lang })
-lyrics-translate-unavailable = 지금은 번역을 사용할 수 없습니다. 껐다가 다시 켜서 재시도하세요.
+lyrics-translate-offline = 번역을 사용할 수 없음: Google 번역에 연결할 수 없습니다. 1분 후 다시 시도합니다.
+lyrics-translate-refused = 번역을 사용할 수 없음: Google 번역이 요청을 거부했습니다(대개 요청이 너무 많을 때). 1분 후 다시 시도합니다.
+lyrics-translate-unreadable = 번역을 사용할 수 없음: Google 번역의 응답을 읽을 수 없습니다. 1분 후 다시 시도합니다.
 np-translate = 번역
 np-translate-language = 번역 언어
 comments-loading = 댓글을 불러오는 중…
@@ -652,4 +656,3 @@ info-audience = 시청자층
 info-views = 조회수
 info-subscribers = 구독자
 info-about = 정보
-info-close = 닫기

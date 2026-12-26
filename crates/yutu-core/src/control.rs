@@ -33,12 +33,17 @@ pub enum Command {
     Page,
     /// Run a search and show the search page.
     Search(String),
+    /// Pick a search filter chip (one of [`SEARCH_FILTERS`]).
+    SearchFilter(String),
     /// Play a track by id (replaces the queue, like a row click).
     Play(String),
     /// Play the nth track (0-based) of the current search results.
     PlayResult(usize),
     /// Play a playlist from its first track.
     PlayPlaylist(String),
+    /// Add every song of a playlist (own or public) to the queue;
+    /// `true` inserts them right after the song playing.
+    QueuePlaylist(String, bool),
     /// Start a radio mix seeded by a track id.
     Radio(String),
     Pause,
@@ -281,10 +286,14 @@ pub enum SaveToArg {
     Song(Option<String>),
     /// An album id or route.
     Album(String),
+    /// A playlist id (own or public).
+    Playlist(String),
     /// Filter the open dialog's playlists.
     Filter(String),
     Add(String),
     Remove(String),
+    /// Create a playlist holding the dialog's target.
+    New(String),
     /// The open dialog's state (target, filter, playlists).
     Show,
     Close,
@@ -310,6 +319,18 @@ pub enum RepeatArg {
 }
 
 /// Command list for `ctl help` (one line per command).
+/// Search filter chip names `search-filter` takes (the UI's own
+/// `ctl` spellings, also reported by `state`).
+pub const SEARCH_FILTERS: [&str; 7] = [
+    "all",
+    "songs",
+    "videos",
+    "albums",
+    "artists",
+    "playlists",
+    "featured",
+];
+
 pub const HELP: &str = "\
 yutu-mux ctl <command> [args]   (start the app with --control or YUTU_CONTROL=1)
 
@@ -323,9 +344,11 @@ Inspect:
 
 Playback:
   search <query...>        search and open the results page
+  search-filter <name>     all|songs|videos|albums|artists|playlists|featured
   play <track-id>          play a track (replaces the queue)
   play-result <n>          play the nth search result (0-based)
   play-playlist <id>       play a playlist
+  queue-playlist <id> [next]  queue a playlist (next: after the song playing)
   radio <track-id>         start a radio mix
   pause | resume | toggle | stop | next | prev
   seek <seconds>           absolute position
@@ -405,8 +428,10 @@ UI:
   info show|close          the open info dialog, or close it
   save-to [song [id]]      Add to playlist dialog (default: the song playing)
   save-to album <id>       Add to playlist dialog for an album
+  save-to playlist <id>    Add to playlist dialog for a playlist's songs
   save-to filter [text]    search the open dialog's playlists
   save-to add|remove <playlist>      press a row (playlist id or title)
+  save-to new <title>      new playlist holding the dialog's song or album
   save-to show|close       the open dialog's playlists, or close it
   quit                     save the session and close the app
 
@@ -455,9 +480,27 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
             }
             Command::Search(q)
         }
+        "search-filter" => {
+            let name = need(args, 1, "filter name")?.to_ascii_lowercase();
+            if !SEARCH_FILTERS.contains(&name.as_str()) {
+                return Err(format!(
+                    "unknown search filter `{name}` ({})",
+                    SEARCH_FILTERS.join("|")
+                ));
+            }
+            Command::SearchFilter(name)
+        }
         "play" => Command::Play(need(args, 1, "track id")?.into()),
         "play-result" => Command::PlayResult(num(need(args, 1, "result index")?, "index")?),
         "play-playlist" => Command::PlayPlaylist(need(args, 1, "playlist id")?.into()),
+        "queue-playlist" => Command::QueuePlaylist(
+            need(args, 1, "playlist id")?.into(),
+            match args.get(2).map(|s| s.to_ascii_lowercase()).as_deref() {
+                None => false,
+                Some("next") => true,
+                Some(other) => return Err(format!("unknown queue-playlist option `{other}` (next)")),
+            },
+        ),
         "radio" => Command::Radio(need(args, 1, "track id")?.into()),
         "pause" => Command::Pause,
         "resume" => Command::Resume,
@@ -753,21 +796,24 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
                     SaveToArg::Song(args.get(2).map(|s| s.to_string()).filter(|s| !s.is_empty()))
                 }
                 Some("filter" | "search") => SaveToArg::Filter(args[2..].join(" ")),
-                Some(kind @ ("album" | "add" | "remove")) => {
+                Some(kind @ ("album" | "playlist" | "add" | "remove" | "new")) => {
                     let what = args[2..].join(" ").trim().to_string();
                     if what.is_empty() {
                         return Err(format!(
                             "missing {}",
-                            if kind == "album" {
-                                "album id"
-                            } else {
-                                "playlist"
+                            match kind {
+                                "album" => "album id",
+                                "playlist" => "playlist id",
+                                "new" => "playlist title",
+                                _ => "playlist",
                             }
                         ));
                     }
                     match kind {
                         "album" => SaveToArg::Album(what),
+                        "playlist" => SaveToArg::Playlist(what),
                         "add" => SaveToArg::Add(what),
+                        "new" => SaveToArg::New(what),
                         _ => SaveToArg::Remove(what),
                     }
                 }
@@ -775,7 +821,7 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
                 Some("close") => SaveToArg::Close,
                 Some(other) => {
                     return Err(format!(
-                        "unknown save-to action `{other}` (song|album|filter|add|remove|show|close)"
+                        "unknown save-to action `{other}` (song|album|playlist|filter|add|remove|new|show|close)"
                     ))
                 }
             },
@@ -1063,6 +1109,21 @@ mod tests {
             Ok(Command::SaveTo(SaveToArg::Album("MPREb_x".into())))
         );
         assert_eq!(
+            parse_command(&words("save-to playlist PLx")),
+            Ok(Command::SaveTo(SaveToArg::Playlist("PLx".into())))
+        );
+        assert!(parse_command(&words("save-to playlist")).is_err());
+        assert_eq!(
+            parse_command(&words("queue-playlist PLx")),
+            Ok(Command::QueuePlaylist("PLx".into(), false))
+        );
+        assert_eq!(
+            parse_command(&words("queue-playlist PLx next")),
+            Ok(Command::QueuePlaylist("PLx".into(), true))
+        );
+        assert!(parse_command(&words("queue-playlist")).is_err());
+        assert!(parse_command(&words("queue-playlist PLx later")).is_err());
+        assert_eq!(
             parse_command(&words("save-to add Night chill")),
             Ok(Command::SaveTo(SaveToArg::Add("Night chill".into())))
         );
@@ -1070,6 +1131,11 @@ mod tests {
             parse_command(&words("save-to remove u3")),
             Ok(Command::SaveTo(SaveToArg::Remove("u3".into())))
         );
+        assert_eq!(
+            parse_command(&words("save-to new Gym mix")),
+            Ok(Command::SaveTo(SaveToArg::New("Gym mix".into())))
+        );
+        assert!(parse_command(&words("save-to new")).is_err());
         assert_eq!(
             parse_command(&words("save-to filter")),
             Ok(Command::SaveTo(SaveToArg::Filter(String::new())))
@@ -1277,6 +1343,12 @@ mod tests {
             parse_command(&words("autoplay")),
             Ok(Command::Autoplay(None))
         );
+        assert_eq!(
+            parse_command(&words("search-filter Featured")),
+            Ok(Command::SearchFilter("featured".into()))
+        );
+        assert!(parse_command(&words("search-filter podcasts")).is_err());
+        assert!(parse_command(&words("search-filter")).is_err());
         assert!(parse_command(&words("lyrics")).is_err());
         assert_eq!(
             parse_command(&words("home reload")),
@@ -1382,6 +1454,7 @@ mod tests {
             "search",
             "play-result",
             "play-playlist",
+            "queue-playlist",
             "radio",
             "seek",
             "volume",
@@ -1422,9 +1495,11 @@ mod tests {
             "home chip",
             "hide-explicit",
             "autoplay",
+            "search-filter",
             "recognize",
             "info album",
             "save-to album",
+            "save-to playlist",
             "quit",
             "sign-in",
         ] {

@@ -1467,7 +1467,8 @@ impl AppState {
                         &Self::artist_album_sub(&t.artist, t.album.as_deref()),
                         14,
                         tk().text,
-                        self.is_explicit(t)
+                        self.is_explicit(t),
+                        Some(&t.artist)
                     ),
                     song_meta_text(self.row_plays(t), self.track_secs(t)),
                     heart,
@@ -1956,11 +1957,7 @@ impl AppState {
         album_id: &str,
     ) -> iced::Task<Message> {
         let title = self.resolve_album_title(album_id);
-        let tracks: Vec<Track> = self
-            .album_display_tracks(album_id)
-            .iter()
-            .map(|t| self.resolve_for_play_mem(t))
-            .collect();
+        let tracks = self.album_display_tracks(album_id);
         if tracks.is_empty() {
             // Tracklist still on its way (instant menus): the add waits
             // for it, or says why it cannot run.
@@ -1970,6 +1967,21 @@ impl AppState {
                 true,
             );
         }
+        self.add_tracks_to_playlist(playlist_id, &title, tracks)
+    }
+
+    /// Add every song of a source (album or another playlist, titled
+    /// `title`) to a playlist, skipping songs it already holds.
+    pub(crate) fn add_tracks_to_playlist(
+        &mut self,
+        playlist_id: &str,
+        title: &str,
+        tracks: Vec<Track>,
+    ) -> iced::Task<Message> {
+        let tracks: Vec<Track> = tracks
+            .iter()
+            .map(|t| self.resolve_for_play_mem(t))
+            .collect();
         let playlist_id = yutu_core::canonical_playlist_id(playlist_id);
         let mut syncs: Vec<iced::Task<Message>> = Vec::new();
         let list_title;
@@ -2016,10 +2028,10 @@ impl AppState {
             }
         }
         self.status = if added == 0 {
-            self.language.already_in_playlist(&title, &list_title)
+            self.language.already_in_playlist(title, &list_title)
         } else {
             self.language
-                .album_added_to_playlist(&title, &list_title, added)
+                .album_added_to_playlist(title, &list_title, added)
         };
         self.publish_mpris();
         syncs
@@ -2170,6 +2182,47 @@ impl AppState {
             self.status = self.language.needs_innertube_playlists();
         }
         iced::Task::batch(tasks)
+    }
+
+    /// Store a landed public playlist tracklist (page or menu fetch):
+    /// status lines only for the page being watched.
+    pub(crate) fn remote_playlist_loaded(
+        &mut self,
+        id: String,
+        result: Result<Vec<Track>, String>,
+        watching: bool,
+    ) -> iced::Task<Message> {
+        match result {
+            Ok(tracks) => {
+                let ids = self.merge_live_tracks(tracks);
+                if ids.is_empty() {
+                    if self.route == Route::RemotePlaylist(id.clone()) {
+                        let label = self.search_playlist_label(&id);
+                        self.status = self.language.playlist_nothing_playable(&label);
+                    }
+                } else {
+                    let _ = Self::capped_detail_insert(
+                        &mut self.remote_playlist_live,
+                        &mut self.remote_playlist_live_order,
+                        id.clone(),
+                        ids,
+                    );
+                    if self.route == Route::RemotePlaylist(id) {
+                        return self.ensure_visible_tasks();
+                    }
+                }
+            }
+            Err(e) => {
+                yutu_core::app_log::warn(
+                    "live-detail",
+                    format_args!("playlist tracklist failed: {id} ({e})"),
+                );
+                if watching && self.route == Route::RemotePlaylist(id) {
+                    self.status = self.failure_line(self.language.fail_live_playlist(), &e);
+                }
+            }
+        }
+        iced::Task::none()
     }
 
     /// Play one search-result playlist: fetch its tracks live first

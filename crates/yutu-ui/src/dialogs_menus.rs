@@ -45,14 +45,13 @@ impl AppState {
     /// the create dialog seeded with the queue and autoplay songs, so a
     /// mix or radio can be kept. Same height as the Clear pill.
     pub(crate) fn save_queue_button(&self) -> iced::Element<'_, Message> {
-        use iced::widget::{button, container, text, tooltip};
-        let btn = button(
-            container(btn_icon("list-plus", 16.0, tk().text_muted)).center_y(iced::Length::Fill),
-        )
-        .style(icon_hover)
-        .on_press(Message::OpenSaveQueue)
-        .padding([0, 8])
-        .height(iced::Length::Fixed(PILL_H));
+        use iced::widget::{container, text, tooltip};
+        // A circle like the other round icon buttons (`PILL_H` square).
+        let btn = round_button(
+            btn_icon("list-plus", 16.0, tk().text_muted),
+            icon_hover,
+            Message::OpenSaveQueue,
+        );
         tooltip(
             btn,
             container(text(self.language.save_queue()).size(12).color(tk().text))

@@ -233,6 +233,9 @@ impl AppState {
             home_backdrop: crate::home_backdrop::HomeGradient::random().glow(),
             lava_t: 0.0,
             lava_at: None,
+            live_vis_t: 0.0,
+            live_vis_at: None,
+            live_vis_drawn: std::cell::Cell::new(false),
             main_focused: true,
             artist_pages_order: Vec::new(),
             artist_page_loading: None,
@@ -889,6 +892,15 @@ impl AppState {
         } else {
             iced::Subscription::none()
         };
+        // Live song visualizer (cards, album row): only while it moves.
+        let live_vis = if self.live_vis_running() {
+            iced::time::every(std::time::Duration::from_millis(
+                crate::live_vis::LIVE_VIS_TICK_MS,
+            ))
+            .map(Message::LiveVisTick)
+        } else {
+            iced::Subscription::none()
+        };
         let anim = if self.animating() {
             iced::time::every(std::time::Duration::from_millis(ANIM_TICK_MS))
                 .map(|_| Message::Animate)
@@ -1055,6 +1067,7 @@ impl AppState {
             events,
             anim,
             lava,
+            live_vis,
             frames,
             focus,
             settings_esc,

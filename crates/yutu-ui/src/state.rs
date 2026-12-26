@@ -213,8 +213,8 @@ pub(crate) struct PlaylistHead<'a> {
 }
 
 /// Click behavior for a numbered song row: plain `PlayNow`, or play
-/// from here (artists/albums: the clicked song plus the suffix
-/// behind it; playlists: the whole list, starting at the click)
+/// from here (artists: the clicked song plus the suffix behind it;
+/// albums and playlists: the whole list, starting at the click)
 /// anchored at a list position. The route id re-resolves
 /// the displayed list at click time, so live arrivals between render
 /// and click still queue what the row showed.
@@ -275,17 +275,49 @@ pub(crate) struct PlaylistEntry {
     pub(crate) occurrence: usize,
 }
 
-/// Search page type filter (chip row above the results). The backend
-/// returns songs, albums, artists and community playlists, so those
-/// are the only chips: no empty categories.
+/// Search page type filter (chip row above the results). The row
+/// follows YouTube Music's own chips for the query (their order, only
+/// kinds the app lists), else this fixed set (see `search_chip_row`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum SearchFilter {
     #[default]
     All,
     Songs,
+    Videos,
     Albums,
     Artists,
+    /// Community playlists.
     Playlists,
+    /// YouTube Music's own playlists.
+    FeaturedPlaylists,
+}
+
+impl SearchFilter {
+    /// The filter behind one of YouTube Music's chips.
+    pub(crate) fn from_chip(kind: yutu_core::SearchChipKind) -> Self {
+        use yutu_core::SearchChipKind as K;
+        match kind {
+            K::Songs => Self::Songs,
+            K::Videos => Self::Videos,
+            K::Albums => Self::Albums,
+            K::Artists => Self::Artists,
+            K::CommunityPlaylists => Self::Playlists,
+            K::FeaturedPlaylists => Self::FeaturedPlaylists,
+        }
+    }
+
+    /// `ctl` spelling (`search-filter <name>`, `state`'s filter).
+    pub(crate) fn ctl_name(self) -> &'static str {
+        match self {
+            Self::All => "all",
+            Self::Songs => "songs",
+            Self::Videos => "videos",
+            Self::Albums => "albums",
+            Self::Artists => "artists",
+            Self::Playlists => "playlists",
+            Self::FeaturedPlaylists => "featured",
+        }
+    }
 }
 
 /// Own-playlist sort pick (PlaylistDetail header): display-only except
@@ -624,6 +656,20 @@ pub enum AlbumMenuAction {
     AddToPlaylist(String),
 }
 
+/// Playlist menu action for the entries that work on any playlist
+/// (own or public): same instant-menu rule as albums, a public list
+/// whose songs are not fetched yet waits for them (see [`PendingMenu`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PlaylistMenuAction {
+    /// Insert every song right after the one playing.
+    Next,
+    /// Append every song to the queue.
+    Queue,
+    /// Add every song to this playlist (Add to playlist dialog: the
+    /// dialog stays open for more adds).
+    AddToPlaylist(String),
+}
+
 /// Artist menu action, same instant-menu rule: songs (Shuffle, Start
 /// mix) or the page's feedback token (Don't recommend) are waited for.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -646,6 +692,10 @@ pub(crate) enum PendingMenu {
     Artist {
         id: String,
         action: ArtistMenuAction,
+    },
+    Playlist {
+        id: String,
+        action: PlaylistMenuAction,
     },
 }
 
@@ -1232,6 +1282,11 @@ pub enum Message {
         result: Result<(), String>,
     },
     OpenSearchPlaylistMenu(String),
+    /// Playlist menu entry that works on any playlist (own or public).
+    PlaylistMenu {
+        id: String,
+        action: PlaylistMenuAction,
+    },
     /// Play a playlist from the top (clears the queue first).
     PlayPlaylist(String),
     /// Append a whole playlist to the queue (never interrupts).
@@ -1265,6 +1320,8 @@ pub enum Message {
     MainFocus(bool),
     /// One Home glow lava lamp frame (`home_backdrop.rs`).
     LavaTick,
+    /// Live song visualizer frame (cards, album row).
+    LiveVisTick(std::time::Instant),
     WindowResized(iced::Size),
     /// Context menu: jump to this track's album/artist detail.
     OpenTrackAlbum(String),

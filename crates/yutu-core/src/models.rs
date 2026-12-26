@@ -251,7 +251,15 @@ pub struct SearchResults {
     pub tracks: Vec<Track>,
     pub albums: Vec<Album>,
     pub artists: Vec<Artist>,
+    /// Community playlists (the web's "Community playlists" tab).
     pub playlists: Vec<PlaylistHit>,
+    /// The Videos tab (music videos and uploads). Missing on older
+    /// caches.
+    #[serde(default)]
+    pub videos: Vec<Track>,
+    /// The "Featured playlists" tab (YouTube Music's own lists).
+    #[serde(default)]
+    pub featured_playlists: Vec<PlaylistHit>,
 }
 
 /// One community playlist search hit: id + title + author + a detail
@@ -513,6 +521,30 @@ pub struct SearchAll {
     pub albums: Vec<Album>,
     pub playlists: Vec<PlaylistHit>,
     pub mixed: Vec<MixedRef>,
+    /// The filter chips above the results, in the server's order for
+    /// this query (it puts the likeliest kind first). Only kinds the
+    /// app can list; empty on older caches and failed parses.
+    #[serde(default)]
+    pub chips: Vec<SearchChipKind>,
+    /// Songs the top result card lists under itself (an artist's top
+    /// songs, a video's other versions), in card order. Kept apart
+    /// from `tracks`/`mixed`: they belong to the card, not the list.
+    #[serde(default)]
+    pub top_tracks: Vec<Track>,
+}
+
+/// One search filter chip kind (the web's chip row: Songs, Videos,
+/// Albums, ...). Read from each chip's `params`, never its label (the
+/// label is localized). Episodes, podcasts and profiles are not music
+/// the app lists, so they never become a chip.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum SearchChipKind {
+    Songs,
+    Videos,
+    Albums,
+    Artists,
+    CommunityPlaylists,
+    FeaturedPlaylists,
 }
 
 /// Persisted playback session: the queue as track ids in order, the

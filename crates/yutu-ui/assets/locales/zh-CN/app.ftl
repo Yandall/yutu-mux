@@ -42,7 +42,6 @@ done-button = 完成
 add-to-playlist = 添加到播放列表
 save-search = 搜索播放列表
 save-no-match = 没有与“{ $query }”匹配的播放列表
-save-done = 完成
 
 ## Navigation & sidebar
 
@@ -161,6 +160,9 @@ filter-songs = 歌曲
 filter-albums = 专辑
 filter-artists = 音乐人
 filter-playlists = 播放列表
+filter-videos = 视频
+filter-community-playlists = 社区播放列表
+filter-featured-playlists = 精选播放列表
 album-sub = 专辑 · { $artist }
 album-sub-year = 专辑 · { $artist } · { $year }
 playlist-sub-full = 播放列表 · { $author } · { $detail }
@@ -350,7 +352,9 @@ lyrics-translate-hint = 在每行下方显示由 Google 翻译自动生成的译
 lyrics-translate-default = 默认翻译语言
 lyrics-translate-app-language = 应用语言（{ $lang }）
 lyrics-translate-default-pick = 默认（{ $lang }）
-lyrics-translate-unavailable = 翻译暂时不可用。请关闭再打开此选项以重试。
+lyrics-translate-offline = 翻译不可用：无法连接 Google 翻译。将在一分钟后重试。
+lyrics-translate-refused = 翻译不可用：Google 翻译拒绝了请求（通常是请求过多）。将在一分钟后重试。
+lyrics-translate-unreadable = 翻译不可用：无法读取 Google 翻译的回复。将在一分钟后重试。
 np-translate = 翻译
 np-translate-language = 翻译为
 comments-loading = 正在加载评论…
@@ -652,4 +656,3 @@ info-audience = 受众
 info-views = 观看次数
 info-subscribers = 订阅者
 info-about = 简介
-info-close = 关闭

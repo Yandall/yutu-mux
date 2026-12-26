@@ -33,6 +33,13 @@ const NP_MENU_W: f32 = 300.0;
 /// Widest control beside an options label: the provider stepper (two
 /// 22px buttons, the label, 4px gaps), plus the 8px row gap.
 const NP_MENU_CONTROL_W: f32 = 2.0 * 22.0 + LYRICS_PROVIDER_LABEL_W + 2.0 * 4.0 + 8.0;
+/// Warning icon beside the translate switch (14px glyph, 4px padding,
+/// 4px gap).
+const NP_TRANSLATE_ICON_W: f32 = 26.0;
+/// The translate row's fixed parts: the language button's chevron, gap
+/// and padding (14 + 4 + 12), the switch (40) and the gaps around it
+/// (4 + 8 row gap).
+const NP_TRANSLATE_FIXED_W: f32 = 30.0 + 40.0 + 12.0;
 /// Card padding, both sides.
 const NP_MENU_PAD_X: f32 = 2.0 * 14.0;
 /// Comment avatar size.
@@ -569,7 +576,8 @@ impl AppState {
                         &t.artist,
                         14,
                         if current { tk().accent } else { tk().text },
-                        self.is_explicit(t)
+                        self.is_explicit(t),
+                        Some(&t.artist)
                     ))
                     .style(row_click)
                     .on_press(play)
@@ -724,7 +732,8 @@ impl AppState {
                         &t.artist,
                         14,
                         if current { tk().accent } else { tk().text },
-                        self.is_explicit(t)
+                        self.is_explicit(t),
+                        Some(&t.artist)
                     ))
                     .padding(3)
                     .width(Fill),
@@ -792,7 +801,8 @@ impl AppState {
                         &t.artist,
                         14,
                         tk().text,
-                        self.is_explicit(t)
+                        self.is_explicit(t),
+                        Some(&t.artist)
                     ))
                     .padding(3)
                     .width(Fill),
@@ -1098,17 +1108,19 @@ impl AppState {
     /// English-sized guess).
     pub(crate) fn np_menu_width(&self) -> f32 {
         let l = self.language;
-        let widest = [
-            l.np_lyrics_provider(),
-            l.np_romaji(),
-            l.np_translate(),
-            l.np_translate_language(),
-            l.np_lyrics_size(),
-        ]
-        .iter()
-        .map(|s| crate::fonts::button_text_width(s, 13.0))
-        .fold(0.0_f32, f32::max);
-        NP_MENU_W.max((widest + NP_MENU_CONTROL_W + NP_MENU_PAD_X + 2.0).ceil())
+        let width = |s: &str| crate::fonts::button_text_width(s, 13.0);
+        let widest = [l.np_lyrics_provider(), l.np_romaji(), l.np_lyrics_size()]
+            .iter()
+            .map(|s| width(s) + NP_MENU_CONTROL_W)
+            .fold(0.0_f32, f32::max);
+        // The translate row: warning icon room, the language button
+        // (its name at 12px, chevron, padding) and the switch.
+        let lang = yutu_core::lyrics_translate::language_label(self.translate_lang());
+        let translate = width(&l.np_translate())
+            + NP_TRANSLATE_ICON_W
+            + crate::fonts::button_text_width(lang, 12.0)
+            + NP_TRANSLATE_FIXED_W;
+        NP_MENU_W.max((widest.max(translate) + NP_MENU_PAD_X + 2.0).ceil())
     }
 
     /// Options menu: lyrics provider stepper, romaji switch,
@@ -1198,19 +1210,8 @@ impl AppState {
         );
         #[cfg(feature = "lyrics")]
         {
-            rows.extend(self.translate_menu_rows(&|label, control| line(label, control).into()));
-            if self
-                .queue
-                .current()
-                .is_some_and(|t| self.translate.on && self.translate_failed_for(&t.id))
-            {
-                rows.push(
-                    text(self.language.lyrics_translate_unavailable())
-                        .size(12)
-                        .color(tk().text_muted)
-                        .into(),
-                );
-            }
+            let song = self.queue.current().map(|t| t.id.as_str());
+            rows.push(self.translate_menu_row(song, &|label, control| line(label, control).into()));
         }
         rows.push(line(self.language.np_lyrics_size(), sizes).into());
         // The playing song's own actions below a divider (Lyrics left

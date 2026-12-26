@@ -257,6 +257,17 @@
   remix, cover etc. never replace a plain video, weak matches keep the
   video. The server create sends the resolved ids (batched), never a
   `sourcePlaylistId` copy (that would bring the videos back).
+- **Search page** (`search.rs` `all_plan`, `views_search.rs`): chips
+  are YouTube Music's own for the query (`SearchAll.chips`, kind read
+  from each chip's `params`, server order, only kinds the app lists;
+  fixed row on old caches). All tab: top result beside its songs
+  (`SearchAll.top_tracks`, the card's own rows, topped up with song
+  rows) from `SEARCH_SPLIT_MIN`, stacked below it; then one section per
+  kind in the order the server ranked each kind's best hit, each with
+  Show all. View and art slots (`search_all_art_slots`) read the same
+  plan: change one, change both. The page glows with the top result.
+  The answer for the query on screen shows whole (never narrowed);
+  clearing the box keeps the last results until the next search.
 - **Search history** (`yutu_core::raw_suggest`): suggestions are a raw
   `get_search_suggestions` as the session; history rows carry their
   `feedback` token, and the trash button sends it (account-side, never
@@ -349,17 +360,23 @@
   `⋮` menu, `ctl lyrics translate`). Language: the menu's pick for
   this run (`lang_override`, its own list page, `ctl lyrics
   translate-lang`), else the Settings default (`lyrics_translate_lang`,
-  empty = the app language via `target_for_ui_language`). Google
-  Translate's free anonymous `gtx` endpoint, lines joined by newlines
-  in one POST per batch, a misaligned answer retried line by line;
-  only the lyric text and target go out. One job at a time, only for
-  the lyrics on screen, started after every update
-  (`translate_job_task`), never in `view`; a failure rests those
-  lyrics until the switch or language changes. Lines already in the
-  target language get none. The note under a verse is romaji then
-  translation (`lyric_note`, one `\n` between, `note_breaks` breaks
-  each part alone, `note_sung_levels` keeps the translation lit), so
-  every lyrics view and row height counts it.
+  empty = the app language via `target_for_ui_language`). The menu
+  keeps it to one row (`translate_menu_row`: label, warning icon when
+  the last job failed with the reason in its tooltip, language button,
+  switch); `np_menu_width` measures it. Google Translate's free
+  anonymous `gtx` endpoint, lines joined by newlines in one POST per
+  batch, a misaligned answer split in halves until the parts line up
+  (never one request per line: Google rate limits); only the lyric
+  text and target go out. One job at a time, only for the lyrics on
+  screen, started after every update (`translate_job_task`), never in
+  `view`; a failure (`TranslateError`: network, refused, unreadable)
+  rests those lyrics `TRANSLATE_RETRY_SECS`, or until the switch or
+  language changes. Lines already in the target language get none.
+  The note under a verse is romaji then translation (`lyric_note`, one
+  `\n` between, `note_breaks` breaks each part alone,
+  `note_sung_levels` keeps the translation lit), so every lyrics view
+  and row height counts it. The dropdown forwards its menu's own
+  overlays (tooltips in menus show).
 - **Word-by-word lyrics** (`karaoke.rs`): lines with `words` (their
   texts joined always spell the line) sweep only on the current verse:
   a soft edge `KARAOKE_EDGE_CHARS` wide fills the sung word like a
@@ -646,6 +663,14 @@
   dialogs (sign-out) stack above it; Esc closes an open dropdown in
   it first. New settings add a
   `SettingItem` (keywords included); `ctl settings`, `ctl account-menu`.
+- **Live song visualizer** (`live_vis.rs`): the live song's art dims
+  under small white bars wherever it shows (`live_art`: song cards,
+  `art_play_button` rows, playlist/history rows, the top search result;
+  hover keeps the play overlay); the album page's live row shows accent
+  bars in place of its number. Decorative (no audio read). One clock
+  (`live_vis_t`) ticks only while the last main frame drew one
+  (`live_vis_drawn`, reset in `view`) and the song plays, like the lava
+  lamp; paused, the bars rest. New song art sites use `live_art`.
 - **MPRIS**: `PlayerCommand` inbox drained on Tick (≤0.5s lag) +
   1Hz `PropertiesChanged` watch loop with `Rate`. Must support
   play/pause/next/prev/seek/volume/shuffle/loop and track the timeline.

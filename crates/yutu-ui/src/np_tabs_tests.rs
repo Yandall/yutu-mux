@@ -361,7 +361,23 @@ fn clicks_on_blank_menu_areas_keep_menus_open() {
     let _ = s.update(Message::OpenContext(SONG.into()));
     assert!(s.context_menu.is_some());
     let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), SIZE, s.view());
-    let _ = sim.click("Queen");
+    // Artist names elsewhere on the page are links too: aim at the
+    // menu's own (plain) one, the last drawn.
+    let mut header = None;
+    let _ = sim.find(|c: iced_test::selector::Candidate<'_>| -> Option<()> {
+        if let iced_test::selector::Candidate::Text {
+            content, bounds, ..
+        } = c
+        {
+            if content == "Queen" {
+                header = Some(bounds);
+            }
+        }
+        None
+    });
+    let header = header.expect("menu header artist");
+    sim.point_at(header.center());
+    let _ = sim.simulate(iced_test::simulator::click());
     let msgs: Vec<Message> = sim.into_messages().collect();
     assert!(
         !msgs.iter().any(|m| matches!(m, Message::CloseContext)),

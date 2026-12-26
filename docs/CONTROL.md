@@ -30,6 +30,7 @@ There is no TCP listener and no Windows support.
 yutu-mux ctl ping
 yutu-mux ctl state                       # route, now playing, position, window
 yutu-mux ctl --wait search daft punk     # waits, then prints the results
+yutu-mux ctl search-filter videos        # pick a filter chip (all|songs|videos|albums|artists|playlists|featured)
 yutu-mux ctl play-result 0
 yutu-mux ctl seek 60
 yutu-mux ctl settings appearance         # Settings dialog on a section (bare: last one)
@@ -73,7 +74,10 @@ yutu-mux ctl info artist UCiMhD4jzUqG-IgPzUmmytRQ   # artist info (album <id> to
 yutu-mux ctl info show                   # what the open info dialog loaded
 yutu-mux ctl save-to                     # Add to playlist dialog for the song playing
 yutu-mux ctl save-to add "Night chill"   # add it to a playlist (id or title; remove too)
+yutu-mux ctl save-to new "Gym mix"       # new playlist already holding it
 yutu-mux ctl save-to show                # the dialog's playlists and what is saved
+yutu-mux ctl save-to playlist PLabc      # Add to playlist dialog for a playlist's songs
+yutu-mux ctl queue-playlist PLabc next   # a playlist's songs after the song playing
 yutu-mux ctl sign-in                     # open the Sign in with Google window
 yutu-mux ctl search-history              # recent searches under the empty box
 yutu-mux ctl search-history remove queen # remove a search from your history

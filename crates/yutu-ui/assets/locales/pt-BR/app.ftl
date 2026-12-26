@@ -42,7 +42,6 @@ done-button = Concluído
 add-to-playlist = Adicionar à playlist
 save-search = Pesquisar playlists
 save-no-match = Nenhuma playlist corresponde a "{ $query }"
-save-done = Concluído
 
 ## Navigation & sidebar
 
@@ -181,6 +180,9 @@ filter-songs = Músicas
 filter-albums = Álbuns
 filter-artists = Artistas
 filter-playlists = Playlists
+filter-videos = Vídeos
+filter-community-playlists = Playlists da comunidade
+filter-featured-playlists = Playlists em destaque
 album-sub = Álbum · { $artist }
 album-sub-year = Álbum · { $artist } · { $year }
 playlist-sub-full = Playlist · { $author } · { $detail }
@@ -394,7 +396,9 @@ lyrics-translate-hint = Mostra uma tradução sob cada verso, feita automaticame
 lyrics-translate-default = Idioma padrão da tradução
 lyrics-translate-app-language = Idioma do app ({ $lang })
 lyrics-translate-default-pick = Padrão ({ $lang })
-lyrics-translate-unavailable = A tradução não está disponível agora. Desative e ative de novo para tentar outra vez.
+lyrics-translate-offline = Tradução indisponível: não foi possível conectar ao Google Tradutor. Nova tentativa em um minuto.
+lyrics-translate-refused = Tradução indisponível: o Google Tradutor recusou o pedido (geralmente por excesso de pedidos). Nova tentativa em um minuto.
+lyrics-translate-unreadable = Tradução indisponível: não foi possível ler a resposta do Google Tradutor. Nova tentativa em um minuto.
 np-translate = Traduzir
 np-translate-language = Traduzir para
 comments-loading = Carregando comentários…
@@ -711,4 +715,3 @@ info-audience = Público
 info-views = Visualizações
 info-subscribers = Inscritos
 info-about = Sobre
-info-close = Fechar

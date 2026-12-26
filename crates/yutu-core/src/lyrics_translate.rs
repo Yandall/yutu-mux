@@ -4,8 +4,9 @@
 //! - One request per batch of lines: the lines go joined by newlines
 //!   (POST form body, so long lyrics never hit a URL cap) and come back
 //!   in the same order, one translated line per sent line. A batch whose
-//!   line count comes back different is retried line by line, so a
-//!   merged or split sentence never shifts every line after it.
+//!   line count comes back different is split in halves until the
+//!   parts line up (a few requests, never one per line), so a merged or
+//!   split sentence never shifts every line after it.
 //! - No key, no account, no cookies: the same anonymous `gtx` client
 //!   Google's own web widgets use. Only the lyric text and the target
 //!   language are sent.
@@ -52,13 +53,31 @@ pub const TRANSLATE_LANGUAGES: &[(&str, &str)] = &[
     ("zh-TW", "繁體中文"),
 ];
 
+/// Why a translation did not come back (the UI words it, the log
+/// keeps the detail).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TranslateError {
+    /// No answer at all (offline, DNS, TLS, timeout).
+    Network(String),
+    /// Google answered with an error status (429 = too many requests).
+    Refused(u16),
+    /// An answer this code cannot read.
+    Answer(String),
+}
+
+impl std::fmt::Display for TranslateError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            TranslateError::Network(e) => write!(f, "translate request failed: {e}"),
+            TranslateError::Refused(code) => write!(f, "translate answered HTTP {code}"),
+            TranslateError::Answer(e) => write!(f, "translate answer unreadable: {e}"),
+        }
+    }
+}
+
 /// Most characters sent in one request (the endpoint refuses very long
 /// bodies; lyrics rarely need more than one batch).
 pub const MAX_BATCH_CHARS: usize = 4000;
-
-/// Most lines retried one by one after a batch came back misaligned.
-#[cfg(feature = "lyrics")]
-const MAX_SINGLE_LINES: usize = 150;
 
 /// The offered code matching `code` (case-insensitive), or `None`.
 pub fn known_language(code: &str) -> Option<&'static str> {
@@ -129,13 +148,13 @@ pub fn batches(lines: &[String]) -> Vec<Vec<String>> {
 /// The translated text and detected source language of one `gtx`
 /// answer: `[[["translated", "original", ...], ...], null, "en", ...]`.
 /// Segments are joined back as sent (they keep the newlines).
-pub fn parse_response(body: &str) -> Result<(String, String), String> {
+pub fn parse_response(body: &str) -> Result<(String, String), TranslateError> {
     let v: serde_json::Value =
-        serde_json::from_str(body).map_err(|e| format!("translate answer unreadable: {e}"))?;
+        serde_json::from_str(body).map_err(|e| TranslateError::Answer(e.to_string()))?;
     let segments = v
         .get(0)
         .and_then(|s| s.as_array())
-        .ok_or("translate answer has no text")?;
+        .ok_or_else(|| TranslateError::Answer("no text".into()))?;
     let mut text = String::new();
     for seg in segments {
         if let Some(t) = seg.get(0).and_then(|t| t.as_str()) {
@@ -151,7 +170,7 @@ pub fn parse_response(body: &str) -> Result<(String, String), String> {
 }
 
 /// One translation per sent line, or `None` when the translated text's
-/// line count differs from `sent` (the caller retries line by line).
+/// line count differs from `sent` (the caller splits the batch).
 /// Lines that come back unchanged, and every line when the source
 /// already is `target`, map to `None`.
 pub fn align_lines(
@@ -193,25 +212,26 @@ const ENDPOINT: &str = "https://translate.googleapis.com/translate_a/single";
 
 /// One `gtx` request: `(translated text, detected source language)`.
 #[cfg(feature = "lyrics")]
-async fn request(text: &str, target: &str) -> Result<(String, String), String> {
-    let client = crate::lyrics_providers::lyrics_client()?;
+async fn request(text: &str, target: &str) -> Result<(String, String), TranslateError> {
+    let client = crate::lyrics_providers::lyrics_client().map_err(TranslateError::Network)?;
     // Only offered codes go out (letters and `-`): safe in a URL as is.
-    let target = known_language(target).ok_or("unknown translation language")?;
+    let target = known_language(target)
+        .ok_or_else(|| TranslateError::Answer(format!("unknown language {target}")))?;
     let url = format!("{ENDPOINT}?client=gtx&sl=auto&tl={target}&dt=t");
     let resp = client
         .post(url)
         .form(&[("q", text)])
         .send()
         .await
-        .map_err(|e| format!("translate request failed: {e}"))?;
+        .map_err(|e| TranslateError::Network(e.to_string()))?;
     let status = resp.status();
     if !status.is_success() {
-        return Err(format!("translate answered HTTP {}", status.as_u16()));
+        return Err(TranslateError::Refused(status.as_u16()));
     }
     let body = resp
         .text()
         .await
-        .map_err(|e| format!("translate answer unreadable: {e}"))?;
+        .map_err(|e| TranslateError::Network(e.to_string()))?;
     parse_response(&body)
 }
 
@@ -221,27 +241,37 @@ async fn request(text: &str, target: &str) -> Result<(String, String), String> {
 pub async fn translate_lines(
     lines: Vec<String>,
     target: String,
-) -> Result<Vec<Option<String>>, String> {
-    let mut out: Vec<Option<String>> = Vec::with_capacity(lines.len());
+) -> Result<Vec<Option<String>>, TranslateError> {
+    let mut out: Vec<Option<String>> = vec![None; lines.len()];
+    let mut at = 0usize;
     for batch in batches(&lines) {
-        let (text, detected) = request(&batch.join("\n"), &target).await?;
-        if let Some(aligned) = align_lines(&batch, &text, &detected, &target) {
-            out.extend(aligned);
-            continue;
-        }
-        // Misaligned: one request per line (bounded), the rest stay
-        // untranslated rather than shifted.
-        for (i, line) in batch.iter().enumerate() {
-            if i >= MAX_SINGLE_LINES {
-                out.push(None);
+        // Misaligned answers split in halves until each part lines up:
+        // a few requests, never one per line (Google rate limits).
+        let mut todo = vec![(at, at + batch.len())];
+        at += batch.len();
+        while let Some((a, b)) = todo.pop() {
+            let part = &lines[a..b];
+            let (text, detected) = request(&part.join("\n"), &target).await?;
+            if b - a == 1 {
+                out[a] = if same_language(&detected, &target) {
+                    None
+                } else {
+                    keep_translation(&part[0], text.trim())
+                };
                 continue;
             }
-            let (text, detected) = request(line, &target).await?;
-            out.push(if same_language(&detected, &target) {
-                None
-            } else {
-                keep_translation(line, text.trim())
-            });
+            match align_lines(part, &text, &detected, &target) {
+                Some(aligned) => {
+                    for (slot, tr) in out[a..b].iter_mut().zip(aligned) {
+                        *slot = tr;
+                    }
+                }
+                None => {
+                    let mid = (a + b) / 2;
+                    todo.push((mid, b));
+                    todo.push((a, mid));
+                }
+            }
         }
     }
     Ok(out)
@@ -270,7 +300,7 @@ mod tests {
         let sent = s(&["Non mi tradiscon mai", "Oh yeah"]);
         let got = align_lines(&sent, "They never betray me\nOh yeah\n", "it", "en").unwrap();
         assert_eq!(got, vec![Some("They never betray me".into()), None]);
-        // A merged line misaligns: the caller retries line by line.
+        // A merged line misaligns: the caller splits the batch.
         assert_eq!(align_lines(&sent, "one line", "it", "en"), None);
         // Already in the target language: nothing to show.
         assert_eq!(

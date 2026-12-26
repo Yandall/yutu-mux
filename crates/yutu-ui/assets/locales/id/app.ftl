@@ -42,7 +42,6 @@ done-button = Selesai
 add-to-playlist = Tambahkan ke playlist
 save-search = Telusuri playlist
 save-no-match = Tidak ada playlist yang cocok dengan "{ $query }"
-save-done = Selesai
 
 ## Navigation & sidebar
 
@@ -161,6 +160,9 @@ filter-songs = Lagu
 filter-albums = Album
 filter-artists = Artis
 filter-playlists = Playlist
+filter-videos = Video
+filter-community-playlists = Playlist komunitas
+filter-featured-playlists = Playlist unggulan
 album-sub = Album · { $artist }
 album-sub-year = Album · { $artist } · { $year }
 playlist-sub-full = Playlist · { $author } · { $detail }
@@ -350,7 +352,9 @@ lyrics-translate-hint = Menampilkan terjemahan di bawah setiap baris, dibuat oto
 lyrics-translate-default = Bahasa terjemahan default
 lyrics-translate-app-language = Bahasa aplikasi ({ $lang })
 lyrics-translate-default-pick = Default ({ $lang })
-lyrics-translate-unavailable = Terjemahan tidak tersedia saat ini. Nonaktifkan lalu aktifkan lagi untuk mencoba ulang.
+lyrics-translate-offline = Terjemahan tidak tersedia: Google Terjemahan tidak dapat dijangkau. Dicoba lagi dalam satu menit.
+lyrics-translate-refused = Terjemahan tidak tersedia: Google Terjemahan menolak permintaan (biasanya terlalu banyak permintaan). Dicoba lagi dalam satu menit.
+lyrics-translate-unreadable = Terjemahan tidak tersedia: jawaban Google Terjemahan tidak dapat dibaca. Dicoba lagi dalam satu menit.
 np-translate = Terjemahkan
 np-translate-language = Terjemahkan ke
 comments-loading = Memuat komentar…
@@ -652,4 +656,3 @@ info-audience = Penonton
 info-views = Ditonton
 info-subscribers = Subscriber
 info-about = Tentang
-info-close = Tutup

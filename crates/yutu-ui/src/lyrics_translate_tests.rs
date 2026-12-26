@@ -203,15 +203,28 @@ fn a_failed_job_rests_until_the_switch_or_language_changes() {
             lang: "en".into(),
             key,
             sent: vec!["Non mi tradiscon mai".into()],
-            result: Err("translate answered HTTP 429".into()),
+            result: Err(yutu_core::lyrics_translate::TranslateError::Refused(429)),
         },
     );
     assert!(!s.translate.running);
-    assert!(s.translate_failed_for(SONG));
+    assert!(s.translate_error_for(SONG).is_some());
     assert!(s.translate_job_task().is_none(), "no retry loop");
+    // The menu row warns with the reason (no text line below it).
+    assert_eq!(
+        s.translate_error_for(SONG)
+            .map(|e| s.translate_error_text(e))
+            .as_deref(),
+        Some(s.language.lyrics_translate_refused().as_str())
+    );
+    // A minute later it tries again by itself.
+    if let Some(f) = s.translate.failed.as_mut() {
+        f.at -= std::time::Duration::from_secs(crate::lyrics_translate::TRANSLATE_RETRY_SECS + 1);
+    }
+    assert_eq!(s.translate_job_task().is_some(), cfg!(feature = "lyrics"));
+    s.translate.running = false;
     // Turning it on again is the retry (the update starts the job).
     translate(&mut s, TranslateMsg::SetOn(true));
-    assert!(!s.translate_failed_for(SONG));
+    assert!(!s.translate_error_for(SONG).is_some());
     assert_eq!(s.translate.running, cfg!(feature = "lyrics"));
 }
 
@@ -223,12 +236,12 @@ fn now_playing_menu_has_the_switch_and_a_language_page() {
     {
         let mut sim = sim_menu(&s);
         assert!(sim.find("Translate").is_ok());
-        assert!(sim.find("Translate to").is_err(), "language shows once on");
+        assert!(sim.find("Translate to").is_err(), "one row, no second line");
+        assert!(sim.find("English").is_ok(), "the language sits in the row");
     }
     translate(&mut s, TranslateMsg::SetOn(true));
     {
         let mut sim = sim_menu(&s);
-        assert!(sim.find("Translate to").is_ok());
         let _ = sim.click("English");
         let msgs: Vec<Message> = sim.into_messages().collect();
         assert!(

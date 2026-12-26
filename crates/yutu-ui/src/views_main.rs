@@ -155,13 +155,14 @@ impl AppState {
         mouse_area(
             container(
                 row![
-                    self.thumb(t),
+                    self.live_art(self.thumb(t), &t.id, ROW_ART),
                     row_button(Self::btn_track_text_single(
                         &t.title,
                         &t.artist,
                         12,
                         tk().text,
-                        self.is_explicit(t)
+                        self.is_explicit(t),
+                        Some(&t.artist)
                     ))
                     .style(row_click)
                     .on_press(Message::PlayNow(t.id.clone()))
@@ -749,7 +750,8 @@ impl AppState {
                             &t.artist,
                             14,
                             tk().text,
-                            self.is_explicit(&t)
+                            self.is_explicit(&t),
+                            None
                         ))
                         .padding(3)
                         .width(Fill),
@@ -902,7 +904,8 @@ impl AppState {
                                 &t.artist,
                                 12,
                                 tk().text,
-                                self.is_explicit(t)
+                                self.is_explicit(t),
+                                None
                             ))
                             .padding(3)
                             .width(Fill),
@@ -989,11 +992,13 @@ impl AppState {
                         .color(tk().text_muted)
                         .width(Fill),
                     self.queue_saveable().then(|| self.save_queue_button()),
-                    button(pill_label(self.language.clear_queue(self.queue.len())))
-                        .style(ghost_button)
-                        .on_press(Message::QueueClear)
-                        .padding([12, 16])
-                        .height(iced::Length::Fixed(PILL_H)),
+                    button(pill_label(
+                        self.language.clear_queue(self.clearable_queue_len())
+                    ))
+                    .style(ghost_button)
+                    .on_press(Message::QueueClear)
+                    .padding([12, 16])
+                    .height(iced::Length::Fixed(PILL_H)),
                 ]
                 .spacing(8)
                 .align_y(iced::alignment::Vertical::Center)
@@ -1273,15 +1278,15 @@ impl AppState {
                 } else {
                     tk().text_muted
                 };
-                button(ctrl_box(heart_icon(
+                let heart = button(ctrl_box(heart_icon(
                     self.liked.contains(&t.id),
                     15.0,
                     heart_color,
                 )))
                 .style(icon_hover)
                 .on_press(Message::Like(t.id.clone()))
-                .padding(6)
-                .into()
+                .padding(6);
+                with_bar_more(heart.into(), &t.id)
             }
             None => text("").size(1).into(),
         };
@@ -1321,15 +1326,15 @@ impl AppState {
                     } else {
                         tk().text_muted
                     };
-                    button(ctrl_box(heart_icon(
+                    let heart = button(ctrl_box(heart_icon(
                         self.liked.contains(&t.id),
                         15.0,
                         heart_color,
                     )))
                     .style(icon_hover)
                     .on_press(Message::Like(t.id.clone()))
-                    .padding(6)
-                    .into()
+                    .padding(6);
+                    with_bar_more(heart.into(), &t.id)
                 }
                 None => text("").size(1).into(),
             };
@@ -2725,10 +2730,29 @@ impl AppState {
             text(t.title.clone())
                 .size(24.0 * k)
                 .align_x(iced::alignment::Horizontal::Center),
-            text(t.artist.clone()).size(15.0 * k).color(tk().text_muted),
-            text(t.album.clone().unwrap_or_else(|| "Single".into()))
-                .size(12.0 * k)
-                .color(tk().text_muted),
+            // Artist and album open their pages (navigation closes the
+            // drawer); a song without an album keeps a plain label.
+            linked_line(
+                &t.artist,
+                &t.artist,
+                Message::OpenTrackArtist(t.id.clone()),
+                usize::MAX,
+            )
+            .size(15.0 * k)
+            .align_x(iced::alignment::Horizontal::Center),
+            match t.album.as_deref() {
+                Some(album) => iced::Element::from(
+                    linked_line(
+                        album,
+                        album,
+                        Message::OpenTrackAlbum(t.id.clone()),
+                        usize::MAX,
+                    )
+                    .size(12.0 * k)
+                    .align_x(iced::alignment::Horizontal::Center),
+                ),
+                None => text("Single").size(12.0 * k).color(tk().text_muted).into(),
+            },
         ]
         .spacing(8)
         .align_x(iced::alignment::Horizontal::Center);
@@ -3254,19 +3278,22 @@ impl AppState {
         art: iced::Element<'a, Message>,
         title: String,
         sub: String,
+        artist: Option<&str>,
         press: Message,
         right: Message,
     ) -> iced::Element<'a, Message> {
-        self.home_card_styled(art, title, sub, press, right, card_button)
+        self.home_card_styled(art, title, sub, artist, press, right, card_button)
     }
 
     /// [`Self::home_card`] with its own button style (see-through over
     /// the Now Playing backdrop).
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn home_card_styled<'a>(
         &'a self,
         art: iced::Element<'a, Message>,
         title: String,
         sub: String,
+        artist: Option<&str>,
         press: Message,
         right: Message,
         style: fn(&iced::Theme, iced::widget::button::Status) -> iced::widget::button::Style,
@@ -3282,10 +3309,7 @@ impl AppState {
                         btn_text(truncate_title(&title, CARD_TITLE_CHARS), 13)
                             .width(Fill)
                             .wrapping(Wrapping::None),
-                        btn_text(truncate_title(&sub, CARD_SUB_CHARS), 11)
-                            .color(tk().text_muted)
-                            .width(Fill)
-                            .wrapping(Wrapping::None),
+                        card_sub(&sub, artist),
                     ]
                     .spacing(2)
                     .width(Fill)
@@ -3327,7 +3351,8 @@ impl AppState {
                         &t.artist,
                         14,
                         tk().text,
-                        self.is_explicit(t)
+                        self.is_explicit(t),
+                        Some(&t.artist)
                     ))
                     .style(row_click)
                     .on_press(Message::PlayNow(t.id.clone()))
@@ -3467,7 +3492,11 @@ impl AppState {
                             mouse_area(
                                 row_button(
                                     column![
-                                        self.thumb_hero(t, HOME_PICK_ART),
+                                        self.live_art(
+                                            self.thumb_hero(t, HOME_PICK_ART),
+                                            &t.id,
+                                            HOME_PICK_ART,
+                                        ),
                                         column![
                                             btn_text(
                                                 truncate_title(&t.title, CARD_TITLE_CHARS),
@@ -3475,10 +3504,7 @@ impl AppState {
                                             )
                                             .width(Fill)
                                             .wrapping(Wrapping::None),
-                                            btn_text(truncate_title(&t.artist, CARD_SUB_CHARS), 11)
-                                                .color(tk().text_muted)
-                                                .width(Fill)
-                                                .wrapping(Wrapping::None),
+                                            card_sub(&t.artist, Some(&t.artist)),
                                         ]
                                         .spacing(2)
                                         .width(Fill)
@@ -3578,6 +3604,7 @@ impl AppState {
                             art,
                             p.title.clone(),
                             sub,
+                            None,
                             Message::OpenPlaylist(p.id.clone()),
                             Message::OpenPlaylistMenu(p.id.clone()),
                         )
@@ -3615,6 +3642,7 @@ impl AppState {
                             ),
                             g.title.clone(),
                             g.artist.clone(),
+                            Some(&g.artist),
                             Message::OpenAlbum(route),
                             Message::OpenHomeAlbumMenu {
                                 album: g.title.clone(),
@@ -3674,12 +3702,14 @@ impl AppState {
             }
             Route::Search => {
                 let query = self.search_query.trim().to_string();
-                // Empty query: a hint to use the bar above (never a
-                // blank page). Single characters show it too (no
-                // network fires below 2 chars for results).
+                // Empty query with nothing searched yet: a hint to use
+                // the bar above (never a blank page). Clearing the box
+                // keeps the last results (they stay until the next
+                // search). Single characters fire no network.
                 // Every branch below is page content only: the header
                 // (search input) and scroll wrapper always render.
-                let content: iced::Element<'_, Message> = if query.len() < 2 {
+                let kept = !(results_empty(&self.results) && all_empty(&self.all_results));
+                let content: iced::Element<'_, Message> = if query.len() < 2 && !kept {
                     column![text(self.language.search_hint_empty()).color(tk().text_muted),]
                         .spacing(10)
                         .into()
@@ -3692,30 +3722,9 @@ impl AppState {
                 } else {
                     let chips = self.search_filter_chips();
                     match self.search_filter {
-                        SearchFilter::All => {
-                            // Server relevance order straight from the
-                            // unfiltered response: top hit in the hero
-                            // card, shelves as type-labelled rows.
-                            // Hidden explicit songs drop out of both.
-                            let hero_hit = top_hero(&self.all_results).filter(
-                                |h| !matches!(h, SearchHit::Song(t) if self.hides_track(t)),
-                            );
-                            let hero: iced::Element<'_, Message> = match &hero_hit {
-                                Some(h) => self.search_hero(h),
-                                None => text("").size(1).into(),
-                            };
-                            let rows: Vec<iced::Element<'_, Message>> =
-                                order_all_hits(&self.all_results)
-                                    .into_iter()
-                                    .filter(
-                                        |h| !matches!(h, SearchHit::Song(t) if self.hides_track(t)),
-                                    )
-                                    .map(|h| self.search_hit_row(&h))
-                                    .collect();
-                            column![chips, hero, column(rows).spacing(2),]
-                                .spacing(10)
-                                .into()
-                        }
+                        SearchFilter::All => column![chips, self.search_all_view()]
+                            .spacing(SEARCH_CHIPS_GAP)
+                            .into(),
                         SearchFilter::Songs => {
                             let songs: Vec<iced::Element<'_, Message>> = self
                                 .results
@@ -3734,7 +3743,43 @@ impl AppState {
                             } else {
                                 column(songs).spacing(2).into()
                             };
-                            column![chips, list,].spacing(10).into()
+                            column![chips, list,].spacing(SEARCH_CHIPS_GAP).into()
+                        }
+                        SearchFilter::Videos => {
+                            let rows: Vec<iced::Element<'_, Message>> = self
+                                .results
+                                .videos
+                                .iter()
+                                .filter(|t| !self.hides_track(t))
+                                .enumerate()
+                                .map(|(i, t)| {
+                                    self.numbered_track_row("videos", t, i + 1, &RowPlay::Now)
+                                })
+                                .collect();
+                            let list: iced::Element<'_, Message> = if rows.is_empty() {
+                                text(self.language.no_results())
+                                    .color(tk().text_muted)
+                                    .into()
+                            } else {
+                                column(rows).spacing(2).into()
+                            };
+                            column![chips, list,].spacing(SEARCH_CHIPS_GAP).into()
+                        }
+                        SearchFilter::FeaturedPlaylists => {
+                            let rows: Vec<iced::Element<'_, Message>> = self
+                                .results
+                                .featured_playlists
+                                .iter()
+                                .map(|p| self.search_playlist_row(p))
+                                .collect();
+                            let list: iced::Element<'_, Message> = if rows.is_empty() {
+                                text(self.language.no_playlists_for(&query))
+                                    .color(tk().text_muted)
+                                    .into()
+                            } else {
+                                column(rows).spacing(2).into()
+                            };
+                            column![chips, list,].spacing(SEARCH_CHIPS_GAP).into()
                         }
                         SearchFilter::Albums => {
                             let cards: Vec<iced::Element<'_, Message>> = self
@@ -3750,7 +3795,7 @@ impl AppState {
                             } else {
                                 Self::card_strip(cards)
                             };
-                            column![chips, list,].spacing(10).into()
+                            column![chips, list,].spacing(SEARCH_CHIPS_GAP).into()
                         }
                         SearchFilter::Artists => {
                             let cards: Vec<iced::Element<'_, Message>> = self
@@ -3771,7 +3816,7 @@ impl AppState {
                             } else {
                                 Self::card_strip(cards)
                             };
-                            column![chips, list,].spacing(10).into()
+                            column![chips, list,].spacing(SEARCH_CHIPS_GAP).into()
                         }
                         SearchFilter::Playlists => {
                             let rows: Vec<iced::Element<'_, Message>> = self
@@ -3787,7 +3832,7 @@ impl AppState {
                             } else {
                                 column(rows).spacing(2).into()
                             };
-                            column![chips, list,].spacing(10).into()
+                            column![chips, list,].spacing(SEARCH_CHIPS_GAP).into()
                         }
                     }
                 };
@@ -4054,7 +4099,7 @@ impl AppState {
                                 .size(12)
                                 .color(tk().text_muted),
                             text(title.clone()).size(34).font(bold_font()),
-                            self.meta_line(pending, meta),
+                            self.meta_line_linked(pending, meta, Some(&artist)),
                             row![
                                 self.play_pill(Message::PlayAll),
                                 self.shuffle_pill(
@@ -4130,6 +4175,7 @@ impl AppState {
                                     self.language.shuffle_label(),
                                     Message::PlaySearchPlaylistShuffled(id.clone())
                                 ),
+                                header_menu_button(Message::OpenSearchPlaylistMenu(id.clone())),
                             ]
                             .spacing(8)
                             .align_y(iced::alignment::Vertical::Center)
@@ -4569,6 +4615,8 @@ impl AppState {
     pub fn view(&self) -> iced::Element<'_, Message> {
         #[cfg(feature = "debug-panel")]
         let t0 = std::time::Instant::now();
+        // Visualizers drawn in this frame set it again (`live_vis.rs`).
+        self.live_vis_drawn.set(false);
         let el = self.view_inner();
         #[cfg(feature = "debug-panel")]
         self.view_build_ms.set(t0.elapsed().as_secs_f32() * 1000.0);
@@ -4867,17 +4915,7 @@ impl AppState {
                         .interaction(iced::mouse::Interaction::Idle)
                         .into();
                 // Cursor-anchored placement (clamped on screen), YTM-style.
-                let (mx, my) = menu_pos(self.menu_at, self.window, menu_w);
-                let placed: iced::Element<'_, Message> = container(column![
-                    iced::widget::Space::new().height(iced::Length::Fixed(my)),
-                    row![
-                        iced::widget::Space::new().width(iced::Length::Fixed(mx)),
-                        click_shield(menu),
-                    ],
-                ])
-                .width(Fill)
-                .height(Fill)
-                .into();
+                let placed = place_menu(click_shield(menu), self.menu_at);
                 layers.push(scrim);
                 layers.push(placed);
             }
@@ -4899,12 +4937,24 @@ impl AppState {
                         Message::ShufflePlaylist(pid3.clone()),
                     ),
                     menu_item(
+                        "list-plus",
+                        self.language.play_next(),
+                        Message::PlaylistMenu {
+                            id: pid3.clone(),
+                            action: PlaylistMenuAction::Next,
+                        },
+                    ),
+                    menu_item(
                         "plus",
                         self.language.add_to_queue(),
                         Message::QueuePlaylist(pid3.clone()),
                     ),
                 ];
-                let mut share_group: Vec<iced::Element<'_, Message>> = Vec::new();
+                let mut share_group: Vec<iced::Element<'_, Message>> = vec![menu_item(
+                    "list-plus",
+                    self.language.add_to_playlist(),
+                    Message::Save(SaveMsg::Open(SaveTarget::Playlist(pid3.clone()))),
+                )];
                 // Only lists that live on YouTube Music have a link
                 // (local shells and Favorites hide the entry).
                 if let Some(url) = yutu_core::share::playlist_link(&pid3) {
@@ -4986,17 +5036,7 @@ impl AppState {
                         .on_exit(Message::ClearHovers)
                         .interaction(iced::mouse::Interaction::Idle)
                         .into();
-                let (mx, my) = menu_pos(self.menu_at, self.window, menu_w);
-                let pl_placed: iced::Element<'_, Message> = container(column![
-                    iced::widget::Space::new().height(iced::Length::Fixed(my)),
-                    row![
-                        iced::widget::Space::new().width(iced::Length::Fixed(mx)),
-                        click_shield(pl_menu),
-                    ],
-                ])
-                .width(Fill)
-                .height(Fill)
-                .into();
+                let pl_placed = place_menu(click_shield(pl_menu), self.menu_at);
                 layers.push(pl_scrim);
                 layers.push(pl_placed);
             }
@@ -5163,7 +5203,30 @@ impl AppState {
                         play.push(menu_item(
                             "shuffle",
                             self.language.shuffle_play(),
-                            Message::PlaySearchPlaylistShuffled(id),
+                            Message::PlaySearchPlaylistShuffled(id.clone()),
+                        ));
+                        // Songs not fetched yet: the press waits for
+                        // them (never a late entry).
+                        play.push(menu_item(
+                            "list-plus",
+                            self.language.play_next(),
+                            Message::PlaylistMenu {
+                                id: id.clone(),
+                                action: PlaylistMenuAction::Next,
+                            },
+                        ));
+                        play.push(menu_item(
+                            "plus",
+                            self.language.add_to_queue(),
+                            Message::PlaylistMenu {
+                                id: id.clone(),
+                                action: PlaylistMenuAction::Queue,
+                            },
+                        ));
+                        library.push(menu_item(
+                            "list-plus",
+                            self.language.add_to_playlist(),
+                            Message::Save(SaveMsg::Open(SaveTarget::Playlist(id))),
                         ));
                     }
                     CollectionMenu::HomeAlbum { album, artist } => {
@@ -5294,17 +5357,7 @@ impl AppState {
                         .on_exit(Message::ClearHovers)
                         .interaction(iced::mouse::Interaction::Idle)
                         .into();
-                let (mx, my) = menu_pos(self.menu_at, self.window, menu_w);
-                let coll_placed: iced::Element<'_, Message> = container(column![
-                    iced::widget::Space::new().height(iced::Length::Fixed(my)),
-                    row![
-                        iced::widget::Space::new().width(iced::Length::Fixed(mx)),
-                        click_shield(coll_menu),
-                    ],
-                ])
-                .width(Fill)
-                .height(Fill)
-                .into();
+                let coll_placed = place_menu(click_shield(coll_menu), self.menu_at);
                 layers.push(coll_scrim);
                 layers.push(coll_placed);
             }
@@ -5731,4 +5784,23 @@ impl AppState {
         }
         vec![play_group, library_group, go_group, remove_group]
     }
+}
+
+/// The player bar's like control: the heart, then a vertical `⋮` that
+/// opens the current song's context menu (same menu as right-clicking
+/// a row), so both always travel together in the `Like` slot.
+fn with_bar_more<'a>(heart: iced::Element<'a, Message>, id: &str) -> iced::Element<'a, Message> {
+    use iced::widget::{button, row};
+    let more = button(ctrl_box(btn_icon(
+        "ellipsis-vertical",
+        15.0,
+        tk().text_muted,
+    )))
+    .style(icon_hover)
+    .on_press(Message::OpenContext(id.to_string()))
+    .padding(6);
+    row![heart, more]
+        .spacing(2)
+        .align_y(iced::alignment::Vertical::Center)
+        .into()
 }

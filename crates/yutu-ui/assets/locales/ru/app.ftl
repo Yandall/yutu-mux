@@ -42,7 +42,6 @@ done-button = Готово
 add-to-playlist = Добавить в плейлист
 save-search = Поиск плейлистов
 save-no-match = Нет плейлистов по запросу «{ $query }»
-save-done = Готово
 
 ## Navigation & sidebar
 
@@ -209,6 +208,9 @@ filter-songs = Песни
 filter-albums = Альбомы
 filter-artists = Исполнители
 filter-playlists = Плейлисты
+filter-videos = Видео
+filter-community-playlists = Пользовательские плейлисты
+filter-featured-playlists = Плейлисты YouTube Music
 album-sub = Альбом · { $artist }
 album-sub-year = Альбом · { $artist } · { $year }
 playlist-sub-full = Плейлист · { $author } · { $detail }
@@ -440,7 +442,9 @@ lyrics-translate-hint = Показывает перевод под каждой 
 lyrics-translate-default = Язык перевода по умолчанию
 lyrics-translate-app-language = Язык приложения ({ $lang })
 lyrics-translate-default-pick = По умолчанию ({ $lang })
-lyrics-translate-unavailable = Перевод сейчас недоступен. Выключите и снова включите параметр, чтобы повторить.
+lyrics-translate-offline = Перевод недоступен: нет связи с Google Переводчиком. Повтор через минуту.
+lyrics-translate-refused = Перевод недоступен: Google Переводчик отклонил запрос (часто из-за слишком частых запросов). Повтор через минуту.
+lyrics-translate-unreadable = Перевод недоступен: не удалось прочитать ответ Google Переводчика. Повтор через минуту.
 np-translate = Перевод
 np-translate-language = Перевести на
 comments-loading = Загрузка комментариев…
@@ -776,4 +780,3 @@ info-audience = Аудитория
 info-views = Просмотры
 info-subscribers = Подписчики
 info-about = Описание
-info-close = Закрыть

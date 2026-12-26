@@ -5,6 +5,7 @@ mod eq_graph;
 mod favorites_cover;
 mod i18n;
 mod input_menu;
+mod menu_anchor;
 mod pointing_slider;
 mod reveal;
 mod row_button;
@@ -92,6 +93,7 @@ mod home_feed;
 #[cfg(all(test, feature = "innertube"))]
 mod home_feed_tests;
 mod lava;
+mod live_vis;
 pub(crate) use explicit::*;
 mod auto_drag;
 mod library_ops;

@@ -433,8 +433,15 @@ impl AppState {
             }
             Message::SearchChanged(q) => {
                 self.search_query = q.clone();
-                self.results = filter_results(&self.search_base, &q);
-                self.all_results = filter_all(&self.search_all_base, &q);
+                // Typed back to a query the server already answered:
+                // its whole answer, never a narrowed older one.
+                if let Some(hit) = self.search_cache_get(&q) {
+                    self.results = hit.filtered;
+                    self.all_results = hit.all;
+                } else {
+                    self.results = filter_results(&self.search_base, &q);
+                    self.all_results = filter_all(&self.search_all_base, &q);
+                }
             }
             Message::Search => {
                 // Same debounce cancel as SearchStay: the explicit submit
@@ -634,7 +641,7 @@ impl AppState {
             }
             Message::QueueClear => {
                 self.cancel_drag();
-                self.clear_queue();
+                self.clear_up_next();
                 self.status = if self.autoplay.is_empty() {
                     "Queue cleared.".into()
                 } else {
@@ -1048,27 +1055,27 @@ impl AppState {
                     return iced::Task::none();
                 }
                 self.cancel_drag();
-                // Same suffix rule as playlists: the displayed tracklist
-                // (`track_no` order when live) plays from the click.
+                // Same rule as playlists: the whole displayed tracklist
+                // (`track_no` order when live) is queued and playback
+                // starts at the click, earlier songs sit behind it.
                 let display = self.album_display_tracks(&album_id);
                 let start = display
                     .iter()
                     .position(|t| t.id == track_id)
                     .unwrap_or(index.min(display.len()));
-                let tracks: Vec<Track> = display.into_iter().skip(start).collect();
-                let album_title = tracks
-                    .first()
+                let album_title = display
+                    .get(start)
                     .and_then(|t| t.album.clone())
                     .unwrap_or_else(|| self.resolve_album_title(&album_id));
                 let label = self.language.album_queue_label(&album_title);
-                if tracks.is_empty() {
+                if start >= display.len() {
                     self.status = self.language.nothing_to_play(&label);
                     return iced::Task::none();
                 }
                 self.clear_queue();
                 self.autoplay.clear();
                 self.autoplay_for = None;
-                return self.queue_many(tracks, &label);
+                return self.queue_many_at(display, &label, start);
             }
             Message::PlayArtistShuffled(name) => {
                 self.close_menu();
@@ -1090,36 +1097,14 @@ impl AppState {
                 if watching {
                     self.remote_playlist_loading = None;
                 }
-                match result {
-                    Ok(tracks) => {
-                        let ids = self.merge_live_tracks(tracks);
-                        if ids.is_empty() {
-                            if self.route == Route::RemotePlaylist(id.clone()) {
-                                let label = self.search_playlist_label(&id);
-                                self.status = self.language.playlist_nothing_playable(&label);
-                            }
-                        } else {
-                            let _ = Self::capped_detail_insert(
-                                &mut self.remote_playlist_live,
-                                &mut self.remote_playlist_live_order,
-                                id.clone(),
-                                ids,
-                            );
-                            if self.route == Route::RemotePlaylist(id) {
-                                return self.ensure_visible_tasks();
-                            }
-                        }
-                    }
-                    Err(e) => {
-                        yutu_core::app_log::warn(
-                            "live-detail",
-                            format_args!("playlist tracklist failed: {id} ({e})"),
-                        );
-                        if watching && self.route == Route::RemotePlaylist(id) {
-                            self.status = self.failure_line(self.language.fail_live_playlist(), &e);
-                        }
-                    }
-                }
+                // A menu entry waiting on these songs runs once they
+                // are stored (or the fetch failed).
+                let key = id.clone();
+                let page = self.remote_playlist_loaded(id, result, watching);
+                return match self.settle_pending_playlist_menu(&key) {
+                    Some(menu) => iced::Task::batch([page, menu]),
+                    None => page,
+                };
             }
             Message::PlayRemotePlaylistAt {
                 playlist_id,
@@ -2702,6 +2687,9 @@ impl AppState {
                     return iced::Task::batch(self.artwork_tasks_for_urls(&[url]));
                 }
             }
+            Message::PlaylistMenu { id, action } => {
+                return self.playlist_menu_action(id, action, true);
+            }
             Message::PlayPlaylist(id) => {
                 self.close_menu();
                 self.show_suggest = false;
@@ -2896,6 +2884,10 @@ impl AppState {
                 }
                 // Then the Add to playlist dialog.
                 if self.save.open.is_some() {
+                    // Its New playlist field closes first.
+                    if self.save.creating.is_some() {
+                        return self.update_save(crate::save_to_playlist::SaveMsg::NewCancel);
+                    }
                     self.close_save_dialog();
                     return iced::Task::none();
                 }
@@ -3128,6 +3120,7 @@ impl AppState {
             Message::LavaTick => {
                 self.lava_tick(std::time::Instant::now());
             }
+            Message::LiveVisTick(now) => self.live_vis_tick(now),
             Message::ReloadThemes => {
                 self.reload_themes();
                 return self.sync_mini_style(false);

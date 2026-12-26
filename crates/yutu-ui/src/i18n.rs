@@ -863,6 +863,15 @@ impl Language {
     pub fn filter_playlists(self) -> String {
         self.tr("filter-playlists")
     }
+    pub fn filter_videos(self) -> String {
+        self.tr("filter-videos")
+    }
+    pub fn filter_community_playlists(self) -> String {
+        self.tr("filter-community-playlists")
+    }
+    pub fn filter_featured_playlists(self) -> String {
+        self.tr("filter-featured-playlists")
+    }
     pub fn no_songs_for(self, q: &str) -> String {
         self.tr_args("no-songs-for", &[("q", q)])
     }
@@ -1095,9 +1104,6 @@ impl Language {
     pub fn save_no_match(self, query: &str) -> String {
         self.tr_args("save-no-match", &[("query", query)])
     }
-    pub fn save_done(self) -> String {
-        self.tr("save-done")
-    }
     pub fn no_playlists_menu(self) -> String {
         self.tr("no-playlists-menu")
     }
@@ -1252,8 +1258,14 @@ impl Language {
     pub fn lyrics_translate_default_pick(self, lang: &str) -> String {
         self.tr_args("lyrics-translate-default-pick", &[("lang", lang)])
     }
-    pub fn lyrics_translate_unavailable(self) -> String {
-        self.tr("lyrics-translate-unavailable")
+    pub fn lyrics_translate_offline(self) -> String {
+        self.tr("lyrics-translate-offline")
+    }
+    pub fn lyrics_translate_refused(self) -> String {
+        self.tr("lyrics-translate-refused")
+    }
+    pub fn lyrics_translate_unreadable(self) -> String {
+        self.tr("lyrics-translate-unreadable")
     }
     pub fn np_translate(self) -> String {
         self.tr("np-translate")
@@ -2238,9 +2250,6 @@ impl Language {
     }
     pub fn info_about(self) -> String {
         self.tr("info-about")
-    }
-    pub fn info_close(self) -> String {
-        self.tr("info-close")
     }
     // Cast picker and session.
     pub fn recognize_song(self) -> String {

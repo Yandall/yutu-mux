@@ -15,8 +15,9 @@
 //!   ([`AppState::translate_job_task`]), never in `view`.
 //! - Lines are keyed by language then trimmed line text; `None` = no
 //!   translation (already in that language). A failed job marks its
-//!   lyrics so they are not retried until the switch or the language
-//!   changes.
+//!   lyrics (`failed`, with why) and they rest for
+//!   [`TRANSLATE_RETRY_SECS`], or until the switch or the language
+//!   changes; the menu row shows a warning icon whose tooltip says why.
 //! - The translation draws under the verse like romaji, after it when
 //!   both show ([`AppState::lyric_note`]): every lyrics view (page,
 //!   Now Playing, mini ticker) reads the note, so row heights count it.
@@ -26,7 +27,7 @@ use super::*;
 use std::borrow::Cow;
 use std::collections::HashMap;
 use yutu_core::lyrics_translate::{
-    known_language, language_label, target_for_ui_language, TRANSLATE_LANGUAGES,
+    known_language, language_label, target_for_ui_language, TranslateError, TRANSLATE_LANGUAGES,
 };
 use yutu_core::LibraryStore;
 
@@ -37,6 +38,9 @@ pub(crate) const TRANSLATE_LANG_PREF: &str = "lyrics_translate_lang";
 /// Translated lines kept in memory (all languages); past it the map
 /// starts over (the lyrics on screen translate again).
 pub(crate) const TRANSLATED_LINES_CAP: usize = 4000;
+
+/// A failed job's lyrics rest this long before they are tried again.
+pub(crate) const TRANSLATE_RETRY_SECS: u64 = 60;
 
 /// Height cap of the Now Playing menu's language list (it scrolls).
 const LANG_LIST_MAX_H: f32 = 320.0;
@@ -57,8 +61,16 @@ pub enum TranslateMsg {
         lang: String,
         key: String,
         sent: Vec<String>,
-        result: Result<Vec<Option<String>>, String>,
+        result: Result<Vec<Option<String>>, TranslateError>,
     },
+}
+
+/// A failed translate job (see [`TranslateUi::failed`]).
+#[derive(Debug, Clone)]
+pub(crate) struct TranslateFailure {
+    pub(crate) key: String,
+    pub(crate) at: std::time::Instant,
+    pub(crate) error: TranslateError,
 }
 
 #[derive(Default)]
@@ -73,8 +85,9 @@ pub(crate) struct TranslateUi {
     pub(crate) lines: HashMap<String, HashMap<String, Option<String>>>,
     /// A job is in flight.
     pub(crate) running: bool,
-    /// Lyrics (see [`translate_key`]) whose last job failed.
-    pub(crate) failed: Option<String>,
+    /// Lyrics (see [`translate_key`]) whose last job failed, when, and
+    /// why.
+    pub(crate) failed: Option<TranslateFailure>,
     /// The Now Playing menu shows the language list.
     pub(crate) menu_langs: bool,
 }
@@ -175,14 +188,12 @@ impl AppState {
         Some(levels)
     }
 
-    /// True when the last job for the lyrics shown for `id` failed.
+    /// Why the last job for the lyrics shown for `id` failed, if it did.
     #[cfg_attr(not(feature = "lyrics"), allow(dead_code))]
-    pub(crate) fn translate_failed_for(&self, id: &str) -> bool {
-        let Some((provider, _)) = self.lyrics_display_entry(id) else {
-            return false;
-        };
-        self.translate.failed.as_deref()
-            == Some(translate_key(self.translate_lang(), id, provider).as_str())
+    pub(crate) fn translate_error_for(&self, id: &str) -> Option<&TranslateError> {
+        let (provider, _) = self.lyrics_display_entry(id)?;
+        let failed = self.translate.failed.as_ref()?;
+        (failed.key == translate_key(self.translate_lang(), id, provider)).then_some(&failed.error)
     }
 
     /// Lyrics ids on screen: a lyrics page's song, then the playing one.
@@ -208,21 +219,25 @@ impl AppState {
         }
         let lang = self.translate_lang().to_string();
         let known = self.translate.lines.get(&lang);
-        let (key, missing) = self.translate_targets().into_iter().find_map(|id| {
-            let (provider, lyrics) = self.lyrics_display_entry(&id)?;
-            if lyrics.instrumental {
-                return None;
-            }
-            let key = translate_key(&lang, &id, provider);
-            if self.translate.failed.as_deref() == Some(key.as_str()) {
-                return None;
-            }
-            let missing: Vec<String> = lines_to_translate(lyrics)
-                .into_iter()
-                .filter(|l| known.is_none_or(|k| !k.contains_key(l)))
-                .collect();
-            (!missing.is_empty()).then_some((key, missing))
-        })?;
+        let (key, missing) =
+            self.translate_targets().into_iter().find_map(|id| {
+                let (provider, lyrics) = self.lyrics_display_entry(&id)?;
+                if lyrics.instrumental {
+                    return None;
+                }
+                let key = translate_key(&lang, &id, provider);
+                // A failed one rests a while, then tries again by itself.
+                if self.translate.failed.as_ref().is_some_and(|f| {
+                    f.key == key && f.at.elapsed().as_secs() < TRANSLATE_RETRY_SECS
+                }) {
+                    return None;
+                }
+                let missing: Vec<String> = lines_to_translate(lyrics)
+                    .into_iter()
+                    .filter(|l| known.is_none_or(|k| !k.contains_key(l)))
+                    .collect();
+                (!missing.is_empty()).then_some((key, missing))
+            })?;
         #[cfg(feature = "lyrics")]
         {
             self.translate.running = true;
@@ -302,8 +317,12 @@ impl AppState {
                             .entry(lang)
                             .or_default()
                             .extend(sent.into_iter().zip(got));
+                        if self.translate.failed.as_ref().is_some_and(|f| f.key == key) {
+                            self.translate.failed = None;
+                        }
                     }
-                    Ok(_) => self.translate_failed(key, "translate answer misaligned".into()),
+                    Ok(_) => self
+                        .translate_failed(key, TranslateError::Answer("line count changed".into())),
                     Err(e) => self.translate_failed(key, e),
                 }
             }
@@ -316,12 +335,26 @@ impl AppState {
         iced::Task::none()
     }
 
-    fn translate_failed(&mut self, key: String, e: String) {
-        yutu_core::app_log::warn("translate", &e);
-        self.translate.failed = Some(key);
+    fn translate_failed(&mut self, key: String, error: TranslateError) {
+        yutu_core::app_log::warn("translate", &error);
         #[cfg(feature = "debug-panel")]
         {
-            self.status = e;
+            self.status = error.to_string();
+        }
+        self.translate.failed = Some(TranslateFailure {
+            key,
+            at: std::time::Instant::now(),
+            error,
+        });
+    }
+
+    /// Human words for a failed job (the warning icon's tooltip).
+    #[cfg_attr(not(feature = "lyrics"), allow(dead_code))]
+    pub(crate) fn translate_error_text(&self, error: &TranslateError) -> String {
+        match error {
+            TranslateError::Network(_) => self.language.lyrics_translate_offline(),
+            TranslateError::Refused(_) => self.language.lyrics_translate_refused(),
+            TranslateError::Answer(_) => self.language.lyrics_translate_unreadable(),
         }
     }
 
@@ -390,39 +423,63 @@ impl AppState {
         iced::widget::Space::new().into()
     }
 
-    /// Now Playing menu rows: the switch, then (while on) the language
-    /// button that opens the list.
+    /// Now Playing menu row: "Translate", then (when the last job for
+    /// `song` failed) a warning icon with the reason, the language
+    /// button that opens the list, and the switch, all on one line.
     #[cfg_attr(not(feature = "lyrics"), allow(dead_code))]
-    pub(crate) fn translate_menu_rows(
+    pub(crate) fn translate_menu_row(
         &self,
+        song: Option<&str>,
         line: &dyn Fn(String, iced::Element<'static, Message>) -> iced::Element<'static, Message>,
-    ) -> Vec<iced::Element<'static, Message>> {
-        use iced::widget::{button, row, text};
-        let mut rows = vec![line(
-            self.language.np_translate(),
-            iced::widget::toggler(self.translate.on)
-                .on_toggle(|on| Message::Translate(TranslateMsg::SetOn(on)))
-                .style(red_toggle)
-                .into(),
-        )];
-        if self.translate.on {
-            let pick: iced::Element<'static, Message> = button(
+    ) -> iced::Element<'static, Message> {
+        use iced::widget::{button, container, row, text, tooltip};
+        let mut controls = row![].spacing(4).align_y(iced::alignment::Vertical::Center);
+        if let Some(error) = song
+            .filter(|_| self.translate.on)
+            .and_then(|id| self.translate_error_for(id))
+        {
+            controls = controls.push(
+                tooltip(
+                    container(btn_icon("triangle-alert", 14.0, tk().accent_hover)).padding(4),
+                    container(
+                        text(self.translate_error_text(error))
+                            .size(12)
+                            .color(tk().text),
+                    )
+                    .style(floating_panel_bg)
+                    .padding([8, 10])
+                    .max_width(240),
+                    tooltip::Position::Bottom,
+                )
+                .gap(6),
+            );
+        }
+        let lang_color = if self.translate.on {
+            tk().text_muted
+        } else {
+            tk().text_disabled
+        };
+        controls = controls.push(
+            button(
                 row![
                     text(language_label(self.translate_lang()).to_string())
                         .size(12)
-                        .color(tk().text_muted),
-                    btn_icon("chevron-right", 14.0, tk().text_muted),
+                        .color(lang_color),
+                    btn_icon("chevron-right", 14.0, lang_color),
                 ]
-                .spacing(6)
+                .spacing(4)
                 .align_y(iced::alignment::Vertical::Center),
             )
             .style(icon_hover)
             .on_press(Message::Translate(TranslateMsg::ShowLanguages(true)))
-            .padding([4, 6])
-            .into();
-            rows.push(line(self.language.np_translate_language(), pick));
-        }
-        rows
+            .padding([4, 6]),
+        );
+        controls = controls.push(
+            iced::widget::toggler(self.translate.on)
+                .on_toggle(|on| Message::Translate(TranslateMsg::SetOn(on)))
+                .style(red_toggle),
+        );
+        line(self.language.np_translate(), controls.into())
     }
 
     /// Now Playing menu page: back to the options, the default, then
