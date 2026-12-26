@@ -8447,20 +8447,22 @@ fn eq_selection_reports_backend_honestly() {
 }
 
 #[test]
-fn menu_pos_anchors_at_cursor_and_clamps() {
-    let win = Some(iced::Size::new(1280.0, 800.0));
-    // Free space: origin == cursor.
-    assert_eq!(
-        menu_pos(Some(iced::Point::new(100.0, 120.0)), win, MENU_MIN_W),
-        (100.0, 120.0)
-    );
-    // Near the bottom-right: clamped so 300x560 stays visible.
-    assert_eq!(
-        menu_pos(Some(iced::Point::new(1200.0, 700.0)), win, MENU_MIN_W),
-        (980.0, 240.0)
-    );
-    // Unknown cursor/window: sane on-screen default.
-    assert_eq!(menu_pos(None, None, MENU_MIN_W), (200.0, 150.0));
+fn menu_origin_prefers_below_then_above_then_fits() {
+    use crate::menu_anchor::menu_origin;
+    let slot = iced::Size::new(1280.0, 800.0);
+    let menu = iced::Size::new(300.0, 600.0);
+    let at = |x, y| iced::Point::new(x, y);
+    // Room below: opens down from the cursor.
+    assert_eq!(menu_origin(at(100.0, 120.0), menu, slot), at(100.0, 120.0));
+    // Player bar click: opens up from the cursor.
+    assert_eq!(menu_origin(at(100.0, 760.0), menu, slot), at(100.0, 160.0));
+    // Fits neither side: shifted to stay whole (bottom margin kept).
+    assert_eq!(menu_origin(at(100.0, 400.0), menu, slot), at(100.0, 192.0));
+    // Right edge: shifted left.
+    assert_eq!(menu_origin(at(1200.0, 120.0), menu, slot), at(972.0, 120.0));
+    // Taller than the window: pinned to the top (it scrolls).
+    let tall = iced::Size::new(300.0, 800.0);
+    assert_eq!(menu_origin(at(100.0, 400.0), tall, slot), at(100.0, 0.0));
 }
 
 #[test]
@@ -10376,6 +10378,7 @@ fn layout_snapshots() {
         "artist",
         "artistmore",
         "artistmenu",
+        "songmenu",
         "settings",
         "settingssearch",
         "accountmenu",
@@ -10483,6 +10486,14 @@ fn layout_snapshots() {
             }
             let _ = s.update(Message::WindowResized(iced::Size::new(w, h)));
             match name {
+                "songmenu" => {
+                    // Opened from the player bar's menu button: the
+                    // menu grows up from the cursor, fully on screen.
+                    s.merge_live_tracks(tracks.clone());
+                    let id = s.queue.current().map(|t| t.id.clone()).unwrap_or_default();
+                    s.cursor = Some(iced::Point::new(w * 0.25, h - 40.0));
+                    let _ = s.update(Message::OpenContext(id));
+                }
                 "homefeed" => {
                     // The YouTube Music home: chips, a song grid with a
                     // strapline, and a card strip with header art.
