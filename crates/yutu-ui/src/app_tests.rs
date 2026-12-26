@@ -868,8 +868,13 @@ fn every_fresh_context_sets_playing_from() {
     // Append-only adds never relabel a live queue...
     let _ = s.append_tracks(vec![mk_track("v2", "C", "D")], "Playlist Other");
     assert_eq!(s.playing_from.as_deref(), Some("Album Probe"));
-    // ...but an add into an empty queue starts that list.
+    // ...but an add into an empty queue starts that list. Nothing
+    // live, so Clear empties it (a live song would stay).
+    s.loading_track = None;
+    s.paused = false;
+    s.audio = None;
     let _ = s.update(Message::QueueClear);
+    assert!(s.queue.is_empty());
     assert!(s.playing_from.is_none());
     let _ = s.append_tracks(vec![mk_track("v3", "E", "F")], "Playlist Other");
     assert_eq!(s.playing_from.as_deref(), Some("Playlist Other"));
@@ -19821,4 +19826,24 @@ fn own_playlist_menu_plays_next_and_copies_into_another() {
         .map(|t| t.id.as_str())
         .collect();
     assert_eq!(ids, ["a2", "a1"]);
+}
+
+#[test]
+fn clear_queue_keeps_the_live_song() {
+    let mut s = test_state();
+    for (id, t) in [("v1", "A"), ("v2", "B"), ("v3", "C")] {
+        s.queue.push(mk_track(id, t, "X"));
+    }
+    assert!(s.queue.jump_to(1));
+    s.paused = true; // a live session (no backend in tests)
+    assert_eq!(s.clearable_queue_len(), 2);
+    let _ = s.update(Message::QueueClear);
+    assert_eq!(s.queue.len(), 1);
+    assert_eq!(s.queue.current().map(|t| t.id.as_str()), Some("v2"));
+    assert_eq!(s.clearable_queue_len(), 0);
+    // Nothing live: the whole queue goes (rodio always counts as live).
+    s.paused = false;
+    s.audio = None;
+    let _ = s.update(Message::QueueClear);
+    assert!(s.queue.is_empty());
 }

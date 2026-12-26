@@ -629,7 +629,7 @@ impl AppState {
             }
             Message::QueueClear => {
                 self.cancel_drag();
-                self.clear_queue();
+                self.clear_up_next();
                 self.status = if self.autoplay.is_empty() {
                     "Queue cleared.".into()
                 } else {
