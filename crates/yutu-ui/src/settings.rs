@@ -662,7 +662,7 @@ impl AppState {
                 l.scrobble_lb_placeholder().to_string(),
                 l.scrobble_fm_key_placeholder().to_string(),
                 l.scrobble_fm_secret_placeholder().to_string(),
-                l.scrobble_fm_sk_placeholder().to_string(),
+                l.lastfm_connect().to_string(),
                 "Last.fm ListenBrainz".into(),
             ]),
             SettingItem::About => words.extend([

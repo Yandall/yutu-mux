@@ -114,13 +114,15 @@ pub struct AppState {
     pub seek_drag_at: Option<std::time::Instant>,
     /// The drag paused playback (resume on release only in this case).
     pub seek_paused: bool,
-    /// Scrobble toggle (in-memory only; submission needs credentials below).
+    /// Scrobble toggle (`scrobble_enabled` pref; see `scrobbling.rs`).
     pub scrobble_enabled: bool,
-    /// Scrobble username (in-memory only; never persisted).
+    /// Connected Last.fm username (`scrobble_user` pref), empty when
+    /// not connected.
     pub scrobble_user: String,
-    /// ListenBrainz user token (in-memory only; never persisted or logged).
+    /// ListenBrainz user token (keychain; never logged).
     pub scrobble_lb_token: String,
-    /// Last.fm API key / shared secret / session key (in-memory only).
+    /// Last.fm API key / shared secret / session key (keychain; the
+    /// session key comes from "Connect Last.fm").
     pub scrobble_fm_key: String,
     pub scrobble_fm_secret: String,
     pub scrobble_fm_sk: String,
@@ -166,6 +168,17 @@ pub struct AppState {
     pub(crate) report_listened: f64,
     /// The current load already reached its report point.
     pub(crate) report_sent: bool,
+    /// Seconds of real playback heard in the current load, for
+    /// scrobbling (`scrobbling.rs`).
+    pub(crate) scrobble_listened: f64,
+    /// When the current load was first heard (the scrobble timestamp).
+    pub(crate) scrobble_started_at: Option<i64>,
+    /// The current load already reached its scrobble point.
+    pub(crate) scrobble_sent: bool,
+    /// "Now playing" already went out for the current load.
+    pub(crate) now_playing_sent: bool,
+    /// "Connect Last.fm" progress.
+    pub(crate) lastfm_connect: crate::scrobbling::LastfmConnect,
     /// Dictionary setup progress for the romaji option.
     pub(crate) romaji_setup: RomajiSetup,
     /// Romanized lyric lines keyed by line text (`None`: nothing to

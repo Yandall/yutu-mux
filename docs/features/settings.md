@@ -21,7 +21,27 @@ Account button and the Settings dialog. Read before changing this area.
   `SettingItem` per setting with its section and search words (UI
   language labels + section title, accents folded); a search shows
   only the matches, grouped, nothing dimmed. No volume (player bar
-  only); scrobbling fields are inline, secrets saved on close. Other
+  only); scrobbling fields are inline, secrets saved on close (a
+  Last.fm session from Connect saves at once). Other
   dialogs (sign-out) stack above it; Esc closes an open dropdown in
   it first. New settings add a
   `SettingItem` (keywords included); `ctl settings`, `ctl account-menu`.
+
+## Scrobbling
+
+- Rules live in `crates/yutu-ui/src/scrobbling.rs`. Listening is
+  counted on Tick with the play-report gate (heard, not paused, not
+  loading, no seek drag) and resets on every load, so every play path
+  scrobbles. "Now playing" goes out once audio is heard; the scrobble
+  once `should_scrobble` passes (songs over 30 s, half the song or
+  4 minutes), stamped with the start time. `Artist - Topic` loses
+  its suffix.
+- Last.fm: the user's own API key + shared secret (from
+  last.fm/api/account/create); the session key comes from Connect
+  Last.fm (`auth.getToken`, approval page in the browser,
+  `auth.getSession` polled every 3 s for up to 5 minutes). A new API
+  key drops the session. Scrobbles Last.fm accepts but ignores
+  (`accepted: 0`) count as failures.
+- ListenBrainz: the user token; `single` listens and `playing_now`.
+- `ctl scrobble [on|off]`, `ctl lastfm connect|disconnect`; `ctl state`
+  reports `scrobbling`.

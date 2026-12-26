@@ -54,6 +54,8 @@ yutu-mux ctl lyrics follow               # back to autoscroll after a manual scr
 yutu-mux ctl lyrics size bigger          # lyrics text size (bigger|smaller|reset)
 yutu-mux ctl np-tab related              # Now Playing tab (up-next|lyrics|comments|related)
 yutu-mux ctl report-plays on             # add plays to the YouTube Music history
+yutu-mux ctl scrobble on                 # scrobble to Last.fm / ListenBrainz
+yutu-mux ctl lastfm connect              # Last.fm account: approve in the browser (disconnect)
 yutu-mux ctl home reload                 # fetch the YouTube Music home again
 yutu-mux ctl home chip relax             # pick a home mood chip (off: plain feed)
 yutu-mux ctl hide-explicit on            # hide songs marked explicit (E)

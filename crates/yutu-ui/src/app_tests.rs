@@ -5170,16 +5170,16 @@ fn scrobble_fields_live_in_settings() {
         assert!(sim.find(s.language.scrobble_lb_placeholder()).is_ok());
     }
     // Edits stick around the dialog close.
-    let _ = s.update(Message::ScrobbleUserChanged("alice".into()));
+    let _ = s.update(Message::ScrobbleFmKeyChanged("k".into()));
     let _ = s.update(Message::Settings(crate::settings::SettingsMsg::Close));
-    assert_eq!(s.scrobble_user, "alice");
+    assert_eq!(s.scrobble_fm_key, "k");
 }
 
 #[test]
 fn scrobble_toggle_and_user_survive_restart() {
     let mut s = test_state();
     let _ = s.update(Message::ScrobbleToggled(true));
-    let _ = s.update(Message::ScrobbleUserChanged("alice".into()));
+    s.set_scrobble_user("alice".into());
     // Secrets ride in memory for the session (the keychain is never
     // touched by unit builds) and survive the dialog close.
     let _ = s.update(Message::Settings(crate::settings::SettingsMsg::Open(None)));
@@ -5273,42 +5273,81 @@ fn eq_flow_rows_fill_first_row_like_flex_wrap() {
 }
 
 #[test]
-fn scrobble_status_on_enqueue_when_enabled() {
+fn scrobble_counts_real_listening_once_per_load() {
     let mut s = test_state();
-    assert!(!s.scrobble_enabled);
+    s.audio = None;
     let _ = s.update(Message::ScrobbleToggled(true));
-    assert!(s.scrobble_enabled);
-    assert!(s.status.contains("credentials"));
-    let _ = s.update(Message::ScrobbleUserChanged("alice".into()));
-    assert_eq!(s.scrobble_user, "alice");
-    // No credentials: eligibility is reported, nothing submitted.
-    let _ = s.update(Message::EnqueueTrack("m1".into()));
-    assert!(s.status.contains("Scrobble-ready"));
-    #[cfg(feature = "submit")]
-    assert!(s.status.contains("Settings"));
-    #[cfg(not(feature = "submit"))]
-    assert!(s.status.contains("--features submit"));
-    // ListenBrainz token set: a submit task is produced (lazy: no
-    // network runs until the Iced runtime polls it).
-    let _ = s.update(Message::ScrobbleLbTokenChanged("tok".into()));
-    let _ = s.update(Message::EnqueueTrack("m1".into()));
-    #[cfg(feature = "submit")]
-    {
-        assert!(s.status.contains("Loading"));
-        assert!(!s.status.contains("Scrobble-ready"));
+    s.queue.push(mk_track("dQw4w9WgXcQ", "One", "A"));
+    let length = s.audio_duration();
+    assert!(length > 60.0, "fixture has a real length: {length}");
+    // Starting a song scrobbles nothing (the old bug: it scrobbled on
+    // click, before a second was heard).
+    s.loading_track = Some("dQw4w9WgXcQ".into());
+    let _ = s.scrobble_tick(2.0);
+    s.loading_track = None;
+    let _ = s.scrobble_tick(2.0);
+    assert_eq!(s.scrobble_listened, 0.0, "nothing heard yet");
+    assert!(!s.now_playing_sent);
+    s.heard_audio = true;
+    // Paused time never counts.
+    s.paused = true;
+    let _ = s.scrobble_tick(2.0);
+    assert_eq!(s.scrobble_listened, 0.0);
+    s.paused = false;
+    // First heard tick: now playing goes out, the start time is kept.
+    let _ = s.scrobble_tick(1.0);
+    assert!(s.now_playing_sent);
+    assert!(s.scrobble_started_at.is_some());
+    let due = (length / 2.0).min(240.0);
+    while s.scrobble_listened + 1.0 < due {
+        let _ = s.scrobble_tick(1.0);
     }
-    #[cfg(not(feature = "submit"))]
-    assert!(s.status.contains("--features submit"));
-    // Credential inputs round-trip.
-    let _ = s.update(Message::ScrobbleFmKeyChanged("k".into()));
-    let _ = s.update(Message::ScrobbleFmSecretChanged("sec".into()));
-    let _ = s.update(Message::ScrobbleFmSkChanged("sk".into()));
-    assert_eq!(s.scrobble_fm_key, "k");
-    // Disabled by default: no scrobble text on enqueue.
-    let mut s2 = test_state();
-    let _ = s2.update(Message::EnqueueTrack("m1".into()));
-    assert!(!s2.status.contains("Scrobble-ready"));
-    // Submit results update the status line honestly.
+    assert!(!s.scrobble_sent, "short of half the song");
+    let _ = s.scrobble_tick(1.0);
+    assert!(s.scrobble_sent, "half the song is a scrobble");
+    // Once per load: more listening adds nothing.
+    let heard = s.scrobble_listened;
+    let _ = s.scrobble_tick(1.0);
+    assert_eq!(s.scrobble_listened, heard);
+    // A new load starts over.
+    s.reset_scrobble();
+    assert!(!s.scrobble_sent && !s.now_playing_sent);
+    assert_eq!(s.scrobble_listened, 0.0);
+    assert_eq!(s.scrobble_started_at, None);
+}
+
+#[test]
+fn every_play_path_resets_the_scrobble() {
+    let mut s = test_state();
+    let _ = s.update(Message::ScrobbleToggled(true));
+    let _ = s.update(Message::EnqueueTrack("m1".into()));
+    // Clicking a song no longer scrobbles it on the spot.
+    assert!(!s.scrobble_sent);
+    s.scrobble_sent = true;
+    s.now_playing_sent = true;
+    s.scrobble_listened = 99.0;
+    // Next (not just click-to-play) starts a fresh count.
+    let _ = s.update(Message::EnqueueTrack("m2".into()));
+    let _ = s.update(Message::Prev);
+    assert!(!s.scrobble_sent && !s.now_playing_sent);
+    assert_eq!(s.scrobble_listened, 0.0);
+}
+
+#[test]
+fn scrobbling_off_still_counts_but_sends_nothing() {
+    let mut s = test_state();
+    s.audio = None;
+    s.queue.push(mk_track("dQw4w9WgXcQ", "One", "A"));
+    s.heard_audio = true;
+    let _ = s.scrobble_tick(1.0);
+    // Off: no now playing, so turning it on mid-song still announces.
+    assert!(!s.now_playing_sent);
+    assert_eq!(s.scrobble_listened, 1.0);
+}
+
+#[test]
+fn scrobble_results_reach_the_status_line() {
+    let mut s = test_state();
     let _ = s.update(Message::ScrobbleSubmitted {
         target: "ListenBrainz".into(),
         result: Ok(()),
@@ -5316,9 +5355,119 @@ fn scrobble_status_on_enqueue_when_enabled() {
     assert!(s.status.contains("Scrobbled to ListenBrainz"));
     let _ = s.update(Message::ScrobbleSubmitted {
         target: "Last.fm".into(),
-        result: Err("403".into()),
+        result: Err("last.fm: timestamp too old".into()),
     });
     assert!(s.status.contains("failed"), "{}", s.status);
+    // Now playing failures stay in the log.
+    s.status.clear();
+    let _ = s.update(Message::NowPlayingSubmitted {
+        target: "Last.fm".into(),
+        result: Err("x".into()),
+    });
+    assert!(s.status.is_empty());
+}
+
+#[test]
+fn lastfm_connect_flow() {
+    use crate::scrobbling::LastfmConnect;
+    let mut s = test_state();
+    // No API key / secret yet: say so, start nothing.
+    let _ = s.update(Message::LastfmConnect);
+    assert_eq!(s.lastfm_connect, LastfmConnect::Idle);
+    assert_eq!(s.status, s.language.lastfm_needs_keys());
+    let _ = s.update(Message::ScrobbleFmKeyChanged("key".into()));
+    let _ = s.update(Message::ScrobbleFmSecretChanged("secret".into()));
+    let _ = s.update(Message::LastfmConnect);
+    assert_eq!(s.lastfm_connect, LastfmConnect::Starting);
+    // Token: the approval page opens and polling starts.
+    let _ = s.update(Message::LastfmTokenReady(Ok("tok".into())));
+    assert!(matches!(s.lastfm_connect, LastfmConnect::Waiting { .. }));
+    let now = std::time::Instant::now();
+    let _ = s.lastfm_connect_tick(now + crate::scrobbling::CONNECT_POLL);
+    assert!(matches!(
+        s.lastfm_connect,
+        LastfmConnect::Waiting { polling: true, .. }
+    ));
+    // Not approved yet: keep waiting.
+    let _ = s.update(Message::LastfmSessionPolled {
+        token: "tok".into(),
+        result: Ok(None),
+    });
+    assert!(matches!(
+        s.lastfm_connect,
+        LastfmConnect::Waiting { polling: false, .. }
+    ));
+    // A stale token's answer is dropped.
+    let _ = s.update(Message::LastfmSessionPolled {
+        token: "old".into(),
+        result: Ok(Some(yutu_core::LastfmSession {
+            name: "mallory".into(),
+            key: "bad".into(),
+        })),
+    });
+    assert!(s.scrobble_fm_sk.is_empty());
+    // Approved: the session key and username are kept.
+    let _ = s.update(Message::LastfmSessionPolled {
+        token: "tok".into(),
+        result: Ok(Some(yutu_core::LastfmSession {
+            name: "alice".into(),
+            key: "sk1".into(),
+        })),
+    });
+    assert_eq!(s.lastfm_connect, LastfmConnect::Idle);
+    assert_eq!(s.scrobble_fm_sk, "sk1");
+    assert_eq!(s.scrobble_user, "alice");
+    assert!(s.lastfm_ready());
+    let (again, _) = AppState::with_library_path(s.library_path.clone());
+    assert_eq!(again.scrobble_user, "alice", "username survives restarts");
+    // A different API key drops the session (it belongs to the old key).
+    let _ = s.update(Message::ScrobbleFmKeyChanged("key2".into()));
+    assert!(s.scrobble_fm_sk.is_empty());
+    assert!(s.scrobble_user.is_empty());
+    // Disconnect forgets it too.
+    s.scrobble_fm_sk = "sk2".into();
+    let _ = s.update(Message::LastfmDisconnect);
+    assert!(s.scrobble_fm_sk.is_empty());
+}
+
+#[test]
+fn lastfm_connect_times_out() {
+    use crate::scrobbling::{LastfmConnect, CONNECT_TIMEOUT};
+    let mut s = test_state();
+    s.scrobble_fm_key = "key".into();
+    s.scrobble_fm_secret = "secret".into();
+    let _ = s.update(Message::LastfmConnect);
+    let _ = s.update(Message::LastfmTokenReady(Ok("tok".into())));
+    let _ = s.lastfm_connect_tick(std::time::Instant::now() + CONNECT_TIMEOUT);
+    assert_eq!(s.lastfm_connect, LastfmConnect::Idle);
+    assert!(
+        s.status.contains(&s.language.fail_lastfm_connect()),
+        "{}",
+        s.status
+    );
+    // A failed token request goes back to idle too.
+    let _ = s.update(Message::LastfmConnect);
+    let _ = s.update(Message::LastfmTokenReady(Err("error 10".into())));
+    assert_eq!(s.lastfm_connect, LastfmConnect::Idle);
+}
+
+#[test]
+fn lastfm_connect_row_follows_state() {
+    let mut s = test_state();
+    let find = |s: &AppState, label: String| {
+        let el = iced::widget::container(s.lastfm_connect_row());
+        let mut sim = iced_test::Simulator::with_size(
+            iced::Settings::default(),
+            iced::Size::new(800.0, 200.0),
+            el,
+        );
+        sim.find(label).is_ok()
+    };
+    assert!(find(&s, s.language.lastfm_connect()));
+    s.scrobble_fm_sk = "sk".into();
+    s.scrobble_user = "alice".into();
+    assert!(find(&s, s.language.lastfm_disconnect()));
+    assert!(find(&s, s.language.lastfm_connected("alice")));
 }
 
 #[test]

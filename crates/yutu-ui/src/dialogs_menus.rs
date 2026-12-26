@@ -892,8 +892,8 @@ impl AppState {
     /// applies, so a locked/missing keychain only costs a re-entry next
     /// launch; only failures surface (success stays quiet to never
     /// clobber a progress status behind the dialog).
-    /// The scrobbling secrets as typed (ListenBrainz token, Last.fm
-    /// key, secret, session key).
+    /// The scrobbling secrets (ListenBrainz token, Last.fm key and
+    /// secret as typed, session key from "Connect Last.fm").
     pub(crate) fn scrobble_secrets(&self) -> [String; 4] {
         [
             self.scrobble_lb_token.clone(),
@@ -939,18 +939,6 @@ impl AppState {
                 .style(red_toggle),
             self.edit_menu(
                 text_input(
-                    &self.language.scrobble_user_placeholder(),
-                    &self.scrobble_user
-                )
-                .style(rounded_input)
-                .on_input(Message::ScrobbleUserChanged)
-                .padding(10),
-                &self.scrobble_user,
-                Some(Message::ScrobbleUserChanged),
-                false,
-            ),
-            self.edit_menu(
-                text_input(
                     &self.language.scrobble_lb_placeholder(),
                     &self.scrobble_lb_token
                 )
@@ -987,22 +975,53 @@ impl AppState {
                 Some(Message::ScrobbleFmSecretChanged),
                 true,
             ),
-            self.edit_menu(
-                text_input(
-                    &self.language.scrobble_fm_sk_placeholder(),
-                    &self.scrobble_fm_sk
-                )
-                .style(rounded_input)
-                .on_input(Message::ScrobbleFmSkChanged)
-                .secure(true)
-                .padding(10),
-                &self.scrobble_fm_sk,
-                Some(Message::ScrobbleFmSkChanged),
-                true,
-            ),
+            self.lastfm_connect_row(),
         ]
         .spacing(8)
         .into()
+    }
+
+    /// Last.fm account: "Connect Last.fm" (opens the approval page and
+    /// waits), or who is connected with a Disconnect button.
+    pub(crate) fn lastfm_connect_row(&self) -> iced::Element<'_, Message> {
+        use crate::scrobbling::LastfmConnect;
+        use iced::widget::{button, row, text};
+        let (note, label, msg) = if !self.scrobble_fm_sk.is_empty() {
+            (
+                Some(self.language.lastfm_connected(&self.scrobble_user)),
+                self.language.lastfm_disconnect(),
+                Some(Message::LastfmDisconnect),
+            )
+        } else {
+            match self.lastfm_connect {
+                LastfmConnect::Waiting { .. } => (
+                    Some(self.language.lastfm_waiting()),
+                    self.language.lastfm_cancel(),
+                    Some(Message::LastfmDisconnect),
+                ),
+                LastfmConnect::Starting => (None, self.language.lastfm_connect(), None),
+                LastfmConnect::Idle => {
+                    let ready = !(self.scrobble_fm_key.trim().is_empty()
+                        || self.scrobble_fm_secret.trim().is_empty());
+                    (
+                        None,
+                        self.language.lastfm_connect(),
+                        ready.then_some(Message::LastfmConnect),
+                    )
+                }
+            }
+        };
+        let mut r = row![button(pill_label(label))
+            .style(ghost_button)
+            .on_press_maybe(msg)
+            .padding([12, 16])
+            .height(iced::Length::Fixed(PILL_H))]
+        .spacing(12)
+        .align_y(iced::alignment::Vertical::Center);
+        if let Some(note) = note {
+            r = r.push(text(note).size(12).color(tk().text_muted));
+        }
+        r.wrap().into()
     }
 
     /// Sync panel: manual refresh plus the scheduled pull that keeps

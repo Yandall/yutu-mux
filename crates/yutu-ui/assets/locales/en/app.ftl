@@ -294,11 +294,16 @@ playlist-sync-stopped = { $title } now lives only on this device. The YouTube Mu
 upload-needs-signin = Upload failed: sign in first.
 uploading-playlist = Uploading { $title } to YouTube Music…
 enable-scrobbling = Enable scrobbling
-scrobble-user-placeholder = Display name (informational)…
 scrobble-lb-placeholder = ListenBrainz token…
 scrobble-fm-key-placeholder = Last.fm API key…
 scrobble-fm-secret-placeholder = Last.fm shared secret…
-scrobble-fm-sk-placeholder = Last.fm session key…
+lastfm-connect = Connect Last.fm
+lastfm-disconnect = Disconnect
+lastfm-cancel = Cancel
+lastfm-waiting = Approve access in your browser…
+lastfm-connected = Connected as { $user }
+lastfm-connected-plain = Connected to Last.fm
+lastfm-needs-keys = Add the Last.fm API key and shared secret first
 
 ## Settings
 
@@ -571,6 +576,7 @@ fail-live-album = Live album songs failed
 fail-live-playlist = Live playlist songs failed
 fail-artist-lookup = Artist lookup failed
 fail-album-lookup = Album lookup failed
+fail-lastfm-connect = Last.fm connect failed
 fail-scrobble-save = Scrobble credentials save failed
 fail-scrobble-target = Scrobble to { $target } failed
 fail-playback = Playback failed for { $title }

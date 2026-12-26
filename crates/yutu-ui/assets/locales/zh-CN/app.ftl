@@ -294,11 +294,16 @@ playlist-sync-stopped = { $title } 现在只保存在此设备上。YouTube Musi
 upload-needs-signin = 上传失败：请先登录。
 uploading-playlist = 正在将 { $title } 上传到 YouTube Music…
 enable-scrobbling = 启用 Scrobble
-scrobble-user-placeholder = 显示名称（仅供参考）…
 scrobble-lb-placeholder = ListenBrainz 令牌…
 scrobble-fm-key-placeholder = Last.fm API 密钥…
 scrobble-fm-secret-placeholder = Last.fm 共享密钥…
-scrobble-fm-sk-placeholder = Last.fm 会话密钥…
+lastfm-connect = 连接 Last.fm
+lastfm-disconnect = 断开连接
+lastfm-cancel = 取消
+lastfm-waiting = 请在浏览器中授权访问…
+lastfm-connected = 已连接为 { $user }
+lastfm-connected-plain = 已连接到 Last.fm
+lastfm-needs-keys = 请先填写 Last.fm API 密钥和共享密钥
 
 ## Settings
 
@@ -568,6 +573,7 @@ fail-live-album = 加载实时专辑歌曲失败
 fail-live-playlist = 加载实时播放列表歌曲失败
 fail-artist-lookup = 查找音乐人失败
 fail-album-lookup = 查找专辑失败
+fail-lastfm-connect = 连接 Last.fm 失败
 fail-scrobble-save = 保存 Scrobble 凭据失败
 fail-scrobble-target = Scrobble 到 { $target } 失败
 fail-playback = 播放 { $title } 失败

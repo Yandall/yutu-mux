@@ -294,11 +294,16 @@ playlist-sync-stopped = { $title } artık yalnızca bu cihazda. YouTube Music'te
 upload-needs-signin = Yükleme başarısız oldu: önce oturum açın.
 uploading-playlist = YouTube Music'e yükleniyor: { $title }…
 enable-scrobbling = Scrobbling'i etkinleştir
-scrobble-user-placeholder = Görünen ad (bilgi amaçlı)…
 scrobble-lb-placeholder = ListenBrainz jetonu…
 scrobble-fm-key-placeholder = Last.fm API anahtarı…
 scrobble-fm-secret-placeholder = Last.fm paylaşılan gizli anahtarı…
-scrobble-fm-sk-placeholder = Last.fm oturum anahtarı…
+lastfm-connect = Last.fm'e bağlan
+lastfm-disconnect = Bağlantıyı kes
+lastfm-cancel = İptal
+lastfm-waiting = Tarayıcınızda erişimi onaylayın…
+lastfm-connected = { $user } olarak bağlı
+lastfm-connected-plain = Last.fm'e bağlı
+lastfm-needs-keys = Önce Last.fm API anahtarını ve paylaşılan gizli anahtarı girin
 
 ## Settings
 
@@ -568,6 +573,7 @@ fail-live-album = Albüm şarkılarını alma başarısız oldu
 fail-live-playlist = Oynatma listesi şarkılarını alma başarısız oldu
 fail-artist-lookup = Sanatçı arama başarısız oldu
 fail-album-lookup = Albüm arama başarısız oldu
+fail-lastfm-connect = Last.fm bağlantısı başarısız oldu
 fail-scrobble-save = Scrobble kimlik bilgilerini kaydetme başarısız oldu
 fail-scrobble-target = Scrobble başarısız oldu: { $target }
 fail-playback = Oynatma başarısız oldu: { $title }

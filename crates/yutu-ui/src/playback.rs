@@ -305,6 +305,7 @@ impl AppState {
         self.resolve_attempts = 0;
         self.heard_audio = false;
         self.reset_play_report();
+        self.reset_scrobble();
         self.stream_opened_at = None;
         self.loading_track = Some(t.id.clone());
         self.end_advanced = false;
@@ -375,6 +376,7 @@ impl AppState {
         self.resolve_attempts = 0;
         self.heard_audio = false;
         self.reset_play_report();
+        self.reset_scrobble();
         self.stream_opened_at = None;
         self.loading_track = Some(t.id.clone());
         self.end_advanced = false;

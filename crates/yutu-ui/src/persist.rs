@@ -489,14 +489,10 @@ impl AppState {
         self.queue.jump_to(self.queue.len().saturating_sub(1));
         self.apply_volume();
         let play = self.play_current_task();
-        let just_queued = self.queue.current().cloned();
-        let scrobble = just_queued
-            .map(|t| self.maybe_scrobble_task(&t))
-            .unwrap_or_else(iced::Task::none);
         if self.audio.is_none() {
             self.status.push_str(" (no audio device)");
-            return scrobble;
+            return iced::Task::none();
         }
-        iced::Task::batch([scrobble, play])
+        play
     }
 }

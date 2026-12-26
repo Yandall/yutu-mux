@@ -209,10 +209,14 @@ pub use raw_search::{
 #[cfg(feature = "innertube")]
 pub use raw_suggest::{raw_search_suggestions, remove_search_history};
 pub use scrobble::{
-    api_sig, build_listen_payload, build_scrobble_params, should_scrobble, Scrobble,
+    api_sig, build_listen_payload, build_now_playing_params, build_playing_now_payload,
+    build_scrobble_params, clean_artist, lastfm_auth_url, should_scrobble, LastfmSession, Scrobble,
 };
 #[cfg(feature = "submit")]
-pub use scrobble::{submit_lastfm_scrobble, submit_listenbrainz_listen};
+pub use scrobble::{
+    lastfm_get_session, lastfm_get_token, submit_lastfm_now_playing, submit_lastfm_scrobble,
+    submit_listenbrainz_listen,
+};
 #[cfg(feature = "innertube")]
 pub use secure_store::{
     cookie_session_exists as secure_session_exists, delete_cookie_session, load_cookie_session,

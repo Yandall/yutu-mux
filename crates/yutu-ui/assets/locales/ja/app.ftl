@@ -294,11 +294,16 @@ playlist-sync-stopped = { $title } はこのデバイスにのみ保存される
 upload-needs-signin = アップロードに失敗しました。先にログインしてください。
 uploading-playlist = { $title } を YouTube Music にアップロードしています…
 enable-scrobbling = Scrobble を有効にする
-scrobble-user-placeholder = 表示名（参考情報）…
 scrobble-lb-placeholder = ListenBrainz トークン…
 scrobble-fm-key-placeholder = Last.fm API キー…
 scrobble-fm-secret-placeholder = Last.fm 共有シークレット…
-scrobble-fm-sk-placeholder = Last.fm セッションキー…
+lastfm-connect = Last.fm に接続
+lastfm-disconnect = 接続解除
+lastfm-cancel = キャンセル
+lastfm-waiting = ブラウザでアクセスを許可してください…
+lastfm-connected = { $user } として接続済み
+lastfm-connected-plain = Last.fm に接続済み
+lastfm-needs-keys = 先に Last.fm の API キーと共有シークレットを入力してください
 
 ## Settings
 
@@ -568,6 +573,7 @@ fail-live-album = アルバムの曲の取得に失敗しました
 fail-live-playlist = プレイリストの曲の取得に失敗しました
 fail-artist-lookup = アーティストの検索に失敗しました
 fail-album-lookup = アルバムの検索に失敗しました
+fail-lastfm-connect = Last.fm への接続に失敗しました
 fail-scrobble-save = Scrobble の認証情報の保存に失敗しました
 fail-scrobble-target = { $target } への Scrobble に失敗しました
 fail-playback = { $title } の再生に失敗しました

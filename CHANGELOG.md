@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### Added
+
+- Connect Last.fm in Settings: approve in the browser instead of
+  pasting a session key. Last.fm and ListenBrainz now show what is
+  playing.
+
+### Fixed
+
+- Scrobbles count only after you listen to half the song (or 4
+  minutes), and now come from every way of playing, not just clicking
+  a song in search.
+
 ## 0.4.2 - 2026-12-26
 
 ### Fixed

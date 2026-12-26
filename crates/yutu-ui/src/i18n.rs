@@ -1392,9 +1392,6 @@ impl Language {
     pub fn enable_scrobbling(self) -> String {
         self.tr("enable-scrobbling")
     }
-    pub fn scrobble_user_placeholder(self) -> String {
-        self.tr("scrobble-user-placeholder")
-    }
     pub fn scrobble_lb_placeholder(self) -> String {
         self.tr("scrobble-lb-placeholder")
     }
@@ -1404,8 +1401,27 @@ impl Language {
     pub fn scrobble_fm_secret_placeholder(self) -> String {
         self.tr("scrobble-fm-secret-placeholder")
     }
-    pub fn scrobble_fm_sk_placeholder(self) -> String {
-        self.tr("scrobble-fm-sk-placeholder")
+    pub fn lastfm_connect(self) -> String {
+        self.tr("lastfm-connect")
+    }
+    pub fn lastfm_disconnect(self) -> String {
+        self.tr("lastfm-disconnect")
+    }
+    pub fn lastfm_cancel(self) -> String {
+        self.tr("lastfm-cancel")
+    }
+    pub fn lastfm_waiting(self) -> String {
+        self.tr("lastfm-waiting")
+    }
+    pub fn lastfm_connected(self, user: &str) -> String {
+        if user.is_empty() {
+            self.tr("lastfm-connected-plain")
+        } else {
+            self.tr_args("lastfm-connected", &[("user", user)])
+        }
+    }
+    pub fn lastfm_needs_keys(self) -> String {
+        self.tr("lastfm-needs-keys")
     }
     pub fn done_button(self) -> String {
         self.tr("done-button")
@@ -2163,6 +2179,9 @@ impl Language {
     }
     pub fn fail_album_lookup(self) -> String {
         self.tr("fail-album-lookup")
+    }
+    pub fn fail_lastfm_connect(self) -> String {
+        self.tr("fail-lastfm-connect")
     }
     pub fn fail_scrobble_save(self) -> String {
         self.tr("fail-scrobble-save")

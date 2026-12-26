@@ -354,11 +354,16 @@ playlist-sync-stopped = { $title } n’existe plus que sur cet appareil. La copi
 upload-needs-signin = Échec de l’envoi : connectez-vous d’abord.
 uploading-playlist = Envoi de { $title } vers YouTube Music…
 enable-scrobbling = Activer le scrobbling
-scrobble-user-placeholder = Nom affiché (à titre informatif)…
 scrobble-lb-placeholder = Jeton ListenBrainz…
 scrobble-fm-key-placeholder = Clé API Last.fm…
 scrobble-fm-secret-placeholder = Secret partagé Last.fm…
-scrobble-fm-sk-placeholder = Clé de session Last.fm…
+lastfm-connect = Connecter Last.fm
+lastfm-disconnect = Déconnecter
+lastfm-cancel = Annuler
+lastfm-waiting = Autorisez l’accès dans votre navigateur…
+lastfm-connected = Connecté en tant que { $user }
+lastfm-connected-plain = Connecté à Last.fm
+lastfm-needs-keys = Ajoutez d’abord la clé API et le secret partagé Last.fm
 
 ## Settings
 
@@ -647,6 +652,7 @@ fail-live-album = Échec du chargement des titres de l’album
 fail-live-playlist = Échec du chargement des titres de la playlist
 fail-artist-lookup = Échec de la recherche de l’artiste
 fail-album-lookup = Échec de la recherche de l’album
+fail-lastfm-connect = Échec de la connexion à Last.fm
 fail-scrobble-save = Échec de l’enregistrement des identifiants de scrobbling
 fail-scrobble-target = Échec du scrobbling vers { $target }
 fail-playback = Échec de la lecture de { $title }

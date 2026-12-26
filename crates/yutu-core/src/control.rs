@@ -142,6 +142,11 @@ pub enum Command {
     ReportPlays(Option<bool>),
     /// Hide explicit songs (`None` toggles).
     HideExplicit(Option<bool>),
+    /// Scrobbling switch (`None` toggles).
+    Scrobble(Option<bool>),
+    /// Last.fm account: `true` connects (browser approval), `false`
+    /// disconnects.
+    Lastfm(bool),
     /// Autoplay: related songs after the queue (`None` toggles).
     Autoplay(Option<bool>),
     /// Themes: list, pick, reload, art accent.
@@ -411,6 +416,8 @@ UI:
   home reload                        fetch the YouTube Music home again
   home chip <name|off>               pick a home mood chip (off: plain feed)
   hide-explicit [on|off]             hide songs marked explicit (E)
+  scrobble [on|off]                  scrobble to Last.fm / ListenBrainz
+  lastfm <connect|disconnect>        Last.fm account (approve in the browser)
   theme [list]                       themes and the current pick
   theme set <id|system>              pick a theme (system: follow the OS)
   theme reload                       re-read the user themes folder
@@ -695,6 +702,19 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
             },
         ),
         "hide-explicit" => Command::HideExplicit(on_off(args.get(1))?),
+        "scrobble" => Command::Scrobble(on_off(args.get(1))?),
+        "lastfm" => Command::Lastfm(
+            match args.get(1).map(|s| s.to_ascii_lowercase()).as_deref() {
+                Some("connect") => true,
+                Some("disconnect") => false,
+                Some(other) => {
+                    return Err(format!(
+                        "unknown lastfm action `{other}` (connect|disconnect)"
+                    ))
+                }
+                None => return Err("missing lastfm action (connect|disconnect)".into()),
+            },
+        ),
         "settings" => Command::Settings(
             match args.get(1).map(|s| s.to_ascii_lowercase()).as_deref() {
                 None | Some("open") => SettingsArg::Open(None),
@@ -1338,6 +1358,20 @@ mod tests {
             Ok(Command::ReportPlays(None))
         );
         assert_eq!(
+            parse_command(&words("scrobble on")),
+            Ok(Command::Scrobble(Some(true)))
+        );
+        assert_eq!(
+            parse_command(&words("lastfm connect")),
+            Ok(Command::Lastfm(true))
+        );
+        assert_eq!(
+            parse_command(&words("lastfm disconnect")),
+            Ok(Command::Lastfm(false))
+        );
+        assert!(parse_command(&words("lastfm")).is_err());
+        assert!(parse_command(&words("lastfm login")).is_err());
+        assert_eq!(
             parse_command(&words("hide-explicit on")),
             Ok(Command::HideExplicit(Some(true)))
         );
@@ -1511,6 +1545,8 @@ mod tests {
             "home reload",
             "home chip",
             "hide-explicit",
+            "scrobble",
+            "lastfm",
             "log-volume",
             "autoplay",
             "search-filter",
