@@ -85,6 +85,7 @@ impl AppState {
             eq_dirty: false,
             eq_enabled: true,
             volume_leveling: false,
+            log_volume: false,
             eq_saved: None,
             eq_preamp: 0.0,
             seek_drag: None,
@@ -104,10 +105,9 @@ impl AppState {
             prefetched: None,
             lyrics_cache: HashMap::new(),
             lyrics_loading: HashSet::new(),
-            lyrics_provider: LyricsProvider::Lrclib,
-            lyrics_manual: HashSet::new(),
+            lyrics_manual: HashMap::new(),
+            lyrics_started: HashMap::new(),
             lyrics_romaji: false,
-            better_lyrics_full: true,
             report_plays: true,
             hide_explicit: false,
             autoplay_enabled: true,
@@ -169,6 +169,11 @@ impl AppState {
             np_window_full: false,
             windowed_size: None,
             np_fs_bar: 0.0,
+            np_fs_top: 1.0,
+            np_fs_face: 1.0,
+            np_fs_heart: 0.0,
+            np_art_hover: 0.0,
+            np_panel: 1.0,
             search_focused: false,
             search_expand: 0.0,
             pl_search_focused: false,
@@ -261,6 +266,7 @@ impl AppState {
             hovered_artist: None,
             hovered_search_playlist: None,
             hovered_auto: None,
+            hover_auto_actions: None,
             drag: None,
             press_snap: None,
             hovered_playlist: None,
@@ -331,6 +337,7 @@ impl AppState {
             #[cfg(feature = "recognize")]
             recognize: Default::default(),
             info: Default::default(),
+            np_tabs: Default::default(),
             account: Default::default(),
             settings: Default::default(),
             save: Default::default(),
@@ -614,20 +621,13 @@ impl AppState {
                     }
                 }
             }
+            state.log_volume = store.get_pref("log_volume").unwrap_or(None).as_deref() == Some("1");
+            state.apply_volume();
         }
-        // Lyrics provider survives restarts (unknown values fall back to
-        // LRCLIB, which carries synced timing).
         if let Ok(store) = LibraryStore::open(&state.library_path) {
-            if let Some(raw) = store.get_pref("lyrics_provider").unwrap_or(None) {
-                state.lyrics_provider = LyricsProvider::parse(&raw);
-            }
             state.lyrics_romaji =
                 store.get_pref("lyrics_romaji").unwrap_or(None).as_deref() == Some("1");
-            state.better_lyrics_full = store
-                .get_pref("better_lyrics_full")
-                .unwrap_or(None)
-                .as_deref()
-                != Some("0");
+            state.np_tabs.load_lyrics_size(&store);
             state.report_plays =
                 store.get_pref("report_plays").unwrap_or(None).as_deref() != Some("0");
             state.autoplay_enabled =

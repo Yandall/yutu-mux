@@ -143,7 +143,7 @@ fn parse_chip(chip: &Value) -> Option<HomeChip> {
 /// One carousel (plain or immersive) as a card strip or song grid.
 /// Other sections (taste builder, podcasts) and carousels with nothing
 /// playable drop out.
-fn parse_section(section: &Value) -> Option<HomeShelf> {
+pub(crate) fn parse_section(section: &Value) -> Option<HomeShelf> {
     let shelf = section
         .get("musicCarouselShelfRenderer")
         .or_else(|| section.get("musicImmersiveCarouselShelfRenderer"))?;

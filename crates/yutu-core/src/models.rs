@@ -606,3 +606,43 @@ impl From<&str> for Suggestion {
         }
     }
 }
+
+/// What YouTube Music's player page offers for one song beside its
+/// queue (the `next` answer's tabs): the comments' first continuation
+/// token (`None` when the song has none or they are turned off, which
+/// the server marks as an unselectable tab) and the Related page's
+/// browse id (`MPTRt_...`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct WatchTabs {
+    pub comments: Option<String>,
+    pub related: Option<String>,
+}
+
+/// One top-level comment, as the server words it (counts and times
+/// in the request language).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Comment {
+    pub id: String,
+    pub author: String,
+    pub avatar_url: Option<String>,
+    pub text: String,
+    /// "2 years ago", "3 days ago (edited)".
+    pub published: String,
+    /// Like count text ("1.2K"), `None` at zero.
+    pub likes: Option<String>,
+    /// Reply count text, `None` without replies.
+    pub replies: Option<String>,
+    /// "Pinned by @artist".
+    pub pinned: Option<String>,
+    /// Written by the channel that uploaded the song.
+    pub by_creator: bool,
+}
+
+/// One page of comments: the header count on the first page ("810
+/// Comments"), the comments, and the token of the next page.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CommentsPage {
+    pub count: Option<String>,
+    pub comments: Vec<Comment>,
+    pub more: Option<String>,
+}

@@ -105,7 +105,7 @@ pub enum Route {
 /// Slots sit between rows plus both edges (0 before the first row, len
 /// after the last) so every song always has a committable move. A press
 /// first arms the drag invisibly (`live` false, no layout change) so a
-/// plain click never shifts rows; the slot lanes only appear once the
+/// plain click never shifts rows; the row halves only pick a slot once the
 /// cursor moves past click slop (`live` true). While live the origin row
 /// is held by the floating ghost and the list opens one full-row gap at
 /// the commit target, so siblings shift by exactly one row to make room.
@@ -113,8 +113,13 @@ pub enum Route {
 pub struct DragState {
     pub(crate) from: usize,
     pub(crate) slot: Option<usize>,
-    /// Armed (press held) vs live (moved past slop, lanes visible).
+    /// Armed (press held) vs live (moved past slop, slots live).
     pub(crate) live: bool,
+    /// The held song is an autoplay one (`from` indexes `autoplay`):
+    /// `auto_slot` then reorders the autoplay list and `slot` drops it
+    /// into the queue at that insertion slot (the latest hover wins).
+    pub(crate) auto: bool,
+    pub(crate) auto_slot: Option<usize>,
 }
 
 /// Geometry of a scrollable as its last viewport reported it.
@@ -414,14 +419,14 @@ pub enum SelectMenu {
     Sort(String),
     /// Settings language pick.
     Language,
-    /// Settings lyrics-provider pick.
-    LyricsProvider,
     /// Settings display-font pick.
     FontFamily,
     /// Settings theme pick, and the Follow system light/dark pair.
     Theme,
     ThemeLight,
     ThemeDark,
+    /// Now Playing options (lyrics provider, romaji, lyrics size).
+    NowPlaying,
 }
 
 /// Which sign-in started an import (status wording only). `Sync` is a
@@ -716,6 +721,8 @@ pub enum Message {
     Recognize(crate::recognize::RecognizeMsg),
     /// Song / album / artist info dialog (`info.rs`).
     Info(crate::info::InfoMsg),
+    /// Now Playing tabs (Up next, Lyrics, Comments, Related) and their menu.
+    NpTabs(crate::np_tabs::NpTabsMsg),
     /// Header account button and its menu (`account.rs`).
     Account(crate::account::AccountMsg),
     /// Settings dialog (`settings.rs`).
@@ -787,23 +794,21 @@ pub enum Message {
     OpenAlbum(String),
     OpenPlaylist(String),
     OpenLyrics(String),
-    /// Default lyrics provider pick (Settings + drawer stepper).
-    SetLyricsProvider(LyricsProvider),
     /// Step the lyrics provider (`+1` next, `-1` previous): the drawer
-    /// and lyrics page `< >` stepper. Pins the viewed track to strict
-    /// display (no automatic fallback) and tops up missing fetches.
+    /// and lyrics page `< >` stepper. Pins the viewed track to that
+    /// provider (no automatic pick) and tops up missing fetches.
     CycleLyricsProvider(i8),
     /// Romaji under Japanese lyrics on/off (Settings toggle, lyrics
     /// stepper quick toggle, `ctl lyrics romaji`).
     SetLyricsRomaji(bool),
-    /// Better Lyrics' full catalog on/off (Settings toggle,
-    /// `ctl lyrics full-catalog`).
-    SetBetterLyricsFull(bool),
     /// Report plays to YouTube Music on/off (Sync toggle,
     /// `ctl report-plays`).
     SetReportPlays(bool),
     /// Hide explicit songs on/off (Settings toggle, `ctl hide-explicit`).
     SetHideExplicit(bool),
+    /// Logarithmic volume slider on/off (Settings toggle,
+    /// `ctl log-volume`).
+    SetLogVolume(bool),
     /// Autoplay on/off (queue panel switch, `ctl autoplay`).
     SetAutoplay(bool),
     /// A play report finished (logged only).
@@ -1090,6 +1095,11 @@ pub enum Message {
     /// Autoplay row-leave (same enter-before-exit ordering; see
     /// [`Message::QueueExit`]).
     AutoExit(usize),
+    /// Autoplay insertion slot hovered during an autoplay drag.
+    AutoDragSlot(usize),
+    /// The cursor is over an autoplay row's own buttons (remove, heart,
+    /// `⋮`): a press there never arms a drag.
+    AutoActionsHover(Option<usize>),
     /// Search collection hover (reveals the row highlight + menu).
     AlbumHover(Option<String>),
     ArtistHover(Option<String>),

@@ -14,6 +14,7 @@ pub mod queue;
 pub mod video;
 #[cfg(feature = "mpv")]
 pub mod video_stream;
+pub mod volume_curve;
 
 pub use backend::{
     decode_bytes, fetch_bytes, fetch_prefix, stream_serves_byte, warm_stream_url, AudioBackend,

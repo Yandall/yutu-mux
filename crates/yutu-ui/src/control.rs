@@ -216,6 +216,7 @@ impl AppState {
             },
             "muted": self.muted,
             "volume_leveling": self.volume_leveling,
+            "log_volume": self.log_volume,
             "shuffle": self.queue.shuffle,
             "repeat": format!("{:?}", self.queue.repeat).to_ascii_lowercase(),
             "queue": {
@@ -237,6 +238,7 @@ impl AppState {
             "panels": {
                 "now_playing": self.drawer_open,
                 "fullscreen": self.np_fullscreen,
+                "np_tab": self.np_tabs.tab.name(),
                 "library_pinned": self.sidebar_pinned,
                 "library_open": self.sidebar_latched,
                 "queue_pinned": self.right_pinned,
@@ -252,7 +254,6 @@ impl AppState {
             "lyrics": {
                 "romaji": self.lyrics_romaji,
                 "romaji_setup": format!("{:?}", self.romaji_setup).to_ascii_lowercase(),
-                "full_catalog": self.better_lyrics_full,
                 "full_catalog_state": self.better_lyrics_full_state(),
             },
             "report_plays": self.report_plays,
@@ -607,6 +608,9 @@ impl AppState {
             Command::Level(want) => vec![Message::VolumeLevelingToggled(
                 want.unwrap_or(!self.volume_leveling),
             )],
+            Command::LogVolume(want) => {
+                vec![Message::SetLogVolume(want.unwrap_or(!self.log_volume))]
+            }
             Command::Shuffle(want) => {
                 if want.is_some_and(|w| w == self.queue.shuffle) {
                     vec![]
@@ -945,10 +949,17 @@ impl AppState {
                     want.unwrap_or(!self.lyrics_romaji),
                 )]
             }
-            Command::LyricsFullCatalog(want) => vec![Message::SetBetterLyricsFull(
-                want.unwrap_or(!self.better_lyrics_full),
-            )],
             Command::LyricsFollow => vec![Message::LyricsResumeFollow],
+            Command::LyricsSize(step) => {
+                vec![Message::NpTabs(crate::np_tabs::NpTabsMsg::LyricsSize(step))]
+            }
+            Command::NpTab(name) => match crate::np_tabs::NpTab::from_name(&name) {
+                Some(tab) => vec![Message::NpTabs(crate::np_tabs::NpTabsMsg::Select(tab))],
+                None => {
+                    reply.err(format!("unknown tab `{name}`"));
+                    return iced::Task::none();
+                }
+            },
             Command::SaveTo(arg) => {
                 use crate::save_to_playlist::{SaveMsg, SaveTarget};
                 let add = matches!(arg, SaveToArg::Add(_));

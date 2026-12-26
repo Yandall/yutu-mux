@@ -139,6 +139,18 @@ pub(crate) const LYRICS_CACHE_CAP: usize = 100;
 /// Manual lyrics-provider pins cap (track ids pinned to strict display
 /// by the stepper; a dropped pin simply falls back to automatic).
 pub(crate) const LYRICS_MANUAL_CAP: usize = 200;
+/// Tie order of the automatic lyrics pick (equal richness): Better
+/// Lyrics first (often richer timing), YouTube Music last.
+pub(crate) const LYRICS_AUTO_ORDER: [LyricsProvider; 3] = [
+    LyricsProvider::BetterLyrics,
+    LyricsProvider::Lrclib,
+    LyricsProvider::YouTubeMusic,
+];
+/// How long the automatic lyrics pick waits for a provider still in
+/// flight that could beat the richest one already here (word-by-word
+/// lyrics never wait). Past it the best so far shows, and a richer
+/// late answer still takes over.
+pub(crate) const LYRICS_AUTO_WAIT: std::time::Duration = std::time::Duration::from_millis(2500);
 /// Resolved stream-URL cap (entries expire in hours; the sweep below
 /// drops the dead ones first).
 pub(crate) const URL_CACHE_CAP: usize = 200;
@@ -768,10 +780,27 @@ impl AppState {
         )
     }
 
-    /// Now Playing cover edge: two-column fills its share
+    /// Now Playing cover edge as drawn: glides between the panel
+    /// layout ([`Self::np_art_open_size`]) and the cover-only one
+    /// ([`Self::np_art_cover_size`]) on `np_panel`.
+    pub(crate) fn np_art_size(&self) -> f32 {
+        let t = self.np_cover_t();
+        let open = self.np_art_open_size();
+        if t <= 0.0 {
+            return open;
+        }
+        open + (self.np_art_cover_size() - open) * t
+    }
+
+    /// 0 with the tab panel open, 1 cover only, eased in between.
+    pub(crate) fn np_cover_t(&self) -> f32 {
+        ease_in_out(1.0 - self.np_panel.clamp(0.0, 1.0))
+    }
+
+    /// Cover edge with the tab panel open: two-column fills its share
     /// ([`NP_HERO_SHARE`]) less the gaps, held to the height the body
     /// leaves above the titles; stacked keeps [`NP_ART`].
-    pub(crate) fn np_art_size(&self) -> f32 {
+    pub(crate) fn np_art_open_size(&self) -> f32 {
         if !self.np_two_col() {
             return NP_ART;
         }
@@ -782,12 +811,41 @@ impl AppState {
         by_w.min(by_h).max(0.0)
     }
 
-    /// Two-column Now Playing cover column: the cover plus its gaps (a
-    /// height-bound cover hands the spare width to the lyrics, so the
-    /// gaps never grow).
+    /// Cover edge with the tab panel closed: the whole page less the
+    /// titles (and, stacked, the tab bar under them; two columns keep
+    /// it in the sheet header).
+    pub(crate) fn np_art_cover_size(&self) -> f32 {
+        if self.np_two_col() {
+            let (l, r) = self.np_art_margins();
+            let by_w = self.np_width() - l - r;
+            // Fullscreen also keeps the titles above the hover player
+            // bar's reveal band (it would cover them).
+            let by_h =
+                self.np_body_h() - NP_HERO_TEXT_H * self.np_scale() - self.np_fs_bar_reserve();
+            return by_w.min(by_h).max(0.0);
+        }
+        let by_w = self.content_width() - 2.0 * HERO_ART_SHADOW_PAD;
+        let by_h = self.np_body_h()
+            - NP_HERO_TEXT_H
+            - crate::np_tabs::NP_TAB_BAR_H
+            - 2.0 * HERO_ART_SHADOW_PAD
+            - self.np_fs_bar_reserve();
+        by_w.min(by_h).max(NP_ART.min(by_w)).max(0.0)
+    }
+
+    /// Room the fullscreen hover player bar takes from the bottom (its
+    /// reveal band), eased in with fullscreen.
+    pub(crate) fn np_fs_bar_reserve(&self) -> f32 {
+        (self.player_zone_h() + NP_FULLSCREEN_BAR_SLACK) * (1.0 - self.np_chrome())
+    }
+
+    /// Two-column Now Playing cover column with the panel open: the
+    /// cover plus its gaps (a height-bound cover hands the spare width
+    /// to the lyrics, so the gaps never grow). The lyrics geometry
+    /// keeps this width while the panel glides.
     pub(crate) fn np_hero_w(&self) -> f32 {
         let (l, r) = self.np_art_margins();
-        l + self.np_art_size() + r
+        l + self.np_art_open_size() + r
     }
 
     /// Two-column Now Playing lyrics share (the rest of the sheet).
@@ -825,13 +883,90 @@ impl AppState {
     }
 
     /// Fullscreen hover bar target: shown while the cursor is near the
-    /// window's bottom edge, once fullscreen has settled.
+    /// window's bottom edge, once fullscreen has settled, never while a
+    /// song is dragged (it returns once the drag ends).
     pub(crate) fn np_fs_bar_target(&self) -> f32 {
-        if self.np_fullscreen && self.np_fs_anim >= 1.0 && self.np_fullscreen_bar_shown() {
+        if self.np_fullscreen
+            && self.np_fs_anim >= 1.0
+            && self.np_fullscreen_bar_shown()
+            && !self.song_drag_held()
+        {
             1.0
         } else {
             0.0
         }
+    }
+
+    /// Tab panel target: open unless its tab was clicked closed.
+    pub(crate) fn np_panel_target(&self) -> f32 {
+        if self.np_tabs.hidden {
+            0.0
+        } else {
+            1.0
+        }
+    }
+
+    /// A fullscreen control's reveal target: shown windowed, while
+    /// fullscreen settles, or with the cursor `near` it.
+    pub(crate) fn np_fs_reveal_target(&self, near: bool) -> f32 {
+        if !self.np_fullscreen || self.np_fs_anim < 1.0 || near {
+            1.0
+        } else {
+            0.0
+        }
+    }
+
+    /// Fullscreen top controls (sheet header buttons, tab bar) target:
+    /// hidden in settled fullscreen until the cursor nears the top
+    /// edge; the open options menu keeps them up.
+    pub(crate) fn np_fs_top_target(&self) -> f32 {
+        let near = self.cursor.is_some_and(|p| p.y <= NP_FS_TOP_BAND);
+        self.np_fs_reveal_target(near || self.sort_menu == Some(SelectMenu::NowPlaying))
+    }
+
+    /// Song / Video switch target: fullscreen shows it while the
+    /// cursor is over the cover.
+    pub(crate) fn np_fs_face_target(&self) -> f32 {
+        self.np_fs_reveal_target(self.np_tabs.near_face)
+    }
+
+    /// Cover heart target (it sits inside the cover, near the bottom):
+    /// up while the cover is hovered, a liked heart always (like the
+    /// rows' hearts).
+    pub(crate) fn np_fs_heart_target(&self) -> f32 {
+        let liked = self
+            .queue
+            .current()
+            .is_some_and(|t| self.liked.contains(&t.id));
+        if self.np_tabs.near_face || liked {
+            1.0
+        } else {
+            0.0
+        }
+    }
+
+    /// Cover play / pause glyph target: fades in while hovered.
+    pub(crate) fn np_art_hover_target(&self) -> f32 {
+        if self.np_tabs.near_face {
+            1.0
+        } else {
+            0.0
+        }
+    }
+
+    /// Tab bar opacity: it fades with the top controls where it sits
+    /// in the sheet header (two columns); under the cover it stays.
+    pub(crate) fn np_tab_bar_alpha(&self) -> f32 {
+        if self.np_two_col() {
+            self.np_fs_top
+        } else {
+            1.0
+        }
+    }
+
+    /// A queue or playlist song drag is held (armed or live).
+    pub(crate) fn song_drag_held(&self) -> bool {
+        self.drag.is_some() || self.pl_drag.is_some()
     }
 
     /// The cursor is in the band that reveals the fullscreen player bar
@@ -1005,6 +1140,10 @@ pub(crate) const DRAWER_TOP_RESERVE: f32 = 46.0;
 /// Fullscreen Now Playing: how far above the player bar's band the
 /// cursor already reveals it.
 pub(crate) const NP_FULLSCREEN_BAR_SLACK: f32 = 40.0;
+
+/// Fullscreen Now Playing: the band under the top edge (sheet header,
+/// tab bar, some slack) that brings the top controls back.
+pub(crate) const NP_FS_TOP_BAND: f32 = 180.0;
 /// Share of the two-column lyrics width cut from the right of the
 /// "Back to autoscroll" pill's centering box (pill center at 35%).
 pub(crate) const RESUME_PILL_RIGHT_FRAC: f32 = 0.3;

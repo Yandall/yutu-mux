@@ -834,6 +834,7 @@ impl AppState {
                 slots
             }
             "body" => self.body_art_slots(),
+            crate::np_tabs::NP_TAB_SCROLL => self.np_tab_art_slots(),
             // Library playlist list: one first-song thumb per row
             // (40px art + 2x8 padding, 2px spacing).
             "sidebar" => {

@@ -101,6 +101,9 @@ pub struct AppState {
     /// Volume leveling (persisted pref, default off): an mpv loudness
     /// stage after the EQ so every song plays near one loudness.
     pub volume_leveling: bool,
+    /// Logarithmic volume slider (`log_volume` pref, off by default):
+    /// equal slider steps are equal dB steps on local output.
+    pub log_volume: bool,
     /// Seek-bar drag preview in seconds (Some while held): display only
     /// (time label, lyrics, MPRIS follow it). The backend seek and the
     /// auto-advance wait for release; in-memory only, never persisted.
@@ -134,25 +137,22 @@ pub struct AppState {
     pub(crate) prefetched: Option<(String, String)>,
     /// Lyrics by (track id, provider) + in-flight fetches. Every provider
     /// is fetched up front in parallel when a song starts, so the drawer
-    /// `< >` stepper switches instantly with no reload flash; a provider
-    /// that arrives first displays while the others are still in flight.
+    /// `< >` stepper switches instantly with no reload flash, and the
+    /// automatic pick can compare them (`lyrics_display_entry`).
     pub(crate) lyrics_cache: HashMap<(String, LyricsProvider), LyricsResult>,
     pub(crate) lyrics_loading: HashSet<(String, LyricsProvider)>,
-    /// Default lyrics provider (Settings, persisted `lyrics_provider`
-    /// pref): displayed when its result is cached, with the other
-    /// provider as automatic fallback on first load.
-    pub(crate) lyrics_provider: LyricsProvider,
-    /// Tracks pinned to strict provider display by the drawer/page
-    /// stepper: a pinned track shows only the default provider's
-    /// result (loading, or the no-lyrics state when it has none) and
-    /// never falls back. Fresh song loads are automatic until the user
-    /// pins them (capped; a dropped pin falls back to automatic).
-    pub(crate) lyrics_manual: HashSet<String>,
+    /// Provider picked by the drawer/page `< >` stepper, per track: a
+    /// pinned track shows only that provider's result (loading, or the
+    /// no-lyrics state when it has none). Unpinned tracks pick the
+    /// richest result automatically (`lyrics_display_entry`). Capped;
+    /// a dropped pin goes back to automatic.
+    pub(crate) lyrics_manual: HashMap<String, LyricsProvider>,
+    /// When each track's lyrics fetches started: the automatic pick
+    /// waits up to `LYRICS_AUTO_WAIT` for a richer provider still in
+    /// flight before showing a poorer one.
+    pub(crate) lyrics_started: HashMap<String, std::time::Instant>,
     /// Romaji under Japanese lyrics (persisted `lyrics_romaji` pref).
     pub(crate) lyrics_romaji: bool,
-    /// Better Lyrics' full catalog (persisted `better_lyrics_full`
-    /// pref, on by default; see `better_lyrics.rs`).
-    pub(crate) better_lyrics_full: bool,
     /// Report plays to YouTube Music (persisted `report_plays` pref,
     /// on by default; see `play_report.rs`).
     pub(crate) report_plays: bool,
@@ -319,6 +319,15 @@ pub struct AppState {
     pub(crate) windowed_size: Option<iced::Size>,
     /// Fullscreen hover player bar slide 0 (hidden) .. 1 (shown).
     pub(crate) np_fs_bar: f32,
+    /// Fullscreen top controls reveal, 0..1 (`np_fs_top_target`).
+    pub(crate) np_fs_top: f32,
+    /// Fullscreen Song / Video switch and hero heart reveals, 0..1.
+    pub(crate) np_fs_face: f32,
+    pub(crate) np_fs_heart: f32,
+    /// Cover play / pause glyph fade, 0..1 (`np_art_hover_target`).
+    pub(crate) np_art_hover: f32,
+    /// Now Playing tab panel, 1 open .. 0 cover only (`np_panel_target`).
+    pub(crate) np_panel: f32,
     /// Search fields grow while focused: focus flags come from the
     /// focus probe (Iced 0.14 text inputs have no focus callbacks),
     /// and the 0..1 expand values ease toward them on `Animate`.
@@ -556,6 +565,8 @@ pub struct AppState {
     pub(crate) hovered_search_playlist: Option<String>,
     /// Autoplay row under the cursor (same reveal, separate index space).
     pub(crate) hovered_auto: Option<usize>,
+    /// Autoplay row whose buttons the cursor is over (no drag arming).
+    pub(crate) hover_auto_actions: Option<usize>,
     /// Right-panel drag in progress (row press to slot hover to release).
     pub(crate) drag: Option<DragState>,
     /// Press snapshot for click detection (cleared on every release).
@@ -658,6 +669,7 @@ pub struct AppState {
     pub(crate) recognize: crate::recognize::RecognizeUi,
     /// Song / album / artist info dialog and its reads (`info.rs`).
     pub(crate) info: crate::info::InfoUi,
+    pub(crate) np_tabs: crate::np_tabs::NpTabsUi,
     /// Header account button: menu, signed-in profile (`account.rs`).
     pub(crate) account: crate::account::AccountUi,
     /// Settings dialog (`settings.rs`).

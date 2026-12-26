@@ -59,6 +59,8 @@ pub enum Command {
     Mute,
     /// Volume leveling between songs; `None` toggles.
     Level(Option<bool>),
+    /// Logarithmic volume slider; `None` toggles.
+    LogVolume(Option<bool>),
     /// `None` toggles.
     Shuffle(Option<bool>),
     /// `None` cycles.
@@ -120,13 +122,16 @@ pub enum Command {
     Show,
     /// Romaji under Japanese lyrics (`None` toggles).
     LyricsRomaji(Option<bool>),
-    /// `lyrics full-catalog [on|off]`: Better Lyrics' full catalog.
-    LyricsFullCatalog(Option<bool>),
     /// Upload a device-only playlist to YouTube Music, or stop syncing
     /// a YouTube Music one (it stays as a device-only copy).
     PlaylistSync(String, PlaylistSyncArg),
     /// Lyrics view: back to autoscroll after a manual scroll.
     LyricsFollow,
+    /// Lyrics text size step: `1` bigger, `-1` smaller, `0` back to
+    /// the default size.
+    LyricsSize(i8),
+    /// Now Playing tab: `up-next`, `lyrics`, `comments` or `related`.
+    NpTab(String),
     /// Report plays to YouTube Music (`None` toggles).
     ReportPlays(Option<bool>),
     /// Hide explicit songs (`None` toggles).
@@ -344,6 +349,7 @@ Playback:
   volume <0..1>            set volume (unmutes)
   mute                     toggle mute
   level [on|off]           volume leveling between songs (toggle or set)
+  log-volume [on|off]      logarithmic volume slider (toggle or set)
   shuffle [on|off]         toggle or set
   autoplay [on|off]        related songs after the queue (toggle or set)
   repeat [off|all|one]     cycle or set
@@ -390,8 +396,9 @@ UI:
   video pip [on|off]                 music video picture in picture
   video quality <1080|720|480|360>   music video quality
   lyrics romaji [on|off]             romaji under Japanese lyrics
-  lyrics full-catalog [on|off]       Better Lyrics' full catalog
   lyrics follow                      back to autoscroll after a manual scroll
+  lyrics size <bigger|smaller|reset> lyrics text size
+  np-tab <up-next|lyrics|comments|related>  Now Playing tab
   report-plays [on|off]              add plays to the YouTube Music history
   home reload                        fetch the YouTube Music home again
   home chip <name|off>               pick a home mood chip (off: plain feed)
@@ -509,6 +516,7 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
         }
         "mute" => Command::Mute,
         "level" => Command::Level(on_off(args.get(1))?),
+        "log-volume" => Command::LogVolume(on_off(args.get(1))?),
         "shuffle" => Command::Shuffle(on_off(args.get(1))?),
         "repeat" => Command::Repeat(match args.get(1).map(String::as_str) {
             None => None,
@@ -606,15 +614,29 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
         ),
         "lyrics" => match args.get(1).map(|s| s.to_ascii_lowercase()).as_deref() {
             Some("romaji") => Command::LyricsRomaji(on_off(args.get(2))?),
-            Some("full-catalog") => Command::LyricsFullCatalog(on_off(args.get(2))?),
             Some("follow") => Command::LyricsFollow,
+            Some("size") => match args.get(2).map(|s| s.to_ascii_lowercase()).as_deref() {
+                Some("bigger" | "+" | "up") => Command::LyricsSize(1),
+                Some("smaller" | "-" | "down") => Command::LyricsSize(-1),
+                Some("reset" | "default") => Command::LyricsSize(0),
+                _ => return Err("lyrics size wants bigger|smaller|reset".into()),
+            },
             Some(other) => {
                 return Err(format!(
-                    "unknown lyrics action `{other}` (romaji|full-catalog|follow)"
+                    "unknown lyrics action `{other}` (romaji|follow|size)"
                 ))
             }
-            None => return Err("missing lyrics action (romaji|full-catalog|follow)".into()),
+            None => return Err("missing lyrics action (romaji|follow|size)".into()),
         },
+        "np-tab" => {
+            let tab = need(args, 1, "tab")?.to_ascii_lowercase();
+            if !matches!(tab.as_str(), "up-next" | "lyrics" | "comments" | "related") {
+                return Err(format!(
+                    "unknown tab `{tab}` (up-next|lyrics|comments|related)"
+                ));
+            }
+            Command::NpTab(tab)
+        }
         "playlist-sync" => {
             let id = need(args, 1, "playlist id")?.to_string();
             let action = match need(args, 2, "action (upload|stop)")?
@@ -1238,9 +1260,19 @@ mod tests {
             Ok(Command::LyricsFollow)
         );
         assert_eq!(
-            parse_command(&words("lyrics full-catalog off")),
-            Ok(Command::LyricsFullCatalog(Some(false)))
+            parse_command(&words("lyrics size bigger")),
+            Ok(Command::LyricsSize(1))
         );
+        assert_eq!(
+            parse_command(&words("lyrics size reset")),
+            Ok(Command::LyricsSize(0))
+        );
+        assert!(parse_command(&words("lyrics size huge")).is_err());
+        assert_eq!(
+            parse_command(&words("np-tab Related")),
+            Ok(Command::NpTab("related".into()))
+        );
+        assert!(parse_command(&words("np-tab video")).is_err());
         assert_eq!(
             parse_command(&words("report-plays off")),
             Ok(Command::ReportPlays(Some(false)))
@@ -1256,6 +1288,14 @@ mod tests {
         assert_eq!(
             parse_command(&words("hide-explicit")),
             Ok(Command::HideExplicit(None))
+        );
+        assert_eq!(
+            parse_command(&words("log-volume on")),
+            Ok(Command::LogVolume(Some(true)))
+        );
+        assert_eq!(
+            parse_command(&words("log-volume")),
+            Ok(Command::LogVolume(None))
         );
         assert_eq!(
             parse_command(&words("autoplay off")),
@@ -1406,12 +1446,14 @@ mod tests {
             "mini",
             "show",
             "lyrics romaji",
-            "lyrics full-catalog",
             "lyrics follow",
+            "lyrics size",
+            "np-tab",
             "report-plays",
             "home reload",
             "home chip",
             "hide-explicit",
+            "log-volume",
             "autoplay",
             "search-filter",
             "recognize",

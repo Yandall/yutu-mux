@@ -425,15 +425,30 @@ enable-animations = Включить анимации
 animation-duration = Длительность анимации: { $ms } мс
 scrobbling-section = Скробблинг
 lyrics-section = Текст песни
-default-lyrics-provider = Источник текстов по умолчанию
 lyrics-back-to-autoscroll = Вернуться к автопрокрутке
 lyrics-romaji = Показывать romaji под японскими текстами
 lyrics-romaji-tooltip = Romaji создаётся автоматически, поэтому может содержать неточности.
 lyrics-romaji-hint = Один раз загружается японский словарь (около 46 МБ).
 lyrics-romaji-preparing = Настройка японского словаря…
 lyrics-romaji-failed = Не удалось настроить romaji. Проверьте подключение, затем выключите и снова включите параметр, чтобы повторить.
-better-lyrics-full = Полный каталог Better Lyrics
-better-lyrics-full-tooltip = Больше песен и синхронизация по словам от сервиса Better Lyrics. Приложение незаметно проверяется в фоне раз в день; если это невозможно, используется открытый каталог.
+np-tab-comments = Комментарии
+np-tab-related = Похожие
+np-lyrics-provider = Источник текстов
+np-romaji = Ромадзи
+np-lyrics-size = Размер текста песни
+comments-loading = Загрузка комментариев…
+comments-none = У этой песни нет комментариев
+comments-error = Не удалось загрузить комментарии
+comments-more = Показать ещё комментарии
+comment-replies = { $n ->
+    [one] { $n } ответ
+    [few] { $n } ответа
+   *[many] { $n } ответов
+}
+related-loading = Загрузка похожей музыки…
+related-none = Для этой песни нет похожей музыки
+related-error = Не удалось загрузить похожую музыку
+up-next-empty = Дальше ничего нет
 cookie-section-title = Аккаунт
 signed-in-cookies = Вы вошли в YouTube Music
 sign-in-google = Войти через Google
@@ -501,6 +516,8 @@ volume-leveling = Выравнивать громкость между песн�
 volume-leveling-hint = Все песни звучат примерно одинаково громко.
 hide-explicit-label = Скрывать песни с ненормативной лексикой
 hide-explicit-hint = Песни с пометкой E исчезнут из поиска, альбомов, исполнителей, плейлистов и автовоспроизведения.
+log-volume-label = Логарифмическая громкость
+log-volume-hint = Шаги громкости соответствуют восприятию на слух, для точной настройки на низкой громкости.
 leveling-on = Выравнивание громкости включено
 leveling-off = Выравнивание громкости выключено
 leveling-saved = Выравнивание громкости сохранено (для работы нужен движок mpv)
