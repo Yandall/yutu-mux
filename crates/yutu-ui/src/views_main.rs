@@ -161,7 +161,8 @@ impl AppState {
                         &t.artist,
                         12,
                         tk().text,
-                        self.is_explicit(t)
+                        self.is_explicit(t),
+                        Some(&t.artist)
                     ))
                     .style(row_click)
                     .on_press(Message::PlayNow(t.id.clone()))
@@ -739,7 +740,8 @@ impl AppState {
                             &t.artist,
                             14,
                             tk().text,
-                            self.is_explicit(&t)
+                            self.is_explicit(&t),
+                            None
                         ))
                         .padding(3)
                         .width(Fill),
@@ -880,7 +882,8 @@ impl AppState {
                                 &t.artist,
                                 12,
                                 tk().text,
-                                self.is_explicit(t)
+                                self.is_explicit(t),
+                                None
                             ))
                             .style(row_click)
                             .on_press(Message::PlayAutoplay(i))
@@ -2641,16 +2644,24 @@ impl AppState {
                 .align_x(iced::alignment::Horizontal::Center),
             // Artist and album open their pages (navigation closes the
             // drawer); a song without an album keeps a plain label.
-            button(text(t.artist.clone()).size(15.0 * k))
-                .style(link_click)
-                .on_press(Message::OpenTrackArtist(t.id.clone()))
-                .padding([0, 4]),
-            match t.album.clone() {
+            linked_line(
+                &t.artist,
+                &t.artist,
+                Message::OpenTrackArtist(t.id.clone()),
+                usize::MAX,
+            )
+            .size(15.0 * k)
+            .align_x(iced::alignment::Horizontal::Center),
+            match t.album.as_deref() {
                 Some(album) => iced::Element::from(
-                    button(text(album).size(12.0 * k))
-                        .style(link_click)
-                        .on_press(Message::OpenTrackAlbum(t.id.clone()))
-                        .padding([0, 4]),
+                    linked_line(
+                        album,
+                        album,
+                        Message::OpenTrackAlbum(t.id.clone()),
+                        usize::MAX,
+                    )
+                    .size(12.0 * k)
+                    .align_x(iced::alignment::Horizontal::Center),
                 ),
                 None => text("Single").size(12.0 * k).color(tk().text_muted).into(),
             },
@@ -3123,6 +3134,7 @@ impl AppState {
         art: iced::Element<'a, Message>,
         title: String,
         sub: String,
+        artist: Option<&str>,
         press: Message,
         right: Message,
     ) -> iced::Element<'a, Message> {
@@ -3137,10 +3149,7 @@ impl AppState {
                         btn_text(truncate_title(&title, CARD_TITLE_CHARS), 13)
                             .width(Fill)
                             .wrapping(Wrapping::None),
-                        btn_text(truncate_title(&sub, CARD_SUB_CHARS), 11)
-                            .color(tk().text_muted)
-                            .width(Fill)
-                            .wrapping(Wrapping::None),
+                        card_sub(&sub, artist),
                     ]
                     .spacing(2)
                     .width(Fill)
@@ -3182,7 +3191,8 @@ impl AppState {
                         &t.artist,
                         14,
                         tk().text,
-                        self.is_explicit(t)
+                        self.is_explicit(t),
+                        Some(&t.artist)
                     ))
                     .style(row_click)
                     .on_press(Message::PlayNow(t.id.clone()))
@@ -3330,10 +3340,7 @@ impl AppState {
                                             )
                                             .width(Fill)
                                             .wrapping(Wrapping::None),
-                                            btn_text(truncate_title(&t.artist, CARD_SUB_CHARS), 11)
-                                                .color(tk().text_muted)
-                                                .width(Fill)
-                                                .wrapping(Wrapping::None),
+                                            card_sub(&t.artist, Some(&t.artist)),
                                         ]
                                         .spacing(2)
                                         .width(Fill)
@@ -3433,6 +3440,7 @@ impl AppState {
                             art,
                             p.title.clone(),
                             sub,
+                            None,
                             Message::OpenPlaylist(p.id.clone()),
                             Message::OpenPlaylistMenu(p.id.clone()),
                         )
@@ -3470,6 +3478,7 @@ impl AppState {
                             ),
                             g.title.clone(),
                             g.artist.clone(),
+                            Some(&g.artist),
                             Message::OpenAlbum(route),
                             Message::OpenHomeAlbumMenu {
                                 album: g.title.clone(),
@@ -3909,7 +3918,7 @@ impl AppState {
                                 .size(12)
                                 .color(tk().text_muted),
                             text(title.clone()).size(34).font(bold_font()),
-                            self.meta_line(pending, meta),
+                            self.meta_line_linked(pending, meta, Some(&artist)),
                             row![
                                 self.play_pill(Message::PlayAll),
                                 self.shuffle_pill(

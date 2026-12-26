@@ -194,7 +194,7 @@ fn search_preserves_play_counts() {
     // Queue text boxes hold 2 title lines + 1 artist line always.
     for explicit in [false, true] {
         let _ = AppState::track_text(&long, &long, 12, tk().text, explicit);
-        let _ = AppState::track_text_single(&long, &long, 14, tk().text, explicit);
+        let _ = AppState::track_text_single(&long, &long, 14, tk().text, explicit, Some(&long));
     }
     // Home pick strip renders with real picks (long names truncate).
     s.history.push("m1".into());
@@ -19846,6 +19846,34 @@ fn clear_queue_keeps_the_live_song() {
     s.audio = None;
     let _ = s.update(Message::QueueClear);
     assert!(s.queue.is_empty());
+}
+
+/// Messages from a click `dy` px below the middle (`centered`) or the
+/// left edge of the text `label` (artist and album lines sit under
+/// their title; rich text is not findable by its words).
+fn click_below(
+    el: iced::Element<'_, Message>,
+    size: iced::Size,
+    label: &str,
+    dy: f32,
+    centered: bool,
+) -> Vec<Message> {
+    let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), size, el);
+    let b = sim
+        .find(label)
+        .expect("label on screen")
+        .visible_bounds()
+        .expect("label visible");
+    let x = if centered { b.center_x() } else { b.x + 4.0 };
+    sim.point_at(iced::Point::new(x, b.y + b.height + dy));
+    let _ = sim.simulate(iced_test::simulator::click());
+    sim.into_messages().collect()
+}
+
+fn opens_artist(msgs: &[Message], artist: &str) -> bool {
+    msgs.iter()
+        .any(|m| matches!(m, Message::OpenArtist(a) if a == artist))
+}
 
 #[test]
 fn now_playing_artist_and_album_open_their_pages() {
@@ -19861,25 +19889,110 @@ fn now_playing_artist_and_album_open_their_pages() {
     }
     assert!(s.drawer_open);
     let size = iced::Size::new(1230.0, 800.0);
-    let clicked = |s: &AppState, label: &str| -> Vec<Message> {
-        let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), size, s.view());
-        sim.click(label).expect("the line is on screen");
-        sim.into_messages().collect()
-    };
-    let msgs = clicked(&s, "Soy Como Quiero Ser");
-    assert!(
-        msgs.iter()
-            .any(|m| matches!(m, Message::OpenTrackAlbum(id) if id == "np1")),
-        "album line sent {msgs:?}"
-    );
-    let msgs = clicked(&s, "Luis Miguel");
+    let title = "Ahora Te Puedes Marchar";
+    // Artist line right under the title, album line under that.
+    let msgs = click_below(s.view(), size, title, 18.0, true);
     assert!(
         msgs.iter()
             .any(|m| matches!(m, Message::OpenTrackArtist(id) if id == "np1")),
         "artist line sent {msgs:?}"
     );
+    let msgs = click_below(s.view(), size, title, 43.0, true);
+    assert!(
+        msgs.iter()
+            .any(|m| matches!(m, Message::OpenTrackAlbum(id) if id == "np1")),
+        "album line sent {msgs:?}"
+    );
     // Opening a page closes Now Playing.
     let _ = s.update(Message::OpenTrackArtist("np1".into()));
     assert_eq!(s.route, Route::Artist("Luis Miguel".into()));
     assert!(!s.drawer_open);
+}
+
+#[test]
+fn song_rows_link_the_artist_and_still_play_on_the_title() {
+    let mut s = test_state();
+    let _ = s.update(Message::WindowResized(iced::Size::new(1230.0, 800.0)));
+    let t = mk_track("r1", "Bohemian Rhapsody", "Queen");
+    let size = iced::Size::new(900.0, 200.0);
+    // The artist opens its page and never plays the row.
+    let msgs = click_below(
+        s.home_song_row("x", &t),
+        size,
+        "Bohemian Rhapsody",
+        7.0,
+        false,
+    );
+    assert!(opens_artist(&msgs, "Queen"), "artist sent {msgs:?}");
+    assert!(
+        !msgs.iter().any(|m| matches!(m, Message::PlayNow(_))),
+        "artist click played the row: {msgs:?}"
+    );
+    // The title still plays.
+    let msgs = click_below(
+        s.home_song_row("x", &t),
+        size,
+        "Bohemian Rhapsody",
+        -8.0,
+        false,
+    );
+    assert!(
+        msgs.iter()
+            .any(|m| matches!(m, Message::PlayNow(id) if id == "r1")),
+        "title sent {msgs:?}"
+    );
+    // Search rows lead with the kind: only the name is the link.
+    let msgs = click_below(s.search_song_row(&t), size, "Bohemian Rhapsody", 7.0, false);
+    assert!(!opens_artist(&msgs, "Queen"), "kind label linked: {msgs:?}");
+}
+
+#[test]
+fn album_cards_link_the_artist_and_open_the_album_elsewhere() {
+    let s = test_state();
+    let a = Album {
+        id: "MPREx".into(),
+        title: "A Night at the Opera".into(),
+        artist: "Queen".into(),
+        year: Some(1975),
+        thumbnail_url: None,
+    };
+    let size = iced::Size::new(600.0, 400.0);
+    let msgs = click_below(s.album_card(&a), size, "A Night at the Opera", 7.0, false);
+    assert!(opens_artist(&msgs, "Queen"), "card artist sent {msgs:?}");
+    assert!(
+        !msgs.iter().any(|m| matches!(m, Message::OpenAlbum(_))),
+        "artist click opened the album: {msgs:?}"
+    );
+    let msgs = click_below(s.album_card(&a), size, "A Night at the Opera", -8.0, false);
+    assert!(
+        msgs.iter()
+            .any(|m| matches!(m, Message::OpenAlbum(id) if id == "MPREx")),
+        "card title sent {msgs:?}"
+    );
+}
+
+#[test]
+fn split_link_keeps_the_name_inside_the_budget() {
+    let split = |l: &str, n: &str, b: usize| crate::widgets::split_link(l, n, b);
+    assert_eq!(
+        split("Album · Queen · 1975", "Queen", 40),
+        Some(("Album · ".into(), "Queen".into(), " · 1975".into()))
+    );
+    // Cut inside the tail, inside the name, or exactly at its end.
+    assert_eq!(
+        split("Album · Queen · 1975", "Queen", 15),
+        Some(("Album · ".into(), "Queen".into(), " ·…".into()))
+    );
+    assert_eq!(
+        split("Album · Queen · 1975", "Queen", 10),
+        Some(("Album · ".into(), "Qu…".into(), String::new()))
+    );
+    assert_eq!(
+        split("Album · Queen · 1975", "Queen", 13),
+        Some(("Album · ".into(), "Queen".into(), "…".into()))
+    );
+    // Starts past the budget, absent, or empty: no link.
+    assert_eq!(split("Album · Queen", "Queen", 8), None);
+    assert_eq!(split("Album · Queen", "ABBA", 40), None);
+    assert_eq!(split("Album · Queen", " ", 40), None);
 }

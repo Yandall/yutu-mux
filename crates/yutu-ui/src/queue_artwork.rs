@@ -1272,8 +1272,9 @@ impl AppState {
         title_size: u16,
         color: iced::Color,
         explicit: bool,
+        link: Option<&str>,
     ) -> iced::Element<'a, Message> {
-        Self::track_text_weighted(title, artist, title_size, color, false, explicit)
+        Self::track_text_weighted(title, artist, title_size, color, false, explicit, link)
     }
 
     /// Button-row variant of [`track_text_single`]: same two-line
@@ -1284,11 +1285,15 @@ impl AppState {
         title_size: u16,
         color: iced::Color,
         explicit: bool,
+        link: Option<&str>,
     ) -> iced::Element<'a, Message> {
-        Self::track_text_weighted(title, artist, title_size, color, true, explicit)
+        Self::track_text_weighted(title, artist, title_size, color, true, explicit, link)
     }
 
     /// Two-line title/artist cell shared by both variants above.
+    /// `link` names the artist inside the `artist` line ("Song ·
+    /// Queen" holds "Queen"): that part opens the artist page
+    /// ([`artist_line`]), the rest of the cell still plays.
     pub(crate) fn track_text_weighted<'a>(
         title: &str,
         artist: &str,
@@ -1296,6 +1301,7 @@ impl AppState {
         color: iced::Color,
         bold: bool,
         explicit: bool,
+        link: Option<&str>,
     ) -> iced::Element<'a, Message> {
         use iced::widget::text::Wrapping;
         use iced::widget::{column, text};
@@ -1320,15 +1326,32 @@ impl AppState {
             title
         };
         let title = with_explicit_badge(title, explicit);
-        let artist = text(truncate_title(artist, row_title_chars().min(40)))
-            .size(f32::from(title_size.saturating_sub(2).max(11)))
-            .color(tk().text_muted)
-            .width(Fill)
-            .wrapping(Wrapping::None);
-        let artist = if bold {
-            artist.font(medium_font())
-        } else {
-            artist
+        let artist_budget = row_title_chars().min(40);
+        let artist_px = f32::from(title_size.saturating_sub(2).max(11));
+        let artist: iced::Element<'a, Message> = match link {
+            Some(name) => {
+                let line = artist_line(artist, name, artist_budget)
+                    .size(artist_px)
+                    .width(Fill)
+                    .wrapping(Wrapping::None);
+                if bold {
+                    line.font(medium_font()).into()
+                } else {
+                    line.into()
+                }
+            }
+            None => {
+                let line = text(truncate_title(artist, artist_budget))
+                    .size(artist_px)
+                    .color(tk().text_muted)
+                    .width(Fill)
+                    .wrapping(Wrapping::None);
+                if bold {
+                    line.font(medium_font()).into()
+                } else {
+                    line.into()
+                }
+            }
         };
         column![title, artist,]
             .spacing(2)
