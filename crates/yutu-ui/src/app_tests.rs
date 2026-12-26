@@ -5074,6 +5074,21 @@ fn eq_bypass_keeps_curve() {
 }
 
 #[test]
+fn log_volume_switch_defaults_off_persists_and_keeps_the_slider() {
+    let mut s = test_state();
+    assert!(!s.log_volume, "off by default");
+    let _ = s.update(Message::SetVolume(0.5));
+    let _ = s.update(Message::SetLogVolume(true));
+    assert!(s.log_volume);
+    assert_eq!(s.volume, 0.5, "the slider position never moves");
+    let (reopened, _) = AppState::with_library_path(s.library_path.clone());
+    assert!(reopened.log_volume, "the switch survives restarts");
+    let _ = s.update(Message::SetLogVolume(false));
+    let (reopened, _) = AppState::with_library_path(s.library_path.clone());
+    assert!(!reopened.log_volume);
+}
+
+#[test]
 fn volume_leveling_toggle_persists() {
     let mut s = test_state();
     assert!(!s.volume_leveling, "off by default");

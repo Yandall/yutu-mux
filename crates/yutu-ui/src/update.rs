@@ -792,6 +792,7 @@ impl AppState {
             Message::SetBetterLyricsFull(on) => return self.set_better_lyrics_full(on),
             Message::SetReportPlays(on) => self.set_report_plays(on),
             Message::SetHideExplicit(on) => self.set_hide_explicit(on),
+            Message::SetLogVolume(on) => self.set_log_volume(on),
             Message::SetAutoplay(on) => self.set_autoplay(on),
             Message::PlayReported { id, result } => self.on_play_reported(&id, result),
             #[cfg(feature = "romaji")]

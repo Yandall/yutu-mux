@@ -47,6 +47,11 @@
   `AudioOut` shields the UI from backend choice. EQ is honestly mpv-only;
   rodio must say so in the UI, never fake it. EQ bands are 1-octave-wide
   (`t=o:w=1`): Hertz widths are inaudible 1 Hz slivers on music.
+  Volume: `AppState.volume` is always the slider position. Off, mpv's
+  own cubic `volume` curve (rodio: linear). Logarithmic volume
+  (`log_volume` pref, `ctl log-volume`, `yutu_player::volume_curve`):
+  60 dB window, 6 dB per tenth, linear fade to 0 in the bottom 10%,
+  cube-rooted for mpv; speakers keep their own curve.
 - Resolver: **direct visionOS `player` request first**
   (`yutu_core::direct_player`, ~0.3s, one cached `visitorData` token),
   **yt-dlp sidecar fallback** (`--get-url --quiet --no-warnings`, ~2.5s,

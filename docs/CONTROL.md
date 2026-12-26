@@ -56,6 +56,7 @@ yutu-mux ctl report-plays on             # add plays to the YouTube Music histor
 yutu-mux ctl home reload                 # fetch the YouTube Music home again
 yutu-mux ctl home chip relax             # pick a home mood chip (off: plain feed)
 yutu-mux ctl hide-explicit on            # hide songs marked explicit (E)
+yutu-mux ctl log-volume on               # logarithmic volume slider
 yutu-mux ctl autoplay off                # no related songs after the queue
 yutu-mux ctl theme                       # themes, picks, failures
 yutu-mux ctl theme set nord              # a theme id, or `system`

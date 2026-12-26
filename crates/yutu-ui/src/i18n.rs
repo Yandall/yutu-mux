@@ -1281,6 +1281,12 @@ impl Language {
     pub fn report_plays_hint(self) -> String {
         self.tr("report-plays-hint")
     }
+    pub fn log_volume_label(self) -> String {
+        self.tr("log-volume-label")
+    }
+    pub fn log_volume_hint(self) -> String {
+        self.tr("log-volume-hint")
+    }
     pub fn hide_explicit_label(self) -> String {
         self.tr("hide-explicit-label")
     }
