@@ -18,7 +18,7 @@ changes.
 | `cast.md` | network speakers |
 | `music-video.md` | synced music video, full screen, PiP |
 | `recognize.md` | Recognize song |
-| `settings.md` | account button, Settings dialog |
+| `settings.md` | account button, Settings dialog, Discord presence |
 
 Also in `docs/`: `CONTROL.md` (control socket), `THEMES.md` and
 `CREATING_A_THEME.md` (theme format), `AUTH.md`, `INNERTUBE.md`,

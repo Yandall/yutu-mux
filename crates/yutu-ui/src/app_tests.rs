@@ -5070,6 +5070,23 @@ fn eq_bypass_keeps_curve() {
 }
 
 #[test]
+fn discord_presence_switch_defaults_off_and_persists() {
+    let mut s = test_state();
+    assert!(!s.discord_presence, "opt-in");
+    let _ = s.update(Message::SetDiscordPresence(true));
+    assert!(s.discord_presence);
+    let (reopened, _) = AppState::with_library_path(s.library_path.clone());
+    assert!(reopened.discord_presence, "the switch survives restarts");
+    let _ = s.update(Message::SetDiscordPresence(false));
+    let (reopened, _) = AppState::with_library_path(s.library_path.clone());
+    assert!(!reopened.discord_presence);
+    assert!(
+        !yutu_desktop::discord::enabled(),
+        "the presence thread hears it"
+    );
+}
+
+#[test]
 fn log_volume_switch_defaults_off_persists_and_keeps_the_slider() {
     let mut s = test_state();
     assert!(!s.log_volume, "off by default");

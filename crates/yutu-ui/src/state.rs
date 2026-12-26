@@ -813,6 +813,8 @@ pub enum Message {
     SetReportPlays(bool),
     /// Hide explicit songs on/off (Settings toggle, `ctl hide-explicit`).
     SetHideExplicit(bool),
+    /// Discord Rich Presence on/off (Settings toggle, `ctl discord`).
+    SetDiscordPresence(bool),
     /// Logarithmic volume slider on/off (Settings toggle,
     /// `ctl log-volume`).
     SetLogVolume(bool),

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Added
+
+- Discord presence: turn on Show on Discord in Settings to share the
+  song you are playing on your Discord profile (#248).
+
 ### Fixed
 
 - Windows: songs play again when a Scoop-installed app is on PATH

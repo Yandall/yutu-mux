@@ -23,6 +23,7 @@ mod app_state;
 mod better_lyrics;
 mod catalog;
 mod control;
+mod discord_presence;
 pub use control::{ControlCall, ControlReply, ReplySlot};
 #[cfg(feature = "cast")]
 mod cast;

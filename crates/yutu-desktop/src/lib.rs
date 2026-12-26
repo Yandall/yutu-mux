@@ -2,6 +2,7 @@
 //! SMTC on Windows).
 //!
 //! * [`mpris`] : Linux MPRIS2 D-Bus service skeleton (`zbus`-based).
+//! * [`discord`] : Discord Rich Presence over the local IPC socket.
 //! * [`sleep_guard`] : blocks idle system sleep while music plays.
 //! * [`tray`] : toolkit-free tray state model feeding a future tray backend.
 //! * [`media`] : shared souvlaki driver behind the macOS/Windows shims.
@@ -14,6 +15,7 @@
 /// MPRIS identity advertised on D-Bus.
 pub const MPRIS_IDENTITY: &str = "yutu-mux";
 
+pub mod discord;
 #[cfg(target_os = "linux")]
 pub mod hyprland;
 pub mod macos;

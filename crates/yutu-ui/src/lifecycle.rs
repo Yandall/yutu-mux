@@ -110,6 +110,7 @@ impl AppState {
             lyrics_romaji: false,
             report_plays: true,
             hide_explicit: false,
+            discord_presence: false,
             autoplay_enabled: true,
             report_listened: 0.0,
             report_sent: false,
@@ -642,6 +643,12 @@ impl AppState {
                 store.get_pref("autoplay").unwrap_or(None).as_deref() != Some("0");
             state.hide_explicit =
                 store.get_pref("hide_explicit").unwrap_or(None).as_deref() == Some("1");
+            state.discord_presence = store
+                .get_pref(crate::discord_presence::DISCORD_PREF)
+                .unwrap_or(None)
+                .as_deref()
+                == Some("1");
+            yutu_desktop::discord::set_enabled(state.discord_presence);
             // The header avatar paints at boot (re-read once the session
             // is unlocked; dropped on sign out).
             if state.signed_in() {
