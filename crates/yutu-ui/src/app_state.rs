@@ -894,6 +894,11 @@ pub struct AppState {
     /// events alone drive the app's cursor, layout and drag tracking,
     /// and closing it quits the app.
     pub(crate) main_window: Option<iced::window::Id>,
+    /// macOS: where the traffic lights were last placed (points from
+    /// the window's left edge); `None` places them again (resize,
+    /// reopen: AppKit lays them out anew).
+    #[cfg(target_os = "macos")]
+    pub(crate) mac_lights_x: Option<f32>,
     /// The mini player closed the main window (`main_window` is None
     /// then): no window event drives the app until it reopens.
     pub(crate) main_closed: bool,

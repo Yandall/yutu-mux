@@ -2392,6 +2392,9 @@ impl AppState {
             Message::ShowMainWindow => return self.show_main_window(),
             Message::DragMainWindow => {
                 if let Some(id) = self.main_window {
+                    #[cfg(target_os = "macos")]
+                    return crate::mini_player::macos_drag(id);
+                    #[cfg(not(target_os = "macos"))]
                     return iced::window::drag(id);
                 }
             }
@@ -2784,6 +2787,11 @@ impl AppState {
                 let first = self.window.is_none();
                 let before = self.layout();
                 self.window = Some(sz);
+                // AppKit put the traffic lights back: place them again.
+                #[cfg(target_os = "macos")]
+                {
+                    self.mac_lights_x = None;
+                }
                 let after = self.layout();
                 // Crossing a layout breakpoint resets the panels: overlay
                 // modes start closed, push modes go back to the pins.

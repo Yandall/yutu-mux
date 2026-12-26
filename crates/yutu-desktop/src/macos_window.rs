@@ -144,6 +144,65 @@ pub fn begin_drag<W: HasWindowHandle + ?Sized>(window: &W) -> bool {
     true
 }
 
+/// `NSWindowStyleMaskFullScreen`.
+const STYLE_FULLSCREEN: usize = 1 << 14;
+
+/// Slide the traffic lights (close, minimize, zoom) of a window with a
+/// transparent title bar sideways, so the close button's left edge sits
+/// `x` points from the window's left edge. Their spacing and height are
+/// AppKit's own. AppKit lays them out again when the window resizes, so
+/// call this after every resize. Native fullscreen (its own title bar)
+/// is left alone. Returns whether the buttons moved. Main thread only.
+pub fn place_traffic_lights<W: HasWindowHandle + ?Sized>(window: &W, x: f64) -> bool {
+    use objc2_core_foundation::{CGPoint, CGRect};
+
+    if !x.is_finite() || x < 0.0 {
+        return false;
+    }
+    let Ok(handle) = window.window_handle() else {
+        return false;
+    };
+    let RawWindowHandle::AppKit(appkit) = handle.as_raw() else {
+        return false;
+    };
+    let view = appkit.ns_view.as_ptr().cast::<AnyObject>();
+    // SAFETY: `ns_view` is a live NSView while the handle is borrowed,
+    // this runs on the main thread (AppKit's rule), and every message
+    // matches its AppKit signature (NSWindowStyleMask and
+    // NSWindowButton are NSUInteger, NSRect/NSPoint are CGRect/CGPoint).
+    unsafe {
+        let ns_window: Option<Retained<AnyObject>> = msg_send![view, window];
+        let Some(ns_window) = ns_window else {
+            return false;
+        };
+        let mask: usize = msg_send![&*ns_window, styleMask];
+        if mask & STYLE_FULLSCREEN != 0 {
+            return false;
+        }
+        let button = |kind: usize| -> Option<Retained<AnyObject>> {
+            msg_send![&*ns_window, standardWindowButton: kind]
+        };
+        let (Some(close), Some(mini), Some(zoom)) = (button(0), button(1), button(2)) else {
+            return false;
+        };
+        let close_at: CGRect = msg_send![&*close, frame];
+        let mini_at: CGRect = msg_send![&*mini, frame];
+        let step = mini_at.origin.x - close_at.origin.x;
+        if !step.is_finite() || step <= 0.0 {
+            return false;
+        }
+        for (i, b) in [close, mini, zoom].iter().enumerate() {
+            let at: CGRect = msg_send![&**b, frame];
+            let origin = CGPoint {
+                x: x + i as f64 * step,
+                y: at.origin.y,
+            };
+            let _: () = msg_send![&**b, setFrameOrigin: origin];
+        }
+    }
+    true
+}
+
 /// `kCGWindowListOptionOnScreenOnly`.
 const ON_SCREEN_ONLY: u32 = 1 << 0;
 /// `kCGWindowListExcludeDesktopElements`.

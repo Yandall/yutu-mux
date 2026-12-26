@@ -269,7 +269,7 @@ fn macos_pin_layers(id: iced::window::Id) -> iced::Task<Message> {
 /// focused is not the press and snaps the corner to the cursor; see
 /// `yutu_desktop::macos_window::begin_drag`).
 #[cfg(target_os = "macos")]
-fn macos_drag(id: iced::window::Id) -> iced::Task<Message> {
+pub(crate) fn macos_drag(id: iced::window::Id) -> iced::Task<Message> {
     iced::window::run(id, |w| {
         yutu_desktop::macos_window::begin_drag(w);
     })

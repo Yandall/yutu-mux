@@ -360,6 +360,19 @@ pub(crate) const MAC_TOP_PAD: f32 = 24.0;
 /// the traffic lights, which sit in the corner above it.
 pub(crate) const MAC_LIGHTS_INSET: f32 = 10.0;
 
+/// Close button's left edge inside the left panel (its content inset),
+/// so the traffic lights line up with the panel below them.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) const MAC_LIGHTS_IN_PANEL: f32 = 10.0;
+
+/// Where the traffic lights go, in points from the window's left edge:
+/// the left panel's edge (window side padding `side`) plus
+/// `MAC_LIGHTS_IN_PANEL`, times the UI scale (`scale`).
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) fn traffic_lights_x(side: f32, scale: f32) -> f32 {
+    (side + MAC_LIGHTS_IN_PANEL) * scale
+}
+
 /// Window top padding for a theme's `top`, raised on macOS
 /// (`mac_titlebar`) to clear the traffic lights.
 pub(crate) fn titlebar_top_pad(top: f32, mac_titlebar: bool) -> f32 {

@@ -20500,3 +20500,11 @@ fn mac_titlebar_top_pad_clears_the_traffic_lights() {
     assert_eq!(titlebar_top_pad(16.0, false), 16.0);
     assert_eq!(MAC_TITLEBAR, cfg!(target_os = "macos"));
 }
+
+#[test]
+fn mac_traffic_lights_line_up_with_the_left_panel() {
+    // The close button sits the panel's content inset past the window
+    // side padding, scaled with the UI.
+    assert_eq!(traffic_lights_x(8.0, 1.0), 8.0 + MAC_LIGHTS_IN_PANEL);
+    assert_eq!(traffic_lights_x(0.0, 1.5), MAC_LIGHTS_IN_PANEL * 1.5);
+}

@@ -643,35 +643,28 @@ impl AppState {
                 .into()
         };
         let swapped = self.library_right();
-        let at_side = |panel: iced::Element<'a, Message>, on_right: bool| {
+        // The panel on the window's left starts below the traffic
+        // lights (macOS), its floating background included.
+        let at_side = |panel: iced::Element<'a, Message>, on_right: bool, w: f32| {
             let row: iced::Element<'a, Message> = if on_right {
                 row![Space::new().width(Fill), float(panel)]
                     .height(Fill)
                     .into()
             } else {
-                row![float(panel), Space::new().width(Fill)]
-                    .height(Fill)
-                    .into()
+                row![
+                    below_traffic_lights(float(panel), w),
+                    Space::new().width(Fill)
+                ]
+                .height(Fill)
+                .into()
             };
             row
         };
         if let Some(w) = left {
-            let panel = self.sidebar_view_at(w);
-            let panel = if swapped {
-                panel
-            } else {
-                below_traffic_lights(panel, w)
-            };
-            layers.push(at_side(panel, swapped));
+            layers.push(at_side(self.sidebar_view_at(w), swapped, w));
         }
         if let Some(w) = right {
-            let panel = self.right_panel_view_at(w);
-            let panel = if swapped {
-                below_traffic_lights(panel, w)
-            } else {
-                panel
-            };
-            layers.push(at_side(panel, !swapped));
+            layers.push(at_side(self.right_panel_view_at(w), !swapped, w));
         }
         Stack::with_children(layers).width(Fill).height(Fill).into()
     }
