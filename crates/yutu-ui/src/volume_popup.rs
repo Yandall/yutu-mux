@@ -1,5 +1,6 @@
 //! Player bar volume: one button that opens a vertical slider card
-//! floating above the bar. Hovering or pressing the button opens it;
+//! floating above the bar. Hovering or pressing the button opens it
+//! (the press still reaches the button: mute / unmute);
 //! it closes once the cursor leaves both the button and the card (the
 //! gap between them counts as inside, so the cursor can travel up),
 //! never mid-drag: a drag that wanders off keeps the card until the
@@ -211,17 +212,15 @@ impl<'a, Message: 'a> widget::Widget<Message, iced::Theme, iced::Renderer>
                 shell.invalidate_layout();
                 shell.request_redraw();
             }
-            // The press opens the card (already open after a hover) and
-            // stops there: the face's own button only lends its look,
-            // and the bar's Now Playing toggle never sees it.
-            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) if over => {
-                if !state.open {
-                    state.open = true;
-                    shell.invalidate_layout();
-                }
+            // The press opens the card too (already open after a hover)
+            // and goes on to the face's own button (mute / unmute), which
+            // captures it: the bar's Now Playing toggle never sees it.
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
+                if over && !state.open =>
+            {
+                state.open = true;
+                shell.invalidate_layout();
                 shell.request_redraw();
-                shell.capture_event();
-                return;
             }
             Event::Mouse(mouse::Event::WheelScrolled { delta }) if over => {
                 if let Some(f) = &self.on_wheel {
@@ -559,7 +558,7 @@ mod tests {
     }
 
     #[test]
-    fn press_opens_without_reaching_the_button() {
+    fn a_click_opens_the_card_and_presses_the_button() {
         let mut sim = sim();
         let face = bounds_of(&mut sim, "V");
         sim.point_at(face.center());
@@ -571,8 +570,9 @@ mod tests {
         let _ = sim.simulate([Event::Mouse(mouse::Event::ButtonReleased(
             mouse::Button::Left,
         ))]);
+        assert!(is_open(&mut sim), "the click closed the card");
         let msgs: Vec<Msg> = sim.into_messages().collect();
-        assert!(!msgs.contains(&Msg::Face), "{msgs:?}");
+        assert_eq!(msgs, vec![Msg::Face]);
     }
 
     #[test]

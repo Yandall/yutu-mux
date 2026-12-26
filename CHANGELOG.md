@@ -151,8 +151,8 @@
 
 - macOS: the window has no title bar band anymore; the window buttons
   sit in the top-left corner and the header's empty space moves it.
-- Volume is one button in the player bar: hover or click it for a
-  vertical slider above the bar (wheel works too).
+- Volume is one button in the player bar: hover it for a vertical
+  slider above the bar (wheel works too), click it to mute or unmute.
 - Search results are grouped by kind (songs, videos, albums, artists,
   playlists) under a bigger top result, each with a Show all button
   beside its title.

@@ -1126,9 +1126,10 @@ impl AppState {
 
     /// Player bar volume: one button (the level's icon) that floats a
     /// vertical slider card above the bar on hover or press, closing
-    /// once the cursor leaves both (`volume_popup`). The card holds the
-    /// level, the slider and the mute toggle; the wheel over either
-    /// steps the volume. One button wide at every window width, so the
+    /// once the cursor leaves both (`volume_popup`). A click on the
+    /// button mutes / unmutes; the card holds the level (0 while muted,
+    /// the slider keeps the level) and the slider; the wheel over
+    /// either steps the volume. One button wide at every window width, so the
     /// bar never squeezes a slider (or the title) to nothing.
     pub(crate) fn volume_button(&self, pad: u16) -> iced::Element<'_, Message> {
         use iced::widget::{button, column, container, text, vertical_slider};
@@ -1143,9 +1144,7 @@ impl AppState {
             tk().text_muted,
         )))
         .style(icon_hover)
-        // Never fires: the popup takes the press (opens the card); the
-        // handler only gives the button its hover look and hand.
-        .on_press(Message::NoOp)
+        .on_press(Message::ToggleMute)
         .padding(pad);
         let card = container(
             column![
@@ -1158,7 +1157,6 @@ impl AppState {
                         .style(themed_slider)
                         .height(VOLUME_POPUP_SLIDER_H),
                 ),
-                self.mute_button(),
             ]
             .spacing(8)
             .align_x(iced::alignment::Horizontal::Center),

@@ -228,8 +228,9 @@
   Player bar: title and artist one line each, cut to the measured room
   (`fit_lines`, never wrapped); the right group never shrinks below its
   buttons; volume is one button whose vertical slider card floats
-  above it (`volume_popup.rs`: hover/press opens, leaving or Esc
-  closes, never mid-drag). Snapshot widths cover every bar mode.
+  above it (`volume_popup.rs`: hover/press opens, a click mutes /
+  unmutes, leaving or Esc closes, never mid-drag). Snapshot widths
+  cover every bar mode.
 - **Now Playing fullscreen** (`np_fullscreen`, `ToggleNpFullscreen`,
   header top-right button, `f` / F11, `ctl fullscreen`): one layout
   tree at every step (never a separate fullscreen view: a swap resets
