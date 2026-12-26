@@ -42,7 +42,6 @@ done-button = 完了
 add-to-playlist = プレイリストに追加
 save-search = プレイリストを検索
 save-no-match = 「{ $query }」に一致するプレイリストはありません
-save-done = 完了
 
 ## Navigation & sidebar
 
@@ -161,6 +160,9 @@ filter-songs = 曲
 filter-albums = アルバム
 filter-artists = アーティスト
 filter-playlists = プレイリスト
+filter-videos = 動画
+filter-community-playlists = コミュニティの再生リスト
+filter-featured-playlists = おすすめの再生リスト
 album-sub = アルバム · { $artist }
 album-sub-year = アルバム · { $artist } · { $year }
 playlist-sub-full = プレイリスト · { $author } · { $detail }
@@ -301,6 +303,9 @@ scrobble-fm-sk-placeholder = Last.fm セッションキー…
 ## Settings
 
 settings-title = 設定
+settings-search-placeholder = 設定を検索
+settings-no-match = 「{ $query }」に一致する設定はありません。
+account-not-signed-in = ログインしていません
 language-section = 言語
 playback-section = 再生
 appearance-section = 外観
@@ -329,7 +334,6 @@ animations-section = アニメーション
 enable-animations = アニメーションを有効にする
 animation-duration = アニメーションの長さ：{ $ms } ms
 scrobbling-section = Scrobble
-setup-scrobbling = Scrobble を設定
 lyrics-section = 歌詞
 default-lyrics-provider = デフォルトの歌詞プロバイダ
 lyrics-back-to-autoscroll = 自動スクロールに戻る
@@ -352,6 +356,8 @@ related-loading = 関連する音楽を読み込んでいます…
 related-none = この曲に関連する音楽はありません
 related-error = 関連する音楽を読み込めませんでした
 up-next-empty = 次の曲はありません
+better-lyrics-full = Better Lyrics の完全カタログ
+better-lyrics-full-tooltip = Better Lyrics サービスから、より多くの曲と単語単位の同期歌詞を取得します。アプリは 1 日 1 回バックグラウンドで確認されます。確認できない場合はオープンカタログを使用します。
 cookie-section-title = アカウント
 signed-in-cookies = YouTube Music にログイン済み
 sign-in-google = Google でログイン
@@ -640,4 +646,3 @@ info-audience = 視聴者
 info-views = 視聴回数
 info-subscribers = チャンネル登録者数
 info-about = 情報
-info-close = 閉じる

@@ -20,10 +20,16 @@ use yutu_player::MpvBackend;
 #[allow(unused_imports)]
 use yutu_player::{EqPreset, Queue, RodioBackend, BAND_COUNT, MAX_GAIN_DB, MIN_GAIN_DB};
 
-/// Search input debounce: both the live search and the suggestion
-/// fetch wait this long after the last keystroke, so typing or
-/// deleting characters one by one fires nothing until the user pauses.
-pub(crate) const SEARCH_DEBOUNCE: std::time::Duration = std::time::Duration::from_millis(300);
+/// Live search debounce: the typed search waits this long after the
+/// last keystroke. Signed in, every search lands in the account's
+/// YouTube Music search history, so a short pause mid-word (slow
+/// typists) must not record a half-typed query. Enter skips the wait.
+pub(crate) const SEARCH_DEBOUNCE: std::time::Duration = std::time::Duration::from_millis(1000);
+
+/// Suggestion debounce: suggestions never enter the history, so they
+/// keep a short pause (a typing burst still fetches nothing mid-word).
+#[cfg(feature = "innertube")]
+pub(crate) const SUGGEST_DEBOUNCE: std::time::Duration = std::time::Duration::from_millis(300);
 
 impl AppState {
     /// Debounced keystroke: wait [`SEARCH_DEBOUNCE`] for the user to keep
@@ -294,7 +300,8 @@ impl AppState {
 
     /// Lyrics fetch for one catalog track from one provider: LRCLIB
     /// retries up to 3 attempts with search fallback, so a transient
-    /// error never loses the chance to show lyrics; YouTube Music
+    /// error never loses the chance to show lyrics; Better Lyrics asks
+    /// Unison once by video id; YouTube Music
     /// prefers its timed model (synced) and falls back to plain lines
     /// when the track has no timed model. Callers spawn one task per
     /// provider up front (see [`Self::start_lyrics_fetch`]) and the view
@@ -309,6 +316,23 @@ impl AppState {
                         #[cfg(feature = "lyrics")]
                         {
                             yutu_core::fetch_lrclib(
+                                &track.artist,
+                                &track.title,
+                                track.album.as_deref(),
+                                track.duration_secs,
+                            )
+                            .await
+                        }
+                        #[cfg(not(feature = "lyrics"))]
+                        {
+                            Err("lyrics unavailable".to_string())
+                        }
+                    }
+                    LyricsProvider::BetterLyrics => {
+                        #[cfg(feature = "lyrics")]
+                        {
+                            yutu_core::fetch_better_lyrics(
+                                &track.id,
                                 &track.artist,
                                 &track.title,
                                 track.album.as_deref(),
@@ -1578,13 +1602,13 @@ impl AppState {
             .collect();
     }
 
-    /// Suggestion debounce (same [`SEARCH_DEBOUNCE`] as the search, so a
-    /// typing burst fetches nothing mid-word).
+    /// Suggestion debounce ([`SUGGEST_DEBOUNCE`], shorter than the
+    /// search's: suggestions are not recorded in the search history).
     #[cfg(feature = "innertube")]
     pub(crate) fn suggest_debounce_task(gen: u64, query: String) -> iced::Task<Message> {
         iced::Task::perform(
             async move {
-                tokio::time::sleep(SEARCH_DEBOUNCE).await;
+                tokio::time::sleep(SUGGEST_DEBOUNCE).await;
                 let result = Self::live_suggest(&query).await;
                 (gen, result)
             },
@@ -1997,8 +2021,8 @@ impl AppState {
             self.go(Route::Search);
         }
         if trimmed.is_empty() {
-            self.results = SearchResults::default();
-            self.all_results = SearchAll::default();
+            // Cleared box: the last results stay on the page until the
+            // next search replaces them (never the empty hint).
             self.suggest.clear();
             self.show_suggest = false;
             self.searching = false;
@@ -2033,9 +2057,7 @@ impl AppState {
                 return iced::Task::batch(tasks);
             }
         } else {
-            // Single character: no stale results, no network yet.
-            self.results = SearchResults::default();
-            self.all_results = SearchAll::default();
+            // Single character: no network yet, the last results stay.
             self.suggest.clear();
             self.searching = false;
         }

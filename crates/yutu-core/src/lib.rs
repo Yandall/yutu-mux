@@ -5,6 +5,8 @@ pub mod app_log;
 pub mod audio_format;
 pub mod auth;
 pub mod backend;
+pub mod better_lyrics;
+pub mod better_lyrics_api;
 pub mod control;
 mod cookie_jar;
 #[cfg(feature = "innertube")]
@@ -29,6 +31,8 @@ pub mod playlist_sources;
 pub mod pot;
 #[cfg(feature = "innertube")]
 pub mod premium_player;
+#[cfg(feature = "innertube")]
+pub mod raw_account;
 #[cfg(feature = "innertube")]
 pub mod raw_artist;
 #[cfg(all(test, feature = "innertube"))]
@@ -147,6 +151,8 @@ pub use auth::{AuthState, CookieAuth};
 #[cfg(any(test, feature = "test-fixtures"))]
 pub use backend::MockBackend;
 pub use backend::MusicBackend;
+#[cfg(feature = "lyrics")]
+pub use better_lyrics::fetch_better_lyrics;
 pub use discovery::{forgotten_favorites, weekly_mix};
 pub use history::{
     history_date, history_day, history_hhmm, history_section, history_section_label,
@@ -177,20 +183,23 @@ pub use library::{
 pub use lyrics_providers::fetch_lrclib;
 pub use lyrics_providers::{
     line_at, normalize_for_match, parse_lrc, score_candidate, ytm_lyrics_to_result,
-    ytm_timed_to_result, LyricLine, LyricsProvider, LyricsResult, MatchCandidate, MatchQuery,
+    ytm_timed_to_result, LyricLine, LyricWord, LyricsProvider, LyricsResult, MatchCandidate,
+    MatchQuery,
 };
 pub use models::{
     banner_thumb_url, hires_thumb_url, thumb_size, AboutText, Album, AlbumAbout, Artist,
     ArtistAbout, ArtistActions, ArtistPage, ArtistRecs, ArtistShelf, ArtistSongList, Comment,
     CommentsPage, CreditGroup, HistoryEntry, HomeChip, HomePage, HomeShelf, Lyrics, LyricsLine,
     MixedRef, NewPlaylistSpec, Playlist, PlaylistHit, PlaylistPrivacy, QueueSnapshot, SearchAll,
-    SearchResults, ShelfItem, ShelfItemKind, ShelfMore, SongCredits, Suggestion, TopHit, TopKind,
-    Track, WatchTabs,
+    SearchChipKind, SearchResults, ShelfItem, ShelfItemKind, ShelfMore, SongCredits, Suggestion,
+    TopHit, TopKind, Track, WatchTabs,
 };
 #[cfg(feature = "innertube")]
 pub use play_report::report_play;
 pub use play_report::{is_video_id, should_report};
 pub use pot::{fetch_po_token, find_botguard_bin, parse_po_output, PoToken};
+#[cfg(feature = "innertube")]
+pub use raw_account::{fetch_account_info, AccountInfo};
 #[cfg(feature = "innertube")]
 pub use raw_search::{
     parse_search_all, raw_search_all, raw_search_filtered, SearchAuth, SearchFilterKind,

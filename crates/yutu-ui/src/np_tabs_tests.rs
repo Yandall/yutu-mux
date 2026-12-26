@@ -361,15 +361,22 @@ fn clicks_on_blank_menu_areas_keep_menus_open() {
     );
     // The song menu's header (title text, no button) too.
     let _ = s.update(Message::CloseContext);
+    // The menu opens at the cursor: its card's top-left corner (padding
+    // above the header) is blank.
+    s.cursor = Some(iced::Point::new(300.0, 200.0));
     let _ = s.update(Message::OpenContext(SONG.into()));
     assert!(s.context_menu.is_some());
-    let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), SIZE, s.view());
-    let _ = sim.click("Queen");
-    let msgs: Vec<Message> = sim.into_messages().collect();
-    assert!(
-        !msgs.iter().any(|m| matches!(m, Message::CloseContext)),
-        "{msgs:?}"
-    );
+    let click_at = |at: iced::Point| -> Vec<Message> {
+        let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), SIZE, s.view());
+        sim.point_at(at);
+        let _ = sim.simulate(iced_test::simulator::click());
+        sim.into_messages().collect()
+    };
+    let closes = |m: &[Message]| m.iter().any(|m| matches!(m, Message::CloseContext));
+    let msgs = click_at(iced::Point::new(310.0, 206.0));
+    assert!(!closes(&msgs), "{msgs:?}");
+    // Outside the card the scrim still dismisses.
+    assert!(closes(&click_at(iced::Point::new(150.0, 120.0))));
 }
 
 #[test]
@@ -383,6 +390,7 @@ fn lyrics_follow_runs_only_on_the_lyrics_tab() {
                 .map(|i| yutu_core::LyricLine {
                     start_ms: i * 5_000,
                     text: format!("verse {i}"),
+                    ..Default::default()
                 })
                 .collect(),
             instrumental: false,

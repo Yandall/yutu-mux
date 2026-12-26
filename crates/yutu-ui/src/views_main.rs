@@ -133,7 +133,7 @@ impl AppState {
         }
         if total > shown {
             body = body.push(
-                button(btn_text(self.language.show_more_older(total - shown), 12))
+                button(pill_label(self.language.show_more_older(total - shown)))
                     .style(ghost_button)
                     .on_press(Message::HistoryMore)
                     .padding([12, 16])
@@ -155,13 +155,14 @@ impl AppState {
         mouse_area(
             container(
                 row![
-                    self.thumb(t),
+                    self.live_art(self.thumb(t), &t.id, ROW_ART),
                     row_button(Self::btn_track_text_single(
                         &t.title,
                         &t.artist,
                         12,
                         tk().text,
-                        self.is_explicit(t)
+                        self.is_explicit(t),
+                        Some(&t.artist)
                     ))
                     .style(row_click)
                     .on_press(Message::PlayNow(t.id.clone()))
@@ -418,8 +419,8 @@ impl AppState {
                     .width(Fill),
                 ]
                 .push(
-                    // The Narrow header has no room for the gear:
-                    // Settings lives in the library drawer instead.
+                    // The Narrow header has no room for the account
+                    // button: Settings lives in the library drawer.
                     (self.layout() == LayoutMode::Narrow).then(|| {
                         button(
                             row![
@@ -429,8 +430,8 @@ impl AppState {
                             .spacing(8)
                             .align_y(iced::alignment::Vertical::Center),
                         )
-                        .style(nav_style(self.is_nav(&Route::Settings)))
-                        .on_press(Message::Navigate(Route::Settings))
+                        .style(nav_style(self.settings.open))
+                        .on_press(Message::Settings(crate::settings::SettingsMsg::Open(None)))
                         .padding(8)
                         .width(Fill)
                     }),
@@ -713,7 +714,8 @@ impl AppState {
                             &t.artist,
                             14,
                             tk().text,
-                            self.is_explicit(&t)
+                            self.is_explicit(&t),
+                            None
                         ))
                         .padding(3)
                         .width(Fill),
@@ -840,7 +842,8 @@ impl AppState {
                                 &t.artist,
                                 12,
                                 tk().text,
-                                self.is_explicit(t)
+                                self.is_explicit(t),
+                                None
                             ))
                             .padding(3)
                             .width(Fill),
@@ -923,11 +926,13 @@ impl AppState {
                         .color(tk().text_muted)
                         .width(Fill),
                     self.queue_saveable().then(|| self.save_queue_button()),
-                    button(btn_text(self.language.clear_queue(self.queue.len()), 12))
-                        .style(ghost_button)
-                        .on_press(Message::QueueClear)
-                        .padding([12, 16])
-                        .height(iced::Length::Fixed(PILL_H)),
+                    button(pill_label(
+                        self.language.clear_queue(self.clearable_queue_len())
+                    ))
+                    .style(ghost_button)
+                    .on_press(Message::QueueClear)
+                    .padding([12, 16])
+                    .height(iced::Length::Fixed(PILL_H)),
                 ]
                 .spacing(8)
                 .align_y(iced::alignment::Vertical::Center)
@@ -1204,15 +1209,15 @@ impl AppState {
                 } else {
                     tk().text_muted
                 };
-                button(ctrl_box(heart_icon(
+                let heart = button(ctrl_box(heart_icon(
                     self.liked.contains(&t.id),
                     15.0,
                     heart_color,
                 )))
                 .style(icon_hover)
                 .on_press(Message::Like(t.id.clone()))
-                .padding(6)
-                .into()
+                .padding(6);
+                with_bar_more(heart.into(), &t.id)
             }
             None => text("").size(1).into(),
         };
@@ -1252,15 +1257,15 @@ impl AppState {
                     } else {
                         tk().text_muted
                     };
-                    button(ctrl_box(heart_icon(
+                    let heart = button(ctrl_box(heart_icon(
                         self.liked.contains(&t.id),
                         15.0,
                         heart_color,
                     )))
                     .style(icon_hover)
                     .on_press(Message::Like(t.id.clone()))
-                    .padding(6)
-                    .into()
+                    .padding(6);
+                    with_bar_more(heart.into(), &t.id)
                 }
                 None => text("").size(1).into(),
             };
@@ -2275,20 +2280,59 @@ impl AppState {
                     };
                     y += row_h + LYRIC_ROW_SPACING;
                     let row_id = lyric_row_id(vi);
+                    let is_current = at == Some(vi);
                     vi += 1;
                     let ms = l.start_ms;
                     // Broken once at the highlighted style: the line
                     // keeps its words per row while it grows or shrinks.
-                    let mut line = text(self.lyric_verse_lines(&l.text, col_w))
-                        .size(size)
-                        .color(tk().text.scale_alpha(alpha))
-                        .align_x(align)
-                        .width(Fill);
+                    let broken = self.lyric_verse_lines(&l.text, col_w);
+                    let color = tk().text.scale_alpha(alpha);
                     // Heavier than body text in this bigger view: the
                     // current line bold, the rest medium.
-                    line = line.font(if bold { bold_font() } else { medium_font() });
-                    let verse =
-                        self.verse_with_romaji_broken(line, &l.text, size, alpha, col_w, align);
+                    let font = if bold { bold_font() } else { medium_font() };
+                    let levels = if is_current {
+                        l.sung_levels(
+                            self.karaoke_pos_ms(),
+                            KARAOKE_EDGE_CHARS,
+                            KARAOKE_MIN_FADE_MS,
+                        )
+                    } else {
+                        None
+                    };
+                    // Its romaji sweeps along (own timing or following
+                    // the verse).
+                    let romaji_levels = if is_current {
+                        self.romaji_sung_levels(l, levels.as_deref())
+                    } else {
+                        None
+                    };
+                    let line: iced::Element<'_, Message> = match levels {
+                        // Word timing: the current verse sweeps.
+                        Some(levels) => karaoke_text(
+                            karaoke_runs(&broken, &l.text, &levels),
+                            size,
+                            Some(font),
+                            color,
+                            iced::widget::text::Wrapping::default(),
+                            align,
+                        ),
+                        None => text(broken)
+                            .size(size)
+                            .color(color)
+                            .align_x(align)
+                            .width(Fill)
+                            .font(font)
+                            .into(),
+                    };
+                    let verse = self.verse_with_romaji_sweeping(
+                        line,
+                        &l.text,
+                        size,
+                        alpha,
+                        col_w,
+                        romaji_levels,
+                        align,
+                    );
                     // Id'd wrapper: the drawer follow measures the live
                     // row through it (exact wrap, no estimate).
                     let row_el: iced::Element<'_, Message> = container(
@@ -2364,14 +2408,15 @@ impl AppState {
                 .color(tk().text.scale_alpha(alpha))
                 .align_x(align)
                 .width(Fill);
-            let verse = self.verse_with_romaji_broken(main, line, size, alpha, col_w, align);
+            let verse =
+                self.verse_with_romaji_sweeping(main, line, size, alpha, col_w, None, align);
             rows.push(container(verse).padding(4).width(Fill).into());
         }
         column(rows).spacing(LYRIC_ROW_SPACING).into()
     }
 
     /// Lyrics provider `< >` stepper (drawer + lyrics page): switches
-    /// the default provider (instant when preloaded: both providers
+    /// the default provider (instant when preloaded: every provider
     /// fetch up front at song start) and pins the viewed track to
     /// strict display (no automatic fallback afterwards). The label
     /// names the provider actually on screen (default while
@@ -2384,11 +2429,11 @@ impl AppState {
     ) -> iced::Element<'_, Message> {
         use iced::widget::{button, row, text};
         let label = self.lyrics_shown_provider(track_id).label();
-        // Japanese lyrics add the romaji quick toggle on the right,
-        // mirrored by a spacer so the provider label stays centered
-        // (`left`: the stepper starts at the left-aligned lyrics' edge,
-        // nothing to mirror).
-        let romaji = cfg!(feature = "romaji") && self.lyrics_shown_japanese(track_id);
+        // Romanizable lyrics (Japanese, or a provider romanization) add
+        // the romaji quick toggle on the right, mirrored by a spacer so
+        // the provider label stays centered (`left`: the stepper starts
+        // at the left-aligned lyrics' edge, nothing to mirror).
+        let romaji = self.lyrics_shown_romanizable(track_id);
         let mut items: Vec<iced::Element<'_, Message>> = Vec::new();
         if romaji && !left {
             items.push(
@@ -2615,10 +2660,29 @@ impl AppState {
             text(t.title.clone())
                 .size(24.0 * k)
                 .align_x(iced::alignment::Horizontal::Center),
-            text(t.artist.clone()).size(15.0 * k).color(tk().text_muted),
-            text(t.album.clone().unwrap_or_else(|| "Single".into()))
-                .size(12.0 * k)
-                .color(tk().text_muted),
+            // Artist and album open their pages (navigation closes the
+            // drawer); a song without an album keeps a plain label.
+            linked_line(
+                &t.artist,
+                &t.artist,
+                Message::OpenTrackArtist(t.id.clone()),
+                usize::MAX,
+            )
+            .size(15.0 * k)
+            .align_x(iced::alignment::Horizontal::Center),
+            match t.album.as_deref() {
+                Some(album) => iced::Element::from(
+                    linked_line(
+                        album,
+                        album,
+                        Message::OpenTrackAlbum(t.id.clone()),
+                        usize::MAX,
+                    )
+                    .size(12.0 * k)
+                    .align_x(iced::alignment::Horizontal::Center),
+                ),
+                None => text("Single").size(12.0 * k).color(tk().text_muted).into(),
+            },
         ]
         .spacing(8)
         .align_x(iced::alignment::Horizontal::Center);
@@ -2849,8 +2913,8 @@ impl AppState {
 
     /// Outer width of a nav arrow button (22px icon + 2x10 padding).
     pub(crate) const NAV_BTN_W: f32 = 42.0;
-    /// Outer width of the settings gear (14px icon + 2x6 padding).
-    pub(crate) const SETTINGS_W: f32 = 26.0;
+    /// Outer width of the account button (the avatar's hover box).
+    pub(crate) const ACCOUNT_W: f32 = crate::account::ACCOUNT_BTN_W;
 
     /// Window-relative search pill width (capped, floored).
     pub(crate) fn search_width(&self) -> f32 {
@@ -2887,12 +2951,12 @@ impl AppState {
     }
 
     /// Header items right of the pill: the Narrow queue button or the
-    /// settings gear (plus the gap before it).
+    /// account button (plus the gap before it).
     pub(crate) fn header_trail_w(&self) -> f32 {
         if self.layout() == LayoutMode::Narrow {
             Self::NAV_BTN_W + 4.0
         } else {
-            Self::SETTINGS_W + 4.0
+            Self::ACCOUNT_W + 4.0
         }
     }
 
@@ -3079,16 +3143,12 @@ impl AppState {
         })
         .width(pill_w)
         .into();
-        let gear: iced::Element<'_, Message> = button(btn_icon("settings", 14.0, tk().text))
-            .style(icon_hover)
-            .on_press(Message::Navigate(Route::Settings))
-            .padding(6)
-            .into();
         // Fixed pill always (shared geometry with the popup): Fill
-        // space docks the gear to the header right edge. Narrow swaps
-        // the gear for the queue drawer button (Settings moves into the
-        // library drawer) and leads with the library menu button. The
-        // items here must match `header_lead_w` / `header_trail_w`.
+        // space docks the account button to the header right edge.
+        // Narrow swaps it for the queue drawer button (Settings moves
+        // into the library drawer) and leads with the library menu
+        // button. The items here must match `header_lead_w` /
+        // `header_trail_w`.
         let narrow = self.layout() == LayoutMode::Narrow;
         // Narrow drawer buttons sit on their panel's side (a theme can
         // swap the library and queue; both buttons are the same width,
@@ -3122,12 +3182,22 @@ impl AppState {
             h = h.push(back_btn).push(fwd_btn);
         }
         h = h.push(pill);
-        let spacer: iced::Element<'_, Message> = iced::widget::Space::new().width(Fill).into();
+        // macOS (no title bar): the header's empty middle moves the
+        // window, as a title bar would.
+        let spacer: iced::Element<'_, Message> = if MAC_TITLEBAR {
+            window_drag_area(
+                iced::widget::Space::new()
+                    .width(Fill)
+                    .height(iced::Length::Fixed(MAC_HEADER_DRAG_H)),
+            )
+        } else {
+            iced::widget::Space::new().width(Fill).into()
+        };
         h = h.push(spacer);
         if narrow {
             h = h.push(if swapped { menu_btn() } else { queue_btn() });
         } else {
-            h = h.push(gear);
+            h = h.push(self.account_button());
         }
         h.spacing(4)
             .align_y(iced::alignment::Vertical::Center)
@@ -3148,19 +3218,22 @@ impl AppState {
         art: iced::Element<'a, Message>,
         title: String,
         sub: String,
+        artist: Option<&str>,
         press: Message,
         right: Message,
     ) -> iced::Element<'a, Message> {
-        self.home_card_styled(art, title, sub, press, right, card_button)
+        self.home_card_styled(art, title, sub, artist, press, right, card_button)
     }
 
     /// [`Self::home_card`] with its own button style (see-through over
     /// the Now Playing backdrop).
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn home_card_styled<'a>(
         &'a self,
         art: iced::Element<'a, Message>,
         title: String,
         sub: String,
+        artist: Option<&str>,
         press: Message,
         right: Message,
         style: fn(&iced::Theme, iced::widget::button::Status) -> iced::widget::button::Style,
@@ -3173,13 +3246,10 @@ impl AppState {
                 column![
                     art,
                     column![
-                        btn_text(truncate_title(&title, 20), 13)
+                        btn_text(truncate_title(&title, CARD_TITLE_CHARS), 13)
                             .width(Fill)
                             .wrapping(Wrapping::None),
-                        btn_text(truncate_title(&sub, 22), 11)
-                            .color(tk().text_muted)
-                            .width(Fill)
-                            .wrapping(Wrapping::None),
+                        card_sub(&sub, artist),
                     ]
                     .spacing(2)
                     .width(Fill)
@@ -3221,7 +3291,8 @@ impl AppState {
                         &t.artist,
                         14,
                         tk().text,
-                        self.is_explicit(t)
+                        self.is_explicit(t),
+                        Some(&t.artist)
                     ))
                     .style(row_click)
                     .on_press(Message::PlayNow(t.id.clone()))
@@ -3333,7 +3404,7 @@ impl AppState {
 
     pub(crate) fn center_view(&self) -> iced::Element<'_, Message> {
         use iced::widget::text::Wrapping;
-        use iced::widget::{button, column, container, mouse_area, row, scrollable, text, toggler};
+        use iced::widget::{button, column, container, mouse_area, row, scrollable, text};
         use iced::Fill;
         let body: iced::Element<'_, Message> = match &self.route {
             Route::Home if self.home_feed_showing() => self
@@ -3361,15 +3432,19 @@ impl AppState {
                             mouse_area(
                                 row_button(
                                     column![
-                                        self.thumb_hero(t, HOME_PICK_ART),
+                                        self.live_art(
+                                            self.thumb_hero(t, HOME_PICK_ART),
+                                            &t.id,
+                                            HOME_PICK_ART,
+                                        ),
                                         column![
-                                            btn_text(truncate_title(&t.title, 20), 13)
-                                                .width(Fill)
-                                                .wrapping(Wrapping::None),
-                                            btn_text(truncate_title(&t.artist, 22), 11)
-                                                .color(tk().text_muted)
-                                                .width(Fill)
-                                                .wrapping(Wrapping::None),
+                                            btn_text(
+                                                truncate_title(&t.title, CARD_TITLE_CHARS),
+                                                13
+                                            )
+                                            .width(Fill)
+                                            .wrapping(Wrapping::None),
+                                            card_sub(&t.artist, Some(&t.artist)),
                                         ]
                                         .spacing(2)
                                         .width(Fill)
@@ -3469,6 +3544,7 @@ impl AppState {
                             art,
                             p.title.clone(),
                             sub,
+                            None,
                             Message::OpenPlaylist(p.id.clone()),
                             Message::OpenPlaylistMenu(p.id.clone()),
                         )
@@ -3506,6 +3582,7 @@ impl AppState {
                             ),
                             g.title.clone(),
                             g.artist.clone(),
+                            Some(&g.artist),
                             Message::OpenAlbum(route),
                             Message::OpenHomeAlbumMenu {
                                 album: g.title.clone(),
@@ -3565,12 +3642,14 @@ impl AppState {
             }
             Route::Search => {
                 let query = self.search_query.trim().to_string();
-                // Empty query: a hint to use the bar above (never a
-                // blank page). Single characters show it too (no
-                // network fires below 2 chars for results).
+                // Empty query with nothing searched yet: a hint to use
+                // the bar above (never a blank page). Clearing the box
+                // keeps the last results (they stay until the next
+                // search). Single characters fire no network.
                 // Every branch below is page content only: the header
                 // (search input) and scroll wrapper always render.
-                let content: iced::Element<'_, Message> = if query.len() < 2 {
+                let kept = !(results_empty(&self.results) && all_empty(&self.all_results));
+                let content: iced::Element<'_, Message> = if query.len() < 2 && !kept {
                     column![text(self.language.search_hint_empty()).color(tk().text_muted),]
                         .spacing(10)
                         .into()
@@ -3583,30 +3662,9 @@ impl AppState {
                 } else {
                     let chips = self.search_filter_chips();
                     match self.search_filter {
-                        SearchFilter::All => {
-                            // Server relevance order straight from the
-                            // unfiltered response: top hit in the hero
-                            // card, shelves as type-labelled rows.
-                            // Hidden explicit songs drop out of both.
-                            let hero_hit = top_hero(&self.all_results).filter(
-                                |h| !matches!(h, SearchHit::Song(t) if self.hides_track(t)),
-                            );
-                            let hero: iced::Element<'_, Message> = match &hero_hit {
-                                Some(h) => self.search_hero(h),
-                                None => text("").size(1).into(),
-                            };
-                            let rows: Vec<iced::Element<'_, Message>> =
-                                order_all_hits(&self.all_results)
-                                    .into_iter()
-                                    .filter(
-                                        |h| !matches!(h, SearchHit::Song(t) if self.hides_track(t)),
-                                    )
-                                    .map(|h| self.search_hit_row(&h))
-                                    .collect();
-                            column![chips, hero, column(rows).spacing(2),]
-                                .spacing(10)
-                                .into()
-                        }
+                        SearchFilter::All => column![chips, self.search_all_view()]
+                            .spacing(SEARCH_CHIPS_GAP)
+                            .into(),
                         SearchFilter::Songs => {
                             let songs: Vec<iced::Element<'_, Message>> = self
                                 .results
@@ -3625,7 +3683,43 @@ impl AppState {
                             } else {
                                 column(songs).spacing(2).into()
                             };
-                            column![chips, list,].spacing(10).into()
+                            column![chips, list,].spacing(SEARCH_CHIPS_GAP).into()
+                        }
+                        SearchFilter::Videos => {
+                            let rows: Vec<iced::Element<'_, Message>> = self
+                                .results
+                                .videos
+                                .iter()
+                                .filter(|t| !self.hides_track(t))
+                                .enumerate()
+                                .map(|(i, t)| {
+                                    self.numbered_track_row("videos", t, i + 1, &RowPlay::Now)
+                                })
+                                .collect();
+                            let list: iced::Element<'_, Message> = if rows.is_empty() {
+                                text(self.language.no_results())
+                                    .color(tk().text_muted)
+                                    .into()
+                            } else {
+                                column(rows).spacing(2).into()
+                            };
+                            column![chips, list,].spacing(SEARCH_CHIPS_GAP).into()
+                        }
+                        SearchFilter::FeaturedPlaylists => {
+                            let rows: Vec<iced::Element<'_, Message>> = self
+                                .results
+                                .featured_playlists
+                                .iter()
+                                .map(|p| self.search_playlist_row(p))
+                                .collect();
+                            let list: iced::Element<'_, Message> = if rows.is_empty() {
+                                text(self.language.no_playlists_for(&query))
+                                    .color(tk().text_muted)
+                                    .into()
+                            } else {
+                                column(rows).spacing(2).into()
+                            };
+                            column![chips, list,].spacing(SEARCH_CHIPS_GAP).into()
                         }
                         SearchFilter::Albums => {
                             let cards: Vec<iced::Element<'_, Message>> = self
@@ -3641,7 +3735,7 @@ impl AppState {
                             } else {
                                 Self::card_strip(cards)
                             };
-                            column![chips, list,].spacing(10).into()
+                            column![chips, list,].spacing(SEARCH_CHIPS_GAP).into()
                         }
                         SearchFilter::Artists => {
                             let cards: Vec<iced::Element<'_, Message>> = self
@@ -3662,7 +3756,7 @@ impl AppState {
                             } else {
                                 Self::card_strip(cards)
                             };
-                            column![chips, list,].spacing(10).into()
+                            column![chips, list,].spacing(SEARCH_CHIPS_GAP).into()
                         }
                         SearchFilter::Playlists => {
                             let rows: Vec<iced::Element<'_, Message>> = self
@@ -3678,7 +3772,7 @@ impl AppState {
                             } else {
                                 column(rows).spacing(2).into()
                             };
-                            column![chips, list,].spacing(10).into()
+                            column![chips, list,].spacing(SEARCH_CHIPS_GAP).into()
                         }
                     }
                 };
@@ -3726,312 +3820,6 @@ impl AppState {
                     ]
                     .align_y(iced::alignment::Vertical::Center),
                     forgotten_section,
-                ]
-                .spacing(10)
-                .into()
-            }
-            Route::Settings => {
-                let eq_names: Vec<String> = EqPreset::builtin_presets()
-                    .into_iter()
-                    .map(|p| p.name)
-                    .collect();
-                // Segmented preset picker: one boxed group with the kept
-                // preset filled red even while bypassed (the toggle owns
-                // the on/off state). Rows flow like flex-wrap: greedy
-                // fill per row, so short presets join the first row even
-                // when the full strip cannot fit.
-                let body_w = self.content_width();
-                let eq_body_w = body_w.min(SETTINGS_INPUT_W);
-                let eq_group: iced::Element<'_, Message> = container(
-                    iced::widget::Column::with_children(
-                        eq_flow_rows(&eq_names, eq_body_w)
-                            .into_iter()
-                            .map(|row_names| {
-                                iced::widget::Row::with_children(
-                                    row_names
-                                        .iter()
-                                        .map(|n| {
-                                            let active = *n == self.eq_preset;
-                                            button(btn_text(n.clone(), 12))
-                                                .style(seg_button(active))
-                                                .on_press(Message::SelectEqPreset(n.clone()))
-                                                .padding(8)
-                                                .into()
-                                        })
-                                        .collect::<Vec<iced::Element<'_, Message>>>(),
-                                )
-                                .spacing(2)
-                                .into()
-                            })
-                            .collect::<Vec<iced::Element<'_, Message>>>(),
-                    )
-                    .spacing(2),
-                )
-                .style(seg_group)
-                .padding(4)
-                .into();
-                // Rodio/no-device honesty note only (mpv shows nothing, so
-                // the capped layout stays clean on the real app).
-                let eq_warn: iced::Element<'_, Message> = {
-                    let note = self.eq_note();
-                    if note.is_empty() {
-                        text("").size(1).into()
-                    } else {
-                        text(note).size(12).color(tk().text_muted).into()
-                    }
-                };
-                // Graphic EQ panel: bypass toggle top-right, canvas
-                // sliders + curve below. Presets above are predefined
-                // curves for the same gains.
-                let eq_panel: iced::Element<'_, Message> = container(
-                    column![
-                        row![
-                            iced::widget::Space::new().width(Fill),
-                            text(self.language.enable_custom_eq())
-                                .size(12)
-                                .color(tk().text_muted),
-                            toggler(self.eq_enabled)
-                                .on_toggle(Message::EqToggled)
-                                .style(red_toggle),
-                        ]
-                        .spacing(8)
-                        .align_y(iced::alignment::Vertical::Center),
-                        eq_graph::eq_graph(self.eq_gains),
-                        // Preamp: a gain stage before the bands.
-                        column![
-                            text(self.language.eq_preamp(self.eq_preamp)).size(12),
-                            pointing_slider(
-                                MIN_GAIN_DB..=MAX_GAIN_DB,
-                                self.eq_preamp,
-                                Message::SetEqPreamp
-                            )
-                            .step(0.5_f32)
-                            .style(themed_slider)
-                            .width(Fill),
-                        ]
-                        .spacing(4),
-                    ]
-                    .spacing(8),
-                )
-                .style(card_bg)
-                .padding(12)
-                .width(Fill)
-                .into();
-                // Uninstalled pick: the stored custom family is gone, so
-                // body text silently uses the fallback until repicked
-                // (bundled Adwaita Sans and System can never go missing).
-                let stale_font_note: iced::Element<'_, Message> =
-                    if is_font_missing(self.font_family, &self.system_font_rows) {
-                        text(self.language.stale_font_note())
-                            .size(12)
-                            .color(tk().text_muted)
-                            .into()
-                    } else {
-                        text("").size(1).into()
-                    };
-                // Pending pick: one click restarts into the new font
-                // (the queue snapshot restores paused, so nothing a
-                // manual quit would keep is lost).
-                let relaunch_button: iced::Element<'_, Message> =
-                    if font_pending(self.font_family, effective_font()) {
-                        button(btn_text(self.language.relaunch_to_apply(), 12))
-                            .style(ghost_button)
-                            .on_press(Message::RelaunchNow)
-                            .padding([12, 16])
-                            .height(iced::Length::Fixed(PILL_H))
-                            .into()
-                    } else {
-                        text("").size(1).into()
-                    };
-                column![
-                    text(self.language.settings_title()).size(22),
-                    text(self.language.language_section()).size(17),
-                    settings_input({
-                        let face: iced::Element<'_, Message> = button(
-                            row![
-                                btn_text(self.language.label(), 13).width(Fill),
-                                btn_icon("chevron-down", 13.0, tk().text_muted),
-                            ]
-                            .align_y(iced::alignment::Vertical::Center)
-                            .width(Fill),
-                        )
-                        .style(select_face)
-                        .on_press(Message::OpenSelectMenu(SelectMenu::Language))
-                        .padding(8)
-                        .width(Fill)
-                        .into();
-                        let menu = (self.sort_menu == Some(SelectMenu::Language))
-                            .then(|| self.select_menu_card(&SelectMenu::Language, 240.0));
-                        dropdown(face, menu).into()
-                    }),
-                    text(self.language.playback_section()).size(17),
-                    column![
-                        text(if self.muted {
-                            self.language.volume_muted(self.volume * 100.0)
-                        } else {
-                            self.language.volume(self.volume * 100.0)
-                        })
-                        .size(13),
-                        settings_input(
-                            row![
-                                pointing_slider(0.0..=1.0, self.volume, Message::SetVolume)
-                                    .step(0.01_f32)
-                                    .style(themed_slider)
-                                    .width(Fill),
-                                self.mute_button(),
-                            ]
-                            .spacing(6)
-                            .align_y(iced::alignment::Vertical::Center)
-                            .into(),
-                        ),
-                    ]
-                    .spacing(4),
-                    column![
-                        toggler(self.volume_leveling)
-                            .label(self.language.volume_leveling())
-                            .on_toggle(Message::VolumeLevelingToggled)
-                            .style(red_toggle),
-                        text(self.language.volume_leveling_hint())
-                            .size(12)
-                            .color(tk().text_muted),
-                    ]
-                    .spacing(4),
-                    self.hide_explicit_setting(),
-                    settings_input(eq_group),
-                    settings_input(eq_warn),
-                    settings_input(eq_panel),
-                    text(self.language.lyrics_section()).size(17),
-                    text(self.language.default_lyrics_provider()).size(13),
-                    settings_input({
-                        let face: iced::Element<'_, Message> = button(
-                            row![
-                                btn_text(self.lyrics_provider.label(), 13).width(Fill),
-                                btn_icon("chevron-down", 13.0, tk().text_muted),
-                            ]
-                            .align_y(iced::alignment::Vertical::Center)
-                            .width(Fill),
-                        )
-                        .style(select_face)
-                        .on_press(Message::OpenSelectMenu(SelectMenu::LyricsProvider))
-                        .padding(8)
-                        .width(Fill)
-                        .into();
-                        let menu = (self.sort_menu == Some(SelectMenu::LyricsProvider))
-                            .then(|| self.select_menu_card(&SelectMenu::LyricsProvider, 240.0));
-                        dropdown(face, menu).into()
-                    }),
-                    self.romaji_settings(),
-                    text(self.language.appearance_section()).size(17),
-                    self.theme_settings(),
-                    text(self.language.display_font()).size(13),
-                    settings_input({
-                        let face: iced::Element<'_, Message> = button(
-                            row![
-                                btn_text(self.font_family.label(), 13).width(Fill),
-                                btn_icon("chevron-down", 13.0, tk().text_muted),
-                            ]
-                            .align_y(iced::alignment::Vertical::Center)
-                            .width(Fill),
-                        )
-                        .style(select_face)
-                        .on_press(Message::OpenSelectMenu(SelectMenu::FontFamily))
-                        .padding(8)
-                        .width(Fill)
-                        .into();
-                        let menu = (self.sort_menu == Some(SelectMenu::FontFamily))
-                            .then(|| self.select_menu_card(&SelectMenu::FontFamily, 240.0));
-                        dropdown(face, menu).into()
-                    }),
-                    relaunch_button,
-                    stale_font_note,
-                    column![
-                        text(self.language.interface_scale(self.ui_scale * 100.0)).size(13),
-                        settings_input(
-                            pointing_slider(
-                                UI_SCALE_MIN..=UI_SCALE_MAX,
-                                self.ui_scale,
-                                Message::UiScaleChanged
-                            )
-                            .step(0.05_f32)
-                            .style(themed_slider)
-                            .width(Fill)
-                            .into(),
-                        ),
-                        text(self.language.scale_hint())
-                            .size(12)
-                            .color(tk().text_muted),
-                    ]
-                    .spacing(4),
-                    text(self.language.animations_section()).size(17),
-                    toggler(self.animations_enabled)
-                        .label(self.language.enable_animations())
-                        .on_toggle(Message::AnimationsToggled)
-                        .style(red_toggle),
-                    column![
-                        text(self.language.animation_duration(self.anim_ms)).size(13),
-                        settings_input(
-                            pointing_slider(
-                                ANIM_MIN_MS as f32..=ANIM_MAX_MS as f32,
-                                self.anim_ms as f32,
-                                Message::AnimMsChanged
-                            )
-                            .step(5.0_f32)
-                            .style(themed_slider)
-                            .width(Fill)
-                            .into(),
-                        ),
-                    ]
-                    .spacing(4),
-                    text(self.language.scrobbling_section()).size(17),
-                    button(btn_text(self.language.setup_scrobbling(), 12))
-                        .style(accent_button)
-                        .on_press(Message::OpenScrobbleModal)
-                        .padding([12, 16])
-                        .height(iced::Length::Fixed(PILL_H)),
-                    text(self.language.cookie_section_title()).size(17),
-                    self.cookie_section(),
-                    {
-                        #[cfg(feature = "innertube")]
-                        let show_sync = self.logged_in || self.cookie_logged_in;
-                        #[cfg(not(feature = "innertube"))]
-                        let show_sync = false;
-                        if show_sync {
-                            iced::Element::from(
-                                column![
-                                    text(self.language.sync_section_title()).size(17),
-                                    self.sync_section(),
-                                ]
-                                .spacing(10),
-                            )
-                        } else {
-                            iced::Element::from(text("").size(1))
-                        }
-                    },
-                    self.error_section(),
-                    self.cache_section(),
-                    text(self.language.about_section()).size(17),
-                    column![
-                        text(self.language.about_version()).size(13),
-                        self.update_section(),
-                        text(self.language.about_license())
-                            .size(12)
-                            .color(tk().text_muted),
-                        button(btn_text(self.language.about_source(), 12))
-                            .style(ghost_button)
-                            .on_press(Message::OpenUrl(GITHUB_URL.to_string()))
-                            .padding([12, 16])
-                            .height(iced::Length::Fixed(PILL_H)),
-                        text(self.language.about_notices())
-                            .size(12)
-                            .color(tk().text_muted),
-                        text(self.language.about_backend())
-                            .size(12)
-                            .color(tk().text_muted),
-                    ]
-                    .spacing(4),
-                    text(self.language.shortcuts_hint())
-                        .size(12)
-                        .color(tk().text_muted),
                 ]
                 .spacing(10)
                 .into()
@@ -4251,7 +4039,7 @@ impl AppState {
                                 .size(12)
                                 .color(tk().text_muted),
                             text(title.clone()).size(34).font(bold_font()),
-                            self.meta_line(pending, meta),
+                            self.meta_line_linked(pending, meta, Some(&artist)),
                             row![
                                 self.play_pill(Message::PlayAll),
                                 self.shuffle_pill(
@@ -4327,6 +4115,7 @@ impl AppState {
                                     self.language.shuffle_label(),
                                     Message::PlaySearchPlaylistShuffled(id.clone())
                                 ),
+                                header_menu_button(Message::OpenSearchPlaylistMenu(id.clone())),
                             ]
                             .spacing(8)
                             .align_y(iced::alignment::Vertical::Center)
@@ -4741,6 +4530,8 @@ impl AppState {
     pub fn view(&self) -> iced::Element<'_, Message> {
         #[cfg(feature = "debug-panel")]
         let t0 = std::time::Instant::now();
+        // Visualizers drawn in this frame set it again (`live_vis.rs`).
+        self.live_vis_drawn.set(false);
         let el = self.view_inner();
         #[cfg(feature = "debug-panel")]
         self.view_build_ms.set(t0.elapsed().as_secs_f32() * 1000.0);
@@ -4931,6 +4722,27 @@ impl AppState {
             bottom: self.np_edge_pad(),
         })
         .into();
+        // macOS (no title bar): the blank strip along the window's top
+        // edge moves the window. Always the same Stack, even once
+        // fullscreen Now Playing shrinks the strip away.
+        let base = if MAC_TITLEBAR {
+            let strip_h = self.np_top_pad(top);
+            Stack::with_children(vec![
+                base,
+                column![window_drag_area(
+                    iced::widget::Space::new()
+                        .width(Fill)
+                        .height(iced::Length::Fixed(strip_h))
+                )]
+                .width(Fill)
+                .into(),
+            ])
+            .width(Fill)
+            .height(Fill)
+            .into()
+        } else {
+            base
+        };
         (base, window_popup)
     }
 
@@ -4996,6 +4808,12 @@ impl AppState {
             layers.push(scrim);
             layers.push(placed);
         }
+        // Every context menu below shares one width: 300px, or the
+        // longest row label of this language on one line.
+        let menu_w = menu_width(
+            &self.language.context_menu_labels(),
+            self.window.map(|s| s.width),
+        );
         if let Some(menu_id) = self.context_menu.clone() {
             if let Some(t) = self.find_track(&menu_id) {
                 let groups = self.song_menu_groups(&t, true);
@@ -5019,7 +4837,7 @@ impl AppState {
                 )
                 .style(card_bg)
                 .padding(14)
-                .width(300);
+                .width(menu_w);
                 // Dismiss layer: left-click outside closes. No right-press
                 // handler, so right-clicks pass through: right-clicking
                 // another song moves the menu in one step. The arrow
@@ -5033,17 +4851,7 @@ impl AppState {
                         .interaction(iced::mouse::Interaction::Idle)
                         .into();
                 // Cursor-anchored placement (clamped on screen), YTM-style.
-                let (mx, my) = menu_pos(self.menu_at, self.window);
-                let placed: iced::Element<'_, Message> = container(column![
-                    iced::widget::Space::new().height(iced::Length::Fixed(my)),
-                    row![
-                        iced::widget::Space::new().width(iced::Length::Fixed(mx)),
-                        click_shield(menu),
-                    ],
-                ])
-                .width(Fill)
-                .height(Fill)
-                .into();
+                let placed = place_menu(click_shield(menu), self.menu_at);
                 layers.push(scrim);
                 layers.push(placed);
             }
@@ -5065,12 +4873,24 @@ impl AppState {
                         Message::ShufflePlaylist(pid3.clone()),
                     ),
                     menu_item(
+                        "list-plus",
+                        self.language.play_next(),
+                        Message::PlaylistMenu {
+                            id: pid3.clone(),
+                            action: PlaylistMenuAction::Next,
+                        },
+                    ),
+                    menu_item(
                         "plus",
                         self.language.add_to_queue(),
                         Message::QueuePlaylist(pid3.clone()),
                     ),
                 ];
-                let mut share_group: Vec<iced::Element<'_, Message>> = Vec::new();
+                let mut share_group: Vec<iced::Element<'_, Message>> = vec![menu_item(
+                    "list-plus",
+                    self.language.add_to_playlist(),
+                    Message::Save(SaveMsg::Open(SaveTarget::Playlist(pid3.clone()))),
+                )];
                 // Only lists that live on YouTube Music have a link
                 // (local shells and Favorites hide the entry).
                 if let Some(url) = yutu_core::share::playlist_link(&pid3) {
@@ -5144,7 +4964,7 @@ impl AppState {
                 )
                 .style(card_bg)
                 .padding(14)
-                .width(300);
+                .width(menu_w);
                 let pl_scrim: iced::Element<'_, Message> =
                     mouse_area(container(text("").size(1)).width(Fill).height(Fill))
                         .on_press(Message::CloseContext)
@@ -5152,17 +4972,7 @@ impl AppState {
                         .on_exit(Message::ClearHovers)
                         .interaction(iced::mouse::Interaction::Idle)
                         .into();
-                let (mx, my) = menu_pos(self.menu_at, self.window);
-                let pl_placed: iced::Element<'_, Message> = container(column![
-                    iced::widget::Space::new().height(iced::Length::Fixed(my)),
-                    row![
-                        iced::widget::Space::new().width(iced::Length::Fixed(mx)),
-                        click_shield(pl_menu),
-                    ],
-                ])
-                .width(Fill)
-                .height(Fill)
-                .into();
+                let pl_placed = place_menu(click_shield(pl_menu), self.menu_at);
                 layers.push(pl_scrim);
                 layers.push(pl_placed);
             }
@@ -5329,7 +5139,30 @@ impl AppState {
                         play.push(menu_item(
                             "shuffle",
                             self.language.shuffle_play(),
-                            Message::PlaySearchPlaylistShuffled(id),
+                            Message::PlaySearchPlaylistShuffled(id.clone()),
+                        ));
+                        // Songs not fetched yet: the press waits for
+                        // them (never a late entry).
+                        play.push(menu_item(
+                            "list-plus",
+                            self.language.play_next(),
+                            Message::PlaylistMenu {
+                                id: id.clone(),
+                                action: PlaylistMenuAction::Next,
+                            },
+                        ));
+                        play.push(menu_item(
+                            "plus",
+                            self.language.add_to_queue(),
+                            Message::PlaylistMenu {
+                                id: id.clone(),
+                                action: PlaylistMenuAction::Queue,
+                            },
+                        ));
+                        library.push(menu_item(
+                            "list-plus",
+                            self.language.add_to_playlist(),
+                            Message::Save(SaveMsg::Open(SaveTarget::Playlist(id))),
                         ));
                     }
                     CollectionMenu::HomeAlbum { album, artist } => {
@@ -5452,7 +5285,7 @@ impl AppState {
                 )
                 .style(card_bg)
                 .padding(14)
-                .width(300);
+                .width(menu_w);
                 let coll_scrim: iced::Element<'_, Message> =
                     mouse_area(container(text("").size(1)).width(Fill).height(Fill))
                         .on_press(Message::CloseContext)
@@ -5460,26 +5293,42 @@ impl AppState {
                         .on_exit(Message::ClearHovers)
                         .interaction(iced::mouse::Interaction::Idle)
                         .into();
-                let (mx, my) = menu_pos(self.menu_at, self.window);
-                let coll_placed: iced::Element<'_, Message> = container(column![
-                    iced::widget::Space::new().height(iced::Length::Fixed(my)),
-                    row![
-                        iced::widget::Space::new().width(iced::Length::Fixed(mx)),
-                        click_shield(coll_menu),
-                    ],
-                ])
-                .width(Fill)
-                .height(Fill)
-                .into();
+                let coll_placed = place_menu(click_shield(coll_menu), self.menu_at);
                 layers.push(coll_scrim);
                 layers.push(coll_placed);
             }
         }
-        // Scrobbling dialog above everything else: same dimmed frame,
-        // scrim/Esc closes it with edits kept.
-        if let Some(dialog) = self.scrobble_dialog() {
-            layers.push(dialog);
+        // Account menu: a press anywhere else closes it (the card
+        // floats from its button via the dropdown overlay).
+        if self.account.menu_open {
+            layers.push(
+                mouse_area(container(text("").size(1)).width(Fill).height(Fill))
+                    .on_press(Message::Account(crate::account::AccountMsg::Menu(Some(
+                        false,
+                    ))))
+                    .on_right_press(Message::Account(crate::account::AccountMsg::Menu(Some(
+                        false,
+                    ))))
+                    .on_enter(Message::ClearHovers)
+                    .on_exit(Message::ClearHovers)
+                    .interaction(iced::mouse::Interaction::Idle)
+                    .into(),
+            );
         }
+        // Settings dialog under every other dialog (the sign-out confirm
+        // and the rest open from it). It keeps a fixed slot: the layers
+        // under it (menus, tooltips, the status line) come and go, and
+        // a dialog that moved in the list would be rebuilt (scroll back
+        // to the top, search focus lost, an opening dropdown gone).
+        let below = Stack::with_children(std::mem::take(&mut layers))
+            .width(Fill)
+            .height(Fill)
+            .into();
+        layers.push(below);
+        layers.push(
+            self.settings_dialog()
+                .unwrap_or_else(|| iced::widget::Space::new().into()),
+        );
         // Playlist-delete confirm above everything else: same dimmed
         // frame, scrim/Esc keeps the playlist (safe default).
         if let Some(dialog) = self.playlist_delete_dialog() {
@@ -5871,4 +5720,39 @@ impl AppState {
         }
         vec![play_group, library_group, go_group, remove_group]
     }
+}
+
+/// The player bar's like control: the heart, then a vertical `⋮` that
+/// opens the current song's context menu (same menu as right-clicking
+/// a row), so both always travel together in the `Like` slot.
+fn with_bar_more<'a>(heart: iced::Element<'a, Message>, id: &str) -> iced::Element<'a, Message> {
+    use iced::widget::{button, row};
+    let more = button(ctrl_box(btn_icon(
+        "ellipsis-vertical",
+        15.0,
+        tk().text_muted,
+    )))
+    .style(icon_hover)
+    .on_press(Message::OpenContext(id.to_string()))
+    .padding(6);
+    row![heart, more]
+        .spacing(2)
+        .align_y(iced::alignment::Vertical::Center)
+        .into()
+}
+
+/// macOS header: height of the draggable empty space between the
+/// search pill and the account button (no taller than the header's
+/// controls, so the band keeps its height).
+const MAC_HEADER_DRAG_H: f32 = 40.0;
+
+/// macOS (no title bar): a press moves the main window, a double-click
+/// zooms it, like the title bar it replaces.
+pub(crate) fn window_drag_area<'a>(
+    content: impl Into<iced::Element<'a, Message>>,
+) -> iced::Element<'a, Message> {
+    iced::widget::mouse_area(content)
+        .on_press(Message::DragMainWindow)
+        .on_double_click(Message::ZoomMainWindow)
+        .into()
 }

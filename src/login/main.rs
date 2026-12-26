@@ -12,12 +12,16 @@
 //! Protocol (stdout, last line): `cookie <header>`, `cancelled` or
 //! `failed <reason>`. Reasons never quote cookie material. Arguments:
 //! `--title <window title>` (optional, the app passes its translation).
+//!
+//! `--lyrics-check` runs the Better Lyrics API's browser check instead,
+//! in a window that is never shown (see `lyrics_check.rs`).
 
 // A GUI program on Windows: no console window flashes up beside the
 // sign-in page (stdout still reaches the app's pipe).
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 mod cookies;
+mod lyrics_check;
 
 use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder};
@@ -46,6 +50,10 @@ enum Outcome {
 }
 
 fn main() {
+    if std::env::args().skip(1).any(|a| a == "--lyrics-check") {
+        println!("{}", lyrics_check::run().line());
+        return;
+    }
     let title = cookies::title_arg(std::env::args().skip(1))
         .unwrap_or_else(|| "Sign in to YouTube Music".to_owned());
     let line = match std::panic::catch_unwind(|| run(&title)) {

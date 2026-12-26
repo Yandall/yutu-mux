@@ -35,8 +35,8 @@ impl AppState {
                 unreachable!("recognize messages are dispatched in update()")
             }
             Message::Info(_) => unreachable!("info messages are dispatched in update()"),
-            Message::NpTabs(_) => {
-                unreachable!("Now Playing tab messages are dispatched in update()")
+            Message::NpTabs(_) | Message::Account(_) | Message::Settings(_) => {
+                unreachable!("tab, account and settings messages are dispatched in update()")
             }
             Message::Save(_) => unreachable!("save messages are dispatched in update()"),
             Message::PlayTrack(_) | Message::EnqueueTrack(_) => {
@@ -428,8 +428,15 @@ impl AppState {
             }
             Message::SearchChanged(q) => {
                 self.search_query = q.clone();
-                self.results = filter_results(&self.search_base, &q);
-                self.all_results = filter_all(&self.search_all_base, &q);
+                // Typed back to a query the server already answered:
+                // its whole answer, never a narrowed older one.
+                if let Some(hit) = self.search_cache_get(&q) {
+                    self.results = hit.filtered;
+                    self.all_results = hit.all;
+                } else {
+                    self.results = filter_results(&self.search_base, &q);
+                    self.all_results = filter_all(&self.search_all_base, &q);
+                }
             }
             Message::Search => {
                 // Same debounce cancel as SearchStay: the explicit submit
@@ -629,7 +636,7 @@ impl AppState {
             }
             Message::QueueClear => {
                 self.cancel_drag();
-                self.clear_queue();
+                self.clear_up_next();
                 self.status = if self.autoplay.is_empty() {
                     "Queue cleared.".into()
                 } else {
@@ -732,7 +739,7 @@ impl AppState {
                     self.persist_lyrics_provider();
                     self.publish_mpris();
                 }
-                // Both providers preload at song start, so switching is
+                // Every provider preloads at song start, so switching is
                 // instant when cached; fetch here only tops up whatever
                 // is still missing (e.g. an earlier failure).
                 #[cfg(any(feature = "lyrics", feature = "innertube"))]
@@ -782,6 +789,7 @@ impl AppState {
                 return task;
             }
             Message::SetLyricsRomaji(on) => self.set_lyrics_romaji(on),
+            Message::SetBetterLyricsFull(on) => return self.set_better_lyrics_full(on),
             Message::SetReportPlays(on) => self.set_report_plays(on),
             Message::SetHideExplicit(on) => self.set_hide_explicit(on),
             Message::SetAutoplay(on) => self.set_autoplay(on),
@@ -1042,27 +1050,27 @@ impl AppState {
                     return iced::Task::none();
                 }
                 self.cancel_drag();
-                // Same suffix rule as playlists: the displayed tracklist
-                // (`track_no` order when live) plays from the click.
+                // Same rule as playlists: the whole displayed tracklist
+                // (`track_no` order when live) is queued and playback
+                // starts at the click, earlier songs sit behind it.
                 let display = self.album_display_tracks(&album_id);
                 let start = display
                     .iter()
                     .position(|t| t.id == track_id)
                     .unwrap_or(index.min(display.len()));
-                let tracks: Vec<Track> = display.into_iter().skip(start).collect();
-                let album_title = tracks
-                    .first()
+                let album_title = display
+                    .get(start)
                     .and_then(|t| t.album.clone())
                     .unwrap_or_else(|| self.resolve_album_title(&album_id));
                 let label = self.language.album_queue_label(&album_title);
-                if tracks.is_empty() {
+                if start >= display.len() {
                     self.status = self.language.nothing_to_play(&label);
                     return iced::Task::none();
                 }
                 self.clear_queue();
                 self.autoplay.clear();
                 self.autoplay_for = None;
-                return self.queue_many(tracks, &label);
+                return self.queue_many_at(display, &label, start);
             }
             Message::PlayArtistShuffled(name) => {
                 self.close_menu();
@@ -1084,36 +1092,14 @@ impl AppState {
                 if watching {
                     self.remote_playlist_loading = None;
                 }
-                match result {
-                    Ok(tracks) => {
-                        let ids = self.merge_live_tracks(tracks);
-                        if ids.is_empty() {
-                            if self.route == Route::RemotePlaylist(id.clone()) {
-                                let label = self.search_playlist_label(&id);
-                                self.status = self.language.playlist_nothing_playable(&label);
-                            }
-                        } else {
-                            let _ = Self::capped_detail_insert(
-                                &mut self.remote_playlist_live,
-                                &mut self.remote_playlist_live_order,
-                                id.clone(),
-                                ids,
-                            );
-                            if self.route == Route::RemotePlaylist(id) {
-                                return self.ensure_visible_tasks();
-                            }
-                        }
-                    }
-                    Err(e) => {
-                        yutu_core::app_log::warn(
-                            "live-detail",
-                            format_args!("playlist tracklist failed: {id} ({e})"),
-                        );
-                        if watching && self.route == Route::RemotePlaylist(id) {
-                            self.status = self.failure_line(self.language.fail_live_playlist(), &e);
-                        }
-                    }
-                }
+                // A menu entry waiting on these songs runs once they
+                // are stored (or the fetch failed).
+                let key = id.clone();
+                let page = self.remote_playlist_loaded(id, result, watching);
+                return match self.settle_pending_playlist_menu(&key) {
+                    Some(menu) => iced::Task::batch([page, menu]),
+                    None => page,
+                };
             }
             Message::PlayRemotePlaylistAt {
                 playlist_id,
@@ -1671,21 +1657,6 @@ impl AppState {
                 } else {
                     "Scrobbling disabled.".into()
                 };
-            }
-            Message::OpenScrobbleModal => {
-                // Restart the entrance only when nothing is open: the
-                // ticker is shared, so resetting under a settled dialog
-                // would make its card jump down and re-rise.
-                if !self.scrobble_modal_open {
-                    self.modal_anim = 0.0;
-                }
-                self.scrobble_modal_open = true;
-                self.clear_hovers();
-                return Self::unfocus_task();
-            }
-            Message::CloseScrobbleModal => {
-                self.scrobble_modal_open = false;
-                self.persist_scrobble_secrets();
             }
             Message::ScrobbleUserChanged(u) => {
                 self.scrobble_user = u.clone();
@@ -2347,6 +2318,7 @@ impl AppState {
                     self.search_expand = self.search_expand_target();
                     self.pl_search_expand = self.pl_search_expand_target();
                     self.modal_anim = self.modal_target();
+                    self.step_settings_dim(None);
                     self.drag_gap = self.drag_gap_target();
                     for (_, o) in self.scroll_hint.values_mut() {
                         *o = 0.0;
@@ -2385,6 +2357,7 @@ impl AppState {
                         search_step,
                     );
                     self.modal_anim = ease_toward(self.modal_anim, self.modal_target(), unit_step);
+                    self.step_settings_dim(Some(unit_step));
                     self.drag_gap = ease_toward(self.drag_gap, self.drag_gap_target(), unit_step);
                     self.step_video_drawers(true);
                     // Scrollbar fades ease out after their idle delay (a
@@ -2468,6 +2441,19 @@ impl AppState {
             Message::MainMoved(at) => self.main_pos = Some(at),
             Message::MainMaximized(max) => self.main_maximized = max,
             Message::ShowMainWindow => return self.show_main_window(),
+            Message::DragMainWindow => {
+                if let Some(id) = self.main_window {
+                    #[cfg(target_os = "macos")]
+                    return crate::mini_player::macos_drag(id);
+                    #[cfg(not(target_os = "macos"))]
+                    return iced::window::drag(id);
+                }
+            }
+            Message::ZoomMainWindow => {
+                if let Some(id) = self.main_window {
+                    return iced::window::toggle_maximize(id);
+                }
+            }
             Message::WindowClosed(id) => {
                 // The main window owns the session: closing it quits
                 // (the daemon would otherwise keep running headless).
@@ -2709,6 +2695,9 @@ impl AppState {
                     return iced::Task::batch(self.artwork_tasks_for_urls(&[url]));
                 }
             }
+            Message::PlaylistMenu { id, action } => {
+                return self.playlist_menu_action(id, action, true);
+            }
             Message::PlayPlaylist(id) => {
                 self.close_menu();
                 self.show_suggest = false;
@@ -2849,6 +2838,11 @@ impl AppState {
                 let first = self.window.is_none();
                 let before = self.layout();
                 self.window = Some(sz);
+                // AppKit put the traffic lights back: place them again.
+                #[cfg(target_os = "macos")]
+                {
+                    self.mac_lights_x = None;
+                }
                 let after = self.layout();
                 // Crossing a layout breakpoint resets the panels: overlay
                 // modes start closed, push modes go back to the pins.
@@ -2903,6 +2897,10 @@ impl AppState {
                 }
                 // Then the Add to playlist dialog.
                 if self.save.open.is_some() {
+                    // Its New playlist field closes first.
+                    if self.save.creating.is_some() {
+                        return self.update_save(crate::save_to_playlist::SaveMsg::NewCancel);
+                    }
                     self.close_save_dialog();
                     return iced::Task::none();
                 }
@@ -2936,12 +2934,18 @@ impl AppState {
                     self.pending_signout = false;
                     return iced::Task::none();
                 }
-                // Topmost first: the scrobbling dialog renders above the
-                // cookie modal (pushed later), so Esc closes it first.
-                // Scrim/Esc closes it with edits kept.
-                if self.scrobble_modal_open {
-                    self.scrobble_modal_open = false;
-                    self.persist_scrobble_secrets();
+                // The Settings dialog sits under the dialogs above: a
+                // dropdown open inside it closes first, then the dialog.
+                if self.settings.open {
+                    if self.sort_menu.is_some() {
+                        self.close_menu();
+                    } else {
+                        return self.update_settings(crate::settings::SettingsMsg::Close);
+                    }
+                    return iced::Task::none();
+                }
+                if self.account.menu_open {
+                    self.account.menu_open = false;
                     return iced::Task::none();
                 }
                 // Topmost first: menus, popup, drag, drawer. Menus sit
@@ -3129,12 +3133,14 @@ impl AppState {
             Message::LavaTick => {
                 self.lava_tick(std::time::Instant::now());
             }
+            Message::LiveVisTick(now) => self.live_vis_tick(now),
             Message::ReloadThemes => {
                 self.reload_themes();
                 return self.sync_mini_style(false);
             }
             Message::ClassicButton(b) => return self.classic_button(b),
             Message::ClassicVisTick => self.classic_vis_tick(),
+            Message::KaraokeTick(now) => self.karaoke_tick(now),
             Message::ClassicMarqueeTick => {
                 self.classic_marquee = self.classic_marquee.wrapping_add(1);
             }
@@ -4459,6 +4465,10 @@ impl AppState {
                 // YouTube Music history fresh (paced, one at a time).
                 #[cfg(feature = "innertube")]
                 tasks.push(self.server_history_tick(now));
+                // Header avatar: the account's name and photo, once per
+                // session (dropped when signed out).
+                #[cfg(feature = "innertube")]
+                tasks.push(self.account_tick(now));
                 // Lengths for rows whose source sent none (search All,
                 // artist top songs, some playlists): batched probes,
                 // throttled since the scan walks whole lists.

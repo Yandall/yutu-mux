@@ -729,3 +729,189 @@ fn explicit_badges_mark_rows_and_the_synthesized_top_hit() {
     assert!(out.tracks[0].explicit, "top card badge marks the hero row");
     assert!(out.tracks[1].explicit, "row badge marks the song");
 }
+
+/// Wrap items under a header chip row (`params` per chip) and a top
+/// card, the live All response layout.
+fn with_chips_and_card(items: Vec<Value>, chips: &[&str], card: Value) -> String {
+    let mut root: Value = serde_json::from_str(&wrap(items)).expect("wrap parses");
+    let list = &mut root["contents"]["tabbedSearchResultsRenderer"]["tabs"][0]["tabRenderer"]
+        ["content"]["sectionListRenderer"];
+    let chips: Vec<Value> = chips
+        .iter()
+        .map(|p| {
+            serde_json::json!({"chipCloudChipRenderer": {
+                "text": {"runs": [{"text": "localized label"}]},
+                "navigationEndpoint": {"searchEndpoint": {"query": "q", "params": p}},
+            }})
+        })
+        .collect();
+    list["header"] = serde_json::json!({"chipCloudRenderer": {"chips": chips}});
+    list["contents"]
+        .as_array_mut()
+        .expect("sections")
+        .insert(0, serde_json::json!({ "musicCardShelfRenderer": card }));
+    root.to_string()
+}
+
+#[test]
+fn chips_keep_server_order_and_drop_non_music_kinds() {
+    // Live chip row for "bohemian rhapsody": Videos lead, then Songs.
+    let chips = [
+        "EgWKAQIQAWoSEAUQCRADEAQQDhAKEBAQFRAR",
+        "EgWKAQIIAWoSEAUQCRADEAQQDhAKEBAQFRAR",
+        "EgWKAQIgAWoSEAUQCRADEAQQDhAKEBAQFRAR",
+        "EgWKAQIYAWoSEAUQCRADEAQQDhAKEBAQFRAR",
+        "EgeKAQQoAEABahIQBRAJEAMQBBAOEAoQEBAVEBE%3D",
+        "EgWKAQJIAWoSEAUQCRADEAQQDhAKEBAQFRAR",
+        "EgWKAQJYAWoSEAUQCRADEAQQDhAKEBAQFRAR",
+        "EgeKAQQoADgBahIQBRAJEAMQBBAOEAoQEBAVEBE%3D",
+        "EgWKAQJQAWoSEAUQCRADEAQQDhAKEBAQFRAR",
+    ];
+    let card = serde_json::json!({
+        "title": {"runs": [{"text": "Queen"}]},
+        "subtitle": {"runs": [{"text": "Artist"}]},
+        "onTap": {"browseEndpoint": {"browseId": "UCqueen"}},
+    });
+    let out = parse_search_all(&with_chips_and_card(vec![], &chips, card)).expect("parse");
+    assert_eq!(
+        out.chips,
+        vec![
+            SearchChipKind::Videos,
+            SearchChipKind::Songs,
+            SearchChipKind::Artists,
+            SearchChipKind::Albums,
+            SearchChipKind::CommunityPlaylists,
+            SearchChipKind::FeaturedPlaylists,
+        ]
+    );
+    // The fixed filter params decode to their own kinds too.
+    assert_eq!(
+        chip_kind(SearchFilterKind::FeaturedPlaylists.params()),
+        Some(SearchChipKind::FeaturedPlaylists)
+    );
+    assert_eq!(
+        chip_kind(SearchFilterKind::Playlists.params()),
+        Some(SearchChipKind::CommunityPlaylists)
+    );
+    assert_eq!(chip_kind("garbage"), None);
+}
+
+#[test]
+fn artist_card_songs_take_the_artist_and_stay_out_of_the_list() {
+    let song = |id: &str, title: &str, time: &str| {
+        serde_json::json!({"musicResponsiveListItemRenderer": {
+            "flexColumns": [
+                {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": title}]}}},
+                {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [
+                    {"text": "Song"}, {"text": " • "}, {"text": time},
+                ]}}},
+                {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [
+                    {"text": "2.7B plays"},
+                ]}}},
+            ],
+            "playlistItemData": {"videoId": id},
+        }})
+    };
+    let card = serde_json::json!({
+        "title": {"runs": [{"text": "Queen"}]},
+        "subtitle": {"runs": [{"text": "Artist"}, {"text": " • "}, {"text": "154M monthly audience"}]},
+        "onTap": {"browseEndpoint": {"browseId": "UCqueen"}},
+        "contents": [
+            song("bo", "Bohemian Rhapsody", "5:55"),
+            song("ml", "Mother Love", "4:50"),
+        ],
+    });
+    let out = parse_search_all(&with_chips_and_card(vec![], &[], card)).expect("parse");
+    assert!(out.chips.is_empty());
+    let ids: Vec<&str> = out.top_tracks.iter().map(|t| t.id.as_str()).collect();
+    assert_eq!(ids, ["bo", "ml"]);
+    let bo = &out.top_tracks[0];
+    assert_eq!(bo.artist, "Queen");
+    assert_eq!(bo.duration_secs, 355);
+    assert_eq!(bo.plays.as_deref(), Some("2.7B plays"));
+    assert!(!bo.is_video);
+    // Card rows never join the mixed list or the typed track rows.
+    assert!(out.mixed.is_empty());
+    assert!(out.tracks.is_empty());
+}
+
+#[test]
+fn video_card_rows_read_uploader_views_and_length() {
+    let card = serde_json::json!({
+        "title": {"runs": [{"text": "Bohemian Rhapsody"}]},
+        "subtitle": {"runs": [
+            {"text": "Video"}, {"text": " • "}, {"text": "Queen"}, {"text": " • "}, {"text": "2.1B views"},
+        ]},
+        "onTap": {"watchEndpoint": {"videoId": "top"}},
+        "contents": [
+            {"messageRenderer": {"text": {"runs": [{"text": "More from YouTube"}]}}},
+            {"musicResponsiveListItemRenderer": {
+                "flexColumns": [
+                    {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": "Bohemian Rhapsody (Live)"}]}}},
+                    {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [
+                        {"text": "Queen"}, {"text": " • "}, {"text": "325M views"}, {"text": " • "}, {"text": "2:45"},
+                    ]}}},
+                ],
+                "playlistItemData": {"videoId": "live"},
+            }},
+            // The card's own recording never repeats under it.
+            {"musicResponsiveListItemRenderer": {
+                "flexColumns": [
+                    {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": "Bohemian Rhapsody"}]}}},
+                    {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": "Queen"}]}}},
+                ],
+                "playlistItemData": {"videoId": "top"},
+            }},
+        ],
+    });
+    let out = parse_search_all(&with_chips_and_card(vec![], &[], card)).expect("parse");
+    assert_eq!(out.top_tracks.len(), 1);
+    let live = &out.top_tracks[0];
+    assert_eq!(live.id, "live");
+    assert_eq!(live.artist, "Queen");
+    assert_eq!(live.plays.as_deref(), Some("325M views"));
+    assert_eq!(live.duration_secs, 165);
+    assert!(live.is_video);
+}
+
+#[test]
+fn top_card_without_on_tap_resolves_from_its_title_link() {
+    // Signed-in cards can come without `onTap` (and in the account's
+    // language): the title link names the song, its player type the
+    // kind, so the hero never falls back to an unrelated row.
+    let card = serde_json::json!({
+        "title": {"runs": [{"text": "Bohemian Rhapsody", "navigationEndpoint": {
+            "watchEndpoint": {"videoId": "BSTsnWoslP4", "watchEndpointMusicSupportedConfigs": {
+                "watchEndpointMusicConfig": {"musicVideoType": "MUSIC_VIDEO_TYPE_ATV"}}},
+        }}]},
+        "subtitle": {"runs": [
+            {"text": "Utwór"}, {"text": " • "}, {"text": "Queen"}, {"text": " • "}, {"text": "5:55"},
+        ]},
+    });
+    let top = parse_top_card(&card).expect("card");
+    assert_eq!(top.kind, TopKind::Song);
+    assert_eq!(top.id, "BSTsnWoslP4");
+    assert_eq!(top.artist, "Queen");
+    // Nothing but the buttons: the item's own watch command (the
+    // radio button plays a list, so it is skipped).
+    let card = serde_json::json!({
+        "title": {"runs": [{"text": "Mix"}]},
+        "subtitle": {"runs": [{"text": "?"}]},
+        "buttons": [
+            {"buttonRenderer": {"command": {"watchPlaylistEndpoint": {"playlistId": "RDx"}}}},
+            {"buttonRenderer": {"command": {"watchEndpoint": {"videoId": "vv",
+                "watchEndpointMusicSupportedConfigs": {"watchEndpointMusicConfig": {
+                    "musicVideoType": "MUSIC_VIDEO_TYPE_OMV"}}}}}},
+        ],
+    });
+    let top = parse_top_card(&card).expect("card");
+    assert_eq!((top.kind, top.id.as_str()), (TopKind::Video, "vv"));
+    // A browse target names artists, albums and playlists.
+    let card = serde_json::json!({
+        "title": {"runs": [{"text": "Beelzebub", "navigationEndpoint": {
+            "browseEndpoint": {"browseId": "VLPLkek"}}}]},
+        "subtitle": {"runs": [{"text": "Liste de lecture"}]},
+    });
+    let top = parse_top_card(&card).expect("card");
+    assert_eq!((top.kind, top.id.as_str()), (TopKind::Playlist, "VLPLkek"));
+}

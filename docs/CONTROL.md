@@ -30,9 +30,13 @@ There is no TCP listener and no Windows support.
 yutu-mux ctl ping
 yutu-mux ctl state                       # route, now playing, position, window
 yutu-mux ctl --wait search daft punk     # waits, then prints the results
+yutu-mux ctl search-filter videos        # pick a filter chip (all|songs|videos|albums|artists|playlists|featured)
 yutu-mux ctl play-result 0
 yutu-mux ctl seek 60
-yutu-mux ctl nav settings
+yutu-mux ctl settings appearance         # Settings dialog on a section (bare: last one)
+yutu-mux ctl settings search theme       # Settings filtered by a search
+yutu-mux ctl settings close
+yutu-mux ctl account-menu                # the header's account menu (on|off)
 yutu-mux ctl resize 900 700
 yutu-mux ctl screenshot shot.png         # captures the real (main) window
 yutu-mux ctl mini open                   # mini player: open|close|restore
@@ -44,6 +48,7 @@ yutu-mux ctl video fullscreen on         # music video full screen (on|off)
 yutu-mux ctl video pip on                # music video picture in picture (on|off)
 yutu-mux ctl video quality 1080          # music video quality (1080|720|480|360)
 yutu-mux ctl lyrics romaji on            # romaji under Japanese lyrics
+yutu-mux ctl lyrics full-catalog off     # Better Lyrics' full catalog
 yutu-mux ctl lyrics follow               # back to autoscroll after a manual scroll
 yutu-mux ctl lyrics size bigger          # lyrics text size (bigger|smaller|reset)
 yutu-mux ctl np-tab related              # Now Playing tab (up-next|lyrics|comments|related)
@@ -67,7 +72,10 @@ yutu-mux ctl info artist UCiMhD4jzUqG-IgPzUmmytRQ   # artist info (album <id> to
 yutu-mux ctl info show                   # what the open info dialog loaded
 yutu-mux ctl save-to                     # Add to playlist dialog for the song playing
 yutu-mux ctl save-to add "Night chill"   # add it to a playlist (id or title; remove too)
+yutu-mux ctl save-to new "Gym mix"       # new playlist already holding it
 yutu-mux ctl save-to show                # the dialog's playlists and what is saved
+yutu-mux ctl save-to playlist PLabc      # Add to playlist dialog for a playlist's songs
+yutu-mux ctl queue-playlist PLabc next   # a playlist's songs after the song playing
 yutu-mux ctl sign-in                     # open the Sign in with Google window
 yutu-mux ctl search-history              # recent searches under the empty box
 yutu-mux ctl search-history remove queen # remove a search from your history

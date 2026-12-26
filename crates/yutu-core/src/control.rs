@@ -33,12 +33,17 @@ pub enum Command {
     Page,
     /// Run a search and show the search page.
     Search(String),
+    /// Pick a search filter chip (one of [`SEARCH_FILTERS`]).
+    SearchFilter(String),
     /// Play a track by id (replaces the queue, like a row click).
     Play(String),
     /// Play the nth track (0-based) of the current search results.
     PlayResult(usize),
     /// Play a playlist from its first track.
     PlayPlaylist(String),
+    /// Add every song of a playlist (own or public) to the queue;
+    /// `true` inserts them right after the song playing.
+    QueuePlaylist(String, bool),
     /// Start a radio mix seeded by a track id.
     Radio(String),
     Pause,
@@ -86,7 +91,7 @@ pub enum Command {
     /// with the artist page loaded.
     HideArtist(String, Option<bool>),
     /// Go to a page: `home`, `search`, `history`, `discovery`,
-    /// `settings`, `back`, `forward`, `artist:<id>`, `album:<id>`,
+    /// `back`, `forward` (`settings` opens the dialog), `artist:<id>`, `album:<id>`,
     /// `playlist:<id>`, `lyrics:<id>`, `artist-more:<channel>:<shelf>`,
     /// `artist-songs:<id>`.
     Nav(String),
@@ -115,6 +120,8 @@ pub enum Command {
     Show,
     /// Romaji under Japanese lyrics (`None` toggles).
     LyricsRomaji(Option<bool>),
+    /// `lyrics full-catalog [on|off]`: Better Lyrics' full catalog.
+    LyricsFullCatalog(Option<bool>),
     /// Upload a device-only playlist to YouTube Music, or stop syncing
     /// a YouTube Music one (it stays as a device-only copy).
     PlaylistSync(String, PlaylistSyncArg),
@@ -143,6 +150,10 @@ pub enum Command {
     Recognize(RecognizeArg),
     /// Info dialog (song credits, album notes, artist About).
     Info(InfoArg),
+    /// Settings dialog: open (on a section), search, close.
+    Settings(SettingsArg),
+    /// The header's account menu (`None` toggles).
+    AccountMenu(Option<bool>),
     /// Add to playlist dialog (search, add, remove).
     SaveTo(SaveToArg),
     /// Open the "Sign in with Google" window. Over a local library
@@ -188,6 +199,18 @@ pub enum HomeArg {
     Reload,
     /// Pick a mood chip by its title (any case), `None` = the plain feed.
     Chip(Option<String>),
+}
+
+/// `settings` subcommands.
+#[derive(Debug, Clone, PartialEq)]
+pub enum SettingsArg {
+    /// Open the dialog, on a section by name when given (`account`,
+    /// `playback`, `lyrics`, `appearance`, `language`, `scrobbling`,
+    /// `about`).
+    Open(Option<String>),
+    /// Open the dialog and search its settings for this text.
+    Search(String),
+    Close,
 }
 
 /// `playlist-sync` actions.
@@ -257,10 +280,14 @@ pub enum SaveToArg {
     Song(Option<String>),
     /// An album id or route.
     Album(String),
+    /// A playlist id (own or public).
+    Playlist(String),
     /// Filter the open dialog's playlists.
     Filter(String),
     Add(String),
     Remove(String),
+    /// Create a playlist holding the dialog's target.
+    New(String),
     /// The open dialog's state (target, filter, playlists).
     Show,
     Close,
@@ -286,6 +313,18 @@ pub enum RepeatArg {
 }
 
 /// Command list for `ctl help` (one line per command).
+/// Search filter chip names `search-filter` takes (the UI's own
+/// `ctl` spellings, also reported by `state`).
+pub const SEARCH_FILTERS: [&str; 7] = [
+    "all",
+    "songs",
+    "videos",
+    "albums",
+    "artists",
+    "playlists",
+    "featured",
+];
+
 pub const HELP: &str = "\
 yutu-mux ctl <command> [args]   (start the app with --control or YUTU_CONTROL=1)
 
@@ -299,9 +338,11 @@ Inspect:
 
 Playback:
   search <query...>        search and open the results page
+  search-filter <name>     all|songs|videos|albums|artists|playlists|featured
   play <track-id>          play a track (replaces the queue)
   play-result <n>          play the nth search result (0-based)
   play-playlist <id>       play a playlist
+  queue-playlist <id> [next]  queue a playlist (next: after the song playing)
   radio <track-id>         start a radio mix
   pause | resume | toggle | stop | next | prev
   seek <seconds>           absolute position
@@ -329,7 +370,7 @@ Playback:
   hide-artist <channel> [on|off]     hide an artist from recommendations
 
 UI:
-  nav <page>               home|search|history|discovery|settings|back|forward
+  nav <page>               home|search|history|discovery|back|forward
                            artist:<id>|album:<id>|playlist:<id>|lyrics:<id>
                            artist-more:<channel>:<shelf> (a shelf's More)
                            artist-songs:<id> (all top songs)
@@ -338,6 +379,10 @@ UI:
   library [on|off]         library panel
   queue-panel [on|off]     queue panel
   escape                   close menus, dialogs and drawers
+  settings [section|close] settings dialog (account|playback|lyrics|
+                           appearance|language|scrobbling|about)
+  settings search <text>   open settings filtered by a search
+  account-menu [on|off]    the header's account menu (toggle or set)
   resize <w> <h>           resize the window (logical px; Hyprland: float first)
   float [on|off]           Hyprland: float, tile or toggle the window
   screenshot [path.png]    capture the window (default: temp dir)
@@ -350,6 +395,7 @@ UI:
   video pip [on|off]                 music video picture in picture
   video quality <1080|720|480|360>   music video quality
   lyrics romaji [on|off]             romaji under Japanese lyrics
+  lyrics full-catalog [on|off]       Better Lyrics' full catalog
   lyrics follow                      back to autoscroll after a manual scroll
   lyrics size <bigger|smaller|reset> lyrics text size
   np-tab <up-next|lyrics|comments|related>  Now Playing tab
@@ -374,8 +420,10 @@ UI:
   info show|close          the open info dialog, or close it
   save-to [song [id]]      Add to playlist dialog (default: the song playing)
   save-to album <id>       Add to playlist dialog for an album
+  save-to playlist <id>    Add to playlist dialog for a playlist's songs
   save-to filter [text]    search the open dialog's playlists
   save-to add|remove <playlist>      press a row (playlist id or title)
+  save-to new <title>      new playlist holding the dialog's song or album
   save-to show|close       the open dialog's playlists, or close it
   quit                     save the session and close the app
 
@@ -424,9 +472,27 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
             }
             Command::Search(q)
         }
+        "search-filter" => {
+            let name = need(args, 1, "filter name")?.to_ascii_lowercase();
+            if !SEARCH_FILTERS.contains(&name.as_str()) {
+                return Err(format!(
+                    "unknown search filter `{name}` ({})",
+                    SEARCH_FILTERS.join("|")
+                ));
+            }
+            Command::SearchFilter(name)
+        }
         "play" => Command::Play(need(args, 1, "track id")?.into()),
         "play-result" => Command::PlayResult(num(need(args, 1, "result index")?, "index")?),
         "play-playlist" => Command::PlayPlaylist(need(args, 1, "playlist id")?.into()),
+        "queue-playlist" => Command::QueuePlaylist(
+            need(args, 1, "playlist id")?.into(),
+            match args.get(2).map(|s| s.to_ascii_lowercase()).as_deref() {
+                None => false,
+                Some("next") => true,
+                Some(other) => return Err(format!("unknown queue-playlist option `{other}` (next)")),
+            },
+        ),
         "radio" => Command::Radio(need(args, 1, "track id")?.into()),
         "pause" => Command::Pause,
         "resume" => Command::Resume,
@@ -547,6 +613,7 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
         ),
         "lyrics" => match args.get(1).map(|s| s.to_ascii_lowercase()).as_deref() {
             Some("romaji") => Command::LyricsRomaji(on_off(args.get(2))?),
+            Some("full-catalog") => Command::LyricsFullCatalog(on_off(args.get(2))?),
             Some("follow") => Command::LyricsFollow,
             Some("size") => match args.get(2).map(|s| s.to_ascii_lowercase()).as_deref() {
                 Some("bigger" | "+" | "up") => Command::LyricsSize(1),
@@ -556,10 +623,10 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
             },
             Some(other) => {
                 return Err(format!(
-                    "unknown lyrics action `{other}` (romaji|follow|size)"
+                    "unknown lyrics action `{other}` (romaji|full-catalog|follow|size)"
                 ))
             }
-            None => return Err("missing lyrics action (romaji|follow|size)".into()),
+            None => return Err("missing lyrics action (romaji|full-catalog|follow|size)".into()),
         },
         "np-tab" => {
             let tab = need(args, 1, "tab")?.to_ascii_lowercase();
@@ -603,6 +670,15 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
             },
         ),
         "hide-explicit" => Command::HideExplicit(on_off(args.get(1))?),
+        "settings" => Command::Settings(
+            match args.get(1).map(|s| s.to_ascii_lowercase()).as_deref() {
+                None | Some("open") => SettingsArg::Open(None),
+                Some("close") => SettingsArg::Close,
+                Some("search") => SettingsArg::Search(args[2..].join(" ")),
+                Some(section) => SettingsArg::Open(Some(section.to_string())),
+            },
+        ),
+        "account-menu" => Command::AccountMenu(on_off(args.get(1))?),
         "autoplay" => Command::Autoplay(on_off(args.get(1))?),
         "theme" => Command::Theme(
             match args.get(1).map(|s| s.to_ascii_lowercase()).as_deref() {
@@ -695,21 +771,24 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
                     SaveToArg::Song(args.get(2).map(|s| s.to_string()).filter(|s| !s.is_empty()))
                 }
                 Some("filter" | "search") => SaveToArg::Filter(args[2..].join(" ")),
-                Some(kind @ ("album" | "add" | "remove")) => {
+                Some(kind @ ("album" | "playlist" | "add" | "remove" | "new")) => {
                     let what = args[2..].join(" ").trim().to_string();
                     if what.is_empty() {
                         return Err(format!(
                             "missing {}",
-                            if kind == "album" {
-                                "album id"
-                            } else {
-                                "playlist"
+                            match kind {
+                                "album" => "album id",
+                                "playlist" => "playlist id",
+                                "new" => "playlist title",
+                                _ => "playlist",
                             }
                         ));
                     }
                     match kind {
                         "album" => SaveToArg::Album(what),
+                        "playlist" => SaveToArg::Playlist(what),
                         "add" => SaveToArg::Add(what),
+                        "new" => SaveToArg::New(what),
                         _ => SaveToArg::Remove(what),
                     }
                 }
@@ -717,7 +796,7 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
                 Some("close") => SaveToArg::Close,
                 Some(other) => {
                     return Err(format!(
-                        "unknown save-to action `{other}` (song|album|filter|add|remove|show|close)"
+                        "unknown save-to action `{other}` (song|album|playlist|filter|add|remove|new|show|close)"
                     ))
                 }
             },
@@ -905,6 +984,34 @@ mod tests {
     }
 
     #[test]
+    fn parses_settings_and_account_menu() {
+        assert_eq!(
+            parse_command(&words("settings")),
+            Ok(Command::Settings(SettingsArg::Open(None)))
+        );
+        assert_eq!(
+            parse_command(&words("settings Lyrics")),
+            Ok(Command::Settings(SettingsArg::Open(Some("lyrics".into()))))
+        );
+        assert_eq!(
+            parse_command(&words("settings search dark theme")),
+            Ok(Command::Settings(SettingsArg::Search("dark theme".into())))
+        );
+        assert_eq!(
+            parse_command(&words("settings close")),
+            Ok(Command::Settings(SettingsArg::Close))
+        );
+        assert_eq!(
+            parse_command(&words("account-menu")),
+            Ok(Command::AccountMenu(None))
+        );
+        assert_eq!(
+            parse_command(&words("account-menu off")),
+            Ok(Command::AccountMenu(Some(false)))
+        );
+    }
+
+    #[test]
     fn parses_core_commands() {
         assert_eq!(
             parse_command(&words("cast")),
@@ -977,6 +1084,21 @@ mod tests {
             Ok(Command::SaveTo(SaveToArg::Album("MPREb_x".into())))
         );
         assert_eq!(
+            parse_command(&words("save-to playlist PLx")),
+            Ok(Command::SaveTo(SaveToArg::Playlist("PLx".into())))
+        );
+        assert!(parse_command(&words("save-to playlist")).is_err());
+        assert_eq!(
+            parse_command(&words("queue-playlist PLx")),
+            Ok(Command::QueuePlaylist("PLx".into(), false))
+        );
+        assert_eq!(
+            parse_command(&words("queue-playlist PLx next")),
+            Ok(Command::QueuePlaylist("PLx".into(), true))
+        );
+        assert!(parse_command(&words("queue-playlist")).is_err());
+        assert!(parse_command(&words("queue-playlist PLx later")).is_err());
+        assert_eq!(
             parse_command(&words("save-to add Night chill")),
             Ok(Command::SaveTo(SaveToArg::Add("Night chill".into())))
         );
@@ -984,6 +1106,11 @@ mod tests {
             parse_command(&words("save-to remove u3")),
             Ok(Command::SaveTo(SaveToArg::Remove("u3".into())))
         );
+        assert_eq!(
+            parse_command(&words("save-to new Gym mix")),
+            Ok(Command::SaveTo(SaveToArg::New("Gym mix".into())))
+        );
+        assert!(parse_command(&words("save-to new")).is_err());
         assert_eq!(
             parse_command(&words("save-to filter")),
             Ok(Command::SaveTo(SaveToArg::Filter(String::new())))
@@ -1133,6 +1260,10 @@ mod tests {
             Ok(Command::LyricsFollow)
         );
         assert_eq!(
+            parse_command(&words("lyrics full-catalog off")),
+            Ok(Command::LyricsFullCatalog(Some(false)))
+        );
+        assert_eq!(
             parse_command(&words("lyrics size bigger")),
             Ok(Command::LyricsSize(1))
         );
@@ -1146,10 +1277,6 @@ mod tests {
             Ok(Command::NpTab("related".into()))
         );
         assert!(parse_command(&words("np-tab video")).is_err());
-        assert_eq!(
-            parse_command(&words("lyrics follow")),
-            Ok(Command::LyricsFollow)
-        );
         assert_eq!(
             parse_command(&words("report-plays off")),
             Ok(Command::ReportPlays(Some(false)))
@@ -1174,6 +1301,12 @@ mod tests {
             parse_command(&words("autoplay")),
             Ok(Command::Autoplay(None))
         );
+        assert_eq!(
+            parse_command(&words("search-filter Featured")),
+            Ok(Command::SearchFilter("featured".into()))
+        );
+        assert!(parse_command(&words("search-filter podcasts")).is_err());
+        assert!(parse_command(&words("search-filter")).is_err());
         assert!(parse_command(&words("lyrics")).is_err());
         assert_eq!(
             parse_command(&words("home reload")),
@@ -1279,6 +1412,7 @@ mod tests {
             "search",
             "play-result",
             "play-playlist",
+            "queue-playlist",
             "radio",
             "seek",
             "volume",
@@ -1308,6 +1442,7 @@ mod tests {
             "mini",
             "show",
             "lyrics romaji",
+            "lyrics full-catalog",
             "lyrics follow",
             "lyrics size",
             "np-tab",
@@ -1316,9 +1451,11 @@ mod tests {
             "home chip",
             "hide-explicit",
             "autoplay",
+            "search-filter",
             "recognize",
             "info album",
             "save-to album",
+            "save-to playlist",
             "quit",
             "sign-in",
         ] {

@@ -42,7 +42,6 @@ done-button = Fertig
 add-to-playlist = Zur Playlist hinzufügen
 save-search = Playlists durchsuchen
 save-no-match = Keine Playlist passt zu „{ $query }“
-save-done = Fertig
 
 ## Navigation & sidebar
 
@@ -161,6 +160,9 @@ filter-songs = Titel
 filter-albums = Alben
 filter-artists = Künstler
 filter-playlists = Playlists
+filter-videos = Videos
+filter-community-playlists = Community-Playlists
+filter-featured-playlists = Angesagte Playlists
 album-sub = Album · { $artist }
 album-sub-year = Album · { $artist } · { $year }
 playlist-sub-full = Playlist · { $author } · { $detail }
@@ -313,6 +315,9 @@ scrobble-fm-sk-placeholder = Last.fm-Sitzungsschlüssel…
 ## Settings
 
 settings-title = Einstellungen
+settings-search-placeholder = Einstellungen durchsuchen
+settings-no-match = Keine Einstellung passt zu „{ $query }“.
+account-not-signed-in = Nicht angemeldet
 language-section = Sprache
 playback-section = Wiedergabe
 appearance-section = Darstellung
@@ -341,7 +346,6 @@ animations-section = Animationen
 enable-animations = Animationen aktivieren
 animation-duration = Animationsdauer: { $ms } ms
 scrobbling-section = Scrobbling
-setup-scrobbling = Scrobbling einrichten
 lyrics-section = Songtexte
 default-lyrics-provider = Standardanbieter für Songtexte
 lyrics-back-to-autoscroll = Zurück zum Auto-Scrollen
@@ -367,6 +371,8 @@ related-loading = Ähnliche Musik wird geladen…
 related-none = Keine ähnliche Musik zu diesem Song
 related-error = Ähnliche Musik konnte nicht geladen werden
 up-next-empty = Als Nächstes kommt nichts
+better-lyrics-full = Vollständiger Better-Lyrics-Katalog
+better-lyrics-full-tooltip = Mehr Songs und Wort-für-Wort-Timing vom Dienst Better Lyrics. Die App wird einmal am Tag unbemerkt im Hintergrund überprüft; ist das nicht möglich, wird der offene Katalog verwendet.
 cookie-section-title = Konto
 signed-in-cookies = Bei YouTube Music angemeldet
 sign-in-google = Über Google anmelden
@@ -655,4 +661,3 @@ info-audience = Zielgruppe
 info-views = Aufrufe
 info-subscribers = Abonnenten
 info-about = Info
-info-close = Schließen

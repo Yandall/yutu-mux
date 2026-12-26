@@ -572,7 +572,8 @@ impl AppState {
                         &t.artist,
                         14,
                         if current { tk().accent } else { tk().text },
-                        self.is_explicit(t)
+                        self.is_explicit(t),
+                        None
                     ))
                     .style(row_click)
                     .on_press(play)
@@ -722,7 +723,8 @@ impl AppState {
                         &t.artist,
                         14,
                         if current { tk().accent } else { tk().text },
-                        self.is_explicit(t)
+                        self.is_explicit(t),
+                        None
                     ))
                     .padding(3)
                     .width(Fill),
@@ -790,7 +792,8 @@ impl AppState {
                         &t.artist,
                         14,
                         tk().text,
-                        self.is_explicit(t)
+                        self.is_explicit(t),
+                        None
                     ))
                     .padding(3)
                     .width(Fill),

@@ -42,7 +42,6 @@ done-button = Listo
 add-to-playlist = Añadir a una lista
 save-search = Buscar listas
 save-no-match = Ninguna lista coincide con "{ $query }"
-save-done = Listo
 
 ## Navigation & sidebar
 
@@ -161,6 +160,9 @@ filter-songs = Canciones
 filter-albums = Álbumes
 filter-artists = Artistas
 filter-playlists = Listas
+filter-videos = Vídeos
+filter-community-playlists = Listas de la comunidad
+filter-featured-playlists = Listas de reproducción destacadas
 album-sub = Álbum · { $artist }
 album-sub-year = Álbum · { $artist } · { $year }
 playlist-sub-full = Lista · { $author } · { $detail }
@@ -301,6 +303,9 @@ scrobble-fm-sk-placeholder = Clave de sesión de Last.fm…
 ## Settings
 
 settings-title = Ajustes
+settings-search-placeholder = Buscar en ajustes
+settings-no-match = Ningún ajuste coincide con "{ $query }".
+account-not-signed-in = Sin iniciar sesión
 language-section = Idioma
 playback-section = Reproducción
 appearance-section = Apariencia
@@ -329,7 +334,6 @@ animations-section = Animaciones
 enable-animations = Activar animaciones
 animation-duration = Duración de la animación: { $ms } ms
 scrobbling-section = Scrobble
-setup-scrobbling = Configurar scrobbling
 lyrics-section = Letra
 default-lyrics-provider = Proveedor de letras predeterminado
 lyrics-back-to-autoscroll = Volver al desplazamiento automático
@@ -355,6 +359,8 @@ related-loading = Cargando música similar…
 related-none = No hay nada similar para esta canción
 related-error = No se pudo cargar la música similar
 up-next-empty = No hay nada a continuación
+better-lyrics-full = Catálogo completo de Better Lyrics
+better-lyrics-full-tooltip = Más canciones y sincronización palabra por palabra del servicio Better Lyrics. Verifica la app en segundo plano una vez al día; si no es posible, se usa el catálogo abierto.
 cookie-section-title = Cuenta
 signed-in-cookies = Sesión iniciada en YouTube Music
 sign-in-google = Iniciar sesión con Google
@@ -643,4 +649,3 @@ info-audience = Audiencia
 info-views = Vistas
 info-subscribers = Suscriptores
 info-about = Acerca de
-info-close = Cerrar

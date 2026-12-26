@@ -62,6 +62,18 @@ impl Queue {
         self.index = None;
     }
 
+    /// Drop every entry but the current one, which stays as the only
+    /// item (index 0). Without a current entry this is [`Queue::clear`].
+    pub fn clear_except_current(&mut self) {
+        match self.index.and_then(|i| self.items.get(i)).cloned() {
+            Some(cur) => {
+                self.items = vec![cur];
+                self.index = Some(0);
+            }
+            None => self.clear(),
+        }
+    }
+
     /// Remove one occurrence of `track_id`, preferring the instance at or
     /// after the current position (the one the user sees ahead), falling
     /// back to the nearest one before it. Returns false when absent.
@@ -292,6 +304,24 @@ impl Queue {
 mod tests {
     use super::*;
     use yutu_core::MockBackend;
+
+    #[test]
+    fn clear_except_current_keeps_only_the_live_entry() {
+        let mut q = queue_of(4);
+        q.jump_to(2);
+        let live = q.current().unwrap().id.clone();
+        q.clear_except_current();
+        assert_eq!(q.len(), 1);
+        assert_eq!(q.position(), Some(0));
+        assert_eq!(q.current().unwrap().id, live);
+        // No current entry: everything goes.
+        let mut q = Queue::default();
+        q.restore(MockBackend::fixture_tracks(), None);
+        q.index = None;
+        q.clear_except_current();
+        assert!(q.is_empty());
+        assert_eq!(q.position(), None);
+    }
 
     fn queue_of(n: usize) -> Queue {
         let mut q = Queue::default();

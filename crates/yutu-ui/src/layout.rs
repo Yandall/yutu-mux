@@ -29,12 +29,45 @@ pub(crate) const GITHUB_URL: &str = "https://github.com/Yandall/yutu-mux";
 /// names truncate with an ellipsis instead of stretching the container.
 /// Containers pair these with `.clip(true)` as a backstop, so even an
 /// untruncated overflow can never move its neighbours.
-pub(crate) const HOME_CARD_W: f32 = 156.0;
-pub(crate) const HOME_PICK_ART: f32 = 140.0;
-pub(crate) const HOME_CARD_H: f32 = 200.0;
+/// One size for every card (home shelves, search grids, artist pages,
+/// skeletons): width and height follow the art (8px padding around
+/// it, two label lines below).
+pub(crate) const HOME_PICK_ART: f32 = 180.0;
+pub(crate) const HOME_CARD_W: f32 = HOME_PICK_ART + 16.0;
+pub(crate) const HOME_CARD_H: f32 = HOME_PICK_ART + 60.0;
+/// Card label budgets (chars) for the title (13px) and subtitle (11px)
+/// lines at [`HOME_CARD_W`].
+pub(crate) const CARD_TITLE_CHARS: usize = 25;
+pub(crate) const CARD_SUB_CHARS: usize = 28;
 /// Unified search list cap (songs + albums + artists mixed): the page
 /// stays fast while every type keeps its head results visible.
 pub(crate) const MIXED_SEARCH_CAP: usize = 30;
+/// Search All tab: songs listed beside the top result (wide content).
+pub(crate) const SEARCH_SIDE_MAX: usize = 5;
+/// Content width from which the top result sits beside its songs
+/// (narrower stacks them).
+pub(crate) const SEARCH_SPLIT_MIN: f32 = 640.0;
+/// Top result card height beside its songs: exactly the side rows.
+pub(crate) const SEARCH_TOP_H: f32 = SEARCH_SIDE_MAX as f32 * ROW_PITCH - 2.0;
+/// Top result art in the tall card.
+pub(crate) const SEARCH_TOP_ART: f32 = 120.0;
+/// Top result card width range (a share of the content width).
+pub(crate) const SEARCH_TOP_MIN_W: f32 = 320.0;
+pub(crate) const SEARCH_TOP_MAX_W: f32 = 460.0;
+/// Search section heading row ("Songs ... Show all"), fixed so the art
+/// slots know where rows start.
+pub(crate) const SEARCH_HEAD_H: f32 = 32.0;
+/// Gap under a heading row, and between sections.
+pub(crate) const SEARCH_HEAD_GAP: f32 = 10.0;
+pub(crate) const SEARCH_SECTION_GAP: f32 = 28.0;
+/// Gap between the chip row and the results.
+pub(crate) const SEARCH_CHIPS_GAP: f32 = 14.0;
+/// Column gap of the two-column song/video rows.
+pub(crate) const SEARCH_GRID_GAP: f32 = 12.0;
+/// Width held back from a narrow column's title budget: the per-char
+/// estimate runs wide on short columns, which clipped a last glyph
+/// instead of ellipsizing.
+pub(crate) const SEARCH_BUDGET_SLACK: f32 = 40.0;
 /// Breathing room below the home pick strip: the floating horizontal
 /// scrollbar sits on the strip's bottom edge, clear of the cards above
 /// and the next section below.
@@ -231,7 +264,7 @@ pub(crate) const LYRIC_RESUME_PX: f32 = 120.0;
 /// step each): 60 steps at the ~60fps `Animate` tick is one turn/sec.
 pub(crate) const SPINNER_STEPS: usize = 60;
 /// Shared lazy-art geometry: body padding, uniform row pitch (52px
-/// rows + 2px spacing), card grid pitch (200px cards + 10px wrap
+/// rows + 2px spacing), card grid pitch (card height + 10px wrap
 /// spacing). Declared once so slot math cannot drift per call site.
 pub(crate) const BODY_PAD: f32 = 20.0;
 pub(crate) const ROW_PITCH: f32 = TRACK_ROW_H + 2.0;
@@ -316,18 +349,51 @@ pub(crate) const MIN_WINDOW_H: f32 = 480.0;
 pub(crate) const WINDOW_PAD_X: f32 = 16.0;
 pub(crate) const PANEL_GAP: f32 = 8.0;
 
+/// macOS main window: no title bar band, the content runs under a
+/// transparent title bar with the traffic lights in its top-left corner
+/// (`window_settings`).
+pub(crate) const MAC_TITLEBAR: bool = cfg!(target_os = "macos");
+/// Smallest top padding under the transparent title bar: the traffic
+/// lights sit in this strip, and the header and both panels start
+/// below it at the same height (never one panel lower than the other).
+pub(crate) const MAC_TOP_PAD: f32 = 34.0;
+
+/// Close button's left edge inside the left panel (its content inset),
+/// so the traffic lights line up with the panel below them.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) const MAC_LIGHTS_IN_PANEL: f32 = 10.0;
+
+/// Where the traffic lights go, in points from the window's left edge:
+/// the left panel's edge (window side padding `side`) plus
+/// `MAC_LIGHTS_IN_PANEL`, times the UI scale (`scale`).
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) fn traffic_lights_x(side: f32, scale: f32) -> f32 {
+    (side + MAC_LIGHTS_IN_PANEL) * scale
+}
+
+/// Window top padding for a theme's `top`, raised on macOS
+/// (`mac_titlebar`) to clear the traffic lights.
+pub(crate) fn titlebar_top_pad(top: f32, mac_titlebar: bool) -> f32 {
+    if mac_titlebar {
+        top.max(MAC_TOP_PAD)
+    } else {
+        top
+    }
+}
+
 /// Window edge padding (each side and bottom), top padding and the gap
 /// between the main parts, for the theme's `layout.density`.
 pub(crate) fn density_pads() -> (f32, f32, f32) {
     use yutu_core::theme_style::Density;
-    match tk().density {
+    let (side, top, gap) = match tk().density {
         // Edge to edge (a sliver of top room keeps the header off the
         // window's edge).
         Density::Flush => (0.0, 4.0, 0.0),
         Density::Compact => (4.0, 10.0, 4.0),
         Density::Normal => (WINDOW_PAD_X / 2.0, 16.0, PANEL_GAP),
         Density::Roomy => (14.0, 22.0, 14.0),
-    }
+    };
+    (side, titlebar_top_pad(top, MAC_TITLEBAR), gap)
 }
 
 /// Window padding, left + right.
@@ -387,9 +453,9 @@ pub(crate) const PAGE_BACKDROP_OPACITY: f32 = 0.65;
 /// How strongly the stretched cover shows through the sheet.
 pub(crate) const NP_BACKDROP_OPACITY: f32 = 0.7;
 /// Stacked player: horizontal chrome beside the title (art, padding,
-/// heart, cast, mini player and Now Playing buttons) and the volume
+/// heart, menu, cast, mini player and Now Playing buttons) and the volume
 /// slider's width cap.
-pub(crate) const MINI_INFO_CHROME: f32 = 236.0;
+pub(crate) const MINI_INFO_CHROME: f32 = 272.0;
 pub(crate) const MINI_VOLUME_W: f32 = 110.0;
 /// Mute button width: 18px `ctrl_box` + 6px padding per side.
 pub(crate) const MUTE_BUTTON_W: f32 = 30.0;
@@ -915,6 +981,7 @@ impl AppState {
             return iced::Task::none();
         }
         self.np_window_full = true;
+        self.windowed_size = self.window;
         self.window_mode_task(iced::window::Mode::Fullscreen)
     }
 

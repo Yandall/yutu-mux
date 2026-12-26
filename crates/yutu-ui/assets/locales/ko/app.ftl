@@ -42,7 +42,6 @@ done-button = 완료
 add-to-playlist = 재생목록에 추가
 save-search = 재생목록 검색
 save-no-match = "{ $query }"와(과) 일치하는 재생목록이 없습니다
-save-done = 완료
 
 ## Navigation & sidebar
 
@@ -161,6 +160,9 @@ filter-songs = 노래
 filter-albums = 앨범
 filter-artists = 아티스트
 filter-playlists = 재생목록
+filter-videos = 동영상
+filter-community-playlists = 커뮤니티 재생목록
+filter-featured-playlists = 추천 재생목록
 album-sub = 앨범 · { $artist }
 album-sub-year = 앨범 · { $artist } · { $year }
 playlist-sub-full = 재생목록 · { $author } · { $detail }
@@ -301,6 +303,9 @@ scrobble-fm-sk-placeholder = Last.fm 세션 키…
 ## Settings
 
 settings-title = 설정
+settings-search-placeholder = 설정 검색
+settings-no-match = "{ $query }"와(과) 일치하는 설정이 없습니다.
+account-not-signed-in = 로그인하지 않음
 language-section = 언어
 playback-section = 재생
 appearance-section = 모양
@@ -329,7 +334,6 @@ animations-section = 애니메이션
 enable-animations = 애니메이션 사용
 animation-duration = 애니메이션 시간: { $ms }ms
 scrobbling-section = 스크로블링
-setup-scrobbling = 스크로블링 설정
 lyrics-section = 가사
 default-lyrics-provider = 기본 가사 제공업체
 lyrics-back-to-autoscroll = 자동 스크롤로 돌아가기
@@ -352,6 +356,8 @@ related-loading = 관련 음악을 불러오는 중…
 related-none = 이 노래와 관련된 음악이 없습니다
 related-error = 관련 음악을 불러올 수 없습니다
 up-next-empty = 다음 트랙이 없습니다
+better-lyrics-full = Better Lyrics 전체 카탈로그
+better-lyrics-full-tooltip = Better Lyrics 서비스에서 더 많은 곡과 단어 단위 싱크를 가져옵니다. 앱은 하루에 한 번 백그라운드에서 조용히 확인되며, 확인할 수 없으면 공개 카탈로그를 사용합니다.
 cookie-section-title = 계정
 signed-in-cookies = YouTube Music에 로그인됨
 sign-in-google = Google로 로그인
@@ -640,4 +646,3 @@ info-audience = 시청자층
 info-views = 조회수
 info-subscribers = 구독자
 info-about = 정보
-info-close = 닫기

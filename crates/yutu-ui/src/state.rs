@@ -83,7 +83,6 @@ pub enum Route {
     Search,
     History,
     Discovery,
-    Settings,
     Artist(String),
     Album(String),
     PlaylistDetail(String),
@@ -214,8 +213,8 @@ pub(crate) struct PlaylistHead<'a> {
 }
 
 /// Click behavior for a numbered song row: plain `PlayNow`, or play
-/// from here (artists/albums: the clicked song plus the suffix
-/// behind it; playlists: the whole list, starting at the click)
+/// from here (artists: the clicked song plus the suffix behind it;
+/// albums and playlists: the whole list, starting at the click)
 /// anchored at a list position. The route id re-resolves
 /// the displayed list at click time, so live arrivals between render
 /// and click still queue what the row showed.
@@ -276,17 +275,49 @@ pub(crate) struct PlaylistEntry {
     pub(crate) occurrence: usize,
 }
 
-/// Search page type filter (chip row above the results). The backend
-/// returns songs, albums, artists and community playlists, so those
-/// are the only chips: no empty categories.
+/// Search page type filter (chip row above the results). The row
+/// follows YouTube Music's own chips for the query (their order, only
+/// kinds the app lists), else this fixed set (see `search_chip_row`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum SearchFilter {
     #[default]
     All,
     Songs,
+    Videos,
     Albums,
     Artists,
+    /// Community playlists.
     Playlists,
+    /// YouTube Music's own playlists.
+    FeaturedPlaylists,
+}
+
+impl SearchFilter {
+    /// The filter behind one of YouTube Music's chips.
+    pub(crate) fn from_chip(kind: yutu_core::SearchChipKind) -> Self {
+        use yutu_core::SearchChipKind as K;
+        match kind {
+            K::Songs => Self::Songs,
+            K::Videos => Self::Videos,
+            K::Albums => Self::Albums,
+            K::Artists => Self::Artists,
+            K::CommunityPlaylists => Self::Playlists,
+            K::FeaturedPlaylists => Self::FeaturedPlaylists,
+        }
+    }
+
+    /// `ctl` spelling (`search-filter <name>`, `state`'s filter).
+    pub(crate) fn ctl_name(self) -> &'static str {
+        match self {
+            Self::All => "all",
+            Self::Songs => "songs",
+            Self::Videos => "videos",
+            Self::Albums => "albums",
+            Self::Artists => "artists",
+            Self::Playlists => "playlists",
+            Self::FeaturedPlaylists => "featured",
+        }
+    }
 }
 
 /// Own-playlist sort pick (PlaylistDetail header): display-only except
@@ -622,6 +653,20 @@ pub enum AlbumMenuAction {
     AddToPlaylist(String),
 }
 
+/// Playlist menu action for the entries that work on any playlist
+/// (own or public): same instant-menu rule as albums, a public list
+/// whose songs are not fetched yet waits for them (see [`PendingMenu`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PlaylistMenuAction {
+    /// Insert every song right after the one playing.
+    Next,
+    /// Append every song to the queue.
+    Queue,
+    /// Add every song to this playlist (Add to playlist dialog: the
+    /// dialog stays open for more adds).
+    AddToPlaylist(String),
+}
+
 /// Artist menu action, same instant-menu rule: songs (Shuffle, Start
 /// mix) or the page's feedback token (Don't recommend) are waited for.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -644,6 +689,10 @@ pub(crate) enum PendingMenu {
     Artist {
         id: String,
         action: ArtistMenuAction,
+    },
+    Playlist {
+        id: String,
+        action: PlaylistMenuAction,
     },
 }
 
@@ -676,6 +725,10 @@ pub enum Message {
     Info(crate::info::InfoMsg),
     /// Now Playing tabs (Up next, Lyrics, Comments, Related) and their menu.
     NpTabs(crate::np_tabs::NpTabsMsg),
+    /// Header account button and its menu (`account.rs`).
+    Account(crate::account::AccountMsg),
+    /// Settings dialog (`settings.rs`).
+    Settings(crate::settings::SettingsMsg),
     /// Add to playlist dialog (`save_to_playlist.rs`).
     Save(crate::save_to_playlist::SaveMsg),
     Navigate(Route),
@@ -752,6 +805,9 @@ pub enum Message {
     /// Romaji under Japanese lyrics on/off (Settings toggle, lyrics
     /// stepper quick toggle, `ctl lyrics romaji`).
     SetLyricsRomaji(bool),
+    /// Better Lyrics' full catalog on/off (Settings toggle,
+    /// `ctl lyrics full-catalog`).
+    SetBetterLyricsFull(bool),
     /// Report plays to YouTube Music on/off (Sync toggle,
     /// `ctl report-plays`).
     SetReportPlays(bool),
@@ -886,10 +942,6 @@ pub enum Message {
     ScrobbleFmKeyChanged(String),
     ScrobbleFmSecretChanged(String),
     ScrobbleFmSkChanged(String),
-    /// Open the scrobbling credentials dialog (Settings).
-    OpenScrobbleModal,
-    /// Close the scrobbling credentials dialog (scrim/Esc keeps edits).
-    CloseScrobbleModal,
     ScrobbleSubmitted {
         target: String,
         result: Result<(), String>,
@@ -1129,6 +1181,12 @@ pub enum Message {
     /// Bring the main window back (reopen it when the mini player
     /// closed it): a second launch, MPRIS Raise, `ctl show`.
     ShowMainWindow,
+    /// macOS (no title bar): a press on the window's blank top strips
+    /// or the header's empty space moves the main window.
+    DragMainWindow,
+    /// macOS: a double-click there zooms the main window, like a
+    /// title bar.
+    ZoomMainWindow,
     /// Drawer lyrics scroll offset (sticky header past 200px), the
     /// viewport height it was measured in and the content height
     /// (0 = unknown, for both).
@@ -1225,6 +1283,11 @@ pub enum Message {
         result: Result<(), String>,
     },
     OpenSearchPlaylistMenu(String),
+    /// Playlist menu entry that works on any playlist (own or public).
+    PlaylistMenu {
+        id: String,
+        action: PlaylistMenuAction,
+    },
     /// Play a playlist from the top (clears the queue first).
     PlayPlaylist(String),
     /// Append a whole playlist to the queue (never interrupts).
@@ -1258,6 +1321,8 @@ pub enum Message {
     MainFocus(bool),
     /// One Home glow lava lamp frame (`home_backdrop.rs`).
     LavaTick,
+    /// Live song visualizer frame (cards, album row).
+    LiveVisTick(std::time::Instant),
     WindowResized(iced::Size),
     /// Context menu: jump to this track's album/artist detail.
     OpenTrackAlbum(String),
@@ -1298,6 +1363,8 @@ pub enum Message {
     ClassicButton(crate::classic::ClassicButton),
     /// Step the classic window's title marquee.
     ClassicMarqueeTick,
+    /// Word clock for word-timed lyrics on screen (see `karaoke.rs`).
+    KaraokeTick(std::time::Instant),
     /// Read the band levels for the classic skin spectrum analyzer.
     ClassicVisTick,
     /// Classic window scale (`ctl theme size`, clutter bar D).

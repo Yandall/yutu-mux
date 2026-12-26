@@ -173,19 +173,30 @@ impl AppState {
             ShelfItemKind::Playlist => self.pending_playlist_look(&item.id),
             _ => None,
         };
+        // Album and video cards link their artist, except on that
+        // artist's own page (`owner`).
+        let linked_artist = match item.kind {
+            ShelfItemKind::Album | ShelfItemKind::Video => {
+                item.artist.as_deref().filter(|a| *a != owner)
+            }
+            _ => None,
+        };
+        let art = self.art_or_artist(
+            art.as_deref(),
+            HOME_PICK_ART,
+            item.kind == ShelfItemKind::Artist,
+        );
+        // Songs (video ids) show the live visualizer while they play.
+        let art = if item.kind == ShelfItemKind::Video {
+            self.live_art(art, &item.id, HOME_PICK_ART)
+        } else {
+            art
+        };
         self.home_card_styled(
-            self.pending_art(
-                self.art_or_artist(
-                    art.as_deref(),
-                    HOME_PICK_ART,
-                    item.kind == ShelfItemKind::Artist,
-                ),
-                busy,
-                HOME_PICK_ART,
-                24.0,
-            ),
+            self.pending_art(art, busy, HOME_PICK_ART, 24.0),
             item.title.clone(),
             item.subtitle.clone(),
+            linked_artist,
             press,
             right,
             style,

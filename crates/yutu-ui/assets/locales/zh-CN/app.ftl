@@ -42,7 +42,6 @@ done-button = 完成
 add-to-playlist = 添加到播放列表
 save-search = 搜索播放列表
 save-no-match = 没有与“{ $query }”匹配的播放列表
-save-done = 完成
 
 ## Navigation & sidebar
 
@@ -161,6 +160,9 @@ filter-songs = 歌曲
 filter-albums = 专辑
 filter-artists = 音乐人
 filter-playlists = 播放列表
+filter-videos = 视频
+filter-community-playlists = 社区播放列表
+filter-featured-playlists = 精选播放列表
 album-sub = 专辑 · { $artist }
 album-sub-year = 专辑 · { $artist } · { $year }
 playlist-sub-full = 播放列表 · { $author } · { $detail }
@@ -301,6 +303,9 @@ scrobble-fm-sk-placeholder = Last.fm 会话密钥…
 ## Settings
 
 settings-title = 设置
+settings-search-placeholder = 搜索设置
+settings-no-match = 没有与“{ $query }”匹配的设置。
+account-not-signed-in = 未登录
 language-section = 语言
 playback-section = 播放
 appearance-section = 外观
@@ -329,7 +334,6 @@ animations-section = 动画
 enable-animations = 启用动画
 animation-duration = 动画时长：{ $ms } 毫秒
 scrobbling-section = Scrobble
-setup-scrobbling = 设置 Scrobble
 lyrics-section = 歌词
 default-lyrics-provider = 默认歌词提供方
 lyrics-back-to-autoscroll = 返回自动滚动
@@ -352,6 +356,8 @@ related-loading = 正在加载相关音乐…
 related-none = 没有与这首歌相关的音乐
 related-error = 无法加载相关音乐
 up-next-empty = 接下来没有内容
+better-lyrics-full = Better Lyrics 完整曲库
+better-lyrics-full-tooltip = 从 Better Lyrics 服务获取更多歌曲和逐字同步歌词。应用每天在后台静默验证一次；无法验证时使用开放曲库。
 cookie-section-title = 账号
 signed-in-cookies = 已登录 YouTube Music
 sign-in-google = 使用 Google 账号登录
@@ -640,4 +646,3 @@ info-audience = 受众
 info-views = 观看次数
 info-subscribers = 订阅者
 info-about = 简介
-info-close = 关闭

@@ -42,7 +42,6 @@ done-button = Done
 add-to-playlist = Add to playlist
 save-search = Search playlists
 save-no-match = No playlists match "{ $query }"
-save-done = Done
 
 ## Navigation & sidebar
 
@@ -161,6 +160,9 @@ filter-songs = Songs
 filter-albums = Albums
 filter-artists = Artists
 filter-playlists = Playlists
+filter-videos = Videos
+filter-community-playlists = Community playlists
+filter-featured-playlists = Featured playlists
 album-sub = Album · { $artist }
 album-sub-year = Album · { $artist } · { $year }
 playlist-sub-full = Playlist · { $author } · { $detail }
@@ -301,6 +303,9 @@ scrobble-fm-sk-placeholder = Last.fm session key…
 ## Settings
 
 settings-title = Settings
+settings-search-placeholder = Search settings
+settings-no-match = No settings match "{ $query }".
+account-not-signed-in = Not signed in
 language-section = Language
 playback-section = Playback
 appearance-section = Appearance
@@ -329,7 +334,6 @@ animations-section = Animations
 enable-animations = Enable animations
 animation-duration = Animation duration: { $ms } ms
 scrobbling-section = Scrobbling
-setup-scrobbling = Set up scrobbling
 lyrics-section = Lyrics
 default-lyrics-provider = Default lyrics provider
 lyrics-back-to-autoscroll = Back to autoscroll
@@ -355,6 +359,8 @@ related-loading = Loading related music…
 related-none = Nothing related for this song
 related-error = Couldn't load related music
 up-next-empty = Nothing is up next
+better-lyrics-full = Better Lyrics full catalog
+better-lyrics-full-tooltip = More songs and word-by-word timing from the Better Lyrics service. It verifies the app quietly in the background once a day; when that is not possible, the open catalog is used.
 cookie-section-title = Account
 signed-in-cookies = Signed in to YouTube Music
 sign-in-google = Sign in with Google
@@ -643,4 +649,3 @@ info-audience = Audience
 info-views = Views
 info-subscribers = Subscribers
 info-about = About
-info-close = Close

@@ -193,20 +193,32 @@ pub(crate) static EFFECTIVE_FONT: std::sync::OnceLock<FontFamily> = std::sync::O
 /// any font or language). Memoized per string: views call it on
 /// every frame.
 pub(crate) fn text_line_width(s: &str) -> f32 {
+    measure_line(s, 16.0, false)
+}
+
+/// Rendered width of one line of button text (`btn_text`: Medium
+/// weight) at `size`. Memoized like `text_line_width`.
+pub(crate) fn button_text_width(s: &str, size: f32) -> f32 {
+    measure_line(s, size, true)
+}
+
+fn measure_line(s: &str, size: f32, medium: bool) -> f32 {
     use iced::advanced::text::Paragraph as _;
-    static MEMO: std::sync::Mutex<Option<HashMap<String, f32>>> = std::sync::Mutex::new(None);
+    type Memo = HashMap<(String, u32, bool), f32>;
+    static MEMO: std::sync::Mutex<Option<Memo>> = std::sync::Mutex::new(None);
     let mut memo = MEMO.lock().unwrap_or_else(|e| e.into_inner());
     let memo = memo.get_or_insert_with(HashMap::new);
-    if let Some(w) = memo.get(s) {
+    let key = (s.to_string(), size.to_bits(), medium);
+    if let Some(w) = memo.get(&key) {
         return *w;
     }
     let paragraph = <iced::Renderer as iced::advanced::text::Renderer>::Paragraph::with_text(
         iced::advanced::Text {
             content: s,
             bounds: iced::Size::INFINITE,
-            size: iced::Pixels(16.0),
+            size: iced::Pixels(size),
             line_height: iced::widget::text::LineHeight::default(),
-            font: body_font(),
+            font: if medium { medium_font() } else { body_font() },
             align_x: iced::advanced::text::Alignment::Default,
             align_y: iced::alignment::Vertical::Top,
             shaping: iced::widget::text::Shaping::Advanced,
@@ -214,7 +226,7 @@ pub(crate) fn text_line_width(s: &str) -> f32 {
         },
     );
     let w = paragraph.min_width().ceil();
-    memo.insert(s.to_string(), w);
+    memo.insert(key, w);
     w
 }
 

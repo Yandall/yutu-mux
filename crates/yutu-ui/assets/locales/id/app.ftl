@@ -42,7 +42,6 @@ done-button = Selesai
 add-to-playlist = Tambahkan ke playlist
 save-search = Telusuri playlist
 save-no-match = Tidak ada playlist yang cocok dengan "{ $query }"
-save-done = Selesai
 
 ## Navigation & sidebar
 
@@ -161,6 +160,9 @@ filter-songs = Lagu
 filter-albums = Album
 filter-artists = Artis
 filter-playlists = Playlist
+filter-videos = Video
+filter-community-playlists = Playlist komunitas
+filter-featured-playlists = Playlist unggulan
 album-sub = Album · { $artist }
 album-sub-year = Album · { $artist } · { $year }
 playlist-sub-full = Playlist · { $author } · { $detail }
@@ -301,6 +303,9 @@ scrobble-fm-sk-placeholder = Kunci sesi Last.fm…
 ## Settings
 
 settings-title = Setelan
+settings-search-placeholder = Cari setelan
+settings-no-match = Tidak ada setelan yang cocok dengan "{ $query }".
+account-not-signed-in = Belum login
 language-section = Bahasa
 playback-section = Pemutaran
 appearance-section = Tampilan
@@ -329,7 +334,6 @@ animations-section = Animasi
 enable-animations = Aktifkan animasi
 animation-duration = Durasi animasi: { $ms } md
 scrobbling-section = Scrobbling
-setup-scrobbling = Siapkan scrobbling
 lyrics-section = Lirik
 default-lyrics-provider = Penyedia lirik default
 lyrics-back-to-autoscroll = Kembali ke gulir otomatis
@@ -352,6 +356,8 @@ related-loading = Memuat musik terkait…
 related-none = Tidak ada musik terkait untuk lagu ini
 related-error = Tidak dapat memuat musik terkait
 up-next-empty = Tidak ada lagu berikutnya
+better-lyrics-full = Katalog lengkap Better Lyrics
+better-lyrics-full-tooltip = Lebih banyak lagu dan sinkronisasi kata demi kata dari layanan Better Lyrics. Aplikasi diverifikasi diam-diam di latar belakang sekali sehari; jika tidak bisa, katalog terbuka yang digunakan.
 cookie-section-title = Akun
 signed-in-cookies = Login ke YouTube Music
 sign-in-google = Login dengan Google
@@ -640,4 +646,3 @@ info-audience = Penonton
 info-views = Ditonton
 info-subscribers = Subscriber
 info-about = Tentang
-info-close = Tutup

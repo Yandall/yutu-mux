@@ -132,10 +132,10 @@ pub struct AppState {
     pub(crate) url_cache: HashMap<String, (String, u64)>,
     /// Next song's stream, resolved early (played instantly on advance).
     pub(crate) prefetched: Option<(String, String)>,
-    /// Lyrics by (track id, provider) + in-flight fetches. Both providers
-    /// are fetched up front in parallel when a song starts, so the drawer
+    /// Lyrics by (track id, provider) + in-flight fetches. Every provider
+    /// is fetched up front in parallel when a song starts, so the drawer
     /// `< >` stepper switches instantly with no reload flash; a provider
-    /// that arrives first displays while the other is still in flight.
+    /// that arrives first displays while the others are still in flight.
     pub(crate) lyrics_cache: HashMap<(String, LyricsProvider), LyricsResult>,
     pub(crate) lyrics_loading: HashSet<(String, LyricsProvider)>,
     /// Default lyrics provider (Settings, persisted `lyrics_provider`
@@ -150,6 +150,9 @@ pub struct AppState {
     pub(crate) lyrics_manual: HashSet<String>,
     /// Romaji under Japanese lyrics (persisted `lyrics_romaji` pref).
     pub(crate) lyrics_romaji: bool,
+    /// Better Lyrics' full catalog (persisted `better_lyrics_full`
+    /// pref, on by default; see `better_lyrics.rs`).
+    pub(crate) better_lyrics_full: bool,
     /// Report plays to YouTube Music (persisted `report_plays` pref,
     /// on by default; see `play_report.rs`).
     pub(crate) report_plays: bool,
@@ -167,7 +170,7 @@ pub struct AppState {
     pub(crate) romaji_setup: RomajiSetup,
     /// Romanized lyric lines keyed by line text (`None`: nothing to
     /// romanize), filled when lyrics land, read by every lyrics view.
-    pub(crate) romaji_lines: HashMap<String, Option<String>>,
+    pub(crate) romaji_lines: HashMap<String, Option<crate::romaji::RomajiLine>>,
     /// Lines waiting for the next romanize job (see `romaji.rs`).
     pub(crate) romaji_queue: Vec<String>,
     /// The dictionary was set up (or a job ran) this session.
@@ -310,6 +313,10 @@ pub struct AppState {
     /// on exit cleared once `np_fs_anim` is back to 0 (the chrome
     /// slides back first, then the window shrinks).
     pub(crate) np_window_full: bool,
+    /// Main window size before it went fullscreen (Now Playing or
+    /// video): a main window reopened fullscreen after the mini player
+    /// leaves fullscreen at this size, not the screen's.
+    pub(crate) windowed_size: Option<iced::Size>,
     /// Fullscreen hover player bar slide 0 (hidden) .. 1 (shown).
     pub(crate) np_fs_bar: f32,
     /// Fullscreen top controls reveal, 0..1 (`np_fs_top_target`).
@@ -471,6 +478,12 @@ pub struct AppState {
     /// last tick (`lava.rs`).
     pub(crate) lava_t: f32,
     pub(crate) lava_at: Option<std::time::Instant>,
+    /// Live song visualizer clock (`live_vis.rs`) and its last tick.
+    pub(crate) live_vis_t: f32,
+    pub(crate) live_vis_at: Option<std::time::Instant>,
+    /// A visualizer was drawn in the last main window frame (set by
+    /// the view, gates the clock).
+    pub(crate) live_vis_drawn: std::cell::Cell<bool>,
     /// The main window has focus (the glows only move then).
     pub(crate) main_focused: bool,
     pub(crate) artist_pages_order: Vec<String>,
@@ -657,10 +670,13 @@ pub struct AppState {
     /// Song / album / artist info dialog and its reads (`info.rs`).
     pub(crate) info: crate::info::InfoUi,
     pub(crate) np_tabs: crate::np_tabs::NpTabsUi,
+    /// Header account button: menu, signed-in profile (`account.rs`).
+    pub(crate) account: crate::account::AccountUi,
+    /// Settings dialog (`settings.rs`).
+    pub(crate) settings: crate::settings::SettingsUi,
     /// Add to playlist dialog (`save_to_playlist.rs`).
     pub(crate) save: crate::save_to_playlist::SaveUi,
     /// Scrobbling credentials dialog open (Settings button).
-    pub(crate) scrobble_modal_open: bool,
     /// Artwork by thumbnail URL (iced image handles) + in-flight set.
     /// In-memory artwork handles with their fetch time: entries older
     /// than the TTL read as missing (see [`art_mem`]); the count cap
@@ -890,6 +906,11 @@ pub struct AppState {
     /// events alone drive the app's cursor, layout and drag tracking,
     /// and closing it quits the app.
     pub(crate) main_window: Option<iced::window::Id>,
+    /// macOS: where the traffic lights were last placed (points from
+    /// the window's left edge); `None` places them again (resize,
+    /// reopen: AppKit lays them out anew).
+    #[cfg(target_os = "macos")]
+    pub(crate) mac_lights_x: Option<f32>,
     /// The mini player closed the main window (`main_window` is None
     /// then): no window event drives the app until it reopens.
     pub(crate) main_closed: bool,

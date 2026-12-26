@@ -23,6 +23,8 @@ const ALBUMS_CAP: usize = 64;
 const INFO_W: f32 = 460.0;
 /// Header art size.
 const INFO_ART: f32 = 88.0;
+/// The close button's widget id (tests click it).
+pub(crate) const INFO_CLOSE_ID: &str = "info-close";
 /// Fact label column width.
 const FACT_LABEL_W: f32 = 104.0;
 /// Scroll key of the dialog body (scrollbar fade).
@@ -339,9 +341,9 @@ impl AppState {
             && self.album_resolving.as_deref() == Some(route)
     }
 
-    /// The open info dialog (scrim/Esc/Close dismiss it).
+    /// The open info dialog (scrim/Esc/the top-right X dismiss it).
     pub(crate) fn info_dialog(&self) -> Option<iced::Element<'_, Message>> {
-        use iced::widget::{button, column, container, row, scrollable, text, Space};
+        use iced::widget::{button, column, container, row, scrollable, text};
         use iced::Fill;
         let target = self.info.open.as_ref()?;
         let (art, kind, title, sub, body) = match target {
@@ -358,6 +360,18 @@ impl AppState {
             ]
             .spacing(2)
             .width(Fill),
+            // Pinned to the card's top-right corner, above the title.
+            container(
+                container(
+                    button(btn_icon("x", 16.0, tk().text_muted))
+                        .style(icon_hover)
+                        .on_press(Message::Info(InfoMsg::Close))
+                        .padding(6),
+                )
+                .id(iced::widget::Id::new(INFO_CLOSE_ID)),
+            )
+            .height(iced::Length::Fixed(INFO_ART))
+            .align_y(iced::alignment::Vertical::Top),
         ]
         .spacing(14)
         .align_y(iced::alignment::Vertical::Center);
@@ -375,16 +389,8 @@ impl AppState {
             .width(Fill),
         )
         .max_height(body_max);
-        let footer = row![
-            Space::new().width(Fill),
-            button(btn_text(self.language.info_close(), 12))
-                .style(ghost_button)
-                .on_press(Message::Info(InfoMsg::Close))
-                .padding([12, 16])
-                .height(iced::Length::Fixed(PILL_H)),
-        ];
         let card: iced::Element<'_, Message> =
-            container(column![header, body, footer].spacing(14).width(Fill))
+            container(column![header, body].spacing(14).width(Fill))
                 .style(card_bg)
                 .padding(18)
                 .width(iced::Length::Fixed(

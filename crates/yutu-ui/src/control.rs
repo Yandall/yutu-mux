@@ -11,6 +11,8 @@
 //!   come back as raw RGBA and are PNG-encoded off the UI thread.
 
 use super::*;
+use crate::account::AccountMsg;
+use crate::settings::{SettingsMsg, SettingsSection};
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};
 #[cfg(feature = "cast")]
@@ -18,7 +20,8 @@ use yutu_core::control::CastArg;
 #[cfg(feature = "recognize")]
 use yutu_core::control::RecognizeArg;
 use yutu_core::control::{
-    Command, HomeArg, InfoArg, MiniArg, PlaylistSyncArg, RepeatArg, SaveToArg, ThemeArg, VideoArg,
+    Command, HomeArg, InfoArg, MiniArg, PlaylistSyncArg, RepeatArg, SaveToArg, SettingsArg,
+    ThemeArg, VideoArg,
 };
 use yutu_core::Track;
 
@@ -108,7 +111,6 @@ pub(crate) fn route_word(r: &Route) -> String {
         Route::Search => "search".into(),
         Route::History => "history".into(),
         Route::Discovery => "discovery".into(),
-        Route::Settings => "settings".into(),
         Route::Artist(id) => format!("artist:{id}"),
         Route::Album(id) => format!("album:{id}"),
         Route::PlaylistDetail(id) => format!("playlist:{id}"),
@@ -122,10 +124,10 @@ pub(crate) fn route_word(r: &Route) -> String {
 impl AppState {
     /// Search-page tracks for the active filter chip.
     fn control_search_tracks(&self) -> &[Track] {
-        if self.search_filter == SearchFilter::All && !self.all_results.tracks.is_empty() {
-            &self.all_results.tracks
-        } else {
-            &self.results.tracks
+        match self.search_filter {
+            SearchFilter::All if !self.all_results.tracks.is_empty() => &self.all_results.tracks,
+            SearchFilter::Videos => &self.results.videos,
+            _ => &self.results.tracks,
         }
     }
 
@@ -182,6 +184,17 @@ impl AppState {
         let layout = self.layout();
         json!({
             "route": route_word(&self.route),
+            "settings": {
+                "open": self.settings.open,
+                "section": self.settings.section.word(),
+                "query": self.settings.query,
+                "shown": self
+                    .settings_visible()
+                    .iter()
+                    .map(|i| format!("{i:?}").to_ascii_lowercase())
+                    .collect::<Vec<_>>(),
+            },
+            "account_menu": self.account.menu_open,
             "busy": self.control_busy(),
             "status": self.status,
             "window": self.window.map(|s| json!({"width": s.width, "height": s.height})),
@@ -213,7 +226,7 @@ impl AppState {
             "search": {
                 "query": self.search_query,
                 "searching": self.searching,
-                "filter": format!("{:?}", self.search_filter).to_ascii_lowercase(),
+                "filter": self.search_filter.ctl_name(),
                 "tracks": self.control_search_tracks().len(),
                 "popup": self.suggest_open(),
                 "suggestions": self.suggest.iter().map(|s| json!({
@@ -240,6 +253,8 @@ impl AppState {
             "lyrics": {
                 "romaji": self.lyrics_romaji,
                 "romaji_setup": format!("{:?}", self.romaji_setup).to_ascii_lowercase(),
+                "full_catalog": self.better_lyrics_full,
+                "full_catalog_state": self.better_lyrics_full_state(),
             },
             "report_plays": self.report_plays,
             "hide_explicit": self.hide_explicit,
@@ -415,6 +430,8 @@ impl AppState {
             "now_playing": self.queue.current().map(track_json),
             "paused": self.paused,
             "status": self.status,
+            "settings_open": self.settings.open,
+            "account_menu": self.account.menu_open,
         })
     }
 
@@ -446,7 +463,7 @@ impl AppState {
             ("search", None) => vec![Message::Navigate(Route::Search)],
             ("history", None) => vec![Message::Navigate(Route::History)],
             ("discovery", None) => vec![Message::Navigate(Route::Discovery)],
-            ("settings", None) => vec![Message::Navigate(Route::Settings)],
+            ("settings", None) => vec![Message::Settings(SettingsMsg::Open(None))],
             ("back", None) => vec![Message::NavBack],
             ("forward", None) => vec![Message::NavForward],
             ("artist", Some(id)) => vec![Message::OpenArtist(id)],
@@ -558,6 +575,14 @@ impl AppState {
                     vec![Message::PlaySearchPlaylist(id)]
                 }
             }
+            Command::QueuePlaylist(id, next) => vec![Message::PlaylistMenu {
+                id,
+                action: if next {
+                    PlaylistMenuAction::Next
+                } else {
+                    PlaylistMenuAction::Queue
+                },
+            }],
             Command::Radio(id) => vec![Message::StartRadio(id)],
             Command::Pause => {
                 if self.paused {
@@ -921,6 +946,9 @@ impl AppState {
                     want.unwrap_or(!self.lyrics_romaji),
                 )]
             }
+            Command::LyricsFullCatalog(want) => vec![Message::SetBetterLyricsFull(
+                want.unwrap_or(!self.better_lyrics_full),
+            )],
             Command::LyricsFollow => vec![Message::LyricsResumeFollow],
             Command::LyricsSize(step) => {
                 vec![Message::NpTabs(crate::np_tabs::NpTabsMsg::LyricsSize(step))]
@@ -955,6 +983,16 @@ impl AppState {
                     },
                     SaveToArg::Album(id) => {
                         vec![Message::Save(SaveMsg::Open(SaveTarget::Album(id)))]
+                    }
+                    SaveToArg::Playlist(id) => {
+                        vec![Message::Save(SaveMsg::Open(SaveTarget::Playlist(id)))]
+                    }
+                    SaveToArg::New(title) => {
+                        if self.save.open.is_none() {
+                            reply.err("the Add to playlist dialog is not open");
+                            return iced::Task::none();
+                        }
+                        vec![Message::Save(SaveMsg::Create(title))]
                     }
                     SaveToArg::Filter(text) => {
                         if self.save.open.is_none() {
@@ -1021,9 +1059,48 @@ impl AppState {
             Command::ReportPlays(want) => {
                 vec![Message::SetReportPlays(want.unwrap_or(!self.report_plays))]
             }
+            Command::SearchFilter(name) => {
+                const ALL: [SearchFilter; 7] = [
+                    SearchFilter::All,
+                    SearchFilter::Songs,
+                    SearchFilter::Videos,
+                    SearchFilter::Albums,
+                    SearchFilter::Artists,
+                    SearchFilter::Playlists,
+                    SearchFilter::FeaturedPlaylists,
+                ];
+                match ALL.into_iter().find(|f| f.ctl_name() == name) {
+                    Some(f) => vec![Message::SetSearchFilter(f)],
+                    None => {
+                        reply.err(format!("unknown search filter `{name}`"));
+                        return iced::Task::none();
+                    }
+                }
+            }
             Command::Autoplay(want) => {
                 vec![Message::SetAutoplay(want.unwrap_or(!self.autoplay_enabled))]
             }
+            Command::Settings(arg) => match arg {
+                SettingsArg::Open(None) => vec![Message::Settings(SettingsMsg::Open(None))],
+                SettingsArg::Open(Some(word)) => match SettingsSection::parse(&word) {
+                    Some(s) => vec![Message::Settings(SettingsMsg::Open(Some(s)))],
+                    None => {
+                        let words: Vec<&str> =
+                            SettingsSection::ALL.iter().map(|s| s.word()).collect();
+                        reply.err(format!(
+                            "unknown settings section `{word}` ({})",
+                            words.join("|")
+                        ));
+                        return iced::Task::none();
+                    }
+                },
+                SettingsArg::Search(query) => vec![
+                    Message::Settings(SettingsMsg::Open(None)),
+                    Message::Settings(SettingsMsg::Query(query)),
+                ],
+                SettingsArg::Close => vec![Message::Settings(SettingsMsg::Close)],
+            },
+            Command::AccountMenu(want) => vec![Message::Account(AccountMsg::Menu(want))],
             Command::HideExplicit(want) => {
                 vec![Message::SetHideExplicit(
                     want.unwrap_or(!self.hide_explicit),
