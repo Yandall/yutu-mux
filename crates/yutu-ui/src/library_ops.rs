@@ -670,11 +670,6 @@ impl AppState {
     }
 
     /// True while a manual playlist drag has moved past slop.
-    #[cfg(test)]
-    pub(crate) fn pl_dragging(&self) -> bool {
-        self.pl_drag.is_some_and(|d| d.live)
-    }
-
     /// Latched playlist slot filtered to real moves (own-spot hovers are
     /// None, mirroring the queue drag). Needs the list length: stale
     /// drags from a navigated-away list never open a gap.

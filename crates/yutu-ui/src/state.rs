@@ -106,7 +106,7 @@ pub enum Route {
 /// Slots sit between rows plus both edges (0 before the first row, len
 /// after the last) so every song always has a committable move. A press
 /// first arms the drag invisibly (`live` false, no layout change) so a
-/// plain click never shifts rows; the slot lanes only appear once the
+/// plain click never shifts rows; the row halves only pick a slot once the
 /// cursor moves past click slop (`live` true). While live the origin row
 /// is held by the floating ghost and the list opens one full-row gap at
 /// the commit target, so siblings shift by exactly one row to make room.
@@ -114,11 +114,11 @@ pub enum Route {
 pub struct DragState {
     pub(crate) from: usize,
     pub(crate) slot: Option<usize>,
-    /// Armed (press held) vs live (moved past slop, lanes visible).
+    /// Armed (press held) vs live (moved past slop, slots live).
     pub(crate) live: bool,
     /// The held song is an autoplay one (`from` indexes `autoplay`):
     /// `auto_slot` then reorders the autoplay list and `slot` drops it
-    /// into the queue at that insertion slot (the latest lane wins).
+    /// into the queue at that insertion slot (the latest hover wins).
     pub(crate) auto: bool,
     pub(crate) auto_slot: Option<usize>,
 }
@@ -1047,7 +1047,7 @@ pub enum Message {
     /// Autoplay row-leave (same enter-before-exit ordering; see
     /// [`Message::QueueExit`]).
     AutoExit(usize),
-    /// Autoplay insertion lane hovered during an autoplay drag.
+    /// Autoplay insertion slot hovered during an autoplay drag.
     AutoDragSlot(usize),
     /// The cursor is over an autoplay row's own buttons (remove, heart,
     /// `⋮`): a press there never arms a drag.

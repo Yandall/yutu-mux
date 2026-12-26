@@ -2411,7 +2411,7 @@ fn playlist_manual_drag_needs_a_move_and_ignores_action_presses() {
         index: 0,
     });
     assert!(s.pl_drag.is_some());
-    assert!(!s.pl_dragging());
+    assert!(!s.pl_drag.is_some_and(|d| d.live));
     let _ = s.update(Message::DragEnd);
     assert_eq!(order_of(&s), before);
     assert!(!s.status.contains("reordered"));
@@ -8551,30 +8551,22 @@ fn drag_display_order_opens_gap_at_commit_target() {
     // gap (None) at the commit target.
     assert_eq!(
         drag_display_order(5, 1, 3),
-        (
-            vec![Some(0), Some(2), Some(3), None, Some(4)],
-            vec![0, 1, 3, 4, 4, 5],
-        )
+        vec![Some(0), Some(2), Some(3), None, Some(4)]
     );
     // Own spot: gap sits where the origin was (rest layout, content held).
-    assert_eq!(
-        drag_display_order(3, 0, 0),
-        (vec![None, Some(1), Some(2)], vec![0, 0, 2, 3])
-    );
+    assert_eq!(drag_display_order(3, 0, 0), vec![None, Some(1), Some(2)]);
     // Dragging the last row to the top.
     assert_eq!(
         drag_display_order(4, 3, 0),
-        (vec![None, Some(0), Some(1), Some(2)], vec![0, 0, 1, 2, 3],)
+        vec![None, Some(0), Some(1), Some(2)]
     );
-    // Every lane id is a valid slot for its list length.
+    // Always the list's length with exactly one gap.
     for len in 2..=6 {
         for from in 0..len {
             for to in 0..len {
-                let (seq, lanes) = drag_display_order(len, from, to);
+                let seq = drag_display_order(len, from, to);
                 assert_eq!(seq.len(), len);
-                assert_eq!(lanes.len(), len + 1);
                 assert_eq!(seq.iter().filter(|s| s.is_none()).count(), 1);
-                assert!(lanes.iter().all(|&s| s <= len));
             }
         }
     }

@@ -631,7 +631,7 @@ impl AppState {
     /// song as art + text on the elevated card, gliding per-pixel at the
     /// cursor (Space-offset idiom shared with the context menu, grab offset
     /// preserved from the press so it never jumps on grab). No handlers
-    /// anywhere inside, so lane hovers and release-anywhere still land on
+    /// anywhere inside, so row-half hovers and release-anywhere still land on
     /// the list underneath. Sits right above the base (modal layers cover
     /// it) and hides whenever a menu or the suggest popup is open.
     pub(crate) fn drag_ghost_layer(&self) -> Option<iced::Element<'_, Message>> {
@@ -4383,8 +4383,8 @@ impl AppState {
                     // no dividers); drag arming is invisible. A live drag
                     // holds the origin in the floating ghost and opens one
                     // full-row gap at the commit target (siblings shift to
-                    // make room); only the transparent slot lanes appear
-                    // on top of that.
+                    // make room); the row halves pick the slot
+                    // without changing any row height.
                     // Search: display-only filter on title/artist. Rows
                     // keep their full-list index, so a click queues the
                     // whole playlist from that song on exactly like the
@@ -4937,7 +4937,7 @@ impl AppState {
     /// Fullscreen Now Playing's player bar: slides up from the bottom
     /// window edge while the cursor is near it, back down after. Gone
     /// at once while a song is dragged: it would cover the bottom drop
-    /// slots and swallow their hover lanes.
+    /// slots and swallow their hover halves.
     fn np_fs_bar_layer(&self) -> iced::Element<'_, Message> {
         use iced::widget::{column, container, Space};
         use iced::Fill;

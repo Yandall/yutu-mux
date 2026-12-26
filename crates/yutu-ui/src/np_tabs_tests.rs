@@ -662,7 +662,7 @@ fn autoplay_songs_drag_to_reorder() {
     let _ = s.update(Message::GlobalPress);
     assert!(s.drag.is_some_and(|d| d.auto));
     let _ = s.update(Message::AutoDragSlot(3));
-    assert!(s.auto_dragging());
+    assert!(s.drag.is_some_and(|d| d.auto && d.live));
     // The live lists render (gap and lanes, in Up next and the panel).
     let _ = iced_test::Simulator::with_size(iced::Settings::default(), SIZE, s.view());
     let _ = s.update(Message::DragEnd);
@@ -739,7 +739,7 @@ fn holding_an_autoplay_song_never_shifts_the_rows_below() {
         let _ = s.update(Message::GlobalPress);
         // Live over its own spot: the gap holds the row's place.
         let _ = s.update(Message::AutoDragSlot(0));
-        assert!(s.auto_dragging());
+        assert!(s.drag.is_some_and(|d| d.auto && d.live));
         let y = y_of(&s, "Radio three");
         assert!(
             (y - rest).abs() < 0.5,

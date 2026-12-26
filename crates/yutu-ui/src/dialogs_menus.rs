@@ -1455,7 +1455,7 @@ impl AppState {
     }
 
     /// One auto-scroll step for the current frame (see
-    /// [`Self::drag_edge_velocity`]). The rows' hover lanes re-evaluate
+    /// [`Self::drag_edge_velocity`]). The rows' hover halves re-evaluate
     /// as the list slides under the cursor, so the slot follows.
     pub(crate) fn drag_edge_scroll_task(&self) -> Option<iced::Task<Message>> {
         let (key, v) = self.drag_edge_velocity()?;
@@ -1528,15 +1528,15 @@ impl AppState {
         0.0
     }
 
-    /// True once the press has moved past click slop and the slot lanes
-    /// are visible. A merely armed press (plain click) never counts.
+    /// True once the press has moved past click slop and the drop
+    /// slots are live. A merely armed press (plain click) never counts.
     pub(crate) fn dragging(&self) -> bool {
         self.drag.is_some_and(|d| d.live)
     }
 
     /// Latched slot filtered to real moves (own-spot hovers are None).
     /// Armed-but-unmoved presses never report a slot, so the gap stays
-    /// shut and no bar renders before the lanes exist.
+    /// shut and nothing moves before the drag is live.
     pub(crate) fn effective_drag_slot(&self) -> Option<usize> {
         self.drag.and_then(|d| {
             if !d.live {

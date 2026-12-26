@@ -2089,7 +2089,7 @@ impl AppState {
                 // Two-row lists reorder via the trailing edge slot, so
                 // drags start at two rows and up. Never from the remove
                 // button: slipping off delete must not reorder. Arming
-                // is invisible: lanes appear only after the cursor moves
+                // is invisible: slots go live only after the cursor moves
                 // past click slop, so a plain click never shifts rows.
                 if from < self.queue.len()
                     && self.queue.len() >= 2
@@ -2157,11 +2157,11 @@ impl AppState {
                 }
             }
             Message::DragSlot(k) => {
-                // Slot lanes only exist while live (edges included);
+                // Slots only count while live (edges included);
                 // anything else is a stale hover (no-op). Latching a slot
                 // goes live: in tests the hover is sent without a cursor
-                // move, and in the app the lane cannot be hovered before
-                // the move made it visible.
+                // move, and in the app a row half only reports a slot
+                // once the drag is moving.
                 if let Some(drag) = self.drag.as_mut() {
                     if k <= self.queue.len() {
                         drag.slot = Some(k);
@@ -2171,7 +2171,7 @@ impl AppState {
                 }
             }
             Message::AutoDragSlot(k) => {
-                // Autoplay lanes: only an autoplay drag reorders there.
+                // Autoplay slots: only an autoplay drag reorders there.
                 if let Some(drag) = self.drag.as_mut().filter(|d| d.auto) {
                     if k <= self.autoplay.len() {
                         drag.auto_slot = Some(k);
@@ -2201,7 +2201,7 @@ impl AppState {
                             && self.queue.items().get(s.from).is_some_and(|t| t.id == s.id)
                     });
                     let mut committed = false;
-                    // Only a live drag (moved past slop, lanes visible)
+                    // Only a live drag (moved past slop, slots live)
                     // can reorder: an armed press released in place is a
                     // click even if a stale slot hover arrived.
                     if snap_ok && drag.live {
@@ -2271,7 +2271,7 @@ impl AppState {
                 // Manual mode only, two rows and up (single rows have no
                 // order to change). Never from an action button: slipping
                 // off like/menu must not reorder. Arming is invisible:
-                // lanes appear only after the cursor moves past click
+                // slots go live only after the cursor moves past click
                 // slop, so a plain click never shifts rows.
                 if self.pl_action_hover == Some(index) {
                     return iced::Task::none();
@@ -2795,7 +2795,7 @@ impl AppState {
             Message::CursorMoved(p) => {
                 self.cursor = Some(p);
                 // Press moved past click slop: the armed drag goes live
-                // and the slot lanes appear. Until then the layout stays
+                // and the drop slots go live. Until then the layout stays
                 // exactly as at rest, so a plain click never shifts rows
                 // under the cursor.
                 if let Some(drag) = self.drag.as_mut() {

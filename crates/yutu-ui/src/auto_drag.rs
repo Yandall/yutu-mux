@@ -79,16 +79,9 @@ impl AppState {
             .filter(|&k| slot_commit(self.autoplay.len(), d.from, k).is_some())
     }
 
-    /// A live autoplay drag (the held song rides the ghost).
-    #[cfg(test)]
-    pub(crate) fn auto_dragging(&self) -> bool {
-        self.drag
-            .is_some_and(|d| d.auto && d.live && d.from < self.autoplay.len())
-    }
-
     /// A row split into two invisible hover halves for an autoplay
     /// drag: the top half sends `top`, the bottom half `bottom`. Rows
-    /// keep their height (no lanes between them), so nothing shifts
+    /// keep their height (nothing sits between them), so nothing shifts
     /// while the song is held except the gap where it would land.
     fn half_targets<'a>(
         row: iced::Element<'a, Message>,
@@ -114,7 +107,7 @@ impl AppState {
     /// - At rest, or with the press only armed: the rows as they are.
     /// - Live: every row splits into two invisible hover halves (top =
     ///   before it, bottom = after it, `half_targets`) that send this
-    ///   list's slot message. Rows keep their height (no lanes), so
+    ///   list's slot message. Rows keep their height, so
     ///   only the gap moves.
     /// - The held row (from this list) leaves a `row_h` gap that
     ///   follows the hovered slot; held over the other list, its spot
@@ -160,7 +153,7 @@ impl AppState {
             let to = target
                 .and_then(|s| slot_commit(len, d.from, s))
                 .unwrap_or(d.from);
-            let (mut seq, _) = drag_display_order(len, d.from, to);
+            let mut seq = drag_display_order(len, d.from, to);
             // An autoplay song held over the queue shows there.
             if list == DragList::Autoplay && d.slot.is_some() {
                 seq.retain(Option::is_some);
