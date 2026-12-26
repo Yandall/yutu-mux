@@ -1,0 +1,121 @@
+# UI patterns and Iced 0.14 notes
+
+App-wide visual rules and the Iced gaps we work around. Read before changing this area.
+
+## Visual rules
+
+- Zero emoji in the app. **Lucide SVG icons only** (ISC, pinned 0.469.0,
+  verbatim files in `crates/yutu-ui/assets/icons/`, see its README).
+  Icon rule: hollow outline for **inactive** states, **filled** version
+  for **active** states (e.g. heart vs heart-filled for liked); with no
+  active/inactive distinction, prefer the filled version.
+- Row click rule (app-wide UI pattern, no exceptions for new lists):
+  song rows play on **art click** (hover play overlay via
+  `art_play_button`) **and title click** (`row_button` with
+  `Message::PlayNow`), with **no separate play button** and no other
+  inline action buttons than the like heart and a `⋮` menu button,
+  both shown on hover only (a liked heart stays: `song_actions`,
+  `coll_more`); every action lives in the right-click context menu,
+  which the `⋮` opens. Cards behave the same (the whole card is the
+  press target). Page headers (artist, album, playlist) end in one
+  `header_menu_button` (vertical `⋮` in a `PILL_H` outlined circle).
+  Exception: album page rows (`album_track_row`) carry no art and no
+  artist (the header owns both); the track number turns into the
+  hover play button in place of the art. Album cards right-click
+  into the album menu (`OpenAlbumMenu`) wherever they render.
+- Artist pictures are circles everywhere (cards, rows, headers,
+  menus, search popup), like YouTube Music: render them with
+  `artist_art` (or `art_or_artist` in shared helpers), never
+  `art_thumb`. Albums, playlists and songs stay square. Exception:
+  the artist page header is a full-width banner (`artist_banner`,
+  `artist_banner_url`: the page's wide header image, a placeholder
+  while the page loads (never the photo first: it would swap), the
+  photo only without one), cropped toward the top like YouTube Music
+  (`banner_crop`, source size from the URL), name over a bottom fade,
+  actions below it.
+
+## Iced 0.14 notes
+
+- Right-click: `mouse_area.on_right_press` + cursor tracking + frozen menu
+  anchor; dismiss via scrim left-click or Esc; right-clicking another row
+  moves the menu in one step (scrim sets no right-press handler).
+- Context menu placement: cursor-anchored, clamped on screen, frozen on
+  open. Menu and dialog cards go through `click_shield` so blank card
+  areas never reach the dismiss scrim; song menus never offer Play now
+  for the song already playing.
+- Add to playlist (`save_to_playlist.rs`, `ctl save-to`): song and
+  album menus open a modal dialog (search field, whole-row toggles with
+  a round check: hollow ring off, filled accent disc + `check` on) that
+  only dispatches the existing playlist messages and stays open for
+  several picks; no hover flyout.
+- Drag-drop queue: grip press + hover target + release-anywhere; ghost row
+  + live preview.
+  Queue, autoplay and playlist lists render through one builder
+  (`drag_list_rows`, `DragList`): rows pick the drop slot by row half
+  (`half_targets`: top = before, bottom = after) instead of lanes, so
+  rows keep their height and only the gap moves (dividers stay; the
+  gap takes the held row's place). Manual-order playlist pages use
+  the same builder (`DragList::Playlist`, their own `pl_drag`).
+- Drag edge auto-scroll: a live (not merely armed) queue or playlist
+  drag near the list's top/bottom edge, or past it, scrolls it on the
+  `Animate` tick (`drag_edge_speed`, runs even with animations off).
+  Geometry comes from `ScrolledView` (viewports republish on every
+  redraw); row hover lanes re-fire as the list slides, so the slot
+  follows. New draggable lists use the same path.
+  A held queue drag (armed or live) keeps the hover-expanded queue
+  panel latched open (`hover_latch`); `update` re-latches from the
+  cursor once the drag ends.
+- Animations: `ease_toward` converging on a 33ms `Animate` subscription
+  that only runs while `animating()` is true. Sidebars/drawer animate;
+  keep steps small or motion feels clunky.
+- Sliders: custom `themed_slider` style (accent rail, `handle` knob).
+  Apply `.style(themed_slider)` explicitly at every slider site.
+  Stock sliders hardcode Grab/Grabbing cursors (no style knob), so all
+  slider sites use `pointing_slider` (maps grab votes to Pointer).
+- Icon-only buttons use `icon_hover` (round hover, `ctrl_box` keeps
+  it a circle) or `accent_button` when active; never `hover_row`,
+  which is the rounded-square hover for rows and menu items.
+- Cursor: every clickable component shows the pointing hand
+  (`RowButton` votes Pointer when pressable, plain buttons/toggles/
+  checkboxes/pick lists already do, `PointingSlider` maps the stock
+  grab votes, seek bar and EQ graph vote Pointer, queue sidebar rows
+  vote Pointer via their whole-row `mouse_area` interaction). Exception:
+  the player bar's blank space (click toggles Now Playing) keeps the
+  arrow on purpose. Text fields keep
+  the I-beam, disabled rows keep the arrow, invisible dismiss scrims
+  keep the arrow.
+- `text_input` padding: use the widget's own `.padding(10)` **at the end
+  of the chain**. Never insert `.padding` mid-chain inside `row!`/`column!`
+  macros: it breaks macro parsing ("no rules expected `.`"). Never let
+  scripted edits eat/restore legitimate `,`-terminated chain lines.
+- `Column`/`Row::push` silently drops a child whose width or height is
+  `Fixed(0.0)`: a spacer animated to 0 in front of siblings shifts them
+  a slot and rebuilds their state (scroll, focus). Animate padding
+  instead (`modal_frame`'s entrance rise).
+- Art placeholders must keep **full fixed dimensions**
+  (`Length::Fixed(size)`, centered) so rows don't jump when art lands.
+- `scrollable.on_scroll(|v| ... v.absolute_offset().y ...)` is how sticky
+  headers read scroll offset. `AbsoluteOffset` lives in
+  `iced_core::widget::operation::scrollable`.
+- Text fields have no native right-click menu: wrap every input with
+  `edit_menu(input, value, Some(on_input), secure)` (`input_menu.rs`:
+  Cut / Copy / Paste / Select all on the input's own state and the
+  system clipboard; secure fields never copy). New inputs must use it.
+- Row budgets that sit beside an `icon_pill_button` reserve
+  `icon_pill_width(label)` (13px label + icon + padding), never a
+  `text_line_width + N` guess (that undercount wrapped the playlist
+  menu button on Medium windows). The playlist action row never wraps
+  from Medium up; Narrow gives the "…" menu its own line on purpose
+  (`pl_menu_own_line`), so the search keeps its width.
+- Translations never break a label: pill buttons use `pill_label`
+  (one line, never wraps) and rows of side by side pills `.wrap()`
+  so a long label moves its whole pill down. Context menus share
+  `menu_width(language.context_menu_labels())` (300px, wider when a
+  label needs it): a new menu row adds its label to
+  `context_menu_labels`. Fixed widths that hold text come from
+  measured labels (`button_text_width`), never an English-sized
+  constant. `button_and_menu_labels_fit_in_every_language` checks
+  every language plus a pseudo-locale (`PSEUDO_LOCALE`, every
+  string about a third longer); add new dialogs and menus to it.
+- Handle radius literal must be `8.0` (f32), not `8.0.into()` (clippy
+  `useless_conversion` + `float_literal_f32_fallback` are deny-level).
