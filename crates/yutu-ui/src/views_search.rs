@@ -276,39 +276,6 @@ impl AppState {
         .into()
     }
 
-    /// Edge insertion lane for manual playlist drags (slot 0 / slot len):
-    /// transparent hover strips only, never a visible bar. The armed lane
-    /// collapses to zero (the full-row gap marks the target instead).
-    pub(crate) fn pl_drop_slot(&self, len: usize, k: usize) -> iced::Element<'_, Message> {
-        use iced::widget::{container, mouse_area};
-        use iced::Fill;
-        let armed = self.pl_effective_slot(len) == Some(k);
-        let h = if armed { 0.0 } else { 10.0 };
-        mouse_area(container(
-            iced::widget::Space::new()
-                .height(iced::Length::Fixed(h))
-                .width(Fill),
-        ))
-        .on_enter(Message::PlDragSlot(k))
-        .into()
-    }
-
-    /// Middle insertion lane for manual playlist drags: transparent 4px
-    /// hover strip, collapsing to zero once armed like the queue lanes.
-    pub(crate) fn pl_drop_divider(&self, len: usize, k: usize) -> iced::Element<'_, Message> {
-        use iced::widget::{container, mouse_area};
-        use iced::Fill;
-        let armed = self.pl_effective_slot(len) == Some(k);
-        let h = if armed { 0.0 } else { 4.0 };
-        mouse_area(container(
-            iced::widget::Space::new()
-                .height(iced::Length::Fixed(h))
-                .width(Fill),
-        ))
-        .on_enter(Message::PlDragSlot(k))
-        .into()
-    }
-
     /// Compact search-popup row: smaller cover, single-line title/artist,
     /// play count + duration, no inline buttons. The whole row clicks to
     /// play; right-click opens the context menu. Fixed height plus a

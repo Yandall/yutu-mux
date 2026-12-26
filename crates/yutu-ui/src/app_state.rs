@@ -319,6 +319,15 @@ pub struct AppState {
     pub(crate) windowed_size: Option<iced::Size>,
     /// Fullscreen hover player bar slide 0 (hidden) .. 1 (shown).
     pub(crate) np_fs_bar: f32,
+    /// Fullscreen top controls reveal, 0..1 (`np_fs_top_target`).
+    pub(crate) np_fs_top: f32,
+    /// Fullscreen Song / Video switch and hero heart reveals, 0..1.
+    pub(crate) np_fs_face: f32,
+    pub(crate) np_fs_heart: f32,
+    /// Cover play / pause glyph fade, 0..1 (`np_art_hover_target`).
+    pub(crate) np_art_hover: f32,
+    /// Now Playing tab panel, 1 open .. 0 cover only (`np_panel_target`).
+    pub(crate) np_panel: f32,
     /// Search fields grow while focused: focus flags come from the
     /// focus probe (Iced 0.14 text inputs have no focus callbacks),
     /// and the 0..1 expand values ease toward them on `Animate`.
@@ -556,6 +565,8 @@ pub struct AppState {
     pub(crate) hovered_search_playlist: Option<String>,
     /// Autoplay row under the cursor (same reveal, separate index space).
     pub(crate) hovered_auto: Option<usize>,
+    /// Autoplay row whose buttons the cursor is over (no drag arming).
+    pub(crate) hover_auto_actions: Option<usize>,
     /// Right-panel drag in progress (row press to slot hover to release).
     pub(crate) drag: Option<DragState>,
     /// Press snapshot for click detection (cleared on every release).
@@ -658,6 +669,7 @@ pub struct AppState {
     pub(crate) recognize: crate::recognize::RecognizeUi,
     /// Song / album / artist info dialog and its reads (`info.rs`).
     pub(crate) info: crate::info::InfoUi,
+    pub(crate) np_tabs: crate::np_tabs::NpTabsUi,
     /// Header account button: menu, signed-in profile (`account.rs`).
     pub(crate) account: crate::account::AccountUi,
     /// Settings dialog (`settings.rs`).

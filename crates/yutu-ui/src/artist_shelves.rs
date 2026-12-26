@@ -131,6 +131,16 @@ impl AppState {
         item: &ShelfItem,
         owner: &str,
     ) -> iced::Element<'a, Message> {
+        self.shelf_card_styled(item, owner, card_button)
+    }
+
+    /// [`Self::shelf_card`] with its own button style.
+    pub(crate) fn shelf_card_styled<'a>(
+        &'a self,
+        item: &ShelfItem,
+        owner: &str,
+        style: fn(&iced::Theme, iced::widget::button::Status) -> iced::widget::button::Style,
+    ) -> iced::Element<'a, Message> {
         let art = item
             .thumbnail_url
             .as_deref()
@@ -182,13 +192,14 @@ impl AppState {
         } else {
             art
         };
-        self.home_card(
+        self.home_card_styled(
             self.pending_art(art, busy, HOME_PICK_ART, 24.0),
             item.title.clone(),
             item.subtitle.clone(),
             linked_artist,
             press,
             right,
+            style,
         )
     }
 

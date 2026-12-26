@@ -689,6 +689,9 @@ impl AppState {
         for key in ["body", "home", "queue"] {
             tasks.push(self.sweep_visible_art(key, true));
         }
+        if self.drawer_open && self.np_tabs.tab != crate::np_tabs::NpTab::Lyrics {
+            tasks.push(self.sweep_visible_art(crate::np_tabs::NP_TAB_SCROLL, true));
+        }
         iced::Task::batch(tasks)
     }
 

@@ -402,6 +402,23 @@ lyrics-romaji-tooltip = Il romaji viene generato automaticamente, quindi può co
 lyrics-romaji-hint = Scarica una sola volta un dizionario giapponese (circa 46 MB).
 lyrics-romaji-preparing = Configurazione del dizionario giapponese…
 lyrics-romaji-failed = Impossibile configurare il romaji. Controlla la connessione, poi disattivalo e riattivalo per riprovare.
+np-tab-comments = Commenti
+np-tab-related = Correlati
+np-lyrics-provider = Fornitore dei testi
+np-romaji = Romaji
+np-lyrics-size = Dimensione del testo
+comments-loading = Caricamento dei commenti…
+comments-none = Nessun commento per questo brano
+comments-error = Commenti non disponibili
+comments-more = Mostra altri commenti
+comment-replies = { $n ->
+    [one] { $n } risposta
+   *[other] { $n } risposte
+}
+related-loading = Caricamento della musica correlata…
+related-none = Niente di correlato per questo brano
+related-error = Musica correlata non disponibile
+up-next-empty = Niente a seguire
 better-lyrics-full = Catalogo completo di Better Lyrics
 better-lyrics-full-tooltip = Più brani e sincronizzazione parola per parola dal servizio Better Lyrics. L'app viene verificata in background una volta al giorno; se non è possibile, si usa il catalogo aperto.
 cookie-section-title = Account

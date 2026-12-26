@@ -60,6 +60,7 @@ mod video_view;
 mod widgets;
 pub use app::*;
 pub use app_state::*;
+pub(crate) use auto_drag::DragList;
 pub(crate) use classic::*;
 pub(crate) use fonts::*;
 pub(crate) use helpers::*;
@@ -93,12 +94,16 @@ mod home_feed_tests;
 mod lava;
 mod live_vis;
 pub(crate) use explicit::*;
+mod auto_drag;
 mod library_ops;
 mod lifecycle;
 #[cfg(target_os = "macos")]
 mod macos_nav;
 mod menu_actions;
 mod mini_player;
+mod np_tabs;
+#[cfg(test)]
+mod np_tabs_tests;
 mod pending;
 mod persist;
 mod play_report;

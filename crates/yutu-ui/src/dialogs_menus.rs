@@ -149,10 +149,7 @@ impl AppState {
         // labels, gaps) have no widget to claim the press, so without
         // this it falls through the stack to the scrim and dismisses.
         // Buttons and inputs inside still win (they capture first).
-        let card: iced::Element<'_, Message> = mouse_area(card)
-            .on_press(Message::NoOp)
-            .on_right_press(Message::NoOp)
-            .into();
+        let card = click_shield(card);
         // The rise is top padding, never a spacer: a column drops a
         // child of height 0 (iced's `Column::push` skips void sizes), so
         // the card would change slots as the entrance ends and every
@@ -1406,6 +1403,11 @@ impl AppState {
             || self.drawer_anim != if self.drawer_open { 1.0 } else { 0.0 }
             || self.np_fs_anim != if self.np_fullscreen { 1.0 } else { 0.0 }
             || self.np_fs_bar != self.np_fs_bar_target()
+            || self.np_fs_top != self.np_fs_top_target()
+            || self.np_fs_face != self.np_fs_face_target()
+            || self.np_fs_heart != self.np_fs_heart_target()
+            || self.np_art_hover != self.np_art_hover_target()
+            || self.np_panel != self.np_panel_target()
             || self.search_expand != self.search_expand_target()
             || self.pl_search_expand != self.pl_search_expand_target()
             || self.drag_gap != self.drag_gap_target()
@@ -1441,7 +1443,9 @@ impl AppState {
     /// the list can still move that way. Armed (not yet live) drags,
     /// stale playlist drags and hidden lists never scroll.
     pub(crate) fn drag_edge_velocity(&self) -> Option<(&'static str, f32)> {
-        let key = if self.drag.is_some_and(|d| d.live) && self.queue_list_visible() {
+        let key = if self.drag.is_some_and(|d| d.live) && self.np_drag_list().is_some() {
+            crate::np_tabs::NP_TAB_SCROLL
+        } else if self.drag.is_some_and(|d| d.live) && self.queue_list_visible() {
             "queue"
         } else if self.pl_drag.is_some_and(|d| d.live)
             && self
@@ -1459,14 +1463,14 @@ impl AppState {
     }
 
     /// One auto-scroll step for the current frame (see
-    /// [`Self::drag_edge_velocity`]). The rows' hover lanes re-evaluate
+    /// [`Self::drag_edge_velocity`]). The rows' hover halves re-evaluate
     /// as the list slides under the cursor, so the slot follows.
     pub(crate) fn drag_edge_scroll_task(&self) -> Option<iced::Task<Message>> {
         let (key, v) = self.drag_edge_velocity()?;
-        let id = if key == "queue" {
-            QUEUE_SCROLL_ID
-        } else {
-            BODY_SCROLL_ID
+        let id = match key {
+            "queue" => QUEUE_SCROLL_ID,
+            crate::np_tabs::NP_TAB_SCROLL => crate::np_tabs::NP_TAB_SCROLL,
+            _ => BODY_SCROLL_ID,
         };
         let dy = v * ANIM_TICK_MS as f32 / 1000.0;
         Some(iced::advanced::widget::operate(
@@ -1532,19 +1536,23 @@ impl AppState {
         0.0
     }
 
-    /// True once the press has moved past click slop and the slot lanes
-    /// are visible. A merely armed press (plain click) never counts.
+    /// True once the press has moved past click slop and the drop
+    /// slots are live. A merely armed press (plain click) never counts.
     pub(crate) fn dragging(&self) -> bool {
         self.drag.is_some_and(|d| d.live)
     }
 
     /// Latched slot filtered to real moves (own-spot hovers are None).
     /// Armed-but-unmoved presses never report a slot, so the gap stays
-    /// shut and no bar renders before the lanes exist.
+    /// shut and nothing moves before the drag is live.
     pub(crate) fn effective_drag_slot(&self) -> Option<usize> {
         self.drag.and_then(|d| {
             if !d.live {
                 return None;
+            }
+            // An autoplay song can land at any queue slot.
+            if d.auto {
+                return d.slot.filter(|&s| s <= self.queue.len());
             }
             d.slot
                 .filter(|s| slot_commit(self.queue.len(), d.from, *s).is_some())
@@ -1709,6 +1717,8 @@ impl AppState {
                     (t.name.clone(), t.id == *current, msg)
                 })
                 .collect(),
+            // Its own card (`np_menu_card`), never a pick list.
+            SelectMenu::NowPlaying => Vec::new(),
         };
         // Theme rows lead with a swatch strip (window, surface, accent,
         // text), in the same order as `rows` ("Follow system" has none).
@@ -1751,24 +1761,25 @@ impl AppState {
         // at SELECT_MENU_MAX_H and scroll instead of stretching the
         // overlay past the viewport. Natural height below the cap, so
         // short pickers show no empty gap and no scrollbar.
-        container(
-            iced::widget::scrollable(column(menu_rows).spacing(0).width(Fill))
-                .direction(iced::widget::scrollable::Direction::Vertical(slim_bar()))
-                .style(move |t, s| slim_scroll_alpha(t, s, self.scroll_opacity("select")))
-                .on_scroll(|v| Message::Scrolled("select", v.absolute_offset().y))
-                .width(Fill),
+        click_shield(
+            container(
+                iced::widget::scrollable(column(menu_rows).spacing(0).width(Fill))
+                    .direction(iced::widget::scrollable::Direction::Vertical(slim_bar()))
+                    .style(move |t, s| slim_scroll_alpha(t, s, self.scroll_opacity("select")))
+                    .on_scroll(|v| Message::Scrolled("select", v.absolute_offset().y))
+                    .width(Fill),
+            )
+            // Inside the Settings dialog the card would match the dialog's
+            // own surface: there it takes the raised popup look.
+            .style(if self.settings.open {
+                raised_menu_bg
+            } else {
+                card_bg
+            })
+            .padding(14)
+            .width(width)
+            .max_height(SELECT_MENU_MAX_H),
         )
-        // Inside the Settings dialog the card would match the dialog's
-        // own surface: there it takes the raised popup look.
-        .style(if self.settings.open {
-            raised_menu_bg
-        } else {
-            card_bg
-        })
-        .padding(14)
-        .width(width)
-        .max_height(SELECT_MENU_MAX_H)
-        .into()
     }
 
     /// Open the search collection menu, same frozen anchor (only one

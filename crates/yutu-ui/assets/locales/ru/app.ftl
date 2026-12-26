@@ -432,6 +432,24 @@ lyrics-romaji-tooltip = Romaji создаётся автоматически, п
 lyrics-romaji-hint = Один раз загружается японский словарь (около 46 МБ).
 lyrics-romaji-preparing = Настройка японского словаря…
 lyrics-romaji-failed = Не удалось настроить romaji. Проверьте подключение, затем выключите и снова включите параметр, чтобы повторить.
+np-tab-comments = Комментарии
+np-tab-related = Похожие
+np-lyrics-provider = Источник текстов
+np-romaji = Ромадзи
+np-lyrics-size = Размер текста песни
+comments-loading = Загрузка комментариев…
+comments-none = У этой песни нет комментариев
+comments-error = Не удалось загрузить комментарии
+comments-more = Показать ещё комментарии
+comment-replies = { $n ->
+    [one] { $n } ответ
+    [few] { $n } ответа
+   *[many] { $n } ответов
+}
+related-loading = Загрузка похожей музыки…
+related-none = Для этой песни нет похожей музыки
+related-error = Не удалось загрузить похожую музыку
+up-next-empty = Дальше ничего нет
 better-lyrics-full = Полный каталог Better Lyrics
 better-lyrics-full-tooltip = Больше песен и синхронизация по словам от сервиса Better Lyrics. Приложение незаметно проверяется в фоне раз в день; если это невозможно, используется открытый каталог.
 cookie-section-title = Аккаунт

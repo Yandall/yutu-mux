@@ -594,6 +594,39 @@
   the artist page parse (`ArtistPage.about`). `info_sync` (after every
   update) starts a read once an album browse id or artist channel
   lands. Wikipedia prose keeps its CC-BY-SA source line as a link.
+- **Now Playing tabs** (`yutu_core::raw_watch_next`,
+  `yutu-ui/src/np_tabs.rs`): Up next / Lyrics / Comments / Related sit
+  where the provider stepper was; the provider, romaji switch and
+  lyrics size (`lyrics_size` pref, scales `lyric_text_scale`) live in
+  the `⋮` options menu (`SelectMenu::NowPlaying`) beside the fullscreen
+  button, then a divider and the playing song's own actions
+  (`song_menu_groups`, no Play now or Lyrics). Up next shows only in
+  fullscreen (reorders through the queue drag, `np_drag_list`; carries
+  the Autoplay switch). Clicking the open tab hides the panel
+  (`NpTabsMsg::Click`, `np_tabs.hidden`; `Select`, used by `ctl
+  np-tab`, only opens): `np_panel` glides the cover between
+  `np_art_open_size` and `np_art_cover_size` while the panel slides
+  out through `reveal` at its full width (lyrics geometry keeps the
+  open `np_hero_w`, nothing re-wraps). Two columns put the tab bar in
+  the sheet header (top right); stacked keeps it under the hero.
+  Settled fullscreen fades the tabs and fullscreen button (top band
+  `NP_FS_TOP_BAND`, `np_fs_top`), the Song / Video switch (cover
+  hover, `np_fs_face`) until the cursor is near; collapse and `⋮`
+  stay. The cover toggles play on click (`TogglePause`, glyph fading
+  in on hover, `np_art_hover`); its heart sits inside it near the
+  bottom (hover, a liked one always, `np_fs_heart`). Icon fades use
+  `btn_icon_alpha` / `heart_icon_alpha`: the svg tint ignores alpha.
+  Autoplay rows drag like queue rows (`auto_drag.rs`, `DragState::auto`):
+  autoplay slots reorder, queue slots drop the song into the queue.
+  Up next lists the whole queue (played songs above) and opens
+  scrolled to the current song (`np_up_next_scroll`). The
+  song's `next` tabs are read once per song while Now
+  Playing shows (`np_tabs_sync`); Comments is grayed out until they say
+  the song has comments (server marks the tab unselectable when not).
+  Comments and Related fetch only when their tab opens. Lyrics follow
+  and the resume pill run only on the Lyrics tab (`np_lyrics_open`);
+  other tabs scroll in their own area (`np_tab_scroll`, wrapped so the
+  lyrics scroll state never leaks between them).
 - **Account button + Settings dialog** (`account.rs`, `settings.rs`,
   `yutu_core::raw_account`): the header's top-right button is the
   account's avatar (`account/account_menu` photo, its initial until
@@ -633,7 +666,9 @@
   anchor; dismiss via scrim left-click or Esc; right-clicking another row
   moves the menu in one step (scrim sets no right-press handler).
 - Context menu placement: cursor-anchored, clamped on screen, frozen on
-  open.
+  open. Menu and dialog cards go through `click_shield` so blank card
+  areas never reach the dismiss scrim; song menus never offer Play now
+  for the song already playing.
 - Add to playlist (`save_to_playlist.rs`, `ctl save-to`): song and
   album menus open a modal dialog (search field, whole-row toggles with
   a round check: hollow ring off, filled accent disc + `check` on) that
@@ -641,6 +676,12 @@
   several picks; no hover flyout.
 - Drag-drop queue: grip press + hover target + release-anywhere; ghost row
   + live preview.
+  Queue, autoplay and playlist lists render through one builder
+  (`drag_list_rows`, `DragList`): rows pick the drop slot by row half
+  (`half_targets`: top = before, bottom = after) instead of lanes, so
+  rows keep their height and only the gap moves (dividers stay; the
+  gap takes the held row's place). Manual-order playlist pages use
+  the same builder (`DragList::Playlist`, their own `pl_drag`).
 - Drag edge auto-scroll: a live (not merely armed) queue or playlist
   drag near the list's top/bottom edge, or past it, scrolls it on the
   `Animate` tick (`drag_edge_speed`, runs even with animations off).

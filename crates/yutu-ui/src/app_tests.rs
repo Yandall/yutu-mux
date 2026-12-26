@@ -2313,6 +2313,43 @@ fn settings_select_menus_open_pick_and_dismiss() {
 }
 
 #[test]
+fn playlist_manual_drag_never_shifts_the_rows_below() {
+    let mut s = test_state();
+    let size = iced::Size::new(1280.0, 800.0);
+    let _ = s.update(Message::WindowResized(size));
+    let ids = ["t0", "t1", "t2", "t3"];
+    for id in ids {
+        let t = mk_track(id, &format!("Song {id}"), "A");
+        s.catalog.insert(t.id.clone(), t);
+    }
+    let _ = s.update(Message::CreatePlaylist("Gym".into()));
+    let pid = "u1".to_string();
+    for tid in ids {
+        let _ = s.update(Message::AddToPlaylist {
+            playlist_id: pid.clone(),
+            track_id: tid.into(),
+        });
+    }
+    let _ = s.update(Message::OpenPlaylist(pid.clone()));
+    let y = |s: &AppState| {
+        let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), size, s.view());
+        sim.find("Song t3").expect("last row").bounds().y
+    };
+    let rest = y(&s);
+    let _ = s.update(Message::PlDragStart {
+        playlist_id: pid.clone(),
+        index: 0,
+    });
+    // Live over its own spot, then further down: the gap takes the held
+    // row's place, rows keep their height (row halves, no lanes).
+    for slot in [0, 2] {
+        let _ = s.update(Message::PlDragSlot(slot));
+        let live = y(&s);
+        assert!((live - rest).abs() < 0.5, "slot {slot}: {rest} -> {live}");
+    }
+}
+
+#[test]
 fn playlist_manual_drag_reorders_and_persists() {
     let mut s = test_state();
     for t in ["t0", "t1", "t2"].iter().map(|id| mk_track(id, id, "A")) {
@@ -2458,7 +2495,7 @@ fn playlist_manual_drag_needs_a_move_and_ignores_action_presses() {
         index: 0,
     });
     assert!(s.pl_drag.is_some());
-    assert!(!s.pl_dragging());
+    assert!(!s.pl_drag.is_some_and(|d| d.live));
     let _ = s.update(Message::DragEnd);
     assert_eq!(order_of(&s), before);
     assert!(!s.status.contains("reordered"));
@@ -8651,30 +8688,22 @@ fn drag_display_order_opens_gap_at_commit_target() {
     // gap (None) at the commit target.
     assert_eq!(
         drag_display_order(5, 1, 3),
-        (
-            vec![Some(0), Some(2), Some(3), None, Some(4)],
-            vec![0, 1, 3, 4, 4, 5],
-        )
+        vec![Some(0), Some(2), Some(3), None, Some(4)]
     );
     // Own spot: gap sits where the origin was (rest layout, content held).
-    assert_eq!(
-        drag_display_order(3, 0, 0),
-        (vec![None, Some(1), Some(2)], vec![0, 0, 2, 3])
-    );
+    assert_eq!(drag_display_order(3, 0, 0), vec![None, Some(1), Some(2)]);
     // Dragging the last row to the top.
     assert_eq!(
         drag_display_order(4, 3, 0),
-        (vec![None, Some(0), Some(1), Some(2)], vec![0, 0, 1, 2, 3],)
+        vec![None, Some(0), Some(1), Some(2)]
     );
-    // Every lane id is a valid slot for its list length.
+    // Always the list's length with exactly one gap.
     for len in 2..=6 {
         for from in 0..len {
             for to in 0..len {
-                let (seq, lanes) = drag_display_order(len, from, to);
+                let seq = drag_display_order(len, from, to);
                 assert_eq!(seq.len(), len);
-                assert_eq!(lanes.len(), len + 1);
                 assert_eq!(seq.iter().filter(|s| s.is_none()).count(), 1);
-                assert!(lanes.iter().all(|&s| s <= len));
             }
         }
     }

@@ -354,6 +354,23 @@ lyrics-romaji-tooltip = Romaji werden automatisch erzeugt und können daher Fehl
 lyrics-romaji-hint = Lädt einmalig ein japanisches Wörterbuch herunter (etwa 46 MB).
 lyrics-romaji-preparing = Japanisches Wörterbuch wird eingerichtet…
 lyrics-romaji-failed = Romaji konnten nicht eingerichtet werden. Prüfe deine Verbindung und schalte die Option dann aus und wieder ein.
+np-tab-comments = Kommentare
+np-tab-related = Ähnlich
+np-lyrics-provider = Songtext-Anbieter
+np-romaji = Romaji
+np-lyrics-size = Songtextgröße
+comments-loading = Kommentare werden geladen…
+comments-none = Keine Kommentare zu diesem Song
+comments-error = Kommentare konnten nicht geladen werden
+comments-more = Weitere Kommentare anzeigen
+comment-replies = { $n ->
+    [one] { $n } Antwort
+   *[other] { $n } Antworten
+}
+related-loading = Ähnliche Musik wird geladen…
+related-none = Keine ähnliche Musik zu diesem Song
+related-error = Ähnliche Musik konnte nicht geladen werden
+up-next-empty = Als Nächstes kommt nichts
 better-lyrics-full = Vollständiger Better-Lyrics-Katalog
 better-lyrics-full-tooltip = Mehr Songs und Wort-für-Wort-Timing vom Dienst Better Lyrics. Die App wird einmal am Tag unbemerkt im Hintergrund überprüft; ist das nicht möglich, wird der offene Katalog verwendet.
 cookie-section-title = Konto

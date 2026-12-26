@@ -670,10 +670,6 @@ impl AppState {
     }
 
     /// True while a manual playlist drag has moved past slop.
-    pub(crate) fn pl_dragging(&self) -> bool {
-        self.pl_drag.is_some_and(|d| d.live)
-    }
-
     /// Latched playlist slot filtered to real moves (own-spot hovers are
     /// None, mirroring the queue drag). Needs the list length: stale
     /// drags from a navigated-away list never open a gap.
@@ -2319,6 +2315,11 @@ impl AppState {
         if let Some(fetch) = self.info_sync() {
             task = iced::Task::batch([task, fetch]);
         }
+        // Now Playing tabs follow the song (and fetch what the open tab
+        // shows while Now Playing is up).
+        if let Some(fetch) = self.np_tabs_sync() {
+            task = iced::Task::batch([task, fetch]);
+        }
         // Autoplay keeps a tail after whatever the queue now ends with.
         if let Some(fetch) = self.autoplay_sync() {
             task = iced::Task::batch([task, fetch]);
@@ -2360,7 +2361,7 @@ impl AppState {
     /// Dispatcher: actions with async follow-ups (scrobble submits) return
     /// their task directly; everything else goes through `update_sync`.
     /// MPRIS state is published on every path that returns here.
-    fn dispatch(&mut self, message: Message) -> iced::Task<Message> {
+    pub(crate) fn dispatch(&mut self, message: Message) -> iced::Task<Message> {
         match message {
             Message::Control(call) => {
                 let task = self.control(call);
@@ -2377,6 +2378,7 @@ impl AppState {
             #[cfg(feature = "recognize")]
             Message::Recognize(msg) => self.update_recognize(msg),
             Message::Info(msg) => self.update_info(msg),
+            Message::NpTabs(msg) => self.update_np_tabs(msg),
             Message::Account(msg) => self.update_account(msg),
             Message::Settings(msg) => self.update_settings(msg),
             Message::Save(msg) => self.update_save(msg),

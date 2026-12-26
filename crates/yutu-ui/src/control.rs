@@ -237,6 +237,7 @@ impl AppState {
             "panels": {
                 "now_playing": self.drawer_open,
                 "fullscreen": self.np_fullscreen,
+                "np_tab": self.np_tabs.tab.name(),
                 "library_pinned": self.sidebar_pinned,
                 "library_open": self.sidebar_latched,
                 "queue_pinned": self.right_pinned,
@@ -949,6 +950,16 @@ impl AppState {
                 want.unwrap_or(!self.better_lyrics_full),
             )],
             Command::LyricsFollow => vec![Message::LyricsResumeFollow],
+            Command::LyricsSize(step) => {
+                vec![Message::NpTabs(crate::np_tabs::NpTabsMsg::LyricsSize(step))]
+            }
+            Command::NpTab(name) => match crate::np_tabs::NpTab::from_name(&name) {
+                Some(tab) => vec![Message::NpTabs(crate::np_tabs::NpTabsMsg::Select(tab))],
+                None => {
+                    reply.err(format!("unknown tab `{name}`"));
+                    return iced::Task::none();
+                }
+            },
             Command::SaveTo(arg) => {
                 use crate::save_to_playlist::{SaveMsg, SaveTarget};
                 let add = matches!(arg, SaveToArg::Add(_));

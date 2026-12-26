@@ -1220,6 +1220,55 @@ impl Language {
     pub fn lyrics_romaji_failed(self) -> String {
         self.tr("lyrics-romaji-failed")
     }
+    pub fn np_tab_up_next(self) -> String {
+        self.tr("up-next")
+    }
+    pub fn np_tab_lyrics(self) -> String {
+        self.tr("lyrics-menu")
+    }
+    pub fn np_tab_comments(self) -> String {
+        self.tr("np-tab-comments")
+    }
+    pub fn np_tab_related(self) -> String {
+        self.tr("np-tab-related")
+    }
+    pub fn np_lyrics_provider(self) -> String {
+        self.tr("np-lyrics-provider")
+    }
+    pub fn np_romaji(self) -> String {
+        self.tr("np-romaji")
+    }
+    pub fn np_lyrics_size(self) -> String {
+        self.tr("np-lyrics-size")
+    }
+    pub fn comments_loading(self) -> String {
+        self.tr("comments-loading")
+    }
+    pub fn comments_none(self) -> String {
+        self.tr("comments-none")
+    }
+    pub fn comments_error(self) -> String {
+        self.tr("comments-error")
+    }
+    pub fn comments_more(self) -> String {
+        self.tr("comments-more")
+    }
+    /// `n` is the server's count text ("10", "1.2K").
+    pub fn comment_replies(self, n: &str) -> String {
+        self.tr_args("comment-replies", &[("n", n)])
+    }
+    pub fn related_loading(self) -> String {
+        self.tr("related-loading")
+    }
+    pub fn related_none(self) -> String {
+        self.tr("related-none")
+    }
+    pub fn related_error(self) -> String {
+        self.tr("related-error")
+    }
+    pub fn up_next_empty(self) -> String {
+        self.tr("up-next-empty")
+    }
     pub fn better_lyrics_full(self) -> String {
         self.tr("better-lyrics-full")
     }

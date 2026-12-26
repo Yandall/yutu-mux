@@ -4,6 +4,21 @@
 
 ### Added
 
+- Now Playing tabs: Lyrics, Comments (grayed out when a song has none),
+  Related from YouTube Music and, in full screen, Up next (`ctl np-tab`).
+- Up next reorders by dragging and carries the Autoplay switch; songs
+  already played sit above the current one (#222).
+- Click the open Now Playing tab again to glide the cover across the
+  whole page; any tab brings the panel back (#222).
+- Wide Now Playing keeps its tabs at the top right, by the buttons (#222).
+- Full screen Now Playing hides the tabs, full screen button and Song /
+  Video switch until the cursor comes near them (#222).
+- Now Playing cover: click it to play or pause (a glyph fades in on
+  hover); the heart sits inside it, near the bottom (#222).
+- Autoplay songs drag to reorder, or into the queue, in the queue
+  panel and Up next (#222).
+- Now Playing options menu (top right): lyrics provider, romaji, lyrics
+  text size (`ctl lyrics size`) and the playing song's actions (#222).
 - Search filters follow YouTube Music's own chips for each search, in
   its order, now with Videos and Featured playlists (`ctl search-filter`).
 - Search results show the top result's own top songs beside it, like
@@ -232,9 +247,13 @@
 
 ### Fixed
 
+- Clicking blank space inside a menu or dialog no longer closes it (#222).
+- Song menus no longer offer Play now for the song already playing (#222).
+- Full screen Now Playing hides the player bar while you drag a song (#222).
+- Dragging a song in the queue or a playlist is steadier: rows no
+  longer shift under the cursor and the drop spot follows it (#222).
 - Player bar on narrow windows: the song title and artist stay on one
   line (cut with "…") instead of breaking letter by letter (#238).
-
 - The search top result matches YouTube Music's again when its card
   arrives in another layout or language (it could show another song).
 - Searches whose words span a song's title and artist show every
