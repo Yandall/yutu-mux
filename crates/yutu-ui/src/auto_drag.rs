@@ -138,6 +138,37 @@ impl AppState {
             .collect()
     }
 
+    /// Queue rows during a live queue drag: the held row leaves a gap
+    /// that follows the hovered row half (top = before it, bottom =
+    /// after it). Rows keep their height (no lanes), so only the gap
+    /// moves: the same feel as the autoplay drag.
+    pub(crate) fn queue_drag_rows<'a>(
+        &'a self,
+        row_h: f32,
+        row: impl Fn(usize) -> iced::Element<'a, Message>,
+    ) -> Vec<iced::Element<'a, Message>> {
+        let n = self.queue.len();
+        let Some(d) = self.drag.filter(|d| !d.auto && d.from < n) else {
+            return (0..n).map(row).collect();
+        };
+        let to = self
+            .effective_drag_slot()
+            .and_then(|s| slot_commit(n, d.from, s))
+            .unwrap_or(d.from);
+        let (seq, _) = drag_display_order(n, d.from, to);
+        seq.iter()
+            .map(|item| match item {
+                Some(k) => Self::half_targets(
+                    row(*k),
+                    row_h,
+                    Message::DragSlot(*k),
+                    Message::DragSlot(*k + 1),
+                ),
+                None => drag_gap_box(row_h),
+            })
+            .collect()
+    }
+
     /// Queue rows `start..n` (each `row_h` tall) while an autoplay song
     /// is held: hover halves pick the insertion slot (never before
     /// `first_slot`) and a `gap_h` gap opens there, where the song

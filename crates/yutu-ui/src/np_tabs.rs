@@ -35,6 +35,10 @@ const AVATAR: f32 = 32.0;
 const COMMENT_PITCH: f32 = 96.0;
 /// Tab bar height (label row plus the selection line).
 pub(crate) const NP_TAB_BAR_H: f32 = 36.0;
+/// Up next list padding (top and bottom).
+const NP_UP_NEXT_PAD: f32 = 8.0;
+/// Room above the Autoplay switch heading the autoplay tail.
+const NP_AUTOPLAY_HEAD_TOP: f32 = 14.0;
 /// Widest column of a Related song shelf.
 const RELATED_COL_W: f32 = 380.0;
 /// Room on each side of a tab label.
@@ -296,7 +300,12 @@ impl AppState {
             self.lyrics_follow_at = None;
             return self.lyric_follow_task();
         }
-        self.sweep_visible_art(NP_TAB_SCROLL, true)
+        let sweep = self.sweep_visible_art(NP_TAB_SCROLL, true);
+        if tab == NpTab::UpNext {
+            // Played songs sit above: open on the current one.
+            return iced::Task::batch([sweep, self.np_up_next_scroll()]);
+        }
+        sweep
     }
 
     /// After every update: drop the last song's tab data when the song
@@ -593,88 +602,83 @@ impl AppState {
 
     /// Up next: the current song and what follows it in the queue,
     /// then the autoplay tail under its own heading.
-    /// Up next: the autoplay switch, the current song and what follows
-    /// it in the queue (drag to reorder, like the queue panel), then the
-    /// autoplay tail under its own heading.
+    /// Up next: the whole queue (songs already played above the
+    /// current one; the tab opens scrolled to it, `np_up_next_scroll`),
+    /// drag to reorder like the queue panel, then the autoplay switch
+    /// heading the autoplay tail.
     pub(crate) fn np_up_next(&self) -> iced::Element<'_, Message> {
-        use iced::widget::{column, container, row, text, toggler, Space};
+        use iced::widget::{column, container, row, toggler, Space};
         use iced::Fill;
-        let items = self.queue.items();
-        let n = items.len();
+        let n = self.queue.len();
         let pos = self.queue.position().unwrap_or(0);
-        let mut rows: Vec<iced::Element<'_, Message>> = vec![row![
-            toggler(self.autoplay_enabled)
-                .label(self.language.autoplay())
-                .on_toggle(Message::SetAutoplay)
-                .style(red_toggle),
-            Space::new().width(Fill),
-        ]
-        .align_y(iced::alignment::Vertical::Center)
-        .padding([0, 8])
-        .into()];
-        // Live drag: the origin row rides the ghost, a gap opens at the
-        // target and lanes between rows pick the slot (the queue
-        // panel's own drag, so release and commit work the same).
-        let from = self.drag.map(|d| d.from).unwrap_or(0);
+        let mut rows: Vec<iced::Element<'_, Message>> = Vec::new();
+        // Live drags: the held row rides the ghost and a gap opens where
+        // it would land; row halves pick the spot (the queue panel's
+        // own drag, so release and commit work the same).
         if self.auto_dragging() {
-            // An autoplay song held over the queue: it can land after
-            // the current song.
             rows.extend(
-                self.queue_drop_rows(pos, pos + 1, TRACK_ROW_H, TRACK_ROW_H, |k| {
-                    self.np_queue_row(k)
-                }),
+                self.queue_drop_rows(0, 0, TRACK_ROW_H, TRACK_ROW_H, |k| self.np_queue_row(k)),
             );
-        } else if self.dragging() && from < n && from >= pos {
-            let to = self
-                .effective_drag_slot()
-                .and_then(|s| slot_commit(n, from, s))
-                .unwrap_or(from);
-            let (seq, lanes) = drag_display_order(n, from, to);
-            let first = seq
-                .iter()
-                .position(|it| it.is_none_or(|k| k >= pos))
-                .unwrap_or(0);
-            rows.push(self.drop_slot(lanes[first]));
-            for (p, item) in seq.iter().enumerate().skip(first) {
-                rows.push(match item {
-                    Some(k) => self.np_queue_row(*k),
-                    None => drag_gap_box(TRACK_ROW_H),
-                });
-                rows.push(if p + 1 < n {
-                    self.drop_divider(lanes[p + 1])
-                } else {
-                    self.drop_slot(lanes[p + 1])
-                });
-            }
+        } else if self.dragging() {
+            rows.extend(self.queue_drag_rows(TRACK_ROW_H, |k| self.np_queue_row(k)));
         } else {
-            rows.extend((pos..n).map(|i| self.np_queue_row(i)));
+            rows.extend((0..n).map(|i| self.np_queue_row(i)));
         }
-        if n <= pos + 1 && self.autoplay.is_empty() {
+        if n <= pos + 1 && self.autoplay.is_empty() && self.autoplay_enabled {
             rows.push(self.np_notice(self.language.up_next_empty()));
         }
-        if !self.autoplay.is_empty() {
-            rows.push(
-                container(
-                    text(self.language.autoplay())
-                        .size(13)
-                        .font(medium_font())
-                        .color(tk().text_muted),
-                )
-                .padding(iced::Padding {
-                    top: 14.0,
-                    bottom: 4.0,
-                    left: 8.0,
-                    right: 8.0,
-                })
-                .into(),
-            );
-            if self.auto_dragging() {
-                rows.extend(self.auto_drag_rows(TRACK_ROW_H, |i| self.np_auto_row(i)));
-            } else {
-                rows.extend((0..self.autoplay.len()).map(|i| self.np_auto_row(i)));
-            }
+        rows.push(
+            container(
+                row![
+                    toggler(self.autoplay_enabled)
+                        .label(self.language.autoplay())
+                        .on_toggle(Message::SetAutoplay)
+                        .style(red_toggle),
+                    Space::new().width(Fill),
+                ]
+                .align_y(iced::alignment::Vertical::Center),
+            )
+            .padding(iced::Padding {
+                top: NP_AUTOPLAY_HEAD_TOP,
+                bottom: 4.0,
+                left: 8.0,
+                right: 8.0,
+            })
+            .into(),
+        );
+        if self.auto_dragging() {
+            rows.extend(self.auto_drag_rows(TRACK_ROW_H, |i| self.np_auto_row(i)));
+        } else {
+            rows.extend((0..self.autoplay.len()).map(|i| self.np_auto_row(i)));
         }
-        column(rows).spacing(2).padding([8, 0]).into()
+        column(rows)
+            .spacing(2)
+            .padding([NP_UP_NEXT_PAD, 0.0])
+            .into()
+    }
+
+    /// Up next's scroll offset that puts the current song at the top
+    /// (one column: the hero and tab bar sit above the list).
+    pub(crate) fn np_up_next_top(&self) -> f32 {
+        let y0 = if self.np_two_col() {
+            0.0
+        } else {
+            LYRIC_HERO_H + NP_TAB_BAR_H + 32.0
+        };
+        let pos = self.queue.position().unwrap_or(0);
+        y0 + NP_UP_NEXT_PAD + pos as f32 * ROW_PITCH
+    }
+
+    /// Scroll Up next to the current song (when the tab opens).
+    pub(crate) fn np_up_next_scroll(&self) -> iced::Task<Message> {
+        use iced::advanced::widget::operation::scrollable::{scroll_to, AbsoluteOffset};
+        iced::advanced::widget::operate(scroll_to::<Message>(
+            iced::widget::Id::new(NP_TAB_SCROLL),
+            AbsoluteOffset {
+                x: None,
+                y: Some(self.np_up_next_top()),
+            },
+        ))
     }
 
     /// One queue row of Up next. The whole row is the press target of
@@ -1022,10 +1026,9 @@ impl AppState {
         match self.np_tabs.tab {
             NpTab::Lyrics => Vec::new(),
             NpTab::UpNext => {
-                let pos = self.queue.position().unwrap_or(0);
-                let upcoming = self.queue.items().get(pos..).unwrap_or(&[]);
-                let mut slots = Self::track_row_slots(upcoming, y0 + 8.0, ROW_PITCH);
-                let auto_y = y0 + 8.0 + upcoming.len() as f32 * ROW_PITCH + 40.0;
+                let items = self.queue.items();
+                let mut slots = Self::track_row_slots(items, y0 + NP_UP_NEXT_PAD, ROW_PITCH);
+                let auto_y = y0 + NP_UP_NEXT_PAD + items.len() as f32 * ROW_PITCH + 48.0;
                 slots.extend(Self::track_row_slots(&self.autoplay, auto_y, ROW_PITCH));
                 slots
             }

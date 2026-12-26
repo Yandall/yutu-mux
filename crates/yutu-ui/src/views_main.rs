@@ -566,42 +566,6 @@ impl AppState {
             .into()
     }
 
-    /// Edge insertion lane: slot 0 before the first row or slot len
-    /// after the last. Transparent hover strips only, never a visible bar:
-    /// the armed lane collapses to zero (the full-row gap marks the target
-    /// instead) and idle lanes stay thin and invisible, so rows never
-    /// restyle mid-drag.
-    pub(crate) fn drop_slot(&self, k: usize) -> iced::Element<'_, Message> {
-        use iced::widget::{container, mouse_area};
-        use iced::Fill;
-        let armed = self.effective_drag_slot() == Some(k);
-        let h = if armed { 0.0 } else { 10.0 };
-        mouse_area(container(
-            iced::widget::Space::new()
-                .height(iced::Length::Fixed(h))
-                .width(Fill),
-        ))
-        .on_enter(Message::DragSlot(k))
-        .into()
-    }
-
-    /// Middle insertion lane: slot `k` (1..=len-1) as a transparent 4px
-    /// hover strip. The armed lane collapses to zero since the gap box
-    /// already marks the target; at rest there are no lanes at all.
-    pub(crate) fn drop_divider(&self, k: usize) -> iced::Element<'_, Message> {
-        use iced::widget::{container, mouse_area};
-        use iced::Fill;
-        let armed = self.effective_drag_slot() == Some(k);
-        let h = if armed { 0.0 } else { 4.0 };
-        mouse_area(container(
-            iced::widget::Space::new()
-                .height(iced::Length::Fixed(h))
-                .width(Fill),
-        ))
-        .on_enter(Message::DragSlot(k))
-        .into()
-    }
-
     /// Main area with the floating side panels stacked above the slot
     /// row (Medium hover expand, Narrow drawers). The layers cover only
     /// the main area, so the player bar below stays usable. A floating
@@ -843,26 +807,7 @@ impl AppState {
         let mut upcoming: Vec<iced::Element<'_, Message>> =
             Vec::with_capacity(if live { 2 * n + 1 } else { n });
         if live {
-            let slot = self.effective_drag_slot();
-            let to = slot.and_then(|s| slot_commit(n, from, s)).unwrap_or(from);
-            let (seq, lanes) = drag_display_order(n, from, to);
-            // Constant full-row gap while live: teleporting the gap must
-            // never change the list height (an eased grow/shrink here
-            // collapses the rows below on every latch around the origin).
-            // Only the position snaps, one row at a time.
-            let gap_h = QUEUE_ROW_H;
-            upcoming.push(self.drop_slot(lanes[0]));
-            for (p, item) in seq.iter().enumerate() {
-                match item {
-                    Some(k) => upcoming.push(self.queue_row(*k)),
-                    None => upcoming.push(drag_gap_box(gap_h)),
-                }
-                if p + 1 < n {
-                    upcoming.push(self.drop_divider(lanes[p + 1]));
-                } else {
-                    upcoming.push(self.drop_slot(lanes[p + 1]));
-                }
-            }
+            upcoming = self.queue_drag_rows(QUEUE_ROW_H, |k| self.queue_row(k));
         } else if self.auto_dragging() {
             // An autoplay song held over the queue: lanes everywhere,
             // a gap where it would land.
@@ -1007,12 +952,9 @@ impl AppState {
             parts.push(
                 scrollable(
                     column![
-                        column(if live {
-                            upcoming
-                        } else {
-                            with_dividers(upcoming)
-                        })
-                        .spacing(0),
+                        // Dividers during drags too: the gap takes the
+                        // held row's place, so the list keeps its height.
+                        column(with_dividers(upcoming)).spacing(0),
                         auto_block,
                     ]
                     .spacing(2)

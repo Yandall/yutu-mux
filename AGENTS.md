@@ -558,7 +558,9 @@
   bottom (hover, a liked one always, `np_fs_heart`). Icon fades use
   `btn_icon_alpha` / `heart_icon_alpha`: the svg tint ignores alpha.
   Autoplay rows drag like queue rows (`auto_drag.rs`, `DragState::auto`):
-  autoplay lanes reorder, queue lanes drop the song into the queue. The
+  autoplay slots reorder, queue slots drop the song into the queue.
+  Up next lists the whole queue (played songs above) and opens
+  scrolled to the current song (`np_up_next_scroll`). The
   song's `next` tabs are read once per song while Now
   Playing shows (`np_tabs_sync`); Comments is grayed out until they say
   the song has comments (server marks the tab unselectable when not).
@@ -586,6 +588,10 @@
   several picks; no hover flyout.
 - Drag-drop queue: grip press + hover target + release-anywhere; ghost row
   + live preview.
+  Queue and autoplay rows pick the drop slot by row half
+  (`half_targets`: top = before, bottom = after) instead of lanes, so
+  rows keep their height and only the gap moves (dividers stay; the
+  gap takes the held row's place). Playlist pages still use lanes.
 - Drag edge auto-scroll: a live (not merely armed) queue or playlist
   drag near the list's top/bottom edge, or past it, scrolls it on the
   `Animate` tick (`drag_edge_speed`, runs even with animations off).

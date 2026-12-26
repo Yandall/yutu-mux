@@ -277,7 +277,7 @@ fn queue_of_three() -> AppState {
 }
 
 #[test]
-fn up_next_lists_the_rest_of_the_queue_then_autoplay() {
+fn up_next_lists_the_whole_queue_then_autoplay() {
     let s = queue_of_three();
     assert_eq!(s.np_tabs.tab, NpTab::UpNext);
     // The tab body alone (the queue panel beside it lists every song).
@@ -287,7 +287,10 @@ fn up_next_lists_the_rest_of_the_queue_then_autoplay() {
         s.np_up_next(),
     );
     assert!(sim.find("Now").is_ok());
-    assert!(sim.find("Played").is_err(), "songs already played stay out");
+    assert!(
+        sim.find("Played").is_ok(),
+        "played songs sit above to scroll back to"
+    );
     assert!(sim.find("Later").is_ok());
     assert!(sim.find("Radio pick").is_ok());
 }
@@ -749,5 +752,43 @@ fn holding_an_autoplay_song_never_shifts_the_rows_below() {
             (y - rest).abs() < 0.5,
             "fullscreen {fullscreen}: {rest} -> {y}"
         );
+    }
+}
+
+#[test]
+fn up_next_opens_scrolled_to_the_current_song() {
+    let mut s = queue_of_three();
+    s.np_tabs.tab = NpTab::Lyrics;
+    let _ = s.update(Message::WindowResized(iced::Size::new(1600.0, 1000.0)));
+    // The current song (second) starts one row down the list.
+    let first = s.np_up_next_top();
+    let _ = s.queue.jump_to(3);
+    assert!(s.np_up_next_top() - first > 2.0 * TRACK_ROW_H);
+    select(&mut s, NpTab::UpNext);
+    assert_eq!(s.np_tabs.tab, NpTab::UpNext);
+}
+
+#[test]
+fn holding_a_queue_song_never_shifts_the_rows_below() {
+    for fullscreen in [true, false] {
+        let mut s = with_autoplay();
+        s.np_fullscreen = fullscreen;
+        if !fullscreen {
+            s.drawer_open = false;
+            s.drawer_anim = 0.0;
+        }
+        let rest = y_of(&s, "Radio three");
+        let _ = s.update(Message::PanelHover(2));
+        let _ = s.update(Message::GlobalPress);
+        // Live over its own spot, then a few rows away.
+        for slot in [2, 0, 4] {
+            let _ = s.update(Message::DragSlot(slot));
+            assert!(s.dragging());
+            let y = y_of(&s, "Radio three");
+            assert!(
+                (y - rest).abs() < 0.5,
+                "fullscreen {fullscreen} slot {slot}: {rest} -> {y}"
+            );
+        }
     }
 }
