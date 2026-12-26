@@ -469,6 +469,12 @@ pub struct AppState {
     /// last tick (`lava.rs`).
     pub(crate) lava_t: f32,
     pub(crate) lava_at: Option<std::time::Instant>,
+    /// Live song visualizer clock (`live_vis.rs`) and its last tick.
+    pub(crate) live_vis_t: f32,
+    pub(crate) live_vis_at: Option<std::time::Instant>,
+    /// A visualizer was drawn in the last main window frame (set by
+    /// the view, gates the clock).
+    pub(crate) live_vis_drawn: std::cell::Cell<bool>,
     /// The main window has focus (the glows only move then).
     pub(crate) main_focused: bool,
     pub(crate) artist_pages_order: Vec<String>,
