@@ -2,10 +2,12 @@
 
 ## Unreleased
 
+## 0.4.1 - 2026-12-26
+
 ### Fixed
 
 - Full screen Now Playing: the player bar stays up while its volume
-  slider is open, so the volume can be changed.
+  slider is open, so the volume can be changed (#243).
 
 ## 0.4.0 - 2026-12-26
 
