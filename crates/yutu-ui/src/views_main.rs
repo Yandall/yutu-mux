@@ -1124,6 +1124,54 @@ impl AppState {
         .into()
     }
 
+    /// Player bar volume: one button (the level's icon) that floats a
+    /// vertical slider card above the bar on hover or press, closing
+    /// once the cursor leaves both (`volume_popup`). The card holds the
+    /// level, the slider and the mute toggle; the wheel over either
+    /// steps the volume. One button wide at every window width, so the
+    /// bar never squeezes a slider (or the title) to nothing.
+    pub(crate) fn volume_button(&self, pad: u16) -> iced::Element<'_, Message> {
+        use iced::widget::{button, column, container, text, vertical_slider};
+        let level = if self.muted { 0.0 } else { self.volume };
+        let face = button(ctrl_box(btn_icon(
+            if self.muted || self.volume <= 0.0 {
+                "volume-x"
+            } else {
+                "volume"
+            },
+            14.0,
+            tk().text_muted,
+        )))
+        .style(icon_hover)
+        // Never fires: the popup takes the press (opens the card); the
+        // handler only gives the button its hover look and hand.
+        .on_press(Message::NoOp)
+        .padding(pad);
+        let card = container(
+            column![
+                text(format!("{}", (level * 100.0).round() as i32))
+                    .size(12)
+                    .color(tk().text_muted),
+                crate::pointing_slider::pointing(
+                    vertical_slider(0.0..=1.0, self.volume, Message::SetVolume)
+                        .step(0.01_f32)
+                        .style(themed_slider)
+                        .height(VOLUME_POPUP_SLIDER_H),
+                ),
+                self.mute_button(),
+            ]
+            .spacing(8)
+            .align_x(iced::alignment::Horizontal::Center),
+        )
+        .style(raised_menu_bg)
+        .padding(iced::Padding::from([10, 6]));
+        let volume = self.volume;
+        crate::volume_popup::volume_popup(face, card)
+            .on_wheel(move |d| Message::SetVolume((volume + d).clamp(0.0, 1.0)))
+            .start_open(crate::volume_popup::snapshot_open())
+            .into()
+    }
+
     /// Mute button + volume slider, right-aligned in whatever width the
     /// parent row leaves, the slider capped at `slider_w`. The cap lives
     /// on an inner container laid out with loose limits: iced hands a
@@ -1238,12 +1286,13 @@ impl AppState {
         // Compact mode tightens everything but keeps every control.
         let tight = mode == PlayerLayout::Compact;
         let art_size = if tight { 32.0 } else { 40.0 };
-        let title_size = if tight { 13 } else { 14 };
-        let (left_part, center_part) = if tight { (3, 4) } else { (2, 3) };
+        let title_size: f32 = if tight { 13.0 } else { 14.0 };
+        // Tight bars give the title a bit more than the transport (whose
+        // buttons still fit), and the right group only its buttons.
+        let (left_part, center_part) = if tight { (5, 4) } else { (2, 3) };
         let transport_gap = if tight { 4.0 } else { 6.0 };
         let pad_side = if tight { 6 } else { 8 };
         let pad_play = if tight { 8 } else { 10 };
-        let volume_w = if tight { 80.0 } else { 120.0 };
         let main_gap = if tight { 8.0 } else { 12.0 };
         let like_button: iced::Element<'_, Message> = match &current {
             Some(t) => {
@@ -1405,14 +1454,13 @@ impl AppState {
             ]
             .spacing(4)
             .align_y(iced::alignment::Vertical::Center);
-            // Transport on the left, volume on the right: one row
-            // instead of two (the slider shrinks first, never the icons).
+            // Transport on the left, the volume button on the right.
             let volume: iced::Element<'_, Message> = if bar.has(BarItem::Volume) {
-                self.volume_group(MINI_VOLUME_W, 6.0, false)
+                self.volume_button(6)
             } else {
                 iced::widget::Space::new().into()
             };
-            let controls = row![transport, volume]
+            let controls = row![transport, iced::widget::Space::new().width(Fill), volume]
                 .spacing(6)
                 .align_y(iced::alignment::Vertical::Center);
             let mut bar_col = iced::widget::Column::new().spacing(6);
@@ -1462,7 +1510,6 @@ impl AppState {
         let est = |i: BarItem| match i {
             BarItem::Art => art_size + 8.0,
             BarItem::Title => 90.0,
-            BarItem::Volume => MUTE_BUTTON_W + 8.0 + 40.0,
             _ => button_w,
         };
         let themed = *bar != yutu_core::theme_style::PlayerBar::default();
@@ -1486,24 +1533,35 @@ impl AppState {
         let kept_left = fit(&bar.left, left_part as f32);
         let kept_center = fit(&bar.center, center_part as f32);
         let kept_right = fit(&bar.right, 2.0);
-        // A volume slider away from its default slot keeps a fixed width,
-        // shrunk to the room its group has beside the other buttons.
-        let fixed_volume_w = {
-            let (group, share) = if kept_right.contains(&BarItem::Volume) {
-                (&kept_right, 2.0)
-            } else if kept_left.contains(&BarItem::Volume) {
-                (&kept_left, left_part as f32)
-            } else {
-                (&kept_center, center_part as f32)
-            };
-            let others: f32 = group
-                .iter()
-                .filter(|i| **i != BarItem::Volume)
-                .map(|i| est(*i))
-                .sum();
-            let room = inner * share / portions - others - MUTE_BUTTON_W - 8.0;
-            room.clamp(40.0, volume_w)
+        // The right group never shrinks below its buttons: past its share
+        // it takes its natural width and the other two split the rest.
+        let right_natural = kept_right
+            .iter()
+            .map(|i| bar_item_width(*i, art_size))
+            .sum::<f32>()
+            + 8.0 * kept_right.len().saturating_sub(1) as f32;
+        let right_share = inner * 2.0 / portions;
+        let right_fixed = tight || right_natural > right_share;
+        let left_w = if right_fixed {
+            (inner - right_natural).max(0.0) * left_part as f32 / (left_part + center_part) as f32
+        } else {
+            inner * left_part as f32 / portions
         };
+        // The title and artist get one line each, cut with "…" to the
+        // room the other left items leave (never wrapped into a tower).
+        let left_others: Vec<BarItem> = kept_left
+            .iter()
+            .copied()
+            .filter(|i| *i != BarItem::Title)
+            .collect();
+        let title_w = (left_w
+            - left_others
+                .iter()
+                .map(|i| bar_item_width(*i, art_size))
+                .sum::<f32>()
+            - 8.0 * left_others.len() as f32
+            - 4.0)
+            .max(24.0);
         let mut like_slot = Some(like_button);
         let mut shuffle_slot = Some(shuffle_button);
         let mut item = |it: BarItem| -> Option<iced::Element<'_, Message>> {
@@ -1516,19 +1574,29 @@ impl AppState {
                         .into(),
                 },
                 BarItem::Title => {
+                    let artist_line =
+                        fit_lines_font(&artist, title_w, 12.0, 1, crate::fonts::medium_font());
                     let artist_el: iced::Element<'_, Message> = match &current {
-                        Some(t) => button(btn_text(artist.clone(), 12).color(tk().text_muted))
-                            .style(row_click)
-                            .on_press(Message::OpenTrackArtist(t.id.clone()))
-                            .padding(0)
+                        Some(t) => button(
+                            btn_text(artist_line, 12)
+                                .color(tk().text_muted)
+                                .wrapping(Wrapping::None),
+                        )
+                        .style(row_click)
+                        .on_press(Message::OpenTrackArtist(t.id.clone()))
+                        .padding(0)
+                        .into(),
+                        None => text(artist_line)
+                            .size(12)
+                            .color(tk().text_muted)
+                            .wrapping(Wrapping::None)
                             .into(),
-                        None => text(artist.clone()).size(12).color(tk().text_muted).into(),
                     };
                     column![
-                        text(title.clone())
+                        text(fit_lines(&title, title_w, title_size, 1))
                             .size(title_size)
                             .width(Fill)
-                            .wrapping(Wrapping::WordOrGlyph),
+                            .wrapping(Wrapping::None),
                         artist_el,
                     ]
                     .spacing(1)
@@ -1558,24 +1626,7 @@ impl AppState {
                     .on_press(Message::Stop)
                     .padding(pad_side)
                     .into(),
-                // First on the right (the default) it stretches and gives
-                // up width on tight bars; anywhere else it keeps its size
-                // so the controls beside it stay close.
-                BarItem::Volume if bar.right.first() == Some(&BarItem::Volume) => {
-                    self.volume_group(volume_w, 8.0, true)
-                }
-                BarItem::Volume => container(
-                    row![
-                        self.mute_button(),
-                        pointing_slider(0.0..=1.0, self.volume, Message::SetVolume)
-                            .step(0.01_f32)
-                            .style(themed_slider)
-                            .width(iced::Length::Fixed(fixed_volume_w)),
-                    ]
-                    .spacing(8)
-                    .align_y(iced::alignment::Vertical::Center),
-                )
-                .into(),
+                BarItem::Volume => self.volume_button(7),
                 // Builds without casting have no button to show.
                 #[cfg(feature = "cast")]
                 BarItem::Cast => self.cast_button(),
@@ -1680,16 +1731,19 @@ impl AppState {
                 row![
                     container(left_boxed).width(iced::Length::FillPortion(left_part)),
                     center_col,
-                    // Right-aligned group: on a tight bar only the volume
-                    // slider gives up width (capped at its normal size),
-                    // so the other icons never shrink.
+                    // Right-aligned group: its share of the bar, or its
+                    // buttons' own width once the share is too small.
                     container(
                         iced::widget::Row::with_children(right_items)
                             .spacing(8)
                             .align_y(iced::alignment::Vertical::Center)
                     )
                     .align_x(iced::alignment::Horizontal::Right)
-                    .width(iced::Length::FillPortion(2)),
+                    .width(if right_fixed {
+                        iced::Length::Fixed(right_natural)
+                    } else {
+                        iced::Length::FillPortion(2)
+                    }),
                 ]
                 .spacing(main_gap)
                 .align_y(iced::alignment::Vertical::Center),
@@ -5626,6 +5680,21 @@ impl AppState {
 /// The player bar's like control: the heart, then a vertical `⋮` that
 /// opens the current song's context menu (same menu as right-clicking
 /// a row), so both always travel together in the `Like` slot.
+/// Laid-out width of one player bar item beside the title (the title
+/// fills the rest): art, the heart + menu pair, or one icon button.
+fn bar_item_width(item: yutu_core::theme_style::BarItem, art_size: f32) -> f32 {
+    use yutu_core::theme_style::BarItem;
+    match item {
+        BarItem::Art => art_size,
+        // Heart and menu: two 30px buttons, 2px apart.
+        BarItem::Like => 62.0,
+        BarItem::Title => 0.0,
+        BarItem::Play => 38.0,
+        // `ctrl_box` (18px) plus 7px padding per side.
+        _ => 32.0,
+    }
+}
+
 fn with_bar_more<'a>(heart: iced::Element<'a, Message>, id: &str) -> iced::Element<'a, Message> {
     use iced::widget::{button, row};
     let more = button(ctrl_box(btn_icon(
