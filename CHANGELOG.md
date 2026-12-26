@@ -217,6 +217,7 @@
   so you can watch the video itself.
 - Playing a song from an album page queues the whole album: earlier
   songs sit behind it, so Previous reaches them (#231).
+- Clear queue keeps the song that is playing and removes only the rest.
 - Long translations no longer break buttons in two: the update and
   playlist dialogs keep each label on one line in every language.
 - Open or Close in the mini player now brings the main window back out

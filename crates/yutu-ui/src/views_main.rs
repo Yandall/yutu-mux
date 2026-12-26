@@ -963,11 +963,13 @@ impl AppState {
                         .color(tk().text_muted)
                         .width(Fill),
                     self.queue_saveable().then(|| self.save_queue_button()),
-                    button(pill_label(self.language.clear_queue(self.queue.len())))
-                        .style(ghost_button)
-                        .on_press(Message::QueueClear)
-                        .padding([12, 16])
-                        .height(iced::Length::Fixed(PILL_H)),
+                    button(pill_label(
+                        self.language.clear_queue(self.clearable_queue_len())
+                    ))
+                    .style(ghost_button)
+                    .on_press(Message::QueueClear)
+                    .padding([12, 16])
+                    .height(iced::Length::Fixed(PILL_H)),
                 ]
                 .spacing(8)
                 .align_y(iced::alignment::Vertical::Center)
