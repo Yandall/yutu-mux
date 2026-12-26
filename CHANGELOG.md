@@ -232,6 +232,8 @@
 
 ### Fixed
 
+- The account menu and the playlist sort menu now cast a drop shadow,
+  like the other menus.
 - Player bar on narrow windows: the song title and artist stay on one
   line (cut with "…") instead of breaking letter by letter (#238).
 
