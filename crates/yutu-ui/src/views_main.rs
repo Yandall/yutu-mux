@@ -4416,43 +4416,18 @@ impl AppState {
                             column(rows).spacing(2).into()
                         }
                     } else if sort == PlaylistSort::Manual && ordered.len() >= 2 {
-                        let len = ordered.len();
-                        let from = self.pl_drag.map(|d| d.from).unwrap_or(0);
-                        let live = self.pl_dragging()
-                            && self.pl_drag_id.as_deref() == Some(pid.as_str())
-                            && from < len;
-                        if live {
-                            let slot = self.pl_effective_slot(len);
-                            let to = slot.and_then(|s| slot_commit(len, from, s)).unwrap_or(from);
-                            let (seq, lanes) = drag_display_order(len, from, to);
-                            // Constant full-row gap like the queue: a
-                            // teleporting gap must never resize the list.
-                            let gap_h = TRACK_ROW_H;
-                            let mut items: Vec<iced::Element<'_, Message>> =
-                                Vec::with_capacity(2 * len + 1);
-                            items.push(self.pl_drop_slot(len, lanes[0]));
-                            for (p, item) in seq.iter().enumerate() {
-                                match item {
-                                    Some(k) => {
-                                        items.push(self.playlist_manual_row(&pid, &ordered[*k], *k))
-                                    }
-                                    None => items.push(drag_gap_box(gap_h)),
-                                }
-                                if p + 1 < len {
-                                    items.push(self.pl_drop_divider(len, lanes[p + 1]));
-                                } else {
-                                    items.push(self.pl_drop_slot(len, lanes[p + 1]));
-                                }
-                            }
-                            iced::widget::Column::with_children(items).spacing(0).into()
-                        } else {
-                            let rows: Vec<iced::Element<'_, Message>> = ordered
-                                .iter()
-                                .enumerate()
-                                .map(|(i, t)| self.playlist_manual_row(&pid, t, i))
-                                .collect();
-                            column(rows).spacing(2).into()
-                        }
+                        // Same drag rows as the queue (row halves, the
+                        // held row's gap; nothing shifts).
+                        let rows = self.drag_list_rows(
+                            DragList::Playlist {
+                                len: ordered.len(),
+                                held_here: self.pl_drag_id.as_deref() == Some(pid.as_str()),
+                            },
+                            TRACK_ROW_H,
+                            TRACK_ROW_H,
+                            |k| self.playlist_manual_row(&pid, &ordered[k], k),
+                        );
+                        column(rows).spacing(2).into()
                     } else {
                         let rows: Vec<iced::Element<'_, Message>> = ordered
                             .iter()

@@ -588,11 +588,12 @@
   several picks; no hover flyout.
 - Drag-drop queue: grip press + hover target + release-anywhere; ghost row
   + live preview.
-  Queue and autoplay lists render through one builder
+  Queue, autoplay and playlist lists render through one builder
   (`drag_list_rows`, `DragList`): rows pick the drop slot by row half
   (`half_targets`: top = before, bottom = after) instead of lanes, so
   rows keep their height and only the gap moves (dividers stay; the
-  gap takes the held row's place). Playlist pages still use lanes.
+  gap takes the held row's place). Manual-order playlist pages use
+  the same builder (`DragList::Playlist`, their own `pl_drag`).
 - Drag edge auto-scroll: a live (not merely armed) queue or playlist
   drag near the list's top/bottom edge, or past it, scrolls it on the
   `Animate` tick (`drag_edge_speed`, runs even with animations off).

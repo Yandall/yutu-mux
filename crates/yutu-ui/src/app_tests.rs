@@ -2229,6 +2229,43 @@ fn settings_select_menus_open_pick_and_dismiss() {
 }
 
 #[test]
+fn playlist_manual_drag_never_shifts_the_rows_below() {
+    let mut s = test_state();
+    let size = iced::Size::new(1280.0, 800.0);
+    let _ = s.update(Message::WindowResized(size));
+    let ids = ["t0", "t1", "t2", "t3"];
+    for id in ids {
+        let t = mk_track(id, &format!("Song {id}"), "A");
+        s.catalog.insert(t.id.clone(), t);
+    }
+    let _ = s.update(Message::CreatePlaylist("Gym".into()));
+    let pid = "u1".to_string();
+    for tid in ids {
+        let _ = s.update(Message::AddToPlaylist {
+            playlist_id: pid.clone(),
+            track_id: tid.into(),
+        });
+    }
+    let _ = s.update(Message::OpenPlaylist(pid.clone()));
+    let y = |s: &AppState| {
+        let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), size, s.view());
+        sim.find("Song t3").expect("last row").bounds().y
+    };
+    let rest = y(&s);
+    let _ = s.update(Message::PlDragStart {
+        playlist_id: pid.clone(),
+        index: 0,
+    });
+    // Live over its own spot, then further down: the gap takes the held
+    // row's place, rows keep their height (row halves, no lanes).
+    for slot in [0, 2] {
+        let _ = s.update(Message::PlDragSlot(slot));
+        let live = y(&s);
+        assert!((live - rest).abs() < 0.5, "slot {slot}: {rest} -> {live}");
+    }
+}
+
+#[test]
 fn playlist_manual_drag_reorders_and_persists() {
     let mut s = test_state();
     for t in ["t0", "t1", "t2"].iter().map(|id| mk_track(id, id, "A")) {

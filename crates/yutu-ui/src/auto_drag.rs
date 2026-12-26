@@ -108,8 +108,9 @@ impl AppState {
         stack![row, column![half(top), half(bottom)]].into()
     }
 
-    /// The rows of one draggable list (queue or autoplay), shared by
-    /// the queue panel and Up next so both lists drag the same way:
+    /// The rows of one draggable list (queue, autoplay or a playlist
+    /// page in Manual order), shared by every place that draws them so
+    /// all lists drag the same way:
     /// - At rest, or with the press only armed: the rows as they are.
     /// - Live: every row splits into two invisible hover halves (top =
     ///   before it, bottom = after it, `half_targets`) that send this
@@ -139,11 +140,22 @@ impl AppState {
                 Message::AutoDragSlot,
                 self.effective_auto_slot(),
             ),
+            DragList::Playlist { len, .. } => {
+                (len, Message::PlDragSlot, self.pl_effective_slot(len))
+            }
         };
-        let Some(d) = self.drag.filter(|d| d.live) else {
+        // A playlist page has its own drag (one list, nothing arrives).
+        let held = match list {
+            DragList::Playlist { held_here, .. } => self.pl_drag.filter(|d| d.live && held_here),
+            _ => self.drag.filter(|d| d.live),
+        };
+        let Some(d) = held else {
             return (0..len).map(row).collect();
         };
-        let from_here = d.auto == (list == DragList::Autoplay);
+        let from_here = match list {
+            DragList::Playlist { .. } => true,
+            _ => d.auto == (list == DragList::Autoplay),
+        };
         let seq: Vec<Option<usize>> = if from_here && d.from < len {
             let to = target
                 .and_then(|s| slot_commit(len, d.from, s))
@@ -174,9 +186,15 @@ impl AppState {
     }
 }
 
-/// The two draggable lists ([`AppState::drag_list_rows`]).
+/// The draggable lists ([`AppState::drag_list_rows`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum DragList {
     Queue,
     Autoplay,
+    /// A playlist page in Manual order, `len` songs; `held_here` when
+    /// the playlist drag belongs to this page.
+    Playlist {
+        len: usize,
+        held_here: bool,
+    },
 }

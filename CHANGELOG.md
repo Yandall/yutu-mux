@@ -199,8 +199,8 @@
 - Clicking blank space inside a menu or dialog no longer closes it (#222).
 - Song menus no longer offer Play now for the song already playing (#222).
 - Full screen Now Playing hides the player bar while you drag a song (#222).
-- Dragging a queue song is steadier: rows no longer shift under the
-  cursor and the drop spot follows it more closely (#222).
+- Dragging a song in the queue or a playlist is steadier: rows no
+  longer shift under the cursor and the drop spot follows it (#222).
 - Lower memory use: with romaji on, the Japanese dictionary is only
   open while new lyrics are romanized (up to ~115 MB less).
 - Lower memory use with Japanese or styled song titles: missing
