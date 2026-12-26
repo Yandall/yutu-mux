@@ -319,6 +319,9 @@ pub struct AppState {
     pub(crate) windowed_size: Option<iced::Size>,
     /// Fullscreen hover player bar slide 0 (hidden) .. 1 (shown).
     pub(crate) np_fs_bar: f32,
+    /// The player bar's volume card is open: it keeps the fullscreen
+    /// hover bar up while the cursor travels to the card above it.
+    pub(crate) volume_popup_open: bool,
     /// Fullscreen top controls reveal, 0..1 (`np_fs_top_target`).
     pub(crate) np_fs_top: f32,
     /// Fullscreen Song / Video switch and hero heart reveals, 0..1.

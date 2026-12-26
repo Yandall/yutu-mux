@@ -19398,6 +19398,33 @@ fn now_playing_fullscreen_bar_slides_on_hover() {
 }
 
 #[test]
+fn fullscreen_bar_stays_up_while_its_volume_card_is_open() {
+    // The volume card floats above the bar's reveal band: reaching it
+    // must not slide the bar (and the card with it) away.
+    let mut s = test_state();
+    let size = iced::Size::new(1280.0, 800.0);
+    let _ = s.update(Message::WindowResized(size));
+    s.queue.push(mk_track("m1", "T", "A"));
+    let _ = s.update(Message::ToggleNpFullscreen);
+    settle(&mut s);
+    let _ = s.update(Message::CursorMoved(iced::Point::new(1200.0, 790.0)));
+    settle(&mut s);
+    assert_eq!(s.np_fs_bar, 1.0);
+    let _ = s.update(Message::VolumePopupOpen(true));
+    let _ = s.update(Message::CursorMoved(iced::Point::new(1200.0, 550.0)));
+    settle(&mut s);
+    assert_eq!(s.np_fs_bar, 1.0, "the bar left with the card open");
+    let _ = s.update(Message::VolumePopupOpen(false));
+    settle(&mut s);
+    assert_eq!(s.np_fs_bar, 0.0);
+    // A card left open across a fullscreen switch never pins the bar.
+    let _ = s.update(Message::VolumePopupOpen(true));
+    let _ = s.update(Message::ToggleNpFullscreen);
+    let _ = s.update(Message::ToggleNpFullscreen);
+    assert!(!s.volume_popup_open);
+}
+
+#[test]
 fn fullscreen_keys_toggle() {
     use iced::keyboard::{key::Named, Key, Modifiers};
     for key in [Key::Character("f".into()), Key::Named(Named::F11)] {

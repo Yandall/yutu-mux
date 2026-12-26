@@ -5,8 +5,9 @@
 //! gap between them counts as inside, so the cursor can travel up),
 //! never mid-drag: a drag that wanders off keeps the card until the
 //! release. Esc closes it too. The wheel over either changes the
-//! volume. Open state is the widget's own (pure hover UI, no app
-//! state): the bar keeps one fixed button wide at every window width.
+//! volume. Open state is the widget's own (the bar keeps one fixed
+//! button wide at every window width); `on_toggle` reports it, so the
+//! fullscreen hover bar stays up while the card is open.
 
 use iced::advanced::layout::{self, Layout, Node};
 use iced::advanced::mouse;
@@ -44,6 +45,7 @@ pub(crate) struct VolumePopup<'a, Message> {
     face: Element<'a, Message>,
     card: Element<'a, Message>,
     on_wheel: Option<Box<dyn Fn(f32) -> Message + 'a>>,
+    on_toggle: Option<Box<dyn Fn(bool) -> Message + 'a>>,
     start_open: bool,
 }
 
@@ -63,6 +65,7 @@ pub(crate) fn volume_popup<'a, Message: 'a>(
         face: face.into(),
         card: card.into(),
         on_wheel: None,
+        on_toggle: None,
         start_open: false,
     }
 }
@@ -72,6 +75,13 @@ impl<'a, Message> VolumePopup<'a, Message> {
     #[must_use]
     pub(crate) fn on_wheel(mut self, f: impl Fn(f32) -> Message + 'a) -> Self {
         self.on_wheel = Some(Box::new(f));
+        self
+    }
+
+    /// Message when the card opens (`true`) or closes (`false`).
+    #[must_use]
+    pub(crate) fn on_toggle(mut self, f: impl Fn(bool) -> Message + 'a) -> Self {
+        self.on_toggle = Some(Box::new(f));
         self
     }
 
@@ -209,6 +219,9 @@ impl<'a, Message: 'a> widget::Widget<Message, iced::Theme, iced::Renderer>
         match event {
             Event::Mouse(mouse::Event::CursorMoved { .. }) if over && !state.open => {
                 state.open = true;
+                if let Some(f) = &self.on_toggle {
+                    shell.publish(f(true));
+                }
                 shell.invalidate_layout();
                 shell.request_redraw();
             }
@@ -219,6 +232,9 @@ impl<'a, Message: 'a> widget::Widget<Message, iced::Theme, iced::Renderer>
                 if over && !state.open =>
             {
                 state.open = true;
+                if let Some(f) = &self.on_toggle {
+                    shell.publish(f(true));
+                }
                 shell.invalidate_layout();
                 shell.request_redraw();
             }
@@ -283,6 +299,7 @@ impl<'a, Message: 'a> widget::Widget<Message, iced::Theme, iced::Renderer>
                 tree: kids.next()?,
                 state,
                 on_wheel: self.on_wheel.as_deref(),
+                on_toggle: self.on_toggle.as_deref(),
                 face: Rectangle::new(position, layout.bounds().size()),
             })))
         } else {
@@ -301,6 +318,7 @@ struct CardOverlay<'a, 'b, Message> {
     tree: &'b mut Tree,
     state: &'b mut State,
     on_wheel: Option<&'b (dyn Fn(f32) -> Message + 'a)>,
+    on_toggle: Option<&'b (dyn Fn(bool) -> Message + 'a)>,
     face: Rectangle,
 }
 
@@ -308,6 +326,9 @@ impl<Message> CardOverlay<'_, '_, Message> {
     fn close(&mut self, shell: &mut Shell<'_, Message>) {
         self.state.open = false;
         self.state.dragging = false;
+        if let Some(f) = self.on_toggle {
+            shell.publish(f(false));
+        }
         shell.invalidate_layout();
         shell.request_redraw();
     }
@@ -502,6 +523,7 @@ mod tests {
     enum Msg {
         Face,
         Volume(f32),
+        Open(bool),
     }
 
     /// A volume button low in a 400x400 window, its card closed.
@@ -515,7 +537,8 @@ mod tests {
             ])
             .padding(10),
         )
-        .on_wheel(Msg::Volume);
+        .on_wheel(Msg::Volume)
+        .on_toggle(Msg::Open);
         let root = container(popup)
             .padding(iced::Padding::default().top(300.0).left(150.0))
             .width(Length::Fill)
@@ -555,6 +578,8 @@ mod tests {
         assert!(is_open(&mut sim));
         move_to(&mut sim, Point::new(20.0, 20.0));
         assert!(!is_open(&mut sim));
+        let msgs: Vec<Msg> = sim.into_messages().collect();
+        assert_eq!(msgs, vec![Msg::Open(true), Msg::Open(false)]);
     }
 
     #[test]
@@ -572,7 +597,7 @@ mod tests {
         ))]);
         assert!(is_open(&mut sim), "the click closed the card");
         let msgs: Vec<Msg> = sim.into_messages().collect();
-        assert_eq!(msgs, vec![Msg::Face]);
+        assert_eq!(msgs, vec![Msg::Open(true), Msg::Face]);
     }
 
     #[test]
@@ -606,7 +631,10 @@ mod tests {
         let _ = sim.tap_key(keyboard::Key::Named(keyboard::key::Named::Escape));
         assert!(!is_open(&mut sim));
         let msgs: Vec<Msg> = sim.into_messages().collect();
-        assert_eq!(msgs, vec![Msg::Volume(WHEEL_STEP)]);
+        assert_eq!(
+            msgs,
+            vec![Msg::Open(true), Msg::Volume(WHEEL_STEP), Msg::Open(false)]
+        );
     }
 
     #[test]

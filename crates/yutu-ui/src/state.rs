@@ -793,6 +793,8 @@ pub enum Message {
     /// Dislike ("don't recommend"): toggles `like/dislike` server-side.
     Dislike(String),
     SetVolume(f32),
+    /// The player bar's volume card opened (true) or closed (false).
+    VolumePopupOpen(bool),
     ToggleMute,
     QueueClear,
     OpenArtist(String),

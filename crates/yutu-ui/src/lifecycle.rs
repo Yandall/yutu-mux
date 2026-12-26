@@ -169,6 +169,7 @@ impl AppState {
             np_window_full: false,
             windowed_size: None,
             np_fs_bar: 0.0,
+            volume_popup_open: false,
             np_fs_top: 1.0,
             np_fs_face: 1.0,
             np_fs_heart: 0.0,
