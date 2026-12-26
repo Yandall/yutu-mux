@@ -19682,6 +19682,8 @@ fn a_romaji_job_never_overwrites_the_providers_romanization() {
     assert_eq!(s.romaji_line("夜"), Some("yoru"));
 }
 
+/// Public playlists fetch their songs (online builds only).
+#[cfg(feature = "innertube")]
 #[test]
 fn public_playlist_menu_queues_plays_next_and_adds_to_playlist() {
     use crate::save_to_playlist::{SaveMsg, SaveTarget};
