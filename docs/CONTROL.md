@@ -69,6 +69,7 @@ yutu-mux ctl info artist UCiMhD4jzUqG-IgPzUmmytRQ   # artist info (album <id> to
 yutu-mux ctl info show                   # what the open info dialog loaded
 yutu-mux ctl save-to                     # Add to playlist dialog for the song playing
 yutu-mux ctl save-to add "Night chill"   # add it to a playlist (id or title; remove too)
+yutu-mux ctl save-to new "Gym mix"       # new playlist already holding it
 yutu-mux ctl save-to show                # the dialog's playlists and what is saved
 yutu-mux ctl sign-in                     # open the Sign in with Google window
 yutu-mux ctl search-history              # recent searches under the empty box

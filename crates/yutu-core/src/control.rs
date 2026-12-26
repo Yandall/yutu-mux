@@ -274,6 +274,8 @@ pub enum SaveToArg {
     Filter(String),
     Add(String),
     Remove(String),
+    /// Create a playlist holding the dialog's target.
+    New(String),
     /// The open dialog's state (target, filter, playlists).
     Show,
     Close,
@@ -392,6 +394,7 @@ UI:
   save-to album <id>       Add to playlist dialog for an album
   save-to filter [text]    search the open dialog's playlists
   save-to add|remove <playlist>      press a row (playlist id or title)
+  save-to new <title>      new playlist holding the dialog's song or album
   save-to show|close       the open dialog's playlists, or close it
   quit                     save the session and close the app
 
@@ -706,13 +709,15 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
                     SaveToArg::Song(args.get(2).map(|s| s.to_string()).filter(|s| !s.is_empty()))
                 }
                 Some("filter" | "search") => SaveToArg::Filter(args[2..].join(" ")),
-                Some(kind @ ("album" | "add" | "remove")) => {
+                Some(kind @ ("album" | "add" | "remove" | "new")) => {
                     let what = args[2..].join(" ").trim().to_string();
                     if what.is_empty() {
                         return Err(format!(
                             "missing {}",
                             if kind == "album" {
                                 "album id"
+                            } else if kind == "new" {
+                                "playlist title"
                             } else {
                                 "playlist"
                             }
@@ -721,6 +726,7 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
                     match kind {
                         "album" => SaveToArg::Album(what),
                         "add" => SaveToArg::Add(what),
+                        "new" => SaveToArg::New(what),
                         _ => SaveToArg::Remove(what),
                     }
                 }
@@ -728,7 +734,7 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
                 Some("close") => SaveToArg::Close,
                 Some(other) => {
                     return Err(format!(
-                        "unknown save-to action `{other}` (song|album|filter|add|remove|show|close)"
+                        "unknown save-to action `{other}` (song|album|filter|add|remove|new|show|close)"
                     ))
                 }
             },
@@ -1023,6 +1029,11 @@ mod tests {
             parse_command(&words("save-to remove u3")),
             Ok(Command::SaveTo(SaveToArg::Remove("u3".into())))
         );
+        assert_eq!(
+            parse_command(&words("save-to new Gym mix")),
+            Ok(Command::SaveTo(SaveToArg::New("Gym mix".into())))
+        );
+        assert!(parse_command(&words("save-to new")).is_err());
         assert_eq!(
             parse_command(&words("save-to filter")),
             Ok(Command::SaveTo(SaveToArg::Filter(String::new())))
