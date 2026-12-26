@@ -9,7 +9,9 @@
 //!   - The mini player stands in for the main window: opening it
 //!     closes the main window (never minimize or hide: Wayland can
 //!     restore neither), app state stays. Open and Close both reopen
-//!     it, so the app is never left windowless.
+//!     it, so the app is never left windowless. Windows only: the main
+//!     window minimizes instead ([`MiniPlatform::minimizes_main`]), so
+//!     Close leaves it minimized on the taskbar.
 //!   - Close reopens the main window without raising it (macOS hands
 //!     activation to the app behind it and waits for that first, see
 //!     [`MiniPlatform::yield_on_close`]); Open brings it forward.
@@ -395,6 +397,14 @@ impl MiniPlatform {
     /// is the capsule alone, with Windows 11 rounded corners, and the
     /// Open/Close chips replace the title in the header row on hover.
     pub(crate) fn opaque_window(self) -> bool {
+        self == Self::Windows
+    }
+
+    /// Windows: the main window minimizes while the mini player is up
+    /// instead of closing. A reopened window always comes up in front
+    /// there, so Close would raise it; a minimized one stays on the
+    /// taskbar until Open (or the taskbar button) restores it.
+    pub(crate) fn minimizes_main(self) -> bool {
         self == Self::Windows
     }
 
@@ -1155,6 +1165,11 @@ impl AppState {
 
     /// Open the mini player (focus it when it is already open).
     pub(crate) fn open_mini_player(&mut self) -> iced::Task<Message> {
+        self.open_mini_player_on(MiniPlatform::detect())
+    }
+
+    /// [`Self::open_mini_player`] on a given platform (tests pick one).
+    pub(crate) fn open_mini_player_on(&mut self, platform: MiniPlatform) -> iced::Task<Message> {
         if let Some(mini) = self.mini {
             return iced::window::gain_focus(mini.id);
         }
@@ -1162,7 +1177,6 @@ impl AppState {
         // video's picture-in-picture window.
         let close_pip = self.set_video_pip(false);
         let lyrics = self.mini_lyrics_pref;
-        let platform = MiniPlatform::detect();
         // Centered on the main window (only client positions go to the
         // window settings: Hyprland's are layout coordinates, and
         // Wayland ignores them anyway).
@@ -1228,8 +1242,14 @@ impl AppState {
         // The mini player stands in for the app: the main window closes
         // once the mini one is up (after Hyprland centered it on the
         // main window). Closed, not minimized or hidden: Wayland can
-        // neither restore a minimized window nor hide one.
-        let open = open.chain(self.close_main_for_mini());
+        // neither restore a minimized window nor hide one. Windows
+        // minimizes it instead (`minimizes_main`).
+        let stand_in = if platform.minimizes_main() {
+            self.minimize_main_for_mini()
+        } else {
+            self.close_main_for_mini()
+        };
+        let open = open.chain(stand_in);
         let mut tasks = vec![close_pip, open];
         // The ring shows the hero cover (sharp at any scale): warm it
         // when a restored session never started the track.
@@ -1536,6 +1556,13 @@ impl AppState {
         iced::window::is_maximized(main).then(move |max| {
             iced::Task::done(Message::MainMaximized(max)).chain(iced::window::close(main))
         })
+    }
+
+    /// Windows: minimize the main window while the mini player stands
+    /// in for it (Close leaves it so, Open restores it).
+    fn minimize_main_for_mini(&self) -> iced::Task<Message> {
+        self.main_window
+            .map_or_else(iced::Task::none, |main| iced::window::minimize(main, true))
     }
 
     /// Open the main window again where it was: same size and

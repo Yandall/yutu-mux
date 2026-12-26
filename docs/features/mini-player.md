@@ -10,7 +10,10 @@ The second, always-on-top pill window. Read before changing this area.
   frameless, transparent, always-on-top window that stands in for
   the main one: opening it **closes** the main window
   (`close_main_for_mini`, `main_closed`; never minimize or hide:
-  Wayland can do neither), all app state stays. Open
+  Wayland can do neither), all app state stays. Windows only
+  (`MiniPlatform::minimizes_main`): the main window minimizes instead,
+  since a reopened window always comes up in front there; Close then
+  leaves it minimized and Open restores and focuses it. Open
   (`restore_from_mini`) closes the mini and reopens the main window
   (same size, maximized state, position where clients may place
   windows); the mini's Close (`close_mini_behind`, also a mini

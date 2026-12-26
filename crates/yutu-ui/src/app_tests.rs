@@ -14911,6 +14911,30 @@ fn mini_player_closes_the_main_window_and_open_brings_it_back() {
 }
 
 #[test]
+fn windows_mini_player_minimizes_the_main_window_and_close_keeps_it_so() {
+    use crate::mini_player::MiniPlatform;
+    let mut s = test_state();
+    let main = iced::window::Id::unique();
+    s.main_window = Some(main);
+    s.window = Some(iced::Size::new(1000.0, 700.0));
+    let _ = s.open_mini_player_on(MiniPlatform::Windows);
+    assert!(s.mini.is_some());
+    // Minimized, not closed: the same window stays.
+    assert!(!s.main_closed);
+    assert_eq!(s.main_window, Some(main));
+    // Close: only the mini player goes, no new main window opens.
+    let _ = s.update(Message::MiniClose);
+    assert!(s.mini.is_none());
+    assert!(!s.main_closed);
+    assert_eq!(s.main_window, Some(main));
+    // Open: the same window comes back (restored and focused).
+    let _ = s.open_mini_player_on(MiniPlatform::Windows);
+    let _ = s.update(Message::MiniRestore);
+    assert!(s.mini.is_none());
+    assert_eq!(s.main_window, Some(main));
+}
+
+#[test]
 fn mini_player_open_and_close_leave_fullscreen() {
     let mut s = test_state();
     s.main_window = Some(iced::window::Id::unique());
