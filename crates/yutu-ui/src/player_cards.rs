@@ -228,8 +228,10 @@ impl AppState {
                 .height(iced::Length::Fixed(ROW_ART))
             ]
             .into()
-        } else {
+        } else if busy {
             self.thumb(t)
+        } else {
+            self.live_art(self.thumb(t), &t.id, ROW_ART)
         };
         row_button(art)
             .style(row_click)
@@ -345,7 +347,8 @@ impl AppState {
     /// and artist, so rows carry neither (YouTube Music style). The
     /// track number turns into a play button on hover and stands in
     /// for the art press target; the title plays too. The live song
-    /// shows a speaker in place of its number and an accent title.
+    /// shows the visualizer bars in place of its number and an accent
+    /// title.
     pub(crate) fn album_track_row(
         &self,
         t: &Track,
@@ -363,7 +366,7 @@ impl AppState {
         let num: iced::Element<'_, Message> = if hovered {
             icon("play", 14.0, tk().text)
         } else if live {
-            icon("volume", 14.0, tk().accent)
+            self.live_row_bars(14.0)
         } else {
             text(format!("{n}")).size(13).color(tk().text_muted).into()
         };

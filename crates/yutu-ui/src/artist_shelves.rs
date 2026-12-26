@@ -171,17 +171,19 @@ impl AppState {
             }
             _ => None,
         };
+        let art = self.art_or_artist(
+            art.as_deref(),
+            HOME_PICK_ART,
+            item.kind == ShelfItemKind::Artist,
+        );
+        // Songs (video ids) show the live visualizer while they play.
+        let art = if item.kind == ShelfItemKind::Video {
+            self.live_art(art, &item.id, HOME_PICK_ART)
+        } else {
+            art
+        };
         self.home_card(
-            self.pending_art(
-                self.art_or_artist(
-                    art.as_deref(),
-                    HOME_PICK_ART,
-                    item.kind == ShelfItemKind::Artist,
-                ),
-                busy,
-                HOME_PICK_ART,
-                24.0,
-            ),
+            self.pending_art(art, busy, HOME_PICK_ART, 24.0),
             item.title.clone(),
             item.subtitle.clone(),
             linked_artist,
