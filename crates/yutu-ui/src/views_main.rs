@@ -155,7 +155,7 @@ impl AppState {
         mouse_area(
             container(
                 row![
-                    self.thumb(t),
+                    self.live_art(self.thumb(t), &t.id, ROW_ART),
                     row_button(Self::btn_track_text_single(
                         &t.title,
                         &t.artist,
@@ -3332,7 +3332,11 @@ impl AppState {
                             mouse_area(
                                 row_button(
                                     column![
-                                        self.thumb_hero(t, HOME_PICK_ART),
+                                        self.live_art(
+                                            self.thumb_hero(t, HOME_PICK_ART),
+                                            &t.id,
+                                            HOME_PICK_ART,
+                                        ),
                                         column![
                                             btn_text(
                                                 truncate_title(&t.title, CARD_TITLE_CHARS),
@@ -4451,6 +4455,8 @@ impl AppState {
     pub fn view(&self) -> iced::Element<'_, Message> {
         #[cfg(feature = "debug-panel")]
         let t0 = std::time::Instant::now();
+        // Visualizers drawn in this frame set it again (`live_vis.rs`).
+        self.live_vis_drawn.set(false);
         let el = self.view_inner();
         #[cfg(feature = "debug-panel")]
         self.view_build_ms.set(t0.elapsed().as_secs_f32() * 1000.0);

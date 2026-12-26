@@ -1731,6 +1731,26 @@ fn save_dialog_opens_from_the_song_menu_and_esc_closes_it() {
 }
 
 #[test]
+fn save_dialog_top_right_x_closes_it() {
+    use crate::save_to_playlist::{SaveMsg, SaveTarget, SAVE_CLOSE_ID};
+    let mut s = test_state();
+    let _ = s.update(Message::Save(SaveMsg::Open(SaveTarget::Song("m1".into()))));
+    let mut sim = iced_test::Simulator::with_size(
+        iced::Settings::default(),
+        iced::Size::new(1280.0, 800.0),
+        s.view(),
+    );
+    // No footer button any more: the X is the one close control.
+    assert!(sim.find("Done").is_err());
+    let _ = sim.click(iced::widget::Id::new(SAVE_CLOSE_ID));
+    for m in sim.into_messages() {
+        let _ = s.update(m);
+    }
+    assert!(s.save.open.is_none());
+    assert!(!s.modal_open());
+}
+
+#[test]
 fn save_dialog_filters_adds_and_removes_while_open() {
     use crate::save_to_playlist::{SaveMsg, SaveTarget};
     let mut s = test_state();
@@ -10502,6 +10522,8 @@ fn layout_snapshots() {
                     .unwrap_or_else(|| crate::home_backdrop::HomeGradient::duo(232.0, 0)),
             );
             // Lava lamp moment in seconds (`YUTU_SNAPSHOT_LAVA_T=12`).
+            // Bars mid-motion (uneven heights) in every snapshot.
+            s.live_vis_t = 1.3;
             s.lava_t = std::env::var("YUTU_SNAPSHOT_LAVA_T")
                 .ok()
                 .and_then(|v| v.parse().ok())
@@ -10609,6 +10631,23 @@ fn layout_snapshots() {
                                 Some("START RADIO FROM A SONG"),
                                 Vec::new(),
                                 tracks[..10].to_vec(),
+                            ),
+                            // Song cards: the live song (t2) shows the
+                            // visualizer on its art.
+                            shelf(
+                                "Listen again",
+                                None,
+                                (0..6)
+                                    .map(|i| {
+                                        card(
+                                            ShelfItemKind::Video,
+                                            &format!("t{i}"),
+                                            &format!("Song title number {i}"),
+                                            "Song \u{b7} Queen",
+                                        )
+                                    })
+                                    .collect(),
+                                Vec::new(),
                             ),
                             HomeShelf {
                                 thumbnail_url: Some("https://example.invalid/queen.jpg".into()),
@@ -19696,7 +19735,7 @@ fn button_and_menu_labels_fit_in_every_language() {
                                 (l.new_playlist_create(), 12.0),
                             ]
                         } else {
-                            vec![(l.new_playlist(), ICON_PILL_TEXT), (l.save_done(), 12.0)]
+                            vec![(l.new_playlist(), ICON_PILL_TEXT)]
                         }
                     }
                     "songmenu" => {
@@ -20421,4 +20460,32 @@ fn split_link_keeps_the_name_inside_the_budget() {
     assert_eq!(split("Album · Queen", "Queen", 8), None);
     assert_eq!(split("Album · Queen", "ABBA", 40), None);
     assert_eq!(split("Album · Queen", " ", 40), None);
+}
+
+/// The live song visualizer marks itself drawn only on the live song's
+/// art, and its clock runs only while one shows and the song plays.
+#[test]
+fn live_visualizer_draws_only_on_the_live_song() {
+    let mut s = test_state();
+    s.queue.push(mk_track("a", "A", "X"));
+    s.queue.push(mk_track("b", "B", "X"));
+    s.queue.jump_to(0);
+    s.paused = false;
+    s.main_focused = true;
+    s.animations_enabled = true;
+    let b = s.queue.items()[1].clone();
+    let _ = s.live_art(s.thumb(&b), "b", ROW_ART);
+    assert!(!s.live_vis_drawn.get());
+    assert!(!s.live_vis_running());
+    let a = s.queue.current().unwrap().clone();
+    let _ = s.live_art(s.thumb(&a), "a", ROW_ART);
+    assert!(s.live_vis_drawn.get());
+    assert!(s.live_vis_running());
+    // Paused: the bars rest (no clock).
+    s.paused = true;
+    assert!(!s.live_vis_running());
+    // A new frame without one (empty Home) stops it too.
+    s.paused = false;
+    let _ = s.view();
+    assert!(!s.live_vis_running());
 }

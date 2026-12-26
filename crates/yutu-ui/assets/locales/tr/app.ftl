@@ -42,7 +42,6 @@ done-button = Bitti
 add-to-playlist = Oynatma listesine ekle
 save-search = Oynatma listelerinde ara
 save-no-match = "{ $query }" ile eşleşen oynatma listesi yok
-save-done = Bitti
 
 ## Navigation & sidebar
 
@@ -633,4 +632,3 @@ info-audience = Kitle
 info-views = Görüntüleme
 info-subscribers = Abone
 info-about = Hakkında
-info-close = Kapat

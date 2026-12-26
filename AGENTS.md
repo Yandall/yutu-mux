@@ -609,6 +609,14 @@
   dialogs (sign-out) stack above it; Esc closes an open dropdown in
   it first. New settings add a
   `SettingItem` (keywords included); `ctl settings`, `ctl account-menu`.
+- **Live song visualizer** (`live_vis.rs`): the live song's art dims
+  under small white bars wherever it shows (`live_art`: song cards,
+  `art_play_button` rows, playlist/history rows, the top search result;
+  hover keeps the play overlay); the album page's live row shows accent
+  bars in place of its number. Decorative (no audio read). One clock
+  (`live_vis_t`) ticks only while the last main frame drew one
+  (`live_vis_drawn`, reset in `view`) and the song plays, like the lava
+  lamp; paused, the bars rest. New song art sites use `live_art`.
 - **MPRIS**: `PlayerCommand` inbox drained on Tick (≤0.5s lag) +
   1Hz `PropertiesChanged` watch loop with `Rate`. Must support
   play/pause/next/prev/seek/volume/shuffle/loop and track the timeline.

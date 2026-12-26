@@ -204,6 +204,9 @@ pub(crate) const ART_FG: iced::Color = iced::Color::WHITE;
 /// bars like any player).
 pub(crate) const VIDEO_BG: iced::Color = iced::Color::BLACK;
 /// Buttons over the video: dark discs that read on any frame.
+/// Dim under the live song visualizer (`live_vis.rs`): the white bars
+/// read on any cover, the art still shows through.
+pub(crate) const LIVE_VIS_VEIL: iced::Color = iced::Color::from_rgba(0.0, 0.0, 0.0, 0.4);
 pub(crate) const VIDEO_CHIP: iced::Color = iced::Color::from_rgba(0.0, 0.0, 0.0, 0.55);
 pub(crate) const VIDEO_CHIP_HOVER: iced::Color = iced::Color::from_rgba(0.0, 0.0, 0.0, 0.75);
 /// Bottom of the artist banner's fade: dark enough that `ART_FG` text

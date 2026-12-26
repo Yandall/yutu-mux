@@ -1301,6 +1301,8 @@ pub enum Message {
     MainFocus(bool),
     /// One Home glow lava lamp frame (`home_backdrop.rs`).
     LavaTick,
+    /// Live song visualizer frame (cards, album row).
+    LiveVisTick(std::time::Instant),
     WindowResized(iced::Size),
     /// Context menu: jump to this track's album/artist detail.
     OpenTrackAlbum(String),

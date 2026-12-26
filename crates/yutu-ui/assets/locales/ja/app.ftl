@@ -42,7 +42,6 @@ done-button = 完了
 add-to-playlist = プレイリストに追加
 save-search = プレイリストを検索
 save-no-match = 「{ $query }」に一致するプレイリストはありません
-save-done = 完了
 
 ## Navigation & sidebar
 
@@ -633,4 +632,3 @@ info-audience = 視聴者
 info-views = 視聴回数
 info-subscribers = チャンネル登録者数
 info-about = 情報
-info-close = 閉じる

@@ -82,7 +82,7 @@ impl AppState {
         mouse_area(
             container(
                 row![
-                    self.thumb(t),
+                    self.live_art(self.thumb(t), &t.id, ROW_ART),
                     button(btn_icon("play", 13.0, tk().on_accent))
                         .style(accent_button)
                         .on_press(Message::PlayNow(t.id.clone()))
@@ -148,7 +148,7 @@ impl AppState {
         mouse_area(
             container(
                 row![
-                    row_button(self.thumb(t))
+                    row_button(self.live_art(self.thumb(t), &t.id, ROW_ART))
                         .style(row_click)
                         .on_press(play_here)
                         .padding(2),
@@ -238,7 +238,7 @@ impl AppState {
         mouse_area(
             container(
                 row![
-                    container(self.thumb(t)).padding(2),
+                    container(self.live_art(self.thumb(t), &t.id, ROW_ART)).padding(2),
                     container(Self::btn_track_text_single(
                         &t.title,
                         &t.artist,
@@ -676,7 +676,7 @@ impl AppState {
                     tk().text_muted
                 };
                 HeroParts {
-                    art: self.thumb_sized(t, art),
+                    art: self.live_art(self.thumb_sized(t, art), &t.id, art),
                     title: with_explicit_badge(
                         title_button(&t.title, Message::PlayNow(t.id.clone())),
                         self.is_explicit(t),

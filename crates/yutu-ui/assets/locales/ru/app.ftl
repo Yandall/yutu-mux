@@ -42,7 +42,6 @@ done-button = Готово
 add-to-playlist = Добавить в плейлист
 save-search = Поиск плейлистов
 save-no-match = Нет плейлистов по запросу «{ $query }»
-save-done = Готово
 
 ## Navigation & sidebar
 
@@ -753,4 +752,3 @@ info-audience = Аудитория
 info-views = Просмотры
 info-subscribers = Подписчики
 info-about = Описание
-info-close = Закрыть
