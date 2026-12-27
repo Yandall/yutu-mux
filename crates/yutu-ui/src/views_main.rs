@@ -5539,6 +5539,11 @@ impl AppState {
     pub(crate) fn page_backdrop_layer(&self) -> Option<iced::Element<'_, Message>> {
         use iced::widget::{container, image, pin, Space, Stack};
         use iced::Fill;
+        // A live Windows backdrop replaces the glow (its fade would end
+        // in a see-through color and leave the band's edge showing).
+        if live_backdrop().is_some() {
+            return None;
+        }
         let handle = self.page_backdrop_handle()?;
         let scroll = self.scroll_offsets.get("body").copied().unwrap_or(0.0);
         if scroll >= PAGE_BACKDROP_H {

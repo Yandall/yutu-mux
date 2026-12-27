@@ -58,6 +58,43 @@ Theme data, tokens, style sections, classic skins. Read before changing this are
   note in Settings). `YUTU_SNAPSHOT_THEME_DIR` renders a themes
   folder in the layout snapshots.
 
+## Windows backdrop
+
+- **Window backdrop** (`yutu_core::backdrop`, `yutu-ui/src/backdrop.rs`,
+  `yutu_desktop::windows_window::apply_backdrop`): Windows only, the
+  Appearance setting (hidden elsewhere) and `ctl theme backdrop
+  <off|mica|mica-alt|acrylic>`, saved as the `window_backdrop` pref,
+  off by default. iced 0.14 draws Windows windows through a DX12
+  swapchain made from the HWND, which is always opaque; the vendored
+  `iced_wgpu` (`vendor/iced_wgpu`, `[patch.crates-io]`) builds it from
+  a DirectComposition visual instead (`DxgiFromVisual`, the only DX12
+  surface with alpha) with premultiplied alpha (its PostMultiplied is
+  DXGI straight alpha, which flip swapchains reject: "Invalid surface"
+  panic at launch). That surface is opt-in, decided once at launch from
+  the saved pick (`startup_composition_surface`, iced_wgpu's
+  `use_composition_surface`): with the default (off) Windows runs stock
+  iced; a pick made later shows Relaunch now (`backdrop_needs_relaunch`)
+  and DWM is not asked until then. `WGPU_DX12_PRESENTATION_SYSTEM`
+  overrides both ways. The main window is created `transparent` only
+  with that surface. Frames
+  stay opaque until DWM accepts the material (`DWMWA_SYSTEMBACKDROP_TYPE`,
+  Windows 11 22H2+, frame extended over the client area,
+  `DWMWA_USE_IMMERSIVE_DARK_MODE` from the theme's light flag);
+  only then (`Message::BackdropApplied`) the main window gets the
+  `BACKDROP_THEME` name, the daemon style (`window_style`) clears it
+  see-through and `window_fill` / `panel_fill` / `player_bar_fill`
+  thin the window, docked panels and player bar (`backdrop_alphas`:
+  the window keeps no veil so it matches the bare material of the
+  title bar; panels keep half, a bit more on Acrylic). The page glow and a theme
+  background picture yield to the backdrop. Floating panels, menus,
+  dialogs, cards and music video full screen stay opaque. winit leaves
+  the GDI redirection surface unpainted (it showed as a light gray
+  sheet over the material): while live, `apply_backdrop` gives the
+  window class a black brush, see-through under the extended frame. A refusal keeps the opaque look and Settings shows the
+  version note. Asked again on main window reopen and light/dark
+  switches (`backdrop_sync`), never per frame. The mini player is
+  unchanged (still opaque on Windows).
+
 ## Winamp skins
 
 - **Winamp skins** (`yutu_core::winamp`, `yutu-ui/src/classic.rs`):

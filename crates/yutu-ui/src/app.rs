@@ -68,11 +68,15 @@ pub(crate) fn window_settings() -> iced::window::Settings {
             ..Default::default()
         }
     }
+    // Windows: created transparent when this run uses the see-through
+    // surface (a backdrop was picked at launch, `backdrop.rs`); every
+    // frame stays opaque until DWM accepts the material.
     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     {
         iced::window::Settings {
             icon,
             min_size: Some(iced::Size::new(MIN_WINDOW_W, MIN_WINDOW_H)),
+            transparent: composition_surface(),
             ..Default::default()
         }
     }
@@ -97,6 +101,8 @@ impl AppState {
         let open = open
             .then(iced::window::position)
             .map(|at| at.map_or(Message::NoOp, Message::MainMoved));
+        // Windows: the backdrop once the window exists.
+        let open = open.chain(self.backdrop_first_ask(main));
         // macOS: mouse utilities send back/forward as swipes.
         #[cfg(target_os = "macos")]
         let open = open.chain(crate::macos_nav::install(main));
@@ -115,6 +121,8 @@ pub fn run(mpris: Option<yutu_desktop::SharedPlayer>, control: bool) -> iced::Re
     // the slider applies instantly; the family is startup-fixed.
     let store = LibraryStore::open(&default_library_path()).ok();
     let pref = |key: &str| store.as_ref().and_then(|s| s.get_pref(key).unwrap_or(None));
+    // Windows backdrop: the renderer surface is fixed at startup.
+    startup_composition_surface(pref("window_backdrop").as_deref());
     let mut startup_family = pref("font_family")
         .map(|raw| FontFamily::parse(&raw))
         .unwrap_or(FontFamily::Adwaita);
@@ -153,6 +161,7 @@ pub fn run(mpris: Option<yutu_desktop::SharedPlayer>, control: bool) -> iced::Re
     app.default_font(body_font())
         .scale_factor(|state: &AppState, _window| clamp_scale(state.ui_scale))
         .theme(AppState::theme_for)
+        .style(window_style)
         .subscription(AppState::subscription)
         .run()
 }

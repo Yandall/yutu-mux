@@ -261,16 +261,70 @@ pub(crate) const PENDING_VEIL: iced::Color = iced::Color {
     a: 0.72,
 };
 
+// The Windows backdrop live behind the main window (`None`: opaque,
+// every other platform and the default). Set from `update` on the UI
+// thread, read by the window and panel fills below; thread-local like
+// the tokens so parallel tests never see each other's.
+std::thread_local! {
+    static BACKDROP: std::cell::Cell<Option<yutu_core::backdrop::WindowBackdrop>> =
+        const { std::cell::Cell::new(None) };
+}
+
+/// Record the backdrop Windows now draws behind the main window
+/// (`None` once it is off or refused).
+pub(crate) fn set_live_backdrop(backdrop: Option<yutu_core::backdrop::WindowBackdrop>) {
+    BACKDROP.with(|b| b.set(backdrop.filter(|b| b.is_on())));
+}
+
+pub(crate) fn live_backdrop() -> Option<yutu_core::backdrop::WindowBackdrop> {
+    BACKDROP.with(std::cell::Cell::get)
+}
+
+/// How much of the theme's window and panel colors stays over a live
+/// backdrop. The window keeps none: the material already carries its
+/// own tint, and it then matches the title bar Windows draws with the
+/// bare material. Docked panels and the player bar keep enough to read
+/// as layers; Acrylic shows what is behind the window, so a bit more.
+pub(crate) fn backdrop_alphas(backdrop: yutu_core::backdrop::WindowBackdrop) -> (f32, f32) {
+    use yutu_core::backdrop::WindowBackdrop as B;
+    match backdrop {
+        B::Off => (1.0, 1.0),
+        B::Mica | B::MicaAlt => (0.0, 0.5),
+        B::Acrylic => (0.0, 0.6),
+    }
+}
+
+/// The window color, see-through over a live backdrop.
+pub(crate) fn window_fill() -> iced::Color {
+    live_backdrop().map_or(tk().window, |b| {
+        tk().window.scale_alpha(backdrop_alphas(b).0)
+    })
+}
+
+/// The docked panel color, see-through over a live backdrop (floating
+/// panels, menus, dialogs and cards stay opaque).
+pub(crate) fn panel_fill() -> iced::Color {
+    live_backdrop().map_or(tk().panel, |b| tk().panel.scale_alpha(backdrop_alphas(b).1))
+}
+
+/// The player bar color, see-through like the docked panels over a
+/// live backdrop.
+pub(crate) fn player_bar_fill() -> iced::Color {
+    live_backdrop().map_or(tk().player_bar, |b| {
+        tk().player_bar.scale_alpha(backdrop_alphas(b).1)
+    })
+}
+
 pub(crate) fn app_bg(_: &iced::Theme) -> iced::widget::container::Style {
     iced::widget::container::Style {
-        background: Some(iced::Background::Color(tk().window)),
+        background: Some(iced::Background::Color(window_fill())),
         ..Default::default()
     }
 }
 
 pub(crate) fn sidebar_bg(_: &iced::Theme) -> iced::widget::container::Style {
     iced::widget::container::Style {
-        background: Some(iced::Background::Color(tk().panel)),
+        background: Some(iced::Background::Color(panel_fill())),
         border: outlined(tk().shape.panel),
         ..Default::default()
     }
@@ -679,7 +733,7 @@ pub(crate) fn search_inner_input(
 
 pub(crate) fn player_bg(_: &iced::Theme) -> iced::widget::container::Style {
     iced::widget::container::Style {
-        background: Some(iced::Background::Color(tk().player_bar)),
+        background: Some(iced::Background::Color(player_bar_fill())),
         border: outlined(tk().shape.card),
         ..Default::default()
     }

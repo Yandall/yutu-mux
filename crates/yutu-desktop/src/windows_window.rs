@@ -1,41 +1,124 @@
-//! Windows window tweaks for the mini player: rounded corners on its
-//! window, and hiding the main window while it stands in.
+//! Windows window tweaks: DWM (mini player rounded corners, main
+//! window backdrop) and hiding the main window while the mini player
+//! stands in.
 //!
 //! Rules:
 //! - Windows only (the module is target-gated in `lib.rs`).
-//! - The mini window is opaque there (iced's DX12 surface cannot be
-//!   transparent), so it is the capsule itself. Windows 11 draws its
-//!   corners rounded when asked through DWM; earlier versions ignore
-//!   the request (square corners, no error shown to the user).
+//! - The mini window is opaque there, so it is the capsule itself.
+//!   Windows 11 draws its corners rounded when asked through DWM;
+//!   earlier versions ignore the request (square corners, no error
+//!   shown to the user).
+//! - The main window can show a system backdrop (Mica, Mica Alt,
+//!   Acrylic). It needs the DirectComposition swapchain from the
+//!   patched `iced_wgpu` (the only DX12 surface with alpha) and a
+//!   window created transparent; the UI then clears to a see-through
+//!   color. Windows before 11 22H2 refuse the attribute and the caller
+//!   keeps the window opaque.
+//! - Under the DirectComposition visual the window still has its GDI
+//!   redirection surface, which winit never paints (no class brush):
+//!   it showed as a light gray sheet over the material. While a
+//!   backdrop is live the class brush is black, which DWM treats as
+//!   see-through once the frame covers the client area.
 
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-use windows::Win32::Foundation::HWND;
+use windows::Win32::Foundation::{BOOL, HWND};
 use windows::Win32::Graphics::Dwm::{
-    DwmSetWindowAttribute, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
-    DWM_WINDOW_CORNER_PREFERENCE,
+    DwmExtendFrameIntoClientArea, DwmSetWindowAttribute, DWMWA_USE_IMMERSIVE_DARK_MODE,
+    DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DWMWINDOWATTRIBUTE, DWM_WINDOW_CORNER_PREFERENCE,
 };
+use windows::Win32::UI::Controls::MARGINS;
+use yutu_core::backdrop::WindowBackdrop;
+
+/// `DWMWA_SYSTEMBACKDROP_TYPE` (Windows 11 22H2, build 22621): newer
+/// than the SDK metadata of the `windows` 0.44 line this crate shares
+/// with souvlaki, so spelled out here.
+const DWMWA_SYSTEMBACKDROP_TYPE: DWMWINDOWATTRIBUTE = DWMWINDOWATTRIBUTE(38);
+
+fn hwnd_of<W: HasWindowHandle + ?Sized>(window: &W) -> Option<HWND> {
+    let handle = window.window_handle().ok()?;
+    let RawWindowHandle::Win32(win32) = handle.as_raw() else {
+        return None;
+    };
+    Some(HWND(win32.hwnd.get()))
+}
+
+/// Set one DWM attribute from a plain value; true when DWM took it.
+fn set_attr<T>(hwnd: HWND, attr: DWMWINDOWATTRIBUTE, value: &T) -> bool {
+    // SAFETY: `hwnd` is a live window for as long as the caller's
+    // handle is borrowed; the buffer is a valid value of its size.
+    unsafe {
+        DwmSetWindowAttribute(
+            hwnd,
+            attr,
+            (value as *const T).cast(),
+            std::mem::size_of::<T>() as u32,
+        )
+        .is_ok()
+    }
+}
 
 /// Ask DWM for rounded corners on this window. Returns whether DWM
 /// accepted it (false before Windows 11).
 pub fn round_corners<W: HasWindowHandle + ?Sized>(window: &W) -> bool {
-    let Ok(handle) = window.window_handle() else {
+    let Some(hwnd) = hwnd_of(window) else {
         return false;
     };
-    let RawWindowHandle::Win32(win32) = handle.as_raw() else {
-        return false;
-    };
-    let hwnd = HWND(win32.hwnd.get());
     let pref: DWM_WINDOW_CORNER_PREFERENCE = DWMWCP_ROUND;
-    // SAFETY: `hwnd` is a live window for as long as the handle is
-    // borrowed; the attribute buffer is a valid value of its size.
+    set_attr(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &pref)
+}
+
+/// Put `backdrop` behind the window (or take it away with `Off`), with
+/// the light or dark variant of the material and title bar. Returns
+/// whether the backdrop is live: false for `Off`, and false when this
+/// Windows refuses it (before 11 22H2), so the caller keeps the window
+/// opaque.
+pub fn apply_backdrop<W: HasWindowHandle + ?Sized>(
+    window: &W,
+    backdrop: WindowBackdrop,
+    dark: bool,
+) -> bool {
+    let Some(hwnd) = hwnd_of(window) else {
+        return false;
+    };
+    // The material follows the window's light/dark mode, not the app
+    // theme, so keep them in step (also tints the title bar to match).
+    let _ = set_attr(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &BOOL::from(dark));
+    let accepted = set_attr(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, &backdrop.dwm_value());
+    let live = accepted && backdrop.is_on();
+    // The frame extends over the whole client area while a backdrop is
+    // live (DWM then draws the material under it), and back to none.
+    let inset = if live { -1 } else { 0 };
+    let margins = MARGINS {
+        cxLeftWidth: inset,
+        cxRightWidth: inset,
+        cyTopHeight: inset,
+        cyBottomHeight: inset,
+    };
+    // SAFETY: as in `set_attr`; `margins` lives across the call.
+    let _ = unsafe { DwmExtendFrameIntoClientArea(hwnd, &margins) };
+    clear_redirection_surface(hwnd, live);
+    live
+}
+
+/// Paint the GDI redirection surface black (see-through under the
+/// extended frame) while a backdrop is live, and give the class back
+/// its empty brush once it is off. The brush belongs to winit's window
+/// class (the mini player and video windows share it); their content
+/// is opaque, so it only ever shows in a resize gap.
+fn clear_redirection_surface(hwnd: HWND, live: bool) {
+    use windows::Win32::Graphics::Gdi::{GetStockObject, InvalidateRect, BLACK_BRUSH};
+    use windows::Win32::UI::WindowsAndMessaging::{SetClassLongPtrW, GCLP_HBRBACKGROUND};
+    // SAFETY: `hwnd` is live for the caller's borrow; a stock brush is
+    // never freed, and 0 is "no brush" (winit's own class value).
     unsafe {
-        DwmSetWindowAttribute(
-            hwnd,
-            DWMWA_WINDOW_CORNER_PREFERENCE,
-            (&pref as *const DWM_WINDOW_CORNER_PREFERENCE).cast(),
-            std::mem::size_of::<DWM_WINDOW_CORNER_PREFERENCE>() as u32,
-        )
-        .is_ok()
+        let brush = if live {
+            GetStockObject(BLACK_BRUSH).0
+        } else {
+            0
+        };
+        let _ = SetClassLongPtrW(hwnd, GCLP_HBRBACKGROUND, brush);
+        // Repaint with erase so the surface takes the new brush now.
+        let _ = InvalidateRect(hwnd, None, true);
     }
 }
 
@@ -58,13 +141,9 @@ pub fn show<W: HasWindowHandle + ?Sized>(window: &W, how: Show) -> bool {
     use windows::Win32::UI::WindowsAndMessaging::{
         ShowWindow, SW_HIDE, SW_SHOW, SW_SHOWMINNOACTIVE,
     };
-    let Ok(handle) = window.window_handle() else {
+    let Some(hwnd) = hwnd_of(window) else {
         return false;
     };
-    let RawWindowHandle::Win32(win32) = handle.as_raw() else {
-        return false;
-    };
-    let hwnd = HWND(win32.hwnd.get());
     let cmd = match how {
         Show::Hidden => SW_HIDE,
         Show::MinimizedInactive => SW_SHOWMINNOACTIVE,

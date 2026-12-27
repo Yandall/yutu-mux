@@ -132,6 +132,7 @@ pub(crate) enum SettingItem {
     Romaji,
     Translate,
     Theme,
+    Backdrop,
     Font,
     Scale,
     Animations,
@@ -145,7 +146,7 @@ pub(crate) enum SettingItem {
 
 impl SettingItem {
     /// Every item in display order.
-    pub(crate) const ALL: [SettingItem; 18] = [
+    pub(crate) const ALL: [SettingItem; 19] = [
         SettingItem::SignIn,
         SettingItem::Sync,
         SettingItem::Leveling,
@@ -155,6 +156,7 @@ impl SettingItem {
         SettingItem::Romaji,
         SettingItem::Translate,
         SettingItem::Theme,
+        SettingItem::Backdrop,
         SettingItem::Font,
         SettingItem::Scale,
         SettingItem::Animations,
@@ -174,7 +176,9 @@ impl SettingItem {
                 SettingsSection::Playback
             }
             I::Romaji | I::Translate => SettingsSection::Lyrics,
-            I::Theme | I::Font | I::Scale | I::Animations => SettingsSection::Appearance,
+            I::Theme | I::Backdrop | I::Font | I::Scale | I::Animations => {
+                SettingsSection::Appearance
+            }
             I::Language => SettingsSection::Language,
             I::Shortcuts => SettingsSection::Shortcuts,
             I::Scrobbling | I::Discord => SettingsSection::Connections,
@@ -599,6 +603,8 @@ impl AppState {
                 SettingItem::Sync => self.signed_in(),
                 SettingItem::Debug => cfg!(feature = "debug-panel"),
                 SettingItem::Translate => cfg!(feature = "lyrics"),
+                // Mica, Mica Alt and Acrylic exist on Windows only.
+                SettingItem::Backdrop => cfg!(target_os = "windows"),
                 _ => true,
             })
             .collect()
@@ -666,6 +672,14 @@ impl AppState {
                     "Winamp".into(),
                 ]);
                 words.extend(self.themes.iter().map(|t| t.name.clone()));
+            }
+            SettingItem::Backdrop => {
+                words.push(l.window_backdrop());
+                words.extend(
+                    yutu_core::backdrop::WindowBackdrop::ALL
+                        .into_iter()
+                        .map(|b| l.window_backdrop_pick(b)),
+                );
             }
             SettingItem::Font => {
                 words.extend([l.display_font(), self.font_family.label().to_string()]);
@@ -1029,6 +1043,35 @@ impl AppState {
             SettingItem::Romaji => self.romaji_settings(),
             SettingItem::Translate => self.translate_settings(),
             SettingItem::Theme => self.theme_settings(),
+            SettingItem::Backdrop => {
+                let mut block = column![
+                    text(l.window_backdrop()).size(13),
+                    self.settings_select(
+                        SelectMenu::WindowBackdrop,
+                        l.window_backdrop_pick(self.window_backdrop)
+                    ),
+                ]
+                .spacing(6);
+                // Picked after launch: the see-through surface needs a
+                // fresh start (the queue restores paused, like Font).
+                if self.backdrop_needs_relaunch() {
+                    block = block.push(
+                        button(pill_label(l.relaunch_to_apply()))
+                            .style(ghost_button)
+                            .on_press(Message::RelaunchNow)
+                            .padding([12, 16])
+                            .height(iced::Length::Fixed(PILL_H)),
+                    );
+                }
+                if self.backdrop_unsupported() {
+                    block = block.push(
+                        text(l.window_backdrop_unsupported())
+                            .size(12)
+                            .color(tk().text_muted),
+                    );
+                }
+                block.into()
+            }
             SettingItem::Font => {
                 let mut block = column![
                     text(l.display_font()).size(13),

@@ -92,6 +92,8 @@ pub(crate) use widgets::*;
 #[cfg(test)]
 mod app_tests;
 mod artist_shelves;
+mod backdrop;
+pub(crate) use backdrop::*;
 #[cfg(test)]
 mod artist_shelves_tests;
 mod autoplay;

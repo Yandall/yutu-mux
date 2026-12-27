@@ -207,7 +207,8 @@ impl AppState {
     }
 
     /// The window background: the theme color, or the theme's picture
-    /// (cropped to fill) under a veil of the window color.
+    /// (cropped to fill) under a veil of the window color. A live
+    /// Windows backdrop replaces both with a light veil (`app_bg`).
     pub(crate) fn window_background(&self) -> iced::Element<'_, Message> {
         use iced::widget::{container, image, Space, Stack};
         use iced::Fill;
@@ -218,6 +219,9 @@ impl AppState {
         let Some((_, handle)) = &self.theme_assets.background else {
             return plain.into();
         };
+        if live_backdrop().is_some() {
+            return plain.into();
+        }
         let dim = self.active_theme().style.images.background_dim;
         Stack::with_children(vec![
             plain.into(),

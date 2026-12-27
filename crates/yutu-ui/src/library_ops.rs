@@ -2362,6 +2362,10 @@ impl AppState {
         if let Some(place) = self.traffic_lights_sync() {
             task = iced::Task::batch([task, place]);
         }
+        // Windows: the backdrop follows the pick and light/dark mode.
+        if let Some(ask) = self.backdrop_sync() {
+            task = iced::Task::batch([task, ask]);
+        }
         // Fullscreen playback keeps the screen on (the sleep guard
         // combines this with the playing state on its own thread).
         yutu_desktop::sleep_guard::set_fullscreen(self.np_fullscreen || self.video.fullscreen);

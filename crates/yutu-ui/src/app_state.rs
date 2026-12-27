@@ -104,6 +104,16 @@ pub struct AppState {
     /// Logarithmic volume slider (`log_volume` pref, off by default):
     /// equal slider steps are equal dB steps on local output.
     pub log_volume: bool,
+    /// Windows 11 backdrop behind the main window (`window_backdrop`
+    /// pref, off by default; the setting shows on Windows only).
+    pub window_backdrop: yutu_core::backdrop::WindowBackdrop,
+    /// What `backdrop_sync` last asked DWM for: the main window, the
+    /// pick and its dark mode. A new window or a light/dark switch
+    /// asks again.
+    pub backdrop_asked: Option<(iced::window::Id, yutu_core::backdrop::WindowBackdrop, bool)>,
+    /// Windows draws the picked backdrop (false while off, and when
+    /// this Windows refused it): the main window clears see-through.
+    pub backdrop_live: bool,
     /// Seek-bar drag preview in seconds (Some while held): display only
     /// (time label, lyrics, MPRIS follow it). The backend seek and the
     /// auto-advance wait for release; in-memory only, never persisted.
