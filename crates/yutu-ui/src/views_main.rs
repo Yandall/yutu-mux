@@ -869,7 +869,14 @@ impl AppState {
                 .into()
             }
         };
-        let auto_mini = self.drag_list_rows(DragList::Autoplay, TRACK_ROW_H, TRACK_ROW_H, auto_row);
+        // The gap a held queue song opens here gives back its queue
+        // row and hairline, so nothing below moves.
+        let auto_mini = self.drag_list_rows(
+            DragList::Autoplay,
+            TRACK_ROW_H,
+            QUEUE_ROW_H + HAIRLINE_RULE_H,
+            auto_row,
+        );
         // A loading mix shows placeholder rows where its songs will land.
         let auto_mini = if self.mix_loading() {
             self.skeleton_rows(MIX_SKELETON_ROWS, SkelRow::PANEL)
@@ -2716,9 +2723,12 @@ impl AppState {
                 .into()
         };
         let titles = column![
-            text(t.title.clone())
-                .size(24.0 * k)
-                .align_x(iced::alignment::Horizontal::Center),
+            title_with_explicit_badge(
+                &t.title,
+                24.0 * k,
+                self.is_explicit(&t),
+                iced::alignment::Horizontal::Center,
+            ),
             // Artist and album open their pages (navigation closes the
             // drawer); a song without an album keeps a plain label.
             linked_line(
@@ -2758,7 +2768,12 @@ impl AppState {
                 row![
                     self.art_thumb(art_url.as_deref(), 40.0),
                     column![
-                        text(t.title.clone()).size(14),
+                        title_with_explicit_badge(
+                            &t.title,
+                            14.0,
+                            self.is_explicit(&t),
+                            iced::alignment::Horizontal::Left,
+                        ),
                         text(t.artist.clone()).size(12).color(tk().text_muted),
                     ]
                     .spacing(1)
@@ -5776,6 +5791,27 @@ impl AppState {
                 self.language.remove_from_queue(),
                 Message::RemoveFromQueue(t.id.clone()),
             ));
+        }
+        // A queued song other than the one playing can move down to
+        // autoplay (while the switch is on).
+        let pos = self.queue.position();
+        let movable = self.autoplay_enabled
+            && cfg!(feature = "innertube")
+            && self
+                .queue
+                .items()
+                .iter()
+                .enumerate()
+                .any(|(i, q)| q.id == t.id && Some(i) != pos);
+        if movable {
+            remove_group.insert(
+                0,
+                menu_item(
+                    "arrow-down",
+                    self.language.move_to_autoplay(),
+                    Message::MoveToAutoplay(t.id.clone()),
+                ),
+            );
         }
         vec![play_group, library_group, go_group, remove_group]
     }

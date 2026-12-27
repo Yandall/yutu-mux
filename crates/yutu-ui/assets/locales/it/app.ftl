@@ -13,6 +13,7 @@ radio-of = Radio di { $title } - { $artist }
 start-mix = Avvia mix
 add-to-queue = Aggiungi alla coda
 remove-from-queue = Rimuovi dalla coda
+move-to-autoplay = Sposta nella riproduzione automatica
 show-all = Mostra tutto
 show-more-older =
     { $n ->
@@ -543,6 +544,7 @@ queued-confirm-press = Aggiunto alla coda: { $title } · { $artist } (premi play
 removed-from-queue = { $id } rimosso dalla coda.
 not-in-queue = Non in coda: { $id }.
 removed-from-autoplay = { $title } rimosso dalla riproduzione automatica.
+moved-to-autoplay = { $title } spostato nella riproduzione automatica.
 queue-reordered = Coda riordinata.
 playlist-reordered = Playlist riordinata.
 playlist-nothing-to-queue = Playlist { $title }: niente da mettere in coda.

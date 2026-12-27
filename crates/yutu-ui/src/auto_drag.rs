@@ -8,7 +8,8 @@
 //!   slots (`Message::AutoDragSlot`) reorder the autoplay list; queue
 //!   slots (`Message::DragSlot`) drop the song into the queue at that
 //!   spot (it leaves autoplay, nothing plays). The last slot hovered
-//!   wins.
+//!   wins. A queue song (not the one playing, switch on) drops into
+//!   autoplay the same way through the autoplay slots.
 //! - A clean press and release on the same row plays it, like a click
 //!   (`Message::PlayAutoplay`). Presses on the row's own buttons
 //!   (`hover_auto_actions`) never arm. Snapshot-guarded: an autoplay
@@ -72,9 +73,13 @@ impl AppState {
         iced::Task::none()
     }
 
-    /// Live autoplay drag's autoplay slot, own spot filtered out.
+    /// Live drag's autoplay slot: an autoplay song's own spot filtered
+    /// out; a queue song can land at any slot.
     pub(crate) fn effective_auto_slot(&self) -> Option<usize> {
-        let d = self.drag.filter(|d| d.auto && d.live)?;
+        let d = self.drag.filter(|d| d.live)?;
+        if !d.auto {
+            return d.auto_slot.filter(|&k| k <= self.autoplay.len());
+        }
         d.auto_slot
             .filter(|&k| slot_commit(self.autoplay.len(), d.from, k).is_some())
     }
@@ -112,9 +117,9 @@ impl AppState {
     /// - The held row (from this list) leaves a `row_h` gap that
     ///   follows the hovered slot; held over the other list, its spot
     ///   here closes.
-    /// - An autoplay song held over the queue opens a `arrive_h` gap
-    ///   there (sized to what its own list gives back, so the rows
-    ///   below never move). Queue songs never drop into autoplay.
+    /// - A song held over the other list opens a `arrive_h` gap there
+    ///   (sized to what its own list gives back, so the rows below
+    ///   never move).
     pub(crate) fn drag_list_rows<'a>(
         &'a self,
         list: DragList,
@@ -154,19 +159,23 @@ impl AppState {
                 .and_then(|s| slot_commit(len, d.from, s))
                 .unwrap_or(d.from);
             let mut seq = drag_display_order(len, d.from, to);
-            // An autoplay song held over the queue shows there.
-            if list == DragList::Autoplay && d.slot.is_some() {
+            // A song held over the other list shows there.
+            let elsewhere = match list {
+                DragList::Autoplay => d.slot.is_some(),
+                DragList::Queue => d.auto_slot.is_some(),
+                DragList::Playlist { .. } => false,
+            };
+            if elsewhere {
                 seq.retain(Option::is_some);
             }
             seq
-        } else if list == DragList::Queue && d.auto {
+        } else if matches!(list, DragList::Queue | DragList::Autoplay) {
             let mut seq: Vec<Option<usize>> = (0..len).map(Some).collect();
             if let Some(k) = target {
                 seq.insert(k.min(len), None);
             }
             seq
         } else {
-            // Nothing can land here (a queue song over autoplay).
             return (0..len).map(row).collect();
         };
         let gap_h = if from_here { row_h } else { arrive_h };

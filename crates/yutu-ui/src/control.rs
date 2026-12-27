@@ -662,6 +662,7 @@ impl AppState {
                 vec![Message::QueueJump(i)]
             }
             Command::Remove(id) => vec![Message::RemoveFromQueue(id)],
+            Command::ToAutoplay(id) => vec![Message::MoveToAutoplay(id)],
             Command::ClearQueue => vec![Message::QueueClear],
             Command::SaveQueue(title) => vec![match title {
                 Some(t) => Message::SaveQueueAsPlaylist(t),

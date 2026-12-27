@@ -202,6 +202,12 @@ pub(crate) fn button_text_width(s: &str, size: f32) -> f32 {
     measure_line(s, size, true)
 }
 
+/// Rendered width of one line of body text at `size`. Memoized like
+/// `text_line_width`.
+pub(crate) fn body_text_width(s: &str, size: f32) -> f32 {
+    measure_line(s, size, false)
+}
+
 fn measure_line(s: &str, size: f32, medium: bool) -> f32 {
     use iced::advanced::text::Paragraph as _;
     type Memo = HashMap<(String, u32, bool), f32>;

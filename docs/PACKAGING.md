@@ -1,8 +1,10 @@
 # Packaging
 
-How a `0.1.0` release ships: portable Linux tarball (CI-built on every
-`v*` tag) + Flatpak manifest, macOS `.app` via
-`packaging/macos/build-app.sh` (built by hand on a Mac, ad-hoc signed).
+How a release ships: every `v*` tag makes `.github/workflows/release.yml`
+build the portable Linux tarball, the macOS arm64 disk image (ad-hoc
+signed) and the Windows zip + Setup exe, attach them to the GitHub
+Release, then point the Scoop manifest at the new zip. The Flatpak
+manifest and an Intel-mac image are still built by hand.
 
 ## 1. Prerequisites
 
@@ -55,7 +57,7 @@ To reproduce the link step by hand you need the MSVC toolchain plus 7-Zip;
 without mpv, the rodio-only escape hatch works on Windows too
 (`$env:CARGO_FLAGS="--no-default-features --features submit,innertube,lyrics"`).
 
-### macOS (by hand, see Section 5)
+### macOS (arm64 CI-built, Intel by hand, see Section 5)
 
 Xcode command-line tools + a stable Rust toolchain, plus
 `brew install mpv` (libmpv for the default feature set) and pkg-config.
@@ -70,7 +72,7 @@ up front. Generated files are NEVER committed (`flatpak/vendor/`,
 `flatpak/vendor-config.toml`, `flatpak/cargo-sources.json` are already in
 `.gitignore`).
 
-Option A — local/dev builds, pure cargo (no extra tooling):
+Option A: local/dev builds, pure cargo (no extra tooling):
 
 ```sh
 git checkout v0.1.0  # or the release tag under test
@@ -82,9 +84,9 @@ replace-with = "vendored-sources"` snippet pointing at `directory =
 "vendor"`) plus the `vendor/` tree. The manifest's first build command
 copies that snippet to `.cargo/config.toml` inside the build dir and then
 runs `cargo --offline build --release --locked`. If you skip this step,
-that `cp` fails loudly — by design.
+that `cp` fails loudly, by design.
 
-Option B — Flathub submission (network at download time, offline at build
+Option B: Flathub submission (network at download time, offline at build
 time): use `flatpak-cargo-generator.py` from `flatpak-builder-tools` to
 turn `Cargo.lock` into downloadable archive sources, and inline the
 generated entries into the manifest per that tool's README:
@@ -118,7 +120,7 @@ gdbus introspect --session \
 Sandbox notes: graphics via Wayland with X11 fallback
 (`--socket=wayland`, `--socket=fallback-x11`); audio via the PulseAudio
 socket, which also covers PipeWire-pulse and ALSA clients (the runtime
-ships `alsa-plugins-pulse` — there is no separate ALSA flatpak socket);
+ships `alsa-plugins-pulse`: there is no separate ALSA flatpak socket);
 `--share=network` is required (streaming + Innertube API);
 `--own-name=org.mpris.MediaPlayer2.yutu_mux` is the only session-bus
 grant (no blanket `--socket=session-bus`). GPU acceleration via
@@ -136,14 +138,14 @@ Follow-up before Flathub submission: AppStream metainfo
 
 ## 4. Portable tarball
 
-`.github/workflows/release.yml` runs on every `v*` tag: checkout →
-toolchain → apt deps → `cargo test --workspace --locked` → feature
-checks (`--all-features` compile plus the `mpv` checks) →
+The `linux-tarball` job of `.github/workflows/release.yml` runs on
+every `v*` tag: checkout, apt deps, toolchain,
 `packaging/linux/build-tarball.sh --output dist` (release build plus
-staging) → upload to the GitHub Release via
-`softprops/action-gh-release@v2` (MIT-licensed action). There is no
-per-push CI; the release run is the only Actions usage (one Linux
-runner per tag).
+staging), then upload to the GitHub Release via
+`softprops/action-gh-release@v2` (MIT-licensed action). The workflow is
+build-only: tests and lint run locally before tagging (AGENTS.md
+section 7). There is no per-push CI; the release run is the only
+Actions usage.
 
 The script writes a versioned folder,
 `dist/yutu-mux-<version>-linux-<arch>/`, holding the tarball
@@ -170,7 +172,7 @@ Note: the tarball binary is linked against system ALSA/X11/Wayland, so it
 is "portable" across similar desktop distros, not static. Recipients need
 the Section-1 libraries installed.
 
-## 5. macOS `.app` (built by hand on a Mac)
+## 5. macOS `.app` (arm64 built in CI, Intel by hand)
 
 Supported path: `packaging/macos/build-app.sh` (reads the version from
 `Cargo.toml`, wraps the release binary with a launcher shim, ad-hoc
@@ -240,8 +242,8 @@ ad-hoc-signed only.
 ## 6. Windows zip + installer (built in CI on every `v*` tag)
 
 The `windows-zip-setup` release job runs on `windows-latest`: checkout,
-Inno Setup install, `cargo test --workspace --locked`, feature checks,
-then `packaging/windows/build-windows.ps1 -Output dist`, which:
+toolchain, Inno Setup install, then
+`packaging/windows/build-windows.ps1 -Output dist`, which:
 
 1. Downloads the pinned mpv dev 7z archive
    (`shinchiro/mpv-winbuild-cmake`, `-MpvTag`/`-MpvCommit` at the top of
@@ -291,8 +293,13 @@ Scoop distribution is the manifest
 `packaging/windows/scoop/yutu-mux.json` (self-contained zip URL, no
 `depends` because the zip already carries mpv and yt-dlp, `checkver` +
 `autoupdate` with hash extraction from the `.zip.sha256` file). Install
-directly from the URL or from a bucket; on every release update its
-`version` and `hash` fields.
+directly from the URL or from a bucket. The `scoop-manifest` release
+job keeps it current: once the zip is attached it runs
+`packaging/windows/scoop/update-manifest.sh <tag>` (new `version`,
+`url`, and the `hash` read from the published `.zip.sha256`) and
+commits the result to `main`. Pre-release tags (`v1.2.3-rc1`) are
+skipped. If that job ever fails, run the script by hand with the tag
+and push the manifest.
 
 First-launch honesty note (same class as the macOS ad-hoc signature):
 the zip, the PowerShell installer, and the Setup exe are unsigned until
@@ -316,11 +323,12 @@ Then:
 
 7. Move the shipped notes under a dated `## X.Y.Z` entry in
    `CHANGELOG.md` (add a fresh heading on top for the next cycle).
-8. Commit, tag `git tag vX.Y.Z`, push tag — `release.yml` builds the
+8. Commit, tag `git tag vX.Y.Z`, push tag: `release.yml` builds the
    Linux tarball, the macOS disk image, and the Windows zip + installer
    and attaches all of them to the GitHub Release automatically.
-9. Update `packaging/windows/scoop/yutu-mux.json` (`version` plus the
-   `64bit` `hash` from the published `.zip.sha256`).
+9. Check that the `scoop-manifest` job committed
+   `chore(scoop): update manifest to X.Y.Z` to `main` (pull before the
+   next change).
 10. Only an Intel-mac asset still needs a by-hand build on a Mac
     (Section 5) and a `gh release upload` of the
     `YutuMux-<version>-macos-x86_64.dmg` plus its `.dmg.sha256` to the

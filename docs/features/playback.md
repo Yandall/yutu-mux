@@ -68,7 +68,10 @@ Audio backends, volume, stream resolver, queue contracts and MPRIS. Read before 
   on, `autoplay_sync` (after every update) fills an empty tail with
   the mix of the queue's last song, whatever the source, once per
   seed (`autoplay_for`), so the tail refills as its last song plays;
-  off empties the tail and fetches nothing.
+  off empties the tail and fetches nothing. Songs move between the
+  lists: autoplay to queue by drag, Add to queue or Play next; queue
+  to autoplay by drag or Move to autoplay (`ctl to-autoplay`, top of
+  the list), never the song playing and only with the switch on.
 - **Seek anti-flicker**: 1.2s manual position clock after a seek
   (`seek_hold_until`); a seek that lands **while paused** freezes the
   manual clock until resume (`paused_seek` flag). New loads clear both.
