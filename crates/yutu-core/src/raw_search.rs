@@ -172,10 +172,10 @@ pub async fn raw_search_filtered(
     }
 }
 
-/// Searches the app makes on its own (music video lookups, import
-/// matching, link and route resolving), never typed by the user. Always
-/// anonymous: a signed-in search lands in the account's search history,
-/// so these would flood it with every song played or imported.
+/// Searches the app makes on its own (import matching, link and route
+/// resolving), never typed by the user. Always anonymous: a signed-in
+/// search lands in the account's search history, so these would flood
+/// it with every song imported.
 pub async fn lookup_search_filtered(
     query: &str,
     kind: SearchFilterKind,

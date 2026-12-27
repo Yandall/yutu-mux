@@ -2,11 +2,11 @@
 //! Playing). YouTube Music links an audio track to its official video
 //! in the watch queue (`playlistPanelVideoWrapperRenderer.counterpart`,
 //! signed-in sessions), with a segment map that says which song time
-//! matches which video time. Without one (anonymous, or no link), a
-//! filtered video search finds the official video and the player lines
-//! the two up by ear (`yutu_player::align`).
+//! matches which video time (without a map the player lines the two up
+//! by ear, `yutu_player::align`). Like YouTube Music, a song with no
+//! link has no video: no search guesses one.
 //!
-//! The song keeps playing its own audio either way: the video is a
+//! The song keeps playing its own audio: the video is a
 //! picture that follows the song clock through [`VideoVersion::video_time`].
 
 use crate::models::Track;
@@ -25,8 +25,6 @@ pub enum VersionSource {
     /// YouTube Music's own counterpart (segment map included when the
     /// server sent one).
     Server,
-    /// Matched by a video search: the clocks still need lining up.
-    Search,
     /// The track is a video itself: its own picture, same clock.
     Itself,
 }
@@ -102,69 +100,6 @@ impl VideoVersion {
             .find(|s| t >= s.song_ms && t < s.song_ms.saturating_add(s.len_ms))
             .map(|s| (s.video_ms + (t - s.song_ms)) as f64 / 1000.0)
     }
-}
-
-/// Words that make a video something other than the music video (a
-/// still cover, the lyrics on screen, a live take, ...): never picked
-/// by the search fallback unless the song carries the word too.
-const NOT_THE_VIDEO: [&str; 10] = [
-    "lyric",
-    "lyrics",
-    "visualizer",
-    "visualiser",
-    "audio",
-    "live",
-    "cover",
-    "karaoke",
-    "reaction",
-    "teaser",
-];
-
-/// Best music video among `candidates` for `song` (search fallback).
-/// Videos only, read as `Artist - Song`; title and artist must match
-/// like a playlist swap; lyric videos, visualizers, live takes and the
-/// like never count; the video must be about as long as the song or
-/// longer (an intro), never much shorter.
-#[must_use]
-pub fn best_video_match<'a>(song: &Track, candidates: &'a [Track]) -> Option<&'a Track> {
-    let want = format!("{} {}", song.title, song.artist).to_lowercase();
-    let pool: Vec<Track> = candidates
-        .iter()
-        .filter(|c| c.is_video && c.id != song.id)
-        .filter(|c| {
-            let got = c.title.to_lowercase();
-            !NOT_THE_VIDEO
-                .iter()
-                .any(|w| has_word(&got, w) && !has_word(&want, w))
-        })
-        .filter(|c| {
-            song.duration_secs == 0
-                || c.duration_secs == 0
-                || (c.duration_secs + 10 >= song.duration_secs
-                    && c.duration_secs <= song.duration_secs + 240)
-        })
-        // Lengths differ by intros: leave duration out of the score.
-        .map(|c| Track {
-            duration_secs: 0,
-            ..c.clone()
-        })
-        .collect();
-    let row = crate::playlist_sources::ForeignTrack {
-        title: song.title.clone(),
-        artist: song.artist.clone(),
-        album: None,
-        duration_secs: 0,
-    };
-    let hit = crate::song_match::best_foreign_match(&row, &pool, true)?;
-    candidates.iter().find(|c| c.id == hit.id)
-}
-
-fn has_word(hay: &str, needle: &str) -> bool {
-    hay.match_indices(needle).any(|(i, _)| {
-        let before = hay[..i].chars().next_back();
-        let after = hay[i + needle.len()..].chars().next();
-        !before.is_some_and(char::is_alphanumeric) && !after.is_some_and(char::is_alphanumeric)
-    })
 }
 
 /// The counterpart of `song_id` in a `next` (watch queue) response:
@@ -256,17 +191,14 @@ fn parse_segments(map: Option<&serde_json::Value>) -> Vec<VideoSegment> {
 #[cfg(feature = "innertube")]
 mod net {
     use super::*;
-    use crate::raw_search::{
-        lookup_search_filtered, with_auth, SearchAuth, SearchFilterKind, ORIGIN,
-    };
+    use crate::raw_search::{with_auth, SearchAuth, ORIGIN};
 
     const NEXT_URL: &str = "https://music.youtube.com/youtubei/v1/next?alt=json&prettyPrint=false&key=AIzaSyC9XL3ZjWddXya6X74dJoCTL-WEYFDNX30";
     const NEXT_TIMEOUT_SECS: u64 = 15;
 
     /// The video version of `song`: YouTube Music's own counterpart
-    /// first (signed-in sessions get one, segment map included), then an
-    /// anonymous filtered video search (never in the account's search
-    /// history). `Ok(None)` when the song has no video.
+    /// (signed-in sessions get one, segment map included). `Ok(None)`
+    /// when the song has no linked video, as on YouTube Music.
     /// A video track is its own video version (no request).
     pub async fn find_video_version(
         song: &Track,
@@ -278,21 +210,7 @@ mod net {
         if !crate::security::is_valid_video_id(&song.id) {
             return Ok(None);
         }
-        if let Ok(Some(v)) = counterpart(&song.id, auth).await {
-            return Ok(Some(v));
-        }
-        let query = format!(
-            "{} {}",
-            crate::song_match::primary_artist(&song.artist),
-            song.title
-        );
-        let found = lookup_search_filtered(query.trim(), SearchFilterKind::Videos).await?;
-        Ok(best_video_match(song, &found.tracks).map(|v| VideoVersion {
-            song_id: song.id.clone(),
-            video_id: v.id.clone(),
-            segments: Vec::new(),
-            source: VersionSource::Search,
-        }))
+        counterpart(&song.id, auth).await
     }
 
     async fn counterpart(song_id: &str, auth: &SearchAuth) -> Result<Option<VideoVersion>, String> {
@@ -440,117 +358,5 @@ mod tests {
         );
         assert!(parse_counterpart(body, "notthereXX1").is_none());
         assert!(parse_counterpart("not json", "lYBUbBu4W08").is_none());
-    }
-
-    #[test]
-    fn search_picks_the_official_video_not_lyrics_or_live() {
-        let song = track(
-            "songsongson",
-            "Never Gonna Give You Up",
-            "Rick Astley",
-            213,
-            false,
-        );
-        let candidates = vec![
-            track(
-                "lyriclyric1",
-                "Rick Astley - Never Gonna Give You Up (Lyrics)",
-                "Some Channel",
-                213,
-                true,
-            ),
-            track(
-                "livelivel11",
-                "Rick Astley - Never Gonna Give You Up (Live)",
-                "Rick Astley",
-                230,
-                true,
-            ),
-            track(
-                "songsong222",
-                "Never Gonna Give You Up",
-                "Rick Astley",
-                213,
-                false,
-            ),
-            track(
-                "dQw4w9WgXcQ",
-                "Rick Astley - Never Gonna Give You Up (Official Video)",
-                "Rick Astley",
-                213,
-                true,
-            ),
-        ];
-        assert_eq!(
-            best_video_match(&song, &candidates).map(|t| t.id.as_str()),
-            Some("dQw4w9WgXcQ")
-        );
-    }
-
-    #[test]
-    fn search_refuses_strangers_and_clips() {
-        let song = track(
-            "songsongson",
-            "Never Gonna Give You Up",
-            "Rick Astley",
-            213,
-            false,
-        );
-        let candidates = vec![
-            track(
-                "otherother1",
-                "Some Other Song (Official Video)",
-                "Someone Else",
-                213,
-                true,
-            ),
-            track(
-                "shortshort1",
-                "Rick Astley - Never Gonna Give You Up",
-                "Rick Astley",
-                30,
-                true,
-            ),
-        ];
-        assert!(best_video_match(&song, &candidates).is_none());
-    }
-
-    /// Live: an anonymous lookup finds Rick Astley's official video
-    /// for the song (search fallback). Needs network.
-    #[cfg(feature = "innertube")]
-    #[tokio::test]
-    #[ignore]
-    async fn live_finds_the_video_of_a_song() {
-        let song = track(
-            "lYBUbBu4W08",
-            "Never Gonna Give You Up",
-            "Rick Astley",
-            214,
-            false,
-        );
-        let v = find_video_version(&song, &crate::raw_search::SearchAuth::anonymous())
-            .await
-            .expect("lookup")
-            .expect("a video");
-        eprintln!("{v:?}");
-        assert_eq!(v.video_id, "dQw4w9WgXcQ");
-    }
-
-    /// Live probe for matcher tuning: `YUTU_TEST_SONGS` holds
-    /// `title|artist|secs` rows separated by `;`, each looked up and
-    /// printed (no assertions).
-    #[cfg(feature = "innertube")]
-    #[tokio::test]
-    #[ignore]
-    async fn live_probe_video_lookups() {
-        let rows = std::env::var("YUTU_TEST_SONGS").unwrap_or_default();
-        for row in rows.split(';').filter(|r| !r.is_empty()) {
-            let mut f = row.split('|');
-            let (title, artist) = (f.next().unwrap_or(""), f.next().unwrap_or(""));
-            let secs = f.next().and_then(|s| s.parse().ok()).unwrap_or(0);
-            let song = track("aaaaaaaaaaa", title, artist, secs, false);
-            let v = find_video_version(&song, &crate::raw_search::SearchAuth::anonymous()).await;
-            eprintln!("{title} / {artist}: {:?}", v.map(|v| v.map(|v| v.video_id)));
-        }
     }
 }

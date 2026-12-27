@@ -55,7 +55,7 @@ History, imports, search, home feed, playlist sync, explicit songs, info dialogs
   texts stay hidden this run (`history_removed`) until a failure.
   Signed-in searches are recorded in that history, so only the search
   box searches as the session: every search the app makes on its own
-  (video lookups, import matching, link and route resolving) goes
+  (import matching, link and route resolving) goes
   through the anonymous `lookup_search_*`
   (`only_the_search_box_sends_session_searches`).
 

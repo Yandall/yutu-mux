@@ -1926,7 +1926,7 @@ mod tests {
             song_id: song_id.into(),
             video_id: "dQw4w9WgXcQ".into(),
             segments: Vec::new(),
-            source: VersionSource::Search,
+            source: VersionSource::Server,
         }
     }
 

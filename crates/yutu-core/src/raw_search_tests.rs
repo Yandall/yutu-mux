@@ -918,7 +918,7 @@ fn top_card_without_on_tap_resolves_from_its_title_link() {
 
 /// Signed-in searches land in the account's search history, so only
 /// the search box sends one: every search the app makes on its own
-/// (video lookups while songs play, import matching, link resolving)
+/// (import matching, link resolving)
 /// goes through the anonymous `lookup_search_*`.
 #[test]
 fn only_the_search_box_sends_session_searches() {

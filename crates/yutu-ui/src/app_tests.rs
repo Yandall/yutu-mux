@@ -11357,7 +11357,7 @@ fn layout_snapshots() {
                                 song_id: song,
                                 video_id: "dQw4w9WgXcQ".into(),
                                 segments: Vec::new(),
-                                source: yutu_core::video_version::VersionSource::Search,
+                                source: yutu_core::video_version::VersionSource::Server,
                             }),
                         )));
                         if name == "npvideo" {
@@ -15789,7 +15789,7 @@ fn video_buffers_only_after_the_first_video_pick() {
             song_id: song.clone(),
             video_id: "dQw4w9WgXcQ".into(),
             segments: Vec::new(),
-            source: yutu_core::video_version::VersionSource::Search,
+            source: yutu_core::video_version::VersionSource::Server,
         }),
     )));
     let _ = s.update(Message::NoOp);

@@ -20,6 +20,8 @@
 
 ### Changed
 
+- The Song / Video switch shows only for songs YouTube Music links to
+  a music video, as on YouTube Music (#261).
 - The Settings section for scrobbling is now called Connections (#249).
 
 ### Fixed
@@ -27,7 +29,7 @@
 - Search popup results light up on hover, and right-clicking a song
   there opens its menu without closing the results (#259).
 - Playing songs, importing playlists and opening artist links no longer
-  fill your YouTube Music search history.
+  fill your YouTube Music search history (#261).
 - Scrobbles count only after you listen to half the song (or 4
   minutes), and now come from every way of playing, not just clicking
   a song in search (#249).
