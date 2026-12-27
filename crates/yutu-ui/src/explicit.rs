@@ -106,19 +106,26 @@ pub(crate) const EXPLICIT_TITLE_CHARS: usize = 3;
 /// The small "E" label shown beside explicit song titles: muted chip,
 /// window-colored letter (the pair keeps the text contrast floor).
 pub(crate) fn explicit_badge<'a>() -> iced::Element<'a, Message> {
+    explicit_badge_sized(9.0)
+}
+
+/// [`explicit_badge`] with its letter at `px` (9 in rows), the chip
+/// growing with it.
+pub(crate) fn explicit_badge_sized<'a>(px: f32) -> iced::Element<'a, Message> {
     use iced::widget::{container, text};
+    let pad_x = (px * 0.45).round();
     container(
         text("E")
-            .size(9.0)
+            .size(px)
             .font(bold_font())
             .color(tk().window)
-            .line_height(iced::widget::text::LineHeight::Absolute(11.0.into())),
+            .line_height(iced::widget::text::LineHeight::Absolute((px + 2.0).into())),
     )
-    .padding([1, 4])
-    .style(|_: &iced::Theme| container::Style {
+    .padding([1.0, pad_x])
+    .style(move |_: &iced::Theme| container::Style {
         background: Some(tk().text_muted.into()),
         border: iced::Border {
-            radius: card_r(2.0).into(),
+            radius: card_r((px * 0.22).round()).into(),
             ..Default::default()
         },
         ..Default::default()
@@ -142,42 +149,103 @@ pub(crate) fn with_explicit_badge<'a>(
         .into()
 }
 
-/// A large wrapping title (Now Playing), centered, with the "E" label
-/// flowing inline after its last word when `explicit`, so a long title
-/// wraps with the label instead of pushing it out of the column. A
-/// clean title stays a plain `text`.
+/// A wrapping title (Now Playing) with the "E" label after its last
+/// word when `explicit`. The title is broken into lines here, at the
+/// real width, so the label rides the last line centered on it (and
+/// never drops onto a line of its own). A clean title stays a plain
+/// `text`.
 pub(crate) fn title_with_explicit_badge<'a>(
     title: &str,
     size: f32,
     explicit: bool,
     align: iced::alignment::Horizontal,
 ) -> iced::Element<'a, Message> {
-    use iced::widget::{rich_text, span, text, text::Span};
+    use iced::widget::{column, responsive, row, text, text::Wrapping};
     if !explicit {
         return text(title.to_string()).size(size).align_x(align).into();
     }
-    let badge = (size * 0.5).max(9.0);
-    let spans: Vec<Span<'a, (), iced::Font>> = vec![
-        span(title.to_string()),
-        // Span padding only paints, so spaces hold the chip's room;
-        // no-break spaces keep the label on the last word's line.
-        span("\u{202F}\u{202F}"),
-        span("\u{202F}E\u{202F}")
-            .size(badge)
-            .font(bold_font())
-            .color(tk().window)
-            .background(tk().text_muted)
-            .border(iced::Border {
-                radius: card_r(badge * 0.25).into(),
-                ..Default::default()
-            })
-            // Shifted down: the chip hangs from the baseline.
-            .padding(iced::Padding {
-                top: -badge * 0.25,
-                right: 2.0,
-                bottom: badge * 0.45,
-                left: 2.0,
-            }),
-    ];
-    rich_text(spans).size(size).align_x(align).into()
+    let title = title.to_string();
+    let badge_px = (size * 0.55).round().max(9.0);
+    let gap = (size * 0.3).round().max(6.0);
+    let badge_w = crate::fonts::button_text_width("E", badge_px) + 2.0 * (badge_px * 0.45).round();
+    responsive(move |bounds| {
+        let mut lines = wrap_words(&title, bounds.width, size, gap + badge_w);
+        let last = lines.pop().unwrap_or_default();
+        let line = |s: String| text(s).size(size).wrapping(Wrapping::None);
+        let mut col = column(lines.into_iter().map(|l| line(l).into()));
+        col = col.push(
+            row![line(last), explicit_badge_sized(badge_px)]
+                .spacing(gap)
+                .align_y(iced::alignment::Vertical::Center),
+        );
+        col.width(iced::Fill).align_x(align).into()
+    })
+    .height(iced::Length::Shrink)
+    .into()
+}
+
+/// Greedy word wrap of `s` into lines at most `width` px wide at
+/// `size` px, the last line keeping `tail` px free (for a label after
+/// it). A word wider than the line stays whole on its own line.
+pub(crate) fn wrap_words(s: &str, width: f32, size: f32, tail: f32) -> Vec<String> {
+    let fits = |l: &str, room: f32| crate::fonts::body_text_width(l, size) <= room;
+    let mut lines: Vec<String> = Vec::new();
+    let mut cur = String::new();
+    for word in s.split_whitespace() {
+        let next = if cur.is_empty() {
+            word.to_string()
+        } else {
+            format!("{cur} {word}")
+        };
+        if cur.is_empty() || fits(&next, width) {
+            cur = next;
+        } else {
+            lines.push(std::mem::replace(&mut cur, word.to_string()));
+        }
+    }
+    // The label needs room on the last line: move its last word down
+    // when it does not fit (a lone word keeps it, overflowing).
+    if !fits(&cur, width - tail) {
+        if let Some((head, word)) = cur.rsplit_once(' ') {
+            lines.push(head.to_string());
+            cur = word.to_string();
+        }
+    }
+    lines.push(cur);
+    lines
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn now_playing_title_wraps_and_keeps_room_for_the_label() {
+        let title = "Song title number 1 with a longer name";
+        let w = crate::fonts::body_text_width("Song title number 1 with a longer", 24.0) + 1.0;
+        let tail = 40.0;
+        let lines = wrap_words(title, w, 24.0, tail);
+        // Every word kept, in order, no line wider than the column.
+        assert_eq!(lines.join(" "), title);
+        for l in &lines {
+            assert!(crate::fonts::body_text_width(l, 24.0) <= w, "{l:?}");
+        }
+        // The last line leaves room for the label beside it.
+        let last = lines.last().unwrap();
+        assert!(crate::fonts::body_text_width(last, 24.0) <= w - tail);
+        // Wide enough: one line. A lone long word stays whole.
+        assert_eq!(wrap_words(title, 10_000.0, 24.0, tail).len(), 1);
+        assert_eq!(
+            wrap_words("Supercalifragilistic", 20.0, 24.0, tail),
+            vec!["Supercalifragilistic"]
+        );
+    }
+
+    #[test]
+    fn label_moves_the_last_word_down_when_it_would_not_fit() {
+        let title = "alpha beta";
+        let w = crate::fonts::body_text_width(title, 20.0) + 1.0;
+        assert_eq!(wrap_words(title, w, 20.0, 0.0), vec!["alpha beta"]);
+        assert_eq!(wrap_words(title, w, 20.0, 30.0), vec!["alpha", "beta"]);
+    }
 }
