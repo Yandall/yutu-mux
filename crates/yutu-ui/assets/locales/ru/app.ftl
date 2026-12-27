@@ -475,7 +475,6 @@ needs-innertube-playlists = Для плейлистов нужен `--features i
 needs-innertube-radio = Для радио нужен `--features innertube`.
 needs-innertube-search-offline = Для настоящего поиска нужен `--features innertube` (офлайн-сборка).
 needs-update-check = Для проверки обновлений нужен `--features update`.
-shortcuts-hint = Сочетания клавиш: Space воспроизведение/пауза · n следующий · p предыдущий · / поиск
 ready-status = Готово: найдите музыку.
 
 ## About (Settings)
@@ -778,3 +777,32 @@ info-audience = Аудитория
 info-views = Просмотры
 info-subscribers = Подписчики
 info-about = Описание
+
+## Keyboard shortcuts (Settings)
+
+shortcuts-section = Сочетания клавиш
+shortcuts-help = Нажмите на сочетание, затем на новые клавиши. Backspace удаляет его.
+shortcut-press = Нажмите клавишу…
+shortcut-not-set = Не задано
+shortcut-reset-all = Сбросить все сочетания
+shortcut-play-pause = Воспроизведение / пауза
+shortcut-next = Следующий трек
+shortcut-prev = Предыдущий трек
+shortcut-seek-forward = Вперёд на 5 секунд
+shortcut-seek-back = Назад на 5 секунд
+shortcut-volume-up = Громче
+shortcut-volume-down = Тише
+shortcut-mute = Выключить / включить звук
+shortcut-shuffle = Перемешать
+shortcut-repeat = Повтор
+shortcut-like = Добавить в понравившиеся
+shortcut-search = Поиск
+shortcut-fullscreen = Плеер во весь экран
+shortcut-mini-player = Мини-плеер
+shortcut-settings = Настройки
+shortcut-back = Назад
+shortcut-forward = Вперёд
+shortcut-scale-up = Крупнее интерфейс
+shortcut-scale-down = Мельче интерфейс
+shortcut-scale-reset = Сбросить масштаб
+shortcut-find = Поиск на странице

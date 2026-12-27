@@ -284,6 +284,7 @@ impl AppState {
         .on_press(Message::Account(AccountMsg::Menu(None)))
         .padding(0)
         .into();
+        let face = self.key_hint(face, crate::keybinds::KeyAction::Settings);
         let menu = self.account.menu_open.then(|| self.account_menu_card());
         dropdown(face, menu).gap(6.0).align_end().into()
     }

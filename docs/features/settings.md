@@ -67,3 +67,62 @@ Account button and the Settings dialog. Read before changing this area.
   running is normal: retried every 15s, nothing logged.
 - The application id is `DISCORD_CLIENT_ID` (the "yutu-mux" Discord
   application); `YUTU_DISCORD_CLIENT_ID` overrides it for testing.
+
+## Keyboard shortcuts
+
+- **Keymap** (`keybinds.rs`): every shortcut is a `KeyAction` that
+  dispatches an existing `Message` (play/pause, next, previous, seek
+  5s, volume 5%, mute, shuffle, repeat, add to favorites, search,
+  search in this page, fullscreen, mini player, Settings, interface
+  scale 5% up/down and reset, back, forward), each with two
+  chord slots. Keys reach the app only when no widget took them, so a
+  focused text field keeps its typing. `on_key` resolves a press in
+  order: the slot being recorded, the fixed keys (Esc closes, the
+  Browser Back/Forward keys that mouse drivers send always navigate),
+  then the keymap. The open search suggestions keep Up/Down.
+- **Defaults**: Space, `n`, `p`, Shift+Right/Left (seek), `=` and `-`
+  (volume), Shift+= and Shift+- (interface scale, down to 50%), Shift+0
+  (scale back to 100%), `m`, `s`,
+  `r`, `l`, `/`, Ctrl+F (search in this page), `f` and F11, Ctrl+,
+  (Settings), Alt+Left/Right; on macOS Cmd+F, Cmd+, and Cmd+[ / Cmd+].
+  The mini player starts unbound. Plain and Ctrl arrows stay free for scrolling
+  and text carets.
+- **Settings section** (Shortcuts, between Appearance and Language): a
+  row per action, two chord boxes and a reset when it differs. A click
+  on a box listens (it drops input focus first); the next key with its
+  modifiers binds, Esc cancels, Backspace/Delete clears, modifier-only
+  presses keep listening. A chord already used elsewhere moves (one
+  key never runs two actions). Reset all restores the defaults. Narrow
+  cards put the label above the boxes. Empty slots read "Not set";
+  keycaps (boxes and hints) draw Shift and Alt as the Lucide
+  `arrow-big-up` and `option` icons (1.3x the text size), Cmd as
+  `command` on macOS.
+- **Search in this page** focuses the page's own search field (own
+  playlists, History) and falls back to the top search elsewhere.
+- **Bindable keys**: one character, as printed on the key, with every
+  held modifier (letters fold to lowercase; `+` saves as `plus`), so
+  Shift+= is its own chord (not the `+` it types). When the chord is
+  unbound, the symbol Shift typed counts without Shift
+  (`Chord::typed`): a `+` binding also answers Shift+= on a US layout. Also Space, Enter, arrows, Home/End, Page
+  Up/Down, Insert, Pause, F1 to F12. Never Esc, Tab, Backspace,
+  Delete, or media keys (MPRIS already routes those, a binding would
+  run twice).
+- **Saved** as the `keybinds` pref: JSON of the actions that differ
+  from the defaults (`{"next": ["ctrl+j"]}`, `[]` = unbound); unknown
+  actions or chords are skipped. `ctl keys` lists, sets, resets, runs
+  (`press`) and records; `state` carries the same block.
+- **Hints** (`key_hint.rs`): while Alt is held alone (any other
+  modifier with it hides them, as does losing window focus or a
+  dialog; an open overlay drawer only hides the account button's,
+  which it covers), controls
+  with a shortcut show their first bound key as an accent keycap on
+  their bottom edge: player bar transport, favorites, volume (mute),
+  mini player, back/forward, the account button (Settings), the Now
+  Playing fullscreen button; the search bar's keycap covers its
+  magnifier; the in-page search pills (`page_search`) show theirs at
+  the leading edge and move their text over while it shows, keeping
+  their size. `key_hint` wraps the control in a Stack whose top layer
+  draws in an overlay: no layout change, never clamped to a small
+  button, clicks pass through, and the Stack stays with hints off so
+  Alt never rebuilds widget state. `ctl keys hints [on|off]`.
+

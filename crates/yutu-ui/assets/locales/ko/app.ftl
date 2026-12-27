@@ -381,7 +381,6 @@ needs-innertube-playlists = 재생목록을 사용하려면 `--features innertub
 needs-innertube-radio = 라디오를 사용하려면 `--features innertube`가 필요합니다.
 needs-innertube-search-offline = 실제 검색에는 `--features innertube`가 필요합니다 (오프라인 빌드).
 needs-update-check = 업데이트 확인에는 `--features update`가 필요합니다.
-shortcuts-hint = 단축키: Space 재생/일시중지 · n 다음 · p 이전 · / 검색
 ready-status = 준비됨: 음악을 검색하세요.
 
 ## About (Settings)
@@ -654,3 +653,32 @@ info-audience = 시청자층
 info-views = 조회수
 info-subscribers = 구독자
 info-about = 정보
+
+## Keyboard shortcuts (Settings)
+
+shortcuts-section = 키보드 단축키
+shortcuts-help = 단축키를 클릭한 다음 새 키를 누르세요. Backspace를 누르면 지워집니다.
+shortcut-press = 키를 누르세요…
+shortcut-not-set = 설정 안 됨
+shortcut-reset-all = 모든 단축키 재설정
+shortcut-play-pause = 재생 / 일시중지
+shortcut-next = 다음 곡
+shortcut-prev = 이전 곡
+shortcut-seek-forward = 5초 앞으로
+shortcut-seek-back = 5초 뒤로
+shortcut-volume-up = 볼륨 높이기
+shortcut-volume-down = 볼륨 낮추기
+shortcut-mute = 음소거 / 음소거 해제
+shortcut-shuffle = 셔플
+shortcut-repeat = 반복
+shortcut-like = 즐겨찾기에 추가
+shortcut-search = 검색
+shortcut-fullscreen = 전체 화면 플레이어
+shortcut-mini-player = 미니 플레이어
+shortcut-settings = 설정
+shortcut-back = 뒤로
+shortcut-forward = 앞으로
+shortcut-scale-up = 인터페이스 크게
+shortcut-scale-down = 인터페이스 작게
+shortcut-scale-reset = 인터페이스 크기 초기화
+shortcut-find = 이 페이지에서 검색

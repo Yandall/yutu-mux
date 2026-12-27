@@ -384,7 +384,6 @@ needs-innertube-playlists = Playlists need `--features innertube`.
 needs-innertube-radio = Radio needs `--features innertube`.
 needs-innertube-search-offline = Real search needs `--features innertube` (offline build).
 needs-update-check = Update check needs `--features update`.
-shortcuts-hint = Shortcuts: Space play/pause · n next · p prev · / search
 ready-status = Ready: search for music.
 
 ## About (Settings)
@@ -657,3 +656,32 @@ info-audience = Audience
 info-views = Views
 info-subscribers = Subscribers
 info-about = About
+
+## Keyboard shortcuts (Settings)
+
+shortcuts-section = Keyboard shortcuts
+shortcuts-help = Click a shortcut, then press the new keys. Backspace clears it.
+shortcut-press = Press keys…
+shortcut-not-set = Not set
+shortcut-reset-all = Reset all shortcuts
+shortcut-play-pause = Play / pause
+shortcut-next = Next song
+shortcut-prev = Previous song
+shortcut-seek-forward = Forward 5 seconds
+shortcut-seek-back = Back 5 seconds
+shortcut-volume-up = Volume up
+shortcut-volume-down = Volume down
+shortcut-mute = Mute / unmute
+shortcut-shuffle = Shuffle
+shortcut-repeat = Repeat
+shortcut-like = Add to favorites
+shortcut-search = Search
+shortcut-fullscreen = Full-screen player
+shortcut-mini-player = Mini player
+shortcut-settings = Settings
+shortcut-back = Go back
+shortcut-forward = Go forward
+shortcut-scale-up = Bigger interface
+shortcut-scale-down = Smaller interface
+shortcut-scale-reset = Reset interface size
+shortcut-find = Search in this page

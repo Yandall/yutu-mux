@@ -347,6 +347,8 @@ impl AppState {
             translate: Default::default(),
             account: Default::default(),
             settings: Default::default(),
+            keymap: Default::default(),
+            key_hints: false,
             save: Default::default(),
             artwork: HashMap::new(),
             artwork_loading: HashSet::new(),
@@ -626,6 +628,7 @@ impl AppState {
             state.apply_volume();
         }
         if let Ok(store) = LibraryStore::open(&state.library_path) {
+            state.load_keymap(&store);
             state.lyrics_romaji =
                 store.get_pref("lyrics_romaji").unwrap_or(None).as_deref() == Some("1");
             state.np_tabs.load_lyrics_size(&store);
@@ -855,10 +858,25 @@ impl AppState {
     }
 
     pub fn subscription(&self) -> iced::Subscription<Message> {
+        // Keys no widget took; `on_key` resolves them against the
+        // keymap (and feeds a shortcut being recorded in Settings).
         let keys = iced::keyboard::listen().filter_map(|event| match event {
-            iced::keyboard::Event::KeyPressed { key, modifiers, .. } => {
-                Self::key_message(&key, modifiers)
-            }
+            iced::keyboard::Event::KeyPressed {
+                key,
+                modified_key,
+                modifiers,
+                ..
+            } => (!matches!(
+                key,
+                iced::keyboard::Key::Named(
+                    iced::keyboard::key::Named::Shift
+                        | iced::keyboard::key::Named::Control
+                        | iced::keyboard::key::Named::Alt
+                        | iced::keyboard::key::Named::Super
+                        | iced::keyboard::key::Named::Meta
+                )
+            ))
+            .then_some(Message::Key(key, modified_key, modifiers)),
             _ => None,
         });
         // Suggest navigation lives on its own subscription so it only
@@ -933,6 +951,17 @@ impl AppState {
         // Focus moves on clicks, Tab and Esc, including ones a widget
         // captured (clicking into an input is captured by the input),
         // so this listens to every status, unlike `events` above.
+        // Modifier changes show and hide the shortcut hints (Alt held
+        // alone), whatever widget has focus.
+        let modifiers = iced::event::listen_with(|event, _status, window| match event {
+            iced::Event::Keyboard(iced::keyboard::Event::ModifiersChanged(m)) => Some((
+                window,
+                Message::Keybinds(crate::keybinds::KeybindMsg::Modifiers(m)),
+            )),
+            _ => None,
+        })
+        .with(self.event_window())
+        .filter_map(|(main, (window, msg))| main.is_none_or(|m| m == Some(window)).then_some(msg));
         let focus = iced::event::listen_with(|event, _status, window| match event {
             iced::Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left)) => {
                 Some((window, Message::FocusProbe))
@@ -1088,6 +1117,7 @@ impl AppState {
             image_sweep,
             frames,
             focus,
+            modifiers,
             settings_esc,
             closed,
             mini_moved,
@@ -1098,45 +1128,6 @@ impl AppState {
             vu,
             karaoke,
         ])
-    }
-
-    /// App-level message for a key press no widget claimed.
-    /// Back/forward also arrive as keys: many mice (vendor firmware,
-    /// Solaar/logiops, Logi Options, Synapse, input remappers) send
-    /// their side buttons as the Browser Back/Forward keys (XF86Back
-    /// on Linux, VK_BROWSER_BACK on Windows) instead of mouse buttons,
-    /// so both reach `NavBack`/`NavForward`. The OS shortcut joins
-    /// them: Alt+Left/Right on Linux/Windows, Cmd+[ / Cmd+] on macOS
-    /// (Alt+arrows there are word jumps in text fields).
-    pub(crate) fn key_message(
-        key: &iced::keyboard::Key,
-        modifiers: iced::keyboard::Modifiers,
-    ) -> Option<Message> {
-        use iced::keyboard::key::Named;
-        use iced::keyboard::Key;
-        match key.as_ref() {
-            Key::Named(Named::BrowserBack | Named::GoBack) => Some(Message::NavBack),
-            Key::Named(Named::BrowserForward) => Some(Message::NavForward),
-            #[cfg(not(target_os = "macos"))]
-            Key::Named(Named::ArrowLeft) if modifiers.alt() && !modifiers.control() => {
-                Some(Message::NavBack)
-            }
-            #[cfg(not(target_os = "macos"))]
-            Key::Named(Named::ArrowRight) if modifiers.alt() && !modifiers.control() => {
-                Some(Message::NavForward)
-            }
-            #[cfg(target_os = "macos")]
-            Key::Character("[") if modifiers.logo() => Some(Message::NavBack),
-            #[cfg(target_os = "macos")]
-            Key::Character("]") if modifiers.logo() => Some(Message::NavForward),
-            Key::Named(Named::Space) | Key::Character(" ") => Some(Message::TogglePause),
-            Key::Character("/") => Some(Message::FocusSearch),
-            Key::Character("n") => Some(Message::Next),
-            Key::Character("p") => Some(Message::Prev),
-            Key::Character("f") | Key::Named(Named::F11) => Some(Message::ToggleNpFullscreen),
-            Key::Named(Named::Escape) => Some(Message::CloseContext),
-            _ => None,
-        }
     }
 
     /// Which window's events drive the app: `None` accepts every

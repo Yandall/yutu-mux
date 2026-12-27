@@ -32,6 +32,8 @@ mod fonts;
 mod helpers;
 mod icons;
 mod karaoke;
+mod key_hint;
+mod keybinds;
 mod layout;
 mod playback_sink;
 #[cfg(feature = "cast")]
@@ -72,6 +74,7 @@ pub(crate) use fonts::*;
 pub(crate) use helpers::*;
 pub(crate) use icons::*;
 pub(crate) use karaoke::*;
+pub use keybinds::{KeyAction, KeybindMsg};
 pub(crate) use layout::*;
 pub(crate) use pending::*;
 pub(crate) use playback_sink::*;

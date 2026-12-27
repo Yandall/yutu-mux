@@ -381,7 +381,6 @@ needs-innertube-playlists = Oynatma listeleri için `--features innertube` gerek
 needs-innertube-radio = Radyo için `--features innertube` gerekir.
 needs-innertube-search-offline = Gerçek arama için `--features innertube` gerekir (çevrimdışı derleme).
 needs-update-check = Güncelleme denetimi için `--features update` gerekir.
-shortcuts-hint = Kısayollar: Space oynat/duraklat · n sonraki · p önceki · / ara
 ready-status = Hazır: müzik arayın.
 
 ## About (Settings)
@@ -654,3 +653,32 @@ info-audience = Kitle
 info-views = Görüntüleme
 info-subscribers = Abone
 info-about = Hakkında
+
+## Keyboard shortcuts (Settings)
+
+shortcuts-section = Klavye kısayolları
+shortcuts-help = Bir kısayola tıklayın, sonra yeni tuşlara basın. Geri tuşu onu siler.
+shortcut-press = Tuşlara basın…
+shortcut-not-set = Atanmadı
+shortcut-reset-all = Tüm kısayolları sıfırla
+shortcut-play-pause = Oynat / duraklat
+shortcut-next = Sonraki şarkı
+shortcut-prev = Önceki şarkı
+shortcut-seek-forward = 5 saniye ileri
+shortcut-seek-back = 5 saniye geri
+shortcut-volume-up = Sesi aç
+shortcut-volume-down = Sesi kıs
+shortcut-mute = Sessize al / sesi aç
+shortcut-shuffle = Karıştır
+shortcut-repeat = Tekrarla
+shortcut-like = Favorilere ekle
+shortcut-search = Ara
+shortcut-fullscreen = Tam ekran oynatıcı
+shortcut-mini-player = Mini oynatıcı
+shortcut-settings = Ayarlar
+shortcut-back = Geri git
+shortcut-forward = İleri git
+shortcut-scale-up = Arayüzü büyüt
+shortcut-scale-down = Arayüzü küçült
+shortcut-scale-reset = Boyutu sıfırla
+shortcut-find = Bu sayfada ara

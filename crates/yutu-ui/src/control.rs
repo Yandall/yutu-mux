@@ -20,8 +20,8 @@ use yutu_core::control::CastArg;
 #[cfg(feature = "recognize")]
 use yutu_core::control::RecognizeArg;
 use yutu_core::control::{
-    Command, HomeArg, InfoArg, MiniArg, PlaylistSyncArg, RepeatArg, SaveToArg, SettingsArg,
-    ThemeArg, VideoArg,
+    Command, HomeArg, InfoArg, KeysArg, MiniArg, PlaylistSyncArg, RepeatArg, SaveToArg,
+    SettingsArg, ThemeArg, VideoArg,
 };
 use yutu_core::Track;
 
@@ -182,7 +182,9 @@ impl AppState {
     pub(crate) fn control_state(&self) -> Value {
         let now = self.queue.current();
         let layout = self.layout();
-        json!({
+        // Built in parts: one `json!` this size passes serde_json's
+        // macro recursion limit.
+        let mut state = json!({
             "route": route_word(&self.route),
             "settings": {
                 "open": self.settings.open,
@@ -275,22 +277,24 @@ impl AppState {
             "cast": self.control_cast_state(),
             "recognize": self.control_recognize_state(),
             "account": self.control_account(),
-            "video": {
-                "available": self.current_video().is_some(),
-                "id": self.current_video().map(|v| v.video_id.clone()),
-                "showing": self.video.face == crate::video_view::NpFace::Video,
-                "ready": self.video.ready(),
-                "fullscreen": self.video.fullscreen,
-                "pip": self.video.pip.is_some(),
-                "quality": self.video.quality(),
-            },
-            "mini": {
-                "open": self.mini.is_some(),
-                "lyrics": self.mini.map_or(self.mini_lyrics_pref, |m| m.lyrics),
-                "hovered": self.mini.is_some_and(|m| m.hovered),
-                "position": self.mini_pos.map(|p| json!({"x": p.x, "y": p.y})),
-            },
-        })
+        });
+        state["keys"] = self.control_keys();
+        state["video"] = json!({
+            "available": self.current_video().is_some(),
+            "id": self.current_video().map(|v| v.video_id.clone()),
+            "showing": self.video.face == crate::video_view::NpFace::Video,
+            "ready": self.video.ready(),
+            "fullscreen": self.video.fullscreen,
+            "pip": self.video.pip.is_some(),
+            "quality": self.video.quality(),
+        });
+        state["mini"] = json!({
+            "open": self.mini.is_some(),
+            "lyrics": self.mini.map_or(self.mini_lyrics_pref, |m| m.lyrics),
+            "hovered": self.mini.is_some_and(|m| m.hovered),
+            "position": self.mini_pos.map(|p| json!({"x": p.x, "y": p.y})),
+        });
+        state
     }
 
     /// Sign-in state: a saved session, the sign-in window, the helper.
@@ -498,6 +502,31 @@ impl AppState {
             ("remote-playlist", Some(id)) => vec![Message::OpenSearchPlaylist(id)],
             ("lyrics", Some(id)) => vec![Message::OpenLyrics(id)],
             _ => return Err(format!("unknown page `{page}`")),
+        })
+    }
+
+    /// Every shortcut action: its label, keys and default keys
+    /// (`keys`, and the `keys` block of `state`).
+    pub(crate) fn control_keys(&self) -> Value {
+        use crate::keybinds::KeyAction;
+        let words = |chords: &[Option<crate::keybinds::Chord>]| -> Vec<String> {
+            chords.iter().flatten().map(|c| c.word()).collect()
+        };
+        let defaults = crate::keybinds::Keymap::default();
+        json!({
+            "hints": self.key_hints,
+            "recording": self.settings.recording.map(|(a, slot)| json!({
+                "action": a.word(),
+                "slot": slot,
+            })),
+            "actions": KeyAction::ALL.iter().map(|a| json!({
+                "action": a.word(),
+                "label": a.label(self.language),
+                "keys": words(self.keymap.get(*a)),
+                "labels": self.keymap.get(*a).iter().flatten().map(|c| c.label()).collect::<Vec<_>>(),
+                "default": words(defaults.get(*a)),
+                "changed": !self.keymap.is_default(*a),
+            })).collect::<Vec<_>>(),
         })
     }
 
@@ -1123,6 +1152,63 @@ impl AppState {
                 ],
                 SettingsArg::Close => vec![Message::Settings(SettingsMsg::Close)],
             },
+            Command::Keys(arg) => {
+                use crate::keybinds::{Chord, KeyAction, KeybindMsg, SLOTS};
+                let action = |word: &str| {
+                    KeyAction::parse(word).ok_or_else(|| {
+                        let words: Vec<&str> = KeyAction::ALL.iter().map(|a| a.word()).collect();
+                        format!("unknown action `{word}` ({})", words.join("|"))
+                    })
+                };
+                let msgs = match arg {
+                    KeysArg::List => {
+                        reply.ok(self.control_keys());
+                        return iced::Task::none();
+                    }
+                    KeysArg::Set(word, keys) => action(&word).and_then(|a| {
+                        if keys.len() > SLOTS {
+                            return Err(format!("at most {SLOTS} keys per action"));
+                        }
+                        let mut chords = [None; SLOTS];
+                        for (slot, k) in keys.iter().enumerate() {
+                            chords[slot] =
+                                Some(Chord::parse(k).ok_or_else(|| {
+                                    format!("`{k}` is not a key this app can bind")
+                                })?);
+                        }
+                        Ok(vec![Message::Keybinds(KeybindMsg::Set(a, chords))])
+                    }),
+                    KeysArg::Hints(want) => Ok(vec![Message::Keybinds(KeybindMsg::Hints(
+                        want.unwrap_or(!self.key_hints),
+                    ))]),
+                    KeysArg::Reset(None) => Ok(vec![Message::Keybinds(KeybindMsg::ResetAll)]),
+                    KeysArg::Reset(Some(word)) => {
+                        action(&word).map(|a| vec![Message::Keybinds(KeybindMsg::Reset(a))])
+                    }
+                    KeysArg::Press(word) => {
+                        action(&word).map(|a| vec![Message::Keybinds(KeybindMsg::Run(a))])
+                    }
+                    KeysArg::Record(word, slot) => action(&word).and_then(|a| {
+                        if slot >= SLOTS {
+                            return Err(format!("slot must be below {SLOTS}"));
+                        }
+                        let mut msgs = vec![Message::Settings(SettingsMsg::Open(Some(
+                            SettingsSection::Shortcuts,
+                        )))];
+                        if self.settings.recording != Some((a, slot)) {
+                            msgs.push(Message::Keybinds(KeybindMsg::Record(a, slot)));
+                        }
+                        Ok(msgs)
+                    }),
+                };
+                match msgs {
+                    Ok(msgs) => msgs,
+                    Err(e) => {
+                        reply.err(e);
+                        return iced::Task::none();
+                    }
+                }
+            }
             Command::AccountMenu(want) => vec![Message::Account(AccountMsg::Menu(want))],
             Command::Scrobble(want) => {
                 vec![Message::ScrobbleToggled(

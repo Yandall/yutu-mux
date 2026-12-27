@@ -12,6 +12,11 @@
   list or pick Move to autoplay in the song menu (#247).
 - Now Playing shows the "E" label beside the title of explicit songs
   (#254).
+- Keyboard shortcuts for playback, volume, seeking, shuffle, repeat,
+  favorites and more, and a Shortcuts section in Settings to change
+  them (`ctl keys`): `=`/`-` volume, Shift+=/Shift+-/Shift+0 interface scale,
+  Ctrl+F search in this page. Hold Alt to see each control's shortcut on it (#256).
+- The interface scale now goes down to 50%.
 
 ### Changed
 

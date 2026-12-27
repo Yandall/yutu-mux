@@ -165,6 +165,8 @@ pub enum Command {
     Info(InfoArg),
     /// Settings dialog: open (on a section), search, close.
     Settings(SettingsArg),
+    /// Keyboard shortcuts: list, rebind, reset, run, record.
+    Keys(KeysArg),
     /// The header's account menu (`None` toggles).
     AccountMenu(Option<bool>),
     /// Add to playlist dialog (search, add, remove).
@@ -174,6 +176,25 @@ pub enum Command {
     SignIn(Option<SignInLibrary>),
     /// Save the session and close the app.
     Quit,
+}
+
+/// `keys` subcommands (action and chord words are checked by the UI,
+/// which owns the keymap).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum KeysArg {
+    /// Every action with its chords and defaults (bare `keys`).
+    List,
+    /// Replace an action's chords (empty unbinds it).
+    Set(String, Vec<String>),
+    /// Back to the defaults: one action, or all of them.
+    Reset(Option<String>),
+    /// Run an action as if its key were pressed.
+    Press(String),
+    /// Open Settings on the shortcuts and listen for a slot's keys
+    /// (0 or 1), like a click on its box.
+    Record(String, usize),
+    /// Show the shortcut hints, like holding Alt (`None` toggles).
+    Hints(Option<bool>),
 }
 
 /// `mini` subcommands.
@@ -218,8 +239,8 @@ pub enum HomeArg {
 #[derive(Debug, Clone, PartialEq)]
 pub enum SettingsArg {
     /// Open the dialog, on a section by name when given (`account`,
-    /// `playback`, `lyrics`, `appearance`, `language`, `connections`,
-    /// `about`).
+    /// `playback`, `lyrics`, `appearance`, `shortcuts`, `language`,
+    /// `connections`, `about`).
     Open(Option<String>),
     /// Open the dialog and search its settings for this text.
     Search(String),
@@ -395,8 +416,15 @@ UI:
   queue-panel [on|off]     queue panel
   escape                   close menus, dialogs and drawers
   settings [section|close] settings dialog (account|playback|lyrics|
-                           appearance|language|connections|about)
+                           appearance|shortcuts|language|connections|
+                           about)
   settings search <text>   open settings filtered by a search
+  keys                     keyboard shortcuts (actions, keys, defaults)
+  keys set <action> <keys...|none>  rebind an action (ctrl+shift+k)
+  keys reset [action]      default keys for one action, or all
+  keys press <action>      run an action like its key
+  keys record <action> [0|1]  listen for a slot's keys in Settings
+  keys hints [on|off]      shortcut keys on the controls (like holding Alt)
   account-menu [on|off]    the header's account menu (toggle or set)
   resize <w> <h>           resize the window (logical px; Hyprland: float first)
   float [on|off]           Hyprland: float, tile or toggle the window
@@ -714,6 +742,37 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
                 Some("close") => SettingsArg::Close,
                 Some("search") => SettingsArg::Search(args[2..].join(" ")),
                 Some(section) => SettingsArg::Open(Some(section.to_string())),
+            },
+        ),
+        "keys" | "shortcuts" => Command::Keys(
+            match args.get(1).map(|s| s.to_ascii_lowercase()).as_deref() {
+                None | Some("list") => KeysArg::List,
+                Some("set") => {
+                    let action = need(args, 2, "action (see `keys`)")?.to_string();
+                    let keys: Vec<String> = args.iter().skip(3).cloned().collect();
+                    if keys.is_empty() {
+                        return Err("missing keys (or `none`)".into());
+                    }
+                    let none = keys.len() == 1 && keys[0].eq_ignore_ascii_case("none");
+                    KeysArg::Set(action, if none { vec![] } else { keys })
+                }
+                Some("reset") => KeysArg::Reset(args.get(2).cloned()),
+                Some("hints") => KeysArg::Hints(on_off(args.get(2))?),
+                Some("press" | "run") => {
+                    KeysArg::Press(need(args, 2, "action (see `keys`)")?.to_string())
+                }
+                Some("record") => KeysArg::Record(
+                    need(args, 2, "action (see `keys`)")?.to_string(),
+                    match args.get(3) {
+                        None => 0,
+                        Some(n) => num(n, "slot")?,
+                    },
+                ),
+                Some(other) => {
+                    return Err(format!(
+                        "unknown keys action `{other}` (list|set|reset|press|record|hints)"
+                    ))
+                }
             },
         ),
         "account-menu" => Command::AccountMenu(on_off(args.get(1))?),
@@ -1039,6 +1098,39 @@ mod tests {
             parse_command(&words("settings close")),
             Ok(Command::Settings(SettingsArg::Close))
         );
+        assert_eq!(
+            parse_command(&words("keys")),
+            Ok(Command::Keys(KeysArg::List))
+        );
+        assert_eq!(
+            parse_command(&words("keys set next ctrl+n f9")),
+            Ok(Command::Keys(KeysArg::Set(
+                "next".into(),
+                vec!["ctrl+n".into(), "f9".into()]
+            )))
+        );
+        assert_eq!(
+            parse_command(&words("keys set like none")),
+            Ok(Command::Keys(KeysArg::Set("like".into(), vec![])))
+        );
+        assert!(parse_command(&words("keys set like")).is_err());
+        assert_eq!(
+            parse_command(&words("keys reset")),
+            Ok(Command::Keys(KeysArg::Reset(None)))
+        );
+        assert_eq!(
+            parse_command(&words("keys press mute")),
+            Ok(Command::Keys(KeysArg::Press("mute".into())))
+        );
+        assert_eq!(
+            parse_command(&words("keys record mute 1")),
+            Ok(Command::Keys(KeysArg::Record("mute".into(), 1)))
+        );
+        assert_eq!(
+            parse_command(&words("keys hints on")),
+            Ok(Command::Keys(KeysArg::Hints(Some(true))))
+        );
+        assert!(parse_command(&words("keys frob")).is_err());
         assert_eq!(
             parse_command(&words("account-menu")),
             Ok(Command::AccountMenu(None))

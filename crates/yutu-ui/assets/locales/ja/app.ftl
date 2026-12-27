@@ -381,7 +381,6 @@ needs-innertube-playlists = プレイリストには `--features innertube` が�
 needs-innertube-radio = ラジオには `--features innertube` が必要です。
 needs-innertube-search-offline = 実際の検索には `--features innertube` が必要です（オフライン ビルド）。
 needs-update-check = 更新の確認には `--features update` が必要です。
-shortcuts-hint = ショートカット：Space 再生/一時停止 · n 次へ · p 前へ · / 検索
 ready-status = 準備完了：音楽を検索してください。
 
 ## About (Settings)
@@ -654,3 +653,32 @@ info-audience = 視聴者
 info-views = 視聴回数
 info-subscribers = チャンネル登録者数
 info-about = 情報
+
+## Keyboard shortcuts (Settings)
+
+shortcuts-section = キーボード ショートカット
+shortcuts-help = ショートカットをクリックして新しいキーを押します。Backspace で解除します。
+shortcut-press = キーを押す…
+shortcut-not-set = 未設定
+shortcut-reset-all = すべてのショートカットをリセット
+shortcut-play-pause = 再生 / 一時停止
+shortcut-next = 次の曲
+shortcut-prev = 前の曲
+shortcut-seek-forward = 5 秒進む
+shortcut-seek-back = 5 秒戻る
+shortcut-volume-up = 音量を上げる
+shortcut-volume-down = 音量を下げる
+shortcut-mute = ミュート / ミュート解除
+shortcut-shuffle = シャッフル
+shortcut-repeat = リピート
+shortcut-like = お気に入りに追加
+shortcut-search = 検索
+shortcut-fullscreen = 全画面プレーヤー
+shortcut-mini-player = ミニプレーヤー
+shortcut-settings = 設定
+shortcut-back = 戻る
+shortcut-forward = 進む
+shortcut-scale-up = 表示を拡大
+shortcut-scale-down = 表示を縮小
+shortcut-scale-reset = 表示サイズを戻す
+shortcut-find = このページ内を検索
