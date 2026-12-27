@@ -73,6 +73,9 @@ pub enum Command {
     Jump(usize),
     /// Remove a track id from the queue.
     Remove(String),
+    /// Move a queued track id (not the one playing) to the top of the
+    /// autoplay list.
+    ToAutoplay(String),
     ClearQueue,
     /// Save the queue and autoplay songs as a playlist: with a title
     /// it is created right away, without one the dialog opens.
@@ -365,6 +368,7 @@ Playback:
   play-next <track-id>     insert after the current track
   jump <index>             jump to a queue index (0-based)
   remove <track-id>        remove from the queue
+  to-autoplay <track-id>   move a queued song to the top of autoplay
   clear-queue              clear the manual queue
   save-queue [title]       save the queue as a playlist (no title: dialog)
   like [track-id]          toggle like (current track by default)
@@ -540,6 +544,7 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
         "play-next" => Command::PlayNext(need(args, 1, "track id")?.into()),
         "jump" => Command::Jump(num(need(args, 1, "queue index")?, "index")?),
         "remove" => Command::Remove(need(args, 1, "track id")?.into()),
+        "to-autoplay" => Command::ToAutoplay(need(args, 1, "track id")?.into()),
         "clear-queue" => Command::ClearQueue,
         "save-queue" => {
             let t = rest();
@@ -1043,6 +1048,11 @@ mod tests {
     #[test]
     fn parses_core_commands() {
         assert_eq!(
+            parse_command(&words("to-autoplay abc")),
+            Ok(Command::ToAutoplay("abc".into()))
+        );
+        assert!(parse_command(&words("to-autoplay")).is_err());
+        assert_eq!(
             parse_command(&words("cast")),
             Ok(Command::Cast(CastArg::Show))
         );
@@ -1491,6 +1501,7 @@ mod tests {
             "play-next",
             "jump",
             "remove",
+            "to-autoplay",
             "clear-queue",
             "save-queue",
             "level",

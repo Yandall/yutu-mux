@@ -11,6 +11,10 @@
 //!   new or fails is not asked again until the queue's end moves.
 //! - Off: the Autoplay list empties and nothing new is fetched; the
 //!   queue stops at its real end.
+//! - Songs move both ways: an autoplay song joins the queue by drag,
+//!   Add to queue or Play next; a queued song (never the one playing)
+//!   moves to autoplay by drag or the menu's Move to autoplay (top of
+//!   the list), only while the switch is on.
 
 use super::*;
 
@@ -31,6 +35,25 @@ impl AppState {
             self.hovered_auto = None;
             self.publish_mpris();
         }
+    }
+
+    /// Move queue row `i` into the autoplay list at `at` (clamped; an
+    /// autoplay copy of the same song is dropped first). Refused for
+    /// the song playing, out-of-range rows and with the switch off.
+    pub(crate) fn move_queue_to_autoplay(&mut self, i: usize, at: usize) -> bool {
+        if !self.autoplay_enabled || self.queue.position() == Some(i) {
+            return false;
+        }
+        let Some(t) = self.queue.items().get(i).cloned() else {
+            return false;
+        };
+        self.queue.remove_at(i);
+        let at = at.min(self.autoplay.len());
+        let before = self.autoplay[..at].iter().filter(|a| a.id == t.id).count();
+        self.autoplay.retain(|a| a.id != t.id);
+        self.autoplay.insert(at - before, t);
+        self.publish_mpris();
+        true
     }
 
     /// Seed the next tail fetch should use: the queue's last song, when

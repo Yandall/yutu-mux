@@ -1872,6 +1872,26 @@ impl AppState {
                     self.status = self.language.no_autoplay_at(i);
                 }
             }
+            Message::MoveToAutoplay(id) => {
+                self.close_menu();
+                self.cancel_drag();
+                // The upcoming copy first, never the one playing.
+                let pos = self.queue.position();
+                let i = self
+                    .queue
+                    .find_id(&id)
+                    .filter(|&i| Some(i) != pos)
+                    .or_else(|| {
+                        (0..self.queue.len())
+                            .find(|&i| Some(i) != pos && self.queue.items()[i].id == id)
+                    });
+                match i.map(|i| (i, self.queue.items()[i].title.clone())) {
+                    Some((i, title)) if self.move_queue_to_autoplay(i, 0) => {
+                        self.status = self.language.moved_to_autoplay(&title);
+                    }
+                    _ => self.status = self.language.not_in_queue(&id),
+                }
+            }
             Message::QueueExit(i) => {
                 // Match-guarded: a stale exit (enter(new) already
                 // latched before this exit in the same event batch) must
@@ -2130,8 +2150,15 @@ impl AppState {
                 }
             }
             Message::AutoDragSlot(k) => {
-                // Autoplay slots: only an autoplay drag reorders there.
-                if let Some(drag) = self.drag.as_mut().filter(|d| d.auto) {
+                // Autoplay slots: an autoplay drag reorders there; a
+                // queue song (never the one playing) lands there.
+                let pos = self.queue.position();
+                let on = self.autoplay_enabled;
+                if let Some(drag) = self
+                    .drag
+                    .as_mut()
+                    .filter(|d| d.auto || (on && Some(d.from) != pos))
+                {
                     if k <= self.autoplay.len() {
                         drag.auto_slot = Some(k);
                         drag.slot = None;
@@ -2164,7 +2191,13 @@ impl AppState {
                     // can reorder: an armed press released in place is a
                     // click even if a stale slot hover arrived.
                     if snap_ok && drag.live {
-                        if let Some(slot) = drag.slot {
+                        if let Some(k) = drag.auto_slot {
+                            if self.move_queue_to_autoplay(drag.from, k) {
+                                self.status = self.language.queue_reordered();
+                                self.just_reordered_at = Some(std::time::Instant::now());
+                                committed = true;
+                            }
+                        } else if let Some(slot) = drag.slot {
                             if let Some(to) = slot_commit(self.queue.len(), drag.from, slot) {
                                 if self.queue.move_to(drag.from, to) {
                                     self.status = self.language.queue_reordered();

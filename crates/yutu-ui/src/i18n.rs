@@ -1082,6 +1082,7 @@ impl Language {
             self.song_info(),
             self.copy_link(),
             self.remove_from_queue(),
+            self.move_to_autoplay(),
             self.add_to_playlist(),
             self.play_label(),
             self.shuffle_play(),
@@ -2020,6 +2021,12 @@ impl Language {
     }
     pub fn removed_from_autoplay(self, title: &str) -> String {
         self.tr_args("removed-from-autoplay", &[("title", title)])
+    }
+    pub fn move_to_autoplay(self) -> String {
+        self.tr("move-to-autoplay")
+    }
+    pub fn moved_to_autoplay(self, title: &str) -> String {
+        self.tr_args("moved-to-autoplay", &[("title", title)])
     }
     pub fn queue_reordered(self) -> String {
         self.tr("queue-reordered")

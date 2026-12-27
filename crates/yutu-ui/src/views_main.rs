@@ -869,7 +869,14 @@ impl AppState {
                 .into()
             }
         };
-        let auto_mini = self.drag_list_rows(DragList::Autoplay, TRACK_ROW_H, TRACK_ROW_H, auto_row);
+        // The gap a held queue song opens here gives back its queue
+        // row and hairline, so nothing below moves.
+        let auto_mini = self.drag_list_rows(
+            DragList::Autoplay,
+            TRACK_ROW_H,
+            QUEUE_ROW_H + HAIRLINE_RULE_H,
+            auto_row,
+        );
         // A loading mix shows placeholder rows where its songs will land.
         let auto_mini = if self.mix_loading() {
             self.skeleton_rows(MIX_SKELETON_ROWS, SkelRow::PANEL)
@@ -5776,6 +5783,27 @@ impl AppState {
                 self.language.remove_from_queue(),
                 Message::RemoveFromQueue(t.id.clone()),
             ));
+        }
+        // A queued song other than the one playing can move down to
+        // autoplay (while the switch is on).
+        let pos = self.queue.position();
+        let movable = self.autoplay_enabled
+            && cfg!(feature = "innertube")
+            && self
+                .queue
+                .items()
+                .iter()
+                .enumerate()
+                .any(|(i, q)| q.id == t.id && Some(i) != pos);
+        if movable {
+            remove_group.insert(
+                0,
+                menu_item(
+                    "arrow-down",
+                    self.language.move_to_autoplay(),
+                    Message::MoveToAutoplay(t.id.clone()),
+                ),
+            );
         }
         vec![play_group, library_group, go_group, remove_group]
     }

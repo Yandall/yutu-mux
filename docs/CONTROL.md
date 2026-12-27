@@ -60,6 +60,7 @@ yutu-mux ctl hide-explicit on            # hide songs marked explicit (E)
 yutu-mux ctl discord on                  # show the song on your Discord profile
 yutu-mux ctl log-volume on               # logarithmic volume slider
 yutu-mux ctl autoplay off                # no related songs after the queue
+yutu-mux ctl to-autoplay dQw4w9WgXcQ     # move a queued song to the top of autoplay
 yutu-mux ctl theme                       # themes, picks, failures
 yutu-mux ctl theme set nord              # a theme id, or `system`
 yutu-mux ctl theme reload                # re-read the themes folder

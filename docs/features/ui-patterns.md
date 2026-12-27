@@ -56,6 +56,10 @@ App-wide visual rules and the Iced gaps we work around. Read before changing thi
   rows keep their height and only the gap moves (dividers stay; the
   gap takes the held row's place). Manual-order playlist pages use
   the same builder (`DragList::Playlist`, their own `pl_drag`).
+  Queue and autoplay songs drag across: an autoplay song drops into
+  the queue, a queued song (never the one playing, switch on) drops
+  into autoplay; the other list opens a gap sized to what the held
+  row's list gives back.
 - Drag edge auto-scroll: a live (not merely armed) queue or playlist
   drag near the list's top/bottom edge, or past it, scrolls it on the
   `Animate` tick (`drag_edge_speed`, runs even with animations off).

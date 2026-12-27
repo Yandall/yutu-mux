@@ -118,6 +118,8 @@ pub struct DragState {
     /// The held song is an autoplay one (`from` indexes `autoplay`):
     /// `auto_slot` then reorders the autoplay list and `slot` drops it
     /// into the queue at that insertion slot (the latest hover wins).
+    /// A held queue song (not the one playing) drops into autoplay at
+    /// `auto_slot` the same way.
     pub(crate) auto: bool,
     pub(crate) auto_slot: Option<usize>,
 }
@@ -1073,6 +1075,9 @@ pub enum Message {
     RemoveQueueAt(usize),
     /// Drop an autoplay-tail item by index.
     RemoveAutoplay(usize),
+    /// Move one queued song (menu, `ctl move-to-autoplay`) to the top
+    /// of the autoplay list. Never the song playing.
+    MoveToAutoplay(String),
     /// Row-leave: clears the hover only when it still names this row.
     /// Iced publishes enter/exit in tree order per event, so a fast
     /// multi-row jump emits enter(new) before exit(old): a blind clear
