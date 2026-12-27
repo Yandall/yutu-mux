@@ -1311,6 +1311,12 @@ impl Language {
     pub fn hide_explicit_hint(self) -> String {
         self.tr("hide-explicit-hint")
     }
+    pub fn discord_presence_label(self) -> String {
+        self.tr("discord-presence-label")
+    }
+    pub fn discord_presence_hint(self) -> String {
+        self.tr("discord-presence-hint")
+    }
     pub fn appearance_section(self) -> String {
         self.tr("appearance-section")
     }

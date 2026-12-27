@@ -159,6 +159,9 @@ pub struct AppState {
     /// Hide songs YouTube Music marks explicit (persisted
     /// `hide_explicit` pref, off by default; see `explicit.rs`).
     pub(crate) hide_explicit: bool,
+    /// Discord Rich Presence (persisted `discord_presence` pref, off by
+    /// default; see `discord_presence.rs`).
+    pub(crate) discord_presence: bool,
     /// Autoplay switch (persisted `autoplay` pref, on by default; see
     /// `autoplay.rs`).
     pub(crate) autoplay_enabled: bool,

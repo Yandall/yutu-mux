@@ -142,6 +142,8 @@ pub enum Command {
     ReportPlays(Option<bool>),
     /// Hide explicit songs (`None` toggles).
     HideExplicit(Option<bool>),
+    /// Discord Rich Presence (`None` toggles).
+    Discord(Option<bool>),
     /// Autoplay: related songs after the queue (`None` toggles).
     Autoplay(Option<bool>),
     /// Themes: list, pick, reload, art accent.
@@ -411,6 +413,7 @@ UI:
   home reload                        fetch the YouTube Music home again
   home chip <name|off>               pick a home mood chip (off: plain feed)
   hide-explicit [on|off]             hide songs marked explicit (E)
+  discord [on|off]                   show the song on your Discord profile
   theme [list]                       themes and the current pick
   theme set <id|system>              pick a theme (system: follow the OS)
   theme reload                       re-read the user themes folder
@@ -695,6 +698,7 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
             },
         ),
         "hide-explicit" => Command::HideExplicit(on_off(args.get(1))?),
+        "discord" => Command::Discord(on_off(args.get(1))?),
         "settings" => Command::Settings(
             match args.get(1).map(|s| s.to_ascii_lowercase()).as_deref() {
                 None | Some("open") => SettingsArg::Open(None),
@@ -1346,6 +1350,11 @@ mod tests {
             Ok(Command::HideExplicit(None))
         );
         assert_eq!(
+            parse_command(&words("discord off")),
+            Ok(Command::Discord(Some(false)))
+        );
+        assert_eq!(parse_command(&words("discord")), Ok(Command::Discord(None)));
+        assert_eq!(
             parse_command(&words("log-volume on")),
             Ok(Command::LogVolume(Some(true)))
         );
@@ -1511,6 +1520,7 @@ mod tests {
             "home reload",
             "home chip",
             "hide-explicit",
+            "discord",
             "log-volume",
             "autoplay",
             "search-filter",

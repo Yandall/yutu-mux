@@ -218,6 +218,8 @@ fn main() -> iced::Result {
     // Block idle system sleep while music plays (the screen may still
     // turn off): suspend would otherwise cut the song mid-play.
     yutu_desktop::sleep_guard::spawn_sleep_guard(Arc::clone(&state));
+    // Discord "Listening to" card (opt-in; idle until the switch is on).
+    yutu_desktop::discord::spawn(Arc::clone(&state));
     // Windows: pin the GPU backend to DX12 unless the user chose one.
     // wgpu's default backend probe hangs on machines with a broken
     // Vulkan/GL stack (no window ever appears, no error either); DX12 is
