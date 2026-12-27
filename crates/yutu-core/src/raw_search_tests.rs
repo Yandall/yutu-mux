@@ -915,3 +915,43 @@ fn top_card_without_on_tap_resolves_from_its_title_link() {
     let top = parse_top_card(&card).expect("card");
     assert_eq!((top.kind, top.id.as_str()), (TopKind::Playlist, "VLPLkek"));
 }
+
+/// Signed-in searches land in the account's search history, so only
+/// the search box sends one: every search the app makes on its own
+/// (import matching, link resolving)
+/// goes through the anonymous `lookup_search_*`.
+#[test]
+fn only_the_search_box_sends_session_searches() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let dirs = [root.join("src"), root.join("../yutu-ui/src")];
+    // The search page itself (typed queries) and the search module.
+    let allowed = ["raw_search.rs", "search.rs", "lib.rs"];
+    let mut bad = Vec::new();
+    for dir in dirs {
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let path = entry.unwrap().path();
+            let name = path.file_name().unwrap().to_string_lossy().to_string();
+            if !name.ends_with(".rs")
+                || name.ends_with("_tests.rs")
+                || allowed.contains(&name.as_str())
+            {
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).unwrap();
+            for (i, line) in text.lines().enumerate() {
+                let t = line.trim_start();
+                if t.starts_with("//") {
+                    continue;
+                }
+                if t.contains("raw_search_filtered") || t.contains("raw_search_all") {
+                    bad.push(format!("{name}:{}: {t}", i + 1));
+                }
+            }
+        }
+    }
+    assert!(
+        bad.is_empty(),
+        "background searches must use lookup_search_*:\n{}",
+        bad.join("\n")
+    );
+}

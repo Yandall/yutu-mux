@@ -209,17 +209,11 @@ impl AppState {
     /// search (anonymous: exact matches need no personalization).
     #[cfg(feature = "innertube")]
     pub(crate) fn artist_resolve_task(route_id: String, name: String) -> iced::Task<Message> {
-        #[allow(unused_imports)]
-        use yutu_core::{raw_search_filtered, SearchAuth, SearchFilterKind};
+        use yutu_core::{lookup_search_filtered, SearchFilterKind};
         iced::Task::perform(
             async move {
                 let result = async {
-                    let bundle = raw_search_filtered(
-                        &name,
-                        &SearchAuth::anonymous(),
-                        SearchFilterKind::Artists,
-                    )
-                    .await?;
+                    let bundle = lookup_search_filtered(&name, SearchFilterKind::Artists).await?;
                     Self::pick_artist_channel(&bundle.artists, &name)
                         .ok_or_else(|| format!("no artist named {name}"))
                 }
@@ -243,8 +237,7 @@ impl AppState {
         title: String,
         owner: Option<String>,
     ) -> iced::Task<Message> {
-        #[allow(unused_imports)]
-        use yutu_core::{raw_search_filtered, SearchAuth, SearchFilterKind};
+        use yutu_core::{lookup_search_filtered, SearchFilterKind};
         iced::Task::perform(
             async move {
                 let result = async {
@@ -254,12 +247,7 @@ impl AppState {
                         Some(o) if !o.trim().is_empty() => format!("{title} {o}"),
                         _ => title.clone(),
                     };
-                    let bundle = raw_search_filtered(
-                        &query,
-                        &SearchAuth::anonymous(),
-                        SearchFilterKind::Albums,
-                    )
-                    .await?;
+                    let bundle = lookup_search_filtered(&query, SearchFilterKind::Albums).await?;
                     Self::pick_album_browse(&bundle.albums, &title, owner.as_deref())
                         .ok_or_else(|| format!("no album titled {title}"))
                 }
@@ -808,17 +796,14 @@ impl AppState {
                 let tick = |done, total| {
                     let _ = tick_tx.send((done, total));
                 };
-                let auth = Self::session_search_auth();
                 let result = match &source {
                     ImportSource::YouTube(id) => match Self::detail_backend().await {
                         Ok(b) => match b.playlist_tracks(id).await {
                             Ok(tracks) => {
                                 let title = b.playlist_title(id).await.unwrap_or_default();
                                 let (tracks, swapped) =
-                                    yutu_core::song_match::resolve_song_versions(
-                                        tracks, &auth, tick,
-                                    )
-                                    .await;
+                                    yutu_core::song_match::resolve_song_versions(tracks, tick)
+                                        .await;
                                 Ok(LinkImport {
                                     title,
                                     source_rows: tracks.len(),
@@ -840,7 +825,7 @@ impl AppState {
                             // land on the same match anyway.
                             let (rows, repeats) = yutu_core::song_match::dedupe_foreign(pl.tracks);
                             let (tracks, missing) =
-                                yutu_core::song_match::resolve_foreign(rows, &auth, tick).await;
+                                yutu_core::song_match::resolve_foreign(rows, tick).await;
                             Ok(LinkImport {
                                 title: pl.title,
                                 tracks,
@@ -1764,7 +1749,7 @@ impl AppState {
                         None
                     }
                 },
-                yutu_core::raw_search_filtered(&name, &auth, yutu_core::SearchFilterKind::Artists),
+                yutu_core::lookup_search_filtered(&name, yutu_core::SearchFilterKind::Artists),
             );
             let artists = found.map(|r| r.artists);
             // The exact handle leads; its page is fetched only when the

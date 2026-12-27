@@ -204,7 +204,8 @@ pub use pot::{fetch_po_token, find_botguard_bin, parse_po_output, PoToken};
 pub use raw_account::{fetch_account_info, AccountInfo};
 #[cfg(feature = "innertube")]
 pub use raw_search::{
-    parse_search_all, raw_search_all, raw_search_filtered, SearchAuth, SearchFilterKind,
+    lookup_search_all, lookup_search_filtered, parse_search_all, raw_search_all,
+    raw_search_filtered, SearchAuth, SearchFilterKind,
 };
 #[cfg(feature = "innertube")]
 pub use raw_suggest::{raw_search_suggestions, remove_search_history};

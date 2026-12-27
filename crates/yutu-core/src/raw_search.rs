@@ -172,6 +172,22 @@ pub async fn raw_search_filtered(
     }
 }
 
+/// Searches the app makes on its own (import matching, link and route
+/// resolving), never typed by the user. Always anonymous: a signed-in
+/// search lands in the account's search history, so these would flood
+/// it with every song imported.
+pub async fn lookup_search_filtered(
+    query: &str,
+    kind: SearchFilterKind,
+) -> Result<SearchAll, String> {
+    raw_search_filtered(query, &SearchAuth::anonymous(), kind).await
+}
+
+/// Unfiltered [`lookup_search_filtered`]: anonymous, history-free.
+pub async fn lookup_search_all(query: &str) -> Result<SearchAll, String> {
+    raw_search_all(query, &SearchAuth::anonymous()).await
+}
+
 /// Raw search failure: auth rejections (retryable anonymously) vs
 /// everything else (network, server, parse-adjacent).
 enum SearchFail {

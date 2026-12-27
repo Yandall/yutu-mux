@@ -245,11 +245,7 @@ fn live_foreign_sources_read_and_match() {
         assert!(!pl.title.is_empty());
         assert!(pl.tracks.len() >= 10);
         let sample: Vec<ForeignTrack> = pl.tracks.into_iter().take(8).collect();
-        let (found, missing) = rt.block_on(crate::song_match::resolve_foreign(
-            sample,
-            &crate::raw_search::SearchAuth::anonymous(),
-            |_, _| {},
-        ));
+        let (found, missing) = rt.block_on(crate::song_match::resolve_foreign(sample, |_, _| {}));
         for t in &found {
             eprintln!("  ok   {} - {} (video={})", t.artist, t.title, t.is_video);
         }

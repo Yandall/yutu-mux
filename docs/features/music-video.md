@@ -11,9 +11,10 @@ The synced video beside the song. Read before changing this area.
   second, audio-less libmpv (software render API, frames drawn by
   `video_surface.rs`) that follows the song clock (`sync_step`: speed
   nudge, seek past `HARD_SYNC_SECS`), so switching is instant and never
-  cuts the sound. Lookup: the signed-in `next` counterpart (segment
-  map) first, else a Videos-filter search (`best_video_match`) lined
-  up by ear (`align::best_offset`, unsure means offset 0). Looked up
+  cuts the sound. Lookup: only YouTube Music's own `next` counterpart
+  (signed in; segment map, else lined up by ear with
+  `align::best_offset`, unsure means offset 0). No link means no video,
+  as on YouTube Music: no search guesses one. Looked up
   and buffered only while Now Playing or a video window shows; a new
   song drops it. googlevideo trickles open-ended GETs, so mpv reads
   the stream through `yutuvideo://` from 1 MiB ranged fetches (whole
