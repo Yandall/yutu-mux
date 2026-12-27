@@ -109,28 +109,35 @@ pub(crate) fn explicit_badge<'a>() -> iced::Element<'a, Message> {
     explicit_badge_sized(9.0)
 }
 
-/// [`explicit_badge`] with its letter at `px` (9 in rows), the chip
-/// growing with it.
+/// [`explicit_badge`] with its letter at `px` (9 in rows): every
+/// dimension of the row chip scales by `px / 9`, so a larger label
+/// keeps the same near-square shape.
 pub(crate) fn explicit_badge_sized<'a>(px: f32) -> iced::Element<'a, Message> {
     use iced::widget::{container, text};
-    let pad_x = (px * 0.45).round();
+    let k = px / 9.0;
     container(
         text("E")
             .size(px)
             .font(bold_font())
             .color(tk().window)
-            .line_height(iced::widget::text::LineHeight::Absolute((px + 2.0).into())),
+            .line_height(iced::widget::text::LineHeight::Absolute((11.0 * k).into())),
     )
-    .padding([1.0, pad_x])
+    .padding([k, 4.0 * k])
     .style(move |_: &iced::Theme| container::Style {
         background: Some(tk().text_muted.into()),
         border: iced::Border {
-            radius: card_r((px * 0.22).round()).into(),
+            radius: card_r(2.0 * k).into(),
             ..Default::default()
         },
         ..Default::default()
     })
     .into()
+}
+
+/// Width of [`explicit_badge_sized`] at `px` (the letter measured in
+/// the button font, close enough to bold for a layout reserve).
+fn explicit_badge_width(px: f32) -> f32 {
+    crate::fonts::button_text_width("E", px) + 8.0 * px / 9.0
 }
 
 /// `title` followed by the "E" label when `explicit` (the title as-is
@@ -167,7 +174,7 @@ pub(crate) fn title_with_explicit_badge<'a>(
     let title = title.to_string();
     let badge_px = (size * 0.55).round().max(9.0);
     let gap = (size * 0.3).round().max(6.0);
-    let badge_w = crate::fonts::button_text_width("E", badge_px) + 2.0 * (badge_px * 0.45).round();
+    let badge_w = explicit_badge_width(badge_px);
     responsive(move |bounds| {
         let mut lines = wrap_words(&title, bounds.width, size, gap + badge_w);
         let last = lines.pop().unwrap_or_default();
