@@ -7813,6 +7813,38 @@ fn context_menu_opens_navigates_and_closes() {
 }
 
 #[test]
+fn search_popup_rows_hover_and_survive_their_menu() {
+    let mut s = test_state();
+    let _ = s.update(Message::HomeSearchChanged("bon".into()));
+    assert!(s.show_suggest);
+    // Popup rows light up; rows behind the popup stay frozen.
+    let key = track_hover_key("suggest", "m1");
+    let _ = s.update(Message::TrackHover(Some(key.clone())));
+    assert_eq!(s.hovered_track.as_deref(), Some(key.as_str()));
+    let link = track_hover_key("suggest-link", "m1");
+    let _ = s.update(Message::TrackHover(Some(link.clone())));
+    assert_eq!(s.hovered_track.as_deref(), Some(link.as_str()));
+    let _ = s.update(Message::TrackHover(Some(track_hover_key("search", "m1"))));
+    assert!(s.hovered_track.is_none());
+    // Right-click keeps the popup under the song menu; dismissing the
+    // menu leaves it open.
+    let _ = s.update(Message::OpenContext("m1".into()));
+    assert_eq!(s.context_menu.as_deref(), Some("m1"));
+    assert!(s.show_suggest);
+    // The menu freezes the popup rows too.
+    let _ = s.update(Message::TrackHover(Some(key.clone())));
+    assert!(s.hovered_track.is_none());
+    let _ = s.update(Message::CloseContext);
+    assert!(s.context_menu.is_none());
+    assert!(s.show_suggest);
+    // A picked action closes both.
+    let _ = s.update(Message::OpenContext("m1".into()));
+    let _ = s.update(Message::PlayNext("m1".into()));
+    assert!(s.context_menu.is_none());
+    assert!(!s.show_suggest);
+}
+
+#[test]
 fn suggestions_store_and_drop_stale() {
     let mut s = test_state();
     let _ = s.update(Message::HomeSearchChanged("bon".into()));

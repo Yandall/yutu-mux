@@ -39,6 +39,10 @@ App-wide visual rules and the Iced gaps we work around. Read before changing thi
 - Right-click: `mouse_area.on_right_press` + cursor tracking + frozen menu
   anchor; dismiss via scrim left-click or Esc; right-clicking another row
   moves the menu in one step (scrim sets no right-press handler).
+- Search popup: its rows keep their hover while the popup freezes the
+  rows behind it (`suggest` / `suggest-link` hover scopes). Right-click
+  opens the menu above the popup; dismissing the menu keeps the popup,
+  picking an action closes both.
 - Context menu placement: cursor-anchored, clamped on screen, frozen on
   open. Menu and dialog cards go through `click_shield` so blank card
   areas never reach the dismiss scrim; song menus never offer Play now

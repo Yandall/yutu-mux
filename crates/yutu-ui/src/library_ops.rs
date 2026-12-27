@@ -2304,10 +2304,22 @@ impl AppState {
     /// position moves in many handlers; one place catches them all).
     pub fn update(&mut self, message: Message) -> iced::Task<Message> {
         let dragging = self.drag.is_some();
+        // A menu opened over the search popup: an action picked from it
+        // closes the popup too; a plain dismiss (scrim, Esc, side
+        // buttons) leaves the popup open.
+        let menu_over_popup = self.show_suggest && self.any_menu_open();
+        let dismiss = matches!(
+            message,
+            Message::CloseContext | Message::NavBack | Message::NavForward
+        );
         if !matches!(message, Message::ImageSweep) {
             self.image_sweep.touch();
         }
         let mut task = self.dispatch(message);
+        if menu_over_popup && !dismiss && !self.any_menu_open() {
+            self.show_suggest = false;
+            self.suggest_idx = None;
+        }
         let verse_was = self.verse_at.clone();
         self.verse_sync();
         // The drawer scroll follows on the same update the highlight

@@ -262,6 +262,12 @@ pub(crate) fn track_hover_key(scope: &str, id: &str) -> String {
     format!("{scope}:{id}")
 }
 
+/// True for a hover key of a search popup row (`suggest` and
+/// `suggest-link` scopes).
+pub(crate) fn is_suggest_hover_key(key: &str) -> bool {
+    key.starts_with("suggest:") || key.starts_with("suggest-link:")
+}
+
 /// Playlist page row hover key: the track key plus the row index, so a
 /// song the list holds twice lights only the row under the cursor.
 pub(crate) fn playlist_row_hover_key(id: &str, index: usize) -> String {
