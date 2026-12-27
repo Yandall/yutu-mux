@@ -9,6 +9,7 @@ mod input_menu;
 mod menu_anchor;
 mod painted;
 mod pointing_slider;
+mod reload;
 mod reveal;
 mod row_button;
 mod seek_bar;
@@ -102,6 +103,8 @@ mod home_feed;
 mod home_feed_tests;
 mod lava;
 mod live_vis;
+#[cfg(all(test, feature = "innertube"))]
+mod reload_tests;
 pub(crate) use explicit::*;
 mod auto_drag;
 mod library_ops;

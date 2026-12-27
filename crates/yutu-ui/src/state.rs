@@ -1024,6 +1024,8 @@ pub enum Message {
     SeekToMs(u64),
     NavBack,
     NavForward,
+    /// Fetch the page on screen again (header reload button).
+    ReloadPage,
     SetSearchFilter(SearchFilter),
     SuggestCompleted {
         gen: u64,

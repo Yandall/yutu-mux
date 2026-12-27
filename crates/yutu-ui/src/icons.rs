@@ -69,6 +69,7 @@ pub(crate) fn icon_bytes(name: &str) -> &'static [u8] {
         "chevron-down" => include_bytes!("../assets/icons/chevron-down.svg"),
         "chevron-left" => include_bytes!("../assets/icons/chevron-left.svg"),
         "chevron-right" => include_bytes!("../assets/icons/chevron-right.svg"),
+        "rotate-cw" => include_bytes!("../assets/icons/rotate-cw.svg"),
         "arrow-up" => include_bytes!("../assets/icons/arrow-up.svg"),
         "arrow-down" => include_bytes!("../assets/icons/arrow-down.svg"),
         "arrow-up-down" => include_bytes!("../assets/icons/arrow-up-down.svg"),

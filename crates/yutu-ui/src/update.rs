@@ -323,6 +323,11 @@ impl AppState {
                 self.publish_mpris();
                 return self.ensure_visible_tasks();
             }
+            Message::ReloadPage => {
+                let task = self.reload_page();
+                self.publish_mpris();
+                return task;
+            }
             Message::SetSearchFilter(f) => {
                 self.search_filter = f;
             }
@@ -3869,7 +3874,13 @@ impl AppState {
             #[cfg(feature = "innertube")]
             Message::ImportStageReady { kind, result } => match result {
                 Ok(staged) => {
-                    return self.begin_playlist_stages(kind, staged);
+                    let stages = self.begin_playlist_stages(kind, staged);
+                    // The session is saved now: Home shows the
+                    // signed-in feed (see `reload.rs`).
+                    if kind.signs_in() && self.cookie_logged_in {
+                        return iced::Task::batch([stages, self.home_feed_after_sign_in()]);
+                    }
+                    return stages;
                 }
                 Err(e) => {
                     self.login_busy = false;

@@ -71,6 +71,19 @@ History, imports, search, home feed, playlist sync, explicit songs, info dialogs
   and paints at boot. The local shelves stay as the fallback (offline
   builds, never fetched); the feed has no local rows (Made for you,
   and its Discovery link, live only in the local Home).
+  A fresh sign-in reloads it once the session is saved (the first
+  import stage; a fetch between the window closing and then is still
+  the signed-out feed), at once on Home, else on the next visit.
+
+## Reload button
+
+- **Reload** (`reload.rs`, header button after the nav arrows, same
+  visibility, `ctl nav reload`): fetches the page on screen again,
+  same route, no history entry, scroll kept. Server pages drop their
+  cached answer for that route and rerun their open path; Home
+  refetches the feed; Search reruns the typed query past the cache;
+  History re-reads the account history; a synced playlist or
+  Favorites runs a sync; device-only pages just repaint.
 
 ## Sign-in library choice and sync
 

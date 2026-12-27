@@ -9881,7 +9881,8 @@ fn search_geometry_tracks_sidebar() {
     let _ = s.update(Message::WindowResized(iced::Size::new(1280.0, 800.0)));
     s.sidebar_w = 56.0;
     let left = s.search_pill_left();
-    assert!((left - 164.0).abs() < 1.0);
+    // Rail + gap + back, forward and reload (46px each).
+    assert!((left - 210.0).abs() < 1.0);
     let w = s.search_width();
     assert!((w - 537.6).abs() < 1.0);
     let pop = left.clamp(0.0, (1280.0 - w).max(0.0));
