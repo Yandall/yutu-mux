@@ -94,7 +94,10 @@ History, imports, search, home feed, playlist sync, explicit songs, info dialogs
   comes from YouTube Music's `MUSIC_EXPLICIT_BADGE` (typed rows via
   `Explicit`, raw rows via `has_explicit_badge`, radio via the raw
   watch page) and is sticky once true (cache, catalog). Rows show the
-  "E" label (`with_explicit_badge`). `hide_explicit` (off by
+  "E" label (`with_explicit_badge`); the Now Playing title and its
+  sticky header flow it inline after the last word
+  (`title_with_explicit_badge`, a rich-text chip that wraps with the
+  title). `hide_explicit` (off by
   default) filters browse lists, recommendations and bulk plays
   through `hides_track` / `drop_hidden`; history and the existing
   queue stay as they are, and hiding never edits a playlist.

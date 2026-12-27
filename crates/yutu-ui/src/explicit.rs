@@ -141,3 +141,43 @@ pub(crate) fn with_explicit_badge<'a>(
         .align_y(iced::alignment::Vertical::Center)
         .into()
 }
+
+/// A large wrapping title (Now Playing), centered, with the "E" label
+/// flowing inline after its last word when `explicit`, so a long title
+/// wraps with the label instead of pushing it out of the column. A
+/// clean title stays a plain `text`.
+pub(crate) fn title_with_explicit_badge<'a>(
+    title: &str,
+    size: f32,
+    explicit: bool,
+    align: iced::alignment::Horizontal,
+) -> iced::Element<'a, Message> {
+    use iced::widget::{rich_text, span, text, text::Span};
+    if !explicit {
+        return text(title.to_string()).size(size).align_x(align).into();
+    }
+    let badge = (size * 0.5).max(9.0);
+    let spans: Vec<Span<'a, (), iced::Font>> = vec![
+        span(title.to_string()),
+        // Span padding only paints, so spaces hold the chip's room;
+        // no-break spaces keep the label on the last word's line.
+        span("\u{202F}\u{202F}"),
+        span("\u{202F}E\u{202F}")
+            .size(badge)
+            .font(bold_font())
+            .color(tk().window)
+            .background(tk().text_muted)
+            .border(iced::Border {
+                radius: card_r(badge * 0.25).into(),
+                ..Default::default()
+            })
+            // Shifted down: the chip hangs from the baseline.
+            .padding(iced::Padding {
+                top: -badge * 0.25,
+                right: 2.0,
+                bottom: badge * 0.45,
+                left: 2.0,
+            }),
+    ];
+    rich_text(spans).size(size).align_x(align).into()
+}

@@ -8,6 +8,8 @@
   song you are playing on your Discord profile (#248).
 - Move songs from the queue to Autoplay: drag them onto the Autoplay
   list or pick Move to autoplay in the song menu (#247).
+- Now Playing shows the "E" label beside the title of explicit songs
+  (#254).
 
 ### Fixed
 
