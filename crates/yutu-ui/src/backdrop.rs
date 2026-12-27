@@ -198,6 +198,14 @@ mod tests {
         assert!(window_fill().a < tk().window.a);
         assert!(panel_fill().a < tk().panel.a);
         assert!(window_fill().a < panel_fill().a, "panels read as layers");
+        // The window matches the title bar (bare material) in every mode.
+        for b in [
+            WindowBackdrop::Mica,
+            WindowBackdrop::MicaAlt,
+            WindowBackdrop::Acrylic,
+        ] {
+            assert_eq!(backdrop_alphas(b).0, 0.0);
+        }
         assert!(player_bar_fill().a < tk().player_bar.a);
         // The page glow yields to the material (its fade would leave
         // the band's edge showing over a see-through window).

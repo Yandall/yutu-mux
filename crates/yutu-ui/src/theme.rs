@@ -281,15 +281,16 @@ pub(crate) fn live_backdrop() -> Option<yutu_core::backdrop::WindowBackdrop> {
 }
 
 /// How much of the theme's window and panel colors stays over a live
-/// backdrop: a light veil keeps the theme's tone, panels stay thicker
-/// so lists read as layers. Acrylic shows what is behind the window,
-/// so it keeps more of both for legible text.
+/// backdrop. The window keeps none: the material already carries its
+/// own tint, and it then matches the title bar Windows draws with the
+/// bare material. Docked panels and the player bar keep enough to read
+/// as layers; Acrylic shows what is behind the window, so a bit more.
 pub(crate) fn backdrop_alphas(backdrop: yutu_core::backdrop::WindowBackdrop) -> (f32, f32) {
     use yutu_core::backdrop::WindowBackdrop as B;
     match backdrop {
         B::Off => (1.0, 1.0),
-        B::Mica | B::MicaAlt => (0.2, 0.55),
-        B::Acrylic => (0.45, 0.72),
+        B::Mica | B::MicaAlt => (0.0, 0.5),
+        B::Acrylic => (0.0, 0.6),
     }
 }
 

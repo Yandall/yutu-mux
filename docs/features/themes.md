@@ -84,7 +84,8 @@ Theme data, tokens, style sections, classic skins. Read before changing this are
   `BACKDROP_THEME` name, the daemon style (`window_style`) clears it
   see-through and `window_fill` / `panel_fill` / `player_bar_fill`
   thin the window, docked panels and player bar (`backdrop_alphas`:
-  Acrylic keeps more for legibility). The page glow and a theme
+  the window keeps no veil so it matches the bare material of the
+  title bar; panels keep half, a bit more on Acrylic). The page glow and a theme
   background picture yield to the backdrop. Floating panels, menus,
   dialogs, cards and music video full screen stay opaque. winit leaves
   the GDI redirection surface unpainted (it showed as a light gray
