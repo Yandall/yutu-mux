@@ -28,6 +28,8 @@
   on the taskbar; only Open brings it to the front (#251).
 - Scoop installs the latest release again: every release now updates
   the Scoop manifest, which was stuck on 0.1.0 (#250).
+- Lyrics scroll smoothly with the highlighted verse instead of
+  catching up in a jump after it moves.
 
 ### Removed
 

@@ -134,7 +134,9 @@ Providers, timing, romaji, translation, disk caches, word-by-word sweep, follow 
   broken once at the current-line style (`verse_breaks`) and drawn
   from that text at every size: never re-wrap a lyric at a glide's
   in-between size (words hop between lines mid-scroll).
-- Drawer follow (`lyric_follow_task`): a verse change steps from the
+- Drawer follow (`lyric_follow_task`) runs on the same update that moves
+  the highlight (`update` after `verse_sync`), not only on the 500ms Tick:
+  the karaoke clock moves the position between Ticks. A verse change steps from the
   settled measured target by the modeled distance between the verses
   (`lyric_center_y`) and scrolls on the verse glide's clock; probes are
   ignored mid-resize (one confirms after). Only real user scrolls (not

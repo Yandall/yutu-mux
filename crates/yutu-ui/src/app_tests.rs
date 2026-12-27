@@ -6849,9 +6849,8 @@ fn lyric_follow_snaps_takeover_and_resumes() {
     let _ = s.update(Message::ToggleDrawer);
     assert!(s.drawer_open);
     assert!(s.lyrics_follow);
-    assert!(s.lyrics_follow_at.is_none());
-    // First verse records its target (the ticker glides there).
-    let _ = s.lyric_follow_task();
+    // The open shows the verse, so the same update records its target
+    // (the ticker glides there).
     assert_eq!(s.lyrics_follow_at, Some(("m1".into(), 0)));
     let y0 = s.lyrics_target;
     assert!(y0 > 0.0);
@@ -7022,6 +7021,24 @@ fn back_to_autoscroll_keeps_the_lyrics_scroll_position() {
         assert!(!following.is_empty());
         assert_eq!(following, shown, "at {size:?}");
     }
+}
+
+#[test]
+fn lyric_follow_retargets_on_the_update_that_moves_the_verse() {
+    // The karaoke clock moves the position between 500ms Ticks: the
+    // scroll must start with the highlight, not trail it to the Tick.
+    let mut s = synced_state(1.0);
+    s.drawer_open = false;
+    let _ = s.update(Message::ToggleDrawer);
+    let _ = s.update(Message::NoOp);
+    assert_eq!(s.lyrics_follow_at, Some(("m1".into(), 0)));
+    let y0 = s.lyrics_target;
+    s.position_secs = 11.0;
+    let _ = s.update(Message::NoOp);
+    assert!(s.verse_gliding(), "highlight did not glide");
+    assert_eq!(s.lyrics_follow_at, Some(("m1".into(), 2)));
+    assert!(s.lyrics_target > y0, "scroll target trailed the highlight");
+    assert!(s.lyrics_gliding());
 }
 
 #[test]
