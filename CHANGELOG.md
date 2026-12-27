@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.3 - 2026-12-27
+
 ### Added
 
 - ListenBrainz now shows what is playing, and your likes and dislikes
@@ -16,7 +18,7 @@
   favorites and more, and a Shortcuts section in Settings to change
   them (`ctl keys`): `=`/`-` volume, Shift+=/Shift+-/Shift+0 interface scale,
   Ctrl+F search in this page. Hold Alt to see each control's shortcut on it (#256).
-- The interface scale now goes down to 50%.
+- The interface scale now goes down to 50% (#256).
 - A reload button next to the back and forward arrows fetches the
   page you are on again; it spins and the page shows its loading
   animation while it loads (#260).
