@@ -444,7 +444,6 @@ needs-innertube-playlists = Le playlist richiedono `--features innertube`.
 needs-innertube-radio = La radio richiede `--features innertube`.
 needs-innertube-search-offline = La ricerca reale richiede `--features innertube` (build offline).
 needs-update-check = Il controllo aggiornamenti richiede `--features update`.
-shortcuts-hint = Scorciatoie: Spazio play/pausa · n successivo · p precedente · / cerca
 ready-status = Pronto: cerca musica.
 
 ## About (Settings)
@@ -757,3 +756,32 @@ info-audience = Pubblico
 info-views = Visualizzazioni
 info-subscribers = Iscritti
 info-about = Informazioni
+
+## Keyboard shortcuts (Settings)
+
+shortcuts-section = Scorciatoie da tastiera
+shortcuts-help = Fai clic su una scorciatoia, poi premi i nuovi tasti. Backspace la cancella.
+shortcut-press = Premi i tasti…
+shortcut-not-set = Non impostato
+shortcut-reset-all = Ripristina tutte le scorciatoie
+shortcut-play-pause = Riproduci / pausa
+shortcut-next = Brano successivo
+shortcut-prev = Brano precedente
+shortcut-seek-forward = Avanti di 5 secondi
+shortcut-seek-back = Indietro di 5 secondi
+shortcut-volume-up = Alza il volume
+shortcut-volume-down = Abbassa il volume
+shortcut-mute = Disattiva / riattiva audio
+shortcut-shuffle = Casuale
+shortcut-repeat = Ripeti
+shortcut-like = Aggiungi ai preferiti
+shortcut-search = Cerca
+shortcut-fullscreen = Player a schermo intero
+shortcut-mini-player = Mini player
+shortcut-settings = Impostazioni
+shortcut-back = Indietro
+shortcut-forward = Avanti
+shortcut-scale-up = Interfaccia più grande
+shortcut-scale-down = Interfaccia più piccola
+shortcut-scale-reset = Ripristina dimensione
+shortcut-find = Cerca in questa pagina

@@ -36,6 +36,12 @@ yutu-mux ctl seek 60
 yutu-mux ctl settings appearance         # Settings dialog on a section (bare: last one)
 yutu-mux ctl settings search theme       # Settings filtered by a search
 yutu-mux ctl settings close
+yutu-mux ctl keys                        # shortcuts: actions, keys, defaults
+yutu-mux ctl keys set next ctrl+j f9     # rebind (up to 2 keys, or `none`)
+yutu-mux ctl keys reset [next]           # defaults for one action, or all
+yutu-mux ctl keys press mute             # run an action like its key
+yutu-mux ctl keys record next 1          # Settings listens for slot 1's keys
+yutu-mux ctl keys hints on               # shortcut keycaps on the controls (like holding Alt)
 yutu-mux ctl account-menu                # the header's account menu (on|off)
 yutu-mux ctl resize 900 700
 yutu-mux ctl screenshot shot.png         # captures the real (main) window

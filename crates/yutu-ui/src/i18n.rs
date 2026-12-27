@@ -1450,8 +1450,24 @@ impl Language {
     pub fn cache_section_title(self) -> String {
         self.tr("cache-section-title")
     }
-    pub fn shortcuts_hint(self) -> String {
-        self.tr("shortcuts-hint")
+    pub fn shortcuts_section(self) -> String {
+        self.tr("shortcuts-section")
+    }
+    pub fn shortcuts_help(self) -> String {
+        self.tr("shortcuts-help")
+    }
+    pub fn shortcut_press(self) -> String {
+        self.tr("shortcut-press")
+    }
+    pub fn shortcut_not_set(self) -> String {
+        self.tr("shortcut-not-set")
+    }
+    pub fn shortcut_reset_all(self) -> String {
+        self.tr("shortcut-reset-all")
+    }
+    /// A shortcut action's label (`shortcut-<word>`, see `keybinds.rs`).
+    pub fn shortcut_action(self, word: &str) -> String {
+        self.tr(&format!("shortcut-{word}"))
     }
     pub fn about_section(self) -> String {
         self.tr("about-section")

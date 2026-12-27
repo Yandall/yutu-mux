@@ -381,7 +381,6 @@ needs-innertube-playlists = Playlist memerlukan `--features innertube`.
 needs-innertube-radio = Radio memerlukan `--features innertube`.
 needs-innertube-search-offline = Penelusuran sungguhan memerlukan `--features innertube` (build offline).
 needs-update-check = Pemeriksaan update memerlukan `--features update`.
-shortcuts-hint = Pintasan: Space putar/jeda · n berikutnya · p sebelumnya · / telusuri
 ready-status = Siap: telusuri musik.
 
 ## About (Settings)
@@ -654,3 +653,32 @@ info-audience = Penonton
 info-views = Ditonton
 info-subscribers = Subscriber
 info-about = Tentang
+
+## Keyboard shortcuts (Settings)
+
+shortcuts-section = Pintasan keyboard
+shortcuts-help = Klik pintasan, lalu tekan tombol baru. Backspace menghapusnya.
+shortcut-press = Tekan tombol…
+shortcut-not-set = Belum diatur
+shortcut-reset-all = Reset semua pintasan
+shortcut-play-pause = Putar / jeda
+shortcut-next = Lagu berikutnya
+shortcut-prev = Lagu sebelumnya
+shortcut-seek-forward = Maju 5 detik
+shortcut-seek-back = Mundur 5 detik
+shortcut-volume-up = Naikkan volume
+shortcut-volume-down = Turunkan volume
+shortcut-mute = Bisukan / bunyikan
+shortcut-shuffle = Acak
+shortcut-repeat = Ulangi
+shortcut-like = Tambahkan ke favorit
+shortcut-search = Telusuri
+shortcut-fullscreen = Pemutar layar penuh
+shortcut-mini-player = Mini player
+shortcut-settings = Setelan
+shortcut-back = Kembali
+shortcut-forward = Maju
+shortcut-scale-up = Perbesar tampilan
+shortcut-scale-down = Perkecil tampilan
+shortcut-scale-reset = Ukuran tampilan awal
+shortcut-find = Telusuri di halaman ini

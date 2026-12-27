@@ -381,7 +381,6 @@ needs-innertube-playlists = 播放列表需要 `--features innertube`。
 needs-innertube-radio = 电台需要 `--features innertube`。
 needs-innertube-search-offline = 实时搜索需要 `--features innertube`（离线版本）。
 needs-update-check = 检查更新需要 `--features update`。
-shortcuts-hint = 快捷键：Space 播放/暂停 · n 下一首 · p 上一首 · / 搜索
 ready-status = 准备就绪：搜索音乐吧。
 
 ## About (Settings)
@@ -654,3 +653,32 @@ info-audience = 受众
 info-views = 观看次数
 info-subscribers = 订阅者
 info-about = 简介
+
+## Keyboard shortcuts (Settings)
+
+shortcuts-section = 键盘快捷键
+shortcuts-help = 点击一个快捷键，然后按下新的按键。按 Backspace 可清除。
+shortcut-press = 请按键…
+shortcut-not-set = 未设置
+shortcut-reset-all = 重置所有快捷键
+shortcut-play-pause = 播放 / 暂停
+shortcut-next = 下一首
+shortcut-prev = 上一首
+shortcut-seek-forward = 快进 5 秒
+shortcut-seek-back = 快退 5 秒
+shortcut-volume-up = 调高音量
+shortcut-volume-down = 调低音量
+shortcut-mute = 静音 / 取消静音
+shortcut-shuffle = 随机播放
+shortcut-repeat = 重复
+shortcut-like = 添加到收藏
+shortcut-search = 搜索
+shortcut-fullscreen = 全屏播放器
+shortcut-mini-player = 迷你播放器
+shortcut-settings = 设置
+shortcut-back = 后退
+shortcut-forward = 前进
+shortcut-scale-up = 放大界面
+shortcut-scale-down = 缩小界面
+shortcut-scale-reset = 重置界面大小
+shortcut-find = 在此页面中搜索

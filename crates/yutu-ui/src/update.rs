@@ -38,9 +38,11 @@ impl AppState {
             Message::NpTabs(_)
             | Message::Translate(_)
             | Message::Account(_)
+            | Message::Key(..)
+            | Message::Keybinds(_)
             | Message::Settings(_) => {
                 unreachable!(
-                    "tab, translate, account and settings messages are dispatched in update()"
+                    "tab, translate, account, key and settings messages are dispatched in update()"
                 )
             }
             Message::Save(_) => unreachable!("save messages are dispatched in update()"),
@@ -3146,6 +3148,8 @@ impl AppState {
             }
             Message::MainFocus(focused) => {
                 self.main_focused = focused;
+                // Alt's release may land in another window (Alt+Tab).
+                self.key_hints = false;
                 if !focused {
                     // Away from the app: return freed C memory.
                     crate::video_view::trim_c_heap();
@@ -3682,6 +3686,15 @@ impl AppState {
             }
             Message::FocusProbe => return Self::focus_probe(),
             Message::FocusSearch => return Self::focus_search_select_all(),
+            Message::FocusPageSearch => {
+                // Own playlists and History carry the in-page search.
+                if matches!(self.route, Route::History | Route::PlaylistDetail(_)) {
+                    return iced::widget::operation::focus(PL_SEARCH_INPUT_ID)
+                        .chain(iced::widget::operation::select_all(PL_SEARCH_INPUT_ID))
+                        .chain(Self::focus_probe());
+                }
+                return Self::focus_search_select_all();
+            }
             Message::SearchFocused(f) => {
                 let gained = f && !self.search_focused;
                 self.search_focused = f;

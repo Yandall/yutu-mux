@@ -10687,6 +10687,8 @@ fn layout_snapshots() {
         "songmenu",
         "settings",
         "settingssearch",
+        "settingskeys",
+        "keyhints",
         "accountmenu",
         "fontmenu",
         "nowplaying",
@@ -11157,6 +11159,28 @@ fn layout_snapshots() {
                     let _ = s.update(Message::Settings(crate::settings::SettingsMsg::Open(Some(
                         crate::settings::SettingsSection::Account,
                     ))));
+                }
+                "keyhints" => {
+                    // Alt held: every control with a shortcut shows it
+                    // (History for the in-page search's).
+                    s.navigate(Route::History);
+                    let _ = s.update(Message::Keybinds(crate::keybinds::KeybindMsg::Modifiers(
+                        iced::keyboard::Modifiers::ALT,
+                    )));
+                }
+                "settingskeys" => {
+                    // The shortcuts list (a search puts it on top): one
+                    // changed row with its reset, one box listening.
+                    use crate::keybinds::{Chord, KeyAction, KeybindMsg};
+                    let _ = s.update(Message::Settings(crate::settings::SettingsMsg::Open(None)));
+                    let _ = s.update(Message::Settings(crate::settings::SettingsMsg::Query(
+                        "keyboard".into(),
+                    )));
+                    let _ = s.update(Message::Keybinds(KeybindMsg::Set(
+                        KeyAction::MiniPlayer,
+                        [Chord::parse("ctrl+shift+pagedown"), None],
+                    )));
+                    let _ = s.update(Message::Keybinds(KeybindMsg::Record(KeyAction::Next, 1)));
                 }
                 "settingssearch" => {
                     let _ = s.update(Message::Settings(crate::settings::SettingsMsg::Open(None)));
@@ -17706,22 +17730,23 @@ fn flush_density_drops_every_gap() {
 fn mouse_side_buttons_and_browser_keys_walk_history() {
     use iced::keyboard::{key::Named, Key, Modifiers};
     use iced::mouse::{Button, Event as Mouse};
+    let keys = test_state();
     let back_inputs: Vec<Option<Message>> = vec![
         AppState::main_event_message(iced::Event::Mouse(Mouse::ButtonPressed(Button::Back))),
-        AppState::key_message(&Key::Named(Named::BrowserBack), Modifiers::empty()),
-        AppState::key_message(&Key::Named(Named::GoBack), Modifiers::empty()),
+        keys.key_message(&Key::Named(Named::BrowserBack), Modifiers::empty()),
+        keys.key_message(&Key::Named(Named::GoBack), Modifiers::empty()),
         #[cfg(not(target_os = "macos"))]
-        AppState::key_message(&Key::Named(Named::ArrowLeft), Modifiers::ALT),
+        keys.key_message(&Key::Named(Named::ArrowLeft), Modifiers::ALT),
         #[cfg(target_os = "macos")]
-        AppState::key_message(&Key::Character("[".into()), Modifiers::LOGO),
+        keys.key_message(&Key::Character("[".into()), Modifiers::LOGO),
     ];
     let forward_inputs: Vec<Option<Message>> = vec![
         AppState::main_event_message(iced::Event::Mouse(Mouse::ButtonPressed(Button::Forward))),
-        AppState::key_message(&Key::Named(Named::BrowserForward), Modifiers::empty()),
+        keys.key_message(&Key::Named(Named::BrowserForward), Modifiers::empty()),
         #[cfg(not(target_os = "macos"))]
-        AppState::key_message(&Key::Named(Named::ArrowRight), Modifiers::ALT),
+        keys.key_message(&Key::Named(Named::ArrowRight), Modifiers::ALT),
         #[cfg(target_os = "macos")]
-        AppState::key_message(&Key::Character("]".into()), Modifiers::LOGO),
+        keys.key_message(&Key::Character("]".into()), Modifiers::LOGO),
     ];
     for (back, forward) in back_inputs
         .into_iter()
@@ -17745,8 +17770,12 @@ fn mouse_side_buttons_and_browser_keys_walk_history() {
             .is_none()
     );
     // Plain arrows stay free for scrolling and text carets.
-    assert!(AppState::key_message(&Key::Named(Named::ArrowLeft), Modifiers::empty()).is_none());
-    assert!(AppState::key_message(&Key::Named(Named::ArrowLeft), Modifiers::CTRL).is_none());
+    assert!(keys
+        .key_message(&Key::Named(Named::ArrowLeft), Modifiers::empty())
+        .is_none());
+    assert!(keys
+        .key_message(&Key::Named(Named::ArrowLeft), Modifiers::CTRL)
+        .is_none());
 }
 
 /// The app listens for side buttons only when no widget captured the
@@ -19629,9 +19658,10 @@ fn fullscreen_bar_stays_up_while_its_volume_card_is_open() {
 #[test]
 fn fullscreen_keys_toggle() {
     use iced::keyboard::{key::Named, Key, Modifiers};
+    let s = test_state();
     for key in [Key::Character("f".into()), Key::Named(Named::F11)] {
         assert!(matches!(
-            AppState::key_message(&key, Modifiers::empty()),
+            s.key_message(&key, Modifiers::empty()),
             Some(Message::ToggleNpFullscreen)
         ));
     }

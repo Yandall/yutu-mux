@@ -319,12 +319,14 @@ pub(crate) fn icon_hover(
 /// In-page search pill (playlist and history searches): `pill_input`
 /// look, `PILL_H` tall, sized by the caller (compact at rest, grows
 /// while focused). Shares one widget id: the two never share a page,
-/// and the focus probe drives the grow animation through it.
+/// and the focus probe drives the grow animation through it. `lead`
+/// replaces the left text padding (room for a keycap).
 pub(crate) fn pill_search_input<'a>(
     placeholder: &str,
     value: &str,
     on_input: fn(String) -> Message,
     width: f32,
+    lead: Option<f32>,
 ) -> iced::Element<'a, Message> {
     iced::widget::text_input(placeholder, value)
         .style(pill_input)
@@ -335,7 +337,12 @@ pub(crate) fn pill_search_input<'a>(
             PILL_H - 2.0 * PILL_INPUT_PAD_Y,
         )))
         .width(iced::Length::Fixed(width))
-        .padding([PILL_INPUT_PAD_Y, 16.0])
+        .padding(iced::Padding {
+            top: PILL_INPUT_PAD_Y,
+            bottom: PILL_INPUT_PAD_Y,
+            left: lead.unwrap_or(16.0),
+            right: 16.0,
+        })
         .into()
 }
 

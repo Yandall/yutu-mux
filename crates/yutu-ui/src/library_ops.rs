@@ -2393,6 +2393,8 @@ impl AppState {
             Message::Translate(msg) => self.update_translate(msg),
             Message::Account(msg) => self.update_account(msg),
             Message::Settings(msg) => self.update_settings(msg),
+            Message::Key(key, modified, modifiers) => self.on_key(key, modified, modifiers),
+            Message::Keybinds(msg) => self.update_keybinds(msg),
             Message::Save(msg) => self.update_save(msg),
             Message::PlayTrack(i) => {
                 self.show_suggest = false;

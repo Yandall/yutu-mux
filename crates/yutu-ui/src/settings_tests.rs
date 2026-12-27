@@ -181,7 +181,7 @@ fn profile_answers_from_another_session_are_ignored() {
 }
 
 fn geom() -> SectionGeom {
-    // Seven sections, 300px apart, 200px tall; a 500px view.
+    // Every section, 300px apart, 200px tall; a 500px view.
     SectionGeom {
         sections: SettingsSection::ALL
             .into_iter()
@@ -210,7 +210,7 @@ fn the_section_in_view_is_lit_and_the_rest_dim() {
     assert_eq!(g.active_at(120.0), Some(SettingsSection::Account));
     assert_eq!(g.active_at(130.0), Some(SettingsSection::Playback));
     assert_eq!(g.active_at(450.0), Some(SettingsSection::Lyrics));
-    assert_eq!(g.active_at(1800.0), Some(SettingsSection::About));
+    assert_eq!(g.active_at(2100.0), Some(SettingsSection::About));
     // The last section gets room to reach the top of the view.
     assert_eq!(g.tail_room(), 300.0);
 
@@ -233,7 +233,7 @@ fn the_section_in_view_is_lit_and_the_rest_dim() {
     assert_eq!(s.settings.dim, targets);
     // A search dims nothing.
     let _ = s.update(Message::Settings(SettingsMsg::Query("theme".into())));
-    assert_eq!(s.settings_dim_targets(), [0.0; 7]);
+    assert_eq!(s.settings_dim_targets(), [0.0; 8]);
 }
 
 #[test]
@@ -260,7 +260,7 @@ fn section_picks_scroll_there_and_clear_the_search() {
         jump: Some(SettingsSection::About),
     }));
     assert_eq!(s.settings.section, SettingsSection::About);
-    assert_eq!(s.settings.offset, 1800.0);
+    assert_eq!(s.settings.offset, 2100.0);
     // The section list sends the same message.
     let msgs = sim_messages(&s, "Appearance");
     assert!(
@@ -633,4 +633,269 @@ fn the_settings_scroll_and_focus_survive_the_entrance() {
         assert_eq!(read.offset, Some(500.0), "the scroll stays at {anim}");
         assert!(read.search_focused, "the search keeps focus at {anim}");
     }
+}
+
+fn key_press(s: &mut AppState, key: iced::keyboard::Key, modifiers: iced::keyboard::Modifiers) {
+    let _ = s.update(Message::Key(key.clone(), key, modifiers));
+}
+
+#[test]
+fn a_clicked_shortcut_box_records_the_next_keys() {
+    use crate::keybinds::{Chord, KeyAction, KeybindMsg};
+    use iced::keyboard::{key::Named, Key, Modifiers};
+    let mut s = test_state();
+    open_settings(&mut s, Some(SettingsSection::Shortcuts));
+    // The empty second box of "Next song" is a click away.
+    let _ = s.update(Message::Settings(SettingsMsg::Query("next song".into())));
+    let msgs = sim_messages(&s, "N");
+    assert!(
+        msgs.iter()
+            .any(|m| matches!(m, Message::Keybinds(KeybindMsg::Record(KeyAction::Next, 0)))),
+        "the default key's box records: {msgs:?}"
+    );
+    let _ = s.update(Message::Keybinds(KeybindMsg::Record(KeyAction::Next, 1)));
+    {
+        let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), SIZE, s.view());
+        assert!(sim.find(s.language.shortcut_press().as_str()).is_ok());
+    }
+    // Modifiers alone keep listening; the chord lands with its key.
+    key_press(&mut s, Key::Named(Named::Control), Modifiers::CTRL);
+    assert!(s.settings.recording.is_some());
+    key_press(&mut s, Key::Character("j".into()), Modifiers::CTRL);
+    assert_eq!(s.settings.recording, None);
+    let ctrl_j = Chord::parse("ctrl+j").unwrap();
+    assert_eq!(s.keymap.get(KeyAction::Next)[1], Some(ctrl_j));
+    assert!(matches!(
+        s.key_message(&Key::Character("j".into()), Modifiers::CTRL),
+        Some(Message::Next)
+    ));
+    // Saved: a new launch reads it back.
+    let store = LibraryStore::open(&s.library_path).unwrap();
+    let mut fresh = test_state();
+    fresh.load_keymap(&store);
+    assert_eq!(fresh.keymap, s.keymap);
+    // The row's reset brings the default back.
+    let _ = s.update(Message::Keybinds(KeybindMsg::Reset(KeyAction::Next)));
+    assert!(s.keymap.is_default(KeyAction::Next));
+}
+
+#[test]
+fn esc_cancels_recording_and_backspace_clears_the_slot() {
+    use crate::keybinds::{KeyAction, KeybindMsg};
+    use iced::keyboard::{key::Named, Key, Modifiers};
+    let mut s = test_state();
+    open_settings(&mut s, Some(SettingsSection::Shortcuts));
+    let _ = s.update(Message::Keybinds(KeybindMsg::Record(KeyAction::Mute, 0)));
+    key_press(&mut s, Key::Named(Named::Escape), Modifiers::empty());
+    assert_eq!(s.settings.recording, None);
+    assert!(s.settings.open, "Esc only stops listening");
+    assert!(s.keymap.is_default(KeyAction::Mute));
+    let _ = s.update(Message::Keybinds(KeybindMsg::Record(KeyAction::Mute, 0)));
+    key_press(&mut s, Key::Named(Named::Backspace), Modifiers::empty());
+    assert_eq!(s.keymap.get(KeyAction::Mute), &[None, None]);
+    // The same box again stops listening, and closing the dialog too.
+    let _ = s.update(Message::Keybinds(KeybindMsg::Record(KeyAction::Mute, 1)));
+    let _ = s.update(Message::Keybinds(KeybindMsg::Record(KeyAction::Mute, 1)));
+    assert_eq!(s.settings.recording, None);
+    let _ = s.update(Message::Keybinds(KeybindMsg::Record(KeyAction::Mute, 1)));
+    let _ = s.update(Message::Settings(SettingsMsg::Close));
+    assert_eq!(s.settings.recording, None);
+    let _ = s.update(Message::Keybinds(KeybindMsg::ResetAll));
+    assert!(s.keymap.all_default());
+}
+
+#[test]
+fn shortcut_keys_run_their_actions() {
+    use iced::keyboard::{Key, Modifiers};
+    let mut s = test_state();
+    s.volume = 0.5;
+    // `=` raises it (twice here), `-` lowers it.
+    key_press(&mut s, Key::Character("=".into()), Modifiers::empty());
+    assert!((s.volume - 0.55).abs() < 1e-4, "{}", s.volume);
+    key_press(&mut s, Key::Character("=".into()), Modifiers::empty());
+    assert!((s.volume - 0.6).abs() < 1e-4, "{}", s.volume);
+    key_press(&mut s, Key::Character("-".into()), Modifiers::empty());
+    key_press(&mut s, Key::Character("-".into()), Modifiers::empty());
+    key_press(&mut s, Key::Character("-".into()), Modifiers::empty());
+    key_press(&mut s, Key::Character("-".into()), Modifiers::empty());
+    assert!((s.volume - 0.4).abs() < 1e-4, "{}", s.volume);
+    let muted = s.muted;
+    key_press(&mut s, Key::Character("m".into()), Modifiers::empty());
+    assert_ne!(s.muted, muted);
+    let shuffle = s.queue.shuffle;
+    key_press(&mut s, Key::Character("s".into()), Modifiers::empty());
+    assert_ne!(s.queue.shuffle, shuffle);
+    // Nothing playing: seeking and liking have nothing to act on.
+    assert!(s
+        .key_message(&Key::Character("l".into()), Modifiers::empty())
+        .is_none());
+    let primary = if cfg!(target_os = "macos") {
+        Modifiers::LOGO
+    } else {
+        Modifiers::CTRL
+    };
+    key_press(&mut s, Key::Character(",".into()), primary);
+    assert!(s.settings.open, "Ctrl+, opens Settings");
+    key_press(&mut s, Key::Character(",".into()), primary);
+    assert!(!s.settings.open, "and closes it");
+    // Shift with `=` / `-` steps the interface scale (down to 50%),
+    // never the volume, though Shift+= types `+`.
+    let (scale, volume) = (s.ui_scale, s.volume);
+    let _ = s.update(Message::Key(
+        Key::Character("=".into()),
+        Key::Character("+".into()),
+        Modifiers::SHIFT,
+    ));
+    assert!((s.ui_scale - (scale + 0.05)).abs() < 1e-4, "{}", s.ui_scale);
+    for _ in 0..40 {
+        let _ = s.update(Message::Key(
+            Key::Character("-".into()),
+            Key::Character("_".into()),
+            Modifiers::SHIFT,
+        ));
+    }
+    assert_eq!(s.volume, volume);
+    assert_eq!(s.ui_scale, UI_SCALE_MIN);
+    assert_eq!(UI_SCALE_MIN, 0.5);
+    // Shift+0 (typing `)` on a US layout) resets it.
+    let _ = s.update(Message::Key(
+        Key::Character("0".into()),
+        Key::Character(")".into()),
+        Modifiers::SHIFT,
+    ));
+    assert_eq!(s.ui_scale, UI_SCALE_DEFAULT);
+    // Ctrl+F: the page's own search, else the top one.
+    assert!(matches!(
+        s.key_message(&Key::Character("f".into()), primary),
+        Some(Message::FocusPageSearch)
+    ));
+    let _ = s.update(Message::Navigate(Route::History));
+    let _ = s.update(Message::FocusPageSearch);
+    // An unbound key does nothing.
+    assert!(s
+        .key_message(&Key::Character("q".into()), Modifiers::empty())
+        .is_none());
+}
+
+#[test]
+fn search_finds_the_shortcuts() {
+    let mut s = test_state();
+    open_settings(&mut s, None);
+    for q in ["keyboard", "volume up", "mini player", "hotkeys"] {
+        let _ = s.update(Message::Settings(SettingsMsg::Query(q.into())));
+        assert!(
+            s.settings_visible().contains(&SettingItem::Shortcuts),
+            "{q}: {:?}",
+            s.settings_visible()
+        );
+    }
+}
+
+#[test]
+fn control_keys_list_set_reset_and_press() {
+    use crate::control::ReplySlot;
+    use crate::keybinds::{Chord, KeyAction};
+    use crate::{ControlCall, ControlReply};
+    let call = |s: &mut AppState, line: &str| -> Result<serde_json::Value, String> {
+        let words: Vec<String> = line.split_whitespace().map(str::to_string).collect();
+        let command = yutu_core::control::parse_command(&words)?;
+        let (tx, mut rx) = futures::channel::oneshot::channel();
+        let _ = s.update(Message::Control(ControlCall {
+            command,
+            reply: ReplySlot::new(tx),
+        }));
+        match rx.try_recv() {
+            Ok(Some(ControlReply::Json(r))) => r,
+            _ => Err("no reply".into()),
+        }
+    };
+    let mut s = test_state();
+    let list = call(&mut s, "keys").unwrap();
+    let actions = list["actions"].as_array().unwrap();
+    assert_eq!(actions.len(), KeyAction::ALL.len());
+    assert_eq!(actions[0]["action"], "play-pause");
+    assert_eq!(actions[0]["keys"], serde_json::json!(["space"]));
+    call(&mut s, "keys set mini-player ctrl+m f9").unwrap();
+    assert_eq!(
+        s.keymap.get(KeyAction::MiniPlayer),
+        &[Chord::parse("ctrl+m"), Chord::parse("f9")]
+    );
+    assert!(call(&mut s, "keys set mini-player hyper+m").is_err());
+    assert!(call(&mut s, "keys set nowhere m").is_err());
+    call(&mut s, "keys set like none").unwrap();
+    assert_eq!(s.keymap.get(KeyAction::Like), &[None, None]);
+    call(&mut s, "keys reset like").unwrap();
+    assert!(s.keymap.is_default(KeyAction::Like));
+    call(&mut s, "keys reset").unwrap();
+    assert!(s.keymap.all_default());
+    let muted = s.muted;
+    call(&mut s, "keys press mute").unwrap();
+    assert_ne!(s.muted, muted);
+    call(&mut s, "keys record shuffle 1").unwrap();
+    assert!(s.settings.open);
+    assert_eq!(s.settings.section, SettingsSection::Shortcuts);
+    call(&mut s, "keys hints on").unwrap();
+    assert!(s.key_hints);
+    let st = call(&mut s, "state").unwrap();
+    assert_eq!(st["keys"]["recording"]["action"], "shuffle");
+    assert_eq!(st["keys"]["recording"]["slot"], 1);
+}
+
+#[test]
+fn alt_alone_shows_the_shortcut_hints() {
+    use crate::keybinds::{Chord, KeyAction, KeybindMsg};
+    use iced::keyboard::Modifiers;
+    let mut s = test_state();
+    let mods = |s: &mut AppState, m: Modifiers| {
+        let _ = s.update(Message::Keybinds(KeybindMsg::Modifiers(m)));
+    };
+    mods(&mut s, Modifiers::ALT);
+    assert!(s.key_hints);
+    let _ = s.view();
+    // A chord in the making (or AltGr typing) hides them.
+    mods(&mut s, Modifiers::ALT | Modifiers::SHIFT);
+    assert!(!s.key_hints);
+    mods(&mut s, Modifiers::ALT);
+    mods(&mut s, Modifiers::empty());
+    assert!(!s.key_hints, "releasing Alt hides them");
+    // Alt+Tab: the release lands in another window.
+    mods(&mut s, Modifiers::ALT);
+    let _ = s.update(Message::MainFocus(false));
+    assert!(!s.key_hints);
+    // An overlay drawer or a dialog over the controls hides them.
+    mods(&mut s, Modifiers::ALT);
+    assert!(s.key_hints_shown());
+    let _ = s.update(Message::Settings(SettingsMsg::Open(None)));
+    assert!(!s.key_hints_shown(), "never above a dialog");
+    let _ = s.update(Message::Settings(SettingsMsg::Close));
+    let _ = s.update(Message::WindowResized(iced::Size::new(900.0, 700.0)));
+    let _ = s.update(Message::ToggleQueueDrawer);
+    assert!(s.drawers_open());
+    assert!(s.key_hints_shown(), "drawers keep the hints");
+    assert!(s.hint_visible(KeyAction::PlayPause));
+    assert!(
+        !s.hint_visible(KeyAction::Settings),
+        "the queue drawer covers the account button"
+    );
+    let _ = s.update(Message::ToggleQueueDrawer);
+    assert!(s.hint_visible(KeyAction::Settings));
+    // The keycap follows the keymap: the first bound key, none unbound.
+    assert_eq!(s.hint_label(KeyAction::PlayPause).as_deref(), Some("Space"));
+    assert_eq!(s.hint_label(KeyAction::MiniPlayer), None);
+    let _ = s.update(Message::Keybinds(KeybindMsg::Set(
+        KeyAction::PlayPause,
+        [None, Chord::parse("k")],
+    )));
+    assert_eq!(s.hint_label(KeyAction::PlayPause).as_deref(), Some("K"));
+}
+
+#[test]
+fn hints_never_move_the_layout() {
+    // Same tree with or without hints: the keycaps live in overlays,
+    // so a click lands on the same control either way.
+    let mut s = test_state();
+    let before = sim_messages(&s, "History");
+    let _ = s.update(Message::Keybinds(crate::keybinds::KeybindMsg::Hints(true)));
+    let after = sim_messages(&s, "History");
+    assert_eq!(format!("{before:?}"), format!("{after:?}"));
 }

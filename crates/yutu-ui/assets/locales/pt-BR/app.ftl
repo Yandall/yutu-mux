@@ -428,7 +428,6 @@ needs-innertube-playlists = As playlists precisam de `--features innertube`.
 needs-innertube-radio = O rádio precisa de `--features innertube`.
 needs-innertube-search-offline = A pesquisa real precisa de `--features innertube` (versão off-line).
 needs-update-check = A verificação de atualizações precisa de `--features update`.
-shortcuts-hint = Atalhos: Space tocar/pausar · n próxima · p anterior · / pesquisar
 ready-status = Pronto: pesquise músicas.
 
 ## About (Settings)
@@ -713,3 +712,32 @@ info-audience = Público
 info-views = Visualizações
 info-subscribers = Inscritos
 info-about = Sobre
+
+## Keyboard shortcuts (Settings)
+
+shortcuts-section = Atalhos de teclado
+shortcuts-help = Clique em um atalho e pressione as novas teclas. Backspace o apaga.
+shortcut-press = Pressione teclas…
+shortcut-not-set = Não definido
+shortcut-reset-all = Redefinir todos os atalhos
+shortcut-play-pause = Tocar / pausar
+shortcut-next = Próxima música
+shortcut-prev = Música anterior
+shortcut-seek-forward = Avançar 5 segundos
+shortcut-seek-back = Voltar 5 segundos
+shortcut-volume-up = Aumentar volume
+shortcut-volume-down = Diminuir volume
+shortcut-mute = Silenciar / ativar som
+shortcut-shuffle = Aleatório
+shortcut-repeat = Repetir
+shortcut-like = Adicionar aos favoritos
+shortcut-search = Pesquisar
+shortcut-fullscreen = Player em tela cheia
+shortcut-mini-player = Miniplayer
+shortcut-settings = Configurações
+shortcut-back = Voltar
+shortcut-forward = Avançar
+shortcut-scale-up = Interface maior
+shortcut-scale-down = Interface menor
+shortcut-scale-reset = Tamanho padrão
+shortcut-find = Pesquisar nesta página

@@ -90,16 +90,11 @@ impl AppState {
             head,
             // Same rules as the playlist search: compact pill at rest,
             // grows while focused.
-            self.edit_menu(
-                pill_search_input(
-                    &self.language.history_filter_placeholder(),
-                    &self.history_filter,
-                    Message::HistoryFilterChanged,
-                    self.history_search_width(),
-                ),
+            self.page_search(
+                &self.language.history_filter_placeholder(),
                 &self.history_filter,
-                Some(Message::HistoryFilterChanged),
-                false,
+                Message::HistoryFilterChanged,
+                self.history_search_width()
             ),
         ]
         .spacing(10);
@@ -1276,7 +1271,7 @@ impl AppState {
                 .style(icon_hover)
                 .on_press(Message::Like(t.id.clone()))
                 .padding(6);
-                with_bar_more(heart.into(), &t.id)
+                with_bar_more(self.key_hint(heart, KeyAction::Like), &t.id)
             }
             None => text("").size(1).into(),
         };
@@ -1324,7 +1319,7 @@ impl AppState {
                     .style(icon_hover)
                     .on_press(Message::Like(t.id.clone()))
                     .padding(6);
-                    with_bar_more(heart.into(), &t.id)
+                    with_bar_more(self.key_hint(heart, KeyAction::Like), &t.id)
                 }
                 None => text("").size(1).into(),
             };
@@ -1372,7 +1367,10 @@ impl AppState {
                 .width(Fill),
                 keep(BarItem::Like, info_like),
                 keep(BarItem::Cast, self.cast_slot()),
-                keep(BarItem::MiniPlayer, self.mini_player_button()),
+                keep(
+                    BarItem::MiniPlayer,
+                    self.key_hint(self.mini_player_button(), KeyAction::MiniPlayer)
+                ),
                 keep(BarItem::Lyrics, drawer_btn),
             ]
             .spacing(8)
@@ -1392,38 +1390,51 @@ impl AppState {
                             .padding(6)
                             .into()
                     };
-                    keep(BarItem::Shuffle, shuffle_btn)
+                    keep(
+                        BarItem::Shuffle,
+                        self.key_hint(shuffle_btn, KeyAction::Shuffle),
+                    )
                 },
                 keep(
                     BarItem::Prev,
-                    button(ctrl_box(btn_icon("skip-back", 18.0, tk().text)))
-                        .style(icon_hover)
-                        .on_press(Message::Prev)
-                        .padding(6)
-                        .into()
+                    self.key_hint(
+                        button(ctrl_box(btn_icon("skip-back", 18.0, tk().text)))
+                            .style(icon_hover)
+                            .on_press(Message::Prev)
+                            .padding(6),
+                        KeyAction::Prev,
+                    )
                 ),
-                button(ctrl_box(self.play_glyph(18.0, tk().on_play_button)))
-                    .style(play_button_style)
-                    .on_press(Message::TogglePause)
-                    .padding(8),
+                self.key_hint(
+                    button(ctrl_box(self.play_glyph(18.0, tk().on_play_button)))
+                        .style(play_button_style)
+                        .on_press(Message::TogglePause)
+                        .padding(8),
+                    KeyAction::PlayPause,
+                ),
                 keep(
                     BarItem::Next,
-                    button(ctrl_box(btn_icon("skip-forward", 18.0, tk().text)))
-                        .style(icon_hover)
-                        .on_press(Message::Next)
-                        .padding(6)
-                        .into()
+                    self.key_hint(
+                        button(ctrl_box(btn_icon("skip-forward", 18.0, tk().text)))
+                            .style(icon_hover)
+                            .on_press(Message::Next)
+                            .padding(6),
+                        KeyAction::Next,
+                    )
                 ),
                 keep(
                     BarItem::Repeat,
-                    repeat_button(repeat_icon, repeat_active, 6)
+                    self.key_hint(
+                        repeat_button(repeat_icon, repeat_active, 6),
+                        KeyAction::Repeat,
+                    )
                 ),
             ]
             .spacing(4)
             .align_y(iced::alignment::Vertical::Center);
             // Transport on the left, the volume button on the right.
             let volume: iced::Element<'_, Message> = if bar.has(BarItem::Volume) {
-                self.volume_button(6)
+                self.key_hint(self.volume_button(6), KeyAction::Mute)
             } else {
                 iced::widget::Space::new().into()
             };
@@ -1650,7 +1661,21 @@ impl AppState {
                     b.into()
                 }
             };
-            Some(el)
+            // Alt held: the shortcut's keycap on its control.
+            let action = match it {
+                BarItem::Shuffle => Some(KeyAction::Shuffle),
+                BarItem::Prev => Some(KeyAction::Prev),
+                BarItem::Play => Some(KeyAction::PlayPause),
+                BarItem::Next => Some(KeyAction::Next),
+                BarItem::Repeat => Some(KeyAction::Repeat),
+                BarItem::Volume => Some(KeyAction::Mute),
+                BarItem::MiniPlayer => Some(KeyAction::MiniPlayer),
+                _ => None,
+            };
+            Some(match action {
+                Some(a) => self.key_hint(el, a),
+                None => el,
+            })
         };
         let mut group = |items: &[BarItem]| -> Vec<iced::Element<'_, Message>> {
             items.iter().filter_map(|i| item(*i)).collect()
@@ -3253,9 +3278,17 @@ impl AppState {
             h = h.push(if swapped { queue_btn() } else { menu_btn() });
         }
         if self.header_nav_arrows() {
-            h = h.push(back_btn).push(fwd_btn);
+            h = h
+                .push(self.key_hint(back_btn, KeyAction::Back))
+                .push(self.key_hint(fwd_btn, KeyAction::Forward));
         }
-        h = h.push(pill);
+        // The search keycap covers the pill's magnifier (8px padding,
+        // a 14px icon), clear of the typed text.
+        h = h.push(self.key_hint_at(
+            pill,
+            KeyAction::Search,
+            crate::key_hint::HintAt::Left(8.0 + 7.0),
+        ));
         // macOS (no title bar): the header's empty middle moves the
         // window, as a title bar would.
         let spacer: iced::Element<'_, Message> = if MAC_TITLEBAR {
@@ -4319,16 +4352,11 @@ impl AppState {
                             self.language.shuffle_label(),
                             Message::PlayAllShuffled,
                         ),
-                        self.edit_menu(
-                            pill_search_input(
-                                &self.language.playlist_filter_placeholder(),
-                                &self.playlist_filter,
-                                Message::PlaylistFilterChanged,
-                                self.pl_search_width(),
-                            ),
+                        self.page_search(
+                            &self.language.playlist_filter_placeholder(),
                             &self.playlist_filter,
-                            Some(Message::PlaylistFilterChanged),
-                            false,
+                            Message::PlaylistFilterChanged,
+                            self.pl_search_width(),
                         ),
                     ];
                     let menu_btn: iced::Element<'_, Message> =
@@ -5544,19 +5572,22 @@ impl AppState {
                         .color(faded(tk().text_muted, self.np_fs_top))
                         .width(Fill),
                     header_tabs,
-                    button(ctrl_box(btn_icon_alpha(
-                        if self.np_fullscreen {
-                            "minimize-2"
-                        } else {
-                            "maximize-2"
-                        },
-                        14.0,
-                        tk().text,
-                        self.np_fs_top,
-                    )))
-                    .style(icon_hover)
-                    .on_press(Message::ToggleNpFullscreen)
-                    .padding(7),
+                    self.key_hint(
+                        button(ctrl_box(btn_icon_alpha(
+                            if self.np_fullscreen {
+                                "minimize-2"
+                            } else {
+                                "maximize-2"
+                            },
+                            14.0,
+                            tk().text,
+                            self.np_fs_top,
+                        )))
+                        .style(icon_hover)
+                        .on_press(Message::ToggleNpFullscreen)
+                        .padding(7),
+                        KeyAction::Fullscreen
+                    ),
                     self.np_menu_button(),
                 ]
                 .align_y(iced::alignment::Vertical::Center),

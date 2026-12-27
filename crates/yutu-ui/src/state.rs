@@ -732,6 +732,15 @@ pub enum Message {
     Translate(crate::lyrics_translate::TranslateMsg),
     /// Header account button and its menu (`account.rs`).
     Account(crate::account::AccountMsg),
+    /// A key press no widget took (`keybinds.rs` resolves it).
+    /// Key, the same key with Shift applied, modifiers.
+    Key(
+        iced::keyboard::Key,
+        iced::keyboard::Key,
+        iced::keyboard::Modifiers,
+    ),
+    /// Keyboard shortcuts section of Settings (`keybinds.rs`).
+    Keybinds(crate::keybinds::KeybindMsg),
     /// Settings dialog (`settings.rs`).
     Settings(crate::settings::SettingsMsg),
     /// Add to playlist dialog (`save_to_playlist.rs`).
@@ -1496,6 +1505,9 @@ pub enum Message {
     /// The `/` key: focus the top search field (query selected) and
     /// stay on the current page.
     FocusSearch,
+    /// Focus the open page's own search (playlist, history), else the
+    /// top search (`Ctrl+F`).
+    FocusPageSearch,
     PlaylistSearchFocused(bool),
     /// History page: render the next window of older plays.
     HistoryMore,

@@ -46,6 +46,11 @@ pub(crate) fn icon_bytes(name: &str) -> &'static [u8] {
         "mic" => include_bytes!("../assets/icons/mic.svg"),
         "audio-lines" => include_bytes!("../assets/icons/audio-lines.svg"),
         "languages" => include_bytes!("../assets/icons/languages.svg"),
+        "arrow-big-up" => include_bytes!("../assets/icons/arrow-big-up.svg"),
+        "option" => include_bytes!("../assets/icons/option.svg"),
+        "command" => include_bytes!("../assets/icons/command.svg"),
+        "keyboard" => include_bytes!("../assets/icons/keyboard.svg"),
+        "rotate-ccw" => include_bytes!("../assets/icons/rotate-ccw.svg"),
         "mic-vocal" => include_bytes!("../assets/icons/mic-vocal.svg"),
         "picture-in-picture-2" => include_bytes!("../assets/icons/picture-in-picture-2.svg"),
         "maximize-2" => include_bytes!("../assets/icons/maximize-2.svg"),
@@ -204,24 +209,17 @@ pub(crate) fn btn_icon(
     btn_icon_alpha(name, size, color, 1.0)
 }
 
-/// [`btn_icon`] at `alpha` opacity. Fades go through this: the svg tint
-/// keeps the source alpha (see [`EMPTY_SLOT_SVG`]), so a translucent
-/// color alone never fades an icon.
-pub(crate) fn btn_icon_alpha(
-    name: &str,
-    size: f32,
-    color: iced::Color,
-    alpha: f32,
-) -> iced::Element<'static, Message> {
+/// The svg handle [`btn_icon`] draws: a theme's own icon, or the
+/// thickened Lucide one (cached per name).
+pub(crate) fn btn_icon_handle(name: &str) -> iced::widget::svg::Handle {
     use iced::widget::svg;
-    pub(crate) static THICK_ICONS: std::sync::LazyLock<
+    static THICK_ICONS: std::sync::LazyLock<
         std::sync::Mutex<std::collections::HashMap<String, svg::Handle>>,
     > = std::sync::LazyLock::new(|| {
         std::sync::Mutex::new(std::collections::HashMap::<String, svg::Handle>::new())
     });
     // A theme's own icon is drawn as given (no stroke surgery).
-    let themed = icon_override(name);
-    let handle = themed.unwrap_or_else(|| {
+    icon_override(name).unwrap_or_else(|| {
         THICK_ICONS
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -236,8 +234,20 @@ pub(crate) fn btn_icon_alpha(
                 svg::Handle::from_memory(bytes)
             })
             .clone()
-    });
-    svg(handle)
+    })
+}
+
+/// [`btn_icon`] at `alpha` opacity. Fades go through this: the svg tint
+/// keeps the source alpha (see [`EMPTY_SLOT_SVG`]), so a translucent
+/// color alone never fades an icon.
+pub(crate) fn btn_icon_alpha(
+    name: &str,
+    size: f32,
+    color: iced::Color,
+    alpha: f32,
+) -> iced::Element<'static, Message> {
+    use iced::widget::svg;
+    svg(btn_icon_handle(name))
         .width(size)
         .height(size)
         .opacity(alpha.clamp(0.0, 1.0))

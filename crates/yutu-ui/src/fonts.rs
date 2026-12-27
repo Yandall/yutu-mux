@@ -337,7 +337,7 @@ pub(crate) fn font_pick_status(picked: FontFamily, effective: FontFamily) -> Opt
 /// UI scale bounds (Settings Appearance slider): the application
 /// scale factor, so text and controls grow together and rows never
 /// overflow. Persisted pref `ui_scale`, applies instantly.
-pub const UI_SCALE_MIN: f32 = 0.8;
+pub const UI_SCALE_MIN: f32 = 0.5;
 pub const UI_SCALE_MAX: f32 = 1.5;
 pub const UI_SCALE_DEFAULT: f32 = 1.0;
 

@@ -44,17 +44,19 @@ pub enum SettingsSection {
     Playback,
     Lyrics,
     Appearance,
+    Shortcuts,
     Language,
     Connections,
     About,
 }
 
 impl SettingsSection {
-    pub(crate) const ALL: [SettingsSection; 7] = [
+    pub(crate) const ALL: [SettingsSection; 8] = [
         SettingsSection::Account,
         SettingsSection::Playback,
         SettingsSection::Lyrics,
         SettingsSection::Appearance,
+        SettingsSection::Shortcuts,
         SettingsSection::Language,
         SettingsSection::Connections,
         SettingsSection::About,
@@ -66,6 +68,7 @@ impl SettingsSection {
             SettingsSection::Playback => lang.playback_section(),
             SettingsSection::Lyrics => lang.lyrics_section(),
             SettingsSection::Appearance => lang.appearance_section(),
+            SettingsSection::Shortcuts => lang.shortcuts_section(),
             SettingsSection::Language => lang.language_section(),
             SettingsSection::Connections => lang.connections_section(),
             SettingsSection::About => lang.about_section(),
@@ -78,6 +81,7 @@ impl SettingsSection {
             SettingsSection::Playback => "volume",
             SettingsSection::Lyrics => "mic-vocal",
             SettingsSection::Appearance => "palette",
+            SettingsSection::Shortcuts => "keyboard",
             SettingsSection::Language => "languages",
             SettingsSection::Connections => "link",
             SettingsSection::About => "info",
@@ -91,6 +95,7 @@ impl SettingsSection {
             SettingsSection::Playback => "playback",
             SettingsSection::Lyrics => "lyrics",
             SettingsSection::Appearance => "appearance",
+            SettingsSection::Shortcuts => "shortcuts",
             SettingsSection::Language => "language",
             SettingsSection::Connections => "connections",
             SettingsSection::About => "about",
@@ -102,6 +107,12 @@ impl SettingsSection {
         // The section's old name still opens it.
         if word.eq_ignore_ascii_case("scrobbling") {
             return Some(SettingsSection::Connections);
+        }
+        if ["keys", "keybinds", "keyboard"]
+            .iter()
+            .any(|w| w.eq_ignore_ascii_case(word))
+        {
+            return Some(SettingsSection::Shortcuts);
         }
         Self::ALL
             .into_iter()
@@ -124,11 +135,11 @@ pub(crate) enum SettingItem {
     Font,
     Scale,
     Animations,
+    Shortcuts,
     Language,
     Scrobbling,
     Discord,
     About,
-    Shortcuts,
     Debug,
 }
 
@@ -147,11 +158,11 @@ impl SettingItem {
         SettingItem::Font,
         SettingItem::Scale,
         SettingItem::Animations,
+        SettingItem::Shortcuts,
         SettingItem::Language,
         SettingItem::Scrobbling,
         SettingItem::Discord,
         SettingItem::About,
-        SettingItem::Shortcuts,
         SettingItem::Debug,
     ];
 
@@ -165,8 +176,9 @@ impl SettingItem {
             I::Romaji | I::Translate => SettingsSection::Lyrics,
             I::Theme | I::Font | I::Scale | I::Animations => SettingsSection::Appearance,
             I::Language => SettingsSection::Language,
+            I::Shortcuts => SettingsSection::Shortcuts,
             I::Scrobbling | I::Discord => SettingsSection::Connections,
-            I::About | I::Shortcuts | I::Debug => SettingsSection::About,
+            I::About | I::Debug => SettingsSection::About,
         }
     }
 }
@@ -198,7 +210,7 @@ pub(crate) struct SettingsUi {
     pub(crate) offset: f32,
     /// Veil level per section (index of [`SettingsSection::ALL`]),
     /// gliding toward 0 (lit) or 1 (dim).
-    pub(crate) dim: [f32; 7],
+    pub(crate) dim: [f32; 8],
     /// A section picked from the list stays lit while the scroll rests
     /// where the jump put it (a short section never reaches the read
     /// line, so tracking would light its neighbor): the jump's offset.
@@ -211,6 +223,8 @@ pub(crate) struct SettingsUi {
     /// the keychain only when they changed (a write per close would
     /// stall every close on a slow or locked keychain).
     pub(crate) secrets_at_open: Option<String>,
+    /// The shortcut slot listening for keys (`keybinds.rs`).
+    pub(crate) recording: Option<(crate::keybinds::KeyAction, usize)>,
 }
 
 /// Scroll drift that still counts as resting where a jump landed.
@@ -426,6 +440,7 @@ impl AppState {
             SettingsMsg::Close => {
                 self.close_menu();
                 self.settings.open = false;
+                self.settings.recording = None;
                 self.settings.query.clear();
                 self.settings.pinned_at = None;
                 self.settings.jump_until = None;
@@ -544,8 +559,8 @@ impl AppState {
 
     /// Veil targets: the section being read lit, the rest dim (nothing
     /// dims during a search or while the dialog is closed).
-    pub(crate) fn settings_dim_targets(&self) -> [f32; 7] {
-        let mut out = [0.0; 7];
+    pub(crate) fn settings_dim_targets(&self) -> [f32; 8] {
+        let mut out = [0.0; 8];
         if !self.settings.open || self.settings_searching() {
             return out;
         }
@@ -684,7 +699,7 @@ impl AppState {
                 l.about_backend(),
                 "GitHub".into(),
             ]),
-            SettingItem::Shortcuts => words.push(l.shortcuts_hint()),
+            SettingItem::Shortcuts => words.extend(self.keybind_keywords()),
             SettingItem::Debug => {
                 words.extend([l.error_section_title(), l.cache_section_title()]);
             }
@@ -1098,10 +1113,7 @@ impl AppState {
             ]
             .spacing(4)
             .into(),
-            SettingItem::Shortcuts => text(l.shortcuts_hint())
-                .size(12)
-                .color(tk().text_muted)
-                .into(),
+            SettingItem::Shortcuts => self.keybinds_setting(),
             SettingItem::Debug => column![self.error_section(), self.cache_section()]
                 .spacing(10)
                 .into(),

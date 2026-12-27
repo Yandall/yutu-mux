@@ -692,6 +692,10 @@ pub struct AppState {
     pub(crate) account: crate::account::AccountUi,
     /// Settings dialog (`settings.rs`).
     pub(crate) settings: crate::settings::SettingsUi,
+    /// Keyboard shortcuts (`keybinds.rs`, the `keybinds` pref).
+    pub(crate) keymap: crate::keybinds::Keymap,
+    /// Shortcut keycaps on the controls while Alt is held (`key_hint.rs`).
+    pub(crate) key_hints: bool,
     /// Add to playlist dialog (`save_to_playlist.rs`).
     pub(crate) save: crate::save_to_playlist::SaveUi,
     /// Scrobbling credentials dialog open (Settings button).
