@@ -511,6 +511,9 @@ pub struct AppState {
     pub(crate) artist_grids: HashMap<String, Vec<yutu_core::ShelfItem>>,
     /// In-flight grid fetch (grid key).
     pub(crate) artist_grid_loading: Option<String>,
+    /// Page a reload started on: it shows its skeleton while that
+    /// reload is in flight (`reload.rs`).
+    pub(crate) reloading: Option<Route>,
     /// Albums and artists met on artist shelves (browse id -> card),
     /// so album and artist pages, menus and headers resolve them like
     /// search hits after later searches replace `results`.

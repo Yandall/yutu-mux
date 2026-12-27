@@ -482,6 +482,7 @@ impl AppState {
             ("settings", None) => vec![Message::Settings(SettingsMsg::Open(None))],
             ("back", None) => vec![Message::NavBack],
             ("forward", None) => vec![Message::NavForward],
+            ("reload", None) => vec![Message::ReloadPage],
             ("artist", Some(id)) => vec![Message::OpenArtist(id)],
             ("artist-more", Some(rest)) => {
                 let (channel, shelf) = rest

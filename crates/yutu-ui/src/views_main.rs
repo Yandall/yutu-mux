@@ -3058,7 +3058,7 @@ impl AppState {
     }
 
     /// Header items left of the search pill (each plus its 4px gap):
-    /// the Narrow menu button, then the nav arrows.
+    /// the Narrow menu button, then the nav arrows and reload.
     pub(crate) fn header_lead_w(&self) -> f32 {
         let menu = if self.layout() == LayoutMode::Narrow {
             Self::NAV_BTN_W + 4.0
@@ -3066,7 +3066,7 @@ impl AppState {
             0.0
         };
         let arrows = if self.header_nav_arrows() {
-            2.0 * (Self::NAV_BTN_W + 4.0)
+            3.0 * (Self::NAV_BTN_W + 4.0)
         } else {
             0.0
         };
@@ -3211,6 +3211,19 @@ impl AppState {
                 .padding(10)
                 .into()
         };
+        // Reload: fetch the page on screen again. Same 42px slot as
+        // the arrows (18px glyph + 12px padding, like the menu button).
+        // While the page loads, the spinner turns in its place.
+        let reload_face = if self.page_fetching() {
+            Self::spinner_frame(self.spin_frame, 18.0, tk().text)
+        } else {
+            btn_icon("rotate-cw", 18.0, tk().text)
+        };
+        let reload_btn: iced::Element<'_, Message> = button(reload_face)
+            .style(nav_arrow)
+            .on_press(Message::ReloadPage)
+            .padding(12)
+            .into();
         let clear_btn: iced::Element<'_, Message> = if self.search_query.is_empty() {
             text("").size(1).into()
         } else {
@@ -3304,7 +3317,8 @@ impl AppState {
         if self.header_nav_arrows() {
             h = h
                 .push(self.key_hint(back_btn, KeyAction::Back))
-                .push(self.key_hint(fwd_btn, KeyAction::Forward));
+                .push(self.key_hint(fwd_btn, KeyAction::Forward))
+                .push(reload_btn);
         }
         // The search keycap covers the pill's magnifier (8px padding,
         // a 14px icon), clear of the typed text.
@@ -3538,6 +3552,9 @@ impl AppState {
         use iced::widget::{button, column, container, mouse_area, row, scrollable, text};
         use iced::Fill;
         let body: iced::Element<'_, Message> = match &self.route {
+            Route::Home if self.page_reloading() && !self.home_feed_showing() => {
+                self.skeleton_shelves(3, 5)
+            }
             Route::Home if self.home_feed_showing() => self
                 .home_feed_view()
                 .unwrap_or_else(|| text("").size(1).into()),
@@ -4314,7 +4331,11 @@ impl AppState {
                     let q = self.playlist_filter.trim().to_lowercase();
                     let hiding = self.hide_explicit && ordered.iter().any(|t| self.hides_track(t));
                     let filtering = !q.is_empty() || hiding;
-                    let list: iced::Element<'_, Message> = if filtering {
+                    let list: iced::Element<'_, Message> = if self.page_reloading() {
+                        column(self.skeleton_rows(8, SkelRow::SONG))
+                            .spacing(2)
+                            .into()
+                    } else if filtering {
                         let rows: Vec<iced::Element<'_, Message>> = ordered
                             .iter()
                             .enumerate()

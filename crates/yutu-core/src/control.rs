@@ -406,7 +406,7 @@ Playback:
   hide-artist <channel> [on|off]     hide an artist from recommendations
 
 UI:
-  nav <page>               home|search|history|discovery|back|forward
+  nav <page>               home|search|history|discovery|back|forward|reload
                            artist:<id>|album:<id>|playlist:<id>|lyrics:<id>
                            artist-more:<channel>:<shelf> (a shelf's More)
                            artist-songs:<id> (all top songs)

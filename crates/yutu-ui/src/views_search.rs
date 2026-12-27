@@ -1348,9 +1348,10 @@ impl AppState {
     pub(crate) fn history_server_pending(&self) -> bool {
         #[cfg(feature = "innertube")]
         {
-            (self.logged_in || self.cookie_logged_in)
+            let first = (self.logged_in || self.cookie_logged_in)
                 && !self.history_is_synced()
-                && self.server_history_failed != Some(self.session_gen)
+                && self.server_history_failed != Some(self.session_gen);
+            first || self.page_reloading()
         }
         #[cfg(not(feature = "innertube"))]
         {

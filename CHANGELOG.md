@@ -17,6 +17,9 @@
   them (`ctl keys`): `=`/`-` volume, Shift+=/Shift+-/Shift+0 interface scale,
   Ctrl+F search in this page. Hold Alt to see each control's shortcut on it (#256).
 - The interface scale now goes down to 50%.
+- A reload button next to the back and forward arrows fetches the
+  page you are on again; it spins and the page shows its loading
+  animation while it loads (#260).
 
 ### Changed
 
@@ -30,6 +33,8 @@
   there opens its menu without closing the results (#259).
 - Playing songs, importing playlists and opening artist links no longer
   fill your YouTube Music search history (#261).
+- Home shows your personal feed right after signing in, not the
+  signed-out one (#260).
 - Scrobbles count only after you listen to half the song (or 4
   minutes), and now come from every way of playing, not just clicking
   a song in search (#249).
