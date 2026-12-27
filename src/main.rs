@@ -184,7 +184,11 @@ fn main() -> iced::Result {
     }
     // Already running (maybe with only the mini player, or no window
     // at all): that instance shows its main window, this launch ends.
-    if yutu_core::activation::ask_running(&yutu_core::activation::socket_path(&yutu_ui::data_dir()))
+    // Debug builds skip this to run beside an installed instance.
+    if yutu_core::activation::enabled()
+        && yutu_core::activation::ask_running(&yutu_core::activation::socket_path(
+            &yutu_ui::data_dir(),
+        ))
     {
         return Ok(());
     }

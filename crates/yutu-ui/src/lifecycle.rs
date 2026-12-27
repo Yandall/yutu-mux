@@ -1007,8 +1007,13 @@ impl AppState {
             .filter_map(|(id, (window, msg))| (id == window).then_some(msg)),
             None => iced::Subscription::none(),
         };
-        // A second launch shows this instance's main window.
-        let activation = crate::activation::subscription();
+        // A second launch shows this instance's main window (not in
+        // debug builds, which run beside an installed instance).
+        let activation = if yutu_core::activation::enabled() {
+            crate::activation::subscription()
+        } else {
+            iced::Subscription::none()
+        };
         let control = if self.control_enabled {
             control::control_subscription()
         } else {
