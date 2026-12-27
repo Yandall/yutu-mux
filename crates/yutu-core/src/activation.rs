@@ -8,6 +8,10 @@
 //! separate data folders never meet). The protocol is one line each
 //! way: `show` in, `ok` back. It carries no other command, so it is
 //! always on (unlike the opt-in control socket).
+//!
+//! Debug builds (`cargo run`) skip it on both ends, so a dev build
+//! runs beside an installed instance instead of only raising it.
+//! `YUTU_SINGLE_INSTANCE=1` turns it back on to test it.
 
 use std::path::{Path, PathBuf};
 
@@ -15,6 +19,12 @@ use std::path::{Path, PathBuf};
 pub const SHOW: &str = "show";
 /// The running instance's answer.
 pub const ACK: &str = "ok";
+
+/// Whether this build takes part in single-instance activation: release
+/// builds always, debug builds only with `YUTU_SINGLE_INSTANCE=1`.
+pub fn enabled() -> bool {
+    !cfg!(debug_assertions) || std::env::var("YUTU_SINGLE_INSTANCE").as_deref() == Ok("1")
+}
 
 /// Activation socket for the app using `data_dir`.
 pub fn socket_path(data_dir: &str) -> PathBuf {

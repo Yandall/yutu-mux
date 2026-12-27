@@ -23,7 +23,9 @@ The second, always-on-top pill window. Read before changing this area.
   activation first), so the app is never windowless (a Dock click
   could not bring it back). `ShowMainWindow` shows it too: a second launch
   (`yutu_core::activation`, always-on Unix socket keyed by data
-  dir, the new process exits), MPRIS `Raise`, `ctl show`. Window
+  dir, the new process exits; debug builds skip it on both ends so
+  `cargo run` starts beside an installed app, `YUTU_SINGLE_INSTANCE=1`
+  re-enables it), MPRIS `Raise`, `ctl show`. Window
   events are filtered to `main_window` (`event_window`: none while
   it is closed), so the mini window never moves the app's cursor,
   layout mode or drag arming. Views/titles/themes go
