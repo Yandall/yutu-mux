@@ -87,6 +87,8 @@ History, imports, search, home feed, playlist sync, explicit songs, info dialogs
   loads the page shows its skeleton: dropped caches trigger the usual
   pending skeletons, pages that keep content (Home, Search, History,
   a syncing playlist) mark `reloading` until their fetch settles.
+  The button itself turns into the spinner while the page on screen
+  loads (`page_fetching`: first open or a reload).
 
 ## Sign-in library choice and sync
 

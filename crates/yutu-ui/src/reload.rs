@@ -17,6 +17,8 @@
 //!   Search, History, a syncing playlist) mark `reloading` and swap it
 //!   for the skeleton until their fetch settles. Tick clears the mark
 //!   once nothing is in flight or the page changed.
+//! - While the page on screen loads (`page_fetching`: first open or a
+//!   reload) the reload button shows the spinner instead of its icon.
 //! - Sign-in: the window closing is not enough (the session is saved
 //!   only once the first import stage lands), so the feed reloads at
 //!   that point; a feed fetched in between was the signed-out one.
@@ -127,6 +129,48 @@ impl AppState {
             Route::History => self.server_history_busy,
             #[cfg(feature = "innertube")]
             Route::PlaylistDetail(_) => self.sync_active,
+            _ => false,
+        }
+    }
+
+    /// The page on screen is loading its own data (first open or a
+    /// reload): the header reload button turns into the spinner. A
+    /// library sync counts only when a reload started it.
+    pub(crate) fn page_fetching(&self) -> bool {
+        match &self.route {
+            Route::Home => self.home_feed.loading,
+            Route::Search => self.searching,
+            #[cfg(feature = "innertube")]
+            Route::History => self.server_history_busy,
+            Route::Discovery => false,
+            Route::Artist(id) => {
+                self.artist_channel_id(id).is_some_and(|c| {
+                    [
+                        &self.artist_loading,
+                        &self.artist_page_loading,
+                        &self.artist_full_loading,
+                    ]
+                    .iter()
+                    .any(|l| l.as_deref() == Some(c.as_str()))
+                }) || self.artist_resolving.as_deref() == Some(id.as_str())
+            }
+            Route::ArtistSongs(id) => {
+                self.artist_songs_fetching(id) || self.artist_list_pending(id)
+            }
+            Route::ArtistShelf { .. } => {
+                self.artist_grid_loading.is_some()
+                    && self.artist_shelf_grid_key() == self.artist_grid_loading
+            }
+            Route::Album(id) => {
+                self.album_list_pending(id)
+                    || self
+                        .album_browse_id(id)
+                        .is_some_and(|b| self.album_loading.as_deref() == Some(b.as_str()))
+            }
+            Route::RemotePlaylist(id) => self.remote_playlist_loading.as_deref() == Some(id),
+            Route::PlaylistDetail(_) => self.page_reloading(),
+            Route::Lyrics(id) => self.lyrics_fetch_pending(id),
+            #[allow(unreachable_patterns)]
             _ => false,
         }
     }

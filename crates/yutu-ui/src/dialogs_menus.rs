@@ -1363,6 +1363,7 @@ impl AppState {
             || self.video_spinning()
             || self.pending_spinning()
             || self.skeleton_showing()
+            || (self.header_nav_arrows() && self.page_fetching())
     }
 
     /// The live row drag's list and its edge auto-scroll speed (px per

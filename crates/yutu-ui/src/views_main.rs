@@ -3213,7 +3213,13 @@ impl AppState {
         };
         // Reload: fetch the page on screen again. Same 42px slot as
         // the arrows (18px glyph + 12px padding, like the menu button).
-        let reload_btn: iced::Element<'_, Message> = button(btn_icon("rotate-cw", 18.0, tk().text))
+        // While the page loads, the spinner turns in its place.
+        let reload_face = if self.page_fetching() {
+            Self::spinner_frame(self.spin_frame, 18.0, tk().text)
+        } else {
+            btn_icon("rotate-cw", 18.0, tk().text)
+        };
+        let reload_btn: iced::Element<'_, Message> = button(reload_face)
             .style(nav_arrow)
             .on_press(Message::ReloadPage)
             .padding(12)

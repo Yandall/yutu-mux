@@ -151,3 +151,34 @@ fn search_reload_swaps_kept_results_for_the_skeleton() {
     assert!(s.searching);
     assert!(s.search_skeleton_showing());
 }
+
+#[test]
+fn reload_button_spins_while_the_page_loads() {
+    let mut s = test_state();
+    s.window = Some(iced::Size::new(1400.0, 900.0));
+    assert!(!s.page_fetching());
+    let _ = s.update(Message::ReloadPage);
+    assert!(s.page_fetching(), "Home feed in flight");
+    assert!(s.spinner_running(), "frames turn for the spinner");
+    let gen = s.home_feed.gen;
+    let _ = s.update(Message::HomeFeedLoaded {
+        gen,
+        more: false,
+        result: Err("offline".into()),
+    });
+    assert!(!s.page_fetching());
+    // An artist page spins while any of its fetches is out.
+    let channel = "UCspin".to_string();
+    s.page_artists.push(Artist {
+        id: channel.clone(),
+        name: "Band".into(),
+        thumbnail_url: None,
+    });
+    let _ = s.open_artist(channel.clone());
+    assert!(s.page_fetching());
+    s.artist_loading = None;
+    s.artist_page_loading = None;
+    assert!(s.page_fetching(), "full list still loading");
+    s.artist_full_loading = None;
+    assert!(!s.page_fetching());
+}
