@@ -20903,3 +20903,99 @@ fn image_sweep_runs_twice_after_activity_then_rests() {
     let _ = s.update(Message::ImageSweep);
     assert!(!s.image_sweep.running());
 }
+
+/// Drive the real window with cursor moves (widget state kept across
+/// frames) and record the hover after each move.
+fn hover_sweep(s: &mut AppState, size: iced::Size, path: &[iced::Point]) -> Vec<Option<String>> {
+    use iced_test::core::renderer::Headless;
+    use iced_test::runtime::user_interface::{Cache, UserInterface};
+    let mut renderer = iced_test::futures::futures::executor::block_on(
+        <iced_test::renderer::Renderer as Headless>::new(
+            iced::Font::with_name("Fira Sans"),
+            iced::Pixels(16.0),
+            None,
+        ),
+    )
+    .unwrap();
+    let mut cache = Cache::default();
+    let mut out = Vec::new();
+    for p in path {
+        let mut msgs = Vec::new();
+        {
+            let view = s.view();
+            let mut ui = UserInterface::build(view, size, cache, &mut renderer);
+            let ev = iced::Event::Mouse(iced::mouse::Event::CursorMoved { position: *p });
+            let _ = ui.update(
+                &[ev],
+                iced::mouse::Cursor::Available(*p),
+                &mut renderer,
+                &mut iced_test::core::clipboard::Null,
+                &mut msgs,
+            );
+            cache = ui.into_cache();
+        }
+        for m in msgs {
+            let _ = s.update(m);
+        }
+        out.push(s.hovered_track.clone());
+    }
+    out
+}
+
+#[test]
+fn popup_rows_keep_their_hover_under_real_cursor_moves() {
+    // The popup's scrim spans under the card and fired ClearHovers right
+    // after each row's enter, so rows only flickered.
+    let mut s = test_state();
+    let size = iced::Size::new(1280.0, 800.0);
+    let _ = s.update(Message::WindowResized(size));
+    let _ = s.update(Message::HomeSearchChanged("come".into()));
+    let _ = s.update(Message::SearchCompleted {
+        query: "come".into(),
+        result: Ok(Box::new(bundle_of(SearchResults {
+            tracks: (0..5).map(|i| art_track(&format!("c{i}"))).collect(),
+            ..Default::default()
+        }))),
+    });
+    assert!(s.suggest_open());
+    let (left, w) = s.search_pill_geom();
+    let x = left + w / 2.0;
+    let mut path: Vec<_> = (0..90)
+        .map(|i| iced::Point::new(x, 40.0 + i as f32 * 4.0))
+        .collect();
+    // A real right-press on a song row opens its menu over the popup.
+    {
+        let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), size, s.view());
+        sim.point_at(iced::Point::new(x, 120.0));
+        let _ = sim.simulate([iced::Event::Mouse(iced::mouse::Event::ButtonPressed(
+            iced::mouse::Button::Right,
+        ))]);
+        let msgs: Vec<Message> = sim.into_messages().collect();
+        for m in msgs {
+            assert!(!matches!(m, Message::CloseSuggest), "scrim took the press");
+            let _ = s.update(m);
+        }
+        assert_eq!(s.context_menu.as_deref(), Some("c0"));
+        assert!(s.suggest_open());
+        let _ = s.update(Message::CloseContext);
+        assert!(s.suggest_open());
+    }
+    let rows: Vec<String> = (0..5)
+        .map(|i| track_hover_key("suggest", &format!("c{i}")))
+        .collect();
+    for up in [false, true] {
+        if up {
+            path.reverse();
+        }
+        let got = hover_sweep(&mut s, size, &path);
+        // Every row lights for the whole time the cursor is on it.
+        assert!(got.iter().flatten().count() >= 40, "{got:?}");
+        let mut seen: Vec<String> = got.into_iter().flatten().collect();
+        seen.dedup();
+        let mut want = rows.clone();
+        if up {
+            want.reverse();
+        }
+        assert_eq!(seen, want);
+    }
+}

@@ -2011,7 +2011,15 @@ impl AppState {
                 }
             }
             Message::ClearHovers => {
+                // The popup's scrim spans under the popup card and fires
+                // right after a row's own enter (Stack layers): keep a
+                // popup row's hover, its own exit clears it.
+                let keep = self
+                    .hovered_track
+                    .take()
+                    .filter(|k| self.show_suggest && is_suggest_hover_key(k));
                 self.clear_hovers();
+                self.hovered_track = keep;
             }
             Message::RemoveHover(h) => {
                 self.hover_remove = if self.modal_freeze() { None } else { h };
