@@ -23,7 +23,8 @@
 //!     open), never applied everywhere: Hyprland `hyprctl` placement and
 //!     focus, Wayland size-hint re-pin and grab leave, client positions
 //!     on X11, macOS and Windows, macOS layer gravity (no stretched
-//!     frame while the lyrics toggle resizes the window).
+//!     frame while the lyrics toggle resizes the window), Windows
+//!     region clip (the window never resizes for the lyrics).
 //!   - The whole capsule is the drag handle (no title bar): any press
 //!     outside a button moves the window. macOS:
 //!     the drag starts from the held press, so a click that focuses
@@ -160,14 +161,21 @@ pub(crate) fn mini_open_position(
 /// rounded corners Windows 11 draws on it, so no square edge shows).
 pub(crate) const MINI_WIN_RADIUS: f32 = 8.0;
 
-/// Content size in UI units: capsule plus chip row plus shadow margin,
-/// or only the capsule where the window cannot be transparent.
-pub(crate) fn mini_content_size(lyrics: bool, platform: MiniPlatform) -> iced::Size {
-    let body = if lyrics {
+/// Capsule height in UI units: the header row, plus the ticker when
+/// the lyrics show.
+pub(crate) fn mini_body_h(lyrics: bool) -> f32 {
+    if lyrics {
         MINI_PILL_H + MINI_LYRICS_H
     } else {
         MINI_PILL_H
-    };
+    }
+}
+
+/// Content size in UI units: capsule plus chip row plus shadow margin,
+/// or only the capsule where the window cannot be transparent (there
+/// always the open capsule where the lyrics are clipped, not resized).
+pub(crate) fn mini_content_size(lyrics: bool, platform: MiniPlatform) -> iced::Size {
+    let body = mini_body_h(lyrics || platform.clips_lyrics());
     if platform.opaque_window() {
         return iced::Size::new(MINI_W, body);
     }
@@ -182,6 +190,17 @@ pub(crate) fn mini_content_size(lyrics: bool, platform: MiniPlatform) -> iced::S
 pub(crate) fn mini_window_size(lyrics: bool, scale: f32, platform: MiniPlatform) -> iced::Size {
     let c = mini_content_size(lyrics, platform);
     iced::Size::new((c.width * scale).ceil(), (c.height * scale).ceil())
+}
+
+/// The part of the mini window that shows (logical units): the whole
+/// window, except where the lyrics are clipped (Windows: the capsule
+/// at its current height).
+pub(crate) fn mini_visible_size(lyrics: bool, scale: f32, platform: MiniPlatform) -> iced::Size {
+    let full = mini_window_size(lyrics, scale, platform);
+    if !platform.clips_lyrics() {
+        return full;
+    }
+    iced::Size::new(full.width, (mini_body_h(lyrics) * scale).ceil())
 }
 
 /// Fallback first placement when the main window's position is unknown:
@@ -318,6 +337,45 @@ fn windows_round_corners(id: iced::window::Id) -> iced::Task<Message> {
     .discard()
 }
 
+/// Windows only: show the capsule at its current height (lyrics or
+/// not) by clipping the full-height window to it, instead of resizing
+/// it: until the next frame draws, a resize shows the last one
+/// stretched (HWND swapchain) or beside an empty band (DirectComposition). `pill: false` (the classic windows) removes the clip.
+pub(crate) fn mini_clip(
+    platform: MiniPlatform,
+    id: iced::window::Id,
+    pill: bool,
+    lyrics: bool,
+) -> iced::Task<Message> {
+    if !platform.clips_lyrics() {
+        return iced::Task::none();
+    }
+    windows_clip(id, pill, lyrics)
+}
+
+#[cfg(target_os = "windows")]
+fn windows_clip(id: iced::window::Id, pill: bool, lyrics: bool) -> iced::Task<Message> {
+    iced::window::run(id, move |w| {
+        if pill {
+            yutu_desktop::windows_window::clip_rounded(
+                w,
+                MINI_W,
+                mini_body_h(lyrics),
+                MINI_WIN_RADIUS,
+            );
+        } else {
+            yutu_desktop::windows_window::clear_clip(w);
+        }
+    })
+    .discard()
+}
+
+/// Only Windows clips (tests set that platform on other systems).
+#[cfg(not(target_os = "windows"))]
+fn windows_clip(_: iced::window::Id, _: bool, _: bool) -> iced::Task<Message> {
+    iced::Task::none()
+}
+
 /// Run a blocking helper (`hyprctl`) off the UI thread.
 #[cfg(target_os = "linux")]
 pub(crate) async fn blocking<T: Send + 'static>(
@@ -398,6 +456,14 @@ impl MiniPlatform {
     /// is the capsule alone, with Windows 11 rounded corners, and the
     /// Open/Close chips replace the title in the header row on hover.
     pub(crate) fn opaque_window(self) -> bool {
+        self == Self::Windows
+    }
+
+    /// Windows: the lyrics toggle never resizes the window (until the
+    /// next frame draws, an HWND swapchain stretches the last one and
+    /// a DirectComposition one leaves an empty band); the window keeps
+    /// the open height and a region clips it to the capsule.
+    pub(crate) fn clips_lyrics(self) -> bool {
         self == Self::Windows
     }
 
@@ -1193,7 +1259,12 @@ impl AppState {
         // Wayland ignores them anyway).
         let classic = self.classic_active();
         let size = self.mini_size(lyrics, classic, platform);
-        let at = mini_open_position(self.main_pos, self.window, size, platform);
+        let shown = if classic {
+            size
+        } else {
+            mini_visible_size(lyrics, self.mini_scale(), platform)
+        };
+        let at = mini_open_position(self.main_pos, self.window, shown, platform);
         let (id, open) = iced::window::open(mini_window_settings(size, at, platform));
         self.mini = Some(MiniPlayer {
             id,
@@ -1203,15 +1274,12 @@ impl AppState {
             platform,
             classic,
         });
-        #[cfg_attr(
-            not(any(target_os = "linux", target_os = "macos", target_os = "windows")),
-            allow(unused_mut)
-        )]
         let mut open = open.discard();
         #[cfg(target_os = "windows")]
         if platform.opaque_window() {
             open = open.chain(windows_round_corners(id));
         }
+        open = open.chain(mini_clip(platform, id, !classic, lyrics));
         #[cfg(target_os = "macos")]
         if platform.pins_layer_gravity() {
             open = open.chain(macos_pin_layers(id));
@@ -1708,6 +1776,14 @@ impl AppState {
         if let Ok(store) = yutu_core::LibraryStore::open(&self.library_path) {
             let _ = store.set_pref(MINI_LYRICS_PREF, if lyrics { "1" } else { "0" });
         }
+        // Windows: same window, a taller or shorter clip.
+        if platform.clips_lyrics() {
+            let mut tasks = vec![mini_clip(platform, id, true, lyrics)];
+            if lyrics {
+                tasks.extend(self.mini_lyrics_fetch());
+            }
+            return iced::Task::batch(tasks);
+        }
         let size = mini_window_size(lyrics, self.mini_scale(), platform);
         #[cfg_attr(not(any(target_os = "linux", target_os = "macos")), allow(unused_mut))]
         let mut resize = mini_resize(platform, id, size);
@@ -1866,11 +1942,9 @@ impl AppState {
         } else {
             MINI_PILL_H / 2.0
         };
-        let body_h = if mini.lyrics {
-            MINI_PILL_H + MINI_LYRICS_H
-        } else {
-            MINI_PILL_H
-        };
+        // Clipped window (Windows): the capsule fills it at the open
+        // height, so showing the lyrics reveals it, never stretches it.
+        let body_h = mini_body_h(mini.lyrics || mini.platform.clips_lyrics());
         // The whole capsule is the drag handle: buttons and the seek
         // ring capture their own presses first, so only empty space
         // (art, title, gaps, lyrics) starts a move.

@@ -1793,7 +1793,11 @@ impl AppState {
         if let Some(m) = self.mini.as_mut() {
             m.classic = want;
         }
-        crate::mini_player::mini_resize(mini.platform, mini.id, size)
+        // Windows: the pill is clipped to its capsule, the classic
+        // windows are not.
+        crate::mini_player::mini_resize(mini.platform, mini.id, size).chain(
+            crate::mini_player::mini_clip(mini.platform, mini.id, !want, mini.lyrics),
+        )
     }
 
     /// The classic windows draw instead of the pill.
@@ -1936,13 +1940,22 @@ impl AppState {
 
     /// A mini window size the compositor applied during a native
     /// resize: the scale that fits it.
-    pub(crate) fn mini_resized(&mut self, size: iced::Size) {
-        if self.classic_native_resize.is_none() || !self.mini.is_some_and(|m| m.classic) {
-            return;
+    pub(crate) fn mini_resized(&mut self, size: iced::Size) -> iced::Task<Message> {
+        let Some(mini) = self.mini else {
+            return iced::Task::none();
+        };
+        // Windows: a new size (another monitor's DPI) needs the
+        // capsule clip again, in the new pixels.
+        if !mini.classic {
+            return crate::mini_player::mini_clip(mini.platform, mini.id, true, mini.lyrics);
+        }
+        if self.classic_native_resize.is_none() {
+            return iced::Task::none();
         }
         let h = self.classic_stack().height();
         self.skin_scale = clamp_skin_scale((size.width / 275.0).min(size.height / h));
         self.classic_native_resize = Some(std::time::Instant::now());
+        iced::Task::none()
     }
 
     /// Tick: a native resize with no size change for a while is done.

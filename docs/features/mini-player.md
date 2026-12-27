@@ -49,7 +49,13 @@ The second, always-on-top pill window. Read before changing this area.
   re-pin the size hints. macOS only: the Metal layers are pinned to
   top-left gravity (no stretched frame on resize). Windows only: the
   window is opaque (iced's DX12 surface cannot be transparent), sized
-  to the capsule, DWM-rounded; Open/Close replace the title on hover. Synced ticker (`ticker_lines`): no verse is
+  to the capsule, DWM-rounded; Open/Close replace the title on hover.
+  Its lyrics toggle never resizes it (until the next frame, a resize
+  shows the last one stretched or beside an empty band): the window
+  keeps the open height, the capsule fills it, and a rounded window
+  region (`mini_clip`, `clips_lyrics`) shows only the current capsule;
+  reapplied on every resize (DPI) and removed for the classic windows.
+  Synced ticker (`ticker_lines`): no verse is
   ever cut. Each is broken once at the size it takes as the current
   line (`ticker_verse`, steps down `MINI_TICKER_SIZES` when long, by
   the verse alone) and keeps those lines current or not: no word

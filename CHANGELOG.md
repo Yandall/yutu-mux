@@ -50,6 +50,8 @@
   catching up in a jump after it moves (#258).
 - Lyrics keep auto-scrolling through a brief stall: "Back to autoscroll"
   now only shows after you scroll them yourself (#257).
+- Windows: the mini player's cover and controls no longer stretch
+  while the lyrics open or close (#252).
 
 ### Removed
 
