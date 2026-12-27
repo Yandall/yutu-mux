@@ -3208,7 +3208,7 @@ impl AppState {
             Message::ClassicResizeTo(scale) => return self.classic_resize_to(scale),
             Message::ClassicResizeEnd => return self.classic_resize_end(),
             Message::ClassicResizeNative => return self.classic_resize_native(),
-            Message::MiniResized(size) => self.mini_resized(size),
+            Message::MiniResized(size) => return self.mini_resized(size),
             Message::SkinScaleSelected(scale) => {
                 self.skin_scale = snap_skin_scale(scale);
                 self.save_theme_pref(SKIN_SCALE_PREF, &self.skin_scale.to_string());

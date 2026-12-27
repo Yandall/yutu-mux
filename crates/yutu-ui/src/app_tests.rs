@@ -14557,6 +14557,65 @@ fn mini_window_size_follows_the_ticker_and_the_ui_scale() {
 }
 
 #[test]
+fn windows_mini_window_never_resizes_for_the_lyrics() {
+    use crate::mini_player::*;
+    // Windows clips the window instead of resizing it (DX12 stretches
+    // the last frame to a new size): same window either way.
+    let closed = mini_window_size(false, 1.0, MiniPlatform::Windows);
+    let open = mini_window_size(true, 1.0, MiniPlatform::Windows);
+    assert_eq!(closed, open);
+    assert_eq!(open, iced::Size::new(MINI_W, MINI_PILL_H + MINI_LYRICS_H));
+    // Only the visible capsule follows the toggle (and the UI scale).
+    let shown = mini_visible_size(false, 1.5, MiniPlatform::Windows);
+    assert_eq!(shown.width, (MINI_W * 1.5).ceil());
+    assert_eq!(shown.height, (MINI_PILL_H * 1.5).ceil());
+    assert_eq!(
+        mini_visible_size(true, 1.0, MiniPlatform::Windows),
+        open,
+        "lyrics show the whole window"
+    );
+    // Elsewhere the window is what shows.
+    for p in [
+        MiniPlatform::Hyprland,
+        MiniPlatform::Wayland,
+        MiniPlatform::X11,
+        MiniPlatform::MacOs,
+    ] {
+        for lyrics in [false, true] {
+            assert_eq!(
+                mini_visible_size(lyrics, 1.0, p),
+                mini_window_size(lyrics, 1.0, p),
+                "{p:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn windows_mini_lyrics_toggle_keeps_the_capsule_full_height() {
+    let mut s = test_state();
+    s.queue.push(mk_track("m1", "T", "A"));
+    let _ = s.update(Message::OpenMiniPlayer);
+    if let Some(m) = s.mini.as_mut() {
+        m.platform = crate::mini_player::MiniPlatform::Windows;
+    }
+    let _ = s.toggle_mini_lyrics();
+    assert!(s.mini.is_some_and(|m| m.lyrics));
+    let _ = s.toggle_mini_lyrics();
+    assert!(s.mini.is_some_and(|m| !m.lyrics));
+    // Collapsed, the capsule still fills the full-height window (the
+    // region shows its top), so opening the lyrics only reveals it.
+    let size =
+        crate::mini_player::mini_window_size(false, 1.0, crate::mini_player::MiniPlatform::Windows);
+    let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), size, s.mini_view());
+    // A press low in the hidden part lands on the capsule (drag).
+    sim.point_at(iced::Point::new(size.width / 2.0, size.height - 4.0));
+    let _ = sim.simulate(iced_test::simulator::click());
+    let got: Vec<String> = sim.into_messages().map(|m| format!("{m:?}")).collect();
+    assert!(got.iter().any(|m| m == "MiniDrag"), "{got:?}");
+}
+
+#[test]
 fn mini_player_opens_once_toggles_lyrics_and_closes() {
     let mut s = test_state();
     s.queue.push(mk_track("m1", "T", "A"));
@@ -14925,6 +14984,11 @@ fn mini_platform_gates_each_workaround_to_its_platform() {
     // Hyprland: hyprctl placement + the Wayland fixes.
     // macOS alone pins the Metal layer's gravity (resize stretch).
     assert!(MacOs.pins_layer_gravity());
+    // Windows alone clips the lyrics instead of resizing (DX12 stretch).
+    assert!(Windows.clips_lyrics());
+    for p in [Hyprland, Wayland, X11, MacOs] {
+        assert!(!p.clips_lyrics(), "{p:?}");
+    }
     for p in [Hyprland, Wayland, X11, Windows] {
         assert!(!p.pins_layer_gravity(), "{p:?}");
     }

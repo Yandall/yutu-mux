@@ -19,6 +19,10 @@
 //!   it showed as a light gray sheet over the material. While a
 //!   backdrop is live the class brush is black, which DWM treats as
 //!   see-through once the frame covers the client area.
+//! - The mini pill window never resizes for the lyrics: it is opened
+//!   at its full height and clipped to the visible capsule with a
+//!   window region (`clip_rounded`), so no resize can show the last
+//!   frame stretched or an empty band before the next frame draws.
 
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use windows::Win32::Foundation::{BOOL, HWND};
@@ -152,4 +156,61 @@ pub fn show<W: HasWindowHandle + ?Sized>(window: &W, how: Show) -> bool {
     // SAFETY: `hwnd` is a live window for as long as the handle is
     // borrowed.
     unsafe { ShowWindow(hwnd, cmd).as_bool() }
+}
+
+/// Clip the window to a rounded rect from its top: `width` x `visible`
+/// logical units (scaled by the window's own client width against
+/// `width`), corners of `radius`. The window keeps its full size, so
+/// showing more of it (the lyrics) never resizes the DX12 swapchain,
+/// which shows the last frame stretched or beside an empty band until
+/// the next one draws.
+/// Returns whether the region was applied.
+pub fn clip_rounded<W: HasWindowHandle + ?Sized>(
+    window: &W,
+    width: f32,
+    visible: f32,
+    radius: f32,
+) -> bool {
+    use windows::Win32::Foundation::RECT;
+    use windows::Win32::Graphics::Gdi::{CreateRoundRectRgn, DeleteObject, SetWindowRgn};
+    use windows::Win32::UI::WindowsAndMessaging::GetClientRect;
+    let Some(hwnd) = hwnd_of(window) else {
+        return false;
+    };
+    let mut rect = RECT::default();
+    // SAFETY: `hwnd` is live while the handle is borrowed; `rect` is a
+    // valid RECT to write to.
+    if !unsafe { GetClientRect(hwnd, &mut rect) }.as_bool() || width <= 0.0 {
+        return false;
+    }
+    let w = rect.right - rect.left;
+    let full = rect.bottom - rect.top;
+    let k = w as f32 / width;
+    let h = ((visible * k).round() as i32).clamp(1, full.max(1));
+    let d = (2.0 * radius * k).round() as i32;
+    // SAFETY: plain GDI calls; on success the system owns the region,
+    // on failure it is ours to delete.
+    unsafe {
+        // Right/bottom are exclusive for round-rect regions: +1.
+        let rgn = CreateRoundRectRgn(0, 0, w + 1, h + 1, d, d);
+        if rgn.is_invalid() {
+            return false;
+        }
+        if SetWindowRgn(hwnd, rgn, true) == 0 {
+            DeleteObject(rgn);
+            return false;
+        }
+    }
+    true
+}
+
+/// Remove a region set by [`clip_rounded`] (the whole window shows).
+pub fn clear_clip<W: HasWindowHandle + ?Sized>(window: &W) -> bool {
+    use windows::Win32::Graphics::Gdi::{SetWindowRgn, HRGN};
+    let Some(hwnd) = hwnd_of(window) else {
+        return false;
+    };
+    // SAFETY: `hwnd` is live while the handle is borrowed; a null
+    // region removes the current one.
+    unsafe { SetWindowRgn(hwnd, HRGN::default(), true) != 0 }
 }
