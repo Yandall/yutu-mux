@@ -2425,7 +2425,7 @@ impl AppState {
                     // initial echo cannot trip the takeover check).
                     self.lyrics_follow = true;
                     self.lyrics_follow_at = None;
-                    self.lyrics_cmds = [f32::NAN; 3];
+                    self.lyrics_cmds.clear();
                 }
                 // Warm the hi-res hero and the lyrics on open: the drawer
                 // is the lyrics home, but no fetch trigger fires for it.
@@ -2497,6 +2497,7 @@ impl AppState {
                 return self.lyric_follow_task();
             }
             Message::DrawerScrolled(y, view_h, content_h) => {
+                let prev = self.drawer_scroll;
                 self.drawer_scroll = y.max(0.0);
                 // Rows resizing (the verse glide grows and shrinks lines
                 // every frame) re-report the viewport with a new content
@@ -2509,24 +2510,29 @@ impl AppState {
                 if content_h > 0.0 {
                     self.drawer_content_h = Some(content_h);
                 }
-                if view_h > 0.0 {
-                    // A resized viewport (window resize, sticky header
-                    // showing up) moves the centering point: drop the
-                    // recorded verse so the next tick retargets.
-                    let resized = self
+                // A resized viewport (window resize, sticky header
+                // showing up) moves the centering point and can clamp
+                // the offset: a layout change, never a user scroll.
+                let resized = view_h > 0.0
+                    && self
                         .drawer_view_h
                         .is_some_and(|old| (old - view_h).abs() > 1.0);
+                if view_h > 0.0 {
                     self.drawer_view_h = Some(view_h);
+                    // Drop the recorded verse so the next tick retargets.
                     if resized && self.lyrics_follow {
                         self.lyrics_follow_at = None;
                     }
                 }
-                // Anything but a recent follow command echo (exact, or
-                // clamped to the scroll end) or a relayout is a real
-                // user scroll: only that lights the scrollbar (the auto
-                // follow scrolls quietly) and takes over from follow.
-                let user_scroll = !relayout && !self.lyrics_echo(self.drawer_scroll);
-                if user_scroll {
+                // Anything but a follow command echo (exact, or clamped
+                // to the scroll end), a relayout or a report with the
+                // offset unmoved is a real user scroll: only that lights
+                // the scrollbar (the auto follow scrolls quietly) and
+                // takes over from follow. The echo check runs first so
+                // every echo retires the commands before it.
+                let echo = self.take_lyrics_echo(self.drawer_scroll);
+                let unmoved = self.drawer_scroll == prev;
+                if !echo && !relayout && !resized && !unmoved {
                     self.lit_scroll("drawer");
                     self.lyrics_follow = false;
                 }
@@ -3084,7 +3090,7 @@ impl AppState {
                                 self.lyrics_target_for = Some((id.clone(), at));
                                 let y = self.clamp_follow(raw);
                                 self.lyrics_follow_at = Some((id, at));
-                                self.lyrics_cmds = [y, f32::NAN, f32::NAN];
+                                self.record_lyrics_cmd(y);
                                 self.publish_mpris();
                                 return Self::lyrics_scroll_task(y);
                             }

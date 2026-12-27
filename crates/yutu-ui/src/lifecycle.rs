@@ -123,7 +123,7 @@ impl AppState {
             lyrics_follow: true,
             lyrics_follow_at: None,
             lyrics_target: 0.0,
-            lyrics_cmds: [f32::NAN; 3],
+            lyrics_cmds: std::collections::VecDeque::new(),
             nav_back: Vec::new(),
             nav_forward: Vec::new(),
             nav_back_scroll: Vec::new(),

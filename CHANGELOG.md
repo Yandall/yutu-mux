@@ -29,7 +29,9 @@
 - Scoop installs the latest release again: every release now updates
   the Scoop manifest, which was stuck on 0.1.0 (#250).
 - Lyrics scroll smoothly with the highlighted verse instead of
-  catching up in a jump after it moves.
+  catching up in a jump after it moves (#258).
+- Lyrics keep auto-scrolling through a brief stall: "Back to autoscroll"
+  now only shows after you scroll them yourself (#257).
 
 ### Removed
 

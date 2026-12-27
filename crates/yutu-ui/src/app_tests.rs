@@ -6779,9 +6779,9 @@ fn lyric_follow_survives_relayout_and_the_scroll_end() {
     s.drawer_content_h = Some(900.0);
     let mut commanded = false;
     for _ in 0..80 {
-        let before = s.lyrics_cmds[0];
+        let before = s.last_lyrics_cmd();
         let _ = s.update(Message::Animate);
-        let cmd = s.lyrics_cmds[0];
+        let cmd = s.last_lyrics_cmd();
         if cmd.to_bits() != before.to_bits() {
             commanded = true;
             let _ = s.update(Message::DrawerScrolled(cmd.min(600.0), 300.0, 900.0));
@@ -6792,7 +6792,7 @@ fn lyric_follow_survives_relayout_and_the_scroll_end() {
     assert!(s.lyrics_follow, "clamped echo disengaged follow");
     assert!(!s.lyrics_gliding(), "glide never settles at the end");
     // An overshooting command echoed clamped is still an echo.
-    s.lyrics_cmds = [640.0, f32::NAN, f32::NAN];
+    s.lyrics_cmds = [640.0].into();
     let _ = s.update(Message::DrawerScrolled(600.0, 300.0, 900.0));
     assert!(s.lyrics_follow);
     // A real scroll (same content height, no matching command) still
@@ -6814,7 +6814,7 @@ fn lyric_auto_follow_scrolls_quietly_and_tracks_resizing_lines() {
     // The follow's own scrolls (echoes, relayouts) keep the
     // scrollbar hidden.
     let _ = s.update(Message::Animate);
-    let cmd = s.lyrics_cmds[0];
+    let cmd = s.last_lyrics_cmd();
     assert!(cmd.is_finite(), "follow issued no scroll");
     let _ = s.update(Message::DrawerScrolled(cmd, 300.0, 1000.0));
     let _ = s.update(Message::DrawerScrolled(cmd, 300.0, 1012.0));
@@ -6859,7 +6859,7 @@ fn lyric_follow_snaps_takeover_and_resumes() {
     // each echo lands it exactly (never a takeover).
     for _ in 0..80 {
         let _ = s.update(Message::Animate);
-        let cmd = s.lyrics_cmds[0];
+        let cmd = s.last_lyrics_cmd();
         let _ = s.update(Message::DrawerScrolled(cmd, 0.0, 0.0));
         if (s.drawer_scroll - s.lyrics_target).abs() <= 1.0 {
             break;
@@ -6869,10 +6869,10 @@ fn lyric_follow_snaps_takeover_and_resumes() {
     assert!(s.lyrics_follow);
     assert!(!s.lyrics_gliding());
     // Stale echoes never disengage either: commands outpacing
-    // echoes under load still match the ring.
+    // echoes under load still match a pending command.
     let _ = s.update(Message::Animate);
     let _ = s.update(Message::Animate);
-    let stale = s.lyrics_cmds[2];
+    let stale = *s.lyrics_cmds.back().expect("a pending command");
     let _ = s.update(Message::DrawerScrolled(stale, 0.0, 0.0));
     assert!(s.lyrics_follow);
     // Same verse next tick: target holds.
@@ -6951,7 +6951,7 @@ fn back_to_autoscroll_shows_after_a_manual_scroll_and_resumes() {
     let mut last = 900.0;
     for _ in 0..80 {
         let _ = s.update(Message::Animate);
-        let cmd = s.lyrics_cmds[0];
+        let cmd = s.last_lyrics_cmd();
         assert!(cmd <= last && cmd >= target - 0.5, "{cmd} after {last}");
         assert!(last - cmd < 900.0 - target || last == 900.0 && cmd > target);
         last = cmd;
@@ -7042,13 +7042,63 @@ fn lyric_follow_retargets_on_the_update_that_moves_the_verse() {
 }
 
 #[test]
+fn lyric_follow_survives_a_stall_with_lagging_echoes() {
+    // A stalled frame queues many glide ticks before the scrollable
+    // reports back: every late echo is still the follow's own scroll,
+    // never a takeover (no "Back to autoscroll" pill).
+    let mut s = synced_state(1.0);
+    s.drawer_open = false;
+    let _ = s.update(Message::ToggleDrawer);
+    let _ = s.lyric_follow_task();
+    for _ in 0..80 {
+        let _ = s.update(Message::Animate);
+        let cmd = s.last_lyrics_cmd();
+        let _ = s.update(Message::DrawerScrolled(cmd, 0.0, 0.0));
+    }
+    assert!(s.lyrics_follow);
+    // Verse change: the scroll rides the verse glide's clock, so each
+    // stalled tick commands a new offset while no echo comes back.
+    s.position_secs = 11.0;
+    let _ = s.update(Message::NoOp);
+    let _ = s.lyric_follow_task();
+    assert!(s.verse_gliding() && s.lyrics_gliding());
+    let mut cmds = Vec::new();
+    for ms in [20u64, 40, 60, 80, 100, 120, 140, 160] {
+        if let Some(g) = s.verse_glide.as_mut() {
+            g.started = std::time::Instant::now()
+                .checked_sub(std::time::Duration::from_millis(ms))
+                .unwrap();
+        }
+        let _ = s.update(Message::Animate);
+        let c = s.last_lyrics_cmd();
+        if cmds.last() != Some(&c) {
+            cmds.push(c);
+        }
+    }
+    assert!(cmds.len() > 3, "too few commands to overflow: {cmds:?}");
+    // The echoes trail in, oldest first, some skipped.
+    for (i, &c) in cmds.iter().enumerate() {
+        if i % 2 == 1 {
+            continue;
+        }
+        let _ = s.update(Message::DrawerScrolled(c, 0.0, 0.0));
+        assert!(s.lyrics_follow, "late echo {c} (#{i}) took over");
+        assert!(!s.resume_follow_shown("m1"));
+    }
+    // An echo older than one already seen is not a command any more,
+    // and a real scroll still takes over.
+    let _ = s.update(Message::DrawerScrolled(cmds[0] + 333.0, 0.0, 0.0));
+    assert!(!s.lyrics_follow);
+}
+
+#[test]
 fn lyric_follow_snaps_instantly_without_animations() {
     let mut s = synced_state(1.0);
     s.animations_enabled = false;
     let _ = s.lyric_follow_task();
     assert_eq!(s.lyrics_follow_at, Some(("m1".into(), 0)));
     // No glide: the command is the target, and no ticker runs.
-    assert_eq!(s.lyrics_cmds[0], s.lyrics_target);
+    assert_eq!(s.last_lyrics_cmd(), s.lyrics_target);
     assert!(s.lyrics_target > 0.0);
     assert!(!s.lyrics_gliding());
 }
@@ -13497,7 +13547,7 @@ fn never_bounces_at(w: f32, h: f32, text: &str, from: u64) {
             }
         }
         let _ = s.lyrics_glide_task();
-        let y = s.lyrics_cmds[0];
+        let y = s.last_lyrics_cmd();
         let (vh, ch) = (
             s.drawer_view_h.unwrap_or(0.0),
             s.drawer_content_h.unwrap_or(0.0),
