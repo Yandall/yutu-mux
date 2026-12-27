@@ -13,6 +13,8 @@
   (yt-dlp failed every song with "WinError 448") (#251).
 - Windows: the mini player's Close leaves the main window minimized
   on the taskbar; only Open brings it to the front (#251).
+- Scoop installs the latest release again: every release now updates
+  the Scoop manifest, which was stuck on 0.1.0 (#250).
 
 ## 0.4.2 - 2026-12-26
 

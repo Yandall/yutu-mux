@@ -8,7 +8,8 @@ permissions:
 # Build-only: tests and lint run locally before tagging (AGENTS.md
 # section 7), not here. A notes job creates the release from the
 # matching CHANGELOG.md section; the three build jobs then attach their
-# downloads to it in parallel.
+# downloads to it in parallel. Once the Windows zip is up, scoop-manifest
+# points packaging/windows/scoop/yutu-mux.json at it and commits to main.
 jobs:
   release-notes:
     name: release notes from CHANGELOG.md
@@ -106,3 +107,30 @@ jobs:
             dist/*/*.zip.sha256
             dist/output/*.exe
             dist/output/*.exe.sha256
+  scoop-manifest:
+    needs: windows-zip-setup
+    name: scoop manifest -> this release
+    # Pre-release tags (v1.2.3-rc1) leave the manifest on the last stable.
+    if: ${{ !contains(github.ref_name, '-') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Point the manifest at the published zip
+        run: packaging/windows/scoop/update-manifest.sh "$GITHUB_REF_NAME"
+      - name: Commit to main
+        run: |
+          if git diff --quiet; then
+            echo "manifest already current"
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -am "chore(scoop): update manifest to ${GITHUB_REF_NAME#v}"
+          for attempt in 1 2 3 4; do
+            git pull --rebase origin main && git push origin HEAD:main && exit 0
+            sleep $((attempt * 10))
+          done
+          echo "error: could not push the manifest update" >&2
+          exit 1
