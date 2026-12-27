@@ -15,6 +15,10 @@ yutu-cast = { path = "../yutu-cast", optional = true }
 # URL opener for About page links (xdg-open/open/start per platform).
 open = "5"
 iced = { version = "0.14", features = ["tokio", "image", "svg", "advanced", "canvas"] }
+# iced's own renderer (patched in `vendor/iced_wgpu`): only for its
+# Windows backdrop surface switch (`backdrop.rs`). Same version iced
+# pulls in, no features of its own.
+iced_wgpu = { version = "0.14", default-features = false }
 # Trait bounds for the pointing-slider wrapper (mirrors iced's Slider).
 num-traits = "0.2"
 # System font enumeration for the Settings family picker (same

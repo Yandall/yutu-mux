@@ -43,15 +43,33 @@ impl From<Error> for graphics::Error {
     }
 }
 
-/// yutu-mux patch: on Windows the DX12 swapchain is created from a
-/// DirectComposition visual instead of straight from the HWND, the only
-/// DX12 surface that supports alpha. That is what lets the system
-/// backdrop (Mica, Mica Alt, Acrylic) show through the window; opaque
-/// frames look the same either way. `WGPU_DX12_PRESENTATION_SYSTEM`
-/// still overrides it (`Hwnd` restores stock iced).
+/// yutu-mux patch: whether the Windows DX12 swapchain is built from a
+/// DirectComposition visual instead of straight from the HWND. The
+/// visual is the only DX12 surface with alpha, which a system backdrop
+/// (Mica, Mica Alt, Acrylic) needs to show through. Off by default
+/// (stock iced); the app turns it on before the first window opens,
+/// and only while a backdrop is picked, so the default path stays
+/// untouched. `WGPU_DX12_PRESENTATION_SYSTEM` still overrides it.
+static COMPOSITION_SURFACE: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+/// yutu-mux patch: ask for the DirectComposition surface (see
+/// `COMPOSITION_SURFACE`). Takes effect for compositors created
+/// afterwards, so call it before the app runs.
+pub fn use_composition_surface(on: bool) {
+    COMPOSITION_SURFACE.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether compositors use the DirectComposition surface (Windows
+/// only; false elsewhere whatever was asked).
+pub fn composition_surface() -> bool {
+    cfg!(target_os = "windows")
+        && COMPOSITION_SURFACE.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 fn backend_options() -> wgpu::BackendOptions {
     let mut options = wgpu::BackendOptions::default();
-    if cfg!(target_os = "windows") {
+    if composition_surface() {
         options.dx12.presentation_system =
             wgpu::wgt::Dx12SwapchainKind::DxgiFromVisual;
     }
@@ -140,7 +158,17 @@ impl Compositor {
 
                 log::info!("Available alpha modes: {alpha_modes:#?}");
 
-                let preferred_alpha = if alpha_modes
+                // yutu-mux patch: on Windows the DirectComposition
+                // swapchain offers PostMultiplied too, but it maps to
+                // DXGI_ALPHA_MODE_STRAIGHT, which flip-model swapchains
+                // reject (surface creation fails, "Invalid surface").
+                // PreMultiplied is what iced's shaders write anyway.
+                let preferred_alpha = if cfg!(target_os = "windows")
+                    && alpha_modes
+                        .contains(&wgpu::CompositeAlphaMode::PreMultiplied)
+                {
+                    wgpu::CompositeAlphaMode::PreMultiplied
+                } else if alpha_modes
                     .contains(&wgpu::CompositeAlphaMode::PostMultiplied)
                 {
                     wgpu::CompositeAlphaMode::PostMultiplied

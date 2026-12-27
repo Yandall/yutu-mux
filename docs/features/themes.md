@@ -68,8 +68,15 @@ Theme data, tokens, style sections, classic skins. Read before changing this are
   swapchain made from the HWND, which is always opaque; the vendored
   `iced_wgpu` (`vendor/iced_wgpu`, `[patch.crates-io]`) builds it from
   a DirectComposition visual instead (`DxgiFromVisual`, the only DX12
-  surface with alpha; `WGPU_DX12_PRESENTATION_SYSTEM=hwnd` restores
-  stock iced), and the main window is created `transparent`. Frames
+  surface with alpha) with premultiplied alpha (its PostMultiplied is
+  DXGI straight alpha, which flip swapchains reject: "Invalid surface"
+  panic at launch). That surface is opt-in, decided once at launch from
+  the saved pick (`startup_composition_surface`, iced_wgpu's
+  `use_composition_surface`): with the default (off) Windows runs stock
+  iced; a pick made later shows Relaunch now (`backdrop_needs_relaunch`)
+  and DWM is not asked until then. `WGPU_DX12_PRESENTATION_SYSTEM`
+  overrides both ways. The main window is created `transparent` only
+  with that surface. Frames
   stay opaque until DWM accepts the material (`DWMWA_SYSTEMBACKDROP_TYPE`,
   Windows 11 22H2+, frame extended over the client area,
   `DWMWA_USE_IMMERSIVE_DARK_MODE` from the theme's light flag);

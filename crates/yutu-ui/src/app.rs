@@ -68,15 +68,15 @@ pub(crate) fn window_settings() -> iced::window::Settings {
             ..Default::default()
         }
     }
-    // Windows: created transparent so a system backdrop (Mica, Mica
-    // Alt, Acrylic) can show through; every frame stays opaque while
-    // it is off (`backdrop.rs`).
+    // Windows: created transparent when this run uses the see-through
+    // surface (a backdrop was picked at launch, `backdrop.rs`); every
+    // frame stays opaque until DWM accepts the material.
     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     {
         iced::window::Settings {
             icon,
             min_size: Some(iced::Size::new(MIN_WINDOW_W, MIN_WINDOW_H)),
-            transparent: cfg!(target_os = "windows"),
+            transparent: composition_surface(),
             ..Default::default()
         }
     }
@@ -121,6 +121,8 @@ pub fn run(mpris: Option<yutu_desktop::SharedPlayer>, control: bool) -> iced::Re
     // the slider applies instantly; the family is startup-fixed.
     let store = LibraryStore::open(&default_library_path()).ok();
     let pref = |key: &str| store.as_ref().and_then(|s| s.get_pref(key).unwrap_or(None));
+    // Windows backdrop: the renderer surface is fixed at startup.
+    startup_composition_surface(pref("window_backdrop").as_deref());
     let mut startup_family = pref("font_family")
         .map(|raw| FontFamily::parse(&raw))
         .unwrap_or(FontFamily::Adwaita);

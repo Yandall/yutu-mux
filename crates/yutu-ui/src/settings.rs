@@ -1052,6 +1052,17 @@ impl AppState {
                     ),
                 ]
                 .spacing(6);
+                // Picked after launch: the see-through surface needs a
+                // fresh start (the queue restores paused, like Font).
+                if self.backdrop_needs_relaunch() {
+                    block = block.push(
+                        button(pill_label(l.relaunch_to_apply()))
+                            .style(ghost_button)
+                            .on_press(Message::RelaunchNow)
+                            .padding([12, 16])
+                            .height(iced::Length::Fixed(PILL_H)),
+                    );
+                }
                 if self.backdrop_unsupported() {
                     block = block.push(
                         text(l.window_backdrop_unsupported())

@@ -8737,6 +8737,7 @@ dependencies = [
  "iana-time-zone",
  "iced",
  "iced_test",
+ "iced_wgpu",
  "image",
  "libc",
  "naga",

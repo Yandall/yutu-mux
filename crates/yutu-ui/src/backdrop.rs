@@ -4,10 +4,13 @@
 //! Rules:
 //! - Windows only. The setting is hidden elsewhere, and the pick stays
 //!   stored but is never applied there.
-//! - On Windows the main window is created transparent and the patched
-//!   `iced_wgpu` draws through a DirectComposition swapchain (the only
-//!   DX12 surface with alpha). While the backdrop is off every frame is
-//!   opaque, so the window looks exactly as before.
+//! - The see-through surface is decided once, at launch, from the
+//!   saved pick (`startup_composition_surface`): only then is the main
+//!   window created transparent and does the patched `iced_wgpu` draw
+//!   through a DirectComposition swapchain (the only DX12 surface with
+//!   alpha). With the default (off) Windows runs stock iced. A backdrop
+//!   picked later needs a relaunch (Settings offers it); turning it off
+//!   applies at once (opaque frames).
 //! - DWM decides: `apply_backdrop` answers whether the material is
 //!   live (`Message::BackdropApplied`). Only then does the main window
 //!   clear see-through (`BACKDROP_THEME`, `window_style`) and do the
@@ -63,9 +66,16 @@ impl AppState {
         set_live_backdrop(self.backdrop_live.then_some(pick));
     }
 
+    /// Settings: a backdrop is picked but this run started without the
+    /// see-through surface (picked after launch), so it needs a relaunch.
+    pub(crate) fn backdrop_needs_relaunch(&self) -> bool {
+        cfg!(target_os = "windows") && self.window_backdrop.is_on() && !composition_surface()
+    }
+
     /// Settings note: a backdrop is picked but this Windows refused it.
     pub(crate) fn backdrop_unsupported(&self) -> bool {
         self.window_backdrop.is_on()
+            && !self.backdrop_needs_relaunch()
             && !self.backdrop_live
             && self
                 .backdrop_asked
@@ -106,18 +116,39 @@ impl AppState {
         let pick = self.window_backdrop;
         let dark = !tk().light;
         self.backdrop_asked = Some((id, pick, dark));
+        // Without the see-through surface the material could never show
+        // (and a see-through clear would paint black): DWM is not asked.
         #[cfg(target_os = "windows")]
-        {
+        if composition_surface() {
             iced::window::run(id, move |w| {
                 yutu_desktop::windows_window::apply_backdrop(w, pick, dark)
             })
             .map(move |live| Message::BackdropApplied(pick, live))
+        } else {
+            iced::Task::none()
         }
         #[cfg(not(target_os = "windows"))]
         {
             iced::Task::none()
         }
     }
+}
+
+/// Whether this run draws through the see-through (DirectComposition)
+/// surface: Windows with a backdrop picked at launch.
+pub(crate) fn composition_surface() -> bool {
+    iced_wgpu::window::compositor::composition_surface()
+}
+
+/// At launch, before the first window: the see-through surface only
+/// when a backdrop is picked (Windows only; a no-op elsewhere).
+pub(crate) fn startup_composition_surface(saved_pick: Option<&str>) {
+    let pick = saved_pick
+        .and_then(WindowBackdrop::parse)
+        .unwrap_or_default();
+    iced_wgpu::window::compositor::use_composition_surface(
+        cfg!(target_os = "windows") && pick.is_on(),
+    );
 }
 
 #[cfg(test)]
@@ -244,6 +275,23 @@ mod tests {
         assert!(s.backdrop_live);
         let _ = s.update(Message::WindowBackdropSelected(WindowBackdrop::Off));
         assert!(!s.backdrop_live);
+        set_live_backdrop(None);
+    }
+
+    /// The see-through surface is Windows-only and opt-in: elsewhere a
+    /// saved pick never turns it on, so no relaunch is ever offered.
+    #[test]
+    fn composition_surface_is_windows_only_and_opt_in() {
+        startup_composition_surface(None);
+        assert!(!composition_surface());
+        startup_composition_surface(Some("off"));
+        assert!(!composition_surface());
+        startup_composition_surface(Some("mica"));
+        assert_eq!(composition_surface(), cfg!(target_os = "windows"));
+        let mut s = state();
+        s.set_window_backdrop(WindowBackdrop::Mica);
+        assert!(!s.backdrop_needs_relaunch() || cfg!(target_os = "windows"));
+        startup_composition_surface(None);
         set_live_backdrop(None);
     }
 
