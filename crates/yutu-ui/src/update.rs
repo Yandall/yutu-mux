@@ -1923,7 +1923,15 @@ impl AppState {
                 }
             }
             Message::TrackHover(h) => {
-                if self.modal_freeze() {
+                // The open search popup freezes the rows behind it, not
+                // its own rows (`suggest` / `suggest-link` scopes).
+                let popup_row = h.as_deref().is_some_and(is_suggest_hover_key);
+                let frozen = if popup_row && self.show_suggest {
+                    self.menu_freeze()
+                } else {
+                    self.modal_freeze()
+                };
+                if frozen {
                     self.hovered_track = None;
                     self.pl_hover = None;
                     self.pl_action_hover = None;
@@ -2005,7 +2013,15 @@ impl AppState {
                 }
             }
             Message::ClearHovers => {
+                // The popup's scrim spans under the popup card and fires
+                // right after a row's own enter (Stack layers): keep a
+                // popup row's hover, its own exit clears it.
+                let keep = self
+                    .hovered_track
+                    .take()
+                    .filter(|k| self.show_suggest && is_suggest_hover_key(k));
                 self.clear_hovers();
+                self.hovered_track = keep;
             }
             Message::RemoveHover(h) => {
                 self.hover_remove = if self.modal_freeze() { None } else { h };
@@ -2560,7 +2576,8 @@ impl AppState {
                 return task;
             }
             Message::OpenContext(id) => {
-                self.show_suggest = false;
+                // The search popup stays under the menu (like the album
+                // and artist menus); a picked action closes it after.
                 self.open_menu(id.clone());
                 // The menu header renders the 544px hero while rows only
                 // warm the row raster (menus never scroll-sweep): warm it

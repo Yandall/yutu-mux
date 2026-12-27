@@ -1003,13 +1003,26 @@ impl AppState {
     /// behind scrims never highlight; cursor-move latches never glide
     /// behind them either).
     pub(crate) fn modal_freeze(&self) -> bool {
+        self.menu_freeze() || self.show_suggest
+    }
+
+    /// [`Self::modal_freeze`] minus the search popup: what still
+    /// freezes the popup's own rows while it is open.
+    pub(crate) fn menu_freeze(&self) -> bool {
         self.context_menu.is_some()
             || self.pl_menu.is_some()
             || self.coll_menu.is_some()
             || self.sort_menu.is_some()
             || self.account.menu_open
-            || self.show_suggest
             || self.modal_open()
+    }
+
+    /// True while any context, collection or dropdown menu is open.
+    pub(crate) fn any_menu_open(&self) -> bool {
+        self.context_menu.is_some()
+            || self.pl_menu.is_some()
+            || self.coll_menu.is_some()
+            || self.sort_menu.is_some()
     }
 
     /// Entrance target for the modal layer: 1 while any dialog is open.

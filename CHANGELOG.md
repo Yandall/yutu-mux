@@ -24,6 +24,8 @@
 
 ### Fixed
 
+- Search popup results light up on hover, and right-clicking a song
+  there opens its menu without closing the results (#259).
 - Scrobbles count only after you listen to half the song (or 4
   minutes), and now come from every way of playing, not just clicking
   a song in search (#249).
