@@ -71,7 +71,10 @@ impl SkelRow {
 impl AppState {
     /// Something on screen is a skeleton (the pulse needs ticks).
     pub(crate) fn skeleton_showing(&self) -> bool {
-        if self.mix_loading() || (self.link_loading() && self.suggest_open()) {
+        if self.page_reloading()
+            || self.mix_loading()
+            || (self.link_loading() && self.suggest_open())
+        {
             return true;
         }
         match &self.route {
@@ -90,12 +93,13 @@ impl AppState {
         }
     }
 
-    /// Search page with a query in flight and nothing to show yet.
+    /// Search page with a query in flight and nothing to show yet
+    /// (or a reload replacing what shows).
     pub(crate) fn search_skeleton_showing(&self) -> bool {
         self.search_query.trim().len() >= 2
             && self.searching
-            && results_empty(&self.results)
-            && all_empty(&self.all_results)
+            && ((results_empty(&self.results) && all_empty(&self.all_results))
+                || self.page_reloading())
     }
 
     /// Remote playlist page waiting on its first songs.

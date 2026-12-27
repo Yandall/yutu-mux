@@ -101,3 +101,53 @@ fn reload_button_takes_a_slot_beside_the_arrows() {
     let lead = s.header_lead_w();
     assert_eq!(lead, 3.0 * (AppState::NAV_BTN_W + 4.0));
 }
+
+#[test]
+fn reload_shows_the_skeleton_until_the_fetch_settles() {
+    let mut s = test_state();
+    let _ = s.update(Message::ReloadPage);
+    assert!(s.page_reloading(), "Home feed fetch in flight");
+    assert!(s.skeleton_showing(), "the skeleton pulses (frames turn)");
+    let gen = s.home_feed.gen;
+    let _ = s.update(Message::HomeFeedLoaded {
+        gen,
+        more: false,
+        result: Err("offline".into()),
+    });
+    assert!(!s.page_reloading(), "a failed reload shows the old page");
+    s.settle_reload();
+    assert!(s.reloading.is_none());
+    // A later background fetch on the same page is no reload.
+    let _ = s.home_feed_reload();
+    assert!(!s.page_reloading());
+}
+
+#[test]
+fn leaving_the_page_drops_the_reload_mark() {
+    let mut s = test_state();
+    let _ = s.update(Message::ReloadPage);
+    s.navigate(Route::History);
+    assert!(!s.page_reloading());
+    s.settle_reload();
+    assert!(s.reloading.is_none());
+    // Back on Home with the same fetch still running: no skeleton.
+    let _ = s.update(Message::NavBack);
+    assert!(s.home_feed.loading);
+    assert!(!s.page_reloading());
+}
+
+#[test]
+fn search_reload_swaps_kept_results_for_the_skeleton() {
+    let mut s = test_state();
+    s.navigate(Route::Search);
+    s.search_query = "daft punk".into();
+    s.results.artists.push(Artist {
+        id: "UCdp".into(),
+        name: "Daft Punk".into(),
+        thumbnail_url: None,
+    });
+    assert!(!s.search_skeleton_showing());
+    let _ = s.update(Message::ReloadPage);
+    assert!(s.searching);
+    assert!(s.search_skeleton_showing());
+}

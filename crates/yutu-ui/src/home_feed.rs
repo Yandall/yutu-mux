@@ -443,6 +443,12 @@ impl AppState {
         }
         let mut sections: Vec<iced::Element<'_, Message>> = Vec::new();
         sections.extend(self.home_chips());
+        // Reload in flight: the chips stay, placeholder shelves stand
+        // in for the old ones.
+        if self.page_reloading() {
+            sections.push(self.skeleton_shelves(3, 5));
+            return Some(column(sections).spacing(SHELF_GAP).into());
+        }
         for (i, shelf) in self.home_feed.page.shelves.iter().enumerate() {
             let body: iced::Element<'_, Message> = if shelf.songs.is_empty() {
                 let cards: Vec<iced::Element<'_, Message>> = shelf

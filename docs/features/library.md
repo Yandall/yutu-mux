@@ -83,7 +83,10 @@ History, imports, search, home feed, playlist sync, explicit songs, info dialogs
   cached answer for that route and rerun their open path; Home
   refetches the feed; Search reruns the typed query past the cache;
   History re-reads the account history; a synced playlist or
-  Favorites runs a sync; device-only pages just repaint.
+  Favorites runs a sync; device-only pages just repaint. While it
+  loads the page shows its skeleton: dropped caches trigger the usual
+  pending skeletons, pages that keep content (Home, Search, History,
+  a syncing playlist) mark `reloading` until their fetch settles.
 
 ## Sign-in library choice and sync
 

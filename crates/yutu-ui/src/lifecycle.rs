@@ -246,6 +246,7 @@ impl AppState {
             artist_page_loading: None,
             artist_grids: HashMap::new(),
             artist_grid_loading: None,
+            reloading: None,
             album_meta: HashMap::new(),
             artist_meta: HashMap::new(),
             drawer_scroll: 0.0,

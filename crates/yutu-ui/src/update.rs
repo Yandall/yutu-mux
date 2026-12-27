@@ -4565,6 +4565,7 @@ impl AppState {
                 if self.route == Route::Home {
                     tasks.push(self.home_feed_tick(now));
                 }
+                self.settle_reload();
                 // Position clock: manual advance while a user seek settles
                 // (the backend reports the stale pre-seek position for a
                 // tick or two: that stale tick is the lyrics flicker).

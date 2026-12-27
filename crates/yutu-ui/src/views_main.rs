@@ -3546,6 +3546,9 @@ impl AppState {
         use iced::widget::{button, column, container, mouse_area, row, scrollable, text};
         use iced::Fill;
         let body: iced::Element<'_, Message> = match &self.route {
+            Route::Home if self.page_reloading() && !self.home_feed_showing() => {
+                self.skeleton_shelves(3, 5)
+            }
             Route::Home if self.home_feed_showing() => self
                 .home_feed_view()
                 .unwrap_or_else(|| text("").size(1).into()),
@@ -4322,7 +4325,11 @@ impl AppState {
                     let q = self.playlist_filter.trim().to_lowercase();
                     let hiding = self.hide_explicit && ordered.iter().any(|t| self.hides_track(t));
                     let filtering = !q.is_empty() || hiding;
-                    let list: iced::Element<'_, Message> = if filtering {
+                    let list: iced::Element<'_, Message> = if self.page_reloading() {
+                        column(self.skeleton_rows(8, SkelRow::SONG))
+                            .spacing(2)
+                            .into()
+                    } else if filtering {
                         let rows: Vec<iced::Element<'_, Message>> = ordered
                             .iter()
                             .enumerate()

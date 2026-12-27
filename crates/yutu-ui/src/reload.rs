@@ -11,6 +11,12 @@
 //!   local shelves; Search reruns the typed query past the cache;
 //!   History re-reads the account history; a synced library playlist
 //!   (or Favorites) runs a sync. Device-only pages just repaint.
+//! - Loading shows the page's skeleton. Pages whose cache the reload
+//!   drops (artist, album, remote playlist, shelf grids) show theirs
+//!   by the usual pending rules; pages that keep their content (Home,
+//!   Search, History, a syncing playlist) mark `reloading` and swap it
+//!   for the skeleton until their fetch settles. Tick clears the mark
+//!   once nothing is in flight or the page changed.
 //! - Sign-in: the window closing is not enough (the session is saved
 //!   only once the first import stage lands), so the feed reloads at
 //!   that point; a feed fetched in between was the signed-out one.
@@ -23,6 +29,7 @@ impl AppState {
     pub(crate) fn reload_page(&mut self) -> iced::Task<Message> {
         self.close_menu();
         self.show_suggest = false;
+        self.reloading = Some(self.route.clone());
         match self.route.clone() {
             Route::Home => {
                 self.refresh_home_shelves();
@@ -103,6 +110,32 @@ impl AppState {
                 self.ensure_visible_tasks()
             }
             Route::Lyrics(id) => self.update(Message::OpenLyrics(id)),
+        }
+    }
+
+    /// A reload started on this page is still in flight (Home feed,
+    /// search, account history, library sync): the page shows its
+    /// skeleton instead of the content being replaced.
+    pub(crate) fn page_reloading(&self) -> bool {
+        if self.reloading.as_ref() != Some(&self.route) {
+            return false;
+        }
+        match &self.route {
+            Route::Home => self.home_feed.loading,
+            Route::Search => self.searching,
+            #[cfg(feature = "innertube")]
+            Route::History => self.server_history_busy,
+            #[cfg(feature = "innertube")]
+            Route::PlaylistDetail(_) => self.sync_active,
+            _ => false,
+        }
+    }
+
+    /// Tick: forget a reload that settled or whose page was left (a
+    /// later background fetch on the page must not show the skeleton).
+    pub(crate) fn settle_reload(&mut self) {
+        if self.reloading.is_some() && !self.page_reloading() {
+            self.reloading = None;
         }
     }
 
