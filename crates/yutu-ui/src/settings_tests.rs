@@ -373,7 +373,11 @@ fn search_finds_settings_across_sections() {
     );
     assert!(search(&mut s, "full catalog").is_empty());
     assert!(search(&mut s, "last.fm").is_empty(), "Last.fm is gone");
-    assert_eq!(search(&mut s, "connections"), vec![SettingItem::Scrobbling]);
+    // The section title finds every setting in it.
+    assert_eq!(
+        search(&mut s, "connections"),
+        vec![SettingItem::Scrobbling, SettingItem::Discord]
+    );
     assert_eq!(
         search(&mut s, "listenbrainz token"),
         vec![SettingItem::Scrobbling]

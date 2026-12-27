@@ -269,6 +269,7 @@ impl AppState {
                 "scrobbled": self.scrobble_sent,
             },
             "hide_explicit": self.hide_explicit,
+            "discord_presence": self.discord_presence,
             "autoplay": self.autoplay_enabled,
             "theme": self.control_theme(),
             "cast": self.control_cast_state(),
@@ -1130,6 +1131,11 @@ impl AppState {
             Command::HideExplicit(want) => {
                 vec![Message::SetHideExplicit(
                     want.unwrap_or(!self.hide_explicit),
+                )]
+            }
+            Command::Discord(want) => {
+                vec![Message::SetDiscordPresence(
+                    want.unwrap_or(!self.discord_presence),
                 )]
             }
             Command::EqPreamp(db) => vec![Message::SetEqPreamp(db)],

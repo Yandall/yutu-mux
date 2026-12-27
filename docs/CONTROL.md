@@ -58,6 +58,7 @@ yutu-mux ctl scrobble on                 # scrobble to ListenBrainz
 yutu-mux ctl home reload                 # fetch the YouTube Music home again
 yutu-mux ctl home chip relax             # pick a home mood chip (off: plain feed)
 yutu-mux ctl hide-explicit on            # hide songs marked explicit (E)
+yutu-mux ctl discord on                  # show the song on your Discord profile
 yutu-mux ctl log-volume on               # logarithmic volume slider
 yutu-mux ctl autoplay off                # no related songs after the queue
 yutu-mux ctl theme                       # themes, picks, failures

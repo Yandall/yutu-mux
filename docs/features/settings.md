@@ -40,3 +40,21 @@ Account button and the Settings dialog. Read before changing this area.
   its suffix.
 - `ctl scrobble [on|off]`; `ctl settings connections` (`scrobbling`
   still works); `ctl state` reports `scrobbling`.
+
+## Discord presence
+
+- **Show on Discord** (`discord_presence.rs`, `yutu_desktop::discord`):
+  opt-in switch in the Connections section (`discord_presence` pref,
+  off by default; `ctl discord [on|off]`). A helper thread reads the
+  shared MPRIS player state 1 Hz and talks to the local Discord client
+  over its IPC socket (`discord-ipc-N` under `$XDG_RUNTIME_DIR` /
+  `$TMPDIR` / `/tmp`, Flatpak and Snap folders included; the named
+  pipe on Windows): no SDK, no network. The card is a "Listening to"
+  activity: song title, artist, album cover (the hero art URL),
+  start/end timestamps (Discord draws the progress bar) and a "Play on
+  YouTube Music" link. Pause, stop or an empty queue clears it after
+  5s; seeks re-push past 3s of drift; pushes are at least 4s apart
+  (Discord's rate limit). The switch off closes the socket. Discord not
+  running is normal: retried every 15s, nothing logged.
+- The application id is `DISCORD_CLIENT_ID` (the "yutu-mux" Discord
+  application); `YUTU_DISCORD_CLIENT_ID` overrides it for testing.

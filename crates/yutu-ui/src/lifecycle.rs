@@ -106,6 +106,7 @@ impl AppState {
             lyrics_romaji: false,
             report_plays: true,
             hide_explicit: false,
+            discord_presence: false,
             autoplay_enabled: true,
             report_listened: 0.0,
             report_sent: false,
@@ -288,6 +289,7 @@ impl AppState {
             #[cfg(target_os = "macos")]
             mac_lights_x: None,
             main_closed: false,
+            main_hidden: false,
             main_maximized: false,
             mini: None,
             mini_closing: None,
@@ -635,6 +637,12 @@ impl AppState {
                 store.get_pref("autoplay").unwrap_or(None).as_deref() != Some("0");
             state.hide_explicit =
                 store.get_pref("hide_explicit").unwrap_or(None).as_deref() == Some("1");
+            state.discord_presence = store
+                .get_pref(crate::discord_presence::DISCORD_PREF)
+                .unwrap_or(None)
+                .as_deref()
+                == Some("1");
+            yutu_desktop::discord::set_enabled(state.discord_presence);
             // The header avatar paints at boot (re-read once the session
             // is unlocked; dropped on sign out).
             if state.signed_in() {
@@ -1000,8 +1008,13 @@ impl AppState {
             .filter_map(|(id, (window, msg))| (id == window).then_some(msg)),
             None => iced::Subscription::none(),
         };
-        // A second launch shows this instance's main window.
-        let activation = crate::activation::subscription();
+        // A second launch shows this instance's main window (not in
+        // debug builds, which run beside an installed instance).
+        let activation = if yutu_core::activation::enabled() {
+            crate::activation::subscription()
+        } else {
+            iced::Subscription::none()
+        };
         let control = if self.control_enabled {
             control::control_subscription()
         } else {

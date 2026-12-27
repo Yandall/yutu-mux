@@ -10,7 +10,12 @@ The second, always-on-top pill window. Read before changing this area.
   frameless, transparent, always-on-top window that stands in for
   the main one: opening it **closes** the main window
   (`close_main_for_mini`, `main_closed`; never minimize or hide:
-  Wayland can do neither), all app state stays. Open
+  Wayland can do neither), all app state stays. Windows only
+  (`MiniPlatform::hides_main`, `main_hidden`): the main window is
+  hidden instead (off screen and taskbar, Win32 `ShowWindow` in
+  `yutu_desktop::windows_window`), since a reopened window always
+  comes up in front there; Close shows it minimized and unfocused,
+  Open shows and focuses it. Open
   (`restore_from_mini`) closes the mini and reopens the main window
   (same size, maximized state, position where clients may place
   windows); the mini's Close (`close_mini_behind`, also a mini
@@ -18,7 +23,9 @@ The second, always-on-top pill window. Read before changing this area.
   activation first), so the app is never windowless (a Dock click
   could not bring it back). `ShowMainWindow` shows it too: a second launch
   (`yutu_core::activation`, always-on Unix socket keyed by data
-  dir, the new process exits), MPRIS `Raise`, `ctl show`. Window
+  dir, the new process exits; debug builds skip it on both ends so
+  `cargo run` starts beside an installed app, `YUTU_SINGLE_INSTANCE=1`
+  re-enables it), MPRIS `Raise`, `ctl show`. Window
   events are filtered to `main_window` (`event_window`: none while
   it is closed), so the mini window never moves the app's cursor,
   layout mode or drag arming. Views/titles/themes go

@@ -43,6 +43,10 @@ Audio backends, volume, stream resolver, queue contracts and MPRIS. Read before 
   itag_141_live` (ignored, `YUTU_TEST_COOKIE_FILE` of a Premium account).
   Cookies reach yt-dlp only via `cookie_jar.rs` (private 0700 dir,
   0600 file, `.youtube.com` rows, removed after the run): never argv/env.
+  Windows: sidecars run with a `PATH` whose entries are resolved to
+  their real folders (`ytdlp::sidecar_path`, unresolvable ones
+  dropped): yt-dlp dies with `WinError 448` on any entry crossing an
+  untrusted junction (Scoop's `apps\<app>\current`).
 
 ## Contracts
 

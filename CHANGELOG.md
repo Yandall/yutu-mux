@@ -5,6 +5,8 @@
 ### Added
 
 - ListenBrainz now shows what is playing.
+- Discord presence: turn on Show on Discord in Settings to share the
+  song you are playing on your Discord profile (#248).
 
 ### Changed
 
@@ -15,6 +17,10 @@
 - Scrobbles count only after you listen to half the song (or 4
   minutes), and now come from every way of playing, not just clicking
   a song in search.
+- Windows: songs play again when a Scoop-installed app is on PATH
+  (yt-dlp failed every song with "WinError 448") (#251).
+- Windows: the mini player's Close leaves the main window minimized
+  on the taskbar; only Open brings it to the front (#251).
 
 ### Removed
 

@@ -83,7 +83,8 @@ pub(crate) fn is_executable_file(path: &std::path::Path) -> bool {
 /// Build a sidecar [`Command`] that never flashes a console window.
 /// Windows gives every console-subsystem child its own console unless
 /// asked not to (`CREATE_NO_WINDOW`); for a GUI app that flash reads as
-/// malware behavior, so every sidecar spawn goes through here. Everywhere
+/// malware behavior, so every sidecar spawn goes through here. Windows
+/// also gets a `PATH` without junctions ([`sidecar_path`]). Everywhere
 /// else this is exactly `Command::new`.
 pub(crate) fn sidecar_command(bin: &str) -> Command {
     // `mut` is only needed for the Windows flag below.
@@ -93,8 +94,69 @@ pub(crate) fn sidecar_command(bin: &str) -> Command {
     {
         use std::os::windows::process::CommandExt;
         cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+        if let Some(path) = sidecar_path() {
+            cmd.env("PATH", path);
+        }
     }
     cmd
+}
+
+/// Windows: the `PATH` sidecars run with, built once. yt-dlp walks
+/// every `PATH` entry at startup and dies on one that crosses a junction
+/// Windows calls untrusted (`WinError 448`, e.g. Scoop's
+/// `apps\<app>\current` links), failing every song. Each entry is
+/// replaced by its real folder, and one that cannot be resolved is
+/// dropped. `None` when `PATH` is unset or nothing changes.
+#[cfg(windows)]
+fn sidecar_path() -> Option<&'static std::ffi::OsString> {
+    static PATH: std::sync::OnceLock<Option<std::ffi::OsString>> = std::sync::OnceLock::new();
+    PATH.get_or_init(|| {
+        let path = std::env::var_os("PATH")?;
+        let resolved = resolved_path(&path, |dir| std::fs::canonicalize(dir).ok())?;
+        (resolved != path).then_some(resolved)
+    })
+    .as_ref()
+}
+
+/// `path` with every entry resolved by `resolve` (`None` drops the
+/// entry), verbatim prefixes stripped and duplicates removed. Empty
+/// and relative entries pass through as they are (they never cross a
+/// junction the sidecar could trip on). `None` if the result cannot be
+/// joined back into one `PATH`.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn resolved_path(
+    path: &std::ffi::OsStr,
+    resolve: impl Fn(&std::path::Path) -> Option<PathBuf>,
+) -> Option<std::ffi::OsString> {
+    let mut out: Vec<PathBuf> = Vec::new();
+    for dir in std::env::split_paths(path) {
+        let dir = if dir.is_absolute() {
+            match resolve(&dir) {
+                Some(real) => strip_verbatim(real),
+                None => continue,
+            }
+        } else {
+            dir
+        };
+        if !out.contains(&dir) {
+            out.push(dir);
+        }
+    }
+    std::env::join_paths(out).ok()
+}
+
+/// `\\?\C:\x` -> `C:\x` and `\\?\UNC\host\x` -> `\\host\x`
+/// (`canonicalize` returns verbatim paths, which some programs cannot
+/// join file names onto).
+fn strip_verbatim(path: PathBuf) -> PathBuf {
+    let s = path.to_string_lossy().into_owned();
+    if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
+        return PathBuf::from(format!(r"\\{rest}"));
+    }
+    match s.strip_prefix(r"\\?\") {
+        Some(rest) if rest.as_bytes().get(1) == Some(&b':') => PathBuf::from(rest),
+        _ => path,
+    }
 }
 
 /// yt-dlp player client tried first. Its URLs stream on the first
@@ -550,6 +612,50 @@ fn classify_ytdlp_error(stderr: &str, video_id: &str) -> StreamError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn strip_verbatim_keeps_plain_paths() {
+        assert_eq!(
+            strip_verbatim(PathBuf::from(r"\\?\C:\Users\x\scoop\apps\git\2.47\cmd")),
+            PathBuf::from(r"C:\Users\x\scoop\apps\git\2.47\cmd")
+        );
+        assert_eq!(
+            strip_verbatim(PathBuf::from(r"\\?\UNC\host\share\bin")),
+            PathBuf::from(r"\\host\share\bin")
+        );
+        // Not a drive path: left verbatim.
+        assert_eq!(
+            strip_verbatim(PathBuf::from(r"\\?\Volume{1}\bin")),
+            PathBuf::from(r"\\?\Volume{1}\bin")
+        );
+        assert_eq!(
+            strip_verbatim(PathBuf::from("/usr/bin")),
+            PathBuf::from("/usr/bin")
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn sidecar_path_resolves_links_and_drops_unreadable_entries() {
+        let path =
+            std::env::join_paths(["/opt/current/cmd", "/gone", "/usr/bin", "rel", "/usr/bin"])
+                .unwrap();
+        let resolved = resolved_path(&path, |dir| match dir.to_str() {
+            Some("/opt/current/cmd") => Some(PathBuf::from("/opt/2.47/cmd")),
+            Some("/gone") => None,
+            _ => Some(dir.to_path_buf()),
+        })
+        .unwrap();
+        let entries: Vec<PathBuf> = std::env::split_paths(&resolved).collect();
+        assert_eq!(
+            entries,
+            [
+                PathBuf::from("/opt/2.47/cmd"),
+                PathBuf::from("/usr/bin"),
+                PathBuf::from("rel"),
+            ]
+        );
+    }
 
     #[cfg(unix)]
     fn write_fake_ytdlp(stdout_body: &str) -> PathBuf {

@@ -126,6 +126,7 @@ pub(crate) enum SettingItem {
     Animations,
     Language,
     Scrobbling,
+    Discord,
     About,
     Shortcuts,
     Debug,
@@ -133,7 +134,7 @@ pub(crate) enum SettingItem {
 
 impl SettingItem {
     /// Every item in display order.
-    pub(crate) const ALL: [SettingItem; 17] = [
+    pub(crate) const ALL: [SettingItem; 18] = [
         SettingItem::SignIn,
         SettingItem::Sync,
         SettingItem::Leveling,
@@ -148,6 +149,7 @@ impl SettingItem {
         SettingItem::Animations,
         SettingItem::Language,
         SettingItem::Scrobbling,
+        SettingItem::Discord,
         SettingItem::About,
         SettingItem::Shortcuts,
         SettingItem::Debug,
@@ -163,7 +165,7 @@ impl SettingItem {
             I::Romaji | I::Translate => SettingsSection::Lyrics,
             I::Theme | I::Font | I::Scale | I::Animations => SettingsSection::Appearance,
             I::Language => SettingsSection::Language,
-            I::Scrobbling => SettingsSection::Connections,
+            I::Scrobbling | I::Discord => SettingsSection::Connections,
             I::About | I::Shortcuts | I::Debug => SettingsSection::About,
         }
     }
@@ -668,6 +670,11 @@ impl AppState {
                 l.connections_section(),
                 "ListenBrainz scrobble scrobbling".into(),
             ]),
+            SettingItem::Discord => words.extend([
+                l.discord_presence_label(),
+                l.discord_presence_hint(),
+                "Discord Rich Presence".into(),
+            ]),
             SettingItem::About => words.extend([
                 l.about_version(),
                 l.check_for_updates(),
@@ -1076,6 +1083,7 @@ impl AppState {
                 self.settings_select(SelectMenu::Language, l.label().to_string())
             }
             SettingItem::Scrobbling => settings_input(self.scrobble_fields()),
+            SettingItem::Discord => self.discord_presence_setting(),
             SettingItem::About => column![
                 text(l.about_version()).size(13),
                 self.update_section(),
