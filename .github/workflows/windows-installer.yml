@@ -1,0 +1,54 @@
+name: windows installer
+# Test builds of the Windows zip + installer from any branch, no
+# release: same steps as release.yml's windows job, attached to the run
+# as an artifact instead. Runs on demand (Actions tab, `gh workflow run
+# windows-installer.yml --ref <branch>`) and on pull requests carrying
+# the `windows-installer` label (rebuilt on every push while labeled).
+on:
+  workflow_dispatch:
+  pull_request:
+    types: [labeled, synchronize, reopened]
+permissions:
+  contents: read
+concurrency:
+  group: windows-installer-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
+jobs:
+  windows-zip-setup:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      contains(github.event.pull_request.labels.*.name, 'windows-installer')
+    name: windows x86_64 zip + installer (test build)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install Inno Setup (installer builder only)
+        run: choco install innosetup --no-progress -y
+      - name: Build self-contained staged zip (mpv DLLs + yt-dlp.exe beside the exe)
+        shell: pwsh
+        run: packaging/windows/build-windows.ps1 -Output dist
+      - name: Read version
+        shell: pwsh
+        run: |
+          $v = ([regex]::Match((Get-Content Cargo.toml -Raw), '(?m)^version\s*=\s*"([^"]+)"')).Groups[1].Value
+          if (-not $v) { throw 'could not read version from Cargo.toml' }
+          "APP_VERSION=$v" >> $env:GITHUB_ENV
+          $sha = "${{ github.event.pull_request.head.sha || github.sha }}".Substring(0, 7)
+          "BUILD_SHA=$sha" >> $env:GITHUB_ENV
+      - name: Build installer
+        shell: pwsh
+        run: |
+          $repoRoot = (Get-Location).Path
+          $stage = Join-Path $repoRoot "dist\yutu-mux-$env:APP_VERSION-windows-x86_64\yutu-mux-$env:APP_VERSION-windows-x86_64"
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /DAppVersion="$env:APP_VERSION" /DStageDir="$stage" /O"dist\output" /F"YutuMux-$env:APP_VERSION-$env:BUILD_SHA-windows-x86_64-Setup" packaging\windows\YutuMux.iss
+          if ($LASTEXITCODE -ne 0) { throw 'ISCC failed' }
+      - name: Upload installer and zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: yutu-mux-${{ env.APP_VERSION }}-${{ env.BUILD_SHA }}-windows-x86_64
+          path: |
+            dist/output/*.exe
+            dist/*/*.zip
+          if-no-files-found: error
+          retention-days: 14

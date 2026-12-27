@@ -921,6 +921,9 @@ pub struct AppState {
     /// The mini player closed the main window (`main_window` is None
     /// then): no window event drives the app until it reopens.
     pub(crate) main_closed: bool,
+    /// Windows: the mini player hid the main window (off screen and
+    /// taskbar, `main_window` still set) until its Close or Open.
+    pub(crate) main_hidden: bool,
     /// The main window was maximized when the mini player closed it.
     pub(crate) main_maximized: bool,
     /// The picture-in-picture mini player window, while open.

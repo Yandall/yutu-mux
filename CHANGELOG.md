@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Fixed
+
+- Windows: songs play again when a Scoop-installed app is on PATH
+  (yt-dlp failed every song with "WinError 448") (#251).
+- Windows: the mini player's Close leaves the main window minimized
+  on the taskbar; only Open brings it to the front (#251).
+
 ## 0.4.2 - 2026-12-26
 
 ### Fixed

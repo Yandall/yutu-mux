@@ -288,6 +288,7 @@ impl AppState {
             #[cfg(target_os = "macos")]
             mac_lights_x: None,
             main_closed: false,
+            main_hidden: false,
             main_maximized: false,
             mini: None,
             mini_closing: None,

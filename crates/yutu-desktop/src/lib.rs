@@ -9,7 +9,7 @@
 //! * [`windows`] : Windows SMTC + media keys driver (souvlaki).
 //! * [`macos_notes`] : macOS integration plan (kept: design constraints).
 //! * `macos_window` : macOS-only mini player resize fix (layer gravity).
-//! * `windows_window` : Windows-only mini player rounded corners (DWM).
+//! * `windows_window` : Windows-only mini player rounded corners (DWM) and main window show/hide.
 
 /// MPRIS identity advertised on D-Bus.
 pub const MPRIS_IDENTITY: &str = "yutu-mux";
