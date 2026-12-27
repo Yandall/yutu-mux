@@ -256,14 +256,17 @@ fn parse_segments(map: Option<&serde_json::Value>) -> Vec<VideoSegment> {
 #[cfg(feature = "innertube")]
 mod net {
     use super::*;
-    use crate::raw_search::{raw_search_filtered, with_auth, SearchAuth, SearchFilterKind, ORIGIN};
+    use crate::raw_search::{
+        lookup_search_filtered, with_auth, SearchAuth, SearchFilterKind, ORIGIN,
+    };
 
     const NEXT_URL: &str = "https://music.youtube.com/youtubei/v1/next?alt=json&prettyPrint=false&key=AIzaSyC9XL3ZjWddXya6X74dJoCTL-WEYFDNX30";
     const NEXT_TIMEOUT_SECS: u64 = 15;
 
     /// The video version of `song`: YouTube Music's own counterpart
-    /// first (signed-in sessions get one, segment map included), then a
-    /// filtered video search. `Ok(None)` when the song has no video.
+    /// first (signed-in sessions get one, segment map included), then an
+    /// anonymous filtered video search (never in the account's search
+    /// history). `Ok(None)` when the song has no video.
     /// A video track is its own video version (no request).
     pub async fn find_video_version(
         song: &Track,
@@ -283,7 +286,7 @@ mod net {
             crate::song_match::primary_artist(&song.artist),
             song.title
         );
-        let found = raw_search_filtered(query.trim(), auth, SearchFilterKind::Videos).await?;
+        let found = lookup_search_filtered(query.trim(), SearchFilterKind::Videos).await?;
         Ok(best_video_match(song, &found.tracks).map(|v| VideoVersion {
             song_id: song.id.clone(),
             video_id: v.id.clone(),

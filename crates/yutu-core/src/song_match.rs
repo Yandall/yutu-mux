@@ -268,11 +268,11 @@ pub fn dedupe_foreign(rows: Vec<ForeignTrack>) -> (Vec<ForeignTrack>, usize) {
 /// Find every foreign row on YouTube Music: a song search first, then
 /// (no confident song) a general search where videos may stand in.
 /// Order is kept; rows with no confident match come back separately.
+/// Searches are anonymous so imports stay out of the search history.
 /// `on_done` runs once per row (progress).
 #[cfg(feature = "innertube")]
 pub async fn resolve_foreign<F>(
     rows: Vec<ForeignTrack>,
-    auth: &crate::raw_search::SearchAuth,
     mut on_done: F,
 ) -> (Vec<Track>, Vec<ForeignTrack>)
 where
@@ -285,9 +285,8 @@ where
     let mut missing = Vec::new();
     let mut results = stream::iter(rows.into_iter().map(|row| async move {
         let query = foreign_query(&row);
-        let song = crate::raw_search::raw_search_filtered(
+        let song = crate::raw_search::lookup_search_filtered(
             &query,
-            auth,
             crate::raw_search::SearchFilterKind::Songs,
         )
         .await
@@ -295,7 +294,7 @@ where
         .and_then(|all| best_foreign_match(&row, &all.tracks, false).cloned());
         let hit = match song {
             Some(song) => Some(song),
-            None => crate::raw_search::raw_search_all(&query, auth)
+            None => crate::raw_search::lookup_search_all(&query)
                 .await
                 .ok()
                 .and_then(|all| best_foreign_match(&row, &all.tracks, true).cloned()),
@@ -320,12 +319,9 @@ where
 /// flight at once, order kept). Songs pass through untouched, and a
 /// failed or weak search keeps the video. Returns the new list plus the
 /// number of swaps. `on_done` runs once per video searched (progress).
+/// Searches are anonymous so imports stay out of the search history.
 #[cfg(feature = "innertube")]
-pub async fn resolve_song_versions<F>(
-    tracks: Vec<Track>,
-    auth: &crate::raw_search::SearchAuth,
-    mut on_done: F,
-) -> (Vec<Track>, usize)
+pub async fn resolve_song_versions<F>(tracks: Vec<Track>, mut on_done: F) -> (Vec<Track>, usize)
 where
     F: FnMut(usize, usize),
 {
@@ -344,9 +340,8 @@ where
             return (t, None);
         }
         let query = song_query(&t);
-        let found = crate::raw_search::raw_search_filtered(
+        let found = crate::raw_search::lookup_search_filtered(
             &query,
-            auth,
             crate::raw_search::SearchFilterKind::Songs,
         )
         .await
@@ -773,11 +768,8 @@ mod tests {
             true,
         );
         let song = t("keep", "Some Song", "Someone", 200, false);
-        let (out, swapped) = rt.block_on(resolve_song_versions(
-            vec![song.clone(), video],
-            &crate::raw_search::SearchAuth::anonymous(),
-            |_, _| {},
-        ));
+        let (out, swapped) =
+            rt.block_on(resolve_song_versions(vec![song.clone(), video], |_, _| {}));
         eprintln!("{out:#?}");
         assert_eq!(swapped, 1);
         assert_eq!(out[0], song);

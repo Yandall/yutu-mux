@@ -12,7 +12,7 @@ The synced video beside the song. Read before changing this area.
   `video_surface.rs`) that follows the song clock (`sync_step`: speed
   nudge, seek past `HARD_SYNC_SECS`), so switching is instant and never
   cuts the sound. Lookup: the signed-in `next` counterpart (segment
-  map) first, else a Videos-filter search (`best_video_match`) lined
+  map) first, else an anonymous Videos-filter search (`best_video_match`) lined
   up by ear (`align::best_offset`, unsure means offset 0). Looked up
   and buffered only while Now Playing or a video window shows; a new
   song drops it. googlevideo trickles open-ended GETs, so mpv reads
