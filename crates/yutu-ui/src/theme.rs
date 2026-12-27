@@ -301,9 +301,17 @@ pub(crate) fn window_fill() -> iced::Color {
 }
 
 /// The docked panel color, see-through over a live backdrop (floating
-/// panels, menus and dialogs stay opaque).
+/// panels, menus, dialogs and cards stay opaque).
 pub(crate) fn panel_fill() -> iced::Color {
     live_backdrop().map_or(tk().panel, |b| tk().panel.scale_alpha(backdrop_alphas(b).1))
+}
+
+/// The player bar color, see-through like the docked panels over a
+/// live backdrop.
+pub(crate) fn player_bar_fill() -> iced::Color {
+    live_backdrop().map_or(tk().player_bar, |b| {
+        tk().player_bar.scale_alpha(backdrop_alphas(b).1)
+    })
 }
 
 pub(crate) fn app_bg(_: &iced::Theme) -> iced::widget::container::Style {
@@ -460,12 +468,8 @@ pub(crate) fn page_backdrop_veil(
     floor: f32,
 ) -> impl Fn(&iced::Theme) -> iced::widget::container::Style {
     move |_| {
-        // Over a live backdrop the band ends in the see-through window
-        // fill, so it still melts into the page.
-        let end = window_fill();
-        let k = live_backdrop().map_or(1.0, |b| backdrop_alphas(b).0);
         let at = |a: f32| iced::Color {
-            a: floor.max(a) * k,
+            a: floor.max(a),
             ..tk().window
         };
         iced::widget::container::Style {
@@ -474,8 +478,8 @@ pub(crate) fn page_backdrop_veil(
                     .add_stop(0.0, at(0.30))
                     .add_stop(0.4, at(0.60))
                     .add_stop(0.7, at(0.90))
-                    .add_stop(0.88, end)
-                    .add_stop(1.0, end),
+                    .add_stop(0.88, tk().window)
+                    .add_stop(1.0, tk().window),
             ))),
             // Window-level band: square edges, the panels cover the sides.
             ..Default::default()
@@ -728,7 +732,7 @@ pub(crate) fn search_inner_input(
 
 pub(crate) fn player_bg(_: &iced::Theme) -> iced::widget::container::Style {
     iced::widget::container::Style {
-        background: Some(iced::Background::Color(tk().player_bar)),
+        background: Some(iced::Background::Color(player_bar_fill())),
         border: outlined(tk().shape.card),
         ..Default::default()
     }

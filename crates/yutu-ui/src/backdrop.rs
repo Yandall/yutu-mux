@@ -20,8 +20,10 @@
 //! - The backdrop is asked for again when the main window reopens
 //!   (mini player hand back) and when the theme switches light/dark
 //!   (the material and title bar follow it).
-//! - Floating panels, menus, dialogs and the player bar stay opaque.
-//!   Music video full screen keeps the window opaque.
+//! - The window, docked panels and player bar thin out; the page glow
+//!   and a theme picture yield to the material. Floating panels, menus,
+//!   dialogs and cards stay opaque. Music video full screen keeps the
+//!   window opaque.
 
 #[allow(unused_imports)]
 use super::*;
@@ -188,6 +190,7 @@ mod tests {
         s.set_window_backdrop(WindowBackdrop::Mica);
         assert_eq!(window_fill(), tk().window);
         assert_eq!(panel_fill(), tk().panel);
+        assert_eq!(player_bar_fill(), tk().player_bar);
         assert_eq!(s.main_theme().to_string(), s.theme().to_string());
 
         s.backdrop_applied(WindowBackdrop::Mica, true);
@@ -195,6 +198,10 @@ mod tests {
         assert!(window_fill().a < tk().window.a);
         assert!(panel_fill().a < tk().panel.a);
         assert!(window_fill().a < panel_fill().a, "panels read as layers");
+        assert!(player_bar_fill().a < tk().player_bar.a);
+        // The page glow yields to the material (its fade would leave
+        // the band's edge showing over a see-through window).
+        assert!(s.page_backdrop_layer().is_none());
         assert_eq!(s.main_theme().to_string(), BACKDROP_THEME);
         // Music video full screen keeps the window opaque.
         s.video.fullscreen = true;

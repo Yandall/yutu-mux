@@ -82,11 +82,14 @@ Theme data, tokens, style sections, classic skins. Read before changing this are
   `DWMWA_USE_IMMERSIVE_DARK_MODE` from the theme's light flag);
   only then (`Message::BackdropApplied`) the main window gets the
   `BACKDROP_THEME` name, the daemon style (`window_style`) clears it
-  see-through and `window_fill` / `panel_fill` thin the window and
-  docked panels (`backdrop_alphas`: Acrylic keeps more for legibility).
-  A theme background picture yields to the backdrop. Floating panels,
-  menus, dialogs, the player bar and music video full screen stay
-  opaque. A refusal keeps the opaque look and Settings shows the
+  see-through and `window_fill` / `panel_fill` / `player_bar_fill`
+  thin the window, docked panels and player bar (`backdrop_alphas`:
+  Acrylic keeps more for legibility). The page glow and a theme
+  background picture yield to the backdrop. Floating panels, menus,
+  dialogs, cards and music video full screen stay opaque. winit leaves
+  the GDI redirection surface unpainted (it showed as a light gray
+  sheet over the material): while live, `apply_backdrop` gives the
+  window class a black brush, see-through under the extended frame. A refusal keeps the opaque look and Settings shows the
   version note. Asked again on main window reopen and light/dark
   switches (`backdrop_sync`), never per frame. The mini player is
   unchanged (still opaque on Windows).

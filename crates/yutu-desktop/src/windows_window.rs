@@ -14,6 +14,11 @@
 //!   window created transparent; the UI then clears to a see-through
 //!   color. Windows before 11 22H2 refuse the attribute and the caller
 //!   keeps the window opaque.
+//! - Under the DirectComposition visual the window still has its GDI
+//!   redirection surface, which winit never paints (no class brush):
+//!   it showed as a light gray sheet over the material. While a
+//!   backdrop is live the class brush is black, which DWM treats as
+//!   see-through once the frame covers the client area.
 
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use windows::Win32::Foundation::{BOOL, HWND};
@@ -91,7 +96,30 @@ pub fn apply_backdrop<W: HasWindowHandle + ?Sized>(
     };
     // SAFETY: as in `set_attr`; `margins` lives across the call.
     let _ = unsafe { DwmExtendFrameIntoClientArea(hwnd, &margins) };
+    clear_redirection_surface(hwnd, live);
     live
+}
+
+/// Paint the GDI redirection surface black (see-through under the
+/// extended frame) while a backdrop is live, and give the class back
+/// its empty brush once it is off. The brush belongs to winit's window
+/// class (the mini player and video windows share it); their content
+/// is opaque, so it only ever shows in a resize gap.
+fn clear_redirection_surface(hwnd: HWND, live: bool) {
+    use windows::Win32::Graphics::Gdi::{GetStockObject, InvalidateRect, BLACK_BRUSH};
+    use windows::Win32::UI::WindowsAndMessaging::{SetClassLongPtrW, GCLP_HBRBACKGROUND};
+    // SAFETY: `hwnd` is live for the caller's borrow; a stock brush is
+    // never freed, and 0 is "no brush" (winit's own class value).
+    unsafe {
+        let brush = if live {
+            GetStockObject(BLACK_BRUSH).0
+        } else {
+            0
+        };
+        let _ = SetClassLongPtrW(hwnd, GCLP_HBRBACKGROUND, brush);
+        // Repaint with erase so the surface takes the new brush now.
+        let _ = InvalidateRect(hwnd, None, true);
+    }
 }
 
 /// How [`show`] puts a window on screen.
