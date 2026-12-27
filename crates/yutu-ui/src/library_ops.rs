@@ -2308,7 +2308,15 @@ impl AppState {
             self.image_sweep.touch();
         }
         let mut task = self.dispatch(message);
+        let verse_was = self.verse_at.clone();
         self.verse_sync();
+        // The drawer scroll follows on the same update the highlight
+        // moves: the position also advances outside the 500ms Tick (the
+        // karaoke frame clock), and waiting for the Tick left the scroll
+        // trailing the highlight, then catching up in a jump.
+        if self.verse_at != verse_was {
+            task = iced::Task::batch([task, self.lyric_follow_task()]);
+        }
         // The spectrum analyzer runs only while the Winamp skin shows it.
         if let Some(audio) = &self.audio {
             audio.set_meter(self.mini.is_some_and(|m| m.classic) && self.classic.is_some());
