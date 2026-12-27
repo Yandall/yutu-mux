@@ -11,9 +11,11 @@ The second, always-on-top pill window. Read before changing this area.
   the main one: opening it **closes** the main window
   (`close_main_for_mini`, `main_closed`; never minimize or hide:
   Wayland can do neither), all app state stays. Windows only
-  (`MiniPlatform::minimizes_main`): the main window minimizes instead,
-  since a reopened window always comes up in front there; Close then
-  leaves it minimized and Open restores and focuses it. Open
+  (`MiniPlatform::hides_main`, `main_hidden`): the main window is
+  hidden instead (off screen and taskbar, Win32 `ShowWindow` in
+  `yutu_desktop::windows_window`), since a reopened window always
+  comes up in front there; Close shows it minimized and unfocused,
+  Open shows and focuses it. Open
   (`restore_from_mini`) closes the mini and reopens the main window
   (same size, maximized state, position where clients may place
   windows); the mini's Close (`close_mini_behind`, also a mini

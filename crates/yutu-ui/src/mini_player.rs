@@ -10,8 +10,9 @@
 //!     closes the main window (never minimize or hide: Wayland can
 //!     restore neither), app state stays. Open and Close both reopen
 //!     it, so the app is never left windowless. Windows only: the main
-//!     window minimizes instead ([`MiniPlatform::minimizes_main`]), so
-//!     Close leaves it minimized on the taskbar.
+//!     window is hidden instead ([`MiniPlatform::hides_main`]: off the
+//!     screen and the taskbar, so it cannot come back while the mini
+//!     player is up); Close puts it back minimized and unfocused.
 //!   - Close reopens the main window without raising it (macOS hands
 //!     activation to the app behind it and waits for that first, see
 //!     [`MiniPlatform::yield_on_close`]); Open brings it forward.
@@ -400,11 +401,12 @@ impl MiniPlatform {
         self == Self::Windows
     }
 
-    /// Windows: the main window minimizes while the mini player is up
-    /// instead of closing. A reopened window always comes up in front
-    /// there, so Close would raise it; a minimized one stays on the
-    /// taskbar until Open (or the taskbar button) restores it.
-    pub(crate) fn minimizes_main(self) -> bool {
+    /// Windows: the main window is hidden (screen and taskbar) while
+    /// the mini player is up instead of closing: a reopened window
+    /// always comes up in front there, so Close would raise it. Close
+    /// shows it minimized without focus (back on the taskbar), Open
+    /// shows and focuses it.
+    pub(crate) fn hides_main(self) -> bool {
         self == Self::Windows
     }
 
@@ -444,6 +446,15 @@ impl MiniPlatform {
     pub(crate) fn client_positions(self) -> bool {
         matches!(self, Self::X11 | Self::MacOs | Self::Windows)
     }
+}
+
+/// How the main window comes back or goes away on Windows
+/// ([`MiniPlatform::hides_main`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MainShow {
+    Hidden,
+    MinimizedInactive,
+    Shown,
 }
 
 /// Hyprland: the mini window's top-left in layout coordinates.
@@ -1243,9 +1254,9 @@ impl AppState {
         // once the mini one is up (after Hyprland centered it on the
         // main window). Closed, not minimized or hidden: Wayland can
         // neither restore a minimized window nor hide one. Windows
-        // minimizes it instead (`minimizes_main`).
-        let stand_in = if platform.minimizes_main() {
-            self.minimize_main_for_mini()
+        // hides it instead (`hides_main`).
+        let stand_in = if platform.hides_main() {
+            self.hide_main_for_mini()
         } else {
             self.close_main_for_mini()
         };
@@ -1297,6 +1308,8 @@ impl AppState {
         let close = self.close_mini_player();
         if self.main_closed {
             close.chain(self.reopen_main_window())
+        } else if self.main_hidden {
+            close.chain(self.unhide_main(false))
         } else {
             close
         }
@@ -1527,6 +1540,8 @@ impl AppState {
         let close = self.close_mini_player();
         let show = if self.main_closed {
             self.reopen_main_window()
+        } else if self.main_hidden {
+            self.unhide_main(true)
         } else {
             self.focus_main_window(platform.is_some_and(MiniPlatform::hyprland))
         };
@@ -1539,6 +1554,8 @@ impl AppState {
     pub(crate) fn show_main_window(&mut self) -> iced::Task<Message> {
         if self.main_closed {
             self.reopen_main_window()
+        } else if self.main_hidden {
+            self.unhide_main(true)
         } else {
             self.focus_main_window(MiniPlatform::detect().hyprland())
         }
@@ -1558,11 +1575,51 @@ impl AppState {
         })
     }
 
-    /// Windows: minimize the main window while the mini player stands
-    /// in for it (Close leaves it so, Open restores it).
-    fn minimize_main_for_mini(&self) -> iced::Task<Message> {
-        self.main_window
-            .map_or_else(iced::Task::none, |main| iced::window::minimize(main, true))
+    /// Windows: hide the main window while the mini player stands in
+    /// for it (Close shows it minimized, Open shows and focuses it).
+    fn hide_main_for_mini(&mut self) -> iced::Task<Message> {
+        if self.main_window.is_none() {
+            return iced::Task::none();
+        }
+        self.main_hidden = true;
+        self.main_show(MainShow::Hidden)
+    }
+
+    /// Windows: bring back the main window the mini player hid,
+    /// minimized and unfocused (Close) or shown and focused (Open).
+    fn unhide_main(&mut self, focus: bool) -> iced::Task<Message> {
+        self.main_hidden = false;
+        if focus {
+            self.main_show(MainShow::Shown)
+                .chain(self.focus_main_window(false))
+        } else {
+            self.main_show(MainShow::MinimizedInactive)
+        }
+    }
+
+    /// Windows: `ShowWindow` on the main window (nothing elsewhere).
+    fn main_show(&self, how: MainShow) -> iced::Task<Message> {
+        let Some(main) = self.main_window else {
+            return iced::Task::none();
+        };
+        #[cfg(target_os = "windows")]
+        {
+            use yutu_desktop::windows_window::{self as ww, Show};
+            let how = match how {
+                MainShow::Hidden => Show::Hidden,
+                MainShow::MinimizedInactive => Show::MinimizedInactive,
+                MainShow::Shown => Show::Shown,
+            };
+            iced::window::run(main, move |w| {
+                ww::show(w, how);
+            })
+            .discard()
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            let _ = (main, how);
+            iced::Task::none()
+        }
     }
 
     /// Open the main window again where it was: same size and
@@ -1710,6 +1767,9 @@ impl AppState {
             self.mini = None;
             if self.main_closed {
                 return self.reopen_main_window();
+            }
+            if self.main_hidden {
+                return self.unhide_main(false);
             }
         }
         iced::Task::none()

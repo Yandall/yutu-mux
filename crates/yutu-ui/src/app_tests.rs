@@ -14911,7 +14911,7 @@ fn mini_player_closes_the_main_window_and_open_brings_it_back() {
 }
 
 #[test]
-fn windows_mini_player_minimizes_the_main_window_and_close_keeps_it_so() {
+fn windows_mini_player_hides_the_main_window_and_close_keeps_it_minimized() {
     use crate::mini_player::MiniPlatform;
     let mut s = test_state();
     let main = iced::window::Id::unique();
@@ -14919,19 +14919,30 @@ fn windows_mini_player_minimizes_the_main_window_and_close_keeps_it_so() {
     s.window = Some(iced::Size::new(1000.0, 700.0));
     let _ = s.open_mini_player_on(MiniPlatform::Windows);
     assert!(s.mini.is_some());
-    // Minimized, not closed: the same window stays.
-    assert!(!s.main_closed);
+    // Hidden, not closed: the same window stays, out of reach.
+    assert!(s.main_hidden && !s.main_closed);
     assert_eq!(s.main_window, Some(main));
-    // Close: only the mini player goes, no new main window opens.
+    // Close: only the mini player goes; the main window comes back
+    // minimized (no new window).
     let _ = s.update(Message::MiniClose);
     assert!(s.mini.is_none());
-    assert!(!s.main_closed);
+    assert!(!s.main_hidden && !s.main_closed);
     assert_eq!(s.main_window, Some(main));
-    // Open: the same window comes back (restored and focused).
+    // Open: the same window comes back shown and focused.
     let _ = s.open_mini_player_on(MiniPlatform::Windows);
+    assert!(s.main_hidden);
     let _ = s.update(Message::MiniRestore);
-    assert!(s.mini.is_none());
+    assert!(s.mini.is_none() && !s.main_hidden);
     assert_eq!(s.main_window, Some(main));
+    // Closed from outside (Alt+F4): back minimized, like Close.
+    let _ = s.open_mini_player_on(MiniPlatform::Windows);
+    let mini = s.mini.unwrap().id;
+    let _ = s.update(Message::WindowClosed(mini));
+    assert!(s.mini.is_none() && !s.main_hidden);
+    // A second launch (or `ctl show`) shows it, the mini stays up.
+    let _ = s.open_mini_player_on(MiniPlatform::Windows);
+    let _ = s.update(Message::ShowMainWindow);
+    assert!(s.mini.is_some() && !s.main_hidden);
 }
 
 #[test]

@@ -125,6 +125,7 @@ impl AppState {
             && self.animations_enabled
             && self.main_focused
             && !self.main_closed
+            && !self.main_hidden
             && !self.paused
             && self.loading_track.is_none()
             && self.drawer_anim < 1.0
