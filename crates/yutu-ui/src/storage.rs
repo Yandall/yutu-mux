@@ -545,6 +545,18 @@ pub(crate) fn load_scrobble_secret(account: &str) -> Option<String> {
     }
 }
 
+/// Delete the keychain entries Last.fm support left behind, on a
+/// background thread (a slow keychain never holds up launch). Hermetic
+/// under test.
+pub(crate) fn forget_legacy_lastfm_secrets() {
+    #[cfg(not(test))]
+    std::thread::spawn(|| {
+        for account in yutu_core::LEGACY_LASTFM_SECRETS {
+            let _ = yutu_core::delete_secret(account);
+        }
+    });
+}
+
 /// Save one scrobble secret, hermetic under test (see
 /// [`load_scrobble_secret`]): unit builds report success without writing.
 pub(crate) fn save_scrobble_secret(account: &str, value: &str) -> Result<(), String> {

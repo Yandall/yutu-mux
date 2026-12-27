@@ -295,11 +295,7 @@ playlist-sync-stopped = { $title } artık yalnızca bu cihazda. YouTube Music'te
 upload-needs-signin = Yükleme başarısız oldu: önce oturum açın.
 uploading-playlist = YouTube Music'e yükleniyor: { $title }…
 enable-scrobbling = Scrobbling'i etkinleştir
-scrobble-user-placeholder = Görünen ad (bilgi amaçlı)…
 scrobble-lb-placeholder = ListenBrainz jetonu…
-scrobble-fm-key-placeholder = Last.fm API anahtarı…
-scrobble-fm-secret-placeholder = Last.fm paylaşılan gizli anahtarı…
-scrobble-fm-sk-placeholder = Last.fm oturum anahtarı…
 
 ## Settings
 
@@ -334,7 +330,7 @@ theme-warnings = Bu temanın dosyasında atlananlar:
 animations-section = Animasyonlar
 enable-animations = Animasyonları etkinleştir
 animation-duration = Animasyon süresi: { $ms } ms
-scrobbling-section = Scrobbling
+connections-section = Bağlantılar
 lyrics-section = Şarkı sözleri
 lyrics-back-to-autoscroll = Otomatik kaydırmaya dön
 lyrics-romaji = Japonca sözlerin altında romaji göster

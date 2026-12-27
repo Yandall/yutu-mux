@@ -295,11 +295,7 @@ playlist-sync-stopped = { $title } 现在只保存在此设备上。YouTube Musi
 upload-needs-signin = 上传失败：请先登录。
 uploading-playlist = 正在将 { $title } 上传到 YouTube Music…
 enable-scrobbling = 启用 Scrobble
-scrobble-user-placeholder = 显示名称（仅供参考）…
 scrobble-lb-placeholder = ListenBrainz 令牌…
-scrobble-fm-key-placeholder = Last.fm API 密钥…
-scrobble-fm-secret-placeholder = Last.fm 共享密钥…
-scrobble-fm-sk-placeholder = Last.fm 会话密钥…
 
 ## Settings
 
@@ -334,7 +330,7 @@ theme-warnings = 此主题文件中已跳过的内容：
 animations-section = 动画
 enable-animations = 启用动画
 animation-duration = 动画时长：{ $ms } 毫秒
-scrobbling-section = Scrobble
+connections-section = 连接
 lyrics-section = 歌词
 lyrics-back-to-autoscroll = 返回自动滚动
 lyrics-romaji = 在日语歌词下方显示 romaji

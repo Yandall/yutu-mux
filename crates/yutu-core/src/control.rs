@@ -145,6 +145,8 @@ pub enum Command {
     ReportPlays(Option<bool>),
     /// Hide explicit songs (`None` toggles).
     HideExplicit(Option<bool>),
+    /// Scrobbling switch (`None` toggles).
+    Scrobble(Option<bool>),
     /// Discord Rich Presence (`None` toggles).
     Discord(Option<bool>),
     /// Autoplay: related songs after the queue (`None` toggles).
@@ -216,7 +218,7 @@ pub enum HomeArg {
 #[derive(Debug, Clone, PartialEq)]
 pub enum SettingsArg {
     /// Open the dialog, on a section by name when given (`account`,
-    /// `playback`, `lyrics`, `appearance`, `language`, `scrobbling`,
+    /// `playback`, `lyrics`, `appearance`, `language`, `connections`,
     /// `about`).
     Open(Option<String>),
     /// Open the dialog and search its settings for this text.
@@ -393,7 +395,7 @@ UI:
   queue-panel [on|off]     queue panel
   escape                   close menus, dialogs and drawers
   settings [section|close] settings dialog (account|playback|lyrics|
-                           appearance|language|scrobbling|about)
+                           appearance|language|connections|about)
   settings search <text>   open settings filtered by a search
   account-menu [on|off]    the header's account menu (toggle or set)
   resize <w> <h>           resize the window (logical px; Hyprland: float first)
@@ -417,6 +419,7 @@ UI:
   home reload                        fetch the YouTube Music home again
   home chip <name|off>               pick a home mood chip (off: plain feed)
   hide-explicit [on|off]             hide songs marked explicit (E)
+  scrobble [on|off]                  scrobble to ListenBrainz
   discord [on|off]                   show the song on your Discord profile
   theme [list]                       themes and the current pick
   theme set <id|system>              pick a theme (system: follow the OS)
@@ -703,6 +706,7 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
             },
         ),
         "hide-explicit" => Command::HideExplicit(on_off(args.get(1))?),
+        "scrobble" => Command::Scrobble(on_off(args.get(1))?),
         "discord" => Command::Discord(on_off(args.get(1))?),
         "settings" => Command::Settings(
             match args.get(1).map(|s| s.to_ascii_lowercase()).as_deref() {
@@ -1352,6 +1356,10 @@ mod tests {
             Ok(Command::ReportPlays(None))
         );
         assert_eq!(
+            parse_command(&words("scrobble on")),
+            Ok(Command::Scrobble(Some(true)))
+        );
+        assert_eq!(
             parse_command(&words("hide-explicit on")),
             Ok(Command::HideExplicit(Some(true)))
         );
@@ -1531,6 +1539,7 @@ mod tests {
             "home reload",
             "home chip",
             "hide-explicit",
+            "scrobble",
             "discord",
             "log-volume",
             "autoplay",

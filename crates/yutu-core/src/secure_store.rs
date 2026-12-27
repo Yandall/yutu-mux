@@ -30,15 +30,13 @@ pub const COOKIE_ACCOUNT: &str = "cookie-session";
 /// Stable keychain identities for scrobbling credentials (same service,
 /// one entry each; do not rename).
 pub const SCROBBLE_LB_TOKEN: &str = "scrobble-listenbrainz-token";
-/// Stable keychain identities for scrobbling credentials (same service,
-/// one entry each; do not rename).
-pub const SCROBBLE_FM_KEY: &str = "scrobble-lastfm-key";
-/// Stable keychain identities for scrobbling credentials (same service,
-/// one entry each; do not rename).
-pub const SCROBBLE_FM_SECRET: &str = "scrobble-lastfm-secret";
-/// Stable keychain identities for scrobbling credentials (same service,
-/// one entry each; do not rename).
-pub const SCROBBLE_FM_SK: &str = "scrobble-lastfm-sk";
+/// Keychain entries Last.fm support left behind (removed): deleted once
+/// at launch, never written.
+pub const LEGACY_LASTFM_SECRETS: [&str; 3] = [
+    "scrobble-lastfm-key",
+    "scrobble-lastfm-secret",
+    "scrobble-lastfm-sk",
+];
 
 /// Where the session landed (honest status, never the secret).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -458,6 +456,6 @@ mod tests {
         assert!(!err.contains("tok123"));
         assert!(load_secret(SCROBBLE_LB_TOKEN).is_err());
         assert!(delete_secret(SCROBBLE_LB_TOKEN).is_ok());
-        assert!(save_secret(SCROBBLE_FM_SK, "   ").is_err());
+        assert!(save_secret(SCROBBLE_LB_TOKEN, "   ").is_err());
     }
 }

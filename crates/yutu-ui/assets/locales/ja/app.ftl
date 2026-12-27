@@ -295,11 +295,7 @@ playlist-sync-stopped = { $title } はこのデバイスにのみ保存される
 upload-needs-signin = アップロードに失敗しました。先にログインしてください。
 uploading-playlist = { $title } を YouTube Music にアップロードしています…
 enable-scrobbling = Scrobble を有効にする
-scrobble-user-placeholder = 表示名（参考情報）…
 scrobble-lb-placeholder = ListenBrainz トークン…
-scrobble-fm-key-placeholder = Last.fm API キー…
-scrobble-fm-secret-placeholder = Last.fm 共有シークレット…
-scrobble-fm-sk-placeholder = Last.fm セッションキー…
 
 ## Settings
 
@@ -334,7 +330,7 @@ theme-warnings = このテーマファイルでスキップされた項目：
 animations-section = アニメーション
 enable-animations = アニメーションを有効にする
 animation-duration = アニメーションの長さ：{ $ms } ms
-scrobbling-section = Scrobble
+connections-section = 連携
 lyrics-section = 歌詞
 lyrics-back-to-autoscroll = 自動スクロールに戻る
 lyrics-romaji = 日本語の歌詞の下に romaji を表示

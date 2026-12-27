@@ -295,11 +295,7 @@ playlist-sync-stopped = { $title } sekarang hanya ada di perangkat ini. Salinan 
 upload-needs-signin = Upload gagal: login terlebih dahulu.
 uploading-playlist = Mengupload { $title } ke YouTube Music…
 enable-scrobbling = Aktifkan scrobbling
-scrobble-user-placeholder = Nama tampilan (informasi)…
 scrobble-lb-placeholder = Token ListenBrainz…
-scrobble-fm-key-placeholder = Kunci API Last.fm…
-scrobble-fm-secret-placeholder = Shared secret Last.fm…
-scrobble-fm-sk-placeholder = Kunci sesi Last.fm…
 
 ## Settings
 
@@ -334,7 +330,7 @@ theme-warnings = Dilewati di file tema ini:
 animations-section = Animasi
 enable-animations = Aktifkan animasi
 animation-duration = Durasi animasi: { $ms } md
-scrobbling-section = Scrobbling
+connections-section = Koneksi
 lyrics-section = Lirik
 lyrics-back-to-autoscroll = Kembali ke gulir otomatis
 lyrics-romaji = Tampilkan romaji di bawah lirik Jepang

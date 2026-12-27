@@ -1,103 +1,115 @@
-//! Scrobbling payload builders plus optional network submission.
+//! ListenBrainz scrobbling: payload builders plus optional network
+//! submission.
 //!
-//! Covers two targets:
-//! - Last.fm Audioscrobbler 2.0 (`track.scrobble`): parameter signing via
-//!   `api_sig` (md5 of sorted `key+value` concat + shared secret).
-//! - ListenBrainz `submit-listens`: JSON body shape (`listen_type: single`).
-//!
-//! All constructors are pure and always available. Network submission lives
-//! behind the `submit` cargo feature (`submit_lastfm_scrobble`,
-//! `submit_listenbrainz_listen`) so unit tests never touch the network unless
-//! explicitly run as ignored live tests with credentials.
+//! `submit-listens` takes `single` listens (after real listening) and
+//! `playing_now` announcements; the latter asks for the recording's
+//! `recording_msid`, which love/hate feedback can use directly. Other
+//! songs are matched by artist and title (`metadata/lookup`) to a
+//! MusicBrainz recording id. Every request names the app in its
+//! User-Agent, as ListenBrainz asks. All constructors are pure and always
+//! available. Network submission lives behind the `submit` cargo feature
+//! so unit tests never touch the network unless explicitly run as ignored
+//! live tests with a token.
 
-use std::collections::BTreeMap;
-
-use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-
-/// Last.fm Audioscrobbler 2.0 endpoint.
-pub const LASTFM_API_URL: &str = "https://ws.audioscrobbler.com/2.0/";
 
 /// ListenBrainz `submit-listens` endpoint.
 pub const LISTENBRAINZ_SUBMIT_URL: &str = "https://api.listenbrainz.org/1/submit-listens";
 
-/// One play to scrobble.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Scrobble {
-    pub artist: String,
-    pub track: String,
-    pub timestamp_unix: i64,
-    pub album: Option<String>,
+/// ListenBrainz love/hate endpoint.
+pub const LISTENBRAINZ_FEEDBACK_URL: &str =
+    "https://api.listenbrainz.org/1/feedback/recording-feedback";
+
+/// ListenBrainz artist + title to MusicBrainz recording lookup.
+pub const LISTENBRAINZ_LOOKUP_URL: &str = "https://api.listenbrainz.org/1/metadata/lookup/";
+
+/// User-Agent for every ListenBrainz request (generic, no contact data).
+pub const LISTENBRAINZ_USER_AGENT: &str = concat!("yutu-mux/", env!("CARGO_PKG_VERSION"));
+
+/// Which recording a love/hate applies to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LbRecording {
+    /// ListenBrainz's own id (from a `playing_now` reply).
+    Msid(String),
+    /// MusicBrainz recording id (from `metadata/lookup`).
+    Mbid(String),
 }
 
-impl Scrobble {
-    pub fn new(artist: &str, track: &str, timestamp_unix: i64, album: Option<&str>) -> Self {
-        Self {
-            artist: artist.to_owned(),
-            track: track.to_owned(),
-            timestamp_unix,
-            album: album.map(str::to_owned),
+/// Love/hate body: `score` is 1 (love), -1 (hate) or 0 (clear).
+pub fn build_feedback_payload(recording: &LbRecording, score: i8) -> Value {
+    let score = score.clamp(-1, 1);
+    match recording {
+        LbRecording::Msid(id) => json!({ "recording_msid": id, "score": score }),
+        LbRecording::Mbid(id) => json!({ "recording_mbid": id, "score": score }),
+    }
+}
+
+/// The `recording_msid` in a `playing_now` reply, wherever it sits (the
+/// docs name the field but not its place).
+pub fn find_recording_msid(reply: &Value) -> Option<String> {
+    match reply {
+        Value::Object(map) => {
+            if let Some(Value::String(id)) = map.get("recording_msid") {
+                if !id.is_empty() {
+                    return Some(id.clone());
+                }
+            }
+            map.values().find_map(find_recording_msid)
+        }
+        Value::Array(items) => items.iter().find_map(find_recording_msid),
+        _ => None,
+    }
+}
+
+/// The recording MBID in a `metadata/lookup` reply; `None` when nothing
+/// matched (an empty object, or a missing/empty/null id).
+pub fn parse_lookup_mbid(reply: &Value) -> Option<String> {
+    reply
+        .get("recording_mbid")
+        .and_then(Value::as_str)
+        .filter(|id| !id.is_empty())
+        .map(str::to_owned)
+}
+
+/// Artist name as ListenBrainz knows it: YouTube's auto-generated
+/// `Artist - Topic` channels lose the suffix.
+pub fn clean_artist(artist: &str) -> String {
+    let a = artist.trim();
+    a.strip_suffix(" - Topic").unwrap_or(a).trim().to_owned()
+}
+
+/// Scrobble eligibility (the common scrobbling rule ListenBrainz
+/// recommends): the track is longer than 30 s and was heard for half its
+/// length or 4 minutes, whichever comes first. An unknown length (0)
+/// waits the full 4 minutes.
+pub fn should_scrobble(duration_secs: f64, listened_secs: f64) -> bool {
+    if duration_secs > 0.0 && duration_secs <= 30.0 {
+        return false;
+    }
+    let threshold = if duration_secs > 0.0 {
+        (duration_secs / 2.0).min(240.0)
+    } else {
+        240.0
+    };
+    listened_secs >= threshold
+}
+
+fn listen_metadata(artist: &str, track: &str, album: Option<&str>) -> Value {
+    let artist = clean_artist(artist);
+    let mut metadata = serde_json::Map::new();
+    metadata.insert("artist_name".to_owned(), json!(artist));
+    metadata.insert("artist_names".to_owned(), json!([artist]));
+    metadata.insert("track_name".to_owned(), json!(track.trim()));
+    if let Some(album) = album {
+        if !album.trim().is_empty() {
+            metadata.insert("release_name".to_owned(), json!(album.trim()));
         }
     }
-}
-
-/// Last.fm `api_sig`: md5 hex (lowercase) of the concatenation of every
-/// `key + value` in byte-sorted key order, with the shared `secret` appended.
-///
-/// `params` must NOT already contain `api_sig` or `format`; callers pass the
-/// exact map that will be sent (minus the signature itself).
-/// `BTreeMap` iteration is already sorted, which is what makes the signature
-/// deterministic regardless of insertion order.
-pub fn api_sig(params: &BTreeMap<String, String>, secret: &str) -> String {
-    let mut buf = String::new();
-    for (k, v) in params.iter() {
-        buf.push_str(k);
-        buf.push_str(v);
-    }
-    buf.push_str(secret);
-    format!("{:x}", md5::compute(buf.as_bytes()))
-}
-
-/// Build the signed `track.scrobble` parameter map (ready to POST as
-/// `application/x-www-form-urlencoded`).
-///
-/// Includes `method=track.scrobble`, `api_key`, `sk` (session key), `artist`,
-/// `track`, `timestamp`, and `album` when present/non-empty, then computes
-/// `api_sig` over all of those and inserts it under the `api_sig` key.
-///
-/// NOTE: the task sketch lists `(scrobble, api_key, sk)`; `secret` is an
-/// extra required argument because the signature cannot be computed without
-/// the shared API secret.
-pub fn build_scrobble_params(
-    scrobble: &Scrobble,
-    api_key: &str,
-    sk: &str,
-    secret: &str,
-) -> BTreeMap<String, String> {
-    let mut params = BTreeMap::new();
-    params.insert("method".to_owned(), "track.scrobble".to_owned());
-    params.insert("api_key".to_owned(), api_key.to_owned());
-    params.insert("sk".to_owned(), sk.to_owned());
-    params.insert("artist".to_owned(), scrobble.artist.clone());
-    params.insert("track".to_owned(), scrobble.track.clone());
-    params.insert("timestamp".to_owned(), scrobble.timestamp_unix.to_string());
-    if let Some(album) = scrobble.album.as_deref() {
-        if !album.is_empty() {
-            params.insert("album".to_owned(), album.to_owned());
-        }
-    }
-    let sig = api_sig(&params, secret);
-    params.insert("api_sig".to_owned(), sig);
-    params
-}
-
-/// Scrobble eligibility: `played_secs >= min(240, duration_secs / 2)`.
-///
-/// This mirrors the Last.fm rule (at least half the track, capped at 4
-/// minutes). Integer division is used for the halving.
-pub fn should_scrobble(duration_secs: u32, played_secs: u32) -> bool {
-    let threshold = (duration_secs / 2).min(240);
-    played_secs >= threshold
+    metadata.insert(
+        "additional_info".to_owned(),
+        json!({ "submission_client": "yutu-mux" }),
+    );
+    Value::Object(metadata)
 }
 
 /// Build a ListenBrainz `submit-listens` body with `listen_type: single`.
@@ -116,164 +128,162 @@ pub fn build_listen_payload(
     album: Option<&str>,
     listened_at: i64,
 ) -> Value {
-    let mut metadata = serde_json::Map::new();
-    metadata.insert("artist_name".to_owned(), json!(artist));
-    metadata.insert("artist_names".to_owned(), json!([artist]));
-    metadata.insert("track_name".to_owned(), json!(track));
-    if let Some(album) = album {
-        if !album.is_empty() {
-            metadata.insert("release_name".to_owned(), json!(album));
-        }
-    }
     json!({
         "listen_type": "single",
         "payload": [
             {
                 "listened_at": listened_at,
-                "track_metadata": Value::Object(metadata),
+                "track_metadata": listen_metadata(artist, track, album),
             }
         ]
     })
 }
 
-/// POST a signed `track.scrobble` map to Last.fm.
-///
-/// Requires the `submit` cargo feature. Sends `params` as
-/// `application/x-www-form-urlencoded` with a 15 s timeout. Returns `Ok(())`
-/// on HTTP 2xx unless the response body contains `<error` (Last.fm failure
-/// payload). Never logs `params`: it carries the session key (`sk`), which is
-/// secret-adjacent.
-#[cfg(feature = "submit")]
-pub async fn submit_lastfm_scrobble(params: &BTreeMap<String, String>) -> Result<(), String> {
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(15))
-        .build()
-        .map_err(|e| format!("last.fm client build failed: {e}"))?;
-    let response = client
-        .post(LASTFM_API_URL)
-        .form(params)
-        .send()
-        .await
-        .map_err(|e| format!("last.fm request failed: {e}"))?;
-    let status = response.status();
-    let body = response
-        .text()
-        .await
-        .map_err(|e| format!("last.fm read body failed: {e}"))?;
-    if !status.is_success() {
-        let snippet: String = body.chars().take(500).collect();
-        return Err(format!("last.fm scrobble failed: http {status}: {snippet}"));
-    }
-    if body.contains("<error") {
-        let snippet: String = body.chars().take(500).collect();
-        return Err(format!("last.fm scrobble failed: {snippet}"));
-    }
-    Ok(())
+/// Build a ListenBrainz `playing_now` body (no `listened_at`).
+pub fn build_playing_now_payload(artist: &str, track: &str, album: Option<&str>) -> Value {
+    json!({
+        "listen_type": "playing_now",
+        "payload": [ { "track_metadata": listen_metadata(artist, track, album) } ]
+    })
 }
 
-/// POST a `submit-listens` payload to ListenBrainz.
-///
-/// Requires the `submit` cargo feature. Sends `payload` as JSON with
-/// `Authorization: Token {token}` and a 15 s timeout. Returns `Ok(())` on
-/// HTTP 2xx. The token itself is never included in error messages.
 #[cfg(feature = "submit")]
-pub async fn submit_listenbrainz_listen(payload: &Value, token: &str) -> Result<(), String> {
-    let client = reqwest::Client::builder()
+fn lb_client() -> Result<reqwest::Client, String> {
+    reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(15))
+        .user_agent(LISTENBRAINZ_USER_AGENT)
         .build()
-        .map_err(|e| format!("listenbrainz client build failed: {e}"))?;
-    let response = client
-        .post(LISTENBRAINZ_SUBMIT_URL)
-        .header("Authorization", format!("Token {token}"))
-        .json(payload)
+        .map_err(|e| format!("listenbrainz client build failed: {e}"))
+}
+
+/// Send one authorized ListenBrainz request and return the reply JSON
+/// (`Null` for an empty body). The token never reaches error messages.
+#[cfg(feature = "submit")]
+async fn lb_send(request: reqwest::RequestBuilder, token: &str) -> Result<Value, String> {
+    let response = request
+        .header("Authorization", format!("Token {}", token.trim()))
         .send()
         .await
         .map_err(|e| format!("listenbrainz request failed: {e}"))?;
     let status = response.status();
+    let body = response.text().await.unwrap_or_default();
     if !status.is_success() {
-        let body = response.text().await.unwrap_or_default();
-        let snippet: String = body.chars().take(500).collect();
-        return Err(format!(
-            "listenbrainz submit failed: http {status}: {snippet}"
-        ));
+        let snippet: String = body.chars().take(300).collect();
+        return Err(format!("listenbrainz http {status}: {snippet}"));
     }
-    Ok(())
+    Ok(serde_json::from_str(&body).unwrap_or(Value::Null))
+}
+
+/// POST a `single` listen to ListenBrainz.
+#[cfg(feature = "submit")]
+pub async fn submit_listenbrainz_listen(payload: &Value, token: &str) -> Result<(), String> {
+    let client = lb_client()?;
+    lb_send(client.post(LISTENBRAINZ_SUBMIT_URL).json(payload), token)
+        .await
+        .map(|_| ())
+}
+
+/// POST a `playing_now` announcement, asking for the recording's
+/// `recording_msid` (returned when ListenBrainz sends one).
+#[cfg(feature = "submit")]
+pub async fn submit_listenbrainz_playing_now(
+    payload: &Value,
+    token: &str,
+) -> Result<Option<String>, String> {
+    let client = lb_client()?;
+    let reply = lb_send(
+        client
+            .post(LISTENBRAINZ_SUBMIT_URL)
+            .query(&[("return_msid", "true")])
+            .json(payload),
+        token,
+    )
+    .await?;
+    Ok(find_recording_msid(&reply))
+}
+
+/// Match a song to its MusicBrainz recording id by artist and title.
+#[cfg(feature = "submit")]
+pub async fn listenbrainz_lookup(
+    artist: &str,
+    track: &str,
+    album: Option<&str>,
+    token: &str,
+) -> Result<Option<String>, String> {
+    let client = lb_client()?;
+    let artist = clean_artist(artist);
+    let mut query = vec![
+        ("artist_name", artist.as_str()),
+        ("recording_name", track.trim()),
+    ];
+    if let Some(album) = album.map(str::trim).filter(|a| !a.is_empty()) {
+        query.push(("release_name", album));
+    }
+    let reply = lb_send(client.get(LISTENBRAINZ_LOOKUP_URL).query(&query), token).await?;
+    Ok(parse_lookup_mbid(&reply))
+}
+
+/// Love (1), hate (-1) or clear (0) one song. Uses `msid` when known,
+/// otherwise looks the song up first (pausing a second between the two
+/// requests, per the rate limit). `Ok(false)`: ListenBrainz knows no
+/// such recording, nothing was sent.
+#[cfg(feature = "submit")]
+pub async fn submit_listenbrainz_feedback(
+    msid: Option<String>,
+    artist: &str,
+    track: &str,
+    album: Option<&str>,
+    score: i8,
+    token: &str,
+) -> Result<bool, String> {
+    let recording = match msid {
+        Some(id) => LbRecording::Msid(id),
+        None => match listenbrainz_lookup(artist, track, album, token).await? {
+            Some(id) => {
+                tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+                LbRecording::Mbid(id)
+            }
+            None => return Ok(false),
+        },
+    };
+    let client = lb_client()?;
+    let payload = build_feedback_payload(&recording, score);
+    lb_send(client.post(LISTENBRAINZ_FEEDBACK_URL).json(&payload), token).await?;
+    Ok(true)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn map(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
-        pairs
-            .iter()
-            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
-            .collect()
-    }
-
-    #[test]
-    fn sig_empty_params_is_md5_of_secret() {
-        // md5("secret"): pins the algorithm + hex encoding.
-        let sig = api_sig(&BTreeMap::new(), "secret");
-        assert_eq!(sig, "5ebe2294ecd0e0f08eab7690d2a6ee69");
-    }
-
-    #[test]
-    fn sig_is_insertion_order_independent() {
-        let a = map(&[("b", "2"), ("a", "1")]);
-        let b = map(&[("a", "1"), ("b", "2")]);
-        assert_eq!(api_sig(&a, "s"), api_sig(&b, "s"));
-    }
-
-    #[test]
-    fn sig_changes_when_a_value_changes() {
-        let a = map(&[("artist", "Cher"), ("track", "Believe")]);
-        let b = map(&[("artist", "Cher"), ("track", "Believe!")]);
-        assert_ne!(api_sig(&a, "s"), api_sig(&b, "s"));
-    }
-
-    #[test]
-    fn sig_keys_sort_bytewise() {
-        // "B" (0x42) sorts before "a" (0x61) bytewise.
-        let params = map(&[("a", "1"), ("B", "2")]);
-        // concat "B2a1" + "s"
-        let expect = format!("{:x}", md5::compute("B2a1s".as_bytes()));
-        assert_eq!(api_sig(&params, "s"), expect);
-    }
-
-    #[test]
-    fn scrobble_params_include_signature() {
-        let s = Scrobble::new("The Beatles", "Yesterday", 1_700_000_000, Some("Help!"));
-        let params = build_scrobble_params(&s, "APIKEY", "SK", "SECRET");
-        assert_eq!(params["method"], "track.scrobble");
-        assert_eq!(params["artist"], "The Beatles");
-        assert_eq!(params["track"], "Yesterday");
-        assert_eq!(params["timestamp"], "1700000000");
-        assert_eq!(params["album"], "Help!");
-        let mut unsigned = params.clone();
-        let sig = unsigned.remove("api_sig").unwrap();
-        assert_eq!(sig, api_sig(&unsigned, "SECRET"));
-    }
-
-    #[test]
-    fn scrobble_params_omit_empty_album() {
-        let s = Scrobble::new("A", "T", 42, None);
-        let params = build_scrobble_params(&s, "K", "SK", "S");
-        assert!(!params.contains_key("album"));
-        assert!(params.contains_key("api_sig"));
-    }
-
     #[test]
     fn scrobble_rule_half_or_240_cap() {
         // Short track: half of 200 = 100.
-        assert!(should_scrobble(200, 100));
-        assert!(!should_scrobble(200, 99));
+        assert!(should_scrobble(200.0, 100.0));
+        assert!(!should_scrobble(200.0, 99.0));
         // Long track: min(240, 300) = 240.
-        assert!(should_scrobble(600, 240));
-        assert!(!should_scrobble(600, 239));
-        // Odd duration truncates: 125 / 2 = 62.
-        assert!(should_scrobble(125, 62));
-        assert!(!should_scrobble(125, 61));
+        assert!(should_scrobble(600.0, 240.0));
+        assert!(!should_scrobble(600.0, 239.0));
+        // 30 s or shorter never scrobbles, however long it plays.
+        assert!(!should_scrobble(30.0, 30.0));
+        assert!(should_scrobble(31.0, 15.5));
+        // Unknown length waits the full 4 minutes.
+        assert!(!should_scrobble(0.0, 239.0));
+        assert!(should_scrobble(0.0, 240.0));
+    }
+
+    #[test]
+    fn topic_channels_lose_the_suffix() {
+        assert_eq!(clean_artist("Daft Punk - Topic"), "Daft Punk");
+        assert_eq!(clean_artist(" Simon & Garfunkel "), "Simon & Garfunkel");
+    }
+
+    #[test]
+    fn playing_now_payload_shape() {
+        let v = build_playing_now_payload("X - Topic", "T", None);
+        assert_eq!(v["listen_type"], json!("playing_now"));
+        assert!(v["payload"][0].get("listened_at").is_none());
+        assert_eq!(v["payload"][0]["track_metadata"]["artist_name"], json!("X"));
     }
 
     #[test]
@@ -301,63 +311,43 @@ mod tests {
     }
 
     #[test]
-    fn scrobble_endpoint_urls() {
-        assert_eq!(LASTFM_API_URL, "https://ws.audioscrobbler.com/2.0/");
+    fn feedback_payloads_and_replies() {
+        let love = build_feedback_payload(&LbRecording::Msid("m1".into()), 1);
+        assert_eq!(love, json!({ "recording_msid": "m1", "score": 1 }));
+        let hate = build_feedback_payload(&LbRecording::Mbid("b1".into()), -1);
+        assert_eq!(hate, json!({ "recording_mbid": "b1", "score": -1 }));
+        // Out-of-range scores clamp.
+        let clamped = build_feedback_payload(&LbRecording::Mbid("b1".into()), 5);
+        assert_eq!(clamped["score"], json!(1));
+        // msid found at the top level or nested; absent or empty is none.
+        assert_eq!(
+            find_recording_msid(&json!({"status":"ok","recording_msid":"x"})).as_deref(),
+            Some("x")
+        );
+        assert_eq!(
+            find_recording_msid(&json!({"payload":[{"recording_msid":"y"}]})).as_deref(),
+            Some("y")
+        );
+        assert_eq!(find_recording_msid(&json!({"status":"ok"})), None);
+        assert_eq!(find_recording_msid(&json!({"recording_msid":""})), None);
+        // Lookup: a match, then every no-match shape.
+        assert_eq!(
+            parse_lookup_mbid(&json!({"recording_mbid":"r1","recording_name":"T"})).as_deref(),
+            Some("r1")
+        );
+        assert_eq!(parse_lookup_mbid(&json!({})), None);
+        assert_eq!(parse_lookup_mbid(&json!({"recording_mbid": null})), None);
+        assert_eq!(parse_lookup_mbid(&json!({"recording_mbid": ""})), None);
+        assert_eq!(parse_lookup_mbid(&Value::Null), None);
+        assert!(LISTENBRAINZ_USER_AGENT.starts_with("yutu-mux/"));
+    }
+
+    #[test]
+    fn scrobble_endpoint_url() {
         assert_eq!(
             LISTENBRAINZ_SUBMIT_URL,
             "https://api.listenbrainz.org/1/submit-listens"
         );
-        assert!(LASTFM_API_URL.starts_with("https://"));
-        assert!(LISTENBRAINZ_SUBMIT_URL.starts_with("https://"));
-    }
-
-    #[test]
-    fn built_params_still_sign_correctly() {
-        let s = Scrobble::new("A", "T", 1, Some("R"));
-        let params = build_scrobble_params(&s, "K", "SK", "S");
-        let mut unsigned = params.clone();
-        let sig = unsigned.remove("api_sig").expect("api_sig present");
-        assert_eq!(sig, api_sig(&unsigned, "S"));
-        // Same inputs sign identically; a different secret signs differently.
-        let again = build_scrobble_params(&s, "K", "SK", "S");
-        assert_eq!(again["api_sig"], sig);
-        let other = build_scrobble_params(&s, "K", "SK", "OTHER");
-        assert_ne!(other["api_sig"], sig);
-    }
-
-    #[cfg(feature = "submit")]
-    #[tokio::test]
-    #[ignore]
-    async fn live_lastfm_scrobble_submits() {
-        let api_key = std::env::var("LASTFM_TEST_API_KEY").unwrap_or_default();
-        if api_key.is_empty() {
-            println!("SKIP: LASTFM_TEST_API_KEY not set");
-            return;
-        }
-        let sk = std::env::var("LASTFM_TEST_SK").unwrap_or_default();
-        if sk.is_empty() {
-            println!("SKIP: LASTFM_TEST_SK not set");
-            return;
-        }
-        let secret = std::env::var("LASTFM_TEST_SECRET").unwrap_or_default();
-        if secret.is_empty() {
-            println!("SKIP: LASTFM_TEST_SECRET not set");
-            return;
-        }
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_secs() as i64)
-            .unwrap_or(1_700_000_000);
-        let scrobble = Scrobble::new(
-            "yutu-mux test artist",
-            "yutu-mux test track",
-            now - 60,
-            None,
-        );
-        let params = build_scrobble_params(&scrobble, &api_key, &sk, &secret);
-        if let Err(e) = submit_lastfm_scrobble(&params).await {
-            panic!("live Last.fm scrobble failed: {e}");
-        }
     }
 
     #[cfg(feature = "submit")]

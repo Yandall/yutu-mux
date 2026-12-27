@@ -583,22 +583,28 @@ impl AppState {
                         // row appears without a manual search.
                         self.status = self.language.added_favorite_fetching(&id);
                         self.publish_mpris();
+                        // ListenBrainz love: only when the song is the
+                        // one announced (no metadata for a lookup yet).
+                        let lb = self.lb_feedback_on_action(&id);
                         #[cfg(feature = "innertube")]
                         {
                             return iced::Task::batch(vec![
                                 Self::hydrate_task(vec![id.clone()]),
                                 Self::like_sync_task(id, true),
+                                lb,
                             ]);
                         }
                         #[cfg(not(feature = "innertube"))]
                         {
-                            return Self::hydrate_task(vec![id]);
+                            return iced::Task::batch([Self::hydrate_task(vec![id]), lb]);
                         }
                     }
                 }
                 self.publish_mpris();
                 self.record_pending(if liked { "like" } else { "unlike" }, None, Some(&id), None);
-                return Self::like_sync_task(id, liked);
+                // ListenBrainz love/clear (see `scrobbling.rs`).
+                let lb = self.lb_feedback_on_action(&id);
+                return iced::Task::batch([Self::like_sync_task(id, liked), lb]);
             }
             Message::Dislike(id) => {
                 // "Don't recommend": local dislike first, server push only
@@ -625,7 +631,9 @@ impl AppState {
                     Some(&id),
                     None,
                 );
-                return Self::dislike_sync_task(id, disliked);
+                // ListenBrainz hate/clear (see `scrobbling.rs`).
+                let lb = self.lb_feedback_on_action(&id);
+                return iced::Task::batch([Self::dislike_sync_task(id, disliked), lb]);
             }
             Message::SetVolume(v) => {
                 self.volume = v.clamp(0.0, 1.0);
@@ -1646,24 +1654,17 @@ impl AppState {
                     "Scrobbling disabled.".into()
                 };
             }
-            Message::ScrobbleUserChanged(u) => {
-                self.scrobble_user = u.clone();
-                if let Ok(store) = LibraryStore::open(&self.library_path) {
-                    let _ = store.set_pref("scrobble_user", &u);
-                }
-            }
             Message::ScrobbleLbTokenChanged(t) => {
                 self.scrobble_lb_token = t;
             }
-            Message::ScrobbleFmKeyChanged(k) => {
-                self.scrobble_fm_key = k;
+            Message::ListenBrainzNowPlaying { track_id, result } => {
+                return self.on_lb_now_playing(track_id, result);
             }
-            Message::ScrobbleFmSecretChanged(s) => {
-                self.scrobble_fm_secret = s;
-            }
-            Message::ScrobbleFmSkChanged(sk) => {
-                self.scrobble_fm_sk = sk;
-            }
+            Message::ListenBrainzFeedback {
+                track_id,
+                score,
+                result,
+            } => self.on_lb_feedback(&track_id, score, result),
             Message::PlayWeeklyMix => {
                 let tracks = self.weekly_mix_tracks();
                 if tracks.is_empty() {
@@ -4623,6 +4624,9 @@ impl AppState {
                 // YouTube Music play report (once per load, after real
                 // listening; see `play_report.rs`).
                 tasks.push(self.play_report_tick(dt));
+                // Scrobbling: now playing once heard, the scrobble after
+                // real listening (see `scrobbling.rs`).
+                tasks.push(self.scrobble_tick(dt));
                 // Length learning: a playing track whose metadata had no
                 // duration takes the backend's (only once audio is heard
                 // for this load, so a stale previous file never counts).

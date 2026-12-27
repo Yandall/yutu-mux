@@ -4,6 +4,8 @@
 
 ### Added
 
+- ListenBrainz now shows what is playing, and your likes and dislikes
+  show there as loved and hated songs (#249).
 - Discord presence: turn on Show on Discord in Settings to share the
   song you are playing on your Discord profile (#248).
 - Move songs from the queue to Autoplay: drag them onto the Autoplay
@@ -11,14 +13,26 @@
 - Now Playing shows the "E" label beside the title of explicit songs
   (#254).
 
+### Changed
+
+- The Settings section for scrobbling is now called Connections (#249).
+
 ### Fixed
 
+- Scrobbles count only after you listen to half the song (or 4
+  minutes), and now come from every way of playing, not just clicking
+  a song in search (#249).
 - Windows: songs play again when a Scoop-installed app is on PATH
   (yt-dlp failed every song with "WinError 448") (#251).
 - Windows: the mini player's Close leaves the main window minimized
   on the taskbar; only Open brings it to the front (#251).
 - Scoop installs the latest release again: every release now updates
   the Scoop manifest, which was stuck on 0.1.0 (#250).
+
+### Removed
+
+- Last.fm scrobbling: ListenBrainz is the one scrobbling service.
+  Saved Last.fm keys are deleted from the keychain (#249).
 
 ## 0.4.2 - 2026-12-26
 

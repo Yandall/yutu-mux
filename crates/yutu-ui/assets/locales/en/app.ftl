@@ -295,11 +295,7 @@ playlist-sync-stopped = { $title } now lives only on this device. The YouTube Mu
 upload-needs-signin = Upload failed: sign in first.
 uploading-playlist = Uploading { $title } to YouTube Music…
 enable-scrobbling = Enable scrobbling
-scrobble-user-placeholder = Display name (informational)…
 scrobble-lb-placeholder = ListenBrainz token…
-scrobble-fm-key-placeholder = Last.fm API key…
-scrobble-fm-secret-placeholder = Last.fm shared secret…
-scrobble-fm-sk-placeholder = Last.fm session key…
 
 ## Settings
 
@@ -334,7 +330,7 @@ theme-warnings = Skipped in this theme's file:
 animations-section = Animations
 enable-animations = Enable animations
 animation-duration = Animation duration: { $ms } ms
-scrobbling-section = Scrobbling
+connections-section = Connections
 lyrics-section = Lyrics
 lyrics-back-to-autoscroll = Back to autoscroll
 lyrics-romaji = Show romaji under Japanese lyrics

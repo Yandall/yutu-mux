@@ -18,7 +18,6 @@ roxmltree = "0.20"
 # SQLite DLL to ship in the self-contained Windows package); Unix builds
 # keep using the system library installed via packaging/install.sh.
 rusqlite = { version = "0.32", features = ["bundled-windows"] }
-md5 = "0.8"
 sha1 = { version = "0.10", optional = true }
 # Exact pin: `ytm_token` implements the public `AuthToken` + `LoggedIn`
 # traits, so an upstream 0.3.x that seals them or reshapes the public
@@ -34,6 +33,7 @@ reqwest = { version = "0.13", default-features = false, features = [
     "default-tls",
     "json",
     "form",
+    "query",
 ], optional = true }
 # Pure-Rust file work for self-updates (checksum, tarball): exact pins
 # per deny.toml (wildcards denied), licenses MIT/Apache-2.0.

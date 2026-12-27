@@ -262,6 +262,12 @@ impl AppState {
                 "translate_error": self.translate.failed.as_ref().map(|f| f.error.to_string()),
             },
             "report_plays": self.report_plays,
+            "scrobbling": {
+                "enabled": self.scrobble_enabled,
+                "listenbrainz": self.listenbrainz_ready(),
+                "listened_secs": self.scrobble_listened,
+                "scrobbled": self.scrobble_sent,
+            },
             "hide_explicit": self.hide_explicit,
             "discord_presence": self.discord_presence,
             "autoplay": self.autoplay_enabled,
@@ -1118,6 +1124,11 @@ impl AppState {
                 SettingsArg::Close => vec![Message::Settings(SettingsMsg::Close)],
             },
             Command::AccountMenu(want) => vec![Message::Account(AccountMsg::Menu(want))],
+            Command::Scrobble(want) => {
+                vec![Message::ScrobbleToggled(
+                    want.unwrap_or(!self.scrobble_enabled),
+                )]
+            }
             Command::HideExplicit(want) => {
                 vec![Message::SetHideExplicit(
                     want.unwrap_or(!self.hide_explicit),

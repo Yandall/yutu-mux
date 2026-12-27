@@ -209,18 +209,21 @@ pub use raw_search::{
 #[cfg(feature = "innertube")]
 pub use raw_suggest::{raw_search_suggestions, remove_search_history};
 pub use scrobble::{
-    api_sig, build_listen_payload, build_scrobble_params, should_scrobble, Scrobble,
+    build_feedback_payload, build_listen_payload, build_playing_now_payload, clean_artist,
+    find_recording_msid, parse_lookup_mbid, should_scrobble, LbRecording,
 };
 #[cfg(feature = "submit")]
-pub use scrobble::{submit_lastfm_scrobble, submit_listenbrainz_listen};
+pub use scrobble::{
+    listenbrainz_lookup, submit_listenbrainz_feedback, submit_listenbrainz_listen,
+    submit_listenbrainz_playing_now,
+};
 #[cfg(feature = "innertube")]
 pub use secure_store::{
     cookie_session_exists as secure_session_exists, delete_cookie_session, load_cookie_session,
     save_cookie_session, SecureBackend, COOKIE_ACCOUNT, COOKIE_SERVICE,
 };
 pub use secure_store::{
-    delete_secret, load_secret, save_secret, SCROBBLE_FM_KEY, SCROBBLE_FM_SECRET, SCROBBLE_FM_SK,
-    SCROBBLE_LB_TOKEN,
+    delete_secret, load_secret, save_secret, LEGACY_LASTFM_SECRETS, SCROBBLE_LB_TOKEN,
 };
 pub use stream::{save_report, StreamClient, StreamError, StreamRequest};
 #[cfg(feature = "update")]

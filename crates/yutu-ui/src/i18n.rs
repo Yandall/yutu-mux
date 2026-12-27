@@ -1393,26 +1393,14 @@ impl Language {
     pub fn animation_duration(self, ms: u64) -> String {
         self.tr_args("animation-duration", &[("ms", &ms.to_string())])
     }
-    pub fn scrobbling_section(self) -> String {
-        self.tr("scrobbling-section")
+    pub fn connections_section(self) -> String {
+        self.tr("connections-section")
     }
     pub fn enable_scrobbling(self) -> String {
         self.tr("enable-scrobbling")
     }
-    pub fn scrobble_user_placeholder(self) -> String {
-        self.tr("scrobble-user-placeholder")
-    }
     pub fn scrobble_lb_placeholder(self) -> String {
         self.tr("scrobble-lb-placeholder")
-    }
-    pub fn scrobble_fm_key_placeholder(self) -> String {
-        self.tr("scrobble-fm-key-placeholder")
-    }
-    pub fn scrobble_fm_secret_placeholder(self) -> String {
-        self.tr("scrobble-fm-secret-placeholder")
-    }
-    pub fn scrobble_fm_sk_placeholder(self) -> String {
-        self.tr("scrobble-fm-sk-placeholder")
     }
     pub fn done_button(self) -> String {
         self.tr("done-button")

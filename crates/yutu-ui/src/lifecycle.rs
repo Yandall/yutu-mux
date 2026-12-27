@@ -92,11 +92,7 @@ impl AppState {
             seek_drag_at: None,
             seek_paused: false,
             scrobble_enabled: false,
-            scrobble_user: String::new(),
             scrobble_lb_token: String::new(),
-            scrobble_fm_key: String::new(),
-            scrobble_fm_secret: String::new(),
-            scrobble_fm_sk: String::new(),
             paused: false,
             audio,
             position_secs: 0.0,
@@ -114,6 +110,12 @@ impl AppState {
             autoplay_enabled: true,
             report_listened: 0.0,
             report_sent: false,
+            scrobble_listened: 0.0,
+            scrobble_started_at: None,
+            scrobble_sent: false,
+            now_playing_sent: false,
+            lb_msids: std::collections::HashMap::new(),
+            lb_feedback: std::collections::HashMap::new(),
             romaji_setup: RomajiSetup::Idle,
             romaji_lines: HashMap::new(),
             romaji_queue: Vec::new(),
@@ -523,32 +525,26 @@ impl AppState {
                 state.anim_ms = ms.clamp(ANIM_MIN_MS, ANIM_MAX_MS);
             }
         }
-        // Scrobbling survives restarts: the toggle + display name live in
-        // SQLite with the other prefs, the tokens live in the OS keychain
-        // like the cookie session (one read each at launch, silent while
-        // the login keychain is unlocked; failures just mean re-entering
-        // them, exactly like before).
+        // Scrobbling survives restarts: the toggle lives in SQLite with
+        // the other prefs, the ListenBrainz token in the OS keychain like
+        // the cookie session (one read at launch, silent while the login
+        // keychain is unlocked; a failure just means re-entering it).
         if let Ok(store) = LibraryStore::open(&state.library_path) {
             state.scrobble_enabled = store
                 .get_pref("scrobble_enabled")
                 .unwrap_or(None)
                 .as_deref()
                 == Some("1");
-            if let Some(user) = store.get_pref("scrobble_user").unwrap_or(None) {
-                state.scrobble_user = user;
+            // Last.fm support is gone: its keychain entries and username
+            // pref are cleared once, off the launch path.
+            if store.get_pref("lastfm_removed").unwrap_or(None).is_none() {
+                let _ = store.set_pref("lastfm_removed", "1");
+                let _ = store.set_pref("scrobble_user", "");
+                forget_legacy_lastfm_secrets();
             }
         }
         if let Some(token) = load_scrobble_secret(yutu_core::SCROBBLE_LB_TOKEN) {
             state.scrobble_lb_token = token;
-        }
-        if let Some(key) = load_scrobble_secret(yutu_core::SCROBBLE_FM_KEY) {
-            state.scrobble_fm_key = key;
-        }
-        if let Some(secret) = load_scrobble_secret(yutu_core::SCROBBLE_FM_SECRET) {
-            state.scrobble_fm_secret = secret;
-        }
-        if let Some(sk) = load_scrobble_secret(yutu_core::SCROBBLE_FM_SK) {
-            state.scrobble_fm_sk = sk;
         }
         // Display prefs survive restarts (garbage falls back to the
         // defaults; the scale clamps into range and rejects NaN, which

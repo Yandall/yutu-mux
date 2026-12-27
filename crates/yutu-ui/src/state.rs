@@ -944,14 +944,22 @@ pub enum Message {
     SeekPreview(f32),
     SeekRelease,
     ScrobbleToggled(bool),
-    ScrobbleUserChanged(String),
     ScrobbleLbTokenChanged(String),
-    ScrobbleFmKeyChanged(String),
-    ScrobbleFmSecretChanged(String),
-    ScrobbleFmSkChanged(String),
     ScrobbleSubmitted {
         target: String,
         result: Result<(), String>,
+    },
+    /// ListenBrainz "now playing" sent; carries the recording's
+    /// `recording_msid` when ListenBrainz returned one.
+    ListenBrainzNowPlaying {
+        track_id: String,
+        result: Result<Option<String>, String>,
+    },
+    /// ListenBrainz love/hate sent (`Ok(false)`: no matching recording).
+    ListenBrainzFeedback {
+        track_id: String,
+        score: i8,
+        result: Result<bool, String>,
     },
     PlayWeeklyMix,
     PlayForgotten,

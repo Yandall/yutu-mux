@@ -892,44 +892,21 @@ impl AppState {
     /// applies, so a locked/missing keychain only costs a re-entry next
     /// launch; only failures surface (success stays quiet to never
     /// clobber a progress status behind the dialog).
-    /// The scrobbling secrets as typed (ListenBrainz token, Last.fm
-    /// key, secret, session key).
-    pub(crate) fn scrobble_secrets(&self) -> [String; 4] {
-        [
-            self.scrobble_lb_token.clone(),
-            self.scrobble_fm_key.clone(),
-            self.scrobble_fm_secret.clone(),
-            self.scrobble_fm_sk.clone(),
-        ]
+    /// The scrobbling secret as typed (the ListenBrainz token).
+    pub(crate) fn scrobble_secrets(&self) -> String {
+        self.scrobble_lb_token.clone()
     }
 
     pub(crate) fn persist_scrobble_secrets(&mut self) {
-        let saves = [
-            (yutu_core::SCROBBLE_LB_TOKEN, self.scrobble_lb_token.clone()),
-            (yutu_core::SCROBBLE_FM_KEY, self.scrobble_fm_key.clone()),
-            (
-                yutu_core::SCROBBLE_FM_SECRET,
-                self.scrobble_fm_secret.clone(),
-            ),
-            (yutu_core::SCROBBLE_FM_SK, self.scrobble_fm_sk.clone()),
-        ];
-        let mut first_err: Option<String> = None;
-        for (account, value) in saves {
-            if let Err(e) = save_scrobble_secret(account, &value) {
-                if first_err.is_none() {
-                    first_err = Some(e);
-                }
-            }
-        }
-        if let Some(e) = first_err {
+        if let Err(e) = save_scrobble_secret(yutu_core::SCROBBLE_LB_TOKEN, &self.scrobble_lb_token)
+        {
             yutu_core::app_log::warn("yutu-scrobble", format!("keychain save failed: {e}"));
             self.status = self.failure_line(self.language.fail_scrobble_save(), e);
         }
     }
 
-    /// Scrobbling (Settings): the enable toggle plus the
-    /// ListenBrainz/Last.fm fields. Secrets are saved when the Settings
-    /// dialog closes.
+    /// Scrobbling (Settings, Connections): the enable toggle plus the
+    /// ListenBrainz token, saved when the Settings dialog closes.
     pub(crate) fn scrobble_fields(&self) -> iced::Element<'_, Message> {
         use iced::widget::{column, text_input, toggler};
         column![
@@ -937,18 +914,6 @@ impl AppState {
                 .label(self.language.enable_scrobbling())
                 .on_toggle(Message::ScrobbleToggled)
                 .style(red_toggle),
-            self.edit_menu(
-                text_input(
-                    &self.language.scrobble_user_placeholder(),
-                    &self.scrobble_user
-                )
-                .style(rounded_input)
-                .on_input(Message::ScrobbleUserChanged)
-                .padding(10),
-                &self.scrobble_user,
-                Some(Message::ScrobbleUserChanged),
-                false,
-            ),
             self.edit_menu(
                 text_input(
                     &self.language.scrobble_lb_placeholder(),
@@ -960,44 +925,6 @@ impl AppState {
                 .padding(10),
                 &self.scrobble_lb_token,
                 Some(Message::ScrobbleLbTokenChanged),
-                true,
-            ),
-            self.edit_menu(
-                text_input(
-                    &self.language.scrobble_fm_key_placeholder(),
-                    &self.scrobble_fm_key
-                )
-                .style(rounded_input)
-                .on_input(Message::ScrobbleFmKeyChanged)
-                .padding(10),
-                &self.scrobble_fm_key,
-                Some(Message::ScrobbleFmKeyChanged),
-                false,
-            ),
-            self.edit_menu(
-                text_input(
-                    &self.language.scrobble_fm_secret_placeholder(),
-                    &self.scrobble_fm_secret
-                )
-                .style(rounded_input)
-                .on_input(Message::ScrobbleFmSecretChanged)
-                .secure(true)
-                .padding(10),
-                &self.scrobble_fm_secret,
-                Some(Message::ScrobbleFmSecretChanged),
-                true,
-            ),
-            self.edit_menu(
-                text_input(
-                    &self.language.scrobble_fm_sk_placeholder(),
-                    &self.scrobble_fm_sk
-                )
-                .style(rounded_input)
-                .on_input(Message::ScrobbleFmSkChanged)
-                .secure(true)
-                .padding(10),
-                &self.scrobble_fm_sk,
-                Some(Message::ScrobbleFmSkChanged),
                 true,
             ),
         ]

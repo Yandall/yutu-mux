@@ -295,11 +295,7 @@ playlist-sync-stopped = 이제 { $title }은(는) 이 기기에만 있습니다.
 upload-needs-signin = 업로드 실패: 먼저 로그인하세요.
 uploading-playlist = YouTube Music에 { $title } 업로드 중…
 enable-scrobbling = 스크로블링 사용
-scrobble-user-placeholder = 표시 이름 (참고용)…
 scrobble-lb-placeholder = ListenBrainz 토큰…
-scrobble-fm-key-placeholder = Last.fm API 키…
-scrobble-fm-secret-placeholder = Last.fm 공유 비밀번호…
-scrobble-fm-sk-placeholder = Last.fm 세션 키…
 
 ## Settings
 
@@ -334,7 +330,7 @@ theme-warnings = 이 테마 파일에서 건너뛴 항목:
 animations-section = 애니메이션
 enable-animations = 애니메이션 사용
 animation-duration = 애니메이션 시간: { $ms }ms
-scrobbling-section = 스크로블링
+connections-section = 연결
 lyrics-section = 가사
 lyrics-back-to-autoscroll = 자동 스크롤로 돌아가기
 lyrics-romaji = 일본어 가사 아래에 romaji 표시

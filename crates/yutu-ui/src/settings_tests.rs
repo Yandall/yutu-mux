@@ -280,7 +280,7 @@ fn a_picked_short_section_stays_lit_until_the_reader_scrolls() {
         sections: vec![
             (SettingsSection::Appearance, 0.0, 600.0),
             (SettingsSection::Language, 640.0, 80.0),
-            (SettingsSection::Scrobbling, 760.0, 400.0),
+            (SettingsSection::Connections, 760.0, 400.0),
             (SettingsSection::About, 1200.0, 300.0),
         ],
         view_h: 500.0,
@@ -308,7 +308,7 @@ fn a_picked_short_section_stays_lit_until_the_reader_scrolls() {
     // A real scroll hands it back to tracking.
     let _ = s.update(Message::Settings(SettingsMsg::Scrolled(700.0)));
     measured(&mut s);
-    assert_eq!(s.settings.section, SettingsSection::Scrobbling);
+    assert_eq!(s.settings.section, SettingsSection::Connections);
 }
 
 #[test]
@@ -317,7 +317,7 @@ fn reopening_on_a_section_ignores_the_fresh_lists_zero() {
         sections: vec![
             (SettingsSection::Appearance, 0.0, 600.0),
             (SettingsSection::Language, 640.0, 80.0),
-            (SettingsSection::Scrobbling, 760.0, 400.0),
+            (SettingsSection::Connections, 760.0, 400.0),
         ],
         view_h: 500.0,
     };
@@ -372,7 +372,12 @@ fn search_finds_settings_across_sections() {
         ]
     );
     assert!(search(&mut s, "full catalog").is_empty());
-    assert_eq!(search(&mut s, "last.fm"), vec![SettingItem::Scrobbling]);
+    assert!(search(&mut s, "last.fm").is_empty(), "Last.fm is gone");
+    // The section title finds every setting in it.
+    assert_eq!(
+        search(&mut s, "connections"),
+        vec![SettingItem::Scrobbling, SettingItem::Discord]
+    );
     assert_eq!(
         search(&mut s, "listenbrainz token"),
         vec![SettingItem::Scrobbling]

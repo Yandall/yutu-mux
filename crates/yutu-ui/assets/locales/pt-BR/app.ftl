@@ -339,11 +339,7 @@ playlist-sync-stopped = { $title } agora fica só neste dispositivo. A cópia no
 upload-needs-signin = Falha no envio: faça login primeiro.
 uploading-playlist = Enviando { $title } para o YouTube Music…
 enable-scrobbling = Ativar scrobbling
-scrobble-user-placeholder = Nome de exibição (informativo)…
 scrobble-lb-placeholder = Token do ListenBrainz…
-scrobble-fm-key-placeholder = Chave de API do Last.fm…
-scrobble-fm-secret-placeholder = Segredo compartilhado do Last.fm…
-scrobble-fm-sk-placeholder = Chave de sessão do Last.fm…
 
 ## Settings
 
@@ -378,7 +374,7 @@ theme-warnings = Ignorado no arquivo deste tema:
 animations-section = Animações
 enable-animations = Ativar animações
 animation-duration = Duração da animação: { $ms } ms
-scrobbling-section = Scrobbling
+connections-section = Conexões
 lyrics-section = Letras
 lyrics-back-to-autoscroll = Voltar à rolagem automática
 lyrics-romaji = Mostrar romaji nas letras em japonês

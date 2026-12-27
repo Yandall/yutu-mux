@@ -5170,7 +5170,7 @@ fn discovery_play_all_empty_is_graceful() {
 fn scrobble_fields_live_in_settings() {
     let mut s = test_state();
     let _ = s.update(Message::Settings(crate::settings::SettingsMsg::Open(Some(
-        crate::settings::SettingsSection::Scrobbling,
+        crate::settings::SettingsSection::Connections,
     ))));
     // The section is below the fold until its scroll lands (probes do
     // not run here): a search brings it to the top.
@@ -5187,16 +5187,32 @@ fn scrobble_fields_live_in_settings() {
         assert!(sim.find(s.language.scrobble_lb_placeholder()).is_ok());
     }
     // Edits stick around the dialog close.
-    let _ = s.update(Message::ScrobbleUserChanged("alice".into()));
+    let _ = s.update(Message::ScrobbleLbTokenChanged("tok".into()));
     let _ = s.update(Message::Settings(crate::settings::SettingsMsg::Close));
-    assert_eq!(s.scrobble_user, "alice");
+    assert_eq!(s.scrobble_lb_token, "tok");
 }
 
 #[test]
-fn scrobble_toggle_and_user_survive_restart() {
+fn connections_section_opens_by_new_and_old_name() {
+    use crate::settings::SettingsSection;
+    assert_eq!(
+        SettingsSection::parse("connections"),
+        Some(SettingsSection::Connections)
+    );
+    assert_eq!(
+        SettingsSection::parse("scrobbling"),
+        Some(SettingsSection::Connections)
+    );
+    assert_eq!(
+        SettingsSection::Connections.title(Language::English),
+        "Connections"
+    );
+}
+
+#[test]
+fn scrobble_toggle_survives_restart() {
     let mut s = test_state();
     let _ = s.update(Message::ScrobbleToggled(true));
-    let _ = s.update(Message::ScrobbleUserChanged("alice".into()));
     // Secrets ride in memory for the session (the keychain is never
     // touched by unit builds) and survive the dialog close.
     let _ = s.update(Message::Settings(crate::settings::SettingsMsg::Open(None)));
@@ -5206,7 +5222,6 @@ fn scrobble_toggle_and_user_survive_restart() {
     // Non-secrets round-trip through SQLite; tokens do not.
     let (again, _) = AppState::with_library_path(s.library_path.clone());
     assert!(again.scrobble_enabled);
-    assert_eq!(again.scrobble_user, "alice");
     assert!(again.scrobble_lb_token.is_empty());
 }
 
@@ -5290,42 +5305,81 @@ fn eq_flow_rows_fill_first_row_like_flex_wrap() {
 }
 
 #[test]
-fn scrobble_status_on_enqueue_when_enabled() {
+fn scrobble_counts_real_listening_once_per_load() {
     let mut s = test_state();
-    assert!(!s.scrobble_enabled);
+    s.audio = None;
     let _ = s.update(Message::ScrobbleToggled(true));
-    assert!(s.scrobble_enabled);
-    assert!(s.status.contains("credentials"));
-    let _ = s.update(Message::ScrobbleUserChanged("alice".into()));
-    assert_eq!(s.scrobble_user, "alice");
-    // No credentials: eligibility is reported, nothing submitted.
-    let _ = s.update(Message::EnqueueTrack("m1".into()));
-    assert!(s.status.contains("Scrobble-ready"));
-    #[cfg(feature = "submit")]
-    assert!(s.status.contains("Settings"));
-    #[cfg(not(feature = "submit"))]
-    assert!(s.status.contains("--features submit"));
-    // ListenBrainz token set: a submit task is produced (lazy: no
-    // network runs until the Iced runtime polls it).
-    let _ = s.update(Message::ScrobbleLbTokenChanged("tok".into()));
-    let _ = s.update(Message::EnqueueTrack("m1".into()));
-    #[cfg(feature = "submit")]
-    {
-        assert!(s.status.contains("Loading"));
-        assert!(!s.status.contains("Scrobble-ready"));
+    s.queue.push(mk_track("dQw4w9WgXcQ", "One", "A"));
+    let length = s.audio_duration();
+    assert!(length > 60.0, "fixture has a real length: {length}");
+    // Starting a song scrobbles nothing (the old bug: it scrobbled on
+    // click, before a second was heard).
+    s.loading_track = Some("dQw4w9WgXcQ".into());
+    let _ = s.scrobble_tick(2.0);
+    s.loading_track = None;
+    let _ = s.scrobble_tick(2.0);
+    assert_eq!(s.scrobble_listened, 0.0, "nothing heard yet");
+    assert!(!s.now_playing_sent);
+    s.heard_audio = true;
+    // Paused time never counts.
+    s.paused = true;
+    let _ = s.scrobble_tick(2.0);
+    assert_eq!(s.scrobble_listened, 0.0);
+    s.paused = false;
+    // First heard tick: now playing goes out, the start time is kept.
+    let _ = s.scrobble_tick(1.0);
+    assert!(s.now_playing_sent);
+    assert!(s.scrobble_started_at.is_some());
+    let due = (length / 2.0).min(240.0);
+    while s.scrobble_listened + 1.0 < due {
+        let _ = s.scrobble_tick(1.0);
     }
-    #[cfg(not(feature = "submit"))]
-    assert!(s.status.contains("--features submit"));
-    // Credential inputs round-trip.
-    let _ = s.update(Message::ScrobbleFmKeyChanged("k".into()));
-    let _ = s.update(Message::ScrobbleFmSecretChanged("sec".into()));
-    let _ = s.update(Message::ScrobbleFmSkChanged("sk".into()));
-    assert_eq!(s.scrobble_fm_key, "k");
-    // Disabled by default: no scrobble text on enqueue.
-    let mut s2 = test_state();
-    let _ = s2.update(Message::EnqueueTrack("m1".into()));
-    assert!(!s2.status.contains("Scrobble-ready"));
-    // Submit results update the status line honestly.
+    assert!(!s.scrobble_sent, "short of half the song");
+    let _ = s.scrobble_tick(1.0);
+    assert!(s.scrobble_sent, "half the song is a scrobble");
+    // Once per load: more listening adds nothing.
+    let heard = s.scrobble_listened;
+    let _ = s.scrobble_tick(1.0);
+    assert_eq!(s.scrobble_listened, heard);
+    // A new load starts over.
+    s.reset_scrobble();
+    assert!(!s.scrobble_sent && !s.now_playing_sent);
+    assert_eq!(s.scrobble_listened, 0.0);
+    assert_eq!(s.scrobble_started_at, None);
+}
+
+#[test]
+fn every_play_path_resets_the_scrobble() {
+    let mut s = test_state();
+    let _ = s.update(Message::ScrobbleToggled(true));
+    let _ = s.update(Message::EnqueueTrack("m1".into()));
+    // Clicking a song no longer scrobbles it on the spot.
+    assert!(!s.scrobble_sent);
+    s.scrobble_sent = true;
+    s.now_playing_sent = true;
+    s.scrobble_listened = 99.0;
+    // Next (not just click-to-play) starts a fresh count.
+    let _ = s.update(Message::EnqueueTrack("m2".into()));
+    let _ = s.update(Message::Prev);
+    assert!(!s.scrobble_sent && !s.now_playing_sent);
+    assert_eq!(s.scrobble_listened, 0.0);
+}
+
+#[test]
+fn scrobbling_off_still_counts_but_sends_nothing() {
+    let mut s = test_state();
+    s.audio = None;
+    s.queue.push(mk_track("dQw4w9WgXcQ", "One", "A"));
+    s.heard_audio = true;
+    let _ = s.scrobble_tick(1.0);
+    // Off: no now playing, so turning it on mid-song still announces.
+    assert!(!s.now_playing_sent);
+    assert_eq!(s.scrobble_listened, 1.0);
+}
+
+#[test]
+fn scrobble_results_reach_the_status_line() {
+    let mut s = test_state();
     let _ = s.update(Message::ScrobbleSubmitted {
         target: "ListenBrainz".into(),
         result: Ok(()),
@@ -5333,9 +5387,105 @@ fn scrobble_status_on_enqueue_when_enabled() {
     assert!(s.status.contains("Scrobbled to ListenBrainz"));
     let _ = s.update(Message::ScrobbleSubmitted {
         target: "Last.fm".into(),
-        result: Err("403".into()),
+        result: Err("last.fm: timestamp too old".into()),
     });
     assert!(s.status.contains("failed"), "{}", s.status);
+    // Now playing failures stay in the log.
+    s.status.clear();
+    let _ = s.update(Message::ListenBrainzNowPlaying {
+        track_id: "m1".into(),
+        result: Err("x".into()),
+    });
+    assert!(s.status.is_empty());
+}
+
+/// State ready to send ListenBrainz love/hate for a known song.
+fn lb_ready_state(id: &str) -> AppState {
+    let mut s = test_state();
+    s.audio = None;
+    let _ = s.update(Message::ScrobbleToggled(true));
+    let _ = s.update(Message::ScrobbleLbTokenChanged("tok".into()));
+    s.catalog.insert(id.into(), mk_track(id, "One", "A"));
+    s
+}
+
+#[test]
+fn likes_and_dislikes_become_listenbrainz_love_and_hate() {
+    let mut s = lb_ready_state("dQw4w9WgXcQ");
+    let id = "dQw4w9WgXcQ".to_string();
+    let _ = s.update(Message::Like(id.clone()));
+    assert_eq!(s.lb_feedback.get(&id), Some(&1), "like is love");
+    let _ = s.update(Message::Dislike(id.clone()));
+    assert_eq!(s.lb_feedback.get(&id), Some(&-1), "dislike is hate");
+    let _ = s.update(Message::Dislike(id.clone()));
+    assert_eq!(s.lb_feedback.get(&id), Some(&0), "undislike clears");
+}
+
+#[test]
+fn listenbrainz_feedback_needs_scrobbling_a_token_and_a_named_song() {
+    // Scrobbling off: nothing goes out.
+    let mut s = lb_ready_state("dQw4w9WgXcQ");
+    let _ = s.update(Message::ScrobbleToggled(false));
+    let _ = s.update(Message::Like("dQw4w9WgXcQ".into()));
+    assert!(s.lb_feedback.is_empty());
+    // No token: nothing.
+    let mut s = lb_ready_state("dQw4w9WgXcQ");
+    let _ = s.update(Message::ScrobbleLbTokenChanged(String::new()));
+    let _ = s.update(Message::Like("dQw4w9WgXcQ".into()));
+    assert!(s.lb_feedback.is_empty());
+    // A bare id with no metadata and no msid cannot be named: nothing.
+    let mut s = lb_ready_state("dQw4w9WgXcQ");
+    let _ = s.update(Message::Like("zzzzzzzzzzz".into()));
+    assert!(s.lb_feedback.is_empty());
+    // ...but once it plays and ListenBrainz names it, its love goes out.
+    let _ = s.update(Message::ListenBrainzNowPlaying {
+        track_id: "zzzzzzzzzzz".into(),
+        result: Ok(Some("msid".into())),
+    });
+    assert_eq!(s.lb_feedback.get("zzzzzzzzzzz"), Some(&1));
+}
+
+#[test]
+fn playing_a_liked_song_sends_its_love_once() {
+    let mut s = lb_ready_state("dQw4w9WgXcQ");
+    let id = "dQw4w9WgXcQ".to_string();
+    // A song with no like or dislike sends nothing on play.
+    let _ = s.update(Message::ListenBrainzNowPlaying {
+        track_id: id.clone(),
+        result: Ok(Some("msid-1".into())),
+    });
+    assert_eq!(s.lb_msids.get(&id).map(String::as_str), Some("msid-1"));
+    assert!(s.lb_feedback.is_empty());
+    // A liked song (liked before this session) sends love on play...
+    s.like_id(&id);
+    let _ = s.update(Message::ListenBrainzNowPlaying {
+        track_id: id.clone(),
+        result: Ok(None),
+    });
+    assert_eq!(s.lb_feedback.get(&id), Some(&1));
+    // ...once: replays do not resend.
+    s.lb_feedback.insert(id.clone(), 1);
+    let before = s.lb_feedback.clone();
+    let _ = s.update(Message::ListenBrainzNowPlaying {
+        track_id: id.clone(),
+        result: Ok(None),
+    });
+    assert_eq!(s.lb_feedback, before);
+    // A failed send is forgotten, so the next play retries.
+    let _ = s.update(Message::ListenBrainzFeedback {
+        track_id: id.clone(),
+        score: 1,
+        result: Err("http 503".into()),
+    });
+    assert!(!s.lb_feedback.contains_key(&id));
+    // No match stays recorded (no lookup on every play).
+    s.lb_feedback.insert(id.clone(), 1);
+    let _ = s.update(Message::ListenBrainzFeedback {
+        track_id: id.clone(),
+        score: 1,
+        result: Ok(false),
+    });
+    assert_eq!(s.lb_feedback.get(&id), Some(&1));
 }
 
 #[test]

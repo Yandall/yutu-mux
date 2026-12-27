@@ -116,6 +116,7 @@ mod play_report;
 mod playback;
 #[cfg(feature = "innertube")]
 mod playlist_sync;
+mod scrobbling;
 #[cfg(feature = "innertube")]
 pub(crate) use playlist_sync::PlaylistSyncState;
 mod player_cards;

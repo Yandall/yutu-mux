@@ -385,11 +385,7 @@ playlist-sync-stopped = Плейлист { $title } теперь хранитс�
 upload-needs-signin = Ошибка загрузки: сначала войдите в аккаунт.
 uploading-playlist = Загрузка плейлиста { $title } в YouTube Music…
 enable-scrobbling = Включить скробблинг
-scrobble-user-placeholder = Отображаемое имя (для справки)…
 scrobble-lb-placeholder = Токен ListenBrainz…
-scrobble-fm-key-placeholder = Ключ API Last.fm…
-scrobble-fm-secret-placeholder = Общий секрет Last.fm…
-scrobble-fm-sk-placeholder = Ключ сеанса Last.fm…
 
 ## Settings
 
@@ -424,7 +420,7 @@ theme-warnings = Пропущено в файле этой темы:
 animations-section = Анимации
 enable-animations = Включить анимации
 animation-duration = Длительность анимации: { $ms } мс
-scrobbling-section = Скробблинг
+connections-section = Подключения
 lyrics-section = Текст песни
 lyrics-back-to-autoscroll = Вернуться к автопрокрутке
 lyrics-romaji = Показывать romaji под японскими текстами

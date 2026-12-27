@@ -25,7 +25,7 @@ impl AppState {
         yutu_desktop::discord::set_enabled(on);
     }
 
-    /// Scrobbling section row: the switch plus what it does.
+    /// Connections section row: the switch plus what it does.
     pub(crate) fn discord_presence_setting(&self) -> iced::Element<'_, Message> {
         use iced::widget::{column, text, toggler};
         column![
