@@ -583,22 +583,28 @@ impl AppState {
                         // row appears without a manual search.
                         self.status = self.language.added_favorite_fetching(&id);
                         self.publish_mpris();
+                        // ListenBrainz love: only when the song is the
+                        // one announced (no metadata for a lookup yet).
+                        let lb = self.lb_feedback_on_action(&id);
                         #[cfg(feature = "innertube")]
                         {
                             return iced::Task::batch(vec![
                                 Self::hydrate_task(vec![id.clone()]),
                                 Self::like_sync_task(id, true),
+                                lb,
                             ]);
                         }
                         #[cfg(not(feature = "innertube"))]
                         {
-                            return Self::hydrate_task(vec![id]);
+                            return iced::Task::batch([Self::hydrate_task(vec![id]), lb]);
                         }
                     }
                 }
                 self.publish_mpris();
                 self.record_pending(if liked { "like" } else { "unlike" }, None, Some(&id), None);
-                return Self::like_sync_task(id, liked);
+                // ListenBrainz love/clear (see `scrobbling.rs`).
+                let lb = self.lb_feedback_on_action(&id);
+                return iced::Task::batch([Self::like_sync_task(id, liked), lb]);
             }
             Message::Dislike(id) => {
                 // "Don't recommend": local dislike first, server push only
@@ -625,7 +631,9 @@ impl AppState {
                     Some(&id),
                     None,
                 );
-                return Self::dislike_sync_task(id, disliked);
+                // ListenBrainz hate/clear (see `scrobbling.rs`).
+                let lb = self.lb_feedback_on_action(&id);
+                return iced::Task::batch([Self::dislike_sync_task(id, disliked), lb]);
             }
             Message::SetVolume(v) => {
                 self.volume = v.clamp(0.0, 1.0);
@@ -1649,9 +1657,14 @@ impl AppState {
             Message::ScrobbleLbTokenChanged(t) => {
                 self.scrobble_lb_token = t;
             }
-            Message::NowPlayingSubmitted { target, result } => {
-                self.on_now_playing_submitted(&target, result);
+            Message::ListenBrainzNowPlaying { track_id, result } => {
+                return self.on_lb_now_playing(track_id, result);
             }
+            Message::ListenBrainzFeedback {
+                track_id,
+                score,
+                result,
+            } => self.on_lb_feedback(&track_id, score, result),
             Message::PlayWeeklyMix => {
                 let tracks = self.weekly_mix_tracks();
                 if tracks.is_empty() {

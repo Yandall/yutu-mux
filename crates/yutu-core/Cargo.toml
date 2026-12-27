@@ -33,6 +33,7 @@ reqwest = { version = "0.13", default-features = false, features = [
     "default-tls",
     "json",
     "form",
+    "query",
 ], optional = true }
 # Pure-Rust file work for self-updates (checksum, tarball): exact pins
 # per deny.toml (wildcards denied), licenses MIT/Apache-2.0.

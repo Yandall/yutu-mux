@@ -5392,11 +5392,100 @@ fn scrobble_results_reach_the_status_line() {
     assert!(s.status.contains("failed"), "{}", s.status);
     // Now playing failures stay in the log.
     s.status.clear();
-    let _ = s.update(Message::NowPlayingSubmitted {
-        target: "Last.fm".into(),
+    let _ = s.update(Message::ListenBrainzNowPlaying {
+        track_id: "m1".into(),
         result: Err("x".into()),
     });
     assert!(s.status.is_empty());
+}
+
+/// State ready to send ListenBrainz love/hate for a known song.
+fn lb_ready_state(id: &str) -> AppState {
+    let mut s = test_state();
+    s.audio = None;
+    let _ = s.update(Message::ScrobbleToggled(true));
+    let _ = s.update(Message::ScrobbleLbTokenChanged("tok".into()));
+    s.catalog.insert(id.into(), mk_track(id, "One", "A"));
+    s
+}
+
+#[test]
+fn likes_and_dislikes_become_listenbrainz_love_and_hate() {
+    let mut s = lb_ready_state("dQw4w9WgXcQ");
+    let id = "dQw4w9WgXcQ".to_string();
+    let _ = s.update(Message::Like(id.clone()));
+    assert_eq!(s.lb_feedback.get(&id), Some(&1), "like is love");
+    let _ = s.update(Message::Dislike(id.clone()));
+    assert_eq!(s.lb_feedback.get(&id), Some(&-1), "dislike is hate");
+    let _ = s.update(Message::Dislike(id.clone()));
+    assert_eq!(s.lb_feedback.get(&id), Some(&0), "undislike clears");
+}
+
+#[test]
+fn listenbrainz_feedback_needs_scrobbling_a_token_and_a_named_song() {
+    // Scrobbling off: nothing goes out.
+    let mut s = lb_ready_state("dQw4w9WgXcQ");
+    let _ = s.update(Message::ScrobbleToggled(false));
+    let _ = s.update(Message::Like("dQw4w9WgXcQ".into()));
+    assert!(s.lb_feedback.is_empty());
+    // No token: nothing.
+    let mut s = lb_ready_state("dQw4w9WgXcQ");
+    let _ = s.update(Message::ScrobbleLbTokenChanged(String::new()));
+    let _ = s.update(Message::Like("dQw4w9WgXcQ".into()));
+    assert!(s.lb_feedback.is_empty());
+    // A bare id with no metadata and no msid cannot be named: nothing.
+    let mut s = lb_ready_state("dQw4w9WgXcQ");
+    let _ = s.update(Message::Like("zzzzzzzzzzz".into()));
+    assert!(s.lb_feedback.is_empty());
+    // ...but once it plays and ListenBrainz names it, its love goes out.
+    let _ = s.update(Message::ListenBrainzNowPlaying {
+        track_id: "zzzzzzzzzzz".into(),
+        result: Ok(Some("msid".into())),
+    });
+    assert_eq!(s.lb_feedback.get("zzzzzzzzzzz"), Some(&1));
+}
+
+#[test]
+fn playing_a_liked_song_sends_its_love_once() {
+    let mut s = lb_ready_state("dQw4w9WgXcQ");
+    let id = "dQw4w9WgXcQ".to_string();
+    // A song with no like or dislike sends nothing on play.
+    let _ = s.update(Message::ListenBrainzNowPlaying {
+        track_id: id.clone(),
+        result: Ok(Some("msid-1".into())),
+    });
+    assert_eq!(s.lb_msids.get(&id).map(String::as_str), Some("msid-1"));
+    assert!(s.lb_feedback.is_empty());
+    // A liked song (liked before this session) sends love on play...
+    s.like_id(&id);
+    let _ = s.update(Message::ListenBrainzNowPlaying {
+        track_id: id.clone(),
+        result: Ok(None),
+    });
+    assert_eq!(s.lb_feedback.get(&id), Some(&1));
+    // ...once: replays do not resend.
+    s.lb_feedback.insert(id.clone(), 1);
+    let before = s.lb_feedback.clone();
+    let _ = s.update(Message::ListenBrainzNowPlaying {
+        track_id: id.clone(),
+        result: Ok(None),
+    });
+    assert_eq!(s.lb_feedback, before);
+    // A failed send is forgotten, so the next play retries.
+    let _ = s.update(Message::ListenBrainzFeedback {
+        track_id: id.clone(),
+        score: 1,
+        result: Err("http 503".into()),
+    });
+    assert!(!s.lb_feedback.contains_key(&id));
+    // No match stays recorded (no lookup on every play).
+    s.lb_feedback.insert(id.clone(), 1);
+    let _ = s.update(Message::ListenBrainzFeedback {
+        track_id: id.clone(),
+        score: 1,
+        result: Ok(false),
+    });
+    assert_eq!(s.lb_feedback.get(&id), Some(&1));
 }
 
 #[test]

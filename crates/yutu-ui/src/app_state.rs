@@ -172,6 +172,11 @@ pub struct AppState {
     pub(crate) scrobble_sent: bool,
     /// "Now playing" already went out for the current load.
     pub(crate) now_playing_sent: bool,
+    /// ListenBrainz ids of songs announced this session (track id to
+    /// `recording_msid`), for love/hate without a lookup.
+    pub(crate) lb_msids: std::collections::HashMap<String, String>,
+    /// Love/hate score last sent per song this session (1, -1 or 0).
+    pub(crate) lb_feedback: std::collections::HashMap<String, i8>,
     /// Dictionary setup progress for the romaji option.
     pub(crate) romaji_setup: RomajiSetup,
     /// Romanized lyric lines keyed by line text (`None`: nothing to

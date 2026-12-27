@@ -208,10 +208,14 @@ pub use raw_search::{
 };
 #[cfg(feature = "innertube")]
 pub use raw_suggest::{raw_search_suggestions, remove_search_history};
-#[cfg(feature = "submit")]
-pub use scrobble::submit_listenbrainz_listen;
 pub use scrobble::{
-    build_listen_payload, build_playing_now_payload, clean_artist, should_scrobble,
+    build_feedback_payload, build_listen_payload, build_playing_now_payload, clean_artist,
+    find_recording_msid, parse_lookup_mbid, should_scrobble, LbRecording,
+};
+#[cfg(feature = "submit")]
+pub use scrobble::{
+    listenbrainz_lookup, submit_listenbrainz_feedback, submit_listenbrainz_listen,
+    submit_listenbrainz_playing_now,
 };
 #[cfg(feature = "innertube")]
 pub use secure_store::{

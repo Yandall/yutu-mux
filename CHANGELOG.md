@@ -4,7 +4,8 @@
 
 ### Added
 
-- ListenBrainz now shows what is playing.
+- ListenBrainz now shows what is playing, and your likes and dislikes
+  show there as loved and hated songs.
 - Discord presence: turn on Show on Discord in Settings to share the
   song you are playing on your Discord profile (#248).
 

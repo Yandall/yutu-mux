@@ -38,6 +38,15 @@ Account button and the Settings dialog. Read before changing this area.
   once `should_scrobble` passes (songs over 30 s, half the song or
   4 minutes), stamped with the start time. `Artist - Topic` loses
   its suffix.
+- Likes and dislikes become ListenBrainz love (1) and hate (-1),
+  removing either clears it (0). Sent only on the Like/Dislike action
+  and when a liked or disliked song starts playing, once per song and
+  score per session (`lb_feedback`); never a bulk backfill. The song is
+  named by the `recording_msid` from its `playing_now` reply
+  (`?return_msid=true`), else matched by artist and title
+  (`metadata/lookup`, then a 1 s pause before the feedback). No match
+  is skipped and logged; failures are logged and retried on the next
+  play. Every request sends a `yutu-mux/<version>` User-Agent.
 - `ctl scrobble [on|off]`; `ctl settings connections` (`scrobbling`
   still works); `ctl state` reports `scrobbling`.
 

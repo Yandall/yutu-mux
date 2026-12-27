@@ -114,6 +114,8 @@ impl AppState {
             scrobble_started_at: None,
             scrobble_sent: false,
             now_playing_sent: false,
+            lb_msids: std::collections::HashMap::new(),
+            lb_feedback: std::collections::HashMap::new(),
             romaji_setup: RomajiSetup::Idle,
             romaji_lines: HashMap::new(),
             romaji_queue: Vec::new(),

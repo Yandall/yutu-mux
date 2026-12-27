@@ -10,8 +10,15 @@
 //! - The listen goes out once per load when `yutu_core::should_scrobble`
 //!   passes (half the song or 4 minutes, songs over 30 s), stamped with
 //!   the time the song started.
-//! - The user token lives in the keychain and is never logged; failures
-//!   reach the status line and log, now-playing failures only the log.
+//! - Likes and dislikes become ListenBrainz love (1) and hate (-1);
+//!   removing either clears it (0). Sent only when the user likes or
+//!   dislikes, and when a liked or disliked song starts playing (once per
+//!   song and score per session): never a bulk backfill. The song is
+//!   named by the `recording_msid` its now-playing reply returned, else
+//!   matched by artist and title; no match is skipped (logged).
+//! - The user token lives in the keychain and is never logged; scrobble
+//!   failures reach the status line and log, now-playing and love/hate
+//!   failures only the log.
 
 #[allow(unused_imports)]
 use super::*;
@@ -83,10 +90,11 @@ impl AppState {
             track.album.as_deref(),
         );
         let token = self.scrobble_lb_token.clone();
+        let track_id = track.id.clone();
         iced::Task::perform(
-            async move { yutu_core::submit_listenbrainz_listen(&payload, &token).await },
-            |result| Message::NowPlayingSubmitted {
-                target: "ListenBrainz".into(),
+            async move { yutu_core::submit_listenbrainz_playing_now(&payload, &token).await },
+            move |result| Message::ListenBrainzNowPlaying {
+                track_id: track_id.clone(),
                 result,
             },
         )
@@ -123,10 +131,138 @@ impl AppState {
         iced::Task::none()
     }
 
-    /// `Message::NowPlayingSubmitted`: log only.
-    pub(crate) fn on_now_playing_submitted(&mut self, target: &str, result: Result<(), String>) {
-        if let Err(e) = result {
-            yutu_core::app_log::warn("yutu-scrobble", format!("{target} now playing: {e}"));
+    /// ListenBrainz score for a song: love a like, hate a dislike.
+    pub(crate) fn lb_score(&self, id: &str) -> i8 {
+        if self.liked.contains(id) {
+            1
+        } else if self.disliked.contains(id) {
+            -1
+        } else {
+            0
+        }
+    }
+
+    /// Like / Dislike: send the song's new score.
+    pub(crate) fn lb_feedback_on_action(&mut self, id: &str) -> iced::Task<Message> {
+        let score = self.lb_score(id);
+        self.lb_feedback_task(id, score)
+    }
+
+    /// `Message::ListenBrainzNowPlaying`: keep the msid, then send the
+    /// song's love/hate if it has one not sent yet this session.
+    pub(crate) fn on_lb_now_playing(
+        &mut self,
+        track_id: String,
+        result: Result<Option<String>, String>,
+    ) -> iced::Task<Message> {
+        match result {
+            Ok(msid) => {
+                if let Some(msid) = msid {
+                    // Session cache, bounded for very long sessions.
+                    if self.lb_msids.len() >= 500 {
+                        self.lb_msids.clear();
+                    }
+                    self.lb_msids.insert(track_id.clone(), msid);
+                }
+                let score = self.lb_score(&track_id);
+                if score == 0 {
+                    return iced::Task::none();
+                }
+                self.lb_feedback_task(&track_id, score)
+            }
+            Err(e) => {
+                yutu_core::app_log::warn("yutu-scrobble", format!("ListenBrainz now playing: {e}"));
+                iced::Task::none()
+            }
+        }
+    }
+
+    /// One love/hate/clear, skipped when scrobbling is off, the token is
+    /// missing, this score already went out this session, or the song
+    /// can be named neither by msid nor by artist and title.
+    fn lb_feedback_task(&mut self, id: &str, score: i8) -> iced::Task<Message> {
+        if !(self.scrobble_enabled && self.listenbrainz_ready()) {
+            return iced::Task::none();
+        }
+        if self.lb_feedback.get(id) == Some(&score) {
+            return iced::Task::none();
+        }
+        let msid = self.lb_msids.get(id).cloned();
+        let track = self.find_track(id);
+        let named = track
+            .as_ref()
+            .is_some_and(|t| !t.artist.trim().is_empty() && !t.title.trim().is_empty());
+        if msid.is_none() && !named {
+            return iced::Task::none();
+        }
+        self.lb_feedback.insert(id.to_owned(), score);
+        self.lb_submit_feedback(id.to_owned(), msid, track, score)
+    }
+
+    #[cfg(feature = "submit")]
+    fn lb_submit_feedback(
+        &self,
+        track_id: String,
+        msid: Option<String>,
+        track: Option<Track>,
+        score: i8,
+    ) -> iced::Task<Message> {
+        let token = self.scrobble_lb_token.clone();
+        let (artist, title, album) = track
+            .map(|t| (t.artist, t.title, t.album))
+            .unwrap_or_default();
+        iced::Task::perform(
+            async move {
+                yutu_core::submit_listenbrainz_feedback(
+                    msid,
+                    &artist,
+                    &title,
+                    album.as_deref(),
+                    score,
+                    &token,
+                )
+                .await
+            },
+            move |result| Message::ListenBrainzFeedback {
+                track_id: track_id.clone(),
+                score,
+                result,
+            },
+        )
+    }
+
+    #[cfg(not(feature = "submit"))]
+    fn lb_submit_feedback(
+        &self,
+        _track_id: String,
+        _msid: Option<String>,
+        _track: Option<Track>,
+        _score: i8,
+    ) -> iced::Task<Message> {
+        iced::Task::none()
+    }
+
+    /// `Message::ListenBrainzFeedback`: log only. A failure forgets the
+    /// send, so the next play of the song retries; no match stays put
+    /// (retrying would only repeat the lookup).
+    pub(crate) fn on_lb_feedback(
+        &mut self,
+        track_id: &str,
+        score: i8,
+        result: Result<bool, String>,
+    ) {
+        match result {
+            Ok(true) => {}
+            Ok(false) => yutu_core::app_log::info(
+                "yutu-scrobble",
+                format_args!("ListenBrainz knows no recording for {track_id}; love/hate skipped"),
+            ),
+            Err(e) => {
+                yutu_core::app_log::warn("yutu-scrobble", format!("ListenBrainz love/hate: {e}"));
+                if self.lb_feedback.get(track_id) == Some(&score) {
+                    self.lb_feedback.remove(track_id);
+                }
+            }
         }
     }
 }
