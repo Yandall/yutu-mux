@@ -2723,9 +2723,12 @@ impl AppState {
                 .into()
         };
         let titles = column![
-            text(t.title.clone())
-                .size(24.0 * k)
-                .align_x(iced::alignment::Horizontal::Center),
+            title_with_explicit_badge(
+                &t.title,
+                24.0 * k,
+                self.is_explicit(&t),
+                iced::alignment::Horizontal::Center,
+            ),
             // Artist and album open their pages (navigation closes the
             // drawer); a song without an album keeps a plain label.
             linked_line(
@@ -2765,7 +2768,12 @@ impl AppState {
                 row![
                     self.art_thumb(art_url.as_deref(), 40.0),
                     column![
-                        text(t.title.clone()).size(14),
+                        title_with_explicit_badge(
+                            &t.title,
+                            14.0,
+                            self.is_explicit(&t),
+                            iced::alignment::Horizontal::Left,
+                        ),
                         text(t.artist.clone()).size(12).color(tk().text_muted),
                     ]
                     .spacing(1)
