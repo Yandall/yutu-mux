@@ -4,15 +4,22 @@
 
 ### Added
 
-- Connect Last.fm in Settings: approve in the browser instead of
-  pasting a session key. Last.fm and ListenBrainz now show what is
-  playing.
+- ListenBrainz now shows what is playing.
+
+### Changed
+
+- The Settings section for scrobbling is now called Connections.
 
 ### Fixed
 
 - Scrobbles count only after you listen to half the song (or 4
   minutes), and now come from every way of playing, not just clicking
   a song in search.
+
+### Removed
+
+- Last.fm scrobbling: ListenBrainz is the one scrobbling service.
+  Saved Last.fm keys are deleted from the keychain.
 
 ## 0.4.2 - 2026-12-26
 

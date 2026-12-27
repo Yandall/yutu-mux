@@ -295,15 +295,6 @@ upload-needs-signin = Upload gagal: login terlebih dahulu.
 uploading-playlist = Mengupload { $title } ke YouTube Music…
 enable-scrobbling = Aktifkan scrobbling
 scrobble-lb-placeholder = Token ListenBrainz…
-scrobble-fm-key-placeholder = Kunci API Last.fm…
-scrobble-fm-secret-placeholder = Shared secret Last.fm…
-lastfm-connect = Hubungkan Last.fm
-lastfm-disconnect = Putuskan
-lastfm-cancel = Batal
-lastfm-waiting = Setujui akses di browser Anda…
-lastfm-connected = Terhubung sebagai { $user }
-lastfm-connected-plain = Terhubung ke Last.fm
-lastfm-needs-keys = Tambahkan kunci API dan shared secret Last.fm terlebih dahulu
 
 ## Settings
 
@@ -338,7 +329,7 @@ theme-warnings = Dilewati di file tema ini:
 animations-section = Animasi
 enable-animations = Aktifkan animasi
 animation-duration = Durasi animasi: { $ms } md
-scrobbling-section = Scrobbling
+connections-section = Koneksi
 lyrics-section = Lirik
 lyrics-back-to-autoscroll = Kembali ke gulir otomatis
 lyrics-romaji = Tampilkan romaji di bawah lirik Jepang
@@ -573,7 +564,6 @@ fail-live-album = Lagu album live gagal
 fail-live-playlist = Lagu playlist live gagal
 fail-artist-lookup = Pencarian artis gagal
 fail-album-lookup = Pencarian album gagal
-fail-lastfm-connect = Gagal menghubungkan Last.fm
 fail-scrobble-save = Penyimpanan kredensial scrobble gagal
 fail-scrobble-target = Scrobble ke { $target } gagal
 fail-playback = Pemutaran gagal untuk { $title }

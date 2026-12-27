@@ -116,16 +116,8 @@ pub struct AppState {
     pub seek_paused: bool,
     /// Scrobble toggle (`scrobble_enabled` pref; see `scrobbling.rs`).
     pub scrobble_enabled: bool,
-    /// Connected Last.fm username (`scrobble_user` pref), empty when
-    /// not connected.
-    pub scrobble_user: String,
     /// ListenBrainz user token (keychain; never logged).
     pub scrobble_lb_token: String,
-    /// Last.fm API key / shared secret / session key (keychain; the
-    /// session key comes from "Connect Last.fm").
-    pub scrobble_fm_key: String,
-    pub scrobble_fm_secret: String,
-    pub scrobble_fm_sk: String,
     pub(crate) paused: bool,
     pub(crate) audio: Option<AudioOut>,
     /// Last Tick-observed playback position (drives the progress bar).
@@ -177,8 +169,6 @@ pub struct AppState {
     pub(crate) scrobble_sent: bool,
     /// "Now playing" already went out for the current load.
     pub(crate) now_playing_sent: bool,
-    /// "Connect Last.fm" progress.
-    pub(crate) lastfm_connect: crate::scrobbling::LastfmConnect,
     /// Dictionary setup progress for the romaji option.
     pub(crate) romaji_setup: RomajiSetup,
     /// Romanized lyric lines keyed by line text (`None`: nothing to

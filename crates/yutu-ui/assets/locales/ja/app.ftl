@@ -295,15 +295,6 @@ upload-needs-signin = アップロードに失敗しました。先にログイ�
 uploading-playlist = { $title } を YouTube Music にアップロードしています…
 enable-scrobbling = Scrobble を有効にする
 scrobble-lb-placeholder = ListenBrainz トークン…
-scrobble-fm-key-placeholder = Last.fm API キー…
-scrobble-fm-secret-placeholder = Last.fm 共有シークレット…
-lastfm-connect = Last.fm に接続
-lastfm-disconnect = 接続解除
-lastfm-cancel = キャンセル
-lastfm-waiting = ブラウザでアクセスを許可してください…
-lastfm-connected = { $user } として接続済み
-lastfm-connected-plain = Last.fm に接続済み
-lastfm-needs-keys = 先に Last.fm の API キーと共有シークレットを入力してください
 
 ## Settings
 
@@ -338,7 +329,7 @@ theme-warnings = このテーマファイルでスキップされた項目：
 animations-section = アニメーション
 enable-animations = アニメーションを有効にする
 animation-duration = アニメーションの長さ：{ $ms } ms
-scrobbling-section = Scrobble
+connections-section = 連携
 lyrics-section = 歌詞
 lyrics-back-to-autoscroll = 自動スクロールに戻る
 lyrics-romaji = 日本語の歌詞の下に romaji を表示
@@ -573,7 +564,6 @@ fail-live-album = アルバムの曲の取得に失敗しました
 fail-live-playlist = プレイリストの曲の取得に失敗しました
 fail-artist-lookup = アーティストの検索に失敗しました
 fail-album-lookup = アルバムの検索に失敗しました
-fail-lastfm-connect = Last.fm への接続に失敗しました
 fail-scrobble-save = Scrobble の認証情報の保存に失敗しました
 fail-scrobble-target = { $target } への Scrobble に失敗しました
 fail-playback = { $title } の再生に失敗しました

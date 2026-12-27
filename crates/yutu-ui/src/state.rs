@@ -941,8 +941,6 @@ pub enum Message {
     SeekRelease,
     ScrobbleToggled(bool),
     ScrobbleLbTokenChanged(String),
-    ScrobbleFmKeyChanged(String),
-    ScrobbleFmSecretChanged(String),
     ScrobbleSubmitted {
         target: String,
         result: Result<(), String>,
@@ -951,15 +949,6 @@ pub enum Message {
     NowPlayingSubmitted {
         target: String,
         result: Result<(), String>,
-    },
-    /// Settings / `ctl lastfm connect`: fetch a Last.fm session key.
-    LastfmConnect,
-    /// Settings / `ctl lastfm disconnect`: forget the session key.
-    LastfmDisconnect,
-    LastfmTokenReady(Result<String, String>),
-    LastfmSessionPolled {
-        token: String,
-        result: Result<Option<yutu_core::LastfmSession>, String>,
     },
     PlayWeeklyMix,
     PlayForgotten,

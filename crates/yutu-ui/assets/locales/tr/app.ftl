@@ -295,15 +295,6 @@ upload-needs-signin = Yükleme başarısız oldu: önce oturum açın.
 uploading-playlist = YouTube Music'e yükleniyor: { $title }…
 enable-scrobbling = Scrobbling'i etkinleştir
 scrobble-lb-placeholder = ListenBrainz jetonu…
-scrobble-fm-key-placeholder = Last.fm API anahtarı…
-scrobble-fm-secret-placeholder = Last.fm paylaşılan gizli anahtarı…
-lastfm-connect = Last.fm'e bağlan
-lastfm-disconnect = Bağlantıyı kes
-lastfm-cancel = İptal
-lastfm-waiting = Tarayıcınızda erişimi onaylayın…
-lastfm-connected = { $user } olarak bağlı
-lastfm-connected-plain = Last.fm'e bağlı
-lastfm-needs-keys = Önce Last.fm API anahtarını ve paylaşılan gizli anahtarı girin
 
 ## Settings
 
@@ -338,7 +329,7 @@ theme-warnings = Bu temanın dosyasında atlananlar:
 animations-section = Animasyonlar
 enable-animations = Animasyonları etkinleştir
 animation-duration = Animasyon süresi: { $ms } ms
-scrobbling-section = Scrobbling
+connections-section = Bağlantılar
 lyrics-section = Şarkı sözleri
 lyrics-back-to-autoscroll = Otomatik kaydırmaya dön
 lyrics-romaji = Japonca sözlerin altında romaji göster
@@ -573,7 +564,6 @@ fail-live-album = Albüm şarkılarını alma başarısız oldu
 fail-live-playlist = Oynatma listesi şarkılarını alma başarısız oldu
 fail-artist-lookup = Sanatçı arama başarısız oldu
 fail-album-lookup = Albüm arama başarısız oldu
-fail-lastfm-connect = Last.fm bağlantısı başarısız oldu
 fail-scrobble-save = Scrobble kimlik bilgilerini kaydetme başarısız oldu
 fail-scrobble-target = Scrobble başarısız oldu: { $target }
 fail-playback = Oynatma başarısız oldu: { $title }

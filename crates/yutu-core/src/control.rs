@@ -144,9 +144,6 @@ pub enum Command {
     HideExplicit(Option<bool>),
     /// Scrobbling switch (`None` toggles).
     Scrobble(Option<bool>),
-    /// Last.fm account: `true` connects (browser approval), `false`
-    /// disconnects.
-    Lastfm(bool),
     /// Autoplay: related songs after the queue (`None` toggles).
     Autoplay(Option<bool>),
     /// Themes: list, pick, reload, art accent.
@@ -216,7 +213,7 @@ pub enum HomeArg {
 #[derive(Debug, Clone, PartialEq)]
 pub enum SettingsArg {
     /// Open the dialog, on a section by name when given (`account`,
-    /// `playback`, `lyrics`, `appearance`, `language`, `scrobbling`,
+    /// `playback`, `lyrics`, `appearance`, `language`, `connections`,
     /// `about`).
     Open(Option<String>),
     /// Open the dialog and search its settings for this text.
@@ -392,7 +389,7 @@ UI:
   queue-panel [on|off]     queue panel
   escape                   close menus, dialogs and drawers
   settings [section|close] settings dialog (account|playback|lyrics|
-                           appearance|language|scrobbling|about)
+                           appearance|language|connections|about)
   settings search <text>   open settings filtered by a search
   account-menu [on|off]    the header's account menu (toggle or set)
   resize <w> <h>           resize the window (logical px; Hyprland: float first)
@@ -416,8 +413,7 @@ UI:
   home reload                        fetch the YouTube Music home again
   home chip <name|off>               pick a home mood chip (off: plain feed)
   hide-explicit [on|off]             hide songs marked explicit (E)
-  scrobble [on|off]                  scrobble to Last.fm / ListenBrainz
-  lastfm <connect|disconnect>        Last.fm account (approve in the browser)
+  scrobble [on|off]                  scrobble to ListenBrainz
   theme [list]                       themes and the current pick
   theme set <id|system>              pick a theme (system: follow the OS)
   theme reload                       re-read the user themes folder
@@ -703,18 +699,6 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
         ),
         "hide-explicit" => Command::HideExplicit(on_off(args.get(1))?),
         "scrobble" => Command::Scrobble(on_off(args.get(1))?),
-        "lastfm" => Command::Lastfm(
-            match args.get(1).map(|s| s.to_ascii_lowercase()).as_deref() {
-                Some("connect") => true,
-                Some("disconnect") => false,
-                Some(other) => {
-                    return Err(format!(
-                        "unknown lastfm action `{other}` (connect|disconnect)"
-                    ))
-                }
-                None => return Err("missing lastfm action (connect|disconnect)".into()),
-            },
-        ),
         "settings" => Command::Settings(
             match args.get(1).map(|s| s.to_ascii_lowercase()).as_deref() {
                 None | Some("open") => SettingsArg::Open(None),
@@ -1362,16 +1346,6 @@ mod tests {
             Ok(Command::Scrobble(Some(true)))
         );
         assert_eq!(
-            parse_command(&words("lastfm connect")),
-            Ok(Command::Lastfm(true))
-        );
-        assert_eq!(
-            parse_command(&words("lastfm disconnect")),
-            Ok(Command::Lastfm(false))
-        );
-        assert!(parse_command(&words("lastfm")).is_err());
-        assert!(parse_command(&words("lastfm login")).is_err());
-        assert_eq!(
             parse_command(&words("hide-explicit on")),
             Ok(Command::HideExplicit(Some(true)))
         );
@@ -1546,7 +1520,6 @@ mod tests {
             "home chip",
             "hide-explicit",
             "scrobble",
-            "lastfm",
             "log-volume",
             "autoplay",
             "search-filter",

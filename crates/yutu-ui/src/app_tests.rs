@@ -5153,7 +5153,7 @@ fn discovery_play_all_empty_is_graceful() {
 fn scrobble_fields_live_in_settings() {
     let mut s = test_state();
     let _ = s.update(Message::Settings(crate::settings::SettingsMsg::Open(Some(
-        crate::settings::SettingsSection::Scrobbling,
+        crate::settings::SettingsSection::Connections,
     ))));
     // The section is below the fold until its scroll lands (probes do
     // not run here): a search brings it to the top.
@@ -5170,16 +5170,32 @@ fn scrobble_fields_live_in_settings() {
         assert!(sim.find(s.language.scrobble_lb_placeholder()).is_ok());
     }
     // Edits stick around the dialog close.
-    let _ = s.update(Message::ScrobbleFmKeyChanged("k".into()));
+    let _ = s.update(Message::ScrobbleLbTokenChanged("tok".into()));
     let _ = s.update(Message::Settings(crate::settings::SettingsMsg::Close));
-    assert_eq!(s.scrobble_fm_key, "k");
+    assert_eq!(s.scrobble_lb_token, "tok");
 }
 
 #[test]
-fn scrobble_toggle_and_user_survive_restart() {
+fn connections_section_opens_by_new_and_old_name() {
+    use crate::settings::SettingsSection;
+    assert_eq!(
+        SettingsSection::parse("connections"),
+        Some(SettingsSection::Connections)
+    );
+    assert_eq!(
+        SettingsSection::parse("scrobbling"),
+        Some(SettingsSection::Connections)
+    );
+    assert_eq!(
+        SettingsSection::Connections.title(Language::English),
+        "Connections"
+    );
+}
+
+#[test]
+fn scrobble_toggle_survives_restart() {
     let mut s = test_state();
     let _ = s.update(Message::ScrobbleToggled(true));
-    s.set_scrobble_user("alice".into());
     // Secrets ride in memory for the session (the keychain is never
     // touched by unit builds) and survive the dialog close.
     let _ = s.update(Message::Settings(crate::settings::SettingsMsg::Open(None)));
@@ -5189,7 +5205,6 @@ fn scrobble_toggle_and_user_survive_restart() {
     // Non-secrets round-trip through SQLite; tokens do not.
     let (again, _) = AppState::with_library_path(s.library_path.clone());
     assert!(again.scrobble_enabled);
-    assert_eq!(again.scrobble_user, "alice");
     assert!(again.scrobble_lb_token.is_empty());
 }
 
@@ -5365,109 +5380,6 @@ fn scrobble_results_reach_the_status_line() {
         result: Err("x".into()),
     });
     assert!(s.status.is_empty());
-}
-
-#[test]
-fn lastfm_connect_flow() {
-    use crate::scrobbling::LastfmConnect;
-    let mut s = test_state();
-    // No API key / secret yet: say so, start nothing.
-    let _ = s.update(Message::LastfmConnect);
-    assert_eq!(s.lastfm_connect, LastfmConnect::Idle);
-    assert_eq!(s.status, s.language.lastfm_needs_keys());
-    let _ = s.update(Message::ScrobbleFmKeyChanged("key".into()));
-    let _ = s.update(Message::ScrobbleFmSecretChanged("secret".into()));
-    let _ = s.update(Message::LastfmConnect);
-    assert_eq!(s.lastfm_connect, LastfmConnect::Starting);
-    // Token: the approval page opens and polling starts.
-    let _ = s.update(Message::LastfmTokenReady(Ok("tok".into())));
-    assert!(matches!(s.lastfm_connect, LastfmConnect::Waiting { .. }));
-    let now = std::time::Instant::now();
-    let _ = s.lastfm_connect_tick(now + crate::scrobbling::CONNECT_POLL);
-    assert!(matches!(
-        s.lastfm_connect,
-        LastfmConnect::Waiting { polling: true, .. }
-    ));
-    // Not approved yet: keep waiting.
-    let _ = s.update(Message::LastfmSessionPolled {
-        token: "tok".into(),
-        result: Ok(None),
-    });
-    assert!(matches!(
-        s.lastfm_connect,
-        LastfmConnect::Waiting { polling: false, .. }
-    ));
-    // A stale token's answer is dropped.
-    let _ = s.update(Message::LastfmSessionPolled {
-        token: "old".into(),
-        result: Ok(Some(yutu_core::LastfmSession {
-            name: "mallory".into(),
-            key: "bad".into(),
-        })),
-    });
-    assert!(s.scrobble_fm_sk.is_empty());
-    // Approved: the session key and username are kept.
-    let _ = s.update(Message::LastfmSessionPolled {
-        token: "tok".into(),
-        result: Ok(Some(yutu_core::LastfmSession {
-            name: "alice".into(),
-            key: "sk1".into(),
-        })),
-    });
-    assert_eq!(s.lastfm_connect, LastfmConnect::Idle);
-    assert_eq!(s.scrobble_fm_sk, "sk1");
-    assert_eq!(s.scrobble_user, "alice");
-    assert!(s.lastfm_ready());
-    let (again, _) = AppState::with_library_path(s.library_path.clone());
-    assert_eq!(again.scrobble_user, "alice", "username survives restarts");
-    // A different API key drops the session (it belongs to the old key).
-    let _ = s.update(Message::ScrobbleFmKeyChanged("key2".into()));
-    assert!(s.scrobble_fm_sk.is_empty());
-    assert!(s.scrobble_user.is_empty());
-    // Disconnect forgets it too.
-    s.scrobble_fm_sk = "sk2".into();
-    let _ = s.update(Message::LastfmDisconnect);
-    assert!(s.scrobble_fm_sk.is_empty());
-}
-
-#[test]
-fn lastfm_connect_times_out() {
-    use crate::scrobbling::{LastfmConnect, CONNECT_TIMEOUT};
-    let mut s = test_state();
-    s.scrobble_fm_key = "key".into();
-    s.scrobble_fm_secret = "secret".into();
-    let _ = s.update(Message::LastfmConnect);
-    let _ = s.update(Message::LastfmTokenReady(Ok("tok".into())));
-    let _ = s.lastfm_connect_tick(std::time::Instant::now() + CONNECT_TIMEOUT);
-    assert_eq!(s.lastfm_connect, LastfmConnect::Idle);
-    assert!(
-        s.status.contains(&s.language.fail_lastfm_connect()),
-        "{}",
-        s.status
-    );
-    // A failed token request goes back to idle too.
-    let _ = s.update(Message::LastfmConnect);
-    let _ = s.update(Message::LastfmTokenReady(Err("error 10".into())));
-    assert_eq!(s.lastfm_connect, LastfmConnect::Idle);
-}
-
-#[test]
-fn lastfm_connect_row_follows_state() {
-    let mut s = test_state();
-    let find = |s: &AppState, label: String| {
-        let el = iced::widget::container(s.lastfm_connect_row());
-        let mut sim = iced_test::Simulator::with_size(
-            iced::Settings::default(),
-            iced::Size::new(800.0, 200.0),
-            el,
-        );
-        sim.find(label).is_ok()
-    };
-    assert!(find(&s, s.language.lastfm_connect()));
-    s.scrobble_fm_sk = "sk".into();
-    s.scrobble_user = "alice".into();
-    assert!(find(&s, s.language.lastfm_disconnect()));
-    assert!(find(&s, s.language.lastfm_connected("alice")));
 }
 
 #[test]

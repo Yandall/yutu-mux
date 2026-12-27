@@ -265,9 +265,6 @@ impl AppState {
             "scrobbling": {
                 "enabled": self.scrobble_enabled,
                 "listenbrainz": self.listenbrainz_ready(),
-                "lastfm_connected": self.lastfm_ready(),
-                "lastfm_user": self.scrobble_user,
-                "lastfm_connecting": self.lastfm_connect != crate::scrobbling::LastfmConnect::Idle,
                 "listened_secs": self.scrobble_listened,
                 "scrobbled": self.scrobble_sent,
             },
@@ -1130,8 +1127,6 @@ impl AppState {
                     want.unwrap_or(!self.scrobble_enabled),
                 )]
             }
-            Command::Lastfm(true) => vec![Message::LastfmConnect],
-            Command::Lastfm(false) => vec![Message::LastfmDisconnect],
             Command::HideExplicit(want) => {
                 vec![Message::SetHideExplicit(
                     want.unwrap_or(!self.hide_explicit),

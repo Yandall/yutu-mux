@@ -1648,18 +1648,8 @@ impl AppState {
             Message::ScrobbleLbTokenChanged(t) => {
                 self.scrobble_lb_token = t;
             }
-            Message::ScrobbleFmKeyChanged(k) => self.set_lastfm_key(k),
-            Message::ScrobbleFmSecretChanged(s) => {
-                self.scrobble_fm_secret = s;
-            }
             Message::NowPlayingSubmitted { target, result } => {
                 self.on_now_playing_submitted(&target, result);
-            }
-            Message::LastfmConnect => return self.lastfm_connect(),
-            Message::LastfmDisconnect => self.lastfm_disconnect(),
-            Message::LastfmTokenReady(result) => return self.on_lastfm_token(result),
-            Message::LastfmSessionPolled { token, result } => {
-                self.on_lastfm_session(&token, result);
             }
             Message::PlayWeeklyMix => {
                 let tracks = self.weekly_mix_tracks();
@@ -4459,8 +4449,6 @@ impl AppState {
                 // session (dropped when signed out).
                 #[cfg(feature = "innertube")]
                 tasks.push(self.account_tick(now));
-                // "Connect Last.fm": poll while the approval page is open.
-                tasks.push(self.lastfm_connect_tick(now));
                 // Lengths for rows whose source sent none (search All,
                 // artist top songs, some playlists): batched probes,
                 // throttled since the scan walks whole lists.

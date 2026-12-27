@@ -45,7 +45,7 @@ pub enum SettingsSection {
     Lyrics,
     Appearance,
     Language,
-    Scrobbling,
+    Connections,
     About,
 }
 
@@ -56,7 +56,7 @@ impl SettingsSection {
         SettingsSection::Lyrics,
         SettingsSection::Appearance,
         SettingsSection::Language,
-        SettingsSection::Scrobbling,
+        SettingsSection::Connections,
         SettingsSection::About,
     ];
 
@@ -67,7 +67,7 @@ impl SettingsSection {
             SettingsSection::Lyrics => lang.lyrics_section(),
             SettingsSection::Appearance => lang.appearance_section(),
             SettingsSection::Language => lang.language_section(),
-            SettingsSection::Scrobbling => lang.scrobbling_section(),
+            SettingsSection::Connections => lang.connections_section(),
             SettingsSection::About => lang.about_section(),
         }
     }
@@ -79,7 +79,7 @@ impl SettingsSection {
             SettingsSection::Lyrics => "mic-vocal",
             SettingsSection::Appearance => "palette",
             SettingsSection::Language => "languages",
-            SettingsSection::Scrobbling => "audio-lines",
+            SettingsSection::Connections => "link",
             SettingsSection::About => "info",
         }
     }
@@ -92,15 +92,20 @@ impl SettingsSection {
             SettingsSection::Lyrics => "lyrics",
             SettingsSection::Appearance => "appearance",
             SettingsSection::Language => "language",
-            SettingsSection::Scrobbling => "scrobbling",
+            SettingsSection::Connections => "connections",
             SettingsSection::About => "about",
         }
     }
 
     pub(crate) fn parse(word: &str) -> Option<Self> {
+        let word = word.trim();
+        // The section's old name still opens it.
+        if word.eq_ignore_ascii_case("scrobbling") {
+            return Some(SettingsSection::Connections);
+        }
         Self::ALL
             .into_iter()
-            .find(|s| s.word().eq_ignore_ascii_case(word.trim()))
+            .find(|s| s.word().eq_ignore_ascii_case(word))
     }
 }
 
@@ -158,7 +163,7 @@ impl SettingItem {
             I::Romaji | I::Translate => SettingsSection::Lyrics,
             I::Theme | I::Font | I::Scale | I::Animations => SettingsSection::Appearance,
             I::Language => SettingsSection::Language,
-            I::Scrobbling => SettingsSection::Scrobbling,
+            I::Scrobbling => SettingsSection::Connections,
             I::About | I::Shortcuts | I::Debug => SettingsSection::About,
         }
     }
@@ -203,7 +208,7 @@ pub(crate) struct SettingsUi {
     /// Scrobbling secrets as the dialog opened: closing writes them to
     /// the keychain only when they changed (a write per close would
     /// stall every close on a slow or locked keychain).
-    pub(crate) secrets_at_open: Option<[String; 4]>,
+    pub(crate) secrets_at_open: Option<String>,
 }
 
 /// Scroll drift that still counts as resting where a jump landed.
@@ -660,10 +665,8 @@ impl AppState {
             SettingItem::Scrobbling => words.extend([
                 l.enable_scrobbling().to_string(),
                 l.scrobble_lb_placeholder().to_string(),
-                l.scrobble_fm_key_placeholder().to_string(),
-                l.scrobble_fm_secret_placeholder().to_string(),
-                l.lastfm_connect().to_string(),
-                "Last.fm ListenBrainz".into(),
+                l.connections_section(),
+                "ListenBrainz scrobble scrobbling".into(),
             ]),
             SettingItem::About => words.extend([
                 l.about_version(),

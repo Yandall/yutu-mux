@@ -385,15 +385,6 @@ upload-needs-signin = Ошибка загрузки: сначала войдит
 uploading-playlist = Загрузка плейлиста { $title } в YouTube Music…
 enable-scrobbling = Включить скробблинг
 scrobble-lb-placeholder = Токен ListenBrainz…
-scrobble-fm-key-placeholder = Ключ API Last.fm…
-scrobble-fm-secret-placeholder = Общий секрет Last.fm…
-lastfm-connect = Подключить Last.fm
-lastfm-disconnect = Отключить
-lastfm-cancel = Отмена
-lastfm-waiting = Разрешите доступ в браузере…
-lastfm-connected = Подключено: { $user }
-lastfm-connected-plain = Подключено к Last.fm
-lastfm-needs-keys = Сначала введите API-ключ и общий секрет Last.fm
 
 ## Settings
 
@@ -428,7 +419,7 @@ theme-warnings = Пропущено в файле этой темы:
 animations-section = Анимации
 enable-animations = Включить анимации
 animation-duration = Длительность анимации: { $ms } мс
-scrobbling-section = Скробблинг
+connections-section = Подключения
 lyrics-section = Текст песни
 lyrics-back-to-autoscroll = Вернуться к автопрокрутке
 lyrics-romaji = Показывать romaji под японскими текстами
@@ -697,7 +688,6 @@ fail-live-album = Ошибка загрузки песен альбома
 fail-live-playlist = Ошибка загрузки песен плейлиста
 fail-artist-lookup = Ошибка поиска исполнителя
 fail-album-lookup = Ошибка поиска альбома
-fail-lastfm-connect = Ошибка подключения Last.fm
 fail-scrobble-save = Ошибка сохранения данных для скробблинга
 fail-scrobble-target = Ошибка скробблинга в { $target }
 fail-playback = Ошибка воспроизведения: { $title }

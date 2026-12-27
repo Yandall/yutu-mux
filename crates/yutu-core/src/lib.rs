@@ -208,14 +208,10 @@ pub use raw_search::{
 };
 #[cfg(feature = "innertube")]
 pub use raw_suggest::{raw_search_suggestions, remove_search_history};
-pub use scrobble::{
-    api_sig, build_listen_payload, build_now_playing_params, build_playing_now_payload,
-    build_scrobble_params, clean_artist, lastfm_auth_url, should_scrobble, LastfmSession, Scrobble,
-};
 #[cfg(feature = "submit")]
+pub use scrobble::submit_listenbrainz_listen;
 pub use scrobble::{
-    lastfm_get_session, lastfm_get_token, submit_lastfm_now_playing, submit_lastfm_scrobble,
-    submit_listenbrainz_listen,
+    build_listen_payload, build_playing_now_payload, clean_artist, should_scrobble,
 };
 #[cfg(feature = "innertube")]
 pub use secure_store::{
@@ -223,8 +219,7 @@ pub use secure_store::{
     save_cookie_session, SecureBackend, COOKIE_ACCOUNT, COOKIE_SERVICE,
 };
 pub use secure_store::{
-    delete_secret, load_secret, save_secret, SCROBBLE_FM_KEY, SCROBBLE_FM_SECRET, SCROBBLE_FM_SK,
-    SCROBBLE_LB_TOKEN,
+    delete_secret, load_secret, save_secret, LEGACY_LASTFM_SECRETS, SCROBBLE_LB_TOKEN,
 };
 pub use stream::{save_report, StreamClient, StreamError, StreamRequest};
 #[cfg(feature = "update")]

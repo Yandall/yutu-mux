@@ -295,15 +295,6 @@ upload-needs-signin = 업로드 실패: 먼저 로그인하세요.
 uploading-playlist = YouTube Music에 { $title } 업로드 중…
 enable-scrobbling = 스크로블링 사용
 scrobble-lb-placeholder = ListenBrainz 토큰…
-scrobble-fm-key-placeholder = Last.fm API 키…
-scrobble-fm-secret-placeholder = Last.fm 공유 비밀번호…
-lastfm-connect = Last.fm 연결
-lastfm-disconnect = 연결 해제
-lastfm-cancel = 취소
-lastfm-waiting = 브라우저에서 액세스를 승인하세요…
-lastfm-connected = { $user }(으)로 연결됨
-lastfm-connected-plain = Last.fm에 연결됨
-lastfm-needs-keys = 먼저 Last.fm API 키와 공유 비밀을 입력하세요
 
 ## Settings
 
@@ -338,7 +329,7 @@ theme-warnings = 이 테마 파일에서 건너뛴 항목:
 animations-section = 애니메이션
 enable-animations = 애니메이션 사용
 animation-duration = 애니메이션 시간: { $ms }ms
-scrobbling-section = 스크로블링
+connections-section = 연결
 lyrics-section = 가사
 lyrics-back-to-autoscroll = 자동 스크롤로 돌아가기
 lyrics-romaji = 일본어 가사 아래에 romaji 표시
@@ -573,7 +564,6 @@ fail-live-album = 실시간 앨범 노래 불러오기 실패
 fail-live-playlist = 실시간 재생목록 노래 불러오기 실패
 fail-artist-lookup = 아티스트 조회 실패
 fail-album-lookup = 앨범 조회 실패
-fail-lastfm-connect = Last.fm 연결 실패
 fail-scrobble-save = 스크로블 인증 정보 저장 실패
 fail-scrobble-target = { $target }에 스크로블 실패
 fail-playback = { $title } 재생 실패

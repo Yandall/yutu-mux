@@ -295,15 +295,6 @@ upload-needs-signin = Upload failed: sign in first.
 uploading-playlist = Uploading { $title } to YouTube Music…
 enable-scrobbling = Enable scrobbling
 scrobble-lb-placeholder = ListenBrainz token…
-scrobble-fm-key-placeholder = Last.fm API key…
-scrobble-fm-secret-placeholder = Last.fm shared secret…
-lastfm-connect = Connect Last.fm
-lastfm-disconnect = Disconnect
-lastfm-cancel = Cancel
-lastfm-waiting = Approve access in your browser…
-lastfm-connected = Connected as { $user }
-lastfm-connected-plain = Connected to Last.fm
-lastfm-needs-keys = Add the Last.fm API key and shared secret first
 
 ## Settings
 
@@ -338,7 +329,7 @@ theme-warnings = Skipped in this theme's file:
 animations-section = Animations
 enable-animations = Enable animations
 animation-duration = Animation duration: { $ms } ms
-scrobbling-section = Scrobbling
+connections-section = Connections
 lyrics-section = Lyrics
 lyrics-back-to-autoscroll = Back to autoscroll
 lyrics-romaji = Show romaji under Japanese lyrics
@@ -576,7 +567,6 @@ fail-live-album = Live album songs failed
 fail-live-playlist = Live playlist songs failed
 fail-artist-lookup = Artist lookup failed
 fail-album-lookup = Album lookup failed
-fail-lastfm-connect = Last.fm connect failed
 fail-scrobble-save = Scrobble credentials save failed
 fail-scrobble-target = Scrobble to { $target } failed
 fail-playback = Playback failed for { $title }

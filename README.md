@@ -31,7 +31,7 @@ a web view. Runs on Linux, macOS and Windows.
   taken from the album art, custom shapes, fonts, backgrounds and
   icons, and Winamp skins for the mini player
   ([docs/THEMES.md](docs/THEMES.md)).
-- Media keys and MPRIS, Last.fm and ListenBrainz scrobbling, in-app
+- Media keys and MPRIS, ListenBrainz scrobbling, in-app
   updates, and a layout that works from phone-sized windows to
   ultrawide.
 - The UI is available in 12 languages: English, Spanish, Portuguese,

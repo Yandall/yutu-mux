@@ -355,15 +355,6 @@ upload-needs-signin = Caricamento non riuscito: prima accedi.
 uploading-playlist = Caricamento di { $title } su YouTube Music…
 enable-scrobbling = Attiva lo scrobbling
 scrobble-lb-placeholder = Token ListenBrainz…
-scrobble-fm-key-placeholder = Chiave API Last.fm…
-scrobble-fm-secret-placeholder = Segreto condiviso Last.fm…
-lastfm-connect = Collega Last.fm
-lastfm-disconnect = Scollega
-lastfm-cancel = Annulla
-lastfm-waiting = Approva l’accesso nel browser…
-lastfm-connected = Collegato come { $user }
-lastfm-connected-plain = Collegato a Last.fm
-lastfm-needs-keys = Aggiungi prima la chiave API e il segreto condiviso di Last.fm
 
 ## Settings
 
@@ -398,7 +389,7 @@ theme-warnings = Ignorato nel file di questo tema:
 animations-section = Animazioni
 enable-animations = Attiva animazioni
 animation-duration = Durata animazioni: { $ms } ms
-scrobbling-section = Scrobbling
+connections-section = Connessioni
 lyrics-section = Testi
 lyrics-back-to-autoscroll = Torna allo scorrimento automatico
 lyrics-romaji = Mostra il romaji sotto i testi giapponesi
@@ -672,7 +663,6 @@ fail-live-album = Caricamento dei brani dell'album non riuscito
 fail-live-playlist = Caricamento dei brani della playlist non riuscito
 fail-artist-lookup = Ricerca dell'artista non riuscita
 fail-album-lookup = Ricerca dell'album non riuscita
-fail-lastfm-connect = Collegamento a Last.fm non riuscito
 fail-scrobble-save = Salvataggio delle credenziali di scrobbling non riuscito
 fail-scrobble-target = Scrobbling su { $target } non riuscito
 fail-playback = Riproduzione di { $title } non riuscita
