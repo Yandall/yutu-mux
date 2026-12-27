@@ -86,6 +86,9 @@ impl AppState {
             eq_enabled: true,
             volume_leveling: false,
             log_volume: false,
+            window_backdrop: yutu_core::backdrop::WindowBackdrop::Off,
+            backdrop_asked: None,
+            backdrop_live: false,
             eq_saved: None,
             eq_preamp: 0.0,
             seek_drag: None,
@@ -626,6 +629,11 @@ impl AppState {
                 }
             }
             state.log_volume = store.get_pref("log_volume").unwrap_or(None).as_deref() == Some("1");
+            state.window_backdrop = store
+                .get_pref("window_backdrop")
+                .unwrap_or(None)
+                .and_then(|raw| yutu_core::backdrop::WindowBackdrop::parse(&raw))
+                .unwrap_or_default();
             state.apply_volume();
         }
         if let Ok(store) = LibraryStore::open(&state.library_path) {

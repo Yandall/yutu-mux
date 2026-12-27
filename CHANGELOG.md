@@ -21,6 +21,9 @@
   page you are on again; it spins and the page shows its loading
   animation while it loads (#260).
 
+- Windows 11: a Window backdrop setting (Appearance) lets the desktop's
+  Mica, Mica Alt or Acrylic material show through the main window (#253).
+
 ### Changed
 
 - The Song / Video switch shows only for songs YouTube Music links to

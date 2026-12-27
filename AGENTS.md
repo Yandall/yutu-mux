@@ -53,6 +53,8 @@
 - `crates/yutu-desktop`: MPRIS2, tray. `crates/yutu-cast`: Google Cast
   and DLNA.
 - `packaging/`: installer (never compiles), uninstaller, macOS bundle.
+- `vendor/iced_wgpu`: iced's renderer with one Windows surface patch
+  (backdrop transparency, `themes.md`); keep it on iced's version.
 - Key files: `docs/features/README.md`.
 
 ## 3. Locked decisions (do not relitigate)

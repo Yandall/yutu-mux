@@ -1797,6 +1797,8 @@ impl AppState {
             mini_theme(mini.platform)
         } else if let Some((_, platform)) = self.mini_closing.filter(|(c, _)| *c == window) {
             mini_theme(platform)
+        } else if self.main_window == Some(window) {
+            self.main_theme()
         } else {
             self.theme()
         }

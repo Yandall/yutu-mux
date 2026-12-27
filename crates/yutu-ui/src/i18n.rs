@@ -1336,6 +1336,21 @@ impl Language {
     pub fn theme_system(self) -> String {
         self.tr("theme-system")
     }
+    pub fn window_backdrop(self) -> String {
+        self.tr("window-backdrop")
+    }
+    pub fn window_backdrop_off(self) -> String {
+        self.tr("window-backdrop-off")
+    }
+    pub fn window_backdrop_unsupported(self) -> String {
+        self.tr("window-backdrop-unsupported")
+    }
+    /// A backdrop pick as Settings names it: Microsoft's product names
+    /// stay untranslated, only `Off` is.
+    pub fn window_backdrop_pick(self, pick: yutu_core::backdrop::WindowBackdrop) -> String {
+        pick.name()
+            .map_or_else(|| self.window_backdrop_off(), str::to_string)
+    }
     pub fn theme_light_pick(self) -> String {
         self.tr("theme-light-pick")
     }

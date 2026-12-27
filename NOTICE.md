@@ -44,6 +44,9 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
   `serde_json`, `rusqlite` (SQLite itself is public domain),
   `ytmapi-rs`, `resvg`, `fontdb`, `mimalloc`, `num-traits`, `zbus`,
   `lindera` (Japanese lyrics romaji).
+- `iced_wgpu` 0.14.0 (MIT) is vendored in `vendor/iced_wgpu` with one
+  change (Windows window surface, see the `backend_options` note in
+  `src/window/compositor.rs`); its license is iced's MIT license.
 - BSD-3-Clause: `tiny-skia`.
 - Apache-2.0: `cpal`.
 - MPL-2.0 (weak file-level copyleft, notice only): `symphonia-*`

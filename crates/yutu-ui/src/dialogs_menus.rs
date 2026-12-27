@@ -1613,6 +1613,16 @@ impl AppState {
                     )
                 })
                 .collect(),
+            SelectMenu::WindowBackdrop => yutu_core::backdrop::WindowBackdrop::ALL
+                .into_iter()
+                .map(|pick| {
+                    (
+                        self.language.window_backdrop_pick(pick),
+                        pick == self.window_backdrop,
+                        Message::WindowBackdropSelected(pick),
+                    )
+                })
+                .collect(),
             SelectMenu::Theme => std::iter::once((
                 self.language.theme_system(),
                 self.theme_pick == THEME_SYSTEM,

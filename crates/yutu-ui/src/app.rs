@@ -68,11 +68,15 @@ pub(crate) fn window_settings() -> iced::window::Settings {
             ..Default::default()
         }
     }
+    // Windows: created transparent so a system backdrop (Mica, Mica
+    // Alt, Acrylic) can show through; every frame stays opaque while
+    // it is off (`backdrop.rs`).
     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     {
         iced::window::Settings {
             icon,
             min_size: Some(iced::Size::new(MIN_WINDOW_W, MIN_WINDOW_H)),
+            transparent: cfg!(target_os = "windows"),
             ..Default::default()
         }
     }
@@ -97,6 +101,8 @@ impl AppState {
         let open = open
             .then(iced::window::position)
             .map(|at| at.map_or(Message::NoOp, Message::MainMoved));
+        // Windows: the backdrop once the window exists.
+        let open = open.chain(self.backdrop_first_ask(main));
         // macOS: mouse utilities send back/forward as swipes.
         #[cfg(target_os = "macos")]
         let open = open.chain(crate::macos_nav::install(main));
@@ -153,6 +159,7 @@ pub fn run(mpris: Option<yutu_desktop::SharedPlayer>, control: bool) -> iced::Re
     app.default_font(body_font())
         .scale_factor(|state: &AppState, _window| clamp_scale(state.ui_scale))
         .theme(AppState::theme_for)
+        .style(window_style)
         .subscription(AppState::subscription)
         .run()
 }

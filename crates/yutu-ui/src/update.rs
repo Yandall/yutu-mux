@@ -3129,6 +3129,8 @@ impl AppState {
                     let _ = store.set_pref("anim_ms", &ms.to_string());
                 }
             }
+            Message::WindowBackdropSelected(pick) => self.set_window_backdrop(pick),
+            Message::BackdropApplied(pick, live) => self.backdrop_applied(pick, live),
             Message::FontFamilyChanged(family) => {
                 self.sort_menu = None;
                 self.font_family = family;

@@ -75,3 +75,11 @@ opt-level = 2
 [profile.release]
 lto = true
 strip = true
+
+# iced 0.14's wgpu renderer, with one change: on Windows its DX12
+# surface comes from a DirectComposition visual, the only kind that can
+# be transparent, so the system backdrop (Mica, Mica Alt, Acrylic)
+# shows through (`vendor/iced_wgpu/src/window/compositor.rs`,
+# `backend_options`). Drop it once iced exposes the option.
+[patch.crates-io]
+iced_wgpu = { path = "vendor/iced_wgpu" }

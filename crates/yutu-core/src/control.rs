@@ -276,6 +276,8 @@ pub enum ThemeArg {
     AccentFromArt(Option<bool>),
     /// Classic (Winamp skin) mini player scale (1 to 4).
     SkinSize(f32),
+    /// Windows 11 backdrop behind the main window.
+    Backdrop(crate::backdrop::WindowBackdrop),
 }
 
 /// `cast` subcommands.
@@ -454,6 +456,7 @@ UI:
   theme reload                       re-read the user themes folder
   theme art [on|off]                 accent color from album art
   theme size <1..4>                  Winamp skin mini player scale
+  theme backdrop <name>              Windows 11 backdrop (off|mica|mica-alt|acrylic)
   eq preamp <-12..12>                EQ preamp in dB
   cast                     cast session + speakers from the last scan
   cast scan                look for speakers on the network
@@ -795,9 +798,14 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
                         .filter(|v| (1.0..=4.0).contains(v))
                         .ok_or("size must be between 1 and 4")?,
                 ),
+                Some("backdrop") => ThemeArg::Backdrop(
+                    args.get(2)
+                        .and_then(|s| crate::backdrop::WindowBackdrop::parse(s))
+                        .ok_or("backdrop must be off, mica, mica-alt or acrylic")?,
+                ),
                 Some(other) => {
                     return Err(format!(
-                        "unknown theme action `{other}` (list|set|reload|art|size)"
+                        "unknown theme action `{other}` (list|set|reload|art|size|backdrop)"
                     ))
                 }
             },
@@ -1528,6 +1536,20 @@ mod tests {
         );
         assert!(parse_command(&words("theme set")).is_err());
         assert_eq!(
+            parse_command(&words("theme backdrop mica-alt")),
+            Ok(Command::Theme(ThemeArg::Backdrop(
+                crate::backdrop::WindowBackdrop::MicaAlt
+            )))
+        );
+        assert_eq!(
+            parse_command(&words("theme backdrop OFF")),
+            Ok(Command::Theme(ThemeArg::Backdrop(
+                crate::backdrop::WindowBackdrop::Off
+            )))
+        );
+        assert!(parse_command(&words("theme backdrop")).is_err());
+        assert!(parse_command(&words("theme backdrop blur")).is_err());
+        assert_eq!(
             parse_command(&words("eq preamp -3.5")),
             Ok(Command::EqPreamp(-3.5))
         );
@@ -1634,6 +1656,7 @@ mod tests {
             "scrobble",
             "discord",
             "log-volume",
+            "theme backdrop",
             "autoplay",
             "search-filter",
             "recognize",

@@ -542,6 +542,8 @@ impl AppState {
             "dark": self.theme_dark,
             "system_light": self.system_light,
             "accent_from_art": self.accent_from_art_on(),
+            "backdrop": self.window_backdrop.key(),
+            "backdrop_live": self.backdrop_live,
             "art_accent": self.art_accent.map(|c| c.to_hex()),
             "skin": active.skin,
             "classic": self.classic_active(),
@@ -1248,6 +1250,7 @@ impl AppState {
                     want.unwrap_or(!self.accent_from_art_on()),
                 )],
                 ThemeArg::SkinSize(k) => vec![Message::SkinScaleSelected(k)],
+                ThemeArg::Backdrop(pick) => vec![Message::WindowBackdropSelected(pick)],
             },
             Command::Show => vec![Message::ShowMainWindow],
             Command::Mini(arg) => match arg {

@@ -261,16 +261,61 @@ pub(crate) const PENDING_VEIL: iced::Color = iced::Color {
     a: 0.72,
 };
 
+// The Windows backdrop live behind the main window (`None`: opaque,
+// every other platform and the default). Set from `update` on the UI
+// thread, read by the window and panel fills below; thread-local like
+// the tokens so parallel tests never see each other's.
+std::thread_local! {
+    static BACKDROP: std::cell::Cell<Option<yutu_core::backdrop::WindowBackdrop>> =
+        const { std::cell::Cell::new(None) };
+}
+
+/// Record the backdrop Windows now draws behind the main window
+/// (`None` once it is off or refused).
+pub(crate) fn set_live_backdrop(backdrop: Option<yutu_core::backdrop::WindowBackdrop>) {
+    BACKDROP.with(|b| b.set(backdrop.filter(|b| b.is_on())));
+}
+
+pub(crate) fn live_backdrop() -> Option<yutu_core::backdrop::WindowBackdrop> {
+    BACKDROP.with(std::cell::Cell::get)
+}
+
+/// How much of the theme's window and panel colors stays over a live
+/// backdrop: a light veil keeps the theme's tone, panels stay thicker
+/// so lists read as layers. Acrylic shows what is behind the window,
+/// so it keeps more of both for legible text.
+pub(crate) fn backdrop_alphas(backdrop: yutu_core::backdrop::WindowBackdrop) -> (f32, f32) {
+    use yutu_core::backdrop::WindowBackdrop as B;
+    match backdrop {
+        B::Off => (1.0, 1.0),
+        B::Mica | B::MicaAlt => (0.2, 0.55),
+        B::Acrylic => (0.45, 0.72),
+    }
+}
+
+/// The window color, see-through over a live backdrop.
+pub(crate) fn window_fill() -> iced::Color {
+    live_backdrop().map_or(tk().window, |b| {
+        tk().window.scale_alpha(backdrop_alphas(b).0)
+    })
+}
+
+/// The docked panel color, see-through over a live backdrop (floating
+/// panels, menus and dialogs stay opaque).
+pub(crate) fn panel_fill() -> iced::Color {
+    live_backdrop().map_or(tk().panel, |b| tk().panel.scale_alpha(backdrop_alphas(b).1))
+}
+
 pub(crate) fn app_bg(_: &iced::Theme) -> iced::widget::container::Style {
     iced::widget::container::Style {
-        background: Some(iced::Background::Color(tk().window)),
+        background: Some(iced::Background::Color(window_fill())),
         ..Default::default()
     }
 }
 
 pub(crate) fn sidebar_bg(_: &iced::Theme) -> iced::widget::container::Style {
     iced::widget::container::Style {
-        background: Some(iced::Background::Color(tk().panel)),
+        background: Some(iced::Background::Color(panel_fill())),
         border: outlined(tk().shape.panel),
         ..Default::default()
     }
@@ -415,8 +460,12 @@ pub(crate) fn page_backdrop_veil(
     floor: f32,
 ) -> impl Fn(&iced::Theme) -> iced::widget::container::Style {
     move |_| {
+        // Over a live backdrop the band ends in the see-through window
+        // fill, so it still melts into the page.
+        let end = window_fill();
+        let k = live_backdrop().map_or(1.0, |b| backdrop_alphas(b).0);
         let at = |a: f32| iced::Color {
-            a: floor.max(a),
+            a: floor.max(a) * k,
             ..tk().window
         };
         iced::widget::container::Style {
@@ -425,8 +474,8 @@ pub(crate) fn page_backdrop_veil(
                     .add_stop(0.0, at(0.30))
                     .add_stop(0.4, at(0.60))
                     .add_stop(0.7, at(0.90))
-                    .add_stop(0.88, tk().window)
-                    .add_stop(1.0, tk().window),
+                    .add_stop(0.88, end)
+                    .add_stop(1.0, end),
             ))),
             // Window-level band: square edges, the panels cover the sides.
             ..Default::default()

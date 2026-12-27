@@ -429,6 +429,8 @@ pub enum SelectMenu {
     Language,
     /// Settings display-font pick.
     FontFamily,
+    /// Settings Windows backdrop pick.
+    WindowBackdrop,
     /// Settings theme pick, and the Follow system light/dark pair.
     Theme,
     ThemeLight,
@@ -1379,6 +1381,12 @@ pub enum Message {
     /// Display font pick (Settings Appearance): persisted, takes
     /// effect on relaunch (the renderer font is fixed at startup).
     FontFamilyChanged(FontFamily),
+    /// Windows backdrop pick (Settings Appearance, `ctl theme
+    /// backdrop`): persisted, applies instantly.
+    WindowBackdropSelected(yutu_core::backdrop::WindowBackdrop),
+    /// DWM's answer for the main window: whether the backdrop asked
+    /// for is live (false when off or refused).
+    BackdropApplied(yutu_core::backdrop::WindowBackdrop, bool),
     /// Theme pick (Settings Appearance, `ctl theme set`): a theme id
     /// or `system`; persisted, applies instantly.
     ThemeSelected(String),

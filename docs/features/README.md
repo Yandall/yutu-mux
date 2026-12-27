@@ -14,7 +14,7 @@ changes.
 | `library.md` | history, imports, search, home feed, sync, explicit, info |
 | `auth.md` | cookie sessions, Sign in with Google, refresh |
 | `mini-player.md` | mini player window |
-| `themes.md` | themes, style sections, Winamp skins |
+| `themes.md` | themes, style sections, Windows backdrop, Winamp skins |
 | `cast.md` | network speakers |
 | `music-video.md` | synced music video, full screen, PiP |
 | `recognize.md` | Recognize song |

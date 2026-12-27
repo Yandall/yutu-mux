@@ -4,6 +4,7 @@ pub mod activation;
 pub mod app_log;
 pub mod audio_format;
 pub mod auth;
+pub mod backdrop;
 pub mod backend;
 pub mod better_lyrics;
 pub mod better_lyrics_api;
