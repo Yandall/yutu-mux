@@ -272,6 +272,9 @@ pub(crate) const LYRIC_VIEWPORT_PAD: f32 = 260.0;
 /// exactly, so they never trip it); scrolling back near the live
 /// target re-engages.
 pub(crate) const LYRIC_RESUME_PX: f32 = 120.0;
+/// Most follow scroll commands kept waiting for their echo (a long
+/// stall queues one per glide tick; past this the oldest drop).
+pub(crate) const LYRICS_CMDS_CAP: usize = 256;
 /// Sidebar sync spinner frames (verbatim loader glyph, one rotation
 /// step each): 60 steps at the ~60fps `Animate` tick is one turn/sec.
 pub(crate) const SPINNER_STEPS: usize = 60;

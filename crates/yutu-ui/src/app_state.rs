@@ -198,12 +198,14 @@ pub struct AppState {
     /// Unclamped (negative for verses near the top): readers clamp it
     /// with `clamp_follow`, steps to the next verse add to it as is.
     pub(crate) lyrics_target: f32,
-    /// Last commanded scroll offsets, newest first (NaN = none yet):
-    /// glide echoes match one of these exactly, so only real user
-    /// scrolls disengage follow. A ring (not just the latest) because
-    /// echoes can lag commands under load; a user scroll bit-exactly
-    /// equal to a recent command is negligible.
-    pub(crate) lyrics_cmds: [f32; 3],
+    /// Commanded scroll offsets not yet superseded by a later echo,
+    /// newest first: glide echoes match one of these exactly, so only
+    /// real user scrolls disengage follow. Every pending command is
+    /// kept (capped at [`LYRICS_CMDS_CAP`]), not just the last few: a
+    /// stall can run many glide ticks before the scrollable reports
+    /// back, and a dropped command's late echo would read as a user
+    /// scroll. A user scroll bit-exactly equal to one is negligible.
+    pub(crate) lyrics_cmds: std::collections::VecDeque<f32>,
     /// Browser-style back/forward stacks (Route history, capped).
     pub(crate) nav_back: Vec<Route>,
     pub(crate) nav_forward: Vec<Route>,

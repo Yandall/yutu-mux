@@ -2023,7 +2023,7 @@ impl AppState {
                     iced::Task::none()
                 } else {
                     let y = self.clamp_follow(y);
-                    self.lyrics_cmds = [y, f32::NAN, f32::NAN];
+                    self.record_lyrics_cmd(y);
                     Self::lyrics_scroll_task(y)
                 }
             }
@@ -2088,7 +2088,7 @@ impl AppState {
             iced::Task::none()
         } else {
             let y = self.clamp_follow(y);
-            self.lyrics_cmds = [y, f32::NAN, f32::NAN];
+            self.record_lyrics_cmd(y);
             Self::lyrics_scroll_task(y)
         }
     }
@@ -2110,13 +2110,37 @@ impl AppState {
         }
     }
 
-    /// True when offset `y` is the echo of a recent follow command:
-    /// exactly, or as the scrollable clamped it to its end.
-    pub(crate) fn lyrics_echo(&self, y: f32) -> bool {
+    /// Record a follow scroll command so its echo is never taken for a
+    /// user scroll (newest first, capped).
+    pub(crate) fn record_lyrics_cmd(&mut self, y: f32) {
+        self.lyrics_cmds.push_front(y);
+        self.lyrics_cmds.truncate(LYRICS_CMDS_CAP);
+    }
+
+    /// Newest follow scroll command (NaN when none is pending).
+    #[cfg(test)]
+    pub(crate) fn last_lyrics_cmd(&self) -> f32 {
+        self.lyrics_cmds.front().copied().unwrap_or(f32::NAN)
+    }
+
+    /// True when offset `y` is the echo of a pending follow command:
+    /// exactly, or as the scrollable clamped it to its end. Echoes
+    /// arrive in command order, so a match retires every older
+    /// command (the oldest matching one counts: a stall can repeat a
+    /// value, and the later copies may still echo).
+    pub(crate) fn take_lyrics_echo(&mut self, y: f32) -> bool {
         let max = self.drawer_max_y();
-        self.lyrics_cmds
+        let hit = self
+            .lyrics_cmds
             .iter()
-            .any(|&c| c == y || max.is_some_and(|m| c > m && (y - m).abs() <= 0.5))
+            .rposition(|&c| c == y || max.is_some_and(|m| c > m && (y - m).abs() <= 0.5));
+        match hit {
+            Some(i) => {
+                self.lyrics_cmds.truncate(i + 1);
+                true
+            }
+            None => false,
+        }
     }
 
     /// Command the drawer lyrics scrollable to an absolute y (single
@@ -2212,7 +2236,7 @@ impl AppState {
                 ease_toward(self.drawer_scroll, target, step)
             }
         };
-        self.lyrics_cmds = [y, self.lyrics_cmds[0], self.lyrics_cmds[1]];
+        self.record_lyrics_cmd(y);
         Some(Self::lyrics_scroll_task(y))
     }
 

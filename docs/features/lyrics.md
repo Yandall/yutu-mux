@@ -135,13 +135,16 @@ Providers, timing, romaji, translation, disk caches, word-by-word sweep, follow 
   from that text at every size: never re-wrap a lyric at a glide's
   in-between size (words hop between lines mid-scroll).
 - Drawer follow (`lyric_follow_task`) runs on the same update that moves
-  the highlight (`update` after `verse_sync`), not only on the 500ms Tick:
-  the karaoke clock moves the position between Ticks. A verse change steps from the
-  settled measured target by the modeled distance between the verses
-  (`lyric_center_y`) and scrolls on the verse glide's clock; probes are
-  ignored mid-resize (one confirms after). Only real user scrolls (not
-  command echoes, clamped echoes or relayouts) light the scrollbar or
-  take over; a takeover floats the "Back to autoscroll" pill
-  (`with_resume_follow`, `LyricsResumeFollow`, `ctl lyrics follow`)
-  over the scroller. `lyric_follow_never_bounces_on_verse_change` (ignored,
-  needs the renderer) checks the path frame by frame.
+  the highlight (`update` after `verse_sync`), not only on the 500ms
+  Tick: the karaoke clock moves the position between Ticks. A verse
+  change steps from the settled measured target by the modeled distance
+  between the verses (`lyric_center_y`) and scrolls on the verse glide's
+  clock; probes are ignored mid-resize (one confirms after). Only real
+  user scrolls (not command echoes, clamped echoes, relayouts, viewport
+  resizes or unmoved reports) light the scrollbar or take over. Every
+  follow command stays pending until a later one echoes (`lyrics_cmds`),
+  so a stall that queues many glide ticks never reads as a user scroll;
+  a takeover floats the "Back to autoscroll" pill (`with_resume_follow`,
+  `LyricsResumeFollow`, `ctl lyrics follow`) over the scroller.
+  `lyric_follow_never_bounces_on_verse_change` (ignored, needs the
+  renderer) checks the path frame by frame.
