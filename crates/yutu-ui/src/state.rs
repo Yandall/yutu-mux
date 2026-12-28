@@ -958,6 +958,10 @@ pub enum Message {
     SetEqPreamp(f32),
     EqToggled(bool),
     VolumeLevelingToggled(bool),
+    /// Karaoke on/off (Now Playing menu, `ctl karaoke`).
+    KaraokeToggled(bool),
+    /// Karaoke vocals level `0.0..=1.0` (1 = as mixed), applied live.
+    SetKaraokeVocals(f32),
     SeekPreview(f32),
     SeekRelease,
     ScrobbleToggled(bool),

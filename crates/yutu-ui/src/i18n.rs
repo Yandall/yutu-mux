@@ -1266,6 +1266,12 @@ impl Language {
     pub fn np_lyrics_size(self) -> String {
         self.tr("np-lyrics-size")
     }
+    pub fn np_karaoke(self) -> String {
+        self.tr("np-karaoke")
+    }
+    pub fn np_karaoke_vocals(self) -> String {
+        self.tr("np-karaoke-vocals")
+    }
     pub fn comments_loading(self) -> String {
         self.tr("comments-loading")
     }
@@ -1921,6 +1927,12 @@ impl Language {
     }
     pub fn leveling_failed(self, e: &str) -> String {
         self.tr_args("leveling-failed", &[("e", e)])
+    }
+    pub fn karaoke_saved(self) -> String {
+        self.tr("karaoke-saved")
+    }
+    pub fn karaoke_failed(self, e: &str) -> String {
+        self.tr_args("karaoke-failed", &[("e", e)])
     }
     // Likes, radio, playlists.
     pub fn removed_favorite(self, id: &str) -> String {

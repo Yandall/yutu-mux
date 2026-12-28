@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Added
+
+- Karaoke: a switch in the Now Playing menu lowers the singer's voice
+  as the song plays, with a Vocals slider for how much (mpv only,
+  `ctl karaoke`).
+
 ## 0.4.3 - 2026-12-27
 
 ### Added

@@ -346,6 +346,8 @@ np-tab-related = Terkait
 np-lyrics-provider = Penyedia lirik
 np-romaji = Romaji
 np-lyrics-size = Ukuran lirik
+np-karaoke = Karaoke
+np-karaoke-vocals = Vokal
 lyrics-translate = Terjemahkan lirik
 lyrics-translate-default = Bahasa terjemahan default
 lyrics-translate-app-language = Bahasa aplikasi ({ $lang })
@@ -438,6 +440,8 @@ leveling-on = Penyamaan volume aktif
 leveling-off = Penyamaan volume nonaktif
 leveling-saved = Penyamaan volume disimpan (memerlukan backend mpv agar berlaku)
 leveling-failed = Penyamaan volume gagal: { $e }
+karaoke-saved = Karaoke disimpan (perlu backend mpv untuk diterapkan)
+karaoke-failed = Karaoke gagal: { $e }
 
 ## Debug panel (debug-panel feature only)
 

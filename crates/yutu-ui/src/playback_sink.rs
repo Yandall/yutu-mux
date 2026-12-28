@@ -292,6 +292,20 @@ impl AudioOut {
         }
     }
 
+    /// Karaoke (vocals lowered to a level, `None` off) is an mpv filter
+    /// stage like the EQ: rodio has none.
+    pub(crate) fn set_karaoke(&self, vocals: Option<f32>) -> Result<(), String> {
+        #[cfg(not(feature = "mpv"))]
+        let _ = vocals;
+        match self {
+            Self::Rodio(_) => Err("karaoke needs the mpv backend (libmpv)".into()),
+            #[cfg(feature = "mpv")]
+            Self::Mpv(a) => a.set_karaoke(vocals).map_err(|e| e.to_string()),
+            #[cfg(feature = "cast")]
+            Self::Cast(_) => Err("karaoke is not available while casting".into()),
+        }
+    }
+
     /// The cast session when this output is a network speaker.
     #[cfg(feature = "cast")]
     pub(crate) fn cast(&self) -> Option<&std::sync::Arc<yutu_cast::CastSink>> {

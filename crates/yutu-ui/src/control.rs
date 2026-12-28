@@ -218,6 +218,10 @@ impl AppState {
             },
             "muted": self.muted,
             "volume_leveling": self.volume_leveling,
+            "karaoke": {
+                "enabled": self.karaoke,
+                "vocals": self.karaoke_vocals,
+            },
             "log_volume": self.log_volume,
             "shuffle": self.queue.shuffle,
             "repeat": format!("{:?}", self.queue.repeat).to_ascii_lowercase(),
@@ -652,6 +656,10 @@ impl AppState {
             Command::Level(want) => vec![Message::VolumeLevelingToggled(
                 want.unwrap_or(!self.volume_leveling),
             )],
+            Command::Karaoke(want) => {
+                vec![Message::KaraokeToggled(want.unwrap_or(!self.karaoke))]
+            }
+            Command::KaraokeVocals(v) => vec![Message::SetKaraokeVocals(v)],
             Command::LogVolume(want) => {
                 vec![Message::SetLogVolume(want.unwrap_or(!self.log_volume))]
             }

@@ -36,6 +36,11 @@
 //!   volume"). EQ and leveling share the one property, so the backend
 //!   remembers both halves and always pushes the full chain
 //!   (see [`af_chain_with_leveling`]).
+//! - Karaoke: an optional vocal-lowering stage ([`karaoke_filter`]) at
+//!   the front of the chain. Lead vocals are mixed to the center, so the
+//!   stage lowers the mid (L+R) signal of the vocal band only, keeping
+//!   bass, cymbals and everything panned off center. Its level changes
+//!   live through `af-command` (no chain re-init, no glitch).
 //! - `load_bytes` spills audio to a temp file (`std::env::temp_dir`) because
 //!   libmpv loads from paths/URLs, not memory; spilled files are removed
 //!   best-effort on `stop`/`Drop`.
@@ -120,6 +125,52 @@ pub fn with_meter(chain: &str) -> String {
         meter_filter()
     } else {
         format!("{chain},{}", meter_filter())
+    }
+}
+
+/// Karaoke band edges: the mid signal between these is lowered, the
+/// bass and kick below and the cymbals above keep their center.
+pub const KARAOKE_LOW_HZ: u32 = 150;
+pub const KARAOKE_HIGH_HZ: u32 = 8000;
+/// The `af` label of the karaoke stage (target of `af-command`).
+const KARAOKE_LABEL: &str = "yutukaraoke";
+
+/// `stereotools` mid level for a vocals level (`0.0..=1.0`, 1 = as
+/// mixed). Its floor is the filter's own minimum, 1/64 (-36 dB).
+#[must_use]
+pub fn karaoke_mid_level(vocals: f32) -> f64 {
+    let v = if vocals.is_finite() {
+        vocals.clamp(0.0, 1.0)
+    } else {
+        1.0
+    };
+    f64::from(v).max(1.0 / 64.0)
+}
+
+/// The karaoke stage: a phase-matched (Linkwitz-Riley) crossover
+/// splits the sound in three bands, `stereotools` lowers the mid
+/// (center) level of the vocal band only, and the bands sum back. At
+/// level 1 the bands sum to the original sound. Lead vocals sit in
+/// the center, so they drop while anything panned off center stays;
+/// mono songs lose the whole vocal band.
+#[must_use]
+pub fn karaoke_filter(vocals: f32) -> String {
+    format!(
+        "@{KARAOKE_LABEL}:lavfi=[aformat=channel_layouts=stereo,\
+         acrossover=split={KARAOKE_LOW_HZ}|{KARAOKE_HIGH_HZ}[lo][mid][hi];\
+         [mid]stereotools=mlev={:.6}[v];\
+         [lo][v][hi]amix=inputs=3:normalize=0]",
+        karaoke_mid_level(vocals)
+    )
+}
+
+/// A chain with the karaoke stage in front (`None`: karaoke off).
+#[must_use]
+pub fn with_karaoke(chain: &str, vocals: Option<f32>) -> String {
+    match vocals {
+        None => chain.to_string(),
+        Some(v) if chain.is_empty() => karaoke_filter(v),
+        Some(v) => format!("{},{chain}", karaoke_filter(v)),
     }
 }
 
@@ -255,6 +306,8 @@ pub struct MpvBackend {
     /// default: its 19 band filters cost real CPU on every audio frame,
     /// so it only runs while something shows the bars.
     meter: AtomicBool,
+    /// Karaoke vocals level (`None`: off), the chain's first stage.
+    karaoke: Mutex<Option<f32>>,
 }
 
 /// No Lua in an embedded mpv: it starts one LuaJIT VM and thread per
@@ -311,6 +364,7 @@ impl MpvBackend {
             eq_chain: Mutex::new(String::new()),
             leveling: AtomicBool::new(false),
             meter: AtomicBool::new(false),
+            karaoke: Mutex::new(None),
         })
     }
 
@@ -488,10 +542,62 @@ impl MpvBackend {
         self.meter.load(Ordering::Relaxed)
     }
 
-    /// Push the whole `af` chain: EQ, leveling, then the analyzer.
+    /// Karaoke on (`Some(vocals level, 0.0..=1.0)`) or off (`None`),
+    /// keeping the EQ, leveling and analyzer. A level change while it
+    /// is on goes to the running filter (`af-command`, no re-init);
+    /// turning it on or off pushes the whole chain. The state only
+    /// changes once mpv accepted it.
+    pub fn set_karaoke(&self, vocals: Option<f32>) -> Result<(), PlayerError> {
+        let current = self.karaoke();
+        if let (Some(_), Some(v)) = (current, vocals) {
+            let level = format!("{:.6}", karaoke_mid_level(v));
+            let live = self.mpv.command(
+                "af-command",
+                &[KARAOKE_LABEL, "mlev", level.as_str(), "stereotools"],
+            );
+            if live.is_ok() {
+                if let Ok(mut slot) = self.karaoke.lock() {
+                    *slot = Some(v);
+                }
+                return Ok(());
+            }
+        }
+        let eq = self.eq_chain.lock().map(|c| c.clone()).unwrap_or_default();
+        let full = Self::full_chain(
+            &eq,
+            self.leveling.load(Ordering::Relaxed),
+            self.meter.load(Ordering::Relaxed),
+            vocals,
+        );
+        self.mpv
+            .set_property("af", full.as_str())
+            .map_err(|e| mpv_op_err("set karaoke", e))?;
+        if let Ok(mut slot) = self.karaoke.lock() {
+            *slot = vocals;
+        }
+        Ok(())
+    }
+
+    /// The karaoke vocals level, `None` while karaoke is off.
+    #[must_use]
+    pub fn karaoke(&self) -> Option<f32> {
+        self.karaoke.lock().map(|k| *k).unwrap_or(None)
+    }
+
+    /// The whole `af` value: karaoke, EQ, leveling, then the analyzer.
+    #[must_use]
+    fn full_chain(eq: &str, leveling: bool, meter: bool, karaoke: Option<f32>) -> String {
+        let chain = with_karaoke(&af_chain_with_leveling(eq, leveling), karaoke);
+        if meter {
+            with_meter(&chain)
+        } else {
+            chain
+        }
+    }
+
+    /// Push the whole `af` chain (see [`Self::full_chain`]).
     fn push_af(&self, eq: &str, leveling: bool, meter: bool) -> Result<(), libmpv2::Error> {
-        let chain = af_chain_with_leveling(eq, leveling);
-        let full = if meter { with_meter(&chain) } else { chain };
+        let full = Self::full_chain(eq, leveling, meter, self.karaoke());
         self.mpv.set_property("af", full.as_str())
     }
 
@@ -670,6 +776,7 @@ mod tests {
             eq_chain: Mutex::new(String::new()),
             leveling: AtomicBool::new(false),
             meter: AtomicBool::new(true),
+            karaoke: Mutex::new(None),
         };
         let mut got = None;
         for _ in 0..30 {
@@ -793,6 +900,137 @@ mod tests {
         assert_eq!(backend.position_secs(), 0.0);
         assert_eq!(backend.duration_secs(), 0.0);
         assert!(!backend.is_playing());
+    }
+
+    #[test]
+    fn karaoke_stage_leads_the_chain() {
+        assert_eq!(with_karaoke("", None), "");
+        assert_eq!(with_karaoke("loudnorm", None), "loudnorm");
+        let k = karaoke_filter(0.25);
+        assert_eq!(with_karaoke("", Some(0.25)), k);
+        assert_eq!(
+            with_karaoke("loudnorm", Some(0.25)),
+            format!("{k},loudnorm")
+        );
+        assert!(k.starts_with("@yutukaraoke:lavfi=["), "{k}");
+        assert!(k.contains("acrossover=split=150|8000"), "{k}");
+        assert!(k.contains("stereotools=mlev=0.250000"), "{k}");
+        assert!(k.ends_with("amix=inputs=3:normalize=0]"), "{k}");
+        assert!(!k.contains(' ') && !k.contains('\n'), "{k}");
+        // Clamped to the filter's own range, never NaN.
+        assert_eq!(karaoke_mid_level(0.0), 1.0 / 64.0);
+        assert_eq!(karaoke_mid_level(2.0), 1.0);
+        assert_eq!(karaoke_mid_level(f32::NAN), 1.0);
+        // The printed floor must not round below the filter's minimum
+        // (mpv then drops the audio altogether).
+        assert!(karaoke_filter(0.0).contains("mlev=0.015625["));
+        // The analyzer stays last, after the karaoke stage.
+        let full = MpvBackend::full_chain("", false, true, Some(0.5));
+        assert!(full.starts_with("@yutukaraoke:"), "{full}");
+        assert!(full.ends_with(&meter_filter()), "{full}");
+    }
+
+    #[test]
+    fn libmpv_accepts_the_karaoke_chain() {
+        let backend = match MpvBackend::new() {
+            Ok(b) => b,
+            Err(e) => {
+                eprintln!("SKIP: mpv unavailable in this environment: {e}");
+                return;
+            }
+        };
+        backend.set_karaoke(Some(0.2)).expect("karaoke alone");
+        backend.set_leveling(true).expect("leveling keeps karaoke");
+        backend
+            .apply_eq_preset(&EqPreset::rock())
+            .expect("EQ keeps karaoke");
+        assert_eq!(backend.karaoke(), Some(0.2));
+        backend.set_karaoke(Some(0.6)).expect("level change");
+        assert_eq!(backend.karaoke(), Some(0.6));
+        backend.set_karaoke(None).expect("karaoke off");
+        assert_eq!(backend.karaoke(), None);
+        assert!(backend.leveling());
+    }
+
+    /// Real libmpv (`ao=null`): a centered 100 Hz "bass" and a centered
+    /// 1 kHz "voice". Karaoke at the floor takes the voice down by
+    /// more than 20 dB and keeps the bass; raising the level live
+    /// (`af-command`) brings the voice back.
+    #[test]
+    #[ignore = "needs libmpv at runtime"]
+    fn karaoke_lowers_the_center_voice_live() {
+        let rate = 44100u32;
+        let mut data = Vec::new();
+        for i in 0..rate * 6 {
+            let t = i as f32 * std::f32::consts::TAU / rate as f32;
+            let s = (((t * 100.0).sin() + (t * 1000.0).sin()) * 6000.0) as i16;
+            data.extend_from_slice(&s.to_le_bytes());
+            data.extend_from_slice(&s.to_le_bytes());
+        }
+        let mut wav = Vec::new();
+        for part in [
+            &b"RIFF"[..],
+            &(36 + data.len() as u32).to_le_bytes(),
+            b"WAVEfmt ",
+            &16u32.to_le_bytes(),
+            &1u16.to_le_bytes(),
+            &2u16.to_le_bytes(),
+            &rate.to_le_bytes(),
+            &(rate * 4).to_le_bytes(),
+            &4u16.to_le_bytes(),
+            &16u16.to_le_bytes(),
+            b"data",
+            &(data.len() as u32).to_le_bytes(),
+            &data,
+        ] {
+            wav.extend_from_slice(part);
+        }
+        let path = std::env::temp_dir().join(format!("yutu-karaoke-{}.wav", std::process::id()));
+        std::fs::write(&path, wav).unwrap();
+        let mpv = libmpv2::Mpv::with_initializer(|init| {
+            init.set_option("vo", "null")?;
+            init.set_option("ao", "null")?;
+            Ok(())
+        })
+        .unwrap();
+        let backend = MpvBackend {
+            mpv,
+            temp_files: Mutex::new(Vec::new()),
+            eq_chain: Mutex::new(String::new()),
+            leveling: AtomicBool::new(false),
+            meter: AtomicBool::new(true),
+            karaoke: Mutex::new(None),
+        };
+        backend.set_karaoke(Some(0.0)).unwrap();
+        backend
+            .mpv
+            .command("loadfile", &[path.to_str().unwrap(), "replace"])
+            .unwrap();
+        let nearest = |hz: f32| {
+            (0..SPECTRUM_BANDS)
+                .min_by(|&a, &b| {
+                    let d = |i| (spectrum_band_hz(i) / hz).ln().abs();
+                    d(a).total_cmp(&d(b))
+                })
+                .unwrap()
+        };
+        let (low, voice) = (nearest(100.0), nearest(1000.0));
+        let settle = || {
+            std::thread::sleep(std::time::Duration::from_millis(1200));
+            backend.spectrum_db().expect("analyzer metadata")
+        };
+        let cut = settle();
+        backend.set_karaoke(Some(1.0)).unwrap();
+        // The live path: the running filter changed, the chain did not.
+        let af: String = backend.mpv.get_property("af").unwrap();
+        assert!(af.contains("mlev=0.015625["), "{af}");
+        let full = settle();
+        let _ = std::fs::remove_file(&path);
+        assert!(cut[voice] < full[voice] - 20.0, "cut {cut:?} full {full:?}");
+        assert!(
+            (cut[low] - full[low]).abs() < 3.0,
+            "cut {cut:?} full {full:?}"
+        );
     }
 
     #[test]

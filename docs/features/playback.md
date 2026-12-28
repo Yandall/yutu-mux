@@ -92,6 +92,48 @@ Audio backends, volume, stream resolver, queue contracts and MPRIS. Read before 
   the file, so 0/0 alone can miss). New loads and both
   Stops clear `heard_audio`; paused/loading/never-heard never qualify.
 
+## Karaoke (vocals lowered)
+
+Not the word-by-word lyrics clock (`karaoke.rs`, `KaraokeTick`, see
+`lyrics.md`): this is the Now Playing menu's Karaoke switch and its
+Vocals level (0 to 100%, default 10%, step 5%), prefs `karaoke` and
+`karaoke_vocals` (percent), `ctl karaoke [on|off]` and
+`ctl karaoke vocals <0..1>`.
+
+- **How**: mpv `af` stage `@yutukaraoke` (`yutu_player::karaoke_filter`)
+  at the front of the chain (before the EQ, so leveling makes up the
+  lost loudness, and the analyzer sees what is heard). A Linkwitz-Riley
+  `acrossover` at 150 Hz and 8 kHz splits the sound, `stereotools`
+  lowers the mid (L+R) signal of the middle band to `mlev` (floor 1/64,
+  -36 dB: the filter's own minimum; never print it rounded below, mpv
+  then drops the audio), `amix` sums the bands back. At 100% the bands
+  sum to the original. Lead vocals are mixed to the center, so they
+  drop; bass and kick (below), cymbals (above) and anything panned off
+  center stay.
+- **Live**: a level change while karaoke is on is an `af-command
+  yutukaraoke mlev <v> stereotools` (no chain re-init, no glitch);
+  only turning it on or off pushes the whole `af`. Checked by
+  `karaoke_lowers_the_center_voice_live` (ignored, libmpv: a centered
+  1 kHz voice drops over 20 dB, a centered 100 Hz bass stays, the live
+  raise brings the voice back).
+- **Limits** (judgment calls, not bugs): centered instruments in the
+  vocal band (snare, a centered keyboard) drop with the voice; stereo
+  reverb and wide backing vocals stay; hard-panned parts in the band
+  lose 6 dB and leak, phase-inverted, to the other side; mono songs
+  lose the whole vocal band. mpv-only like the EQ: rodio and casting
+  keep the choice and say so.
+- **Why not ML separation** (researched 2026-12): models such as
+  HT-Demucs, MDX-Net and Mel/BS-RoFormer separate vocals far better,
+  but none runs inside mpv's filter graph (FFmpeg has no separation
+  filter). They would need ONNX Runtime in the app, a 50 to 300 MB
+  model download, stems computed ahead of the playhead and played as
+  a second track mixed in lavfi, at seconds of CPU per song. Causal
+  low-latency models (HS-TasNet, Band-SCNet) give up quality and ship
+  no ready weights. FFmpeg's `surround` and `dialoguenhance` were
+  measured too: neither takes the center out of the left and right
+  channels, so lowering their center barely changes the vocal. The
+  stem path stays the upgrade if the DSP cut is not enough.
+
 ## MPRIS
 
 - **MPRIS**: `PlayerCommand` inbox drained on Tick (≤0.5s lag) +

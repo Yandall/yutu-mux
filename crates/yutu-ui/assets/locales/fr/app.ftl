@@ -406,6 +406,8 @@ np-tab-related = Similaires
 np-lyrics-provider = Source des paroles
 np-romaji = Romaji
 np-lyrics-size = Taille des paroles
+np-karaoke = Karaoké
+np-karaoke-vocals = Voix
 lyrics-translate = Traduire les paroles
 lyrics-translate-default = Langue de traduction par défaut
 lyrics-translate-app-language = Langue de l’app ({ $lang })
@@ -501,6 +503,8 @@ leveling-on = Normalisation du volume activée
 leveling-off = Normalisation du volume désactivée
 leveling-saved = Normalisation du volume enregistrée (nécessite le moteur mpv pour s’appliquer)
 leveling-failed = Échec de la normalisation du volume : { $e }
+karaoke-saved = Karaoké enregistré (nécessite le moteur mpv pour s'appliquer)
+karaoke-failed = Échec du karaoké : { $e }
 
 ## Debug panel (debug-panel feature only)
 

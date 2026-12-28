@@ -436,6 +436,8 @@ np-tab-related = Похожие
 np-lyrics-provider = Источник текстов
 np-romaji = Ромадзи
 np-lyrics-size = Размер текста песни
+np-karaoke = Караоке
+np-karaoke-vocals = Вокал
 lyrics-translate = Переводить текст песни
 lyrics-translate-default = Язык перевода по умолчанию
 lyrics-translate-app-language = Язык приложения ({ $lang })
@@ -532,6 +534,8 @@ leveling-on = Выравнивание громкости включено
 leveling-off = Выравнивание громкости выключено
 leveling-saved = Выравнивание громкости сохранено (для работы нужен движок mpv)
 leveling-failed = Ошибка выравнивания громкости: { $e }
+karaoke-saved = Караоке сохранено (нужен бэкенд mpv)
+karaoke-failed = Ошибка караоке: { $e }
 
 ## Debug panel (debug-panel feature only)
 

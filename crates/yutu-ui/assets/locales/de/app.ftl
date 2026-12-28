@@ -358,6 +358,8 @@ np-tab-related = Ähnlich
 np-lyrics-provider = Songtext-Anbieter
 np-romaji = Romaji
 np-lyrics-size = Songtextgröße
+np-karaoke = Karaoke
+np-karaoke-vocals = Gesang
 lyrics-translate = Songtexte übersetzen
 lyrics-translate-default = Standardsprache für Übersetzungen
 lyrics-translate-app-language = App-Sprache ({ $lang })
@@ -453,6 +455,8 @@ leveling-on = Lautstärkeangleichung an
 leveling-off = Lautstärkeangleichung aus
 leveling-saved = Lautstärkeangleichung gespeichert (wirkt nur mit dem mpv-Backend)
 leveling-failed = Lautstärkeangleichung fehlgeschlagen: { $e }
+karaoke-saved = Karaoke gespeichert (braucht das mpv-Backend)
+karaoke-failed = Karaoke fehlgeschlagen: { $e }
 
 ## Debug panel (debug-panel feature only)
 

@@ -346,6 +346,8 @@ np-tab-related = 関連
 np-lyrics-provider = 歌詞の提供元
 np-romaji = ローマ字
 np-lyrics-size = 歌詞のサイズ
+np-karaoke = カラオケ
+np-karaoke-vocals = ボーカル
 lyrics-translate = 歌詞を翻訳
 lyrics-translate-default = 既定の翻訳言語
 lyrics-translate-app-language = アプリの言語（{ $lang }）
@@ -438,6 +440,8 @@ leveling-on = 音量の均一化：オン
 leveling-off = 音量の均一化：オフ
 leveling-saved = 音量の均一化を保存しました（適用には mpv バックエンドが必要です）
 leveling-failed = 音量の均一化に失敗しました：{ $e }
+karaoke-saved = カラオケを保存しました（適用には mpv バックエンドが必要です）
+karaoke-failed = カラオケに失敗しました：{ $e }
 
 ## Debug panel (debug-panel feature only)
 

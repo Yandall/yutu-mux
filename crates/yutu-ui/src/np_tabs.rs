@@ -16,6 +16,7 @@
 use super::*;
 use crate::dropdown::dropdown;
 use crate::info::Fetch;
+use crate::pointing_slider::pointing_slider;
 use crate::row_button::row_button;
 use yutu_core::{Comment, CommentsPage, HomeShelf, LibraryStore, Track, WatchTabs};
 
@@ -42,6 +43,8 @@ const NP_TRANSLATE_ICON_W: f32 = 26.0;
 const NP_TRANSLATE_FIXED_W: f32 = 30.0 + 40.0 + 12.0;
 /// Card padding, both sides.
 const NP_MENU_PAD_X: f32 = 2.0 * 14.0;
+/// The karaoke vocals percent beside its slider ("100%" at 12px).
+const NP_KARAOKE_PCT_W: f32 = 36.0;
 /// Comment avatar size.
 const AVATAR: f32 = 32.0;
 /// Estimated pitch of one comment (art sweeps only).
@@ -1112,10 +1115,16 @@ impl AppState {
     pub(crate) fn np_menu_width(&self) -> f32 {
         let l = self.language;
         let width = |s: &str| crate::fonts::button_text_width(s, 13.0);
-        let widest = [l.np_lyrics_provider(), l.np_romaji(), l.np_lyrics_size()]
-            .iter()
-            .map(|s| width(s) + NP_MENU_CONTROL_W)
-            .fold(0.0_f32, f32::max);
+        let widest = [
+            l.np_lyrics_provider(),
+            l.np_romaji(),
+            l.np_lyrics_size(),
+            l.np_karaoke(),
+            l.np_karaoke_vocals(),
+        ]
+        .iter()
+        .map(|s| width(s) + NP_MENU_CONTROL_W)
+        .fold(0.0_f32, f32::max);
         // The translate row: warning icon room, the language button
         // (its name at 12px, chevron, padding) and the switch.
         let lang = yutu_core::lyrics_translate::language_label(self.translate_lang());
@@ -1128,7 +1137,7 @@ impl AppState {
 
     /// Options menu: lyrics provider stepper, romaji switch,
     /// translation switch and language (a page of its own), lyrics
-    /// size. Its controls leave the menu open (several changes in a
+    /// size, karaoke switch and its vocals level. Its controls leave the menu open (several changes in a
     /// row); the scrim or Esc closes it.
     pub(crate) fn np_menu_card(&self) -> iced::Element<'_, Message> {
         use iced::widget::{button, column, container, row, text};
@@ -1217,6 +1226,37 @@ impl AppState {
             rows.push(self.translate_menu_row(song, &|label, control| line(label, control).into()));
         }
         rows.push(line(self.language.np_lyrics_size(), sizes).into());
+        rows.push(
+            line(
+                self.language.np_karaoke(),
+                iced::widget::toggler(self.karaoke)
+                    .on_toggle(Message::KaraokeToggled)
+                    .style(red_toggle)
+                    .into(),
+            )
+            .into(),
+        );
+        // The level only shows while karaoke is on; the slider and its
+        // percent fill the same width as the other rows' controls.
+        if self.karaoke {
+            let vocals: iced::Element<'static, Message> = row![
+                pointing_slider(0.0..=1.0, self.karaoke_vocals, Message::SetKaraokeVocals)
+                    .step(0.05_f32)
+                    .style(themed_slider)
+                    .width(iced::Length::Fixed(
+                        NP_MENU_CONTROL_W - NP_KARAOKE_PCT_W - 8.0
+                    )),
+                text(format!("{:.0}%", self.karaoke_vocals * 100.0))
+                    .size(12)
+                    .color(tk().text_muted)
+                    .width(iced::Length::Fixed(NP_KARAOKE_PCT_W))
+                    .align_x(iced::alignment::Horizontal::Right),
+            ]
+            .spacing(8)
+            .align_y(iced::alignment::Vertical::Center)
+            .into();
+            rows.push(line(self.language.np_karaoke_vocals(), vocals).into());
+        }
         // The playing song's own actions below a divider (Lyrics left
         // out: this page already shows them).
         if let Some(t) = self.queue.current() {

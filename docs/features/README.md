@@ -7,7 +7,7 @@ changes.
 
 | File | Area |
 | --- | --- |
-| `playback.md` | mpv/rodio, volume, resolver, queue contracts, MPRIS |
+| `playback.md` | mpv/rodio, volume, resolver, queue contracts, karaoke, MPRIS |
 | `lyrics.md` | providers, timing, romaji, translation, caches, word-by-word |
 | `layout.md` | layout modes, Now Playing fullscreen and tabs, visualizer |
 | `ui-patterns.md` | icons, row clicks, artist art, Iced 0.14 workarounds |

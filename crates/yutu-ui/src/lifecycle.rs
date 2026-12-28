@@ -85,6 +85,9 @@ impl AppState {
             eq_dirty: false,
             eq_enabled: true,
             volume_leveling: false,
+            karaoke: false,
+            karaoke_vocals: crate::seek_status::KARAOKE_VOCALS_DEFAULT,
+            karaoke_saved: None,
             log_volume: false,
             window_backdrop: yutu_core::backdrop::WindowBackdrop::Off,
             backdrop_asked: None,
@@ -625,6 +628,23 @@ impl AppState {
                 if let Some(audio) = &state.audio {
                     if audio.supports_eq() {
                         let _ = audio.set_leveling(true);
+                    }
+                }
+            }
+            // Karaoke survives restarts too (stored as a percent).
+            state.karaoke = store.get_pref("karaoke").unwrap_or(None).as_deref() == Some("1");
+            if let Some(pct) = store
+                .get_pref("karaoke_vocals")
+                .unwrap_or(None)
+                .and_then(|raw| raw.parse::<u8>().ok())
+            {
+                state.karaoke_vocals = (f32::from(pct.min(100)) / 100.0).clamp(0.0, 1.0);
+            }
+            state.karaoke_saved = Some((state.karaoke, state.karaoke_vocals));
+            if state.karaoke {
+                if let Some(audio) = &state.audio {
+                    if audio.supports_eq() {
+                        let _ = audio.set_karaoke(Some(state.karaoke_vocals));
                     }
                 }
             }

@@ -346,6 +346,8 @@ np-tab-related = 相关
 np-lyrics-provider = 歌词来源
 np-romaji = 罗马字
 np-lyrics-size = 歌词字号
+np-karaoke = 卡拉 OK
+np-karaoke-vocals = 人声
 lyrics-translate = 翻译歌词
 lyrics-translate-default = 默认翻译语言
 lyrics-translate-app-language = 应用语言（{ $lang }）
@@ -438,6 +440,8 @@ leveling-on = 音量平衡已开启
 leveling-off = 音量平衡已关闭
 leveling-saved = 音量平衡已保存（需要 mpv 后端才能生效）
 leveling-failed = 音量平衡失败：{ $e }
+karaoke-saved = 卡拉 OK 已保存（需要 mpv 后端才能生效）
+karaoke-failed = 卡拉 OK 失败：{ $e }
 
 ## Debug panel (debug-panel feature only)
 

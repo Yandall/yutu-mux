@@ -5116,6 +5116,65 @@ fn volume_leveling_toggle_persists() {
 }
 
 #[test]
+fn karaoke_toggle_and_level_persist() {
+    let mut s = test_state();
+    assert!(!s.karaoke, "off by default");
+    assert_eq!(s.karaoke_vocals, crate::seek_status::KARAOKE_VOCALS_DEFAULT);
+    let _ = s.update(Message::KaraokeToggled(true));
+    let _ = s.update(Message::SetKaraokeVocals(0.35));
+    // Out-of-range and non-finite levels never reach the filter.
+    let _ = s.update(Message::SetKaraokeVocals(7.0));
+    assert_eq!(s.karaoke_vocals, 1.0);
+    let _ = s.update(Message::SetKaraokeVocals(f32::NAN));
+    assert_eq!(s.karaoke_vocals, crate::seek_status::KARAOKE_VOCALS_DEFAULT);
+    let _ = s.update(Message::SetKaraokeVocals(0.35));
+    // The level saves on the next tick (drags settle first).
+    let _ = s.update(Message::Tick(std::time::Instant::now()));
+    let (reopened, _) = AppState::with_library_path(s.library_path.clone());
+    assert!(reopened.karaoke);
+    assert!((reopened.karaoke_vocals - 0.35).abs() < 1e-6);
+    let _ = s.update(Message::KaraokeToggled(false));
+    let (reopened, _) = AppState::with_library_path(s.library_path.clone());
+    assert!(!reopened.karaoke);
+    assert!((reopened.karaoke_vocals - 0.35).abs() < 1e-6, "level kept");
+}
+
+#[test]
+fn karaoke_ctl_commands_dispatch_messages() {
+    let mut s = test_state();
+    control_call(&mut s, "karaoke").unwrap();
+    assert!(s.karaoke, "bare toggles");
+    control_call(&mut s, "karaoke vocals 0.5").unwrap();
+    assert_eq!(s.karaoke_vocals, 0.5);
+    let st = control_call(&mut s, "state").unwrap();
+    assert_eq!(st["karaoke"]["enabled"], true);
+    assert_eq!(st["karaoke"]["vocals"], 0.5);
+    control_call(&mut s, "karaoke off").unwrap();
+    assert!(!s.karaoke);
+    assert!(control_call(&mut s, "karaoke vocals 3").is_err());
+}
+
+#[test]
+fn now_playing_menu_shows_the_vocals_slider_only_with_karaoke() {
+    let mut s = test_state();
+    s.queue.push(mk_track("k1", "Song", "A"));
+    s.queue.jump_to(0);
+    let has = |s: &AppState, label: &str| {
+        iced_test::Simulator::with_size(
+            iced::Settings::default(),
+            iced::Size::new(400.0, 1200.0),
+            s.np_menu_card(),
+        )
+        .find(label)
+        .is_ok()
+    };
+    assert!(has(&s, "Karaoke"));
+    assert!(!has(&s, "Vocals"), "no level while karaoke is off");
+    let _ = s.update(Message::KaraokeToggled(true));
+    assert!(has(&s, "Vocals"), "the level shows with karaoke on");
+}
+
+#[test]
 fn settings_view_builds_with_graph_eq() {
     // Widget-tree smoke: Settings (preset buttons, bypass toggle,
     // canvas graph) constructs without panicking.
@@ -10792,6 +10851,7 @@ fn layout_snapshots() {
         "accountmenu",
         "fontmenu",
         "nowplaying",
+        "npkaraoke",
         "npswitch",
         "npvideo",
         "npinpip",
@@ -11303,11 +11363,12 @@ fn layout_snapshots() {
                     s.sort_menu = Some(SelectMenu::FontFamily);
                 }
                 "history" => s.navigate(Route::History),
-                "nowplaying" | "npfullscreen" | "npfsmid" | "npswitch" | "npvideo" | "npinpip"
-                | "videofull" | "videopip" => {
+                "nowplaying" | "npkaraoke" | "npfullscreen" | "npfsmid" | "npswitch"
+                | "npvideo" | "npinpip" | "videofull" | "videopip" => {
                     s.drawer_open = true;
+                    let plain = matches!(name, "nowplaying" | "npkaraoke");
                     // Fullscreen, or halfway there (chrome sliding off).
-                    s.np_fullscreen = name != "nowplaying";
+                    s.np_fullscreen = !plain;
                     s.np_fs_anim = match name {
                         "npfullscreen" => 1.0,
                         "npfsmid" => 0.5,
@@ -11350,7 +11411,14 @@ fn layout_snapshots() {
                     // The song has a music video: the Song / Video
                     // switch on top (npvideo: the Video face, still
                     // buffering).
-                    if name != "nowplaying" {
+                    // The options menu with Karaoke on (its Vocals
+                    // slider shows).
+                    if name == "npkaraoke" {
+                        s.karaoke = true;
+                        s.karaoke_vocals = 0.25;
+                        let _ = s.update(Message::OpenSelectMenu(SelectMenu::NowPlaying));
+                    }
+                    if !plain {
                         let song = s.queue.current().unwrap().id.clone();
                         let _ = s.update(Message::Video(crate::video_view::VideoMsg::Found(
                             song.clone(),
@@ -20264,11 +20332,18 @@ fn button_and_menu_labels_fit_in_every_language() {
                         s.drawer_open = true;
                         s.drawer_anim = 1.0;
                         s.translate.on = true;
+                        s.karaoke = true;
                         let _ = s.update(Message::OpenSelectMenu(SelectMenu::NowPlaying));
-                        vec![l.np_lyrics_provider(), l.np_translate(), l.np_lyrics_size()]
-                            .into_iter()
-                            .map(|x| (x, 13.0))
-                            .collect()
+                        vec![
+                            l.np_lyrics_provider(),
+                            l.np_translate(),
+                            l.np_lyrics_size(),
+                            l.np_karaoke(),
+                            l.np_karaoke_vocals(),
+                        ]
+                        .into_iter()
+                        .map(|x| (x, 13.0))
+                        .collect()
                     }
                     _ => {
                         let _ = s.update(Message::OpenPlaylist(pid.clone()));

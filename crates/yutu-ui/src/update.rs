@@ -1650,6 +1650,8 @@ impl AppState {
             Message::SetEqPreamp(db) => self.set_eq_preamp(db),
             Message::EqToggled(on) => self.toggle_eq(on),
             Message::VolumeLevelingToggled(on) => self.toggle_volume_leveling(on),
+            Message::KaraokeToggled(on) => self.toggle_karaoke(on),
+            Message::SetKaraokeVocals(v) => self.set_karaoke_vocals(v),
             Message::ScrobbleToggled(on) => {
                 self.scrobble_enabled = on;
                 if let Ok(store) = LibraryStore::open(&self.library_path) {
@@ -4602,6 +4604,7 @@ impl AppState {
                 }) {
                     self.persist_eq();
                 }
+                self.persist_karaoke();
                 if self.seek_drag.is_some() {
                     // Drag preview holds the display: no backend reads
                     // (paused) and no clock math until release commits.

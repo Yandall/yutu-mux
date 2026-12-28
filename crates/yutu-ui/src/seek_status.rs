@@ -20,6 +20,10 @@ use yutu_player::MpvBackend;
 #[allow(unused_imports)]
 use yutu_player::{EqPreset, Queue, RodioBackend, BAND_COUNT, MAX_GAIN_DB, MIN_GAIN_DB};
 
+/// Karaoke vocals level before the user picks one: low enough to sing
+/// over, with a trace of the lead left as a guide.
+pub(crate) const KARAOKE_VOCALS_DEFAULT: f32 = 0.1;
+
 impl AppState {
     /// Playlist cover: the 2x2 mosaic of its first different covers
     /// (or the first song's alone), else a fixed music placeholder
@@ -768,6 +772,58 @@ impl AppState {
         if let Ok(store) = LibraryStore::open(&self.library_path) {
             let _ = store.set_pref("volume_leveling", if on { "1" } else { "0" });
         }
+    }
+
+    /// Karaoke toggle: pushes the vocal stage live on mpv; the Tick
+    /// saver persists it. Rodio and casting keep the choice (it applies
+    /// once mpv plays again) and the status says so.
+    pub(crate) fn toggle_karaoke(&mut self, on: bool) {
+        self.karaoke = on;
+        self.push_karaoke();
+        self.persist_karaoke();
+    }
+
+    /// Karaoke vocals level from the menu slider or `ctl`: changes the
+    /// running filter live (no re-init) while karaoke is on.
+    pub(crate) fn set_karaoke_vocals(&mut self, vocals: f32) {
+        let v = if vocals.is_finite() {
+            vocals.clamp(0.0, 1.0)
+        } else {
+            KARAOKE_VOCALS_DEFAULT
+        };
+        if v == self.karaoke_vocals {
+            return;
+        }
+        self.karaoke_vocals = v;
+        if self.karaoke {
+            self.push_karaoke();
+        }
+    }
+
+    fn push_karaoke(&mut self) {
+        let want = self.karaoke.then_some(self.karaoke_vocals);
+        self.status = match &self.audio {
+            Some(audio) if audio.supports_eq() => match audio.set_karaoke(want) {
+                Ok(()) => String::new(),
+                Err(e) => self.language.karaoke_failed(&e),
+            },
+            _ if self.karaoke => self.language.karaoke_saved(),
+            _ => String::new(),
+        };
+    }
+
+    /// Write the karaoke pair when it changed since the last save.
+    pub(crate) fn persist_karaoke(&mut self) {
+        let now = (self.karaoke, self.karaoke_vocals);
+        if self.karaoke_saved == Some(now) {
+            return;
+        }
+        if let Ok(store) = LibraryStore::open(&self.library_path) {
+            let _ = store.set_pref("karaoke", if now.0 { "1" } else { "0" });
+            let pct = (now.1 * 100.0).round() as u8;
+            let _ = store.set_pref("karaoke_vocals", &pct.to_string());
+        }
+        self.karaoke_saved = Some(now);
     }
 
     /// One-line EQ backend note for Settings (rodio/no-device only: mpv
