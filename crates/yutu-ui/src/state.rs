@@ -962,6 +962,8 @@ pub enum Message {
     KaraokeToggled(bool),
     /// Karaoke vocals level `0.0..=1.0` (1 = as mixed), applied live.
     SetKaraokeVocals(f32),
+    /// The Now Playing menu's Vocals page (its slider) in or out.
+    KaraokeShowVocals(bool),
     /// Karaoke engine download progress (stale generations drop).
     KaraokeDownloadProgress {
         gen: u64,

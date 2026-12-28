@@ -205,6 +205,7 @@ impl KaraokeEngine {
             Some(j) => j,
             None => self.new_job(source, key)?,
         };
+        job.set_cache_wait(self.is_active());
         stream::publish(&job);
         st = self.shared.lock();
         if let Some(old) = st.current.replace(Arc::clone(&job)) {
@@ -261,6 +262,15 @@ impl KaraokeEngine {
     #[must_use]
     pub fn is_active(&self) -> bool {
         self.shared.lock().active
+    }
+
+    /// Whether `key`'s vocals are in the disk cache (prepared before).
+    #[must_use]
+    pub fn has_cached(&self, key: &str) -> bool {
+        self.shared
+            .cache_dir
+            .as_deref()
+            .is_some_and(|d| cache::exists(d, key))
     }
 
     /// The current job, if any.

@@ -1553,6 +1553,7 @@ impl AppState {
         self.sort_menu = Some(menu);
         // The Now Playing menu always opens on its options page.
         self.translate.menu_langs = false;
+        self.karaoke_menu_vocals = false;
         self.context_menu = None;
         self.pl_menu = None;
         self.coll_menu = None;

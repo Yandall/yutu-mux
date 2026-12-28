@@ -91,6 +91,7 @@ impl AppState {
             karaoke_setup: crate::KaraokeSetup::Idle,
             karaoke_gen: 0,
             karaoke_engine: crate::KaraokeEngineState::Idle,
+            karaoke_menu_vocals: false,
             log_volume: false,
             window_backdrop: yutu_core::backdrop::WindowBackdrop::Off,
             backdrop_asked: None,
@@ -779,6 +780,8 @@ impl AppState {
         // now, so the first song already plays through it.
         if state.karaoke {
             init.push(state.apply_karaoke());
+        } else {
+            state.karaoke_standby();
         }
         (state, iced::Task::batch(init))
     }

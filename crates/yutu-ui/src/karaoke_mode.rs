@@ -70,6 +70,7 @@ impl AppState {
                     Err(e) => self.status = self.language.karaoke_failed(&e),
                 }
             }
+            self.karaoke_standby();
             return iced::Task::none();
         }
         if !mpv {
@@ -102,6 +103,22 @@ impl AppState {
         {
             self.status = self.language.karaoke_unavailable();
             iced::Task::none()
+        }
+    }
+
+    /// Karaoke off but downloaded: keep the idle engine, so a song
+    /// prepared earlier plays through it and toggling on is instant.
+    pub(crate) fn karaoke_standby(&self) {
+        #[cfg(feature = "karaoke")]
+        if let Some(audio) = &self.audio {
+            let dir = karaoke_data_dir();
+            if let Some(files) = yutu_core::karaoke_assets::ready_files(&dir) {
+                audio.karaoke_standby(
+                    files,
+                    dir.join(yutu_core::karaoke_assets::WORK_DIR),
+                    dir.join(yutu_core::karaoke_assets::CACHE_DIR),
+                );
+            }
         }
     }
 

@@ -115,6 +115,8 @@ pub struct AppState {
     pub(crate) karaoke_gen: u64,
     /// What the engine does for the song playing (polled on Tick).
     pub(crate) karaoke_engine: crate::KaraokeEngineState,
+    /// The Now Playing menu shows its Vocals page (the level slider).
+    pub(crate) karaoke_menu_vocals: bool,
     /// Logarithmic volume slider (`log_volume` pref, off by default):
     /// equal slider steps are equal dB steps on local output.
     pub log_volume: bool,

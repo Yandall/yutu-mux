@@ -98,6 +98,9 @@ pub struct Job {
     cv: Condvar,
     /// Replaced or stopped: readers give up even if mpv never cancels.
     retired: AtomicBool,
+    /// Playback waits briefly at the start for cached vocals (karaoke
+    /// on); off, a cached song starts at once.
+    cache_wait: AtomicBool,
     created: Instant,
 }
 
@@ -212,6 +215,7 @@ impl Job {
             }),
             cv: Condvar::new(),
             retired: AtomicBool::new(false),
+            cache_wait: AtomicBool::new(true),
             created: Instant::now(),
         })
     }
@@ -245,6 +249,12 @@ impl Job {
 
     fn stopped(&self, cancel: &AtomicBool) -> bool {
         cancel.load(Ordering::Relaxed) || self.is_retired()
+    }
+
+    /// Whether playback waits briefly for cached vocals at the start.
+    pub fn set_cache_wait(&self, wait: bool) {
+        self.cache_wait.store(wait, Ordering::Relaxed);
+        self.notify();
     }
 
     /// A disk-cached copy exists: playback waits briefly for it.
@@ -533,8 +543,10 @@ impl Job {
                 drop(g);
                 return self.wait_ready(self.lock(), cancel).map(|_| 0);
             }
-            let cache_pending =
-                g.expect_cache && !g.cache_checked && self.created.elapsed() < CACHE_WAIT;
+            let cache_pending = g.expect_cache
+                && !g.cache_checked
+                && self.cache_wait.load(Ordering::Relaxed)
+                && self.created.elapsed() < CACHE_WAIT;
             if (g.decode_done || frame < g.decoded) && !cache_pending {
                 break;
             }

@@ -45,6 +45,10 @@ const NP_TRANSLATE_FIXED_W: f32 = 30.0 + 40.0 + 12.0;
 const NP_MENU_PAD_X: f32 = 2.0 * 14.0;
 /// The karaoke vocals percent beside its slider ("100%" at 12px).
 const NP_KARAOKE_PCT_W: f32 = 36.0;
+/// The karaoke row's fixed parts beside the label: the level button's
+/// chevron, gap and padding (14 + 4 + 12), the switch (40) and the
+/// gaps around it (4 + 8 row gap).
+const NP_KARAOKE_FIXED_W: f32 = 30.0 + 40.0 + 12.0;
 /// Comment avatar size.
 const AVATAR: f32 = 32.0;
 /// Estimated pitch of one comment (art sweeps only).
@@ -1119,7 +1123,6 @@ impl AppState {
             l.np_lyrics_provider(),
             l.np_romaji(),
             l.np_lyrics_size(),
-            l.np_karaoke(),
             l.np_karaoke_vocals(),
         ]
         .iter()
@@ -1132,13 +1135,19 @@ impl AppState {
             + NP_TRANSLATE_ICON_W
             + crate::fonts::button_text_width(lang, 12.0)
             + NP_TRANSLATE_FIXED_W;
-        NP_MENU_W.max((widest.max(translate) + NP_MENU_PAD_X + 2.0).ceil())
+        // The karaoke row: its label, the level button ("100%" at its
+        // widest) and the switch.
+        let karaoke = width(&l.np_karaoke())
+            + crate::fonts::button_text_width("100%", 12.0)
+            + NP_KARAOKE_FIXED_W;
+        NP_MENU_W.max((widest.max(translate).max(karaoke) + NP_MENU_PAD_X + 2.0).ceil())
     }
 
     /// Options menu: lyrics provider stepper, romaji switch,
     /// translation switch and language (a page of its own), lyrics
-    /// size, karaoke switch and its vocals level. Its controls leave the menu open (several changes in a
-    /// row); the scrim or Esc closes it.
+    /// size, karaoke switch and its vocals level (a page of its own).
+    /// Its controls leave the menu open (several changes in a row); the
+    /// scrim or Esc closes it.
     pub(crate) fn np_menu_card(&self) -> iced::Element<'_, Message> {
         use iced::widget::{button, column, container, row, text};
         use iced::Fill;
@@ -1226,38 +1235,8 @@ impl AppState {
             rows.push(self.translate_menu_row(song, &|label, control| line(label, control).into()));
         }
         rows.push(line(self.language.np_lyrics_size(), sizes).into());
-        rows.push(
-            line(
-                self.language.np_karaoke(),
-                iced::widget::toggler(self.karaoke)
-                    .on_toggle(Message::KaraokeToggled)
-                    .style(red_toggle)
-                    .into(),
-            )
-            .into(),
-        );
-        // The level only shows while karaoke is on; the slider and its
-        // percent fill the same width as the other rows' controls.
-        if self.karaoke {
-            let vocals: iced::Element<'static, Message> = row![
-                pointing_slider(0.0..=1.0, self.karaoke_vocals, Message::SetKaraokeVocals)
-                    .step(0.05_f32)
-                    .style(themed_slider)
-                    .width(iced::Length::Fixed(
-                        NP_MENU_CONTROL_W - NP_KARAOKE_PCT_W - 8.0
-                    )),
-                text(format!("{:.0}%", self.karaoke_vocals * 100.0))
-                    .size(12)
-                    .color(tk().text_muted)
-                    .width(iced::Length::Fixed(NP_KARAOKE_PCT_W))
-                    .align_x(iced::alignment::Horizontal::Right),
-            ]
-            .spacing(8)
-            .align_y(iced::alignment::Vertical::Center)
-            .into();
-            rows.push(line(self.language.np_karaoke_vocals(), vocals).into());
-        }
-        // Download progress, "preparing" or a failure, under the level.
+        rows.push(line(self.language.np_karaoke(), self.karaoke_menu_controls()).into());
+        // Download progress, "preparing" or a failure, under the switch.
         if let Some((note, failed)) = self.karaoke_note() {
             rows.push(
                 text(note)
@@ -1277,9 +1256,12 @@ impl AppState {
             rows.push(menu_divider());
             rows.push(menu_groups(self.song_menu_groups(t, false)));
         }
-        // The language list replaces the options while it shows.
+        // The language list or the vocals page replaces the options
+        // while it shows.
         let body: iced::Element<'_, Message> = if self.translate.menu_langs {
             self.translate_language_page()
+        } else if self.karaoke_menu_vocals {
+            self.karaoke_vocals_page()
         } else {
             column(rows).spacing(4).into()
         };
@@ -1289,6 +1271,72 @@ impl AppState {
                 .padding([10, 14])
                 .width(self.np_menu_width()),
         )
+    }
+
+    /// The karaoke row's controls: the level button (opens the Vocals
+    /// page, like the translate row's language) and the switch.
+    fn karaoke_menu_controls(&self) -> iced::Element<'static, Message> {
+        use iced::widget::{button, row, text};
+        let color = if self.karaoke {
+            tk().text_muted
+        } else {
+            tk().text_disabled
+        };
+        row![
+            button(
+                row![
+                    text(format!("{:.0}%", self.karaoke_vocals * 100.0))
+                        .size(12)
+                        .color(color),
+                    btn_icon("chevron-right", 14.0, color),
+                ]
+                .spacing(4)
+                .align_y(iced::alignment::Vertical::Center),
+            )
+            .style(icon_hover)
+            .on_press(Message::KaraokeShowVocals(true))
+            .padding([4, 6]),
+            iced::widget::toggler(self.karaoke)
+                .on_toggle(Message::KaraokeToggled)
+                .style(red_toggle),
+        ]
+        .spacing(4)
+        .align_y(iced::alignment::Vertical::Center)
+        .into()
+    }
+
+    /// Now Playing menu page: back to the options, then the vocals
+    /// level slider and its percent.
+    fn karaoke_vocals_page(&self) -> iced::Element<'static, Message> {
+        use iced::widget::{button, column, row, text};
+        use iced::Fill;
+        let header = row![
+            button(btn_icon("chevron-left", 14.0, tk().text))
+                .style(icon_hover)
+                .on_press(Message::KaraokeShowVocals(false))
+                .padding(4),
+            text(self.language.np_karaoke_vocals())
+                .size(13)
+                .color(tk().text),
+        ]
+        .spacing(8)
+        .align_y(iced::alignment::Vertical::Center)
+        .height(iced::Length::Fixed(32.0));
+        let slider = row![
+            pointing_slider(0.0..=1.0, self.karaoke_vocals, Message::SetKaraokeVocals)
+                .step(0.05_f32)
+                .style(themed_slider)
+                .width(Fill),
+            text(format!("{:.0}%", self.karaoke_vocals * 100.0))
+                .size(12)
+                .color(tk().text_muted)
+                .width(iced::Length::Fixed(NP_KARAOKE_PCT_W))
+                .align_x(iced::alignment::Horizontal::Right),
+        ]
+        .spacing(8)
+        .align_y(iced::alignment::Vertical::Center)
+        .height(iced::Length::Fixed(32.0));
+        column![header, slider].spacing(4).into()
     }
 }
 

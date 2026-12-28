@@ -96,7 +96,8 @@ Audio backends, volume, stream resolver, queue contracts and MPRIS. Read before 
 
 Not the word-by-word lyrics clock (`karaoke.rs`, `KaraokeTick`, see
 `lyrics.md`): this is the Now Playing menu's Karaoke switch and its
-Vocals level (0 to 100%, default 10%, step 5%), prefs `karaoke` and
+Vocals level (0 to 100%, default 10%, step 5%; the row shows the level
+and opens a Vocals page with the slider, like Translate's language), prefs `karaoke` and
 `karaoke_vocals` (percent), `ctl karaoke [on|off]` and
 `ctl karaoke vocals <0..1>`; `ctl state` reports
 `karaoke.state` (`off`, `on`, `downloading`, `preparing`, `playing`,
@@ -184,7 +185,12 @@ Vocals level (0 to 100%, default 10%, step 5%), prefs `karaoke` and
   ends) and glides the stage's vocals back to full over about 50 ms;
   the stream keeps playing, and the engine and the stage go with the
   next song. On again during that song glides them back down and
-  separation resumes. Only turning it on for a song that started plain
+  separation resumes. While off (engine files downloaded), the engine
+  idles without a model process (`karaoke_standby`), and a song whose
+  vocals are in the cache still plays through it at full vocals: the
+  stage at gain 1 passes it untouched, and turning karaoke on is a
+  glide there too. Songs never prepared play plain.
+  Only turning it on for a song that started plain
   reloads it through the engine at the same position (`loadfile ...
   start=`, keeping pause; the UI resets `heard_audio`), and that song
   plays at once, with the vocals dropping a few seconds later.

@@ -320,6 +320,29 @@ impl AudioOut {
         }
     }
 
+    /// Karaoke off with the engine files ready: songs prepared earlier
+    /// still play through the idle engine, so turning karaoke on for
+    /// them is instant.
+    #[cfg(feature = "karaoke")]
+    pub(crate) fn karaoke_standby(
+        &self,
+        files: yutu_core::karaoke_assets::KaraokeFiles,
+        work_dir: std::path::PathBuf,
+        cache_dir: std::path::PathBuf,
+    ) {
+        if let Self::Mpv(a) = self {
+            a.karaoke_standby(
+                yutu_player::karaoke::ModelFiles {
+                    runtime: files.runtime,
+                    gpu_plugin: files.gpu_plugin,
+                    model: files.model,
+                },
+                work_dir,
+                Some(cache_dir),
+            );
+        }
+    }
+
     /// Karaoke off (the model process ends; a song streaming through
     /// the engine keeps playing with full vocals). `Ok(true)` when the
     /// playing song reloaded plain.

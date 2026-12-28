@@ -5161,26 +5161,6 @@ fn karaoke_ctl_commands_dispatch_messages() {
 }
 
 #[test]
-fn now_playing_menu_shows_the_vocals_slider_only_with_karaoke() {
-    let mut s = test_state();
-    s.queue.push(mk_track("k1", "Song", "A"));
-    s.queue.jump_to(0);
-    let has = |s: &AppState, label: &str| {
-        iced_test::Simulator::with_size(
-            iced::Settings::default(),
-            iced::Size::new(400.0, 1200.0),
-            s.np_menu_card(),
-        )
-        .find(label)
-        .is_ok()
-    };
-    assert!(has(&s, "Karaoke"));
-    assert!(!has(&s, "Vocals"), "no level while karaoke is off");
-    let _ = s.update(Message::KaraokeToggled(true));
-    assert!(has(&s, "Vocals"), "the level shows with karaoke on");
-}
-
-#[test]
 fn karaoke_menu_note_follows_the_download_and_the_engine() {
     use crate::{KaraokeEngineState, KaraokeSetup};
     let mut s = test_state();
@@ -5246,6 +5226,42 @@ fn karaoke_menu_note_follows_the_download_and_the_engine() {
         control_call(&mut s, "state").unwrap()["karaoke"]["state"],
         "off"
     );
+}
+
+#[test]
+fn karaoke_vocals_live_on_their_own_menu_page() {
+    let mut s = test_state();
+    s.queue.push(mk_track("k1", "Song", "A"));
+    s.queue.jump_to(0);
+    s.karaoke = true;
+    s.karaoke_vocals = 0.25;
+    let has = |s: &AppState, label: &str| {
+        iced_test::Simulator::with_size(
+            iced::Settings::default(),
+            iced::Size::new(400.0, 1200.0),
+            s.np_menu_card(),
+        )
+        .find(label)
+        .is_ok()
+    };
+    let _ = s.update(Message::OpenSelectMenu(SelectMenu::NowPlaying));
+    // The options page shows the level on the Karaoke row, no slider.
+    assert!(has(&s, "Karaoke"));
+    assert!(has(&s, "25%"));
+    assert!(!has(&s, "Vocals"));
+    let _ = s.update(Message::KaraokeShowVocals(true));
+    assert!(has(&s, "Vocals"));
+    assert!(!has(&s, "Karaoke"), "the page replaces the options");
+    // The slider keeps the page open; back returns to the options.
+    let _ = s.update(Message::SetKaraokeVocals(0.4));
+    assert!(s.karaoke_menu_vocals);
+    assert!(has(&s, "40%"));
+    let _ = s.update(Message::KaraokeShowVocals(false));
+    assert!(has(&s, "Karaoke"));
+    // The menu always reopens on its options page.
+    let _ = s.update(Message::KaraokeShowVocals(true));
+    let _ = s.update(Message::OpenSelectMenu(SelectMenu::NowPlaying));
+    assert!(!s.karaoke_menu_vocals);
 }
 
 #[test]
@@ -10926,6 +10942,7 @@ fn layout_snapshots() {
         "fontmenu",
         "nowplaying",
         "npkaraoke",
+        "npvocals",
         "npswitch",
         "npvideo",
         "npinpip",
@@ -11437,10 +11454,10 @@ fn layout_snapshots() {
                     s.sort_menu = Some(SelectMenu::FontFamily);
                 }
                 "history" => s.navigate(Route::History),
-                "nowplaying" | "npkaraoke" | "npfullscreen" | "npfsmid" | "npswitch"
-                | "npvideo" | "npinpip" | "videofull" | "videopip" => {
+                "nowplaying" | "npkaraoke" | "npvocals" | "npfullscreen" | "npfsmid"
+                | "npswitch" | "npvideo" | "npinpip" | "videofull" | "videopip" => {
                     s.drawer_open = true;
-                    let plain = matches!(name, "nowplaying" | "npkaraoke");
+                    let plain = matches!(name, "nowplaying" | "npkaraoke" | "npvocals");
                     // Fullscreen, or halfway there (chrome sliding off).
                     s.np_fullscreen = !plain;
                     s.np_fs_anim = match name {
@@ -11485,13 +11502,17 @@ fn layout_snapshots() {
                     // The song has a music video: the Song / Video
                     // switch on top (npvideo: the Video face, still
                     // buffering).
-                    // The options menu with Karaoke on (its Vocals
-                    // slider shows) while the song is being prepared.
-                    if name == "npkaraoke" {
+                    // The options menu with Karaoke on (its level on
+                    // the row) while the song is being prepared;
+                    // npvocals: the Vocals page with its slider.
+                    if matches!(name, "npkaraoke" | "npvocals") {
                         s.karaoke = true;
                         s.karaoke_vocals = 0.25;
                         s.karaoke_engine = crate::KaraokeEngineState::Preparing;
                         let _ = s.update(Message::OpenSelectMenu(SelectMenu::NowPlaying));
+                        if name == "npvocals" {
+                            let _ = s.update(Message::KaraokeShowVocals(true));
+                        }
                     }
                     if !plain {
                         let song = s.queue.current().unwrap().id.clone();
