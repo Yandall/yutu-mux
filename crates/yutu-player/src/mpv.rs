@@ -147,10 +147,26 @@ pub fn karaoke_gain(vocals: f32) -> f64 {
     }
 }
 
+/// Share of the vocals' reduction taken off the whole remix as
+/// headroom (see [`karaoke_headroom`]).
+const KARAOKE_HEADROOM: f64 = 0.25;
+
+/// Gain of the whole remix in front of the limiter: music without its
+/// vocals peaks above the original mix (1.4 on a loud master at 10%
+/// vocals), and limiting every such peak pumps the drums. Turned down
+/// in step with the vocals (-2.2 dB at 10%), the limiter acts on 0.2%
+/// of 50 ms stretches instead of a third of them; at full vocals
+/// (karaoke off) it is 1, the song untouched.
+#[must_use]
+pub fn karaoke_headroom(vocals: f32) -> f64 {
+    1.0 - KARAOKE_HEADROOM * (1.0 - karaoke_gain(vocals))
+}
+
 /// The karaoke stage: channels 1-2 of the karaoke stream are the music,
-/// 3-4 the vocals; the vocals come back in at the level's gain and a
-/// limiter catches the peaks. A plain stereo song passes through
-/// unchanged (its extra channels are silent).
+/// 3-4 the vocals; the vocals come back in at the level's gain, the
+/// remix is turned down by [`karaoke_headroom`] and a limiter catches
+/// what peaks remain. A plain stereo song passes through unchanged
+/// (its extra channels are silent).
 #[must_use]
 pub fn karaoke_filter(vocals: f32) -> String {
     format!(
@@ -158,8 +174,9 @@ pub fn karaoke_filter(vocals: f32) -> String {
          [a]pan=stereo|c0=c0|c1=c1[m];\
          [b]pan=stereo|c0=c2|c1=c3,volume=volume={:.6}[v];\
          [m][v]amix=inputs=2:normalize=0,\
-         alimiter=limit={KARAOKE_LIMIT:.2}:level=disabled:attack=1:release=50]",
-        karaoke_gain(vocals)
+         alimiter=level_in={:.6}:limit={KARAOKE_LIMIT:.2}:level=disabled:attack=1:release=50]",
+        karaoke_gain(vocals),
+        karaoke_headroom(vocals)
     )
 }
 
@@ -676,10 +693,19 @@ impl MpvBackend {
     /// Set the stage's vocals gain, live when the filter runs.
     fn set_stage_gain(&self, vocals: f32) -> Result<(), PlayerError> {
         let gain = format!("{:.6}", karaoke_gain(vocals));
-        let live = self.mpv.command(
-            "af-command",
-            &[KARAOKE_LABEL, "volume", gain.as_str(), "volume"],
-        );
+        let headroom = format!("{:.6}", karaoke_headroom(vocals));
+        let live = self
+            .mpv
+            .command(
+                "af-command",
+                &[KARAOKE_LABEL, "volume", gain.as_str(), "volume"],
+            )
+            .and_then(|()| {
+                self.mpv.command(
+                    "af-command",
+                    &[KARAOKE_LABEL, "level_in", headroom.as_str(), "alimiter"],
+                )
+            });
         if live.is_ok() {
             if let Ok(mut slot) = self.karaoke.lock() {
                 *slot = Some(vocals);
@@ -1283,11 +1309,15 @@ mod tests {
         assert!(k.starts_with("@yutukaraoke:lavfi=["), "{k}");
         assert!(k.contains("channel_layouts=4.0"), "{k}");
         assert!(k.contains("volume=volume=0.250000[v]"), "{k}");
-        assert!(k.contains("alimiter=limit=1.00:level=disabled"), "{k}");
         assert!(!k.contains(' ') && !k.contains('\n'), "{k}");
         assert_eq!(karaoke_gain(-1.0), 0.0);
         assert_eq!(karaoke_gain(2.0), 1.0);
         assert_eq!(karaoke_gain(f32::NAN), 1.0);
+        // Headroom only while the vocals are down.
+        assert_eq!(karaoke_headroom(1.0), 1.0);
+        assert!((karaoke_headroom(0.1) - 0.775).abs() < 1e-9);
+        assert!((karaoke_headroom(0.0) - 0.75).abs() < 1e-9);
+        assert!(k.contains("alimiter=level_in=0.812500:limit=1.00"), "{k}");
         // The analyzer stays last, after the karaoke stage.
         let full = MpvBackend::full_chain("", false, true, Some(0.5));
         assert!(full.starts_with("@yutukaraoke:"), "{full}");
@@ -1321,7 +1351,8 @@ mod tests {
     /// Real libmpv end to end, no model: a fake separator calls half of
     /// every sound vocals, the engine serves the 4-channel stream, and
     /// mpv (writing PCM instead of playing) remixes it with the vocals
-    /// at 20%: the output is the input at 1 - 0.5 * 0.8 = 60%. Turning
+    /// at 20% and the headroom (1 - 0.25 * 0.8 = 0.8): the output is the
+    /// input at (1 - 0.5 * 0.8) * 0.8 = 48%. Turning
     /// karaoke off keeps the stream (vocals back to full, no reload);
     /// the next song plays plain.
     #[cfg(feature = "karaoke")]
@@ -1414,7 +1445,7 @@ mod tests {
             input.len()
         );
         let ratio = rms(&out[rate..]) / rms(&input[rate..]);
-        assert!((ratio - 0.6).abs() < 0.02, "level ratio {ratio}");
+        assert!((ratio - 0.48).abs() < 0.02, "level ratio {ratio}");
         // The slider goes to the running filter: replay paused, so the
         // chain is up while the level changes.
         backend.mpv.set_property("pause", true).unwrap();
@@ -1429,7 +1460,9 @@ mod tests {
         }
         backend.set_karaoke_vocals(0.7).unwrap();
         let af: String = backend.mpv.get_property("af").unwrap();
+        // Both live commands took (a fallback would rebuild the chain).
         assert!(af.contains("volume=volume=0.200000"), "{af}");
+        assert!(af.contains("level_in=0.800000"), "{af}");
         assert_eq!(backend.karaoke(), Some(0.7));
         // Off: same stream, vocals back to full, no reload.
         let playing = job(&backend);

@@ -170,10 +170,15 @@ Vocals level (0 to 100%, default 10%, step 5%), prefs `karaoke` and
   first (`job.rs`). A song in the disk cache waits up to 3 s at its
   start for the cached vocals instead. The `af` stage `@yutukaraoke`
   (`karaoke_filter`, front of the chain) adds the vocals back at the
-  slider's gain and limits peaks to full scale (`alimiter`, 1 ms
-  lookahead): the music alone can peak above the mix, and at full
-  vocals the song passes untouched. A slider change is an `af-command
-  yutukaraoke volume <g> volume` (live, no re-init). Plain stereo
+  slider's gain, turns the remix down by `karaoke_headroom` (a quarter
+  of the vocals' reduction: -2.2 dB at 10%, 1 at full vocals) and
+  limits what peaks remain to full scale (`alimiter` `level_in`, 1 ms
+  lookahead). The music alone peaks above the mix (1.4 on a loud master
+  at 10%): without the headroom the limiter acted on a third of 50 ms
+  stretches and pumped the drums, with it on 0.2%. At full vocals the
+  song passes untouched. A slider change is `af-command yutukaraoke
+  volume <g> volume` plus `af-command yutukaraoke level_in <h>
+  alimiter` (live, no re-init). Plain stereo
   passes the stage unchanged.
 - **Toggling never cuts the song**: off stops separating (the worker
   ends) and glides the stage's vocals back to full over about 50 ms;
