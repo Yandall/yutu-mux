@@ -1,19 +1,22 @@
 //! The SCNet model on ONNX Runtime: the GPU through the WebGPU plugin
 //! first, the CPU when there is no usable GPU.
 //!
-//! ONNX Runtime is loaded with `dlopen` from the downloaded files the
-//! first time karaoke starts; the library stays loaded (ONNX Runtime
-//! allows one environment per process), while the model session, the
-//! part that holds real memory, is dropped whenever karaoke turns off.
+//! ONNX Runtime is loaded with `dlopen` from the downloaded files, and
+//! only in the karaoke worker process (`worker.rs`): the app itself
+//! never maps the runtime, so its memory goes back to the system the
+//! moment the worker exits.
 
-use super::dsp::{BINS, FRAMES, SPEC_LEN};
+use super::dsp::{Spectrum, BINS, FRAMES, PADDED, SPEC_LEN};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-/// Turns one window's mixture spectrogram into its vocals spectrogram
-/// (both [`SPEC_LEN`] values, the same layout). Tests plug in fakes.
+/// A window's separated vocals (left, right), or why it failed.
+pub type Vocals = Result<(Vec<f32>, Vec<f32>), String>;
+
+/// Separates one window: [`PADDED`] normalized samples per channel in,
+/// the vocals (same length and scale) out. Tests plug in fakes.
 pub trait Separator: Send {
-    fn vocals(&mut self, mix_spec: Vec<f32>) -> Result<Vec<f32>, String>;
+    fn vocals(&mut self, left: &[f32], right: &[f32]) -> Result<(Vec<f32>, Vec<f32>), String>;
     /// "GPU" or "CPU", for the log.
     fn device(&self) -> &'static str;
 }
@@ -60,6 +63,7 @@ const VOCALS_STEM: usize = 3;
 pub struct ScnetModel {
     session: ort::session::Session,
     device: &'static str,
+    spectrum: Spectrum,
 }
 
 impl ScnetModel {
@@ -105,29 +109,53 @@ impl ScnetModel {
                 return Err("no GPU found".into());
             }
             b = b.with_devices(devices, None).map_err(|e| err(e.into()))?;
+        } else {
+            // No arena, no memory pattern: buffers go back as each run
+            // ends instead of the peak staying reserved (2.2 GB peak
+            // down to 1.3 GB on 4 threads, 7% slower).
+            b = b
+                .with_memory_pattern(false)
+                .map_err(|e| err(e.into()))?
+                .with_execution_providers([ort::ep::CPU::default()
+                    .with_arena_allocator(false)
+                    .build()])
+                .map_err(|e| err(e.into()))?;
         }
         let session = b.commit_from_file(model).map_err(err)?;
         Ok(Self {
             session,
             device: if gpu { "GPU" } else { "CPU" },
+            spectrum: Spectrum::new(),
         })
     }
 }
 
 impl Separator for ScnetModel {
-    fn vocals(&mut self, mix_spec: Vec<f32>) -> Result<Vec<f32>, String> {
+    fn vocals(&mut self, left: &[f32], right: &[f32]) -> Result<(Vec<f32>, Vec<f32>), String> {
+        if left.len() != PADDED || right.len() != PADDED {
+            return Err("karaoke separation failed: wrong window size".into());
+        }
         let err = |e: ort::Error| format!("karaoke separation failed: {e}");
-        let x =
-            ort::value::Tensor::from_array(([1usize, 4, BINS, FRAMES], mix_spec)).map_err(err)?;
+        let mut spec = vec![0.0f32; SPEC_LEN];
+        self.spectrum.forward(left, right, &mut spec);
+        let x = ort::value::Tensor::from_array(([1usize, 4, BINS, FRAMES], spec)).map_err(err)?;
         let out = self
             .session
             .run(ort::inputs!["mix_spec" => x])
             .map_err(err)?;
         let (_, y) = out["stems_spec"].try_extract_tensor::<f32>().map_err(err)?;
         let start = VOCALS_STEM * SPEC_LEN;
-        y.get(start..start + SPEC_LEN)
-            .map(<[f32]>::to_vec)
-            .ok_or_else(|| "karaoke separation failed: short output".into())
+        let v = y
+            .get(start..start + SPEC_LEN)
+            .ok_or("karaoke separation failed: short output")?;
+        let plane = BINS * FRAMES;
+        let mut l = vec![0.0f32; PADDED];
+        let mut r = vec![0.0f32; PADDED];
+        self.spectrum
+            .inverse(&v[..plane], &v[plane..2 * plane], &mut l);
+        self.spectrum
+            .inverse(&v[2 * plane..3 * plane], &v[3 * plane..], &mut r);
+        Ok((l, r))
     }
 
     fn device(&self) -> &'static str {

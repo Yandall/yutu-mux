@@ -27,10 +27,14 @@ ort = { version = "=2.0.0-rc.15", optional = true, default-features = false, fea
 realfft = { version = "=3.5.1", optional = true }
 flate2 = { version = "=1.1.10", optional = true }
 
+# Karaoke worker process priority (`setpriority`).
+[target.'cfg(unix)'.dependencies]
+libc = { version = "0.2", optional = true }
+
 [features]
 mpv = ["dep:libmpv2", "dep:libmpv2-sys"]
 # Karaoke: vocals separated live by an ML model (needs mpv).
-karaoke = ["mpv", "dep:ort", "dep:realfft", "dep:flate2"]
+karaoke = ["mpv", "dep:ort", "dep:realfft", "dep:flate2", "dep:libc"]
 
 [dev-dependencies]
 yutu-core = { path = "../yutu-core", features = ["test-fixtures"] }

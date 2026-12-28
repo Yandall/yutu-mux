@@ -1,10 +1,10 @@
 //! The `yutukaraoke://<job>` stream mpv plays: a 4-channel float WAV
 //! (music left/right, vocals left/right) served from a [`Job`] as it is
-//! separated. Reads block until the bytes exist, so mpv simply waits
-//! (like a slow network stream) when playback catches up.
+//! decoded. Reads wait only for the decoder (many times faster than
+//! playback); vocals not separated yet play inside the music channels.
 
 use super::dsp::SAMPLE_RATE;
-use super::job::{Job, FRAME_BYTES, HEADER_LEN};
+use super::job::{Blend, Job, FRAME_BYTES, HEADER_LEN};
 use std::collections::HashMap;
 use std::ffi::{c_char, c_int, c_void, CStr};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -81,6 +81,8 @@ struct Reader {
     job: Arc<Job>,
     pos: AtomicU64,
     cancel: AtomicBool,
+    /// This reader's vocals fade (mpv reads from one thread at a time).
+    blend: Mutex<Blend>,
 }
 
 /// Register the protocol on one mpv handle (once per handle).
@@ -127,6 +129,7 @@ unsafe extern "C" fn open(
         job,
         pos: AtomicU64::new(0),
         cancel: AtomicBool::new(false),
+        blend: Mutex::new(Blend::default()),
     });
     // SAFETY: `info` is valid for this call; the cookie is released in
     // `close`, which mpv calls exactly once.
@@ -156,7 +159,11 @@ unsafe extern "C" fn read(cookie: *mut c_void, buf: *mut c_char, nbytes: u64) ->
     // SAFETY: mpv hands a writable buffer of `nbytes`.
     let out = unsafe { std::slice::from_raw_parts_mut(buf.cast::<u8>(), len) };
     let pos = r.pos.load(Ordering::Relaxed);
-    match r.job.read(pos, out, &r.cancel) {
+    let mut blend = r
+        .blend
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    match r.job.read(pos, out, &r.cancel, &mut blend) {
         Some(n) => {
             r.pos.store(pos + n as u64, Ordering::Relaxed);
             n as i64
@@ -171,7 +178,11 @@ unsafe extern "C" fn seek(cookie: *mut c_void, offset: i64) -> i64 {
         return i64::from(libmpv2_sys::mpv_error_MPV_ERROR_GENERIC);
     };
     r.pos.store(pos, Ordering::Relaxed);
-    r.job.seek_to(pos);
+    let mut blend = r
+        .blend
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    r.job.seek_to(pos, &mut blend);
     offset
 }
 

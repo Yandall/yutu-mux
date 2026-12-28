@@ -8824,6 +8824,7 @@ version = "0.4.3"
 dependencies = [
  "bytes",
  "flate2",
+ "libc",
  "libmpv2",
  "libmpv2-sys",
  "ort",

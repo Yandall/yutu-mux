@@ -133,8 +133,9 @@ pub fn with_meter(chain: &str) -> String {
 const KARAOKE_LABEL: &str = "yutukaraoke";
 
 /// Peak the karaoke remix is limited to: music without its vocals can
-/// peak well above the original mix.
-pub const KARAOKE_LIMIT: f64 = 0.97;
+/// peak above the original mix. Full scale, so a remix at full vocals
+/// (karaoke just turned off) is the original song, untouched.
+pub const KARAOKE_LIMIT: f64 = 1.0;
 
 /// Vocals gain for a level (`0.0..=1.0`, 1 = as mixed).
 #[must_use]
@@ -157,7 +158,7 @@ pub fn karaoke_filter(vocals: f32) -> String {
          [a]pan=stereo|c0=c0|c1=c1[m];\
          [b]pan=stereo|c0=c2|c1=c3,volume=volume={:.6}[v];\
          [m][v]amix=inputs=2:normalize=0,\
-         alimiter=limit={KARAOKE_LIMIT}:level=disabled:attack=1:release=50]",
+         alimiter=limit={KARAOKE_LIMIT:.2}:level=disabled:attack=1:release=50]",
         karaoke_gain(vocals)
     )
 }
@@ -304,9 +305,14 @@ pub struct MpvBackend {
     /// default: its 19 band filters cost real CPU on every audio frame,
     /// so it only runs while something shows the bars.
     meter: AtomicBool,
-    /// Karaoke vocals level (`None`: off), the chain's first stage.
+    /// Vocals gain of the chain's karaoke stage (`None`: no stage).
+    /// After karaoke turns off the stage stays at full vocals until
+    /// the next song, so the stream keeps playing without a reload.
     karaoke: Mutex<Option<f32>>,
-    /// The separation engine while karaoke is on.
+    /// The vocals level the user chose (karaoke on).
+    karaoke_level: Mutex<f32>,
+    /// The separation engine while karaoke is on, and while the song
+    /// that played through it still plays.
     #[cfg(feature = "karaoke")]
     engine: Mutex<Option<crate::karaoke::KaraokeEngine>>,
     /// What is loaded, to reload it with or without karaoke.
@@ -388,6 +394,7 @@ impl MpvBackend {
             leveling: AtomicBool::new(false),
             meter: AtomicBool::new(false),
             karaoke: Mutex::new(None),
+            karaoke_level: Mutex::new(1.0),
             #[cfg(feature = "karaoke")]
             engine: Mutex::new(None),
             #[cfg(feature = "karaoke")]
@@ -417,6 +424,7 @@ impl MpvBackend {
     fn load_source(&self, target: &str, key: Option<&str>) -> Result<(), PlayerError> {
         #[cfg(feature = "karaoke")]
         {
+            self.retire_idle_engine();
             let job = self.karaoke_job_for(target, key);
             let url = job.map(crate::karaoke::stream::url);
             self.mpv
@@ -641,9 +649,32 @@ impl MpvBackend {
     /// Change the vocals level (`0.0..=1.0`) while karaoke is on: the
     /// running filter takes it live (no re-init, no glitch).
     pub fn set_karaoke_vocals(&self, vocals: f32) -> Result<(), PlayerError> {
-        if self.karaoke().is_none() {
+        if let Ok(mut l) = self.karaoke_level.lock() {
+            *l = vocals;
+        }
+        if !self.karaoke_active() {
             return Ok(());
         }
+        self.set_stage_gain(vocals)
+    }
+
+    /// Karaoke is on (an engine separating).
+    fn karaoke_active(&self) -> bool {
+        #[cfg(feature = "karaoke")]
+        {
+            self.engine
+                .lock()
+                .ok()
+                .is_some_and(|e| e.as_ref().is_some_and(|e| e.is_active()))
+        }
+        #[cfg(not(feature = "karaoke"))]
+        {
+            self.karaoke().is_some()
+        }
+    }
+
+    /// Set the stage's vocals gain, live when the filter runs.
+    fn set_stage_gain(&self, vocals: f32) -> Result<(), PlayerError> {
         let gain = format!("{:.6}", karaoke_gain(vocals));
         let live = self.mpv.command(
             "af-command",
@@ -775,31 +806,107 @@ impl MpvBackend {
     #[cfg(feature = "karaoke")]
     fn karaoke_job_for(&self, target: &str, key: Option<&str>) -> Option<u64> {
         let engine = self.engine.lock().ok()?;
-        let e = engine.as_ref()?;
+        let e = engine.as_ref().filter(|e| e.is_active())?;
         if e.broken().is_some() {
             return None;
         }
-        Some(e.start(target, key).id)
+        match e.start(target, key) {
+            Ok(job) => Some(job.id),
+            Err(err) => {
+                eprintln!("{err}");
+                None
+            }
+        }
     }
 
-    /// Turn karaoke on with the downloaded engine files: the stage
-    /// joins the chain and the song playing reloads through the
-    /// engine at the same position. `Ok(true)` when it reloaded.
+    /// A new song with karaoke off: the engine kept for the previous
+    /// song goes, and so does the stage.
+    #[cfg(feature = "karaoke")]
+    fn retire_idle_engine(&self) {
+        let idle = self
+            .engine
+            .lock()
+            .ok()
+            .and_then(|mut e| e.take_if(|e| !e.is_active()));
+        if idle.is_some() {
+            drop(idle);
+            let _ = self.push_karaoke_stage(None);
+        }
+    }
+
+    /// The loaded song plays through the engine's current job.
+    #[cfg(feature = "karaoke")]
+    fn playing_through_engine(&self) -> bool {
+        let job = self.source.lock().ok().and_then(|s| s.as_ref()?.job);
+        let current = self
+            .engine
+            .lock()
+            .ok()
+            .and_then(|e| e.as_ref()?.current().map(|j| j.id));
+        job.is_some() && job == current && !self.is_idle()
+    }
+
+    /// Move the stage's vocals gain from `from` to `to` in small steps
+    /// (no click where the vocals come back or go).
+    #[cfg(feature = "karaoke")]
+    fn glide_vocals(&self, from: f32, to: f32) -> Result<(), PlayerError> {
+        const STEPS: u32 = 5;
+        for i in 1..=STEPS {
+            let v = from + (to - from) * i as f32 / STEPS as f32;
+            self.set_stage_gain(v)?;
+            if i < STEPS {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+        }
+        Ok(())
+    }
+
+    /// Turn karaoke on with the downloaded engine files (song files go
+    /// to `work_dir`). A song still streaming from the engine (karaoke
+    /// was just off) only glides its vocals down; otherwise the stage
+    /// joins the chain and the song reloads through the engine at the
+    /// same position. `Ok(true)` when it reloaded.
     #[cfg(feature = "karaoke")]
     pub fn karaoke_on(
         &self,
         files: crate::karaoke::ModelFiles,
+        work_dir: PathBuf,
         cache_dir: Option<PathBuf>,
         vocals: f32,
     ) -> Result<bool, PlayerError> {
-        let running = self.engine.lock().map(|e| e.is_some()).unwrap_or(false);
-        if running {
-            self.set_karaoke_vocals(vocals)?;
-            return Ok(false);
+        if let Ok(mut l) = self.karaoke_level.lock() {
+            *l = vocals;
         }
-        self.install_engine(crate::karaoke::KaraokeEngine::new(files, cache_dir), vocals)
+        let state = self
+            .engine
+            .lock()
+            .ok()
+            .and_then(|e| e.as_ref().map(|e| e.is_active()));
+        match state {
+            Some(true) => {
+                self.set_stage_gain(vocals)?;
+                Ok(false)
+            }
+            Some(false) if self.playing_through_engine() => {
+                if let Ok(e) = self.engine.lock() {
+                    if let Some(e) = e.as_ref() {
+                        e.set_active(true);
+                    }
+                }
+                let from = self.karaoke().unwrap_or(1.0);
+                self.glide_vocals(from, vocals)?;
+                Ok(false)
+            }
+            _ => {
+                // Kept for a song that no longer plays: start over.
+                drop(self.engine.lock().ok().and_then(|mut e| e.take()));
+                self.install_engine(
+                    crate::karaoke::KaraokeEngine::new(files, work_dir, cache_dir),
+                    vocals,
+                )
+            }
+        }
     }
-
     #[cfg(feature = "karaoke")]
     fn install_engine(
         &self,
@@ -829,16 +936,27 @@ impl MpvBackend {
         Ok(true)
     }
 
-    /// Turn karaoke off: the engine and its model go, and a song
-    /// playing through it reloads plain at the same position.
-    /// `Ok(true)` when it reloaded.
+    /// Turn karaoke off without a reload: the model process ends, and a
+    /// song playing through the engine keeps streaming with its vocals
+    /// glided back to full (the engine and the stage go with the next
+    /// song). With nothing playing through it, the engine goes now.
+    /// `Ok(true)` when the song reloaded (never, kept for the caller).
     #[cfg(feature = "karaoke")]
     pub fn karaoke_off(&self) -> Result<bool, PlayerError> {
+        if self.playing_through_engine() {
+            if let Ok(e) = self.engine.lock() {
+                if let Some(e) = e.as_ref() {
+                    e.set_active(false);
+                }
+            }
+            let from = self.karaoke().unwrap_or(1.0);
+            self.glide_vocals(from, 1.0)?;
+            return Ok(false);
+        }
         let engine = self.engine.lock().ok().and_then(|mut e| e.take());
-        let stage = self.push_karaoke_stage(None);
         drop(engine);
-        let reloaded = self.play_plain()?;
-        stage.map(|()| reloaded)
+        self.push_karaoke_stage(None)?;
+        Ok(false)
     }
 
     /// Swap a karaoke stream for its plain source (same position).
@@ -879,6 +997,7 @@ impl MpvBackend {
             .is_some();
         let engine = self.engine.lock();
         match engine.as_ref().ok().and_then(|e| e.as_ref()) {
+            Some(e) if !e.is_active() => KaraokeStatus::Idle,
             Some(e) if through => e.status(),
             Some(e) => e
                 .broken()
@@ -887,12 +1006,20 @@ impl MpvBackend {
         }
     }
 
-    /// Poll from the UI clock: a karaoke song whose separation failed
-    /// goes back to plain playback at the same position. Returns the
-    /// error once, when it swapped.
+    /// Poll from the UI clock: a karaoke song that could not be
+    /// decoded goes back to plain playback at the same position (a
+    /// model failure needs nothing: the song already plays as it is).
+    /// Returns the error once, when it swapped.
     #[cfg(feature = "karaoke")]
     pub fn karaoke_check(&self) -> Option<String> {
-        if let crate::karaoke::KaraokeStatus::Failed(e) = self.karaoke_status() {
+        let job = self.source.lock().ok().and_then(|s| s.as_ref()?.job)?;
+        let current = self
+            .engine
+            .lock()
+            .ok()
+            .and_then(|e| e.as_ref()?.current())
+            .filter(|j| j.id == job)?;
+        if let crate::karaoke::Phase::Failed(e) = current.phase() {
             if self.play_plain().unwrap_or(false) {
                 return Some(e);
             }
@@ -1156,7 +1283,7 @@ mod tests {
         assert!(k.starts_with("@yutukaraoke:lavfi=["), "{k}");
         assert!(k.contains("channel_layouts=4.0"), "{k}");
         assert!(k.contains("volume=volume=0.250000[v]"), "{k}");
-        assert!(k.contains("alimiter=limit=0.97:level=disabled"), "{k}");
+        assert!(k.contains("alimiter=limit=1.00:level=disabled"), "{k}");
         assert!(!k.contains(' ') && !k.contains('\n'), "{k}");
         assert_eq!(karaoke_gain(-1.0), 0.0);
         assert_eq!(karaoke_gain(2.0), 1.0);
@@ -1184,7 +1311,7 @@ mod tests {
             .apply_eq_preset(&EqPreset::rock())
             .expect("EQ keeps karaoke");
         assert_eq!(backend.karaoke(), Some(0.2));
-        backend.set_karaoke_vocals(0.6).expect("level change");
+        backend.set_stage_gain(0.6).expect("level change");
         assert_eq!(backend.karaoke(), Some(0.6));
         backend.push_karaoke_stage(None).expect("karaoke off");
         assert_eq!(backend.karaoke(), None);
@@ -1195,7 +1322,8 @@ mod tests {
     /// every sound vocals, the engine serves the 4-channel stream, and
     /// mpv (writing PCM instead of playing) remixes it with the vocals
     /// at 20%: the output is the input at 1 - 0.5 * 0.8 = 60%. Turning
-    /// karaoke off reloads the plain file at the same position.
+    /// karaoke off keeps the stream (vocals back to full, no reload);
+    /// the next song plays plain.
     #[cfg(feature = "karaoke")]
     #[test]
     #[ignore = "needs libmpv at runtime"]
@@ -1204,8 +1332,9 @@ mod tests {
         use std::sync::Arc;
         struct Half;
         impl Separator for Half {
-            fn vocals(&mut self, mix: Vec<f32>) -> Result<Vec<f32>, String> {
-                Ok(mix.into_iter().map(|x| x * 0.5).collect())
+            fn vocals(&mut self, l: &[f32], r: &[f32]) -> Result<(Vec<f32>, Vec<f32>), String> {
+                let half = |x: &[f32]| x.iter().map(|v| v * 0.5).collect();
+                Ok((half(l), half(r)))
             }
             fn device(&self) -> &'static str {
                 "CPU"
@@ -1220,8 +1349,10 @@ mod tests {
             .collect();
         let rms = |x: &[f32]| (x.iter().map(|v| v * v).sum::<f32>() / x.len() as f32).sqrt();
         let input: Vec<f32> = tone.iter().map(|s| f32::from(*s) / 32768.0).collect();
-        let out_path =
-            std::env::temp_dir().join(format!("yutu-karaoke-out-{}.pcm", std::process::id()));
+        let tmp = std::env::temp_dir().join(format!("yutu-karaoke-mpv-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let out_path = tmp.join("out.pcm");
+        std::fs::create_dir_all(&tmp).unwrap();
         let out_str = out_path.to_string_lossy().into_owned();
         let mpv = libmpv2::Mpv::with_initializer(|init| {
             init.set_option("vo", "null")?;
@@ -1237,19 +1368,26 @@ mod tests {
         let fixture = tone.clone();
         let engine = KaraokeEngine::with_parts(
             Box::new(|_| Ok(Box::new(Half) as Box<dyn Separator>)),
-            Arc::new(move |_: &str| Ok(fixture.clone())),
-            None,
+            Arc::new(move |job: &crate::karaoke::Job| {
+                crate::karaoke::job::tests::fill(job, &fixture);
+                Ok(())
+            }),
+            tmp.join("work"),
+            Some(tmp.join("cache")),
         );
+        // Separate it once ahead (the disk cache then serves the
+        // vocals from the first sample: untimed output reads at once).
+        let first = engine.start("fixture", Some("t1")).unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while !tmp.join("cache/t1.vox").exists() {
+            assert!(std::time::Instant::now() < deadline, "never cached");
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        drop(first);
         backend.install_engine(engine, 0.2).unwrap();
         backend.load_source("fixture", Some("t1")).unwrap();
-        assert!(backend
-            .source
-            .lock()
-            .unwrap()
-            .as_ref()
-            .unwrap()
-            .job
-            .is_some());
+        let job = |b: &MpvBackend| b.source.lock().unwrap().as_ref().unwrap().job;
+        assert!(job(&backend).is_some());
         loop {
             match backend.mpv.wait_event(10.0) {
                 Some(Ok(libmpv2::events::Event::EndFile(r))) => {
@@ -1263,7 +1401,6 @@ mod tests {
         }
         assert_eq!(backend.karaoke_status(), KaraokeStatus::Playing);
         let bytes = std::fs::read(&out_path).unwrap();
-        let _ = std::fs::remove_file(&out_path);
         let out: Vec<f32> = bytes
             .as_chunks::<4>()
             .0
@@ -1290,23 +1427,25 @@ mod tests {
                 _ => {}
             }
         }
-        backend.set_karaoke_vocals(1.0).unwrap();
+        backend.set_karaoke_vocals(0.7).unwrap();
         let af: String = backend.mpv.get_property("af").unwrap();
         assert!(af.contains("volume=volume=0.200000"), "{af}");
+        assert_eq!(backend.karaoke(), Some(0.7));
+        // Off: same stream, vocals back to full, no reload.
+        let playing = job(&backend);
+        assert!(!backend.karaoke_off().unwrap());
+        assert_eq!(job(&backend), playing);
         assert_eq!(backend.karaoke(), Some(1.0));
-        // Off: the plain file comes back (here the fixture name, which
-        // mpv cannot open, so only the bookkeeping is checked).
-        assert!(backend.karaoke_off().unwrap());
-        assert!(backend
-            .source
-            .lock()
-            .unwrap()
-            .as_ref()
-            .unwrap()
-            .job
-            .is_none());
+        assert_eq!(backend.karaoke_status(), KaraokeStatus::Idle);
+        // The level is kept for next time, not applied while off.
+        backend.set_karaoke_vocals(0.3).unwrap();
+        assert_eq!(backend.karaoke(), Some(1.0));
+        // The next song plays plain: engine and stage gone.
+        backend.load_source("fixture", Some("t2")).unwrap();
+        assert_eq!(job(&backend), None);
         assert_eq!(backend.karaoke(), None);
-        let _ = std::fs::remove_file(&out_path);
+        assert!(backend.engine.lock().unwrap().is_none());
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 
     #[test]

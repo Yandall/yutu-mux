@@ -119,21 +119,39 @@ Vocals level (0 to 100%, default 10%, step 5%), prefs `karaoke` and
   marker is written; older version folders are deleted. Platforms:
   Linux x86_64/aarch64, macOS arm64, Windows x64; elsewhere (Intel
   Macs) the switch says karaoke is unavailable. The runtime is loaded
-  with `dlopen` (`ort` `load-dynamic`) only when karaoke starts: the
-  app never links it. ONNX Runtime allows one environment per process,
-  so the library stays loaded after that; the model session (the real
-  memory) is dropped when karaoke turns off.
+  with `dlopen` (`ort` `load-dynamic`), and only in the worker process:
+  the app never links or maps it.
+- **Worker process** (`worker.rs`): the model runs in a child,
+  `yutu-mux --karaoke-worker <runtime> <plugin|-> <model> <threads>
+  <gpu|cpu>` (handled first thing in `main`, before `ctl`), at nice
+  10, fed windows over stdin and answering over stdout (little-endian
+  binary, see the module doc). It ends when karaoke turns off, after
+  60 s with nothing to separate (`IDLE_UNLOAD`), or when its stdin
+  closes (the app quit). A window that takes over 60 s means a hung
+  driver: a watchdog kills the child and the song stays plain.
+  Measured (264 s song): the app side stays about 80 to 100 MB; the
+  worker peaks at 240 MB on the GPU and 1.3 GB on the CPU, and all of
+  it goes back to the system when the worker exits. The CPU session
+  runs without ONNX Runtime's arena and memory pattern (2.2 GB peak
+  with them, 7% faster). Idea credit: aeri (GPL-3.0) runs its model
+  the same way; no code was taken from it.
 - **GPU first**: the WebGPU plugin (Vulkan, Metal or D3D12 through
   Dawn) runs the model when it finds a GPU: about 3.7 s per 11 s
-  window, almost no CPU and 350 MB of system RAM (VRAM about 2 GB
-  while running). Without a GPU, when a run fails, or when a window
-  takes over 70% of its own length, it switches to the CPU (a quarter
-  of the cores, 2 to 4 threads; about 3.4 s per window on 2 threads,
-  1.3 GB peak). Graph optimization is off: folding SCNet's constants
-  costs gigabytes for no speedup.
+  window (RTF 0.46), almost no CPU and 240 MB of system RAM (VRAM
+  about 2 GB while running). Without a GPU, when a run fails, or when
+  a window takes over 70% of its own length, a new worker runs on the
+  CPU (a quarter of the cores, 2 to 4 threads; RTF 0.27 on 4 threads,
+  1.3 GB peak). On a fast desktop the CPU is quicker, but the GPU
+  leaves the CPU and RAM free. Graph optimization is off: folding
+  SCNet's constants costs gigabytes for no speedup.
 - **Pipeline**: a silent second mpv decodes the whole song to 44.1 kHz
-  s16 stereo (`decode.rs`, about a second for four minutes, temp file
-  `0600`, songs over 30 minutes refused). The model sees 11 s windows
+  s16 stereo (`decode.rs`, about a second for four minutes, songs over
+  30 minutes refused) into `data_dir/karaoke/work/<pid>-<n>.mix`; the
+  separated vocals build up in the matching `.voc` file (both `0600`,
+  about 45 MB each for four minutes, deleted with the job; files of a
+  run that crashed go at the next start unless that process still
+  runs). Nothing of the song is held in RAM. Not the OS temp dir: on
+  many Linux systems `/tmp` is RAM. The model sees 11 s windows
   (476 frames of a 4096-point STFT, hop 1024, no window function,
   `1/sqrt(4096)`, centered reflect padding, input normalized by the
   whole song's mean and deviation) every 8.25 s, crossfaded over 1.1 s
@@ -143,36 +161,52 @@ Vocals level (0 to 100%, default 10%, step 5%), prefs `karaoke` and
   ignored).
 - **Playback**: mpv plays `yutukaraoke://<job>` (`stream.rs`, a libmpv
   custom stream): a 4-channel float WAV, channels 1-2 the music (mix
-  minus vocals), 3-4 the vocals. Reads block until their samples are
-  separated (every covering window done), so mpv waits like a slow
-  stream; a seek moves the separation to the new position first
-  (`job.rs`). The `af` stage `@yutukaraoke` (`karaoke_filter`, front
-  of the chain) adds the vocals back at the slider's gain and limits
-  peaks to 0.97 (`alimiter`, 1 ms lookahead): the music alone peaks
-  above the mix. A slider change is an `af-command yutukaraoke volume
-  <g> volume` (live, no re-init). Plain stereo passes the stage
-  unchanged, so the stage stays while karaoke is on.
-- **Toggling mid-song** reloads the song at the same position, through
-  the engine or plain (`loadfile ... start=`), keeping pause; the UI
-  resets `heard_audio` so the EOF net waits for the new audio.
-- **Waiting**: the first window of a new song takes about 5 s (decode
-  plus one model run); the menu says "Preparing" while playback waits.
-  The next queued song is decoded and separated once the current one
-  is done (it starts when its URL is prefetched), so it starts at once.
+  minus vocals), 3-4 the vocals. Reads wait only for the decoder, never
+  for the model: where no vocals are separated yet the whole song is in
+  channels 1-2, so it plays as it is. Once separation is 3 s ahead of
+  the reader (`ENGAGE_MARGIN`) the vocals move to channels 3-4 over
+  50 ms (`RAMP_FRAMES`, per reader), and back the same way before an
+  unseparated stretch. A seek moves the separation to the new position
+  first (`job.rs`). A song in the disk cache waits up to 3 s at its
+  start for the cached vocals instead. The `af` stage `@yutukaraoke`
+  (`karaoke_filter`, front of the chain) adds the vocals back at the
+  slider's gain and limits peaks to full scale (`alimiter`, 1 ms
+  lookahead): the music alone can peak above the mix, and at full
+  vocals the song passes untouched. A slider change is an `af-command
+  yutukaraoke volume <g> volume` (live, no re-init). Plain stereo
+  passes the stage unchanged.
+- **Toggling never cuts the song**: off stops separating (the worker
+  ends) and glides the stage's vocals back to full over about 50 ms;
+  the stream keeps playing, and the engine and the stage go with the
+  next song. On again during that song glides them back down and
+  separation resumes. Only turning it on for a song that started plain
+  reloads it through the engine at the same position (`loadfile ...
+  start=`, keeping pause; the UI resets `heard_audio`), and that song
+  plays at once, with the vocals dropping a few seconds later.
+- **Waiting**: none for playback. The menu says "Preparing" while the
+  song plays as it is and the first windows separate (about 5 s). The
+  next queued song is decoded and separated once the current one is
+  done (it starts when its URL is prefetched), so its vocals are ready
+  at its start.
 - **Cache**: finished vocals go to `data_dir/karaoke/cache/<track
   id>.vox` (deflate, 20 to 40 MB a song), valid only for the exact
   decode (sample count and hash), trimmed to 512 MB least recently
   used first. A song heard again plays karaoke immediately.
-- **Failures** never stop the music: a decode or model failure swaps
+- **Failures** never stop the music: a model failure leaves the song
+  playing as it is (the menu says it failed); a decode failure swaps
   the song back to plain playback at the same position on the next
   Tick (`karaoke_check`) and the status says why; a model that cannot
   load leaves later songs plain too. A failed download shows in the
   menu; toggling off and on retries. mpv-only like the EQ: rodio and
   casting keep the choice and say so.
 - **Tests**: unit tests for the framing, windows, WAV header, reader,
-  cache and engine (fake models); `karaoke_stream_remixes_the_vocals_live`
-  (ignored, libmpv: the stream, the stage, the live level and the
-  reload); `live_karaoke_files_download_and_verify` (ignored, network).
+  cache, worker protocol and engine (fake models, the model ending
+  when karaoke turns off); `karaoke_stream_remixes_the_vocals_live` (ignored,
+  libmpv: the stream, the stage, the live level, off without a
+  reload); `live_model_separates_a_song` (ignored, real model; with
+  `YUTU_KARAOKE_WORKER_EXE` set to a built `yutu-mux`, through the
+  worker); `live_karaoke_files_download_and_verify` (ignored,
+  network).
 
 ## MPRIS
 

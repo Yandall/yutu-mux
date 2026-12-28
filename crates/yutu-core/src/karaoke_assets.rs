@@ -371,7 +371,11 @@ fn remove_stale(base: &Path, b: &KaraokeBundle) {
     };
     for e in entries.flatten() {
         let name = e.file_name().to_string_lossy().into_owned();
-        if e.path().is_dir() && name != CACHE_DIR && !keep.contains(&name.as_str()) {
+        if e.path().is_dir()
+            && name != CACHE_DIR
+            && name != WORK_DIR
+            && !keep.contains(&name.as_str())
+        {
             let _ = std::fs::remove_dir_all(e.path());
         }
     }
@@ -379,6 +383,9 @@ fn remove_stale(base: &Path, b: &KaraokeBundle) {
 
 /// Separated vocals cache folder under the karaoke dir.
 pub const CACHE_DIR: &str = "cache";
+/// Folder for the playing songs' decoded audio and vocals (removed as
+/// each song is done).
+pub const WORK_DIR: &str = "work";
 
 #[cfg(test)]
 mod tests {
@@ -475,7 +482,7 @@ mod tests {
     #[test]
     fn stale_versions_go_but_the_cache_stays() {
         let base = temp_base("stale");
-        for d in ["onnxruntime-1.0.0", CACHE_DIR, ORT_DIR] {
+        for d in ["onnxruntime-1.0.0", CACHE_DIR, WORK_DIR, ORT_DIR] {
             std::fs::create_dir_all(base.join(d)).unwrap();
         }
         let b = KaraokeBundle {
@@ -493,6 +500,7 @@ mod tests {
         remove_stale(&base, &b);
         assert!(!base.join("onnxruntime-1.0.0").exists());
         assert!(base.join(CACHE_DIR).is_dir());
+        assert!(base.join(WORK_DIR).is_dir());
         assert!(base.join(ORT_DIR).is_dir());
         let _ = std::fs::remove_dir_all(&base);
     }

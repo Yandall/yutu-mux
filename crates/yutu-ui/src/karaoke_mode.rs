@@ -108,8 +108,10 @@ impl AppState {
     #[cfg(feature = "karaoke")]
     fn start_karaoke_engine(&mut self, files: yutu_core::karaoke_assets::KaraokeFiles) {
         let Some(audio) = &self.audio else { return };
-        let cache = karaoke_data_dir().join(yutu_core::karaoke_assets::CACHE_DIR);
-        match audio.karaoke_on(files, cache, self.karaoke_vocals) {
+        let dir = karaoke_data_dir();
+        let work = dir.join(yutu_core::karaoke_assets::WORK_DIR);
+        let cache = dir.join(yutu_core::karaoke_assets::CACHE_DIR);
+        match audio.karaoke_on(files, work, cache, self.karaoke_vocals) {
             Ok(reloaded) => {
                 if reloaded {
                     // The song reloads through the engine: the EOF net

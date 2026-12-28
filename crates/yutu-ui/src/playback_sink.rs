@@ -299,6 +299,7 @@ impl AudioOut {
     pub(crate) fn karaoke_on(
         &self,
         files: yutu_core::karaoke_assets::KaraokeFiles,
+        work_dir: std::path::PathBuf,
         cache_dir: std::path::PathBuf,
         vocals: f32,
     ) -> Result<bool, String> {
@@ -310,6 +311,7 @@ impl AudioOut {
                         gpu_plugin: files.gpu_plugin,
                         model: files.model,
                     },
+                    work_dir,
                     Some(cache_dir),
                     vocals,
                 )
@@ -318,7 +320,8 @@ impl AudioOut {
         }
     }
 
-    /// Karaoke off (engine and model freed). `Ok(true)` when the
+    /// Karaoke off (the model process ends; a song streaming through
+    /// the engine keeps playing with full vocals). `Ok(true)` when the
     /// playing song reloaded plain.
     pub(crate) fn karaoke_off(&self) -> Result<bool, String> {
         match self {

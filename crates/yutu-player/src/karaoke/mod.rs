@@ -2,19 +2,23 @@
 //! network (SCNet), so the Vocals slider turns only the voice down.
 //!
 //! How a song plays with karaoke on:
-//! 1. A silent second mpv decodes the whole song to 44.1 kHz PCM
-//!    (`decode.rs`, about a second).
-//! 2. A worker thread separates 11 second windows with the model on
-//!    the GPU (WebGPU plugin) or the CPU (`model.rs`), starting where
-//!    playback needs audio and running ahead of it (`job.rs`).
-//! 3. mpv plays `yutukaraoke://<job>` (`stream.rs`): music and vocals
-//!    as one 4-channel stream; the `af` chain's karaoke stage mixes the
-//!    vocals back in at the slider's level, live.
+//! 1. A silent second mpv decodes the song to 44.1 kHz PCM into a file
+//!    in the karaoke work folder (`decode.rs`, about a second).
+//! 2. mpv plays `yutukaraoke://<job>` (`stream.rs`) at once: music and
+//!    vocals as one 4-channel stream; the `af` chain's karaoke stage
+//!    mixes the vocals back in at the slider's level, live. Until the
+//!    vocals are separated the song plays as it is (`job.rs`).
+//! 3. A worker process (`worker.rs`) runs the model on the GPU (WebGPU
+//!    plugin) or the CPU (`model.rs`) over 11 second windows, from
+//!    where playback is and ahead of it; the vocals fade out once
+//!    separation is a few seconds ahead.
 //! 4. Finished vocals go to a disk cache (`cache.rs`); the next queued
 //!    song is decoded and separated once the current one is done.
 //!
-//! Any failure falls back to plain playback (the backend swaps the
-//! source at the same position).
+//! Turning karaoke off keeps the stream playing (the vocals glide back
+//! to full) and ends the worker process; it also ends after a minute
+//! with nothing to separate. A model failure leaves the song playing
+//! as it is; a decode failure falls back to plain playback.
 
 pub mod cache;
 pub mod decode;
@@ -22,12 +26,13 @@ pub mod dsp;
 pub mod job;
 pub mod model;
 pub mod stream;
+pub mod worker;
 
 pub use job::{Job, JobStatus, Phase};
 pub use model::{ModelFiles, ScnetModel, Separator};
 
-use dsp::{Spectrum, BINS, FRAMES, PADDED, SAMPLE_RATE, SEG, SPEC_LEN};
-use std::path::PathBuf;
+use dsp::{SAMPLE_RATE, SEG};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
@@ -46,13 +51,15 @@ pub enum KaraokeStatus {
 /// Builds the model: `true` asks for the GPU.
 pub type SeparatorFactory = Box<dyn Fn(bool) -> Result<Box<dyn Separator>, String> + Send + Sync>;
 
-/// Decodes a source to interleaved stereo i16 (tests feed fixtures).
-pub type Decoder = Arc<dyn Fn(&str) -> Result<Vec<i16>, String> + Send + Sync>;
+/// Decodes a job's source into its mix file (tests feed fixtures).
+pub type Decoder = Arc<dyn Fn(&Job) -> Result<(), String> + Send + Sync>;
 
 struct State {
     current: Option<Arc<Job>>,
     next: Option<Arc<Job>>,
     shutdown: bool,
+    /// Separating (karaoke on); off, the model is unloaded.
+    active: bool,
     model_error: Option<String>,
     device: Option<&'static str>,
 }
@@ -62,6 +69,7 @@ struct Shared {
     cv: Condvar,
     factory: SeparatorFactory,
     decoder: Decoder,
+    work_dir: PathBuf,
     cache_dir: Option<PathBuf>,
 }
 
@@ -73,8 +81,8 @@ impl Shared {
     }
 }
 
-/// The separation engine: one worker thread and the jobs it serves.
-/// Dropping it stops the worker and frees the model.
+/// The separation engine: one thread feeding the model and the jobs
+/// it serves. Dropping it stops the thread and the model.
 pub struct KaraokeEngine {
     shared: Arc<Shared>,
 }
@@ -88,16 +96,23 @@ fn cpu_threads() -> usize {
         .unwrap_or(2)
 }
 
+/// The model process ends after this long with nothing to separate.
+const IDLE_UNLOAD: Duration = Duration::from_secs(60);
+
 impl KaraokeEngine {
-    /// The real engine over the downloaded files.
+    /// The real engine over the downloaded files: the model runs in a
+    /// worker process; song files go to `work_dir`.
     #[must_use]
-    pub fn new(files: ModelFiles, cache_dir: Option<PathBuf>) -> Self {
+    pub fn new(files: ModelFiles, work_dir: PathBuf, cache_dir: Option<PathBuf>) -> Self {
         let threads = cpu_threads();
         Self::with_parts(
             Box::new(move |gpu| {
-                ScnetModel::load(&files, gpu, threads).map(|m| Box::new(m) as Box<dyn Separator>)
+                let exe = worker::worker_exe().ok_or("karaoke engine failed to start")?;
+                worker::WorkerSeparator::spawn(&exe, &files, gpu, threads)
+                    .map(|m| Box::new(m) as Box<dyn Separator>)
             }),
-            Arc::new(|s: &str| decode::decode(s)),
+            Arc::new(decode::decode_into),
+            work_dir,
             cache_dir,
         )
     }
@@ -107,19 +122,23 @@ impl KaraokeEngine {
     pub fn with_parts(
         factory: SeparatorFactory,
         decoder: Decoder,
+        work_dir: PathBuf,
         cache_dir: Option<PathBuf>,
     ) -> Self {
+        clean_work_dir(&work_dir);
         let shared = Arc::new(Shared {
             state: Mutex::new(State {
                 current: None,
                 next: None,
                 shutdown: false,
+                active: true,
                 model_error: None,
                 device: None,
             }),
             cv: Condvar::new(),
             factory,
             decoder,
+            work_dir,
             cache_dir,
         });
         let worker = Arc::clone(&shared);
@@ -129,9 +148,16 @@ impl KaraokeEngine {
         Self { shared }
     }
 
-    fn new_job(&self, source: &str, key: Option<&str>) -> Arc<Job> {
+    fn new_job(&self, source: &str, key: Option<&str>) -> Result<Arc<Job>, String> {
         let id = NEXT_JOB.fetch_add(1, Ordering::Relaxed);
-        let job = Arc::new(Job::new(id, source.to_string(), key.map(str::to_string)));
+        let job = Job::new(
+            id,
+            source.to_string(),
+            key.map(str::to_string),
+            &self.shared.work_dir,
+        )
+        .map_err(|e| format!("karaoke: {e}"))?;
+        let job = Arc::new(job);
         let decoding = Arc::clone(&job);
         let decoder = Arc::clone(&self.shared.decoder);
         let cache_dir = self.shared.cache_dir.clone();
@@ -139,18 +165,23 @@ impl KaraokeEngine {
         let _ = std::thread::Builder::new()
             .name("yutu-karaoke-decode".into())
             .spawn(move || {
-                match decoder(&decoding.source) {
-                    Ok(mix) => {
-                        decoding.set_mix(mix);
-                        if let (Some(dir), Some(key)) = (cache_dir, decoding.cache_key.as_deref()) {
-                            let (len, hash) = {
+                let cached = match (&cache_dir, decoding.cache_key.as_deref()) {
+                    (Some(dir), Some(key)) if cache::exists(dir, key) => Some((dir, key)),
+                    _ => None,
+                };
+                if cached.is_some() {
+                    decoding.expect_cache();
+                }
+                match decoder(&decoding) {
+                    Ok(()) => {
+                        let hit = cached.is_some_and(|(dir, key)| {
+                            let (samples, hash) = {
                                 let g = decoding.lock();
-                                (g.mix.len(), g.mix_hash)
+                                (g.plan.frames * 2, g.mix_hash)
                             };
-                            if let Some(v) = cache::load(&dir, key, len, hash) {
-                                decoding.set_vocals(v);
-                            }
-                        }
+                            cache::load(dir, key, samples, hash, decoding.vocals_file())
+                        });
+                        decoding.cache_checked(hit);
                     }
                     Err(e) => decoding.fail(e),
                 }
@@ -158,19 +189,22 @@ impl KaraokeEngine {
                     s.cv.notify_all();
                 }
             });
-        job
+        Ok(job)
     }
 
     /// The job to play `source` with: the prepared next song when it
     /// matches, else a new one. It becomes current (and playable).
-    pub fn start(&self, source: &str, key: Option<&str>) -> Arc<Job> {
+    pub fn start(&self, source: &str, key: Option<&str>) -> Result<Arc<Job>, String> {
         let mut st = self.shared.lock();
         let reuse = st
             .next
             .take()
             .filter(|j| j.source == source && !matches!(j.phase(), Phase::Failed(_)));
         drop(st);
-        let job = reuse.unwrap_or_else(|| self.new_job(source, key));
+        let job = match reuse {
+            Some(j) => j,
+            None => self.new_job(source, key)?,
+        };
         stream::publish(&job);
         st = self.shared.lock();
         if let Some(old) = st.current.replace(Arc::clone(&job)) {
@@ -181,18 +215,20 @@ impl KaraokeEngine {
         }
         drop(st);
         self.shared.cv.notify_all();
-        job
+        Ok(job)
     }
 
-    /// Get the next queued song ready ahead of time.
+    /// Get the next queued song ready ahead of time (while active).
     pub fn prepare(&self, source: &str, key: Option<&str>) {
         let st = self.shared.lock();
         let known = |j: &Option<Arc<Job>>| j.as_ref().is_some_and(|j| j.source == source);
-        if known(&st.current) || known(&st.next) {
+        if !st.active || known(&st.current) || known(&st.next) {
             return;
         }
         drop(st);
-        let job = self.new_job(source, key);
+        let Ok(job) = self.new_job(source, key) else {
+            return;
+        };
         if let Some(old) = self.shared.lock().next.replace(job) {
             old.retire();
         }
@@ -206,6 +242,25 @@ impl KaraokeEngine {
             stream::unpublish(old.id);
             old.retire();
         }
+    }
+
+    /// Karaoke on (separate) or off (the playing stream stays, the
+    /// model process ends, the prepared next song is dropped).
+    pub fn set_active(&self, on: bool) {
+        let mut st = self.shared.lock();
+        st.active = on;
+        if !on {
+            if let Some(j) = st.next.take() {
+                j.retire();
+            }
+        }
+        drop(st);
+        self.shared.cv.notify_all();
+    }
+
+    #[must_use]
+    pub fn is_active(&self) -> bool {
+        self.shared.lock().active
     }
 
     /// The current job, if any.
@@ -261,38 +316,53 @@ impl Drop for KaraokeEngine {
 /// reliably: the CPU takes over.
 const GPU_TOO_SLOW: Duration = Duration::from_millis((SEG * 1000 / SAMPLE_RATE * 7 / 10) as u64);
 
+enum Next {
+    Work(Arc<Job>, usize),
+    Unload,
+    Quit,
+}
+
+/// Wait for a window to separate, or for the model to be unneeded.
+fn next(shared: &Shared, loaded: bool, idle_since: Instant) -> Next {
+    let mut st = shared.lock();
+    loop {
+        if st.shutdown {
+            return Next::Quit;
+        }
+        if st.active && st.model_error.is_none() {
+            // The current song first, then the next one.
+            let found = [st.current.clone(), st.next.clone()]
+                .into_iter()
+                .flatten()
+                .find_map(|j| j.claim().map(|k| (j, k)));
+            if let Some((j, k)) = found {
+                return Next::Work(j, k);
+            }
+        }
+        if loaded && (!st.active || idle_since.elapsed() >= IDLE_UNLOAD) {
+            return Next::Unload;
+        }
+        st = shared
+            .cv
+            .wait_timeout(st, Duration::from_millis(250))
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .0;
+    }
+}
+
 fn work(shared: &Shared) {
     let mut model: Option<Box<dyn Separator>> = None;
     let mut use_gpu = true;
-    let mut spectrum = Spectrum::new();
-    let mut spec = vec![0.0f32; SPEC_LEN];
-    let mut out_l = vec![0.0f32; PADDED];
-    let mut out_r = vec![0.0f32; PADDED];
+    let mut idle_since = Instant::now();
     loop {
-        // Next window: the current song first, then the next one.
-        let (job, k) = {
-            let mut st = shared.lock();
-            loop {
-                if st.shutdown {
-                    return;
-                }
-                let found = if st.model_error.is_some() {
-                    None
-                } else {
-                    [st.current.clone(), st.next.clone()]
-                        .into_iter()
-                        .flatten()
-                        .find_map(|j| j.claim().map(|k| (j, k)))
-                };
-                if let Some(x) = found {
-                    break x;
-                }
-                st = shared
-                    .cv
-                    .wait_timeout(st, Duration::from_millis(250))
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .0;
+        let (job, k) = match next(shared, model.is_some(), idle_since) {
+            Next::Quit => return,
+            Next::Unload => {
+                model = None;
+                shared.lock().device = None;
+                continue;
             }
+            Next::Work(job, k) => (job, k),
         };
         if model.is_none() {
             match (shared.factory)(use_gpu) {
@@ -309,17 +379,13 @@ fn work(shared: &Shared) {
         }
         let Some(m) = model.as_mut() else { continue };
         let (left, right) = job.input(k);
-        spectrum.forward(&left, &right, &mut spec);
-        drop((left, right));
         let started = Instant::now();
         let on_gpu = m.device() == "GPU";
-        match m.vocals(std::mem::take(&mut spec)) {
-            Ok(v) => {
-                let plane = BINS * FRAMES;
-                spectrum.inverse(&v[..plane], &v[plane..2 * plane], &mut out_l);
-                spectrum.inverse(&v[2 * plane..3 * plane], &v[3 * plane..], &mut out_r);
-                job.commit(k, &out_l, &out_r);
+        match m.vocals(&left, &right) {
+            Ok((l, r)) => {
+                job.commit(k, &l, &r);
                 if on_gpu && started.elapsed() > GPU_TOO_SLOW {
+                    eprintln!("karaoke: the GPU is too slow, using the CPU");
                     use_gpu = false;
                     model = None;
                 }
@@ -331,12 +397,52 @@ fn work(shared: &Shared) {
                 model = None;
             }
             Err(e) => {
+                eprintln!("{e}");
                 job.release(k);
-                job.fail(e);
+                job.separation_failed(e);
+                // The process may be gone: the next song starts a new one.
+                model = None;
             }
         }
-        spec = vec![0.0f32; SPEC_LEN];
+        idle_since = Instant::now();
         save_when_complete(shared, &job);
+    }
+}
+
+/// Remove song files left by an earlier run that did not exit cleanly
+/// (files of a still running instance are kept).
+fn clean_work_dir(dir: &Path) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for e in entries.flatten() {
+        let name = e.file_name();
+        let pid = name
+            .to_str()
+            .and_then(|n| n.split('-').next())
+            .and_then(|p| p.parse::<u32>().ok());
+        if pid.is_some_and(|p| !process_alive(p)) {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
+}
+
+fn process_alive(pid: u32) -> bool {
+    if pid == std::process::id() {
+        return true;
+    }
+    #[cfg(unix)]
+    {
+        let Ok(pid) = libc::pid_t::try_from(pid) else {
+            return false;
+        };
+        // SAFETY: signal 0 only checks that the process exists.
+        let rc = unsafe { libc::kill(pid, 0) };
+        rc == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
+    }
+    #[cfg(not(unix))]
+    {
+        false
     }
 }
 
@@ -347,15 +453,15 @@ fn save_when_complete(shared: &Shared, job: &Job) {
     if !job.complete() {
         return;
     }
-    let (vocals, hash) = {
+    let (samples, hash) = {
         let mut g = job.lock();
         if g.cached {
             return;
         }
         g.cached = true;
-        (g.vocals.clone(), g.mix_hash)
+        (g.plan.frames * 2, g.mix_hash)
     };
-    if let Err(e) = cache::save(dir, key, &vocals, hash) {
+    if let Err(e) = cache::save(dir, key, job.vocals_file(), samples, hash) {
         eprintln!("{e}");
     }
 }
@@ -363,13 +469,18 @@ fn save_when_complete(shared: &Shared, job: &Job) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use job::tests::{fill, frame_at, work_dir};
+    use job::Blend;
     use std::sync::atomic::AtomicBool;
 
-    /// Calls half of every bin vocals.
+    /// Calls half of the signal vocals.
     struct Half;
     impl Separator for Half {
-        fn vocals(&mut self, mix: Vec<f32>) -> Result<Vec<f32>, String> {
-            Ok(mix.into_iter().map(|x| x * 0.5).collect())
+        fn vocals(&mut self, l: &[f32], r: &[f32]) -> Result<(Vec<f32>, Vec<f32>), String> {
+            Ok((
+                l.iter().map(|x| x * 0.5).collect(),
+                r.iter().map(|x| x * 0.5).collect(),
+            ))
         }
         fn device(&self) -> &'static str {
             "CPU"
@@ -382,28 +493,38 @@ mod tests {
             .collect()
     }
 
+    fn decoder(frames: usize) -> Decoder {
+        Arc::new(move |job: &Job| {
+            fill(job, &tone(frames));
+            Ok(())
+        })
+    }
+
     fn engine(frames: usize, cache: Option<PathBuf>) -> KaraokeEngine {
         KaraokeEngine::with_parts(
             Box::new(|_| Ok(Box::new(Half) as Box<dyn Separator>)),
-            Arc::new(move |_: &str| Ok(tone(frames))),
+            decoder(frames),
+            work_dir(),
             cache,
         )
     }
 
-    fn sample(job: &Job, frame: u64) -> [f32; 4] {
-        let cancel = AtomicBool::new(false);
-        let mut buf = [0u8; 16];
-        let pos = job::HEADER_LEN + frame * 16;
-        assert_eq!(job.read(pos, &mut buf, &cancel), Some(16));
-        std::array::from_fn(|c| f32::from_le_bytes(buf[c * 4..c * 4 + 4].try_into().unwrap()))
+    fn wait_for(what: &str, mut done: impl FnMut() -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !done() {
+            assert!(Instant::now() < deadline, "{what}");
+            std::thread::sleep(Duration::from_millis(10));
+        }
     }
 
     #[test]
     fn separation_splits_the_mix_across_window_seams() {
         let frames = SEG * 2;
         let e = engine(frames, None);
-        let job = e.start("song", None);
+        let job = e.start("song", None).unwrap();
+        wait_for("never separated", || job.complete());
         let mix = tone(frames);
+        let mean = job.lock().stats.unwrap().0;
         // Around the first seam (where windows crossfade) and the ends.
         for f in [
             0,
@@ -412,17 +533,13 @@ mod tests {
             SEG - 3,
             frames - 1,
         ] {
-            let s = sample(&job, f as u64);
+            let s = frame_at(&job, f as u64, &mut Blend::default());
             let m = f32::from(mix[f * 2]) / 32768.0;
-            // Music + vocals = the mix; vocals about half of it (minus
-            // the mean, which goes to the music).
+            // Music + vocals = the mix; vocals half of it (minus the
+            // mean, which goes to the music).
             assert!((s[0] + s[2] - m).abs() < 2e-4, "frame {f}");
-            assert!(
-                (s[2] - m * 0.5).abs() < 0.02,
-                "frame {f}: {} vs {}",
-                s[2],
-                m * 0.5
-            );
+            let want = (m - mean) * 0.5;
+            assert!((s[2] - want).abs() < 1e-3, "frame {f}: {} vs {want}", s[2]);
         }
         assert_eq!(e.status(), KaraokeStatus::Playing);
         assert_eq!(e.device(), Some("CPU"));
@@ -433,31 +550,28 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("yutu-karaoke-engine-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let e = engine(1000, Some(dir.clone()));
-        let first = e.start("a", Some("trackA"));
+        let first = e.start("a", Some("trackA")).unwrap();
         e.prepare("b", Some("trackB"));
-        sample(&first, 999);
+        wait_for("current song never separated", || first.complete());
         // The next song gets separated once the current one is done.
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while !dir.join("trackB.vox").exists() {
-            assert!(Instant::now() < deadline, "next song never cached");
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        let second = e.start("b", Some("trackB"));
+        wait_for("next song never cached", || dir.join("trackB.vox").exists());
+        let second = e.start("b", Some("trackB")).unwrap();
         assert!(second.complete());
         assert!(dir.join("trackA.vox").exists());
         // A fresh engine finds the cache.
         drop(e);
         let e2 = KaraokeEngine::with_parts(
             Box::new(|_| Err("model never needed".into())),
-            Arc::new(|_: &str| Ok(tone(1000))),
+            decoder(1000),
+            work_dir(),
             Some(dir.clone()),
         );
-        let again = e2.start("a2", Some("trackA"));
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while !again.complete() {
-            assert!(Instant::now() < deadline, "cache not used");
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        let again = e2.start("a2", Some("trackA")).unwrap();
+        wait_for("cache not used", || again.complete());
+        let s = frame_at(&again, 500, &mut Blend::default());
+        let m = f32::from(tone(1000)[1000]) / 32768.0;
+        let mean = again.lock().stats.unwrap().0;
+        assert!((s[2] - (m - mean) * 0.5).abs() < 1e-3, "{s:?}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -465,22 +579,21 @@ mod tests {
     fn a_failing_model_reports_once_and_stops() {
         let e = KaraokeEngine::with_parts(
             Box::new(|_| Err("no runtime".into())),
-            Arc::new(|_: &str| Ok(tone(100))),
+            decoder(100),
+            work_dir(),
             None,
         );
-        e.start("a", None);
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while e.status() != KaraokeStatus::Failed("no runtime".into()) {
-            assert!(Instant::now() < deadline);
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        e.start("a", None).unwrap();
+        wait_for("no failure", || {
+            e.status() == KaraokeStatus::Failed("no runtime".into())
+        });
     }
 
     #[test]
     fn a_failing_gpu_falls_back_to_the_cpu() {
         struct BadGpu;
         impl Separator for BadGpu {
-            fn vocals(&mut self, _: Vec<f32>) -> Result<Vec<f32>, String> {
+            fn vocals(&mut self, _: &[f32], _: &[f32]) -> Result<(Vec<f32>, Vec<f32>), String> {
                 Err("device lost".into())
             }
             fn device(&self) -> &'static str {
@@ -495,19 +608,83 @@ mod tests {
                     Box::new(Half)
                 })
             }),
-            Arc::new(|_: &str| Ok(tone(500))),
+            decoder(500),
+            work_dir(),
             None,
         );
-        let job = e.start("a", None);
-        sample(&job, 10);
+        let job = e.start("a", None).unwrap();
+        wait_for("never separated", || job.complete());
         assert_eq!(e.device(), Some("CPU"));
     }
 
-    /// Live: the real model over a local song. `YUTU_KARAOKE_DIR` is an
-    /// installed engine folder (`yutu_core::karaoke_assets`),
-    /// `YUTU_KARAOKE_SONG` an audio file; `YUTU_KARAOKE_OUT` (optional)
-    /// gets the vocals as raw f32 stereo; `YUTU_KARAOKE_CPU=1` skips
-    /// the GPU.
+    #[test]
+    fn turning_off_ends_the_model_and_keeps_the_song() {
+        static LIVE: AtomicU64 = AtomicU64::new(0);
+        struct Counted;
+        impl Drop for Counted {
+            fn drop(&mut self) {
+                LIVE.fetch_sub(1, Ordering::SeqCst);
+            }
+        }
+        impl Separator for Counted {
+            fn vocals(&mut self, l: &[f32], r: &[f32]) -> Result<(Vec<f32>, Vec<f32>), String> {
+                Half.vocals(l, r)
+            }
+            fn device(&self) -> &'static str {
+                "CPU"
+            }
+        }
+        let e = KaraokeEngine::with_parts(
+            Box::new(|_| {
+                LIVE.fetch_add(1, Ordering::SeqCst);
+                Ok(Box::new(Counted) as Box<dyn Separator>)
+            }),
+            decoder(SEG * 3),
+            work_dir(),
+            None,
+        );
+        let job = e.start("a", None).unwrap();
+        wait_for("model never loaded", || LIVE.load(Ordering::SeqCst) == 1);
+        e.set_active(false);
+        wait_for("model kept", || LIVE.load(Ordering::SeqCst) == 0);
+        assert_eq!(e.device(), None);
+        // The stream still plays.
+        let mut buf = [0u8; 16];
+        assert_eq!(
+            job.read(
+                job::HEADER_LEN,
+                &mut buf,
+                &AtomicBool::new(false),
+                &mut Blend::default()
+            ),
+            Some(16)
+        );
+        // Back on: separation resumes where it stopped.
+        e.set_active(true);
+        wait_for("never finished", || job.complete());
+    }
+
+    #[test]
+    fn stale_work_files_are_cleaned() {
+        let dir = work_dir().join("stale");
+        std::fs::create_dir_all(&dir).unwrap();
+        // Above the largest pid Linux hands out: never running.
+        let stale = dir.join("4194305-1.mix");
+        std::fs::write(&stale, b"x").unwrap();
+        let mine = dir.join(format!("{}-1.mix", std::process::id()));
+        std::fs::write(&mine, b"x").unwrap();
+        clean_work_dir(&dir);
+        assert!(!stale.exists());
+        assert!(mine.exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Live: the real model (in this process) over a local song.
+    /// `YUTU_KARAOKE_DIR` is an installed engine folder
+    /// (`yutu_core::karaoke_assets`), `YUTU_KARAOKE_SONG` an audio
+    /// file; `YUTU_KARAOKE_OUT` (optional) gets the vocals as raw f32
+    /// stereo; `YUTU_KARAOKE_CPU=1` skips the GPU;
+    /// `YUTU_KARAOKE_WORKER_EXE` runs the model in that worker program.
     #[test]
     #[ignore = "needs the downloaded engine files and a song"]
     fn live_model_separates_a_song() {
@@ -530,8 +707,23 @@ mod tests {
             model: find("scnet-e71bcdb4", "scnet.int8.onnx"),
         };
         let started = Instant::now();
-        let e = KaraokeEngine::new(files, None);
-        let job = e.start(&song, None);
+        let threads = cpu_threads();
+        // With YUTU_KARAOKE_WORKER_EXE (a built yutu-mux) the model runs
+        // in the worker process, as in the app.
+        let e = if std::env::var_os("YUTU_KARAOKE_WORKER_EXE").is_some() {
+            KaraokeEngine::new(files, work_dir(), None)
+        } else {
+            KaraokeEngine::with_parts(
+                Box::new(move |gpu| {
+                    ScnetModel::load(&files, gpu, threads)
+                        .map(|m| Box::new(m) as Box<dyn Separator>)
+                }),
+                Arc::new(decode::decode_into),
+                work_dir(),
+                None,
+            )
+        };
+        let job = e.start(&song, None).unwrap();
         let deadline = Instant::now() + Duration::from_secs(600);
         while !job.complete() {
             assert!(Instant::now() < deadline, "{:?}", e.status());
@@ -549,9 +741,8 @@ mod tests {
             took / secs
         );
         if let Ok(out) = std::env::var("YUTU_KARAOKE_OUT") {
-            let g = job.lock();
-            let bytes: Vec<u8> = g
-                .vocals
+            let frames = job.frames();
+            let bytes: Vec<u8> = job::read_frames(job.vocals_file(), 0, frames)
                 .iter()
                 .flat_map(|v| (f32::from(*v) / 32767.0).to_le_bytes())
                 .collect();

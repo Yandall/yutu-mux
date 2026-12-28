@@ -6,9 +6,9 @@
 
 - Karaoke: a switch in the Now Playing menu separates the singer's
   voice from the music with an AI model (on the GPU when there is one)
-  and lowers it with a Vocals slider, leaving the music untouched. The
-  engine downloads once (about 50 MB) on first use (mpv only,
-  `ctl karaoke`, #263).
+  and lowers it with a Vocals slider, leaving the music untouched.
+  Turning it on or off never interrupts the song. The engine downloads
+  once (about 50 MB) on first use (mpv only, `ctl karaoke`, #263).
 
 ## 0.4.3 - 2026-12-27
 

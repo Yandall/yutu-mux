@@ -3,6 +3,8 @@
 //! track id, valid only for the exact decode it came from; the folder
 //! is trimmed to [`CACHE_CAP_BYTES`], least recently used first.
 
+use super::job::{read_at, write_at};
+use std::fs::File;
 use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
 
@@ -20,58 +22,91 @@ fn file_for(dir: &Path, key: &str) -> Option<PathBuf> {
     ok.then(|| dir.join(format!("{key}.vox")))
 }
 
-/// Cached vocals for `key` when they were separated from this exact
-/// mix (`samples` long, `mix_hash`).
+/// Whether `key` has cached vocals (of any decode).
 #[must_use]
-pub fn load(dir: &Path, key: &str, samples: usize, mix_hash: u64) -> Option<Vec<i16>> {
-    let path = file_for(dir, key)?;
-    let mut f = std::fs::File::open(&path).ok()?;
+pub fn exists(dir: &Path, key: &str) -> bool {
+    file_for(dir, key).is_some_and(|p| p.is_file())
+}
+
+/// Copy cached vocals for `key` into `out` when they were separated
+/// from this exact mix (`samples` i16 values long, `mix_hash`). On a
+/// miss `out` may hold partial data: the caller clears it.
+#[must_use]
+pub fn load(dir: &Path, key: &str, samples: usize, mix_hash: u64, out: &File) -> bool {
+    let Some(path) = file_for(dir, key) else {
+        return false;
+    };
+    let Ok(mut f) = File::open(&path) else {
+        return false;
+    };
     let mut head = [0u8; 24];
-    f.read_exact(&mut head).ok()?;
-    if &head[..8] != MAGIC
-        || u64::from_le_bytes(head[8..16].try_into().ok()?) != samples as u64
-        || u64::from_le_bytes(head[16..24].try_into().ok()?) != mix_hash
+    if f.read_exact(&mut head).is_err()
+        || &head[..8] != MAGIC
+        || head[8..16] != (samples as u64).to_le_bytes()
+        || head[16..24] != mix_hash.to_le_bytes()
     {
-        return None;
+        return false;
     }
-    let mut raw = Vec::with_capacity(samples * 2);
-    flate2::read::DeflateDecoder::new(f)
-        .read_to_end(&mut raw)
-        .ok()?;
-    if raw.len() != samples * 2 {
-        return None;
+    let mut z = flate2::read::DeflateDecoder::new(std::io::BufReader::new(f));
+    let mut buf = vec![0u8; 1 << 20];
+    let mut at = 0u64;
+    loop {
+        match z.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => {
+                if at + n as u64 > samples as u64 * 2 || write_at(out, &buf[..n], at).is_err() {
+                    return false;
+                }
+                at += n as u64;
+            }
+            Err(_) => return false,
+        }
+    }
+    if at != samples as u64 * 2 {
+        return false;
     }
     // Recently used: trimming keeps it longer.
-    let _ = std::fs::File::options()
+    let _ = File::options()
         .write(true)
         .open(&path)
         .and_then(|f| f.set_modified(std::time::SystemTime::now()));
-    Some(
-        raw.as_chunks::<2>()
-            .0
-            .iter()
-            .map(|b| i16::from_le_bytes(*b))
-            .collect(),
-    )
+    true
 }
 
-/// Save finished vocals (temp file renamed into place), then trim.
-pub fn save(dir: &Path, key: &str, vocals: &[i16], mix_hash: u64) -> Result<(), String> {
+/// Save finished vocals (`samples` i16 values of `src`; a temp file
+/// renamed into place), then trim.
+pub fn save(
+    dir: &Path,
+    key: &str,
+    src: &File,
+    samples: usize,
+    mix_hash: u64,
+) -> Result<(), String> {
     let path = file_for(dir, key).ok_or("karaoke cache: unusable track id")?;
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let tmp = path.with_extension("vox.tmp");
     let result = (|| {
-        let mut f = std::fs::File::create(&tmp)?;
+        let mut f = File::create(&tmp)?;
         f.write_all(MAGIC)?;
-        f.write_all(&(vocals.len() as u64).to_le_bytes())?;
+        f.write_all(&(samples as u64).to_le_bytes())?;
         f.write_all(&mix_hash.to_le_bytes())?;
-        let mut z = flate2::write::DeflateEncoder::new(f, flate2::Compression::fast());
-        let mut bytes = Vec::with_capacity(vocals.len() * 2);
-        for s in vocals {
-            bytes.extend_from_slice(&s.to_le_bytes());
+        let mut z = flate2::write::DeflateEncoder::new(
+            std::io::BufWriter::new(f),
+            flate2::Compression::fast(),
+        );
+        let total = samples as u64 * 2;
+        let mut buf = vec![0u8; 1 << 20];
+        let mut at = 0u64;
+        while at < total {
+            let n = (total - at).min(buf.len() as u64) as usize;
+            read_at(src, &mut buf[..n], at)?;
+            z.write_all(&buf[..n])?;
+            at += n as u64;
         }
-        z.write_all(&bytes)?;
-        z.finish()?.sync_all()?;
+        z.finish()?
+            .into_inner()
+            .map_err(|e| e.into_error())?
+            .sync_all()?;
         std::fs::rename(&tmp, &path)
     })();
     if let Err(e) = result {
@@ -119,23 +154,39 @@ mod tests {
         d
     }
 
+    fn file_with(d: &Path, name: &str, bytes: &[u8]) -> File {
+        std::fs::create_dir_all(d).unwrap();
+        let p = d.join(name);
+        std::fs::write(&p, bytes).unwrap();
+        File::options().read(true).write(true).open(p).unwrap()
+    }
+
     #[test]
     fn vocals_round_trip_only_for_their_mix() {
         let d = dir("rt");
-        let v: Vec<i16> = (0..1000).map(|i| (i * 37 % 2000 - 1000) as i16).collect();
-        save(&d, "abc_123-X", &v, 42).unwrap();
-        assert_eq!(load(&d, "abc_123-X", 1000, 42), Some(v));
-        assert_eq!(load(&d, "abc_123-X", 1000, 43), None);
-        assert_eq!(load(&d, "abc_123-X", 999, 42), None);
-        assert_eq!(load(&d, "other", 1000, 42), None);
+        let v: Vec<u8> = (0..1000)
+            .flat_map(|i| ((i * 37 % 2000 - 1000) as i16).to_le_bytes())
+            .collect();
+        let src = file_with(&d.join("work"), "src", &v);
+        save(&d, "abc_123-X", &src, 1000, 42).unwrap();
+        assert!(exists(&d, "abc_123-X"));
+        let out = file_with(&d.join("work"), "out", &[]);
+        assert!(load(&d, "abc_123-X", 1000, 42, &out));
+        assert_eq!(std::fs::read(d.join("work/out")).unwrap(), v);
+        assert!(!load(&d, "abc_123-X", 1000, 43, &out));
+        assert!(!load(&d, "abc_123-X", 999, 42, &out));
+        assert!(!load(&d, "other", 1000, 42, &out));
+        assert!(!exists(&d, "other"));
         let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
     fn odd_keys_are_never_paths() {
         let d = dir("keys");
-        assert!(save(&d, "../x", &[0], 1).is_err());
-        assert!(save(&d, "", &[0], 1).is_err());
+        let src = file_with(&d.join("work"), "src", &[0, 0]);
+        assert!(save(&d, "../x", &src, 1, 1).is_err());
+        assert!(save(&d, "", &src, 1, 1).is_err());
+        assert!(!exists(&d, "../work/src"));
         let _ = std::fs::remove_dir_all(&d);
     }
 
