@@ -407,14 +407,32 @@ impl Job {
         end - start
     }
 
+    /// How far window `k` starts ahead of where playback reads.
+    #[must_use]
+    pub fn lead(&self, k: usize) -> usize {
+        let g = self.lock();
+        g.plan.range(k).0.saturating_sub(g.want)
+    }
+
     /// Window `k`'s normalized input, zero-padded to [`PADDED`].
     #[must_use]
     pub fn input(&self, k: usize) -> (Vec<f32>, Vec<f32>) {
+        self.input_at(k, 0)
+    }
+
+    /// Window `k`'s input read `shift` samples later (same length,
+    /// zero-padded past the song's end): the shifted second pass.
+    #[must_use]
+    pub fn input_at(&self, k: usize, shift: usize) -> (Vec<f32>, Vec<f32>) {
         let (plan, (mean, std)) = {
             let g = self.lock();
             (g.plan, g.stats.unwrap_or((0.0, 1.0)))
         };
         let (start, end) = plan.range(k);
+        let (start, end) = (
+            (start + shift).min(plan.frames),
+            (end + shift).min(plan.frames),
+        );
         let mix = read_frames(&self.mix, start, end);
         let mut left = vec![0.0; PADDED];
         let mut right = vec![0.0; PADDED];

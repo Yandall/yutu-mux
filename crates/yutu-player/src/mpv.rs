@@ -332,6 +332,9 @@ pub struct MpvBackend {
     /// that played through it still plays.
     #[cfg(feature = "karaoke")]
     engine: Mutex<Option<crate::karaoke::KaraokeEngine>>,
+    /// Karaoke's model runs on the CPU (the user's choice).
+    #[cfg(feature = "karaoke")]
+    karaoke_cpu: AtomicBool,
     /// What is loaded, to reload it with or without karaoke.
     #[cfg(feature = "karaoke")]
     source: Mutex<Option<Source>>,
@@ -414,6 +417,8 @@ impl MpvBackend {
             karaoke_level: Mutex::new(1.0),
             #[cfg(feature = "karaoke")]
             engine: Mutex::new(None),
+            #[cfg(feature = "karaoke")]
+            karaoke_cpu: AtomicBool::new(false),
             #[cfg(feature = "karaoke")]
             source: Mutex::new(None),
         }
@@ -882,7 +887,7 @@ impl MpvBackend {
     ) {
         if let Ok(mut slot) = self.engine.lock() {
             if slot.is_none() {
-                let e = crate::karaoke::KaraokeEngine::new(files, work_dir, cache_dir);
+                let e = self.new_engine(files, work_dir, cache_dir);
                 e.set_active(false);
                 *slot = Some(e);
             }
@@ -955,13 +960,42 @@ impl MpvBackend {
                 }
                 self.install_engine(None, vocals)
             }
-            None => self.install_engine(
-                Some(crate::karaoke::KaraokeEngine::new(
-                    files, work_dir, cache_dir,
-                )),
-                vocals,
-            ),
+            None => self.install_engine(Some(self.new_engine(files, work_dir, cache_dir)), vocals),
         }
+    }
+
+    #[cfg(feature = "karaoke")]
+    fn new_engine(
+        &self,
+        files: crate::karaoke::ModelFiles,
+        work_dir: PathBuf,
+        cache_dir: Option<PathBuf>,
+    ) -> crate::karaoke::KaraokeEngine {
+        let e = crate::karaoke::KaraokeEngine::new(files, work_dir, cache_dir);
+        e.set_prefer_cpu(self.karaoke_cpu.load(Ordering::Relaxed));
+        e
+    }
+
+    /// Run karaoke's model on the CPU, or try the GPU first (which also
+    /// retries a GPU that failed before).
+    #[cfg(feature = "karaoke")]
+    pub fn set_karaoke_cpu(&self, cpu: bool) {
+        self.karaoke_cpu.store(cpu, Ordering::Relaxed);
+        if let Ok(e) = self.engine.lock() {
+            if let Some(e) = e.as_ref() {
+                e.set_prefer_cpu(cpu);
+            }
+        }
+    }
+
+    /// Why karaoke's model cannot run on the GPU, once it could not.
+    #[cfg(feature = "karaoke")]
+    #[must_use]
+    pub fn karaoke_gpu_problem(&self) -> Option<String> {
+        self.engine
+            .lock()
+            .ok()
+            .and_then(|e| e.as_ref().and_then(|e| e.gpu_problem()))
     }
     #[cfg(feature = "karaoke")]
     fn install_engine(

@@ -65,6 +65,9 @@ pub enum Command {
     Karaoke(Option<bool>),
     /// Karaoke vocals level 0.0..=1.0 (1 = as mixed).
     KaraokeVocals(f32),
+    /// Karaoke's model on the CPU (`false`: the GPU first); `None`
+    /// toggles.
+    KaraokeCpu(Option<bool>),
     /// `None` toggles.
     Shuffle(Option<bool>),
     /// `None` cycles.
@@ -392,6 +395,7 @@ Playback:
   log-volume [on|off]      logarithmic volume slider (toggle or set)
   karaoke [on|off]         lower the vocals (toggle or set)
   karaoke vocals <0..1>    karaoke vocals level (0 = lowest, 1 = as mixed)
+  karaoke cpu [on|off]     run karaoke on the CPU (off: the GPU first)
   shuffle [on|off]         toggle or set
   autoplay [on|off]        related songs after the queue (toggle or set)
   repeat [off|all|one]     cycle or set
@@ -580,6 +584,7 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
                 }
                 Command::KaraokeVocals(v)
             }
+            Some("cpu") => Command::KaraokeCpu(on_off(args.get(2))?),
             _ => Command::Karaoke(on_off(args.get(1))?),
         },
         "shuffle" => Command::Shuffle(on_off(args.get(1))?),
@@ -1315,6 +1320,14 @@ mod tests {
         assert!(parse_command(&words("karaoke vocals")).is_err());
         assert!(parse_command(&words("karaoke loud")).is_err());
         assert_eq!(
+            parse_command(&words("karaoke cpu on")),
+            Ok(Command::KaraokeCpu(Some(true)))
+        );
+        assert_eq!(
+            parse_command(&words("karaoke cpu")),
+            Ok(Command::KaraokeCpu(None))
+        );
+        assert_eq!(
             parse_command(&words("level off")),
             Ok(Command::Level(Some(false)))
         );
@@ -1686,6 +1699,7 @@ mod tests {
             "log-volume",
             "karaoke",
             "karaoke vocals",
+            "karaoke cpu",
             "theme backdrop",
             "autoplay",
             "search-filter",

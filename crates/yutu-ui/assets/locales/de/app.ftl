@@ -448,6 +448,9 @@ eq-off-failed = EQ aus (gespeichert; { $e })
 
 volume-leveling = Lautstärke zwischen Titeln angleichen
 volume-leveling-hint = Spielt jeden Titel in ähnlicher Lautheit ab.
+karaoke-cpu = Karaoke auf der CPU ausführen
+karaoke-cpu-hint = Braucht mehr Arbeitsspeicher als die GPU.
+karaoke-gpu-failed = Die GPU konnte Karaoke nicht ausführen, daher übernimmt die CPU.
 hide-explicit-label = Explizite Titel ausblenden
 hide-explicit-hint = Mit E markierte Titel verschwinden aus Suche, Alben, Künstlern, Playlists und Autoplay.
 discord-presence-label = Auf Discord anzeigen

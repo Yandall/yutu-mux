@@ -69,6 +69,7 @@ yutu-mux ctl discord on                  # show the song on your Discord profile
 yutu-mux ctl log-volume on               # logarithmic volume slider
 yutu-mux ctl karaoke on                  # lower the vocals (mpv only; state: `ctl state` karaoke.state)
 yutu-mux ctl karaoke vocals 0.2          # karaoke vocals level (0 = lowest, 1 = as mixed)
+yutu-mux ctl karaoke cpu on              # run karaoke on the CPU (off: the GPU first)
 yutu-mux ctl autoplay off                # no related songs after the queue
 yutu-mux ctl to-autoplay dQw4w9WgXcQ     # move a queued song to the top of autoplay
 yutu-mux ctl theme                       # themes, picks, failures

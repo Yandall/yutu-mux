@@ -433,6 +433,9 @@ eq-off-failed = EQ 已关闭（已保存；{ $e }）
 
 volume-leveling = 平衡歌曲之间的音量
 volume-leveling-hint = 以相近的响度播放每首歌曲。
+karaoke-cpu = 用 CPU 运行卡拉 OK
+karaoke-cpu-hint = 比 GPU 占用更多内存。
+karaoke-gpu-failed = GPU 无法运行卡拉 OK，已改用 CPU。
 hide-explicit-label = 隐藏含露骨内容的歌曲
 hide-explicit-hint = 标有 E 的歌曲将不会出现在搜索、专辑、音乐人、播放列表和自动播放中。
 discord-presence-label = 在 Discord 上显示

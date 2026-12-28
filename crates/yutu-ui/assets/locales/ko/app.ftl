@@ -433,6 +433,9 @@ eq-off-failed = EQ 꺼짐 (저장됨; { $e })
 
 volume-leveling = 노래 간 볼륨 균일화
 volume-leveling-hint = 모든 노래를 비슷한 음량으로 재생합니다.
+karaoke-cpu = 노래방을 CPU로 실행
+karaoke-cpu-hint = GPU보다 메모리를 더 많이 사용합니다.
+karaoke-gpu-failed = GPU에서 노래방을 실행할 수 없어 CPU가 대신 실행합니다.
 hide-explicit-label = 청소년 유해 노래 숨기기
 hide-explicit-hint = E 표시가 있는 노래는 검색, 앨범, 아티스트, 재생목록, 자동재생에서 제외됩니다.
 discord-presence-label = Discord에 표시

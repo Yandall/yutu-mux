@@ -433,6 +433,9 @@ eq-off-failed = EQ nonaktif (disimpan; { $e })
 
 volume-leveling = Samakan volume antarlagu
 volume-leveling-hint = Memutar setiap lagu dengan kenyaringan yang serupa.
+karaoke-cpu = Jalankan karaoke di CPU
+karaoke-cpu-hint = Memakai lebih banyak memori daripada GPU.
+karaoke-gpu-failed = GPU tidak bisa menjalankan karaoke, jadi CPU yang menjalankannya.
 hide-explicit-label = Sembunyikan lagu eksplisit
 hide-explicit-hint = Lagu bertanda E dihapus dari penelusuran, album, artis, playlist, dan putar otomatis.
 discord-presence-label = Tampilkan di Discord

@@ -1652,6 +1652,7 @@ impl AppState {
             Message::VolumeLevelingToggled(on) => self.toggle_volume_leveling(on),
             Message::KaraokeToggled(on) => return self.toggle_karaoke(on),
             Message::KaraokeShowVocals(show) => self.karaoke_menu_vocals = show,
+            Message::KaraokeCpuToggled(cpu) => self.set_karaoke_cpu(cpu),
             Message::SetKaraokeVocals(v) => self.set_karaoke_vocals(v),
             Message::KaraokeDownloadProgress { gen, done, total } => {
                 self.karaoke_download_progress(gen, done, total);

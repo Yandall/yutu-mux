@@ -480,6 +480,9 @@ eq-off-failed = EQ desativado (salvo; { $e })
 
 volume-leveling = Nivelar o volume entre as músicas
 volume-leveling-hint = Toca todas as músicas com um volume parecido.
+karaoke-cpu = Executar o karaokê na CPU
+karaoke-cpu-hint = Usa mais memória que a GPU.
+karaoke-gpu-failed = A GPU não conseguiu executar o karaokê, então a CPU assumiu.
 hide-explicit-label = Ocultar músicas explícitas
 hide-explicit-hint = Músicas marcadas com E saem da pesquisa, dos álbuns, dos artistas, das playlists e da reprodução automática.
 discord-presence-label = Mostrar no Discord

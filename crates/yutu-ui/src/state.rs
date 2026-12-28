@@ -964,6 +964,8 @@ pub enum Message {
     SetKaraokeVocals(f32),
     /// The Now Playing menu's Vocals page (its slider) in or out.
     KaraokeShowVocals(bool),
+    /// Settings: run karaoke on the CPU (`false` tries the GPU again).
+    KaraokeCpuToggled(bool),
     /// Karaoke engine download progress (stale generations drop).
     KaraokeDownloadProgress {
         gen: u64,

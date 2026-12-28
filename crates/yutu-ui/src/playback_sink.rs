@@ -354,6 +354,24 @@ impl AudioOut {
         }
     }
 
+    /// Run karaoke's model on the CPU, or the GPU first.
+    pub(crate) fn set_karaoke_cpu(&self, cpu: bool) {
+        let _ = cpu;
+        #[cfg(feature = "karaoke")]
+        if let Self::Mpv(a) = self {
+            a.set_karaoke_cpu(cpu);
+        }
+    }
+
+    /// Why karaoke's model could not run on the GPU, once it could not.
+    pub(crate) fn karaoke_gpu_problem(&self) -> Option<String> {
+        match self {
+            #[cfg(feature = "karaoke")]
+            Self::Mpv(a) => a.karaoke_gpu_problem(),
+            _ => None,
+        }
+    }
+
     /// The vocals level, live.
     pub(crate) fn set_karaoke_vocals(&self, vocals: f32) -> Result<(), String> {
         let _ = vocals;

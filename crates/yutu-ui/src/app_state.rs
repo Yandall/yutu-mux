@@ -117,6 +117,12 @@ pub struct AppState {
     pub(crate) karaoke_engine: crate::KaraokeEngineState,
     /// The Now Playing menu shows its Vocals page (the level slider).
     pub(crate) karaoke_menu_vocals: bool,
+    /// Karaoke's model runs on the CPU (`karaoke_cpu` pref, default
+    /// off: the GPU first).
+    pub karaoke_cpu: bool,
+    /// The GPU could not run karaoke, so the CPU took over
+    /// (`karaoke_gpu_failed` pref; cleared by trying the GPU again).
+    pub karaoke_gpu_alert: bool,
     /// Logarithmic volume slider (`log_volume` pref, off by default):
     /// equal slider steps are equal dB steps on local output.
     pub log_volume: bool,

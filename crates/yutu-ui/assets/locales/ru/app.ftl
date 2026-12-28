@@ -527,6 +527,9 @@ eq-off-failed = Эквалайзер выключен (сохранено; { $e 
 
 volume-leveling = Выравнивать громкость между песнями
 volume-leveling-hint = Все песни звучат примерно одинаково громко.
+karaoke-cpu = Запускать караоке на CPU
+karaoke-cpu-hint = Использует больше памяти, чем GPU.
+karaoke-gpu-failed = GPU не смог запустить караоке, поэтому работает CPU.
 hide-explicit-label = Скрывать песни с ненормативной лексикой
 hide-explicit-hint = Песни с пометкой E исчезнут из поиска, альбомов, исполнителей, плейлистов и автовоспроизведения.
 discord-presence-label = Показывать в Discord

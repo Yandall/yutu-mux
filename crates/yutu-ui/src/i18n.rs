@@ -1925,6 +1925,15 @@ impl Language {
     pub fn volume_leveling_hint(self) -> String {
         self.tr("volume-leveling-hint")
     }
+    pub fn karaoke_cpu(self) -> String {
+        self.tr("karaoke-cpu")
+    }
+    pub fn karaoke_cpu_hint(self) -> String {
+        self.tr("karaoke-cpu-hint")
+    }
+    pub fn karaoke_gpu_failed(self) -> String {
+        self.tr("karaoke-gpu-failed")
+    }
     pub fn leveling_on(self) -> String {
         self.tr("leveling-on")
     }

@@ -145,6 +145,24 @@ and opens a Vocals page with the slider, like Translate's language), prefs `kara
   1.3 GB peak). On a fast desktop the CPU is quicker, but the GPU
   leaves the CPU and RAM free. Graph optimization is off: folding
   SCNet's constants costs gigabytes for no speedup.
+- **Device setting**: Settings > Playback "Run karaoke on the CPU"
+  (`karaoke_cpu` pref, `ctl karaoke cpu`) skips the GPU (the worker
+  does not even load the plugin); changing it reloads the model before
+  the next window. When the GPU cannot run the model (no usable GPU,
+  the plugin missing, a failed load or run: `gpu_problem`), the Tick
+  poll turns the setting on, saves it and shows a `triangle-alert`
+  with the reason beside it (`karaoke_gpu_failed` pref); turning the
+  setting off retries the GPU and clears the alert. A GPU that is only
+  too slow falls back silently for the session.
+- **Shift and average**: when there is time, a window runs twice, the
+  second pass over the input shifted by half a second (off the STFT
+  grid and the window edges), and the two vocals are averaged (the
+  second faded in over 4096 samples); each pass's artifacts fall in
+  different places, so the average has fewer. Time means: the song
+  is separated ahead of time (not playing), the window starts 15 s or
+  more past playback, or one pass takes under a quarter of a window's
+  8.25 s step. Near playback a slower model runs once, so the lead
+  builds first and the second passes follow (`double_pass`).
 - **Pipeline**: a silent second mpv decodes the whole song to 44.1 kHz
   s16 stereo (`decode.rs`, about a second for four minutes, songs over
   30 minutes refused) into `data_dir/karaoke/work/<pid>-<n>.mix`; the

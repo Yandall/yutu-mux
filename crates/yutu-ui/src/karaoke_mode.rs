@@ -202,6 +202,27 @@ impl AppState {
         }
     }
 
+    /// Settings: run karaoke on the CPU. Turning it off tries the GPU
+    /// again (and clears the alert of a GPU that failed).
+    pub(crate) fn set_karaoke_cpu(&mut self, cpu: bool) {
+        self.karaoke_cpu = cpu;
+        if !cpu {
+            self.karaoke_gpu_alert = false;
+        }
+        if let Some(audio) = &self.audio {
+            audio.set_karaoke_cpu(cpu);
+        }
+        self.persist_karaoke_device();
+    }
+
+    fn persist_karaoke_device(&self) {
+        if let Ok(store) = LibraryStore::open(&self.library_path) {
+            let flag = |on: bool| if on { "1" } else { "0" };
+            let _ = store.set_pref("karaoke_cpu", flag(self.karaoke_cpu));
+            let _ = store.set_pref("karaoke_gpu_failed", flag(self.karaoke_gpu_alert));
+        }
+    }
+
     /// Tick: follow the engine, and report a song that fell back to
     /// plain playback.
     pub(crate) fn karaoke_poll(&mut self) {
@@ -209,6 +230,17 @@ impl AppState {
             return;
         }
         let Some(audio) = &self.audio else { return };
+        // The GPU cannot run the model: the CPU setting turns on (and
+        // stays), with an alert beside it.
+        if !self.karaoke_cpu {
+            if let Some(e) = audio.karaoke_gpu_problem() {
+                yutu_core::app_log::warn("karaoke", format!("GPU unavailable: {e}"));
+                self.karaoke_cpu = true;
+                self.karaoke_gpu_alert = true;
+                audio.set_karaoke_cpu(true);
+                self.persist_karaoke_device();
+            }
+        }
         if let Some(e) = audio.karaoke_check() {
             yutu_core::app_log::warn("karaoke", &e);
             self.heard_audio = false;
@@ -283,6 +315,37 @@ impl AppState {
             let _ = store.set_pref("karaoke_vocals", &pct.to_string());
         }
         self.karaoke_saved = Some(now);
+    }
+
+    /// Settings: the CPU switch, with an alert when the GPU failed.
+    pub(crate) fn karaoke_cpu_setting(&self) -> iced::Element<'_, Message> {
+        use iced::widget::{column, container, row, text, toggler, tooltip};
+        let l = self.language;
+        let mut line = row![toggler(self.karaoke_cpu)
+            .label(l.karaoke_cpu())
+            .on_toggle(Message::KaraokeCpuToggled)
+            .style(red_toggle)]
+        .spacing(6)
+        .align_y(iced::alignment::Vertical::Center);
+        if self.karaoke_gpu_alert {
+            line = line.push(
+                tooltip(
+                    container(btn_icon("triangle-alert", 14.0, tk().accent_hover)).padding(4),
+                    container(text(l.karaoke_gpu_failed()).size(12).color(tk().text))
+                        .style(floating_panel_bg)
+                        .padding([8, 10])
+                        .max_width(240),
+                    tooltip::Position::Bottom,
+                )
+                .gap(6),
+            );
+        }
+        column![
+            line,
+            text(l.karaoke_cpu_hint()).size(12).color(tk().text_muted),
+        ]
+        .spacing(4)
+        .into()
     }
 
     /// `ctl state` name of what karaoke is doing.

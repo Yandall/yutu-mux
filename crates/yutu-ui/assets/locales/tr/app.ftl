@@ -433,6 +433,9 @@ eq-off-failed = EQ kapalı (kaydedildi; { $e })
 
 volume-leveling = Şarkılar arasında ses düzeyini eşitle
 volume-leveling-hint = Her şarkıyı benzer bir ses yüksekliğinde çalar.
+karaoke-cpu = Karaokeyi CPU'da çalıştır
+karaoke-cpu-hint = GPU'dan daha fazla bellek kullanır.
+karaoke-gpu-failed = GPU karaokeyi çalıştıramadı, bu yüzden CPU çalıştırıyor.
 hide-explicit-label = Müstehcen şarkıları gizle
 hide-explicit-hint = E ile işaretli şarkılar aramadan, albümlerden, sanatçılardan, oynatma listelerinden ve otomatik oynatmadan çıkar.
 discord-presence-label = Discord'da göster

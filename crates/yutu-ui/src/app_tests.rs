@@ -5116,6 +5116,28 @@ fn volume_leveling_toggle_persists() {
 }
 
 #[test]
+fn karaoke_cpu_choice_persists_and_retrying_the_gpu_clears_the_alert() {
+    let mut s = test_state();
+    assert!(!s.karaoke_cpu, "the GPU first by default");
+    assert!(!s.karaoke_gpu_alert);
+    // What the Tick poll does when the GPU cannot run the model.
+    s.karaoke_gpu_alert = true;
+    let _ = s.update(Message::KaraokeCpuToggled(true));
+    let (reopened, _) = AppState::with_library_path(s.library_path.clone());
+    assert!(reopened.karaoke_cpu);
+    assert!(
+        reopened.karaoke_gpu_alert,
+        "the alert stays until the GPU is retried"
+    );
+    // Turning the CPU off retries the GPU and clears the alert.
+    let _ = s.update(Message::KaraokeCpuToggled(false));
+    assert!(!s.karaoke_gpu_alert);
+    let (reopened, _) = AppState::with_library_path(s.library_path.clone());
+    assert!(!reopened.karaoke_cpu);
+    assert!(!reopened.karaoke_gpu_alert);
+}
+
+#[test]
 fn karaoke_toggle_and_level_persist() {
     let mut s = test_state();
     assert!(!s.karaoke, "off by default");
@@ -10936,6 +10958,7 @@ fn layout_snapshots() {
         "songmenu",
         "settings",
         "settingssearch",
+        "settingskaraoke",
         "settingskeys",
         "keyhints",
         "accountmenu",
@@ -11432,6 +11455,16 @@ fn layout_snapshots() {
                         [Chord::parse("ctrl+shift+pagedown"), None],
                     )));
                     let _ = s.update(Message::Keybinds(KeybindMsg::Record(KeyAction::Next, 1)));
+                }
+                "settingskaraoke" => {
+                    // The karaoke CPU switch after the GPU failed: on,
+                    // with its alert.
+                    s.karaoke_gpu_alert = true;
+                    s.karaoke_cpu = true;
+                    let _ = s.update(Message::Settings(crate::settings::SettingsMsg::Open(None)));
+                    let _ = s.update(Message::Settings(crate::settings::SettingsMsg::Query(
+                        "gpu".into(),
+                    )));
                 }
                 "settingssearch" => {
                     let _ = s.update(Message::Settings(crate::settings::SettingsMsg::Open(None)));

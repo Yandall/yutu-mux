@@ -31,7 +31,7 @@ pub mod worker;
 pub use job::{Job, JobStatus, Phase};
 pub use model::{ModelFiles, ScnetModel, Separator};
 
-use dsp::{SAMPLE_RATE, SEG};
+use dsp::{SAMPLE_RATE, SEG, STEP};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
@@ -62,6 +62,14 @@ struct State {
     active: bool,
     model_error: Option<String>,
     device: Option<&'static str>,
+    /// The user chose the CPU (Settings).
+    prefer_cpu: bool,
+    /// The GPU kept too little ahead of playback: the CPU this session.
+    gpu_slow: bool,
+    /// Why the GPU cannot run the model (no usable GPU, a failed run).
+    gpu_problem: Option<String>,
+    /// The loaded model must go (the device choice changed).
+    reload: bool,
 }
 
 struct Shared {
@@ -134,6 +142,10 @@ impl KaraokeEngine {
                 active: true,
                 model_error: None,
                 device: None,
+                prefer_cpu: false,
+                gpu_slow: false,
+                gpu_problem: None,
+                reload: false,
             }),
             cv: Condvar::new(),
             factory,
@@ -304,6 +316,31 @@ impl KaraokeEngine {
     pub fn device(&self) -> Option<&'static str> {
         self.shared.lock().device
     }
+
+    /// Run the model on the CPU (`true`) or try the GPU first. A loaded
+    /// model on the other device reloads before its next window;
+    /// asking for the GPU again forgets why it failed and retries it.
+    pub fn set_prefer_cpu(&self, cpu: bool) {
+        let mut st = self.shared.lock();
+        if st.prefer_cpu == cpu {
+            return;
+        }
+        st.prefer_cpu = cpu;
+        if !cpu {
+            st.gpu_problem = None;
+            st.gpu_slow = false;
+        }
+        st.reload = true;
+        drop(st);
+        self.shared.cv.notify_all();
+    }
+
+    /// Why the GPU cannot run the model, once it could not (the CPU
+    /// runs it instead).
+    #[must_use]
+    pub fn gpu_problem(&self) -> Option<String> {
+        self.shared.lock().gpu_problem.clone()
+    }
 }
 
 impl Drop for KaraokeEngine {
@@ -339,6 +376,9 @@ fn next(shared: &Shared, loaded: bool, idle_since: Instant) -> Next {
         if st.shutdown {
             return Next::Quit;
         }
+        if std::mem::take(&mut st.reload) && loaded {
+            return Next::Unload;
+        }
         if st.active && st.model_error.is_none() {
             // The current song first, then the next one.
             let found = [st.current.clone(), st.next.clone()]
@@ -360,25 +400,90 @@ fn next(shared: &Shared, loaded: bool, idle_since: Instant) -> Next {
     }
 }
 
+/// Windows this far ahead of playback get the shifted second pass.
+const DOUBLE_LEAD: usize = 15 * SAMPLE_RATE;
+
+/// One window's time budget at playback speed.
+const STEP_TIME: Duration = Duration::from_millis((STEP * 1000 / SAMPLE_RATE) as u64);
+
+/// Whether window `k` of `job` gets the shifted second pass: when
+/// there is time for it. A song separated ahead of time (not the one
+/// playing) or a window well ahead of playback always has time; near
+/// playback only a model fast enough to run twice with room to spare.
+fn wants_double(shared: &Shared, job: &Arc<Job>, k: usize, last_pass: Option<Duration>) -> bool {
+    let playing = shared
+        .lock()
+        .current
+        .as_ref()
+        .is_some_and(|c| Arc::ptr_eq(c, job));
+    double_pass(playing, job.lead(k), last_pass)
+}
+
+/// [`wants_double`]'s rule: `lead` samples ahead of playback, one pass
+/// last took `last_pass`.
+fn double_pass(playing: bool, lead: usize, last_pass: Option<Duration>) -> bool {
+    !playing || lead >= DOUBLE_LEAD || last_pass.is_some_and(|t| t * 4 <= STEP_TIME)
+}
+
+/// Window `k`'s vocals: one pass, or two (the second over the input
+/// shifted by [`dsp::SHIFT`]) averaged.
+fn separate(
+    m: &mut dyn Separator,
+    job: &Job,
+    k: usize,
+    double: bool,
+) -> Result<(Vec<f32>, Vec<f32>), String> {
+    let (left, right) = job.input(k);
+    let (mut l, mut r) = m.vocals(&left, &right)?;
+    let len = job.window_len(k);
+    if double && len > dsp::SHIFT {
+        let (left, right) = job.input_at(k, dsp::SHIFT);
+        let (l2, r2) = m.vocals(&left, &right)?;
+        dsp::average_shifted(&mut l, &l2, len);
+        dsp::average_shifted(&mut r, &r2, len);
+    }
+    // Over the window's audio only (not its zero padding).
+    let len = len.min(l.len()).min(r.len());
+    dsp::protect_low_end(&mut l[..len]);
+    dsp::protect_low_end(&mut r[..len]);
+    Ok((l, r))
+}
+
 fn work(shared: &Shared) {
     let mut model: Option<Box<dyn Separator>> = None;
-    let mut use_gpu = true;
     let mut idle_since = Instant::now();
+    // One pass's time on the loaded model.
+    let mut last_pass: Option<Duration> = None;
     loop {
         let (job, k) = match next(shared, model.is_some(), idle_since) {
             Next::Quit => return,
             Next::Unload => {
                 model = None;
+                last_pass = None;
                 shared.lock().device = None;
                 continue;
             }
             Next::Work(job, k) => (job, k),
         };
         if model.is_none() {
-            match (shared.factory)(use_gpu) {
+            let gpu = {
+                let st = shared.lock();
+                !st.prefer_cpu && !st.gpu_slow && st.gpu_problem.is_none()
+            };
+            match (shared.factory)(gpu) {
                 Ok(m) => {
-                    shared.lock().device = Some(m.device());
+                    let mut st = shared.lock();
+                    if gpu && m.device() != "GPU" {
+                        st.gpu_problem = Some("no usable GPU".into());
+                    }
+                    st.device = Some(m.device());
                     model = Some(m);
+                }
+                Err(e) if gpu => {
+                    eprintln!("karaoke: the GPU failed, using the CPU ({e})");
+                    job.release(k);
+                    shared.lock().gpu_problem = Some(e);
+                    continue;
                 }
                 Err(e) => {
                     job.release(k);
@@ -388,27 +493,27 @@ fn work(shared: &Shared) {
             }
         }
         let Some(m) = model.as_mut() else { continue };
-        let (left, right) = job.input(k);
+        let double = wants_double(shared, &job, k, last_pass);
         let started = Instant::now();
         let on_gpu = m.device() == "GPU";
-        match m.vocals(&left, &right) {
-            Ok((mut l, mut r)) => {
-                // Over the window's audio only (not its zero padding).
-                let len = job.window_len(k).min(l.len()).min(r.len());
-                dsp::protect_low_end(&mut l[..len]);
-                dsp::protect_low_end(&mut r[..len]);
+        match separate(m.as_mut(), &job, k, double) {
+            Ok((l, r)) => {
                 job.commit(k, &l, &r);
-                if on_gpu && started.elapsed() > GPU_TOO_SLOW {
+                let pass = started.elapsed() / if double { 2 } else { 1 };
+                last_pass = Some(pass);
+                if on_gpu && pass > GPU_TOO_SLOW {
                     eprintln!("karaoke: the GPU is too slow, using the CPU");
-                    use_gpu = false;
+                    shared.lock().gpu_slow = true;
                     model = None;
+                    last_pass = None;
                 }
             }
             Err(e) if on_gpu => {
                 eprintln!("karaoke: GPU run failed, using the CPU ({e})");
                 job.release(k);
-                use_gpu = false;
+                shared.lock().gpu_problem = Some(e);
                 model = None;
+                last_pass = None;
             }
             Err(e) => {
                 eprintln!("{e}");
@@ -416,6 +521,7 @@ fn work(shared: &Shared) {
                 job.separation_failed(e);
                 // The process may be gone: the next song starts a new one.
                 model = None;
+                last_pass = None;
             }
         }
         idle_since = Instant::now();
@@ -633,6 +739,71 @@ mod tests {
         let job = e.start("a", None).unwrap();
         wait_for("never separated", || job.complete());
         assert_eq!(e.device(), Some("CPU"));
+        assert_eq!(e.gpu_problem().as_deref(), Some("device lost"));
+    }
+
+    #[test]
+    fn the_shifted_second_pass_runs_when_there_is_time() {
+        let step = STEP_TIME;
+        // The song playing, near playback: only for a fast model.
+        assert!(!double_pass(true, 0, None));
+        assert!(!double_pass(true, 0, Some(step / 2)));
+        assert!(double_pass(true, 0, Some(step / 5)));
+        // Well ahead of playback, or a song prepared ahead of time.
+        assert!(double_pass(true, DOUBLE_LEAD, Some(step)));
+        assert!(double_pass(false, 0, Some(step)));
+        // A fast model runs every window twice (the shifted pass is
+        // skipped only for a song shorter than the shift).
+        static CALLS: AtomicU64 = AtomicU64::new(0);
+        struct CountedHalf;
+        impl Separator for CountedHalf {
+            fn vocals(&mut self, l: &[f32], r: &[f32]) -> Result<(Vec<f32>, Vec<f32>), String> {
+                CALLS.fetch_add(1, Ordering::SeqCst);
+                Half.vocals(l, r)
+            }
+            fn device(&self) -> &'static str {
+                "CPU"
+            }
+        }
+        let e = KaraokeEngine::with_parts(
+            Box::new(|_| Ok(Box::new(CountedHalf) as Box<dyn Separator>)),
+            decoder(SEG + STEP),
+            work_dir(),
+            None,
+        );
+        let job = e.start("a", None).unwrap();
+        wait_for("never separated", || job.complete());
+        // The first window of the first run has no timing yet: one pass.
+        assert_eq!(CALLS.load(Ordering::SeqCst), 3);
+    }
+
+    #[test]
+    fn the_cpu_choice_reloads_the_model_and_a_missing_gpu_is_reported() {
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let log = Arc::clone(&asked);
+        // A machine with no GPU: the model loads on the CPU either way.
+        let e = KaraokeEngine::with_parts(
+            Box::new(move |gpu| {
+                log.lock().unwrap().push(gpu);
+                Ok(Box::new(Half) as Box<dyn Separator>)
+            }),
+            decoder(SEG * 3),
+            work_dir(),
+            None,
+        );
+        let job = e.start("a", None).unwrap();
+        wait_for("never separated", || job.complete());
+        assert_eq!(e.gpu_problem().as_deref(), Some("no usable GPU"));
+        // The CPU choice reloads the model on the CPU, and turning it
+        // off again retries the GPU.
+        e.set_prefer_cpu(true);
+        let again = e.start("b", None).unwrap();
+        wait_for("never separated", || again.complete());
+        e.set_prefer_cpu(false);
+        assert_eq!(e.gpu_problem(), None);
+        let third = e.start("c", None).unwrap();
+        wait_for("never separated", || third.complete());
+        assert_eq!(*asked.lock().unwrap(), vec![true, false, true]);
     }
 
     #[test]

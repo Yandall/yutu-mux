@@ -92,6 +92,8 @@ impl AppState {
             karaoke_gen: 0,
             karaoke_engine: crate::KaraokeEngineState::Idle,
             karaoke_menu_vocals: false,
+            karaoke_cpu: false,
+            karaoke_gpu_alert: false,
             log_volume: false,
             window_backdrop: yutu_core::backdrop::WindowBackdrop::Off,
             backdrop_asked: None,
@@ -645,6 +647,16 @@ impl AppState {
                 state.karaoke_vocals = (f32::from(pct.min(100)) / 100.0).clamp(0.0, 1.0);
             }
             state.karaoke_saved = Some((state.karaoke, state.karaoke_vocals));
+            state.karaoke_cpu =
+                store.get_pref("karaoke_cpu").unwrap_or(None).as_deref() == Some("1");
+            state.karaoke_gpu_alert = store
+                .get_pref("karaoke_gpu_failed")
+                .unwrap_or(None)
+                .as_deref()
+                == Some("1");
+            if let Some(audio) = &state.audio {
+                audio.set_karaoke_cpu(state.karaoke_cpu);
+            }
             state.log_volume = store.get_pref("log_volume").unwrap_or(None).as_deref() == Some("1");
             state.window_backdrop = store
                 .get_pref("window_backdrop")

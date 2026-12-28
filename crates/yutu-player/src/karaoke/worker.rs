@@ -195,7 +195,14 @@ impl WorkerSeparator {
         let mut child = Command::new(exe)
             .arg(WORKER_FLAG)
             .arg(path(&files.runtime))
-            .arg(files.gpu_plugin.as_deref().map_or("-".into(), path))
+            // On the CPU the GPU plugin is not even loaded.
+            .arg(
+                files
+                    .gpu_plugin
+                    .as_deref()
+                    .filter(|_| gpu)
+                    .map_or("-".into(), path),
+            )
             .arg(path(&files.model))
             .arg(threads.to_string())
             .arg(if gpu { "gpu" } else { "cpu" })

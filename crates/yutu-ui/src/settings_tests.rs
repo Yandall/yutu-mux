@@ -362,6 +362,8 @@ fn search_finds_settings_across_sections() {
     };
     assert_eq!(search(&mut s, "romaji"), vec![SettingItem::Romaji]);
     assert_eq!(search(&mut s, "LEVEL"), vec![SettingItem::Leveling]);
+    #[cfg(feature = "karaoke")]
+    assert_eq!(search(&mut s, "gpu"), vec![SettingItem::KaraokeCpu]);
     // A section title finds every setting in it.
     assert_eq!(
         search(&mut s, "lyrics"),

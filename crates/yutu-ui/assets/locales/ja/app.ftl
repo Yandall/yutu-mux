@@ -433,6 +433,9 @@ eq-off-failed = EQ オフ（保存済み。{ $e }）
 
 volume-leveling = 曲間の音量を均一にする
 volume-leveling-hint = すべての曲を同じくらいの音量で再生します。
+karaoke-cpu = カラオケを CPU で実行
+karaoke-cpu-hint = GPU よりメモリを多く使います。
+karaoke-gpu-failed = GPU でカラオケを実行できなかったため、CPU で実行しています。
 hide-explicit-label = 不適切な表現を含む曲を非表示
 hide-explicit-hint = E マークの付いた曲を、検索、アルバム、アーティスト、プレイリスト、自動再生から除外します。
 discord-presence-label = Discord に表示

@@ -222,6 +222,8 @@ impl AppState {
                 "enabled": self.karaoke,
                 "vocals": self.karaoke_vocals,
                 "state": self.karaoke_state_name(),
+                "cpu": self.karaoke_cpu,
+                "gpu_failed": self.karaoke_gpu_alert,
             },
             "log_volume": self.log_volume,
             "shuffle": self.queue.shuffle,
@@ -661,6 +663,9 @@ impl AppState {
                 vec![Message::KaraokeToggled(want.unwrap_or(!self.karaoke))]
             }
             Command::KaraokeVocals(v) => vec![Message::SetKaraokeVocals(v)],
+            Command::KaraokeCpu(want) => vec![Message::KaraokeCpuToggled(
+                want.unwrap_or(!self.karaoke_cpu),
+            )],
             Command::LogVolume(want) => {
                 vec![Message::SetLogVolume(want.unwrap_or(!self.log_volume))]
             }

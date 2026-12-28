@@ -232,6 +232,26 @@ pub fn protect_low_end(x: &mut [f32]) {
     pass(&mut x.iter_mut().rev());
 }
 
+/// The shifted second pass starts this much later (half a second: off
+/// the model's STFT grid and its window edges).
+pub const SHIFT: usize = SAMPLE_RATE / 2;
+/// The second pass fades in over this many samples (its first ones sit
+/// on its own window edge).
+pub const SHIFT_RAMP: usize = 4096;
+
+/// Average a window's vocals `first` with a second pass over the input
+/// shifted by [`SHIFT`] (`shifted[j]` is sample `j + SHIFT`), over the
+/// window's `len` samples of audio. Each pass's artifacts fall in
+/// different places, so the average has fewer. Before the shift there
+/// is only the first pass.
+pub fn average_shifted(first: &mut [f32], shifted: &[f32], len: usize) {
+    let len = len.min(first.len()).min(shifted.len() + SHIFT);
+    for j in SHIFT..len {
+        let w = ((j - SHIFT) as f32 / SHIFT_RAMP as f32).min(1.0) * 0.5;
+        first[j] += w * (shifted[j - SHIFT] - first[j]);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -362,5 +382,22 @@ mod tests {
             .map(|(a, b)| (a - b).abs())
             .fold(0.0f32, f32::max);
         assert!(err < 0.01, "{err}");
+    }
+
+    #[test]
+    fn the_shifted_pass_averages_in_after_the_shift() {
+        let len = SHIFT * 3;
+        let mut first = vec![1.0; len];
+        // The shifted pass hears the same song: 3 where the first has 1.
+        let shifted = vec![3.0; len - SHIFT];
+        average_shifted(&mut first, &shifted, len);
+        assert_eq!(
+            first[SHIFT - 1],
+            1.0,
+            "only the first pass before the shift"
+        );
+        assert_eq!(first[SHIFT], 1.0, "the second pass fades in");
+        assert!((first[SHIFT + SHIFT_RAMP / 2] - 1.5).abs() < 1e-3);
+        assert!((first[len - 1] - 2.0).abs() < 1e-6, "an even average");
     }
 }
