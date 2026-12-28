@@ -6,6 +6,8 @@ pub mod backend;
 pub mod capture;
 pub mod controller;
 pub mod eq;
+#[cfg(feature = "karaoke")]
+pub mod karaoke;
 pub mod local;
 #[cfg(feature = "mpv")]
 pub mod mpv;

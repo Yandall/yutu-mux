@@ -438,6 +438,9 @@ np-romaji = Ромадзи
 np-lyrics-size = Размер текста песни
 np-karaoke = Караоке
 np-karaoke-vocals = Вокал
+np-karaoke-downloading = Загрузка { $pct }%
+np-karaoke-preparing = Подготовка…
+np-karaoke-failed = Не удалось запустить, включите снова для повтора
 lyrics-translate = Переводить текст песни
 lyrics-translate-default = Язык перевода по умолчанию
 lyrics-translate-app-language = Язык приложения ({ $lang })
@@ -535,6 +538,7 @@ leveling-off = Выравнивание громкости выключено
 leveling-saved = Выравнивание громкости сохранено (для работы нужен движок mpv)
 leveling-failed = Ошибка выравнивания громкости: { $e }
 karaoke-saved = Караоке сохранено (нужен бэкенд mpv)
+karaoke-unavailable = Караоке недоступно в этой системе
 karaoke-failed = Ошибка караоке: { $e }
 
 ## Debug panel (debug-panel feature only)

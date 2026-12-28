@@ -221,6 +221,7 @@ impl AppState {
             "karaoke": {
                 "enabled": self.karaoke,
                 "vocals": self.karaoke_vocals,
+                "state": self.karaoke_state_name(),
             },
             "log_volume": self.log_volume,
             "shuffle": self.queue.shuffle,

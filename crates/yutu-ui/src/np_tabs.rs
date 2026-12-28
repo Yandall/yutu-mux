@@ -1257,6 +1257,20 @@ impl AppState {
             .into();
             rows.push(line(self.language.np_karaoke_vocals(), vocals).into());
         }
+        // Download progress, "preparing" or a failure, under the level.
+        if let Some((note, failed)) = self.karaoke_note() {
+            rows.push(
+                text(note)
+                    .size(12)
+                    .color(if failed {
+                        tk().accent_hover
+                    } else {
+                        tk().text_muted
+                    })
+                    .width(Fill)
+                    .into(),
+            );
+        }
         // The playing song's own actions below a divider (Lyrics left
         // out: this page already shows them).
         if let Some(t) = self.queue.current() {

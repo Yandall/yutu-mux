@@ -98,41 +98,81 @@ Not the word-by-word lyrics clock (`karaoke.rs`, `KaraokeTick`, see
 `lyrics.md`): this is the Now Playing menu's Karaoke switch and its
 Vocals level (0 to 100%, default 10%, step 5%), prefs `karaoke` and
 `karaoke_vocals` (percent), `ctl karaoke [on|off]` and
-`ctl karaoke vocals <0..1>`.
+`ctl karaoke vocals <0..1>`; `ctl state` reports
+`karaoke.state` (`off`, `on`, `downloading`, `preparing`, `playing`,
+`failed`). UI glue: `karaoke_mode.rs`; engine:
+`yutu_player::karaoke`; downloads: `yutu_core::karaoke_assets`.
 
-- **How**: mpv `af` stage `@yutukaraoke` (`yutu_player::karaoke_filter`)
-  at the front of the chain (before the EQ, so leveling makes up the
-  lost loudness, and the analyzer sees what is heard). A Linkwitz-Riley
-  `acrossover` at 150 Hz and 8 kHz splits the sound, `stereotools`
-  lowers the mid (L+R) signal of the middle band to `mlev` (floor 1/64,
-  -36 dB: the filter's own minimum; never print it rounded below, mpv
-  then drops the audio), `amix` sums the bands back. At 100% the bands
-  sum to the original. Lead vocals are mixed to the center, so they
-  drop; bass and kick (below), cymbals (above) and anything panned off
-  center stay.
-- **Live**: a level change while karaoke is on is an `af-command
-  yutukaraoke mlev <v> stereotools` (no chain re-init, no glitch);
-  only turning it on or off pushes the whole `af`. Checked by
-  `karaoke_lowers_the_center_voice_live` (ignored, libmpv: a centered
-  1 kHz voice drops over 20 dB, a centered 100 Hz bass stays, the live
-  raise brings the voice back).
-- **Limits** (judgment calls, not bugs): centered instruments in the
-  vocal band (snare, a centered keyboard) drop with the voice; stereo
-  reverb and wide backing vocals stay; hard-panned parts in the band
-  lose 6 dB and leak, phase-inverted, to the other side; mono songs
-  lose the whole vocal band. mpv-only like the EQ: rodio and casting
-  keep the choice and say so.
-- **Why not ML separation** (researched 2026-12): models such as
-  HT-Demucs, MDX-Net and Mel/BS-RoFormer separate vocals far better,
-  but none runs inside mpv's filter graph (FFmpeg has no separation
-  filter). They would need ONNX Runtime in the app, a 50 to 300 MB
-  model download, stems computed ahead of the playhead and played as
-  a second track mixed in lavfi, at seconds of CPU per song. Causal
-  low-latency models (HS-TasNet, Band-SCNet) give up quality and ship
-  no ready weights. FFmpeg's `surround` and `dialoguenhance` were
-  measured too: neither takes the center out of the left and right
-  channels, so lowering their center barely changes the vocal. The
-  stem path stays the upgrade if the DSP cut is not enough.
+- **Separation**: SCNet (Tong et al. 2024, int8 ONNX export by
+  audiojs, MIT weights, 13 MB) on ONNX Runtime. It splits a song into
+  drums, bass, other and vocals; only the vocals are kept. Chosen over
+  HT-Demucs, MDX-Net (Kim Vocal 2) and SCNet-large after measuring all
+  of them (2026-12, Ryzen 7 5700X3D + RX 7900 XT): best quality per
+  CPU second, 175 MB loaded, the only one that runs live on 2 CPU
+  threads. Better than the DSP center cut it replaced, which also took
+  out the centered music (snare, keys).
+- **Engine files** (first enable, about 48 MB on Linux x86_64): the
+  ONNX Runtime 1.32.0 library and the WebGPU plugin 0.6.0 from
+  Microsoft's PyPI wheels, the model from its Hugging Face repo at a
+  pinned commit. Every file has a pinned size and SHA-256, unpacks into
+  `data_dir/karaoke/<name-version>/` and only counts once its `.done`
+  marker is written; older version folders are deleted. Platforms:
+  Linux x86_64/aarch64, macOS arm64, Windows x64; elsewhere (Intel
+  Macs) the switch says karaoke is unavailable. The runtime is loaded
+  with `dlopen` (`ort` `load-dynamic`) only when karaoke starts: the
+  app never links it. ONNX Runtime allows one environment per process,
+  so the library stays loaded after that; the model session (the real
+  memory) is dropped when karaoke turns off.
+- **GPU first**: the WebGPU plugin (Vulkan, Metal or D3D12 through
+  Dawn) runs the model when it finds a GPU: about 3.7 s per 11 s
+  window, almost no CPU and 350 MB of system RAM (VRAM about 2 GB
+  while running). Without a GPU, when a run fails, or when a window
+  takes over 70% of its own length, it switches to the CPU (a quarter
+  of the cores, 2 to 4 threads; about 3.4 s per window on 2 threads,
+  1.3 GB peak). Graph optimization is off: folding SCNet's constants
+  costs gigabytes for no speedup.
+- **Pipeline**: a silent second mpv decodes the whole song to 44.1 kHz
+  s16 stereo (`decode.rs`, about a second for four minutes, temp file
+  `0600`, songs over 30 minutes refused). The model sees 11 s windows
+  (476 frames of a 4096-point STFT, hop 1024, no window function,
+  `1/sqrt(4096)`, centered reflect padding, input normalized by the
+  whole song's mean and deviation) every 8.25 s, crossfaded over 1.1 s
+  (`dsp.rs`). The iSTFT divides by the real frame overlap (3 at a
+  window's first hop, 4 inside). Checked against the reference Python
+  pipeline: 71.9 dB SNR on a whole song (`live_model_separates_a_song`,
+  ignored).
+- **Playback**: mpv plays `yutukaraoke://<job>` (`stream.rs`, a libmpv
+  custom stream): a 4-channel float WAV, channels 1-2 the music (mix
+  minus vocals), 3-4 the vocals. Reads block until their samples are
+  separated (every covering window done), so mpv waits like a slow
+  stream; a seek moves the separation to the new position first
+  (`job.rs`). The `af` stage `@yutukaraoke` (`karaoke_filter`, front
+  of the chain) adds the vocals back at the slider's gain and limits
+  peaks to 0.97 (`alimiter`, 1 ms lookahead): the music alone peaks
+  above the mix. A slider change is an `af-command yutukaraoke volume
+  <g> volume` (live, no re-init). Plain stereo passes the stage
+  unchanged, so the stage stays while karaoke is on.
+- **Toggling mid-song** reloads the song at the same position, through
+  the engine or plain (`loadfile ... start=`), keeping pause; the UI
+  resets `heard_audio` so the EOF net waits for the new audio.
+- **Waiting**: the first window of a new song takes about 5 s (decode
+  plus one model run); the menu says "Preparing" while playback waits.
+  The next queued song is decoded and separated once the current one
+  is done (it starts when its URL is prefetched), so it starts at once.
+- **Cache**: finished vocals go to `data_dir/karaoke/cache/<track
+  id>.vox` (deflate, 20 to 40 MB a song), valid only for the exact
+  decode (sample count and hash), trimmed to 512 MB least recently
+  used first. A song heard again plays karaoke immediately.
+- **Failures** never stop the music: a decode or model failure swaps
+  the song back to plain playback at the same position on the next
+  Tick (`karaoke_check`) and the status says why; a model that cannot
+  load leaves later songs plain too. A failed download shows in the
+  menu; toggling off and on retries. mpv-only like the EQ: rodio and
+  casting keep the choice and say so.
+- **Tests**: unit tests for the framing, windows, WAV header, reader,
+  cache and engine (fake models); `karaoke_stream_remixes_the_vocals_live`
+  (ignored, libmpv: the stream, the stage, the live level and the
+  reload); `live_karaoke_files_download_and_verify` (ignored, network).
 
 ## MPRIS
 

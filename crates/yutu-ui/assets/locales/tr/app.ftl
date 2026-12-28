@@ -348,6 +348,9 @@ np-romaji = Romaji
 np-lyrics-size = Şarkı sözü boyutu
 np-karaoke = Karaoke
 np-karaoke-vocals = Vokal
+np-karaoke-downloading = İndiriliyor %{ $pct }
+np-karaoke-preparing = Hazırlanıyor…
+np-karaoke-failed = Başlatılamadı, yeniden denemek için tekrar açın
 lyrics-translate = Şarkı sözlerini çevir
 lyrics-translate-default = Varsayılan çeviri dili
 lyrics-translate-app-language = Uygulama dili ({ $lang })
@@ -441,6 +444,7 @@ leveling-off = Ses eşitleme kapalı
 leveling-saved = Ses eşitleme kaydedildi (uygulanması için mpv arka ucu gerekir)
 leveling-failed = Ses eşitleme başarısız oldu: { $e }
 karaoke-saved = Karaoke kaydedildi (uygulanması için mpv arka ucu gerekir)
+karaoke-unavailable = Karaoke bu sistemde kullanılamıyor
 karaoke-failed = Karaoke başarısız: { $e }
 
 ## Debug panel (debug-panel feature only)

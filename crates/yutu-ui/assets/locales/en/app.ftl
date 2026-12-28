@@ -348,6 +348,9 @@ np-romaji = Romaji
 np-lyrics-size = Lyrics size
 np-karaoke = Karaoke
 np-karaoke-vocals = Vocals
+np-karaoke-downloading = Downloading { $pct }%
+np-karaoke-preparing = Preparing…
+np-karaoke-failed = Couldn't start, toggle to retry
 lyrics-translate = Translate lyrics
 lyrics-translate-default = Default translation language
 lyrics-translate-app-language = App language ({ $lang })
@@ -444,6 +447,7 @@ leveling-off = Volume leveling off
 leveling-saved = Volume leveling saved (needs the mpv backend to apply)
 leveling-failed = Volume leveling failed: { $e }
 karaoke-saved = Karaoke saved (needs the mpv backend to apply)
+karaoke-unavailable = Karaoke isn't available on this system
 karaoke-failed = Karaoke failed: { $e }
 
 ## Debug panel (debug-panel feature only)

@@ -962,6 +962,17 @@ pub enum Message {
     KaraokeToggled(bool),
     /// Karaoke vocals level `0.0..=1.0` (1 = as mixed), applied live.
     SetKaraokeVocals(f32),
+    /// Karaoke engine download progress (stale generations drop).
+    KaraokeDownloadProgress {
+        gen: u64,
+        done: u64,
+        total: u64,
+    },
+    /// The karaoke engine files are installed (or failed to).
+    KaraokeFilesReady {
+        gen: u64,
+        result: Result<yutu_core::karaoke_assets::KaraokeFiles, String>,
+    },
     SeekPreview(f32),
     SeekRelease,
     ScrobbleToggled(bool),

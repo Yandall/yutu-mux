@@ -36,11 +36,12 @@
 //!   volume"). EQ and leveling share the one property, so the backend
 //!   remembers both halves and always pushes the full chain
 //!   (see [`af_chain_with_leveling`]).
-//! - Karaoke: an optional vocal-lowering stage ([`karaoke_filter`]) at
-//!   the front of the chain. Lead vocals are mixed to the center, so the
-//!   stage lowers the mid (L+R) signal of the vocal band only, keeping
-//!   bass, cymbals and everything panned off center. Its level changes
-//!   live through `af-command` (no chain re-init, no glitch).
+//! - Karaoke (`karaoke` feature): songs play through the separation
+//!   engine ([`crate::karaoke`]) as a 4-channel stream (music pair,
+//!   vocals pair), and a stage at the front of the chain
+//!   ([`karaoke_filter`]) mixes the vocals back in at the slider's
+//!   level. The level changes live through `af-command` (no chain
+//!   re-init, no glitch); a limiter keeps the remix from clipping.
 //! - `load_bytes` spills audio to a temp file (`std::env::temp_dir`) because
 //!   libmpv loads from paths/URLs, not memory; spilled files are removed
 //!   best-effort on `stop`/`Drop`.
@@ -128,39 +129,36 @@ pub fn with_meter(chain: &str) -> String {
     }
 }
 
-/// Karaoke band edges: the mid signal between these is lowered, the
-/// bass and kick below and the cymbals above keep their center.
-pub const KARAOKE_LOW_HZ: u32 = 150;
-pub const KARAOKE_HIGH_HZ: u32 = 8000;
 /// The `af` label of the karaoke stage (target of `af-command`).
 const KARAOKE_LABEL: &str = "yutukaraoke";
 
-/// `stereotools` mid level for a vocals level (`0.0..=1.0`, 1 = as
-/// mixed). Its floor is the filter's own minimum, 1/64 (-36 dB).
+/// Peak the karaoke remix is limited to: music without its vocals can
+/// peak well above the original mix.
+pub const KARAOKE_LIMIT: f64 = 0.97;
+
+/// Vocals gain for a level (`0.0..=1.0`, 1 = as mixed).
 #[must_use]
-pub fn karaoke_mid_level(vocals: f32) -> f64 {
-    let v = if vocals.is_finite() {
-        vocals.clamp(0.0, 1.0)
+pub fn karaoke_gain(vocals: f32) -> f64 {
+    if vocals.is_finite() {
+        f64::from(vocals.clamp(0.0, 1.0))
     } else {
         1.0
-    };
-    f64::from(v).max(1.0 / 64.0)
+    }
 }
 
-/// The karaoke stage: a phase-matched (Linkwitz-Riley) crossover
-/// splits the sound in three bands, `stereotools` lowers the mid
-/// (center) level of the vocal band only, and the bands sum back. At
-/// level 1 the bands sum to the original sound. Lead vocals sit in
-/// the center, so they drop while anything panned off center stays;
-/// mono songs lose the whole vocal band.
+/// The karaoke stage: channels 1-2 of the karaoke stream are the music,
+/// 3-4 the vocals; the vocals come back in at the level's gain and a
+/// limiter catches the peaks. A plain stereo song passes through
+/// unchanged (its extra channels are silent).
 #[must_use]
 pub fn karaoke_filter(vocals: f32) -> String {
     format!(
-        "@{KARAOKE_LABEL}:lavfi=[aformat=channel_layouts=stereo,\
-         acrossover=split={KARAOKE_LOW_HZ}|{KARAOKE_HIGH_HZ}[lo][mid][hi];\
-         [mid]stereotools=mlev={:.6}[v];\
-         [lo][v][hi]amix=inputs=3:normalize=0]",
-        karaoke_mid_level(vocals)
+        "@{KARAOKE_LABEL}:lavfi=[aformat=sample_fmts=flt:channel_layouts=4.0,asplit=2[a][b];\
+         [a]pan=stereo|c0=c0|c1=c1[m];\
+         [b]pan=stereo|c0=c2|c1=c3,volume=volume={:.6}[v];\
+         [m][v]amix=inputs=2:normalize=0,\
+         alimiter=limit={KARAOKE_LIMIT}:level=disabled:attack=1:release=50]",
+        karaoke_gain(vocals)
     )
 }
 
@@ -308,6 +306,22 @@ pub struct MpvBackend {
     meter: AtomicBool,
     /// Karaoke vocals level (`None`: off), the chain's first stage.
     karaoke: Mutex<Option<f32>>,
+    /// The separation engine while karaoke is on.
+    #[cfg(feature = "karaoke")]
+    engine: Mutex<Option<crate::karaoke::KaraokeEngine>>,
+    /// What is loaded, to reload it with or without karaoke.
+    #[cfg(feature = "karaoke")]
+    source: Mutex<Option<Source>>,
+}
+
+/// The loaded song: its plain target (URL or temp file), its track id,
+/// and the karaoke job playing it (if any).
+#[cfg(feature = "karaoke")]
+#[derive(Debug, Clone)]
+struct Source {
+    target: String,
+    key: Option<String>,
+    job: Option<u64>,
 }
 
 /// No Lua in an embedded mpv: it starts one LuaJIT VM and thread per
@@ -358,14 +372,27 @@ impl MpvBackend {
             Ok(())
         })
         .map_err(|e| PlayerError::NoDevice(format!("mpv init failed: {e}")))?;
-        Ok(Self {
+        Ok(Self::from_mpv(mpv))
+    }
+
+    /// Wrap an initialized handle (registers the karaoke stream).
+    fn from_mpv(mpv: libmpv2::Mpv) -> Self {
+        #[cfg(feature = "karaoke")]
+        if let Err(e) = crate::karaoke::stream::register(&mpv) {
+            eprintln!("{e}");
+        }
+        Self {
             mpv,
             temp_files: Mutex::new(Vec::new()),
             eq_chain: Mutex::new(String::new()),
             leveling: AtomicBool::new(false),
             meter: AtomicBool::new(false),
             karaoke: Mutex::new(None),
-        })
+            #[cfg(feature = "karaoke")]
+            engine: Mutex::new(None),
+            #[cfg(feature = "karaoke")]
+            source: Mutex::new(None),
+        }
     }
 
     /// Load a stream URL, replacing the current playlist entry.
@@ -374,12 +401,43 @@ impl MpvBackend {
     /// compromised resolver cannot make the C backend open an attacker host
     /// or a `file://`/`edl://`/`lavf://` protocol URL.
     pub fn load_url(&self, url: &str) -> Result<(), PlayerError> {
+        self.load_url_keyed(url, None)
+    }
+
+    /// [`Self::load_url`] for a known track id (`key`): karaoke caches
+    /// separated vocals under it.
+    pub fn load_url_keyed(&self, url: &str, key: Option<&str>) -> Result<(), PlayerError> {
         if !yutu_core::security::is_allowed_stream_url(url) {
             return Err(PlayerError::Stream("blocked untrusted URL".to_string()));
         }
-        self.mpv
-            .command("loadfile", &[url, "replace"])
-            .map_err(|e| mpv_op_err("loadfile", e))
+        self.load_source(url, key)
+    }
+
+    /// Load a vetted target, through karaoke when it is on.
+    fn load_source(&self, target: &str, key: Option<&str>) -> Result<(), PlayerError> {
+        #[cfg(feature = "karaoke")]
+        {
+            let job = self.karaoke_job_for(target, key);
+            let url = job.map(crate::karaoke::stream::url);
+            self.mpv
+                .command("loadfile", &[url.as_deref().unwrap_or(target), "replace"])
+                .map_err(|e| mpv_op_err("loadfile", e))?;
+            if let Ok(mut slot) = self.source.lock() {
+                *slot = Some(Source {
+                    target: target.to_string(),
+                    key: key.map(str::to_string),
+                    job,
+                });
+            }
+            Ok(())
+        }
+        #[cfg(not(feature = "karaoke"))]
+        {
+            let _ = key;
+            self.mpv
+                .command("loadfile", &[target, "replace"])
+                .map_err(|e| mpv_op_err("loadfile", e))
+        }
     }
 
     /// Load a local file path, replacing the current playlist entry.
@@ -389,6 +447,10 @@ impl MpvBackend {
     /// rejected so a compromised playlist row cannot make libmpv open
     /// arbitrary paths.
     pub fn load_file(&self, path: &str) -> Result<(), PlayerError> {
+        self.load_file_keyed(path, None)
+    }
+
+    fn load_file_keyed(&self, path: &str, key: Option<&str>) -> Result<(), PlayerError> {
         let candidate = std::path::Path::new(path);
         // Reject symlink final components: `is_file` follows them, so an
         // attacker-planted `/tmp/x.media -> /etc/passwd` would otherwise
@@ -407,14 +469,18 @@ impl MpvBackend {
         if !canonical_candidate.is_file() || !canonical_candidate.starts_with(&canonical_temp) {
             return Err(PlayerError::Stream("blocked untrusted file".to_string()));
         }
-        self.mpv
-            .command("loadfile", &[path, "replace"])
-            .map_err(|e| mpv_op_err("loadfile", e))
+        self.load_source(path, key)
     }
 
     /// Load in-memory audio by spilling it to a temp file and loading that.
     /// Spilled files are tracked and removed best-effort on `stop`/`Drop`.
     pub fn load_bytes(&self, bytes: &[u8]) -> Result<(), PlayerError> {
+        self.load_bytes_keyed(bytes, None)
+    }
+
+    /// [`Self::load_bytes`] for a known track id (see
+    /// [`Self::load_url_keyed`]).
+    pub fn load_bytes_keyed(&self, bytes: &[u8], key: Option<&str>) -> Result<(), PlayerError> {
         // Cap in-memory spills: a compromised fetcher must not fill the disk.
         const MAX_SPILL_BYTES: usize = 200 * 1024 * 1024;
         if bytes.len() > MAX_SPILL_BYTES {
@@ -422,7 +488,7 @@ impl MpvBackend {
         }
         let path = spill_temp_bytes(bytes)?;
         let path_str = path.to_string_lossy().into_owned();
-        let result = self.load_file(&path_str);
+        let result = self.load_file_keyed(&path_str, key);
         match result {
             Ok(()) => {
                 if let Ok(mut guard) = self.temp_files.lock() {
@@ -457,6 +523,17 @@ impl MpvBackend {
             .mpv
             .command("stop", &[])
             .map_err(|e| mpv_op_err("stop", e));
+        #[cfg(feature = "karaoke")]
+        {
+            if let Ok(mut slot) = self.source.lock() {
+                *slot = None;
+            }
+            if let Ok(engine) = self.engine.lock() {
+                if let Some(e) = engine.as_ref() {
+                    e.stop();
+                }
+            }
+        }
         self.cleanup_temp_files();
         result
     }
@@ -542,26 +619,9 @@ impl MpvBackend {
         self.meter.load(Ordering::Relaxed)
     }
 
-    /// Karaoke on (`Some(vocals level, 0.0..=1.0)`) or off (`None`),
-    /// keeping the EQ, leveling and analyzer. A level change while it
-    /// is on goes to the running filter (`af-command`, no re-init);
-    /// turning it on or off pushes the whole chain. The state only
-    /// changes once mpv accepted it.
-    pub fn set_karaoke(&self, vocals: Option<f32>) -> Result<(), PlayerError> {
-        let current = self.karaoke();
-        if let (Some(_), Some(v)) = (current, vocals) {
-            let level = format!("{:.6}", karaoke_mid_level(v));
-            let live = self.mpv.command(
-                "af-command",
-                &[KARAOKE_LABEL, "mlev", level.as_str(), "stereotools"],
-            );
-            if live.is_ok() {
-                if let Ok(mut slot) = self.karaoke.lock() {
-                    *slot = Some(v);
-                }
-                return Ok(());
-            }
-        }
+    /// Push the chain with the karaoke stage at `vocals` (`None`:
+    /// without it); the state only changes once mpv accepted it.
+    fn push_karaoke_stage(&self, vocals: Option<f32>) -> Result<(), PlayerError> {
         let eq = self.eq_chain.lock().map(|c| c.clone()).unwrap_or_default();
         let full = Self::full_chain(
             &eq,
@@ -576,6 +636,26 @@ impl MpvBackend {
             *slot = vocals;
         }
         Ok(())
+    }
+
+    /// Change the vocals level (`0.0..=1.0`) while karaoke is on: the
+    /// running filter takes it live (no re-init, no glitch).
+    pub fn set_karaoke_vocals(&self, vocals: f32) -> Result<(), PlayerError> {
+        if self.karaoke().is_none() {
+            return Ok(());
+        }
+        let gain = format!("{:.6}", karaoke_gain(vocals));
+        let live = self.mpv.command(
+            "af-command",
+            &[KARAOKE_LABEL, "volume", gain.as_str(), "volume"],
+        );
+        if live.is_ok() {
+            if let Ok(mut slot) = self.karaoke.lock() {
+                *slot = Some(vocals);
+            }
+            return Ok(());
+        }
+        self.push_karaoke_stage(Some(vocals))
     }
 
     /// The karaoke vocals level, `None` while karaoke is off.
@@ -676,6 +756,173 @@ impl MpvBackend {
             .unwrap_or(false)
     }
 
+    /// Reload what is loaded (as `target`) at the current position,
+    /// keeping the pause state. mpv 0.38 added an index argument
+    /// before the options; older builds take the options third.
+    #[cfg(feature = "karaoke")]
+    fn reload_at(&self, target: &str) -> Result<(), PlayerError> {
+        let start = format!("start={:.3}", self.position_secs());
+        self.mpv
+            .command("loadfile", &[target, "replace", "-1", start.as_str()])
+            .or_else(|_| {
+                self.mpv
+                    .command("loadfile", &[target, "replace", start.as_str()])
+            })
+            .map_err(|e| mpv_op_err("loadfile", e))
+    }
+
+    /// The karaoke job for a new load (`None`: play it plain).
+    #[cfg(feature = "karaoke")]
+    fn karaoke_job_for(&self, target: &str, key: Option<&str>) -> Option<u64> {
+        let engine = self.engine.lock().ok()?;
+        let e = engine.as_ref()?;
+        if e.broken().is_some() {
+            return None;
+        }
+        Some(e.start(target, key).id)
+    }
+
+    /// Turn karaoke on with the downloaded engine files: the stage
+    /// joins the chain and the song playing reloads through the
+    /// engine at the same position. `Ok(true)` when it reloaded.
+    #[cfg(feature = "karaoke")]
+    pub fn karaoke_on(
+        &self,
+        files: crate::karaoke::ModelFiles,
+        cache_dir: Option<PathBuf>,
+        vocals: f32,
+    ) -> Result<bool, PlayerError> {
+        let running = self.engine.lock().map(|e| e.is_some()).unwrap_or(false);
+        if running {
+            self.set_karaoke_vocals(vocals)?;
+            return Ok(false);
+        }
+        self.install_engine(crate::karaoke::KaraokeEngine::new(files, cache_dir), vocals)
+    }
+
+    #[cfg(feature = "karaoke")]
+    fn install_engine(
+        &self,
+        engine: crate::karaoke::KaraokeEngine,
+        vocals: f32,
+    ) -> Result<bool, PlayerError> {
+        self.push_karaoke_stage(Some(vocals))?;
+        if let Ok(mut slot) = self.engine.lock() {
+            *slot = Some(engine);
+        }
+        let Some(src) = self.source.lock().ok().and_then(|s| s.clone()) else {
+            return Ok(false);
+        };
+        if self.is_idle() {
+            return Ok(false);
+        }
+        let Some(job) = self.karaoke_job_for(&src.target, src.key.as_deref()) else {
+            return Ok(false);
+        };
+        self.reload_at(&crate::karaoke::stream::url(job))?;
+        if let Ok(mut slot) = self.source.lock() {
+            *slot = Some(Source {
+                job: Some(job),
+                ..src
+            });
+        }
+        Ok(true)
+    }
+
+    /// Turn karaoke off: the engine and its model go, and a song
+    /// playing through it reloads plain at the same position.
+    /// `Ok(true)` when it reloaded.
+    #[cfg(feature = "karaoke")]
+    pub fn karaoke_off(&self) -> Result<bool, PlayerError> {
+        let engine = self.engine.lock().ok().and_then(|mut e| e.take());
+        let stage = self.push_karaoke_stage(None);
+        drop(engine);
+        let reloaded = self.play_plain()?;
+        stage.map(|()| reloaded)
+    }
+
+    /// Swap a karaoke stream for its plain source (same position).
+    #[cfg(feature = "karaoke")]
+    fn play_plain(&self) -> Result<bool, PlayerError> {
+        let Some(src) = self.source.lock().ok().and_then(|s| s.clone()) else {
+            return Ok(false);
+        };
+        if src.job.is_none() || self.is_idle() {
+            return Ok(false);
+        }
+        // A failed job's reader waits: free it before mpv switches.
+        if let Ok(engine) = self.engine.lock() {
+            if let Some(job) = engine.as_ref().and_then(|e| e.current()) {
+                if Some(job.id) == src.job {
+                    job.retire();
+                }
+            }
+        }
+        self.reload_at(&src.target)?;
+        if let Ok(mut slot) = self.source.lock() {
+            *slot = Some(Source { job: None, ..src });
+        }
+        Ok(true)
+    }
+
+    /// What karaoke is doing ([`crate::karaoke::KaraokeStatus::Idle`]
+    /// while off or nothing plays through it).
+    #[cfg(feature = "karaoke")]
+    #[must_use]
+    pub fn karaoke_status(&self) -> crate::karaoke::KaraokeStatus {
+        use crate::karaoke::KaraokeStatus;
+        let through = self
+            .source
+            .lock()
+            .ok()
+            .and_then(|s| s.as_ref().and_then(|s| s.job))
+            .is_some();
+        let engine = self.engine.lock();
+        match engine.as_ref().ok().and_then(|e| e.as_ref()) {
+            Some(e) if through => e.status(),
+            Some(e) => e
+                .broken()
+                .map_or(KaraokeStatus::Idle, KaraokeStatus::Failed),
+            None => KaraokeStatus::Idle,
+        }
+    }
+
+    /// Poll from the UI clock: a karaoke song whose separation failed
+    /// goes back to plain playback at the same position. Returns the
+    /// error once, when it swapped.
+    #[cfg(feature = "karaoke")]
+    pub fn karaoke_check(&self) -> Option<String> {
+        if let crate::karaoke::KaraokeStatus::Failed(e) = self.karaoke_status() {
+            if self.play_plain().unwrap_or(false) {
+                return Some(e);
+            }
+        }
+        None
+    }
+
+    /// Separate the next queued song ahead of time (karaoke on only).
+    #[cfg(feature = "karaoke")]
+    pub fn karaoke_prepare_url(&self, url: &str, key: Option<&str>) {
+        if !yutu_core::security::is_allowed_stream_url(url) {
+            return;
+        }
+        if let Ok(engine) = self.engine.lock() {
+            if let Some(e) = engine.as_ref().filter(|e| e.broken().is_none()) {
+                e.prepare(url, key);
+            }
+        }
+    }
+
+    /// "GPU" or "CPU" once karaoke's model loaded.
+    #[cfg(feature = "karaoke")]
+    #[must_use]
+    pub fn karaoke_device(&self) -> Option<&'static str> {
+        self.engine
+            .lock()
+            .ok()
+            .and_then(|e| e.as_ref().and_then(|e| e.device()))
+    }
+
     fn cleanup_temp_files(&self) {
         if let Ok(mut guard) = self.temp_files.lock() {
             for path in guard.drain(..) {
@@ -770,14 +1017,8 @@ mod tests {
         mpv.set_property("af", meter_filter().as_str()).unwrap();
         mpv.command("loadfile", &[path.to_str().unwrap(), "replace"])
             .unwrap();
-        let backend = MpvBackend {
-            mpv,
-            temp_files: Mutex::new(Vec::new()),
-            eq_chain: Mutex::new(String::new()),
-            leveling: AtomicBool::new(false),
-            meter: AtomicBool::new(true),
-            karaoke: Mutex::new(None),
-        };
+        let backend = MpvBackend::from_mpv(mpv);
+        backend.meter.store(true, Ordering::Relaxed);
         let mut got = None;
         for _ in 0..30 {
             std::thread::sleep(std::time::Duration::from_millis(100));
@@ -913,17 +1154,13 @@ mod tests {
             format!("{k},loudnorm")
         );
         assert!(k.starts_with("@yutukaraoke:lavfi=["), "{k}");
-        assert!(k.contains("acrossover=split=150|8000"), "{k}");
-        assert!(k.contains("stereotools=mlev=0.250000"), "{k}");
-        assert!(k.ends_with("amix=inputs=3:normalize=0]"), "{k}");
+        assert!(k.contains("channel_layouts=4.0"), "{k}");
+        assert!(k.contains("volume=volume=0.250000[v]"), "{k}");
+        assert!(k.contains("alimiter=limit=0.97:level=disabled"), "{k}");
         assert!(!k.contains(' ') && !k.contains('\n'), "{k}");
-        // Clamped to the filter's own range, never NaN.
-        assert_eq!(karaoke_mid_level(0.0), 1.0 / 64.0);
-        assert_eq!(karaoke_mid_level(2.0), 1.0);
-        assert_eq!(karaoke_mid_level(f32::NAN), 1.0);
-        // The printed floor must not round below the filter's minimum
-        // (mpv then drops the audio altogether).
-        assert!(karaoke_filter(0.0).contains("mlev=0.015625["));
+        assert_eq!(karaoke_gain(-1.0), 0.0);
+        assert_eq!(karaoke_gain(2.0), 1.0);
+        assert_eq!(karaoke_gain(f32::NAN), 1.0);
         // The analyzer stays last, after the karaoke stage.
         let full = MpvBackend::full_chain("", false, true, Some(0.5));
         assert!(full.starts_with("@yutukaraoke:"), "{full}");
@@ -939,98 +1176,137 @@ mod tests {
                 return;
             }
         };
-        backend.set_karaoke(Some(0.2)).expect("karaoke alone");
+        backend
+            .push_karaoke_stage(Some(0.2))
+            .expect("karaoke alone");
         backend.set_leveling(true).expect("leveling keeps karaoke");
         backend
             .apply_eq_preset(&EqPreset::rock())
             .expect("EQ keeps karaoke");
         assert_eq!(backend.karaoke(), Some(0.2));
-        backend.set_karaoke(Some(0.6)).expect("level change");
+        backend.set_karaoke_vocals(0.6).expect("level change");
         assert_eq!(backend.karaoke(), Some(0.6));
-        backend.set_karaoke(None).expect("karaoke off");
+        backend.push_karaoke_stage(None).expect("karaoke off");
         assert_eq!(backend.karaoke(), None);
         assert!(backend.leveling());
     }
 
-    /// Real libmpv (`ao=null`): a centered 100 Hz "bass" and a centered
-    /// 1 kHz "voice". Karaoke at the floor takes the voice down by
-    /// more than 20 dB and keeps the bass; raising the level live
-    /// (`af-command`) brings the voice back.
+    /// Real libmpv end to end, no model: a fake separator calls half of
+    /// every sound vocals, the engine serves the 4-channel stream, and
+    /// mpv (writing PCM instead of playing) remixes it with the vocals
+    /// at 20%: the output is the input at 1 - 0.5 * 0.8 = 60%. Turning
+    /// karaoke off reloads the plain file at the same position.
+    #[cfg(feature = "karaoke")]
     #[test]
     #[ignore = "needs libmpv at runtime"]
-    fn karaoke_lowers_the_center_voice_live() {
-        let rate = 44100u32;
-        let mut data = Vec::new();
-        for i in 0..rate * 6 {
-            let t = i as f32 * std::f32::consts::TAU / rate as f32;
-            let s = (((t * 100.0).sin() + (t * 1000.0).sin()) * 6000.0) as i16;
-            data.extend_from_slice(&s.to_le_bytes());
-            data.extend_from_slice(&s.to_le_bytes());
+    fn karaoke_stream_remixes_the_vocals_live() {
+        use crate::karaoke::{KaraokeEngine, KaraokeStatus, Separator};
+        use std::sync::Arc;
+        struct Half;
+        impl Separator for Half {
+            fn vocals(&mut self, mix: Vec<f32>) -> Result<Vec<f32>, String> {
+                Ok(mix.into_iter().map(|x| x * 0.5).collect())
+            }
+            fn device(&self) -> &'static str {
+                "CPU"
+            }
         }
-        let mut wav = Vec::new();
-        for part in [
-            &b"RIFF"[..],
-            &(36 + data.len() as u32).to_le_bytes(),
-            b"WAVEfmt ",
-            &16u32.to_le_bytes(),
-            &1u16.to_le_bytes(),
-            &2u16.to_le_bytes(),
-            &rate.to_le_bytes(),
-            &(rate * 4).to_le_bytes(),
-            &4u16.to_le_bytes(),
-            &16u16.to_le_bytes(),
-            b"data",
-            &(data.len() as u32).to_le_bytes(),
-            &data,
-        ] {
-            wav.extend_from_slice(part);
-        }
-        let path = std::env::temp_dir().join(format!("yutu-karaoke-{}.wav", std::process::id()));
-        std::fs::write(&path, wav).unwrap();
+        let rate = 44_100usize;
+        let tone: Vec<i16> = (0..rate * 3 * 2)
+            .map(|i| {
+                let t = (i / 2) as f32 * std::f32::consts::TAU / rate as f32;
+                ((t * 440.0).sin() * 8000.0) as i16
+            })
+            .collect();
+        let rms = |x: &[f32]| (x.iter().map(|v| v * v).sum::<f32>() / x.len() as f32).sqrt();
+        let input: Vec<f32> = tone.iter().map(|s| f32::from(*s) / 32768.0).collect();
+        let out_path =
+            std::env::temp_dir().join(format!("yutu-karaoke-out-{}.pcm", std::process::id()));
+        let out_str = out_path.to_string_lossy().into_owned();
         let mpv = libmpv2::Mpv::with_initializer(|init| {
             init.set_option("vo", "null")?;
-            init.set_option("ao", "null")?;
+            init.set_option("ao", "pcm")?;
+            init.set_option("ao-pcm-file", out_str.as_str())?;
+            init.set_option("ao-pcm-waveheader", "no")?;
+            init.set_option("audio-format", "floatp")?;
+            init.set_option("untimed", "yes")?;
             Ok(())
         })
         .unwrap();
-        let backend = MpvBackend {
-            mpv,
-            temp_files: Mutex::new(Vec::new()),
-            eq_chain: Mutex::new(String::new()),
-            leveling: AtomicBool::new(false),
-            meter: AtomicBool::new(true),
-            karaoke: Mutex::new(None),
-        };
-        backend.set_karaoke(Some(0.0)).unwrap();
-        backend
-            .mpv
-            .command("loadfile", &[path.to_str().unwrap(), "replace"])
-            .unwrap();
-        let nearest = |hz: f32| {
-            (0..SPECTRUM_BANDS)
-                .min_by(|&a, &b| {
-                    let d = |i| (spectrum_band_hz(i) / hz).ln().abs();
-                    d(a).total_cmp(&d(b))
-                })
-                .unwrap()
-        };
-        let (low, voice) = (nearest(100.0), nearest(1000.0));
-        let settle = || {
-            std::thread::sleep(std::time::Duration::from_millis(1200));
-            backend.spectrum_db().expect("analyzer metadata")
-        };
-        let cut = settle();
-        backend.set_karaoke(Some(1.0)).unwrap();
-        // The live path: the running filter changed, the chain did not.
-        let af: String = backend.mpv.get_property("af").unwrap();
-        assert!(af.contains("mlev=0.015625["), "{af}");
-        let full = settle();
-        let _ = std::fs::remove_file(&path);
-        assert!(cut[voice] < full[voice] - 20.0, "cut {cut:?} full {full:?}");
-        assert!(
-            (cut[low] - full[low]).abs() < 3.0,
-            "cut {cut:?} full {full:?}"
+        let backend = MpvBackend::from_mpv(mpv);
+        let fixture = tone.clone();
+        let engine = KaraokeEngine::with_parts(
+            Box::new(|_| Ok(Box::new(Half) as Box<dyn Separator>)),
+            Arc::new(move |_: &str| Ok(fixture.clone())),
+            None,
         );
+        backend.install_engine(engine, 0.2).unwrap();
+        backend.load_source("fixture", Some("t1")).unwrap();
+        assert!(backend
+            .source
+            .lock()
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .job
+            .is_some());
+        loop {
+            match backend.mpv.wait_event(10.0) {
+                Some(Ok(libmpv2::events::Event::EndFile(r))) => {
+                    assert_eq!(r, 0, "karaoke stream ended with an error");
+                    break;
+                }
+                Some(Err(e)) => panic!("{e}"),
+                None => panic!("timed out"),
+                _ => {}
+            }
+        }
+        assert_eq!(backend.karaoke_status(), KaraokeStatus::Playing);
+        let bytes = std::fs::read(&out_path).unwrap();
+        let _ = std::fs::remove_file(&out_path);
+        let out: Vec<f32> = bytes
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|b| f32::from_le_bytes(*b))
+            .collect();
+        assert!(
+            out.len() > input.len() * 9 / 10,
+            "{} of {}",
+            out.len(),
+            input.len()
+        );
+        let ratio = rms(&out[rate..]) / rms(&input[rate..]);
+        assert!((ratio - 0.6).abs() < 0.02, "level ratio {ratio}");
+        // The slider goes to the running filter: replay paused, so the
+        // chain is up while the level changes.
+        backend.mpv.set_property("pause", true).unwrap();
+        backend.load_source("fixture", Some("t1")).unwrap();
+        loop {
+            match backend.mpv.wait_event(10.0) {
+                Some(Ok(libmpv2::events::Event::PlaybackRestart)) => break,
+                Some(Err(e)) => panic!("{e}"),
+                None => panic!("timed out"),
+                _ => {}
+            }
+        }
+        backend.set_karaoke_vocals(1.0).unwrap();
+        let af: String = backend.mpv.get_property("af").unwrap();
+        assert!(af.contains("volume=volume=0.200000"), "{af}");
+        assert_eq!(backend.karaoke(), Some(1.0));
+        // Off: the plain file comes back (here the fixture name, which
+        // mpv cannot open, so only the bookkeeping is checked).
+        assert!(backend.karaoke_off().unwrap());
+        assert!(backend
+            .source
+            .lock()
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .job
+            .is_none());
+        assert_eq!(backend.karaoke(), None);
+        let _ = std::fs::remove_file(&out_path);
     }
 
     #[test]

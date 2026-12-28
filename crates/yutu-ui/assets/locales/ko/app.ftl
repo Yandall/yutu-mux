@@ -348,6 +348,9 @@ np-romaji = 로마자
 np-lyrics-size = 가사 크기
 np-karaoke = 노래방
 np-karaoke-vocals = 보컬
+np-karaoke-downloading = 다운로드 중 { $pct }%
+np-karaoke-preparing = 준비 중…
+np-karaoke-failed = 시작하지 못했습니다. 다시 켜서 재시도
 lyrics-translate = 가사 번역
 lyrics-translate-default = 기본 번역 언어
 lyrics-translate-app-language = 앱 언어({ $lang })
@@ -441,6 +444,7 @@ leveling-off = 볼륨 균일화 꺼짐
 leveling-saved = 볼륨 균일화 저장됨 (적용하려면 mpv 백엔드 필요)
 leveling-failed = 볼륨 균일화 실패: { $e }
 karaoke-saved = 노래방 설정을 저장했습니다(적용하려면 mpv 백엔드가 필요합니다)
+karaoke-unavailable = 이 시스템에서는 노래방을 사용할 수 없습니다
 karaoke-failed = 노래방 실패: { $e }
 
 ## Debug panel (debug-panel feature only)

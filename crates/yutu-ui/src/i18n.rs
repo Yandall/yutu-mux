@@ -1272,6 +1272,15 @@ impl Language {
     pub fn np_karaoke_vocals(self) -> String {
         self.tr("np-karaoke-vocals")
     }
+    pub fn np_karaoke_downloading(self, pct: u8) -> String {
+        self.tr_args("np-karaoke-downloading", &[("pct", &pct.to_string())])
+    }
+    pub fn np_karaoke_preparing(self) -> String {
+        self.tr("np-karaoke-preparing")
+    }
+    pub fn np_karaoke_failed(self) -> String {
+        self.tr("np-karaoke-failed")
+    }
     pub fn comments_loading(self) -> String {
         self.tr("comments-loading")
     }
@@ -1930,6 +1939,9 @@ impl Language {
     }
     pub fn karaoke_saved(self) -> String {
         self.tr("karaoke-saved")
+    }
+    pub fn karaoke_unavailable(self) -> String {
+        self.tr("karaoke-unavailable")
     }
     pub fn karaoke_failed(self, e: &str) -> String {
         self.tr_args("karaoke-failed", &[("e", e)])

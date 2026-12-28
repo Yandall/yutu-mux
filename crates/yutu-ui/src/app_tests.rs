@@ -5119,14 +5119,20 @@ fn volume_leveling_toggle_persists() {
 fn karaoke_toggle_and_level_persist() {
     let mut s = test_state();
     assert!(!s.karaoke, "off by default");
-    assert_eq!(s.karaoke_vocals, crate::seek_status::KARAOKE_VOCALS_DEFAULT);
+    assert_eq!(
+        s.karaoke_vocals,
+        crate::karaoke_mode::KARAOKE_VOCALS_DEFAULT
+    );
     let _ = s.update(Message::KaraokeToggled(true));
     let _ = s.update(Message::SetKaraokeVocals(0.35));
     // Out-of-range and non-finite levels never reach the filter.
     let _ = s.update(Message::SetKaraokeVocals(7.0));
     assert_eq!(s.karaoke_vocals, 1.0);
     let _ = s.update(Message::SetKaraokeVocals(f32::NAN));
-    assert_eq!(s.karaoke_vocals, crate::seek_status::KARAOKE_VOCALS_DEFAULT);
+    assert_eq!(
+        s.karaoke_vocals,
+        crate::karaoke_mode::KARAOKE_VOCALS_DEFAULT
+    );
     let _ = s.update(Message::SetKaraokeVocals(0.35));
     // The level saves on the next tick (drags settle first).
     let _ = s.update(Message::Tick(std::time::Instant::now()));
@@ -5172,6 +5178,74 @@ fn now_playing_menu_shows_the_vocals_slider_only_with_karaoke() {
     assert!(!has(&s, "Vocals"), "no level while karaoke is off");
     let _ = s.update(Message::KaraokeToggled(true));
     assert!(has(&s, "Vocals"), "the level shows with karaoke on");
+}
+
+#[test]
+fn karaoke_menu_note_follows_the_download_and_the_engine() {
+    use crate::{KaraokeEngineState, KaraokeSetup};
+    let mut s = test_state();
+    s.queue.push(mk_track("k1", "Song", "A"));
+    s.queue.jump_to(0);
+    let has = |s: &AppState, label: &str| {
+        iced_test::Simulator::with_size(
+            iced::Settings::default(),
+            iced::Size::new(400.0, 1200.0),
+            s.np_menu_card(),
+        )
+        .find(label)
+        .is_ok()
+    };
+    s.karaoke = true;
+    assert_eq!(s.karaoke_note(), None, "nothing to say while idle");
+    s.karaoke_gen = 3;
+    s.karaoke_setup = KaraokeSetup::Downloading {
+        done: 0,
+        total: 200,
+    };
+    // Progress from an older download drops; the current one counts.
+    let _ = s.update(Message::KaraokeDownloadProgress {
+        gen: 2,
+        done: 150,
+        total: 200,
+    });
+    let _ = s.update(Message::KaraokeDownloadProgress {
+        gen: 3,
+        done: 50,
+        total: 200,
+    });
+    assert!(has(&s, "Downloading 25%"));
+    let st = control_call(&mut s, "state").unwrap();
+    assert_eq!(st["karaoke"]["state"], "downloading");
+    let _ = s.update(Message::KaraokeFilesReady {
+        gen: 3,
+        result: Err("karaoke download failed: offline".into()),
+    });
+    assert_eq!(s.karaoke_setup, KaraokeSetup::Failed);
+    assert!(has(&s, "Couldn't start, toggle to retry"));
+    assert_eq!(
+        control_call(&mut s, "state").unwrap()["karaoke"]["state"],
+        "failed"
+    );
+    // Turning it on again is the retry.
+    let _ = s.update(Message::KaraokeToggled(false));
+    let _ = s.update(Message::KaraokeToggled(true));
+    assert_ne!(s.karaoke_setup, KaraokeSetup::Failed);
+    // The engine's own state shows once the files are there.
+    s.karaoke_setup = KaraokeSetup::Idle;
+    s.karaoke_engine = KaraokeEngineState::Preparing;
+    assert!(has(&s, "Preparing…"));
+    assert_eq!(
+        control_call(&mut s, "state").unwrap()["karaoke"]["state"],
+        "preparing"
+    );
+    s.karaoke_engine = KaraokeEngineState::Playing;
+    assert_eq!(s.karaoke_note(), None);
+    s.karaoke = false;
+    assert_eq!(s.karaoke_note(), None);
+    assert_eq!(
+        control_call(&mut s, "state").unwrap()["karaoke"]["state"],
+        "off"
+    );
 }
 
 #[test]
@@ -11412,10 +11486,11 @@ fn layout_snapshots() {
                     // switch on top (npvideo: the Video face, still
                     // buffering).
                     // The options menu with Karaoke on (its Vocals
-                    // slider shows).
+                    // slider shows) while the song is being prepared.
                     if name == "npkaraoke" {
                         s.karaoke = true;
                         s.karaoke_vocals = 0.25;
+                        s.karaoke_engine = crate::KaraokeEngineState::Preparing;
                         let _ = s.update(Message::OpenSelectMenu(SelectMenu::NowPlaying));
                     }
                     if !plain {

@@ -78,7 +78,7 @@ impl AudioOut {
             Self::Rodio(_) => Err("progressive streaming needs the mpv backend".into()),
             #[cfg(feature = "mpv")]
             Self::Mpv(a) => a
-                .load_url(url)
+                .load_url_keyed(url, Some(&track.id))
                 .and_then(|()| a.play())
                 .map_err(|e| e.to_string()),
             #[cfg(feature = "cast")]
@@ -103,7 +103,7 @@ impl AudioOut {
             Self::Rodio(a) => a.play_bytes(bytes).map_err(|e| e.to_string()),
             #[cfg(feature = "mpv")]
             Self::Mpv(a) => a
-                .load_bytes(&bytes)
+                .load_bytes_keyed(&bytes, Some(&track.id))
                 .and_then(|()| a.play())
                 .map_err(|e| e.to_string()),
             #[cfg(feature = "cast")]
@@ -292,17 +292,85 @@ impl AudioOut {
         }
     }
 
-    /// Karaoke (vocals lowered to a level, `None` off) is an mpv filter
-    /// stage like the EQ: rodio has none.
-    pub(crate) fn set_karaoke(&self, vocals: Option<f32>) -> Result<(), String> {
-        #[cfg(not(feature = "mpv"))]
+    /// Karaoke on with the downloaded engine files (mpv only: the
+    /// separated stream and its filter stage). `Ok(true)` when the
+    /// playing song reloaded through it.
+    #[cfg(feature = "karaoke")]
+    pub(crate) fn karaoke_on(
+        &self,
+        files: yutu_core::karaoke_assets::KaraokeFiles,
+        cache_dir: std::path::PathBuf,
+        vocals: f32,
+    ) -> Result<bool, String> {
+        match self {
+            Self::Mpv(a) => a
+                .karaoke_on(
+                    yutu_player::karaoke::ModelFiles {
+                        runtime: files.runtime,
+                        gpu_plugin: files.gpu_plugin,
+                        model: files.model,
+                    },
+                    Some(cache_dir),
+                    vocals,
+                )
+                .map_err(|e| e.to_string()),
+            _ => Err("karaoke needs the mpv backend (libmpv)".into()),
+        }
+    }
+
+    /// Karaoke off (engine and model freed). `Ok(true)` when the
+    /// playing song reloaded plain.
+    pub(crate) fn karaoke_off(&self) -> Result<bool, String> {
+        match self {
+            #[cfg(feature = "karaoke")]
+            Self::Mpv(a) => a.karaoke_off().map_err(|e| e.to_string()),
+            _ => Ok(false),
+        }
+    }
+
+    /// The vocals level, live.
+    pub(crate) fn set_karaoke_vocals(&self, vocals: f32) -> Result<(), String> {
         let _ = vocals;
         match self {
-            Self::Rodio(_) => Err("karaoke needs the mpv backend (libmpv)".into()),
-            #[cfg(feature = "mpv")]
-            Self::Mpv(a) => a.set_karaoke(vocals).map_err(|e| e.to_string()),
-            #[cfg(feature = "cast")]
-            Self::Cast(_) => Err("karaoke is not available while casting".into()),
+            #[cfg(feature = "karaoke")]
+            Self::Mpv(a) => a.set_karaoke_vocals(vocals).map_err(|e| e.to_string()),
+            _ => Ok(()),
+        }
+    }
+
+    /// A karaoke song whose separation failed goes back to plain
+    /// playback; returns the error once, when it did.
+    pub(crate) fn karaoke_check(&self) -> Option<String> {
+        match self {
+            #[cfg(feature = "karaoke")]
+            Self::Mpv(a) => a.karaoke_check(),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn karaoke_state(&self) -> crate::KaraokeEngineState {
+        use crate::KaraokeEngineState as S;
+        match self {
+            #[cfg(feature = "karaoke")]
+            Self::Mpv(a) => {
+                use yutu_player::karaoke::KaraokeStatus;
+                match a.karaoke_status() {
+                    KaraokeStatus::Idle => S::Idle,
+                    KaraokeStatus::Preparing => S::Preparing,
+                    KaraokeStatus::Playing => S::Playing,
+                    KaraokeStatus::Failed(_) => S::Failed,
+                }
+            }
+            _ => S::Idle,
+        }
+    }
+
+    /// Separate an upcoming song ahead of time.
+    pub(crate) fn karaoke_prepare(&self, url: &str, track_id: &str) {
+        let _ = (url, track_id);
+        #[cfg(feature = "karaoke")]
+        if let Self::Mpv(a) = self {
+            a.karaoke_prepare_url(url, Some(track_id));
         }
     }
 

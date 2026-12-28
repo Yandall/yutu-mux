@@ -19,9 +19,18 @@ libmpv2 = { version = "6", optional = true, default-features = false }
 libmpv2-sys = { version = "4", optional = true }
 # Video frames are shared with the UI without copies.
 bytes = "1"
+# Karaoke vocal separation (SCNet): ONNX Runtime loaded with dlopen
+# from the downloaded engine files (`load-dynamic`: nothing linked,
+# nothing fetched at build time), its STFT, and the separated-vocals
+# cache compression (flate2 already in the tree).
+ort = { version = "=2.0.0-rc.15", optional = true, default-features = false, features = ["std", "load-dynamic", "api-24"] }
+realfft = { version = "=3.5.1", optional = true }
+flate2 = { version = "=1.1.10", optional = true }
 
 [features]
 mpv = ["dep:libmpv2", "dep:libmpv2-sys"]
+# Karaoke: vocals separated live by an ML model (needs mpv).
+karaoke = ["mpv", "dep:ort", "dep:realfft", "dep:flate2"]
 
 [dev-dependencies]
 yutu-core = { path = "../yutu-core", features = ["test-fixtures"] }

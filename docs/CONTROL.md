@@ -67,7 +67,7 @@ yutu-mux ctl home chip relax             # pick a home mood chip (off: plain fee
 yutu-mux ctl hide-explicit on            # hide songs marked explicit (E)
 yutu-mux ctl discord on                  # show the song on your Discord profile
 yutu-mux ctl log-volume on               # logarithmic volume slider
-yutu-mux ctl karaoke on                  # lower the vocals (mpv only)
+yutu-mux ctl karaoke on                  # lower the vocals (mpv only; state: `ctl state` karaoke.state)
 yutu-mux ctl karaoke vocals 0.2          # karaoke vocals level (0 = lowest, 1 = as mixed)
 yutu-mux ctl autoplay off                # no related songs after the queue
 yutu-mux ctl to-autoplay dQw4w9WgXcQ     # move a queued song to the top of autoplay

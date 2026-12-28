@@ -408,6 +408,9 @@ np-romaji = Romaji
 np-lyrics-size = Taille des paroles
 np-karaoke = Karaoké
 np-karaoke-vocals = Voix
+np-karaoke-downloading = Téléchargement { $pct } %
+np-karaoke-preparing = Préparation…
+np-karaoke-failed = Échec du démarrage, réactivez pour réessayer
 lyrics-translate = Traduire les paroles
 lyrics-translate-default = Langue de traduction par défaut
 lyrics-translate-app-language = Langue de l’app ({ $lang })
@@ -504,6 +507,7 @@ leveling-off = Normalisation du volume désactivée
 leveling-saved = Normalisation du volume enregistrée (nécessite le moteur mpv pour s’appliquer)
 leveling-failed = Échec de la normalisation du volume : { $e }
 karaoke-saved = Karaoké enregistré (nécessite le moteur mpv pour s'appliquer)
+karaoke-unavailable = Le karaoké n'est pas disponible sur ce système
 karaoke-failed = Échec du karaoké : { $e }
 
 ## Debug panel (debug-panel feature only)

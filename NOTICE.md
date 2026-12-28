@@ -71,6 +71,19 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
   SHA-256) only when the user turns romaji on, and unpacks it into its
   data dir (`romaji/`), where the dictionary's own NOTICE.txt is kept.
 
+## Runtime data: karaoke engine (MIT, downloaded on demand)
+
+- Karaoke runs the SCNet vocal separation model (Tong et al., 2024;
+  int8 ONNX export by audiojs, MIT) on ONNX Runtime 1.32.0 and its
+  WebGPU plugin 0.6.0 (Microsoft, MIT; the plugin bundles Google's Dawn,
+  BSD-3-Clause, and on Windows Microsoft's DirectX shader compiler and
+  D3D12 redistributables). None of it is bundled or linked: the app
+  downloads the files (pinned SHA-256) only when the user turns
+  karaoke on, into its data dir (`karaoke/`), and loads the runtime
+  with `dlopen` while karaoke runs.
+- Rust crates: `ort` (MIT OR Apache-2.0), `realfft` / `rustfft` (MIT
+  OR Apache-2.0).
+
 ## Runtime sidecar: yt-dlp (Unlicense, unlinked)
 
 - `yt-dlp` is invoked as an external subprocess (`--get-url` for

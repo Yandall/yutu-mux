@@ -86,8 +86,11 @@ impl AppState {
             eq_enabled: true,
             volume_leveling: false,
             karaoke: false,
-            karaoke_vocals: crate::seek_status::KARAOKE_VOCALS_DEFAULT,
+            karaoke_vocals: crate::karaoke_mode::KARAOKE_VOCALS_DEFAULT,
             karaoke_saved: None,
+            karaoke_setup: crate::KaraokeSetup::Idle,
+            karaoke_gen: 0,
+            karaoke_engine: crate::KaraokeEngineState::Idle,
             log_volume: false,
             window_backdrop: yutu_core::backdrop::WindowBackdrop::Off,
             backdrop_asked: None,
@@ -641,13 +644,6 @@ impl AppState {
                 state.karaoke_vocals = (f32::from(pct.min(100)) / 100.0).clamp(0.0, 1.0);
             }
             state.karaoke_saved = Some((state.karaoke, state.karaoke_vocals));
-            if state.karaoke {
-                if let Some(audio) = &state.audio {
-                    if audio.supports_eq() {
-                        let _ = audio.set_karaoke(Some(state.karaoke_vocals));
-                    }
-                }
-            }
             state.log_volume = store.get_pref("log_volume").unwrap_or(None).as_deref() == Some("1");
             state.window_backdrop = store
                 .get_pref("window_backdrop")
@@ -779,6 +775,11 @@ impl AppState {
         // Better Lyrics' browser check, hidden, so the first song finds
         // the full catalog ready.
         init.push(state.better_lyrics_boot_task());
+        // Karaoke kept on: the engine starts (or finishes downloading)
+        // now, so the first song already plays through it.
+        if state.karaoke {
+            init.push(state.apply_karaoke());
+        }
         (state, iced::Task::batch(init))
     }
 

@@ -101,14 +101,20 @@ pub struct AppState {
     /// Volume leveling (persisted pref, default off): an mpv loudness
     /// stage after the EQ so every song plays near one loudness.
     pub volume_leveling: bool,
-    /// Karaoke (persisted pref, default off): an mpv stage that lowers
-    /// the centered vocals to [`Self::karaoke_vocals`].
+    /// Karaoke (persisted pref, default off): songs play with their
+    /// vocals separated and lowered to [`Self::karaoke_vocals`].
     pub karaoke: bool,
     /// Karaoke vocals level `0.0..=1.0` (1 = as mixed).
     pub karaoke_vocals: f32,
     /// Last persisted karaoke pair: the Tick saver writes on change, so
     /// slider drags settle without a write per step.
     pub karaoke_saved: Option<(bool, f32)>,
+    /// Karaoke engine download (first enable).
+    pub(crate) karaoke_setup: crate::KaraokeSetup,
+    /// Download generation (stale progress drops).
+    pub(crate) karaoke_gen: u64,
+    /// What the engine does for the song playing (polled on Tick).
+    pub(crate) karaoke_engine: crate::KaraokeEngineState,
     /// Logarithmic volume slider (`log_volume` pref, off by default):
     /// equal slider steps are equal dB steps on local output.
     pub log_volume: bool,
