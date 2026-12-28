@@ -392,7 +392,11 @@ fn work(shared: &Shared) {
         let started = Instant::now();
         let on_gpu = m.device() == "GPU";
         match m.vocals(&left, &right) {
-            Ok((l, r)) => {
+            Ok((mut l, mut r)) => {
+                // Over the window's audio only (not its zero padding).
+                let len = job.window_len(k).min(l.len()).min(r.len());
+                dsp::protect_low_end(&mut l[..len]);
+                dsp::protect_low_end(&mut r[..len]);
                 job.commit(k, &l, &r);
                 if on_gpu && started.elapsed() > GPU_TOO_SLOW {
                     eprintln!("karaoke: the GPU is too slow, using the CPU");
@@ -499,7 +503,7 @@ mod tests {
 
     fn tone(frames: usize) -> Vec<i16> {
         (0..frames * 2)
-            .map(|i| (((i / 2) as f32 * 0.02).sin() * 9000.0) as i16)
+            .map(|i| (((i / 2) as f32 * 0.2).sin() * 9000.0) as i16)
             .collect()
     }
 
@@ -535,13 +539,15 @@ mod tests {
         wait_for("never separated", || job.complete());
         let mix = tone(frames);
         let mean = job.lock().stats.unwrap().0;
-        // Around the first seam (where windows crossfade) and the ends.
+        // Around the first seam (where windows crossfade) and the ends
+        // (past the low-end filter's few-millisecond settling where the
+        // tone starts abruptly; real songs start from silence).
         for f in [
-            0,
+            dsp::SAMPLE_RATE / 20,
             dsp::STEP + 5,
             dsp::STEP + dsp::FADE / 2,
             SEG - 3,
-            frames - 1,
+            frames - dsp::SAMPLE_RATE / 20,
         ] {
             let s = frame_at(&job, f as u64, &mut Blend::default());
             let m = f32::from(mix[f * 2]) / 32768.0;
@@ -559,7 +565,9 @@ mod tests {
     fn the_prepared_song_is_reused_and_cached() {
         let dir = std::env::temp_dir().join(format!("yutu-karaoke-engine-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        let e = engine(1000, Some(dir.clone()));
+        // One second: long enough for the low-end filter to settle.
+        const SONG: usize = dsp::SAMPLE_RATE;
+        let e = engine(SONG, Some(dir.clone()));
         let first = e.start("a", Some("trackA")).unwrap();
         e.prepare("b", Some("trackB"));
         wait_for("current song never separated", || first.complete());
@@ -572,14 +580,14 @@ mod tests {
         drop(e);
         let e2 = KaraokeEngine::with_parts(
             Box::new(|_| Err("model never needed".into())),
-            decoder(1000),
+            decoder(SONG),
             work_dir(),
             Some(dir.clone()),
         );
         let again = e2.start("a2", Some("trackA")).unwrap();
         wait_for("cache not used", || again.complete());
-        let s = frame_at(&again, 500, &mut Blend::default());
-        let m = f32::from(tone(1000)[1000]) / 32768.0;
+        let s = frame_at(&again, SONG as u64 / 2, &mut Blend::default());
+        let m = f32::from(tone(SONG)[SONG]) / 32768.0;
         let mean = again.lock().stats.unwrap().0;
         assert!((s[2] - (m - mean) * 0.5).abs() < 1e-3, "{s:?}");
         let _ = std::fs::remove_dir_all(&dir);

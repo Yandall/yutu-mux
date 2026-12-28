@@ -10,7 +10,9 @@ use std::path::{Path, PathBuf};
 
 /// Disk budget for cached vocals (a four minute song takes 20 to 40 MB).
 pub const CACHE_CAP_BYTES: u64 = 512 * 1024 * 1024;
-const MAGIC: &[u8; 8] = b"YUTUVOX1";
+/// Bumped whenever the stored vocals change meaning (2: low end
+/// protected, [`super::dsp::LOW_END_HZ`]).
+const MAGIC: &[u8; 8] = b"YUTUVOX2";
 
 fn file_for(dir: &Path, key: &str) -> Option<PathBuf> {
     // Track ids are short URL-safe tokens; anything else is not cached.

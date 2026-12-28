@@ -400,6 +400,13 @@ impl Job {
         }
     }
 
+    /// Samples of song audio in window `k` (the rest is padding).
+    #[must_use]
+    pub fn window_len(&self, k: usize) -> usize {
+        let (start, end) = self.lock().plan.range(k);
+        end - start
+    }
+
     /// Window `k`'s normalized input, zero-padded to [`PADDED`].
     #[must_use]
     pub fn input(&self, k: usize) -> (Vec<f32>, Vec<f32>) {

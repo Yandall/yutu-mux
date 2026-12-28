@@ -160,6 +160,12 @@ and opens a Vocals page with the slider, like Translate's language), prefs `kara
   window's first hop, 4 inside). Checked against the reference Python
   pipeline: 71.9 dB SNR on a whole song (`live_model_separates_a_song`,
   ignored).
+- **Low end protected**: each separated window's vocals go through a
+  zero-phase 100 Hz high-pass (`protect_low_end`, a 2nd-order
+  Butterworth run both ways over the window's audio) before they are
+  stored, so bass and kick (almost never singing) always play as in
+  the original whatever the model made of them. The cache format is
+  `YUTUVOX2` (older files miss and are separated again).
 - **Playback**: mpv plays `yutukaraoke://<job>` (`stream.rs`, a libmpv
   custom stream): a 4-channel float WAV, channels 1-2 the music (mix
   minus vocals), 3-4 the vocals. Reads wait only for the decoder, never

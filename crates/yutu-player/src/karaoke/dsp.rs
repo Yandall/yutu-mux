@@ -195,6 +195,43 @@ impl Spectrum {
     }
 }
 
+/// Below this the separated vocals are dropped: bass and kick (almost
+/// never singing) always play as in the original, whatever the model
+/// made of them.
+pub const LOW_END_HZ: f32 = 100.0;
+
+/// Keep only the vocals above [`LOW_END_HZ`]: a 2nd-order Butterworth
+/// high-pass run forward then backward (zero phase, so the low part
+/// left in the music lines up with the mix exactly).
+pub fn protect_low_end(x: &mut [f32]) {
+    let w = std::f32::consts::TAU * LOW_END_HZ / SAMPLE_RATE as f32;
+    let (sin, cos) = w.sin_cos();
+    let alpha = sin / std::f32::consts::SQRT_2;
+    let a0 = 1.0 + alpha;
+    let b0 = (1.0 + cos) / 2.0 / a0;
+    let b1 = -(1.0 + cos) / a0;
+    let b2 = b0;
+    let a1 = -2.0 * cos / a0;
+    let a2 = (1.0 - alpha) / a0;
+    // Each pass starts settled on its first sample (a high-pass of a
+    // constant is 0), so an edge that starts off zero does not ring.
+    let pass = |x: &mut dyn Iterator<Item = &mut f32>| {
+        let mut x = x.peekable();
+        let first = x.peek().map_or(0.0, |s| **s);
+        let (mut x1, mut x2, mut y1, mut y2) = (first, first, 0.0f32, 0.0f32);
+        for s in x {
+            let y = b0 * *s + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
+            x2 = x1;
+            x1 = *s;
+            y2 = y1;
+            y1 = y;
+            *s = y;
+        }
+    };
+    pass(&mut x.iter_mut());
+    pass(&mut x.iter_mut().rev());
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -296,5 +333,34 @@ mod tests {
             assert!((spec[t] - 64.0).abs() < 1e-3, "frame {t}: {}", spec[t]);
             assert!(spec[FRAMES + t].abs() < 1e-3);
         }
+    }
+
+    #[test]
+    fn the_low_end_stays_with_the_music() {
+        let tone = |hz: f32| -> Vec<f32> {
+            (0..SAMPLE_RATE)
+                .map(|i| (std::f32::consts::TAU * hz * i as f32 / SAMPLE_RATE as f32).sin())
+                .collect()
+        };
+        let rms = |x: &[f32]| (x.iter().map(|v| v * v).sum::<f32>() / x.len() as f32).sqrt();
+        let mid = SAMPLE_RATE / 4..SAMPLE_RATE * 3 / 4;
+        // A 40 Hz bass line mostly leaves the vocals.
+        let mut bass = tone(40.0);
+        protect_low_end(&mut bass);
+        assert!(
+            rms(&bass[mid.clone()]) < 0.04,
+            "{}",
+            rms(&bass[mid.clone()])
+        );
+        // A voice at 1 kHz passes untouched, in phase.
+        let voice = tone(1000.0);
+        let mut v = voice.clone();
+        protect_low_end(&mut v);
+        let err = v[mid.clone()]
+            .iter()
+            .zip(&voice[mid])
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0f32, f32::max);
+        assert!(err < 0.01, "{err}");
     }
 }
