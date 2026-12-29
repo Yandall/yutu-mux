@@ -89,3 +89,8 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 - `yt-dlp` is invoked as an external subprocess (`--get-url` for
   streaming resolution, `-o -` memory-only fetch fallback). It is never
   linked, so it has no license contagion. Not bundled in releases.
+
+## Inspiration: Aeri
+
+- [Aeri](https://github.com/grapedjuice/aeri), another native YouTube Music
+  app written in Rust, was used as inspiration.

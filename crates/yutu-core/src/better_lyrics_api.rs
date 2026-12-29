@@ -22,6 +22,7 @@ use std::path::Path;
 use std::path::PathBuf;
 
 use crate::better_lyrics::unison_to_result;
+use crate::helper_answer::HelperAnswer;
 use crate::lyrics_providers::{LyricLine, LyricWord, LyricsResult};
 
 /// The API's base URL.
@@ -154,24 +155,18 @@ impl std::fmt::Debug for CheckOutcome {
     }
 }
 
-/// The helper's answer: its last non-empty stdout line is
-/// `token <t>`, `interactive` or `failed <reason>`.
+/// The helper's answer, or `None` when it left none.
 pub fn parse_check_output(out: &[u8]) -> Option<CheckOutcome> {
-    if out.len() as u64 >= MAX_CHECK_OUTPUT {
-        return None;
+    let answer = HelperAnswer::read(out, MAX_CHECK_OUTPUT)?;
+    match answer.result() {
+        "passed" => answer
+            .text("token")
+            .filter(|t| !t.contains(char::is_whitespace))
+            .map(|t| CheckOutcome::Token(t.to_string())),
+        "needs-person" => Some(CheckOutcome::Interactive),
+        "error" => Some(CheckOutcome::Failed(answer.why())),
+        _ => None,
     }
-    let text = std::str::from_utf8(out).ok()?;
-    let line = text.lines().rev().find(|l| !l.trim().is_empty())?.trim();
-    if let Some(t) = line.strip_prefix("token ") {
-        let t = t.trim();
-        return (!t.is_empty() && !t.contains(char::is_whitespace))
-            .then(|| CheckOutcome::Token(t.to_string()));
-    }
-    if line == "interactive" {
-        return Some(CheckOutcome::Interactive);
-    }
-    line.strip_prefix("failed ")
-        .map(|e| CheckOutcome::Failed(e.trim().to_string()))
 }
 
 /// Run the helper's hidden check and wait for it (blocking; the helper
@@ -956,22 +951,27 @@ mod tests {
     }
 
     #[test]
-    fn check_answers_parse_like_the_sign_in_window() {
+    fn reads_each_check_answer() {
         assert_eq!(
-            parse_check_output(b"noise\ntoken 0.abc_DEF\n"),
+            parse_check_output(br#"{"result":"passed","token":"0.abc_DEF"}"#),
             Some(CheckOutcome::Token("0.abc_DEF".into()))
         );
         assert_eq!(
-            parse_check_output(b"interactive\n"),
+            parse_check_output(br#"{"result":"needs-person"}"#),
             Some(CheckOutcome::Interactive)
         );
         assert_eq!(
-            parse_check_output(b"failed the check timed out\n"),
-            Some(CheckOutcome::Failed("the check timed out".into()))
+            parse_check_output(br#"{"result":"error","why":"timed out"}"#),
+            Some(CheckOutcome::Failed("timed out".into()))
         );
-        assert_eq!(parse_check_output(b"token \n"), None);
-        assert_eq!(parse_check_output(b"token a b\n"), None);
-        assert_eq!(parse_check_output(b""), None);
+        for bad in [
+            &br#"{"result":"passed"}"#[..],
+            br#"{"result":"passed","token":"a b"}"#,
+            br#"{"result":"closed"}"#,
+            b"",
+        ] {
+            assert_eq!(parse_check_output(bad), None);
+        }
         assert!(!format!("{:?}", CheckOutcome::Token("secret".into())).contains("secret"));
     }
 
@@ -984,7 +984,7 @@ mod tests {
         // Answers only when asked for the check.
         crate::test_exec::write_executable(
             &fake,
-            "#!/bin/sh\n[ \"$1\" = --lyrics-check ] && echo 'token t0k' || echo 'failed wrong mode'\n",
+            "#!/bin/sh\n[ \"$1\" = --lyrics-check ] && echo '{\"result\":\"passed\",\"token\":\"t0k\"}' || echo '{\"result\":\"error\"}'\n",
         );
         assert_eq!(run_check(&fake), CheckOutcome::Token("t0k".into()));
         let quits = dir.join("quits");

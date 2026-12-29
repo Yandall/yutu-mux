@@ -15,6 +15,8 @@ use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
+use crate::helper_answer::HelperAnswer;
+
 /// The helper's file name (`.exe` on Windows).
 pub const HELPER_NAME: &str = if cfg!(windows) {
     "yutu-mux-login.exe"
@@ -122,26 +124,19 @@ pub fn run(helper: &Path, title: &str) -> Outcome {
     }
 }
 
-/// The helper's answer from its stdout: the last non-empty line is
-/// `cookie <header>`, `cancelled` or `failed <reason>`. `None` for
-/// anything else (a crash, a cut-off write). A header goes through
-/// [`crate::CookieAuth`]'s own checks later; here it only has to be
-/// non-empty.
+/// The helper's answer, or `None` when it left none (a crash, a cut-off
+/// write). The cookies go through [`crate::CookieAuth`]'s own checks
+/// later; here they only have to be there.
 pub fn parse_output(out: &[u8]) -> Option<Outcome> {
-    if out.len() as u64 >= MAX_STDOUT_BYTES {
-        return None;
+    let answer = HelperAnswer::read(out, MAX_STDOUT_BYTES)?;
+    match answer.result() {
+        "signed-in" => answer
+            .text("cookies")
+            .map(|c| Outcome::Signed(c.to_owned())),
+        "closed" => Some(Outcome::Cancelled),
+        "error" => Some(Outcome::Failed(answer.why())),
+        _ => None,
     }
-    let text = std::str::from_utf8(out).ok()?;
-    let line = text.lines().rev().find(|l| !l.trim().is_empty())?.trim();
-    if let Some(header) = line.strip_prefix("cookie ") {
-        let header = header.trim();
-        return (!header.is_empty()).then(|| Outcome::Signed(header.to_owned()));
-    }
-    if line == "cancelled" {
-        return Some(Outcome::Cancelled);
-    }
-    line.strip_prefix("failed ")
-        .map(|e| Outcome::Failed(e.trim().to_owned()))
 }
 
 #[cfg(test)]
@@ -149,34 +144,31 @@ mod tests {
     use super::*;
 
     #[test]
-    fn reads_the_last_line_of_each_answer() {
+    fn reads_each_answer() {
+        let signed = br#"{"result":"signed-in","cookies":"SID=a; SAPISID=b"}"#;
         assert_eq!(
-            parse_output(b"cookie SID=a; SAPISID=b\n"),
+            parse_output(signed),
             Some(Outcome::Signed("SID=a; SAPISID=b".into()))
         );
-        assert_eq!(parse_output(b"cancelled\n"), Some(Outcome::Cancelled));
         assert_eq!(
-            parse_output(b"failed could not start the system web view\n"),
-            Some(Outcome::Failed(
-                "could not start the system web view".into()
-            ))
-        );
-        // Stray output before the answer (a library's banner) is ignored.
-        assert_eq!(
-            parse_output(b"Gtk warning\ncancelled\n\n"),
+            parse_output(br#"{"result":"closed"}"#),
             Some(Outcome::Cancelled)
+        );
+        assert_eq!(
+            parse_output(br#"{"result":"error","why":"no web view"}"#),
+            Some(Outcome::Failed("no web view".into()))
         );
     }
 
     #[test]
-    fn junk_and_cut_off_answers_are_not_sessions() {
+    fn incomplete_answers_are_not_sessions() {
         assert_eq!(parse_output(b""), None);
-        assert_eq!(parse_output(b"cookie \n"), None);
-        assert_eq!(parse_output(b"cookie"), None);
-        assert_eq!(parse_output(b"something else"), None);
-        assert_eq!(parse_output(&[0xff, 0xfe]), None);
-        let huge = vec![b'a'; MAX_STDOUT_BYTES as usize];
-        assert_eq!(parse_output(&huge), None);
+        assert_eq!(parse_output(br#"{"result":"signed-in"}"#), None);
+        assert_eq!(
+            parse_output(br#"{"result":"signed-in","cookies":" "}"#),
+            None
+        );
+        assert_eq!(parse_output(br#"{"result":"passed","token":"t"}"#), None);
     }
 
     #[test]
@@ -195,7 +187,7 @@ mod tests {
         // checked too.
         crate::test_exec::write_executable(
             &fake,
-            "#!/bin/sh\necho noise\necho \"cookie SAPISID=$2\"\n",
+            "#!/bin/sh\necho noise\necho \"{\\\"result\\\":\\\"signed-in\\\",\\\"cookies\\\":\\\"SAPISID=$2\\\"}\"\n",
         );
         assert_eq!(run(&fake, "x"), Outcome::Signed("SAPISID=x".into()));
         let no_engine = dir.join("no-engine");

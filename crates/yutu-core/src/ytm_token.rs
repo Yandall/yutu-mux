@@ -71,7 +71,7 @@ const BLOCK_PAGE_MARKER: &str = "Sorry, YouTube Music is not optimised for your 
 pub const RATE_LIMITED: &str = "YouTube is rate-limiting this network";
 
 /// How long a page-read identity (visitor ID, client version) is
-/// reused before reading the page again (same as ytm-rs).
+/// reused before reading the page again.
 pub const WEB_TTL_SECS: u64 = 24 * 3600;
 
 /// How long page reads rest after Google's "unusual traffic" answer:
@@ -79,8 +79,8 @@ pub const WEB_TTL_SECS: u64 = 24 * 3600;
 pub const BLOCKED_REST_SECS: u64 = 60;
 
 /// Accepts YouTube's cookie consent, so the anonymous page read gets
-/// the real page instead of the consent interstitial (same value
-/// ytm-rs and yt-dlp send).
+/// the real page instead of the consent interstitial (the value
+/// yt-dlp sends).
 const CONSENT_COOKIE: &str = "SOCS=CAISAiAD";
 
 /// Cache file name inside [`crate::set_cache_dir`].

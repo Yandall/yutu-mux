@@ -15,6 +15,7 @@ pub mod cookie_refresh;
 #[cfg(feature = "innertube")]
 pub mod direct_player;
 pub mod discovery;
+mod helper_answer;
 pub mod history;
 #[cfg(feature = "innertube")]
 pub mod innertube;
