@@ -8,8 +8,8 @@ Cookie sessions, Sign in with Google, session refresh. Read before changing this
   legacy saved sessions only). **Sign in with Google** is the main
   login path: the `yutu-mux-login` helper opens Google's page in the
   system webview (incognito), and once music.youtube.com has a
-  `SAPISID` it prints `cookie <header>` (else `cancelled` /
-  `failed <why>`) on stdout, the only channel the session travels on
+  `SAPISID` it prints one JSON line on stdout (`signed-in` with the
+  cookies, `closed` or `error`; `helper_answer.rs`), the only channel the session travels on
   (never argv/env/file; helper stderr dropped). The app finds it beside
   its own exe (then absolute `PATH`), never links a web engine itself
   (the UI stays pure Iced) and, without it, says the window is not
