@@ -34,6 +34,8 @@
 
 ### Changed
 
+- Music videos show a loading spinner while they catch up after you jump
+  to another part of the song (#270).
 - The queue uses its full width, and Autoplay songs have dividers too (#268).
 - Now Playing: Related, Comments and Up next reach the right edge
   instead of being cut by a wide margin (#268).

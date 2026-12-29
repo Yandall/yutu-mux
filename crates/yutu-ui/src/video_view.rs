@@ -217,6 +217,9 @@ pub(crate) struct VideoUi {
     /// Song (and quality) whose stream is being resolved.
     pub(crate) resolving: Option<(String, u32)>,
     pub(crate) loaded: Option<LoadedVideo>,
+    /// Since when the open video stands still waiting for data (a seek
+    /// or an empty buffer).
+    pub(crate) waiting_since: Option<std::time::Instant>,
     /// Song whose video would not open: its cover shows and the switch
     /// stays, picking Video again (or the song coming back) retries.
     pub(crate) failed: Option<String>,
@@ -342,7 +345,16 @@ impl VideoUi {
         false
     }
 
-    /// Drop the buffered video (new song, or no song).
+    /// The open video stands still long enough to say so: no frame at
+    /// all yet, or a wait past [`WAIT_SPIN_AFTER`].
+    fn stalled(&self) -> bool {
+        #[cfg(feature = "mpv")]
+        if self.player.as_ref().is_some_and(|p| p.frames().is_empty()) {
+            return true;
+        }
+        wait_spins(self.waiting_since, std::time::Instant::now())
+    }
+
     /// Close the video engine (its mpv instance, buffered stream and
     /// decoder), keeping the lookups: the next view opens a new one.
     fn release_engine(&mut self) {
@@ -355,7 +367,9 @@ impl VideoUi {
         trim_c_heap();
     }
 
+    /// Drop the buffered video (new song, or no song).
     fn drop_loaded(&mut self) {
+        self.waiting_since = None;
         self.loaded = None;
         self.resolving = None;
         #[cfg(feature = "mpv")]
@@ -424,7 +438,9 @@ impl AppState {
 
     /// Loader glyph turning on the video box.
     pub(crate) fn video_spinning(&self) -> bool {
-        self.showing_video_face() && self.video_wanted() && !self.video.ready()
+        self.showing_video_face()
+            && self.video_wanted()
+            && (!self.video.ready() || self.video.stalled())
     }
 
     /// After every update: follow the current song (drop a stale
@@ -825,6 +841,11 @@ impl AppState {
                 && self.loading_track.is_none()
                 && self.seek_drag.is_none();
             player.follow(target, playing);
+            self.video.waiting_since = player.is_waiting().then(|| {
+                self.video
+                    .waiting_since
+                    .unwrap_or_else(std::time::Instant::now)
+            });
             if let Some(target) = target {
                 self.video_switch_step(target, playing);
             }
@@ -1280,7 +1301,8 @@ impl AppState {
     }
 
     /// The picture at a size: frames once ready, black with the loader
-    /// while it buffers.
+    /// while it opens, the last frame dimmed under the loader while a
+    /// seek or an empty buffer holds it.
     fn video_picture(&self, w: iced::Length, h: iced::Length) -> iced::Element<'_, Message> {
         use iced::widget::container;
         let radius = if self.video.fullscreen {
@@ -1288,28 +1310,43 @@ impl AppState {
         } else {
             tk().shape.art
         };
+        let spinning = self.video_spinning();
+        let backdrop = move |color: iced::Color, w, h| {
+            let loader: iced::Element<'_, Message> = if spinning {
+                Self::spinner_frame(self.spin_frame, 28.0, ART_FG)
+            } else {
+                iced::widget::Space::new().into()
+            };
+            container(loader)
+                .width(w)
+                .height(h)
+                .align_x(iced::alignment::Horizontal::Center)
+                .align_y(iced::alignment::Vertical::Center)
+                .style(move |_: &iced::Theme| iced::widget::container::Style {
+                    background: Some(iced::Background::Color(color)),
+                    border: iced::Border::default().rounded(radius),
+                    ..Default::default()
+                })
+        };
         #[cfg(feature = "mpv")]
         if self.video.ready() {
             if let Some(frames) = self.video.frames() {
-                return crate::video_surface::VideoSurface::new(frames, w, h, radius).into();
+                let picture = crate::video_surface::VideoSurface::new(frames, w, h, radius);
+                let dim = iced::Color {
+                    a: if spinning { WAIT_DIM } else { 0.0 },
+                    ..VIDEO_BG
+                };
+                // The layer stays while idle, so the tree never changes.
+                return iced::widget::stack![
+                    picture,
+                    backdrop(dim, iced::Length::Fill, iced::Length::Fill)
+                ]
+                .width(w)
+                .height(h)
+                .into();
             }
         }
-        let loader: iced::Element<'_, Message> = if self.video_spinning() {
-            Self::spinner_frame(self.spin_frame, 28.0, ART_FG)
-        } else {
-            iced::widget::Space::new().into()
-        };
-        container(loader)
-            .width(w)
-            .height(h)
-            .align_x(iced::alignment::Horizontal::Center)
-            .align_y(iced::alignment::Vertical::Center)
-            .style(move |_: &iced::Theme| iced::widget::container::Style {
-                background: Some(iced::Background::Color(VIDEO_BG)),
-                border: iced::Border::default().rounded(radius),
-                ..Default::default()
-            })
-            .into()
+        backdrop(VIDEO_BG, w, h).into()
     }
 
     /// The main window while the video is full screen: the picture on
@@ -1989,6 +2026,17 @@ async fn fetch_prefix_retry(url: &str, bytes: u64) -> Option<Vec<u8>> {
     None
 }
 
+/// A wait this long shows the loader over the picture; shorter ones
+/// (seeks inside the buffer) would only flash it.
+const WAIT_SPIN_AFTER: std::time::Duration = std::time::Duration::from_millis(250);
+/// How much the held frame darkens under the loader.
+#[cfg(feature = "mpv")]
+const WAIT_DIM: f32 = 0.45;
+
+fn wait_spins(since: Option<std::time::Instant>, now: std::time::Instant) -> bool {
+    since.is_some_and(|at| now.saturating_duration_since(at) >= WAIT_SPIN_AFTER)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2187,6 +2235,22 @@ mod tests {
         assert_eq!(s.video.resolving, None);
         let _ = s.update(Message::Video(VideoMsg::Show(true)));
         assert_eq!(s.video.resolving, Some(("song1".to_string(), 720)));
+    }
+
+    #[test]
+    fn only_a_real_wait_shows_the_loader() {
+        let t = std::time::Instant::now();
+        assert!(!wait_spins(None, t));
+        assert!(!wait_spins(Some(t), t));
+        let short = WAIT_SPIN_AFTER - std::time::Duration::from_millis(1);
+        assert!(!wait_spins(Some(t), t + short));
+        assert!(wait_spins(Some(t), t + WAIT_SPIN_AFTER));
+        // A new song never inherits the old one's wait.
+        let mut s = state();
+        s.video.waiting_since = Some(t);
+        s.video.track = Some("old".into());
+        let _ = s.update(Message::NoOp);
+        assert_eq!(s.video.waiting_since.is_none(), cfg!(feature = "mpv"));
     }
 
     #[test]

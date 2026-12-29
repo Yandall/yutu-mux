@@ -528,6 +528,22 @@ fn is_bot_check(e: &StreamError) -> bool {
     matches!(e, StreamError::Network(m) if m.contains("not a bot"))
 }
 
+/// The warning and error lines of a sidecar run, for the log.
+fn run_complaints(stderr: &str) -> String {
+    let lines: Vec<String> = stderr
+        .lines()
+        .map(str::trim)
+        .filter(|l| l.starts_with("WARNING") || l.starts_with("ERROR"))
+        .take(6)
+        .map(|l| crate::security::truncate_for_log(l, 240))
+        .collect();
+    if lines.is_empty() {
+        "no streams and no reason".into()
+    } else {
+        lines.join(" | ")
+    }
+}
+
 /// Every allowlisted `https` URL one `yt-dlp --get-url -f <format>`
 /// run prints (merged formats print one line per stream, in format
 /// order), optionally with extractor arguments and as an account. An
@@ -552,11 +568,15 @@ fn get_urls(
     if let Some(args) = extractor_args {
         cmd.args(["--extractor-args", args]);
     }
+    // An account run keeps its warnings: they say why it got nothing
+    // (stale cookies, no JavaScript runtime).
+    if auth.is_none() {
+        cmd.arg("--no-warnings");
+    }
     let output = cmd
         .args([
             "--get-url",
             "--quiet",
-            "--no-warnings",
             "-f",
             format,
             "--no-playlist",
@@ -576,6 +596,16 @@ fn get_urls(
         .collect();
     if urls.is_empty() {
         let stderr = String::from_utf8_lossy(&output.stderr);
+        if auth.is_some() {
+            crate::app_log::warn(
+                "video",
+                format_args!(
+                    "signed-in run ({}): {}",
+                    extractor_args.unwrap_or("default clients"),
+                    run_complaints(&stderr)
+                ),
+            );
+        }
         return Err(classify_ytdlp_error(&stderr, video_id));
     }
     if !urls
@@ -802,6 +832,17 @@ mod tests {
         // Signed out: the check is the answer.
         let err = resolve_video_urls(&bin, "dQw4w9WgXcQ", 720).unwrap_err();
         assert!(is_bot_check(&err), "{err:?}");
+    }
+
+    #[test]
+    fn complaints_keep_only_warnings_and_errors() {
+        assert_eq!(
+            run_complaints(
+                "[debug] x\nWARNING: cookies are no longer valid\n\nERROR: no formats\n"
+            ),
+            "WARNING: cookies are no longer valid | ERROR: no formats"
+        );
+        assert_eq!(run_complaints(""), "no streams and no reason");
     }
 
     /// Session whose cookie value marks the test (unique backoff key).

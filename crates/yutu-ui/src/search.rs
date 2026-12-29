@@ -789,7 +789,10 @@ pub(crate) fn resolve_video_blocking(
     let bin = yutu_core::find_yt_dlp().ok_or("yt-dlp not found")?;
     let session = playback_session();
     yutu_core::ytdlp::resolve_video_urls_with_session(&bin, video_id, height, session.as_ref())
-        .map_err(|e| e.to_string())
+        .map_err(|e| match session {
+            Some(_) => format!("signed out and signed in both failed: {e}"),
+            None => format!("no signed-in session to retry with: {e}"),
+        })
 }
 
 /// The signed-in cookie session for playback, if any.

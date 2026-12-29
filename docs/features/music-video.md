@@ -44,6 +44,10 @@ The synced video beside the song. Read before changing this area.
   texture per window (`video_surface.rs`), never image handles: a
   handle per frame churned iced's atlas and flickered at 720p+. The
   picture pauses whenever nothing shows it (`was_showing`).
+- **Waiting**: mpv's `seeking` / `paused-for-cache`
+  (`MpvVideo::is_waiting`, read on every sync) keeps the last frame,
+  dimmed under the loader, after `WAIT_SPIN_AFTER` (quick seeks inside
+  the buffer never flash it). No frame at all spins at once.
 - **Streams** come from yt-dlp (`resolve_video_blocking`): anonymous
   first, then as the account (`resolve_video_urls_with_session`,
   `web_music`, cookies via `cookie_jar.rs`) when that fails, which gets

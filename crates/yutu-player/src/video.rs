@@ -59,6 +59,12 @@ impl FrameSlot {
         self.serial.load(Ordering::Acquire)
     }
 
+    /// No frame yet (nothing drawn since the last load).
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.frame.lock().map_or(true, |f| f.is_none())
+    }
+
     /// The current frame, if any.
     #[must_use]
     pub fn frame(&self) -> Option<VideoFrame> {
@@ -303,6 +309,15 @@ impl MpvVideo {
             .ok()
             .filter(|v| v.is_finite() && *v >= 0.0)
             .unwrap_or(0.0)
+    }
+
+    /// The picture stands still waiting for data: a seek has not landed
+    /// yet, or playback ran out of buffered video.
+    #[must_use]
+    pub fn is_waiting(&self) -> bool {
+        ["seeking", "paused-for-cache"]
+            .iter()
+            .any(|p| self.mpv.get_property::<bool>(p).unwrap_or(false))
     }
 
     /// Follow the audio: `target` is the video time matching the audio
