@@ -35,6 +35,11 @@ Audio backends, volume, stream resolver, queue contracts and MPRIS. Read before 
   rest it 10 min and fall to yt-dlp's signed-in run below. Live check:
   `premium_resolves_itag_141_natively_live` (ignored).
   Next-song prefetch fires 5s into a song (`PREFETCH_AFTER_SECS`).
+  Its audio is then downloaded too (`preload.rs`, one song ahead, up to
+  40 MiB), so Next plays a file instead of opening a connection. Files
+  live in `<data>/preload/` while their song is next or playing, then
+  are deleted; a crash's leftovers go at the next preload. A failed,
+  incomplete or too long one streams as usual. Works offline too.
   Signed-in cookie sessions try `web_music` first for Premium 256 kbps
   AAC (itag 141), player JS variant `tv` pinned first then yt-dlp's
   default (`PREMIUM_JS_VARIANTS`: the challenge solver can break on one

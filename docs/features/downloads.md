@@ -32,7 +32,7 @@ this area. Code: `yutu_core::downloads` (rows),
   a status line naming the playlist.
 - **Playback**: the saved file comes first, before any resolve, and a
   missing or broken file falls back to streaming. A saved next song is
-  not prefetched, so karaoke separates it only when it starts.
+  not prefetched or preloaded, so karaoke separates it only when it starts.
 - **macOS Now Playing** gets the cover as a local file that opened
   (`cover_file_url`, `yutu_desktop::media::cover_for_os`), never its web
   address: souvlaki does not check the image, so a failed load (no

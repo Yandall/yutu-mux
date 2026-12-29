@@ -164,6 +164,8 @@ pub struct AppState {
     pub(crate) url_cache: HashMap<String, (String, u64)>,
     /// Next song's stream, resolved early (played instantly on advance).
     pub(crate) prefetched: Option<(String, String)>,
+    /// Next song's audio, downloaded early (`preload.rs`).
+    pub(crate) preload: crate::preload::Preload,
     /// Lyrics by (track id, provider) + in-flight fetches. Every provider
     /// is fetched up front in parallel when a song starts, so the drawer
     /// `< >` stepper switches instantly with no reload flash, and the
