@@ -1652,6 +1652,11 @@ pub enum Message {
         track_id: String,
         result: Result<String, String>,
     },
+    /// The next song's audio is on disk (`preload.rs`).
+    AudioPreloaded {
+        track_id: String,
+        result: Result<crate::PreloadedAudio, String>,
+    },
     LyricsReady {
         track_id: String,
         provider: LyricsProvider,

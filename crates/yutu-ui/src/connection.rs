@@ -133,7 +133,7 @@ impl AppState {
 
     /// `t` has no file here and there is no connection to stream it.
     pub(crate) fn out_of_reach(&self, t: &Track) -> bool {
-        self.connection.offline && self.saved_file(&t.id).is_none()
+        self.connection.offline && !self.plays_from_file(&t.id)
     }
 
     /// Leave the current song waiting, paused where it was: play tries
@@ -175,7 +175,7 @@ impl AppState {
         let last = if wraps { from + len } else { len };
         let next = (from..last).map(|i| i % len).find(|&i| {
             let t = &self.queue.items()[i];
-            self.saved_file(&t.id).is_some()
+            self.plays_from_file(&t.id)
         });
         if let Some(i) = next {
             return self.queue.jump_to(i);
@@ -186,7 +186,7 @@ impl AppState {
         let Some(i) = self
             .autoplay
             .iter()
-            .position(|t| self.saved_file(&t.id).is_some())
+            .position(|t| self.plays_from_file(&t.id))
         else {
             return false;
         };
