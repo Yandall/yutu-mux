@@ -92,6 +92,28 @@ Audio backends, volume, stream resolver, queue contracts and MPRIS. Read before 
   the file, so 0/0 alone can miss). New loads and both
   Stops clear `heard_audio`; paused/loading/never-heard never qualify.
 
+## Offline
+
+- `yutu_core::net` holds the one answer. `connection_tick`
+  (`connection.rs`) asks the system for a route every 2 s (no packets);
+  none means offline at once. With a route, a failed name lookup or
+  stream marks it suspect and `probe` opens a connection to YouTube;
+  while that fails the app is offline and asks again every 5 s. Behind
+  a proxy only the route counts.
+- **Nothing is requested while offline**: every HTTP client comes from
+  `net::client_builder`, which refuses to look names up
+  (`every_http_client_uses_the_shared_builder`), and yt-dlp and the
+  lyrics check do not start. Fetchers also check `connection.offline`,
+  so nothing is marked failed. `yutu-cast` is exempt (local network).
+- A song without a file is held (`hold_offline`): paused at its
+  position, no retries, no skipping. Next and the end of a song go to
+  the next saved one (`advance_to_saved`).
+- Back online (`catch_up`): failure waits are cleared, the page on
+  screen loads, and a held song resumes if it was playing under a minute
+  ago, else it only gets ready.
+- The header shows `wifi-off` right of the search bar (`offline_mark`,
+  counted in `header_trail_w`); `ctl state` has `offline`.
+
 ## Karaoke (vocals lowered)
 
 Not the word-by-word lyrics clock (`karaoke.rs`, `KaraokeTick`, see

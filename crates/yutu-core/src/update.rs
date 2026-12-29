@@ -189,7 +189,7 @@ pub fn find_parent_app(path: &Path) -> Option<PathBuf> {
 /// [`NOTES_CAP`]).
 #[cfg(feature = "update")]
 pub async fn fetch_update_info(current: &str) -> Result<UpdateInfo, String> {
-    let client = reqwest::Client::builder()
+    let client = crate::net::client_builder()
         .user_agent(concat!("yutu-mux/", env!("CARGO_PKG_VERSION")))
         .timeout(std::time::Duration::from_secs(15))
         .build()
@@ -242,7 +242,7 @@ pub async fn download_release_asset(
     std::fs::create_dir_all(dir).map_err(|e| format!("update download failed: {e}"))?;
     let asset_path = dir.join(&asset.name);
     let sha_path = dir.join(format!("{}.sha256", asset.name));
-    let client = reqwest::Client::builder()
+    let client = crate::net::client_builder()
         .user_agent(concat!("yutu-mux/", env!("CARGO_PKG_VERSION")))
         .timeout(std::time::Duration::from_secs(600))
         .build()

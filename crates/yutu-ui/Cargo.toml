@@ -6,7 +6,7 @@ description = "Iced app shell (yutu-mux): native UI, no webview"
 license = "MIT"
 
 [dependencies]
-yutu-core = { path = "../yutu-core" }
+yutu-core = { path = "../yutu-core", features = ["http"] }
 yutu-player = { path = "../yutu-player" }
 yutu-desktop = { path = "../yutu-desktop" }
 # Cast to network speakers (Google Cast + DLNA). Optional so the
@@ -44,6 +44,8 @@ chrono = "0.4"
 # request so its "Today" matches the local day (already in the closure
 # through chrono, so no new crates).
 iana-time-zone = "0.1"
+# Free disk space of the downloads folder (Settings, Downloads).
+fs4 = { version = "0.13", default-features = false, features = ["sync"] }
 # Project Fluent localization: external .ftl catalogs per locale
 # (translators edit text files, never Rust). Pure Rust, no system
 # deps, so every build config stays green.

@@ -163,7 +163,7 @@ fn client() -> &'static reqwest::Client {
             .timeout(Duration::from_secs(12))
             .redirect(reqwest::redirect::Policy::none())
             .build()
-            .unwrap_or_else(|_| reqwest::Client::new())
+            .unwrap_or_else(|_| crate::net::plain_client())
     })
 }
 

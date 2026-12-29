@@ -25,7 +25,7 @@ sha1 = { version = "0.10", optional = true }
 # `reqwest` only unlocks `Client::new_from_reqwest_client` (one shared
 # pool instead of a fresh client, and root-cert parse, per connect).
 ytmapi-rs = { version = "=0.3.3", optional = true, features = ["reqwest"] }
-tokio = { version = "1", features = ["rt", "macros", "sync", "time", "process", "io-util"], optional = true }
+tokio = { version = "1", features = ["rt", "macros", "sync", "time", "process", "io-util", "net"], optional = true }
 # Stream URL query rewriting (`premium_player`); already in the tree.
 url = { version = "2", optional = true }
 futures = { version = "0.3", optional = true }
@@ -63,23 +63,25 @@ base64 = { version = "0.22", optional = true }
 getrandom = { version = "0.3", optional = true }
 
 [features]
-innertube = ["dep:ytmapi-rs", "dep:tokio", "dep:reqwest", "dep:futures", "dep:sha1", "dep:url"]
-lyrics = ["dep:reqwest", "dep:tokio"]
-submit = ["dep:reqwest", "dep:tokio"]
+# The shared HTTP client builder and the connection check (`net.rs`).
+http = ["dep:reqwest", "dep:tokio"]
+innertube = ["dep:ytmapi-rs", "http", "dep:futures", "dep:sha1", "dep:url"]
+lyrics = ["http"]
+submit = ["http"]
 # Self-update check (latest GitHub release tag vs this build) plus the
 # download/verify/install machinery behind "Update and restart".
 # Pure-Rust file work only (no system link): offline builds keep none
 # of it (see the `update` feature gate in update.rs).
-update = ["dep:reqwest", "dep:tokio", "dep:sha2", "dep:tar"]
+update = ["http", "dep:sha2", "dep:tar"]
 # Japanese lyrics romanization (romaji under each line), dictionary
 # fetched on first use.
 # flate2 picks the zlib backend (rust_backend) zip inflates with.
-romaji = ["dep:lindera", "dep:reqwest", "dep:tokio", "dep:sha2"]
+romaji = ["dep:lindera", "http", "dep:sha2"]
 # Recognize song: fingerprint what plays and ask Shazam's endpoint.
-recognize = ["dep:reqwest", "dep:tokio", "dep:base64", "dep:getrandom"]
+recognize = ["http", "dep:base64", "dep:getrandom"]
 # Karaoke engine files (ONNX Runtime, its WebGPU plugin, the SCNet
 # model): pinned downloads on first use, verified before unpacking.
-karaoke = ["dep:reqwest", "dep:tokio", "dep:sha2"]
+karaoke = ["http", "dep:sha2"]
 # Test-only mock backend + fixtures (never in release binaries): enabled
 # via dev-dependencies by crates whose tests use `MockBackend`.
 test-fixtures = []

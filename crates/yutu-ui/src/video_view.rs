@@ -195,6 +195,9 @@ pub(crate) struct LoadedVideo {
     pub(crate) version: VideoVersion,
     /// Clocks lined up (server map, or alignment done).
     pub(crate) aligned: bool,
+    /// Plays from a downloaded file (any lower quality is the same one).
+    #[cfg_attr(not(feature = "mpv"), allow(dead_code))]
+    pub(crate) saved: bool,
 }
 
 /// Song / Video state (in-memory only: the face is a session choice).
@@ -455,8 +458,14 @@ impl AppState {
         }
         self.video.unwanted_since = None;
         if !self.video.versions.contains_key(&song.id) {
-            // A video track shows its own picture: nothing to look up.
-            if let Some(own) = VideoVersion::of_video_track(&song) {
+            // A downloaded video, then a video track's own picture:
+            // nothing to look up.
+            let saved = self
+                .saved_video(&song.id)
+                .map(|(_, v)| crate::download_videos::version_of(&song.id, v));
+            if saved.is_some() {
+                self.video.versions.insert(song.id.clone(), saved);
+            } else if let Some(own) = VideoVersion::of_video_track(&song) {
                 self.video.versions.insert(song.id.clone(), Some(own));
             } else {
                 return self.video_lookup(song);
@@ -495,8 +504,61 @@ impl AppState {
         if buffered || switching || self.video.resolving.as_ref() == Some(&want) {
             return iced::Task::none();
         }
+        let saved_height = self.saved_video(&song.id).map(|(_, v)| v.height);
+        if saved_height.is_some_and(|h| height <= h) && self.open_saved_video(&song.id, height) {
+            return iced::Task::none();
+        }
         self.video.resolving = Some(want);
         video_resolve_task(version, height)
+    }
+
+    /// Show the downloaded video of a song. False: stream it instead.
+    #[cfg(feature = "mpv")]
+    fn open_saved_video(&mut self, id: &str, height: u32) -> bool {
+        let Some((path, saved)) = self.saved_video(id) else {
+            return false;
+        };
+        let version = crate::download_videos::version_of(id, saved);
+        self.video.resolving = None;
+        self.video.pending = None;
+        if let Some(l) = self.video.loaded.as_mut() {
+            if l.song_id == id && l.saved {
+                l.height = height;
+                return true;
+            }
+        }
+        if self.video.player.is_none() {
+            match yutu_player::MpvVideo::new() {
+                Ok(p) => self.video.player = Some(p),
+                Err(e) => {
+                    yutu_core::app_log::warn("video", format_args!("engine: {e}"));
+                    self.video.engine_failed = true;
+                    return true;
+                }
+            }
+        }
+        let loaded = self
+            .video
+            .player
+            .as_ref()
+            .map(|p| p.load_saved(&path.to_string_lossy(), &self.downloads.dir));
+        if let Some(Err(e)) = loaded {
+            yutu_core::app_log::warn("video", format_args!("saved file: {e}"));
+            return false;
+        }
+        self.video.loaded = Some(LoadedVideo {
+            song_id: id.to_string(),
+            height,
+            aligned: !version.needs_alignment(),
+            version,
+            saved: true,
+        });
+        true
+    }
+
+    #[cfg(not(feature = "mpv"))]
+    fn open_saved_video(&mut self, _id: &str, _height: u32) -> bool {
+        false
     }
 
     #[cfg(feature = "innertube")]
@@ -638,6 +700,10 @@ impl AppState {
             Ok(urls) => urls,
             Err(e) => {
                 yutu_core::app_log::warn("video", format_args!("resolve: {e}"));
+                // No connection for a higher quality: the saved one.
+                if self.open_saved_video(&id, height) {
+                    return iced::Task::none();
+                }
                 // Never retried this run: the switch hides.
                 self.video.versions.insert(id, None);
                 return iced::Task::none();
@@ -698,6 +764,7 @@ impl AppState {
             height,
             version,
             aligned,
+            saved: false,
         });
         if aligned {
             return iced::Task::none();
@@ -789,6 +856,7 @@ impl AppState {
                 }
                 if let Some(l) = self.video.loaded.as_mut() {
                     l.height = pending.height;
+                    l.saved = false;
                 }
             }
         }
@@ -1590,7 +1658,7 @@ pub(crate) fn quality_list_right(window_w: f32, pill_w: f32) -> f32 {
 }
 
 /// Quality label: the stream height cap ("720p").
-fn quality_label(height: u32) -> String {
+pub(crate) fn quality_label(height: u32) -> String {
     format!("{height}p")
 }
 
@@ -1868,6 +1936,29 @@ fn video_align_task(
     )
 }
 
+/// The offset between a saved song and its video's soundtrack, by ear
+/// (`None`: unsure).
+#[cfg(all(feature = "mpv", feature = "innertube"))]
+pub(crate) async fn align_saved(song_file: &std::path::Path, video_audio_url: &str) -> Option<f64> {
+    use yutu_player::align;
+    let video = fetch_prefix_retry(video_audio_url, align::video_prefix_bytes()).await?;
+    let song_file = song_file.to_path_buf();
+    tokio::task::spawn_blocking(move || {
+        use std::io::Read;
+        let mut song = Vec::new();
+        std::fs::File::open(song_file)
+            .ok()?
+            .take(align::song_prefix_bytes())
+            .read_to_end(&mut song)
+            .ok()?;
+        let a = align::onset_envelope(song, align::SONG_SPAN_SECS)?;
+        let b = align::onset_envelope(video, align::VIDEO_SPAN_SECS)?;
+        align::best_offset(&a, &b)
+    })
+    .await
+    .ok()?
+}
+
 /// A fresh googlevideo URL can refuse for a few seconds: warm it, then
 /// fetch, retrying twice.
 #[cfg(feature = "mpv")]
@@ -2040,6 +2131,7 @@ mod tests {
             height: 720,
             version: version("song1"),
             aligned: true,
+            saved: false,
         });
         let _ = s.update(Message::NoOp);
         assert!(s.video.loaded.is_some());
@@ -2087,6 +2179,7 @@ mod tests {
             height: 720,
             version: version("song1"),
             aligned: false,
+            saved: false,
         });
         let _ = s.update(Message::Video(VideoMsg::Aligned("song1".into(), Some(9.0))));
         let l = s.video.loaded.as_ref().unwrap();
@@ -2296,6 +2389,7 @@ mod tests {
             height: 720,
             version: version("song1"),
             aligned: true,
+            saved: false,
         });
         let _ = s.update(Message::Video(VideoMsg::QualityMenu(true)));
         let _ = s.update(Message::Video(VideoMsg::Quality(1080)));

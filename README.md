@@ -81,9 +81,9 @@ risk: the software is provided as is, without warranty of any kind, and
 the author accepts no liability for account actions, data loss, or any
 other damages. Song recognition calls Shazam's unofficial recognition
 endpoint, which may violate Shazam's terms and can stop working at any
-time. Streaming only: the app keeps no offline copies. Sessions are
-stored in the OS keychain (or locally at `0600`); never share or paste
-cookie contents anywhere. The installer script uses `sudo` on Linux and
+time. Downloads are for personal use only and may violate YouTube's
+terms. Sessions are stored in the OS keychain (or locally at `0600`);
+never share or paste cookie contents anywhere. The installer script uses `sudo` on Linux and
 Homebrew on macOS for system packages; review `packaging/install.sh`
 (or run it with `--dry-run`) before piping it to a shell.
 

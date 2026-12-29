@@ -214,7 +214,10 @@ impl AppState {
     /// Credits fetch for a song, once (cached, in flight or failed
     /// skip; only real video ids ask). Offline builds fetch nothing.
     pub(crate) fn credits_fetch(&mut self, id: &str) -> Option<iced::Task<Message>> {
-        if !yutu_core::is_video_id(id) || self.info.credits.contains_key(id) {
+        if self.connection.offline
+            || !yutu_core::is_video_id(id)
+            || self.info.credits.contains_key(id)
+        {
             return None;
         }
         #[cfg(feature = "innertube")]

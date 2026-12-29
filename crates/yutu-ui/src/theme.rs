@@ -750,6 +750,48 @@ pub(crate) fn player_bg(_: &iced::Theme) -> iced::widget::container::Style {
     }
 }
 
+/// Removals that can't be undone, whatever the theme's accent.
+pub(crate) const DANGER: iced::Color = iced::Color::from_rgb(0.86, 0.16, 0.20);
+
+/// A removal button that is held down to act: outlined in the danger
+/// color, which fills it from the left (`filled`, 0 to 1).
+pub(crate) fn danger_hold(filled: f32, disabled: bool) -> iced::widget::container::Style {
+    let alpha = if disabled { 0.4 } else { 1.0 };
+    let faint = iced::Color { a: 0.12, ..DANGER };
+    let background: iced::Background = if filled > 0.0 {
+        let edge = filled.min(1.0);
+        iced::gradient::Linear::new(iced::Radians(std::f32::consts::FRAC_PI_2))
+            .add_stop(0.0, DANGER)
+            .add_stop(edge, DANGER)
+            .add_stop((edge + 0.001).min(1.0), faint)
+            .add_stop(1.0, faint)
+            .into()
+    } else {
+        faint.into()
+    };
+    // Toward the theme's text, so it reads on dark and light, and all
+    // the way there while the fill passes under it.
+    let toward = if filled > 0.0 { 1.0 } else { 0.35 };
+    iced::widget::container::Style {
+        background: Some(background),
+        text_color: Some(iced::Color {
+            a: alpha,
+            ..mix_color(DANGER, tk().text, toward)
+        }),
+        border: iced::Border {
+            color: iced::Color { a: alpha, ..DANGER },
+            width: 1.0,
+            radius: pill_r().into(),
+        },
+        ..Default::default()
+    }
+}
+
+/// Videos in the downloads' storage bar, beside songs in the accent.
+pub(crate) fn storage_video_color() -> iced::Color {
+    mix_color(tk().accent, tk().text, 0.55)
+}
+
 /// Accent circular primary action (red CTA button).
 pub(crate) fn accent_button(
     _: &iced::Theme,

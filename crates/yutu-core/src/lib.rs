@@ -15,6 +15,7 @@ pub mod cookie_refresh;
 #[cfg(feature = "innertube")]
 pub mod direct_player;
 pub mod discovery;
+pub mod downloads;
 mod helper_answer;
 pub mod history;
 #[cfg(feature = "innertube")]
@@ -31,6 +32,7 @@ pub mod lyrics_providers;
 mod lyrics_tests;
 pub mod lyrics_translate;
 pub mod models;
+pub mod net;
 pub mod play_report;
 pub mod playlist_sources;
 pub mod pot;
@@ -78,6 +80,10 @@ pub mod security;
 pub mod server_history;
 #[cfg(feature = "innertube")]
 pub use server_history::{fetch_server_history, ClientClock};
+#[cfg(feature = "innertube")]
+pub mod server_library;
+#[cfg(feature = "innertube")]
+pub use server_library::{fetch_server_library, ServerLibrary};
 pub mod share;
 pub mod sign_in_window;
 pub mod song_match;
@@ -115,7 +121,7 @@ pub(crate) fn cache_dir() -> Option<&'static std::path::Path> {
 /// builds keep no idle connections.
 #[cfg(any(feature = "innertube", feature = "lyrics", feature = "recognize"))]
 pub(crate) fn static_client_builder() -> reqwest::ClientBuilder {
-    let builder = reqwest::Client::builder();
+    let builder = net::client_builder();
     #[cfg(test)]
     let builder = builder.pool_max_idle_per_host(0);
     builder
@@ -134,7 +140,7 @@ pub(crate) fn shared_client() -> &'static reqwest::Client {
             .timeout(std::time::Duration::from_secs(15))
             .redirect(reqwest::redirect::Policy::none())
             .build()
-            .unwrap_or_else(|_| reqwest::Client::new())
+            .unwrap_or_else(|_| net::plain_client())
     })
 }
 
@@ -148,7 +154,7 @@ pub(crate) fn ytm_client() -> ytmapi_rs::Client {
     let inner = CLIENT.get_or_init(|| {
         static_client_builder()
             .build()
-            .unwrap_or_else(|_| reqwest::Client::new())
+            .unwrap_or_else(|_| net::plain_client())
     });
     ytmapi_rs::Client::new_from_reqwest_client(inner.clone())
 }
@@ -163,6 +169,7 @@ pub use backend::MusicBackend;
 #[cfg(feature = "lyrics")]
 pub use better_lyrics::fetch_better_lyrics;
 pub use discovery::{forgotten_favorites, weekly_mix};
+pub use downloads::{OfflineCollection, OfflineKind, OfflineTrack, OfflineVideo};
 pub use history::{
     history_date, history_day, history_hhmm, history_section, history_section_label,
     history_section_local, history_week, history_ymd, month_name, server_period, HistorySection,

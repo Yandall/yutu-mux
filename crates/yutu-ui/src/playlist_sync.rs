@@ -45,7 +45,7 @@ impl AppState {
     /// Sync state of one of the user's playlists. `None` for Favorites
     /// (its songs sync as likes, not as a list) and unknown ids.
     pub(crate) fn playlist_sync_state(&self, id: &str) -> Option<PlaylistSyncState> {
-        if id == Self::FAVORITES_ID || !self.user_playlists.iter().any(|p| p.id == id) {
+        if Self::is_builtin_playlist(id) || !self.user_playlists.iter().any(|p| p.id == id) {
             return None;
         }
         Some(if Self::is_server_playlist(id) {
@@ -107,7 +107,8 @@ impl AppState {
             self.user_playlists.clear();
             self.playlist_added.clear();
             self.unsynced_playlists.clear();
-            if matches!(&self.route, Route::PlaylistDetail(id) if id != Self::FAVORITES_ID) {
+            self.drop_local_playlist_downloads();
+            if matches!(&self.route, Route::PlaylistDetail(id) if !Self::is_builtin_playlist(id)) {
                 self.go(Route::Home);
             }
         }
@@ -131,6 +132,7 @@ impl AppState {
             let _ = store.detach_playlist(server_id, &local);
         }
         self.user_playlists[pos].id = local.clone();
+        self.repoint_download(server_id, &local);
         if let Some(sort) = self.playlist_sorts.remove(server_id) {
             self.persist_playlist_sort(&local, sort);
             if let Ok(store) = LibraryStore::open(&self.library_path) {

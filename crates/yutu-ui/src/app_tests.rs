@@ -6214,7 +6214,7 @@ fn artwork_ready_chains_the_capped_remainder() {
 /// value in every test, so parallel `set_var` races are benign;
 /// urls stay unique per test so files never collide; nanos-unique
 /// so stale files from past runs cannot linger).
-fn redirect_art_cache() -> String {
+pub(crate) fn redirect_art_cache() -> String {
     pub(crate) static DIR: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     let dir = DIR
         .get_or_init(|| {
@@ -10329,7 +10329,7 @@ fn narrow_mode_uses_drawers() {
 }
 
 /// Click at `at` on the real view (headless) and return the messages.
-fn click_view(s: &AppState, size: iced::Size, at: iced::Point) -> Vec<Message> {
+pub(crate) fn click_view(s: &AppState, size: iced::Size, at: iced::Point) -> Vec<Message> {
     let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), size, s.view());
     sim.point_at(at);
     let _ = sim.simulate(iced_test::simulator::click());
@@ -10968,9 +10968,11 @@ fn layout_snapshots() {
         "settings",
         "settingssearch",
         "settingskaraoke",
+        "settingsdownloads",
         "settingskeys",
         "keyhints",
         "accountmenu",
+        "offline",
         "fontmenu",
         "nowplaying",
         "nprelated",
@@ -10987,6 +10989,9 @@ fn layout_snapshots() {
         "karaoke",
         "karaokeromaji",
         "history",
+        "librarypage",
+        "librarydownloads",
+        "downloadsaving",
         "library",
         "queue",
         "newplaylist",
@@ -11498,6 +11503,9 @@ fn layout_snapshots() {
                         "theme".into(),
                     )));
                 }
+                "offline" => {
+                    let _ = s.set_offline(true);
+                }
                 "accountmenu" => {
                     let _ = s.update(Message::Account(crate::account::AccountMsg::Menu(Some(
                         true,
@@ -11513,6 +11521,37 @@ fn layout_snapshots() {
                     s.sort_menu = Some(SelectMenu::FontFamily);
                 }
                 "history" => s.navigate(Route::History),
+                "settingsdownloads" => {
+                    s.merge_live_tracks(tracks.clone());
+                    s.user_playlists[0].tracks = tracks.clone();
+                    let id = s.user_playlists[0].id.clone();
+                    s.fake_downloads(&id, 14);
+                    s.downloads.lyrics_bytes = 84_000;
+                    let _ = s.update(Message::Settings(crate::settings::SettingsMsg::Open(None)));
+                    s.settings.query = s.language.downloads_tab();
+                    s.downloads.listed = true;
+                    s.downloads.songs_open = true;
+                    s.fake_storage(&tracks[0].id, 48_000_000, 220_000_000);
+                    s.downloads.videos_on = true;
+                    s.downloads.hold_hint = true;
+                }
+                "librarypage" | "librarydownloads" | "downloadsaving" => {
+                    s.merge_live_tracks(tracks.clone());
+                    for t in &tracks[..9] {
+                        s.like_id(&t.id);
+                    }
+                    s.user_playlists[0].tracks = tracks.clone();
+                    let id = s.user_playlists[0].id.clone();
+                    s.fake_downloads(&id, if name == "downloadsaving" { 6 } else { 14 });
+                    if name == "downloadsaving" {
+                        let _ = s.update(Message::OpenPlaylist(id));
+                    } else {
+                        s.navigate(Route::Library);
+                        if name == "librarydownloads" {
+                            s.library_page.tab = LibraryTab::Downloads;
+                        }
+                    }
+                }
                 "nowplaying" | "npkaraoke" | "npvocals" | "npfullscreen" | "npfsmid"
                 | "npswitch" | "npvideo" | "npinpip" | "videofull" | "videopip" => {
                     s.drawer_open = true;
@@ -11950,6 +11989,10 @@ fn layout_snapshots() {
             // Fullscreen caught halfway (the ticks above settle it).
             if name == "npfsmid" {
                 s.np_fs_anim = 0.5;
+            }
+            // Clear all, held halfway (the ticks would complete it).
+            if name == "settingsdownloads" {
+                s.downloads.holding = Some((crate::DownloadGroup::Everything, 0.5));
             }
             let settings = iced::Settings {
                 fonts: vec![include_bytes!("../assets/fonts/AdwaitaSans-Regular.ttf")
@@ -15822,7 +15865,7 @@ fn mini_player_snapshots() {
 }
 
 /// Send one control command through `update`, return its JSON reply.
-fn control_call(s: &mut AppState, words: &str) -> Result<serde_json::Value, String> {
+pub(crate) fn control_call(s: &mut AppState, words: &str) -> Result<serde_json::Value, String> {
     let args: Vec<String> = words.split_whitespace().map(String::from).collect();
     let command = yutu_core::control::parse_command(&args)?;
     let (tx, mut rx) = futures::channel::oneshot::channel();

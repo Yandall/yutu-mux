@@ -13,6 +13,19 @@
   on the CPU instead. The engine downloads once (about 50 MB) on first
   use (mpv only, `ctl karaoke`, #263). "Lead vocal only" on the Vocals
   page keeps the backing vocals (a 53 MB model, downloaded when first used).
+- Downloads: save songs, playlists and albums from their right-click
+  menu, lyrics and covers included, and play them without a connection.
+  Saved playlists stay up to date and show an icon in their header (#266).
+- Downloads playlist: every saved song in one automatic playlist (#266).
+- Settings, Downloads: change the download folder (one folder per
+  playlist and album), save music videos too at the quality you pick, see
+  the space used and free,
+  and clear everything, the videos or single items (#266).
+- Library: a new sidebar page with your playlists, songs, albums and
+  artists, and a Downloads tab (#266).
+- Offline mode: without a connection the app stops asking the network,
+  shows an icon beside the search bar and plays your saved songs; it
+  catches up once you are back (#266).
 - Number keys jump through the song: `0` goes to the start, `5` to 50%,
   `9` to 90%. Change them in Settings, Shortcuts (#264).
 - Playlists show each song's album when the window is wide enough (#268).
@@ -26,6 +39,13 @@
   instead of being cut by a wide margin (#268).
 - Lyrics: only the highlighted verse is bigger; the lines around it no
   longer grow (#268).
+- History moved from the sidebar to the profile menu (top right) and a
+  button on the Library page (#266).
+
+### Fixed
+
+- macOS: the app no longer closes by itself when it opens or plays a
+  song without a connection (#266).
 
 ## 0.4.3 - 2026-12-27
 

@@ -32,6 +32,9 @@ impl AppState {
         if playlist_id == Self::FAVORITES_ID {
             return self.liked.contains(track_id);
         }
+        if playlist_id == Self::DOWNLOADED_ID {
+            return self.downloads.is_saved(track_id);
+        }
         self.user_playlists
             .iter()
             .find(|p| p.id == playlist_id)
@@ -489,6 +492,12 @@ impl AppState {
                 .take(CAP)
                 .map(|(_, id)| id.to_string())
                 .collect(),
+            Route::Library => self
+                .library_page_tracks()
+                .into_iter()
+                .take(CAP)
+                .map(|t| t.id)
+                .collect(),
             Route::PlaylistDetail(id) => self
                 .find_playlist(id)
                 .map(|p| p.tracks.iter().take(15).map(|t| t.id.clone()).collect())
@@ -627,7 +636,7 @@ impl AppState {
         }
         let mut need_meta: Vec<String> = Vec::new();
         for id in self.visible_ids() {
-            if need_meta.len() >= META_CAP {
+            if need_meta.len() >= META_CAP || self.connection.offline {
                 break;
             }
             if self.hydrating.contains(&id) || Self::cooled(&self.hydrate_cooldown, &id) {
@@ -915,7 +924,7 @@ impl AppState {
     /// sync as playlists.
     #[cfg_attr(not(feature = "innertube"), allow(dead_code))]
     pub(crate) fn is_server_playlist(id: &str) -> bool {
-        if id == Self::FAVORITES_ID || id == "LM" {
+        if Self::is_builtin_playlist(id) || id == "LM" {
             return false;
         }
         if id.len() < 6 {

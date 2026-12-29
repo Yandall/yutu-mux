@@ -67,8 +67,18 @@ yutu-mux ctl nav explore:FEmusic_charts  # New releases (FEmusic_new_releases), 
 yutu-mux ctl nav reload                  # fetch the page on screen again (header reload button)
 yutu-mux ctl home chip relax             # pick a home mood chip (off: plain feed)
 yutu-mux ctl hide-explicit on            # hide songs marked explicit (E)
+yutu-mux ctl nav library                 # the Library page
+yutu-mux ctl download                    # save the song playing (or a song id)
+yutu-mux ctl download playlist:PLabc     # save a playlist (album:<id> too)
+yutu-mux ctl download remove playlist:PLabc   # remove a download (same ids)
+yutu-mux ctl download playlist off       # hide the Downloads playlist
+yutu-mux ctl download videos on          # save music videos too
+yutu-mux ctl download quality 720        # quality videos are saved at (1080|720|480|360)
+yutu-mux ctl download folder /mnt/music  # change the folder (bare: open it, `default`: back)
+yutu-mux ctl download clear videos       # remove all videos (`all`: every download)
 yutu-mux ctl discord on                  # show the song on your Discord profile
 yutu-mux ctl log-volume on               # logarithmic volume slider
+yutu-mux ctl state | jq .offline         # true while there is no internet connection
 yutu-mux ctl karaoke on                  # lower the vocals (mpv only; state: `ctl state` karaoke.state)
 yutu-mux ctl karaoke vocals 0.2          # karaoke vocals level (0 = lowest, 1 = as mixed)
 yutu-mux ctl karaoke cpu on              # run karaoke on the CPU (off: the GPU first)

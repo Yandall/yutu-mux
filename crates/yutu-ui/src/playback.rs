@@ -232,7 +232,8 @@ impl AppState {
     /// they display.
     pub(crate) fn large_art_task(&mut self, t: &Track) -> Option<iced::Task<Message>> {
         let url = self.hero_art_for(t)?;
-        if self.art_mem(&url).is_some()
+        if self.connection.offline
+            || self.art_mem(&url).is_some()
             || self.artwork_loading.contains(&url)
             || artwork_file_exists(&url)
             || Self::cooled(&self.artwork_failed, &url)
@@ -292,7 +293,9 @@ impl AppState {
         // Every audible play funnels through here: log it now so
         // Next, Prev, jumps, auto-advances, repeats, skips and bulk
         // plays all land in Recent, not just click-to-play.
-        self.log_play(&t);
+        if !self.out_of_reach(&t) {
+            self.log_play(&t);
+        }
         // Immediate feedback: silence the old song the instant a new load
         // starts (resolving takes ~1s; the old track must not play over it).
         if let Some(audio) = &self.audio {
@@ -334,6 +337,14 @@ impl AppState {
         }
         // Lyrics + hero warming on every track start, whatever the route.
         follow_tasks.extend(self.track_start_tasks(&t));
+        // Saved on this device: no network at all.
+        if self.try_play_saved(&t) {
+            return iced::Task::batch(follow_tasks);
+        }
+        if self.connection.offline {
+            self.hold_offline(&t);
+            return iced::Task::batch(follow_tasks);
+        }
         // Prefetched URL: instant, unless its expiry passed while we
         // sat paused (a stale URL fails slow in mpv; re-resolve fast).
         if let Some((_, url)) = self.prefetched.take() {
@@ -394,6 +405,13 @@ impl AppState {
         self.seek_drag_at = None;
         self.seek_paused = false;
         let mut follow_tasks = self.track_start_tasks(&t);
+        if self.try_play_saved(&t) {
+            return iced::Task::batch(follow_tasks);
+        }
+        if self.connection.offline {
+            self.hold_offline(&t);
+            return iced::Task::batch(follow_tasks);
+        }
         self.status = self.language.loading_track(&t.title, &t.artist);
         let audio_task = match &self.audio {
             Some(a) if a.wants_stream() => Self::resolve_url_task(t.id),
@@ -422,6 +440,13 @@ impl AppState {
         failed_id: String,
         err: String,
     ) -> iced::Task<Message> {
+        if self.connection_lost() {
+            // Trying again (or the next song) would fail the same way.
+            if let Some(t) = self.queue.current().cloned() {
+                self.hold_offline(&t);
+            }
+            return iced::Task::none();
+        }
         self.loading_track = None;
         self.pending_resume = None;
         // A queued seek survives retries of the same track (it is still
@@ -488,37 +513,7 @@ impl AppState {
                     if let Some(format) = yutu_core::AudioFormat::from_stream_url(url) {
                         self.info.put_stream_format(&t.id, format);
                     }
-                    // Paused mid-load (play/pause while "Loading..."):
-                    // the landing must honor it, not start the song.
-                    let paused_mid_load = self.paused && !self.autoload;
-                    self.loading_track = None;
-                    self.stream_opened_at = Some((std::time::Instant::now(), t.id.clone()));
-                    self.status = self.language.playing_line(&t.title, &t.artist);
-                    let held = self.seek_drag.is_some();
-                    self.consume_deferred_seeks();
-                    // A resolve landing mid-drag stays silent until
-                    // release (the bar is held, not the backend).
-                    if held {
-                        if let Some(audio) = &self.audio {
-                            audio.pause();
-                        }
-                    }
-                    // A startup autoload buffers paused: silence the
-                    // backend right after the load (the user never
-                    // pressed play).
-                    if self.autoload {
-                        self.autoload = false;
-                        if let Some(audio) = &self.audio {
-                            audio.pause();
-                        }
-                        self.paused = true;
-                        self.status = self.language.paused_line(&t.title, &t.artist);
-                    } else if paused_mid_load {
-                        if let Some(audio) = &self.audio {
-                            audio.pause();
-                        }
-                        self.status = self.language.paused_line(&t.title, &t.artist);
-                    }
+                    self.land_playback(t);
                     true
                 }
                 Err(e) => {
@@ -533,6 +528,42 @@ impl AppState {
                 self.status = self.language.stream_no_device();
                 false
             }
+        }
+    }
+
+    /// The backend took the current song (a stream or a saved file):
+    /// apply what the user did while it loaded.
+    pub(crate) fn land_playback(&mut self, t: &Track) {
+        // Paused mid-load (play/pause while "Loading..."):
+        // the landing must honor it, not start the song.
+        let paused_mid_load = self.paused && !self.autoload;
+        self.loading_track = None;
+        self.stream_opened_at = Some((std::time::Instant::now(), t.id.clone()));
+        self.status = self.language.playing_line(&t.title, &t.artist);
+        let held = self.seek_drag.is_some();
+        self.consume_deferred_seeks();
+        // A resolve landing mid-drag stays silent until
+        // release (the bar is held, not the backend).
+        if held {
+            if let Some(audio) = &self.audio {
+                audio.pause();
+            }
+        }
+        // A startup autoload buffers paused: silence the
+        // backend right after the load (the user never
+        // pressed play).
+        if self.autoload {
+            self.autoload = false;
+            if let Some(audio) = &self.audio {
+                audio.pause();
+            }
+            self.paused = true;
+            self.status = self.language.paused_line(&t.title, &t.artist);
+        } else if paused_mid_load {
+            if let Some(audio) = &self.audio {
+                audio.pause();
+            }
+            self.status = self.language.paused_line(&t.title, &t.artist);
         }
     }
 
@@ -893,10 +924,18 @@ impl AppState {
     /// track (see `prefetch_attempted`); failures stay silent until the
     /// advance, which retries with its own budget.
     pub(crate) fn prefetch_due(&self, position_secs: f64) -> Option<String> {
-        if self.paused || self.loading_track.is_some() || position_secs < PREFETCH_AFTER_SECS {
+        if self.connection.offline
+            || self.paused
+            || self.loading_track.is_some()
+            || position_secs < PREFETCH_AFTER_SECS
+        {
             return None;
         }
         let next = self.peek_next_id()?;
+        // Plays from its saved file: nothing to warm.
+        if self.downloads.is_saved(&next) {
+            return None;
+        }
         if self.prefetched.as_ref().is_some_and(|(id, _)| *id == next) {
             return None;
         }
@@ -1034,7 +1073,9 @@ impl AppState {
             Some(t) => {
                 // Same logging contract as `play_current_task`: every
                 // audible play lands in Recent with durable metadata.
-                self.log_play(&t);
+                if !self.out_of_reach(&t) {
+                    self.log_play(&t);
+                }
                 // Same cut-the-old-song feedback as the streaming path.
                 if let Some(audio) = &self.audio {
                     audio.stop();
@@ -1061,7 +1102,13 @@ impl AppState {
                 self.seek_drag_at = None;
                 self.seek_paused = false;
                 let mut tasks = self.track_start_tasks(&t);
-                tasks.push(Self::resolve_task(t.id));
+                if !self.try_play_saved(&t) {
+                    if self.connection.offline {
+                        self.hold_offline(&t);
+                    } else {
+                        tasks.push(Self::resolve_task(t.id));
+                    }
+                }
                 iced::Task::batch(tasks)
             }
         }
@@ -1108,6 +1155,9 @@ impl AppState {
     }
 
     pub(crate) fn advance_inner(&mut self, manual: bool) -> bool {
+        if self.connection.offline && self.advance_to_saved() {
+            return true;
+        }
         // Shuffle is a physical order (see set_shuffle), so the walk is
         // always linear: no repeats, a real end, then autoplay.
         let advanced = if manual {

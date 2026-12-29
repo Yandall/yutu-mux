@@ -28,6 +28,9 @@ impl AppState {
         if pl.id == Self::FAVORITES_ID {
             return self.favorites_art(size);
         }
+        if pl.id == Self::DOWNLOADED_ID {
+            return self.downloaded_art(size);
+        }
         self.mosaic_cover(&pl.tracks, size)
     }
 
@@ -488,7 +491,11 @@ impl AppState {
     /// network: wait a few minutes).
     pub(crate) fn failure_line(&self, label: String, detail: impl std::fmt::Display) -> String {
         let detail = detail.to_string();
-        let label = self.language.with_failure_hint(label, &detail);
+        let label = if self.connection.offline {
+            format!("{label} · {}", self.language.offline())
+        } else {
+            self.language.with_failure_hint(label, &detail)
+        };
         Self::failure_status(label, detail)
     }
 
@@ -554,6 +561,19 @@ impl AppState {
         )
     }
 
+    /// The song's cover on disk, the large one first, as a `file://` URL.
+    /// Age does not matter here.
+    pub(crate) fn cover_file_url(&self, t: &Track) -> Option<String> {
+        [self.hero_art_for(t), self.art_url_for(t, 40.0)]
+            .into_iter()
+            .flatten()
+            .find_map(|url| {
+                saved_artwork_in(&artwork_dir(), &url)
+                    .or_else(|| saved_artwork_in(&offline_art_dir(), &url))
+            })
+            .map(|path| yutu_desktop::media::file_url(&path))
+    }
+
     /// Publish current track/status/volume to the MPRIS handle (if any) so
     /// desktop clients observe live state on property read. No-op headless.
     /// Poison-tolerant: a poisoned mutex still publishes via the inner guard.
@@ -565,7 +585,13 @@ impl AppState {
         if let Some(t) = self.queue.current() {
             // Crisp hero URL so external widgets get cover art (https URI
             // is valid MPRIS artUrl; no file download lifecycle needed).
-            let art_url = self.hero_art_for(t).unwrap_or_default();
+            // macOS gets the file once it is on disk: loading a URL
+            // without a connection crashes there (`yutu_desktop::media`).
+            let art_url = if cfg!(target_os = "macos") {
+                self.cover_file_url(t).unwrap_or_default()
+            } else {
+                self.hero_art_for(t).unwrap_or_default()
+            };
             player.update_track(yutu_desktop::NowPlaying {
                 title: t.title.clone(),
                 artist: t.artist.clone(),

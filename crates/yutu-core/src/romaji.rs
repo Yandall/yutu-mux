@@ -659,7 +659,7 @@ mod analyzer {
             return Ok(());
         }
         std::fs::create_dir_all(&base).map_err(|e| format!("romaji setup failed: {e}"))?;
-        let client = reqwest::Client::builder()
+        let client = crate::net::client_builder()
             .user_agent(concat!("yutu-mux/", env!("CARGO_PKG_VERSION")))
             .timeout(std::time::Duration::from_secs(900))
             .build()

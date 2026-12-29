@@ -408,6 +408,9 @@ impl AppState {
                 self.cache_lyrics(t.id.clone(), saved, provider);
                 continue;
             }
+            if self.connection.offline {
+                continue;
+            }
             self.lyrics_loading.insert(key);
             tasks.push(Self::lyrics_task(t.clone(), provider));
         }

@@ -41,13 +41,35 @@ pub(crate) fn new_http_client() -> reqwest::Client {
                 attempt.stop()
             }
         });
-        reqwest::Client::builder()
+        yutu_core::net::client_builder()
             .timeout(std::time::Duration::from_secs(15))
             .redirect(policy)
             .user_agent("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36")
             .build()
-            .unwrap_or_else(|_| reqwest::Client::new())
+            .unwrap_or_else(|_| yutu_core::net::plain_client())
     }
+}
+
+/// A regular file (never a symlink) inside `root`.
+#[cfg(feature = "mpv")]
+pub(crate) fn check_file_within(path: &str, root: &std::path::Path) -> Result<(), PlayerError> {
+    let blocked = || PlayerError::Stream("blocked untrusted file".to_string());
+    let candidate = std::path::Path::new(path);
+    // Reject symlink final components: `is_file` follows them, so an
+    // attacker-planted `/tmp/x.media -> /etc/passwd` would otherwise
+    // pass. Spills are never symlinks.
+    if candidate
+        .symlink_metadata()
+        .is_ok_and(|m| m.file_type().is_symlink())
+    {
+        return Err(blocked());
+    }
+    let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+    let candidate = candidate.canonicalize().map_err(|_| blocked())?;
+    if !candidate.is_file() || !candidate.starts_with(&root) {
+        return Err(blocked());
+    }
+    Ok(())
 }
 
 /// One ranged GET (`bytes=start..=end`) with the fetcher's headers and

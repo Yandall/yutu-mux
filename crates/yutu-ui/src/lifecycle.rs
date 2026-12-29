@@ -119,6 +119,9 @@ impl AppState {
             lyrics_romaji: false,
             report_plays: true,
             hide_explicit: false,
+            downloads: crate::downloads::Downloads::new(&library_path),
+            connection: Default::default(),
+            library_page: Default::default(),
             discord_presence: false,
             autoplay_enabled: true,
             report_listened: 0.0,
@@ -758,6 +761,8 @@ impl AppState {
             seed = merged.into_values().collect();
         }
         state.seed_catalog_mem(seed);
+        // Before the session restore: a saved song loads from its file.
+        state.load_downloads();
         // Session restore last: the catalog is warm, so saved ids
         // resolve to full rows with art.
         state.restore_queue();
@@ -765,6 +770,7 @@ impl AppState {
         // instant (resolving takes ~1s) and the bar never flashes
         // 00:00. Stays silent until the user presses play; skipped
         // with no audio backend (first play loads as before).
+        state.connection_boot();
         let mut init = vec![
             system_font_task(),
             iced::system::theme().map(Message::SystemThemeChanged),
@@ -773,26 +779,14 @@ impl AppState {
         if autoload {
             init.push(state.autoload_current_task());
         }
-        // Fast resolvers' tokens and the Premium player, fetched now so
-        // the first click is one request (an autoload fetches the
-        // anonymous token on its own).
-        #[cfg(feature = "innertube")]
-        init.push(iced::Task::future(crate::search::warm_resolvers(!autoload)).discard());
-        // Silent startup probe (best effort, never blocks the window):
-        // a newer release surfaces in the status + About section, an
-        // up-to-date or failed probe stays quiet (see the handler).
-        #[cfg(feature = "update")]
-        {
-            state.update_checking = true;
-            init.push(Self::update_check_task(APP_VERSION.to_string()));
+        // Offline, these wait for the connection.
+        if !state.connection.offline {
+            init.push(state.launch_requests(!autoload));
         }
         // Romaji kept on: nothing loads at boot. The first Japanese
         // lyrics start a job (a missing dictionary downloads again then,
         // e.g. after a data dir wipe).
         state.romaji_dict_checked = true;
-        // Better Lyrics' browser check, hidden, so the first song finds
-        // the full catalog ready.
-        init.push(state.better_lyrics_boot_task());
         // Karaoke kept on: the engine starts (or finishes downloading)
         // now, so the first song already plays through it.
         if state.karaoke {
@@ -801,6 +795,33 @@ impl AppState {
             state.karaoke_standby();
         }
         (state, iced::Task::batch(init))
+    }
+
+    /// Requests that make the first song quick, plus the update probe.
+    /// `direct`: fetch the anonymous stream token too (an autoload does
+    /// that on its own).
+    pub(crate) fn launch_requests(&mut self, direct: bool) -> iced::Task<Message> {
+        #[cfg_attr(not(any(feature = "innertube", feature = "update")), allow(unused_mut))]
+        let mut tasks = vec![
+            // Better Lyrics' browser check, hidden, so the first song
+            // finds the full catalog ready.
+            self.better_lyrics_boot_task(),
+        ];
+        // Fast resolvers' tokens and the Premium player, fetched now so
+        // the first click is one request.
+        #[cfg(feature = "innertube")]
+        tasks.push(iced::Task::future(crate::search::warm_resolvers(direct)).discard());
+        #[cfg(not(feature = "innertube"))]
+        let _ = direct;
+        // Silent probe (best effort): a newer release surfaces in the
+        // status + About section, an up-to-date or failed probe stays
+        // quiet (see the handler).
+        #[cfg(feature = "update")]
+        {
+            self.update_checking = true;
+            tasks.push(Self::update_check_task(APP_VERSION.to_string()));
+        }
+        iced::Task::batch(tasks)
     }
 
     /// Browser-style navigation: records back history, clears forward.
@@ -817,6 +838,8 @@ impl AppState {
         // (the queue drag lives in the global panel and survives).
         self.drawer_open = false;
         self.show_suggest = false;
+        // The account menu's History opens a page: close it behind.
+        self.account.menu_open = false;
         // Picking a page from a floating library panel closes it.
         self.close_drawers();
         self.pl_drag = None;

@@ -44,6 +44,24 @@ fn open_settings(s: &mut AppState, section: Option<SettingsSection>) {
 }
 
 #[test]
+fn history_lives_in_the_account_menu() {
+    let mut s = test_state();
+    {
+        let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), SIZE, s.view());
+        assert!(sim.find("History").is_err(), "not in the sidebar");
+    }
+    let _ = s.update(Message::Account(AccountMsg::Menu(None)));
+    let msgs = sim_messages(&s, "History");
+    assert!(
+        msgs.iter()
+            .any(|m| matches!(m, Message::Navigate(Route::History))),
+        "{msgs:?}"
+    );
+    let _ = s.update(Message::Navigate(Route::History));
+    assert!(!s.account.menu_open, "the menu closes behind the page");
+}
+
+#[test]
 fn account_menu_toggles_and_opens_settings() {
     let mut s = test_state();
     let _ = s.update(Message::Account(AccountMsg::Menu(None)));
@@ -209,22 +227,22 @@ fn the_section_in_view_is_lit_and_the_rest_dim() {
     assert_eq!(g.active_at(0.0), Some(SettingsSection::Account));
     assert_eq!(g.active_at(120.0), Some(SettingsSection::Account));
     assert_eq!(g.active_at(130.0), Some(SettingsSection::Playback));
-    assert_eq!(g.active_at(450.0), Some(SettingsSection::Lyrics));
-    assert_eq!(g.active_at(2100.0), Some(SettingsSection::About));
+    assert_eq!(g.active_at(450.0), Some(SettingsSection::Downloads));
+    assert_eq!(g.active_at(2400.0), Some(SettingsSection::About));
     // The last section gets room to reach the top of the view.
     assert_eq!(g.tail_room(), 300.0);
 
     let mut s = test_state();
     open_settings(&mut s, None);
-    let _ = s.update(Message::Settings(SettingsMsg::Scrolled(620.0)));
+    let _ = s.update(Message::Settings(SettingsMsg::Scrolled(920.0)));
     let _ = s.update(Message::Settings(SettingsMsg::Measured {
         geom: geom(),
         jump: None,
     }));
     assert_eq!(s.settings.section, SettingsSection::Lyrics);
     let targets = s.settings_dim_targets();
-    assert_eq!(targets[2], 0.0, "lyrics lit");
-    assert!(targets.iter().enumerate().all(|(i, t)| i == 2 || *t == 1.0));
+    assert_eq!(targets[3], 0.0, "lyrics lit");
+    assert!(targets.iter().enumerate().all(|(i, t)| i == 3 || *t == 1.0));
     // The veils glide there on the Animate tick.
     assert!(s.settings_dim_animating());
     for _ in 0..200 {
@@ -233,7 +251,7 @@ fn the_section_in_view_is_lit_and_the_rest_dim() {
     assert_eq!(s.settings.dim, targets);
     // A search dims nothing.
     let _ = s.update(Message::Settings(SettingsMsg::Query("theme".into())));
-    assert_eq!(s.settings_dim_targets(), [0.0; 8]);
+    assert_eq!(s.settings_dim_targets(), [0.0; 9]);
 }
 
 #[test]
@@ -248,7 +266,7 @@ fn section_picks_scroll_there_and_clear_the_search() {
         SettingsSection::Appearance,
     )));
     assert_eq!(s.settings.section, SettingsSection::Appearance);
-    assert_eq!(s.settings.offset, 900.0, "scrolled to its top");
+    assert_eq!(s.settings.offset, 1200.0, "scrolled to its top");
     // From a search: cleared, then the measured list lands the section.
     let _ = s.update(Message::Settings(SettingsMsg::Query("volume".into())));
     let _ = s.update(Message::Settings(SettingsMsg::Section(
@@ -260,7 +278,7 @@ fn section_picks_scroll_there_and_clear_the_search() {
         jump: Some(SettingsSection::About),
     }));
     assert_eq!(s.settings.section, SettingsSection::About);
-    assert_eq!(s.settings.offset, 2100.0);
+    assert_eq!(s.settings.offset, 2400.0);
     // The section list sends the same message.
     let msgs = sim_messages(&s, "Appearance");
     assert!(
@@ -942,8 +960,8 @@ fn hints_never_move_the_layout() {
     // Same tree with or without hints: the keycaps live in overlays,
     // so a click lands on the same control either way.
     let mut s = test_state();
-    let before = sim_messages(&s, "History");
+    let before = sim_messages(&s, "Library");
     let _ = s.update(Message::Keybinds(crate::keybinds::KeybindMsg::Hints(true)));
-    let after = sim_messages(&s, "History");
+    let after = sim_messages(&s, "Library");
     assert_eq!(format!("{before:?}"), format!("{after:?}"));
 }

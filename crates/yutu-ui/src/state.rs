@@ -82,6 +82,9 @@ pub enum Route {
     Home,
     Search,
     History,
+    /// Playlists, songs, albums and artists of the user's library, and
+    /// what is saved on this device.
+    Library,
     Discovery,
     /// Explore, or a page its buttons open (New releases, Charts,
     /// Moods & genres, one mood).
@@ -371,6 +374,16 @@ impl PlaylistSort {
         Self::Manual,
     ];
 
+    /// Downloaded picks: no Manual (saved order has no hand-made one).
+    pub const DOWNLOADED: [Self; 6] = [
+        Self::NewestFirst,
+        Self::OldestFirst,
+        Self::Title,
+        Self::Artist,
+        Self::Album,
+        Self::LikedFirst,
+    ];
+
     /// `self` when Favorites offers it, else its default (Oldest first).
     pub fn for_favorites(self) -> Self {
         if Self::FAVORITES.contains(&self) {
@@ -428,6 +441,8 @@ impl PlaylistSort {
 pub enum SelectMenu {
     /// Sort picks for this playlist id (detail header).
     Sort(String),
+    /// Library page sort pick.
+    Library,
     /// Settings language pick.
     Language,
     /// Settings display-font pick.
@@ -443,6 +458,8 @@ pub enum SelectMenu {
     NowPlaying,
     /// Settings default translation language pick.
     TranslateLanguage,
+    /// Settings quality of downloaded videos.
+    DownloadQuality,
 }
 
 /// Which sign-in started an import (status wording only). `Sync` is a
@@ -662,6 +679,8 @@ pub enum AlbumMenuAction {
     Queue,
     Radio,
     CopyLink,
+    /// Save every song on this device.
+    Download,
     /// Flyout press: add the whole album to this playlist (the menu
     /// stays open for more adds).
     AddToPlaylist(String),
@@ -676,6 +695,8 @@ pub enum PlaylistMenuAction {
     Next,
     /// Append every song to the queue.
     Queue,
+    /// Save every song on this device.
+    Download,
     /// Add every song to this playlist (Add to playlist dialog: the
     /// dialog stays open for more adds).
     AddToPlaylist(String),
@@ -743,6 +764,8 @@ pub enum Message {
     Translate(crate::lyrics_translate::TranslateMsg),
     /// Header account button and its menu (`account.rs`).
     Account(crate::account::AccountMsg),
+    /// The connection check answered: whether YouTube was reached.
+    ConnectionProbed(bool),
     /// A key press no widget took (`keybinds.rs` resolves it).
     /// Key, the same key with Shift applied, modifiers.
     Key(
@@ -835,6 +858,10 @@ pub enum Message {
     SetReportPlays(bool),
     /// Hide explicit songs on/off (Settings toggle, `ctl hide-explicit`).
     SetHideExplicit(bool),
+    /// Songs saved on this device (`downloads.rs`).
+    Downloads(crate::DownloadMsg),
+    /// Library page (`library_page.rs`).
+    Library(crate::LibraryMsg),
     /// Discord Rich Presence on/off (Settings toggle, `ctl discord`).
     SetDiscordPresence(bool),
     /// Logarithmic volume slider on/off (Settings toggle,

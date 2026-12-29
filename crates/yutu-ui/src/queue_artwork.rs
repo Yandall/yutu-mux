@@ -282,6 +282,9 @@ impl AppState {
     /// Skips memory, in-flight, on-disk, and cooldown-failed URLs.
     pub(crate) fn artwork_tasks_for_urls(&mut self, urls: &[String]) -> Vec<iced::Task<Message>> {
         let mut tasks = Vec::new();
+        if self.connection.offline {
+            return tasks;
+        }
         for url in urls {
             if self.art_mem(url).is_none()
                 && !self.artwork_loading.contains(url)
@@ -867,6 +870,7 @@ impl AppState {
         const SECTION_H: f32 = 32.0;
         match &self.route {
             Route::Home if self.home_feed_showing() => self.home_feed_art_slots(BODY_PAD),
+            Route::Library => self.library_art_slots(BODY_PAD),
             Route::Explore(target) => self.explore_art_slots(target, BODY_PAD),
             Route::Home => {
                 // Vertical page scrolls under the "body" key (the "home"

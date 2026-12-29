@@ -42,6 +42,7 @@ pub enum SettingsSection {
     #[default]
     Account,
     Playback,
+    Downloads,
     Lyrics,
     Appearance,
     Shortcuts,
@@ -51,9 +52,10 @@ pub enum SettingsSection {
 }
 
 impl SettingsSection {
-    pub(crate) const ALL: [SettingsSection; 8] = [
+    pub(crate) const ALL: [SettingsSection; 9] = [
         SettingsSection::Account,
         SettingsSection::Playback,
+        SettingsSection::Downloads,
         SettingsSection::Lyrics,
         SettingsSection::Appearance,
         SettingsSection::Shortcuts,
@@ -66,6 +68,7 @@ impl SettingsSection {
         match self {
             SettingsSection::Account => lang.cookie_section_title(),
             SettingsSection::Playback => lang.playback_section(),
+            SettingsSection::Downloads => lang.downloads_tab(),
             SettingsSection::Lyrics => lang.lyrics_section(),
             SettingsSection::Appearance => lang.appearance_section(),
             SettingsSection::Shortcuts => lang.shortcuts_section(),
@@ -79,6 +82,7 @@ impl SettingsSection {
         match self {
             SettingsSection::Account => "user-round",
             SettingsSection::Playback => "volume",
+            SettingsSection::Downloads => "download",
             SettingsSection::Lyrics => "mic-vocal",
             SettingsSection::Appearance => "palette",
             SettingsSection::Shortcuts => "keyboard",
@@ -93,6 +97,7 @@ impl SettingsSection {
         match self {
             SettingsSection::Account => "account",
             SettingsSection::Playback => "playback",
+            SettingsSection::Downloads => "downloads",
             SettingsSection::Lyrics => "lyrics",
             SettingsSection::Appearance => "appearance",
             SettingsSection::Shortcuts => "shortcuts",
@@ -130,6 +135,10 @@ pub(crate) enum SettingItem {
     HideExplicit,
     Equalizer,
     KaraokeCpu,
+    DownloadFolder,
+    DownloadedPlaylist,
+    DownloadVideos,
+    DownloadStorage,
     Romaji,
     Translate,
     Theme,
@@ -147,7 +156,7 @@ pub(crate) enum SettingItem {
 
 impl SettingItem {
     /// Every item in display order.
-    pub(crate) const ALL: [SettingItem; 20] = [
+    pub(crate) const ALL: [SettingItem; 24] = [
         SettingItem::SignIn,
         SettingItem::Sync,
         SettingItem::Leveling,
@@ -155,6 +164,10 @@ impl SettingItem {
         SettingItem::HideExplicit,
         SettingItem::Equalizer,
         SettingItem::KaraokeCpu,
+        SettingItem::DownloadFolder,
+        SettingItem::DownloadedPlaylist,
+        SettingItem::DownloadVideos,
+        SettingItem::DownloadStorage,
         SettingItem::Romaji,
         SettingItem::Translate,
         SettingItem::Theme,
@@ -176,6 +189,9 @@ impl SettingItem {
             I::SignIn | I::Sync => SettingsSection::Account,
             I::Leveling | I::LogVolume | I::HideExplicit | I::Equalizer | I::KaraokeCpu => {
                 SettingsSection::Playback
+            }
+            I::DownloadFolder | I::DownloadedPlaylist | I::DownloadVideos | I::DownloadStorage => {
+                SettingsSection::Downloads
             }
             I::Romaji | I::Translate => SettingsSection::Lyrics,
             I::Theme | I::Backdrop | I::Font | I::Scale | I::Animations => {
@@ -216,7 +232,7 @@ pub(crate) struct SettingsUi {
     pub(crate) offset: f32,
     /// Veil level per section (index of [`SettingsSection::ALL`]),
     /// gliding toward 0 (lit) or 1 (dim).
-    pub(crate) dim: [f32; 8],
+    pub(crate) dim: [f32; 9],
     /// A section picked from the list stays lit while the scroll rests
     /// where the jump put it (a short section never reaches the read
     /// line, so tracking would light its neighbor): the jump's offset.
@@ -413,6 +429,9 @@ pub(crate) fn matches(haystack: &str, query: &str) -> bool {
 
 impl AppState {
     pub(crate) fn update_settings(&mut self, msg: SettingsMsg) -> iced::Task<Message> {
+        // The page moves: a held removal button is no longer under the
+        // pointer.
+        self.downloads.holding = None;
         match msg {
             SettingsMsg::Open(section) => {
                 if self.modal_target() == 0.0 {
@@ -420,6 +439,8 @@ impl AppState {
                 }
                 self.close_menu();
                 self.account.menu_open = false;
+                self.downloads.close_settings();
+                self.count_space();
                 self.show_suggest = false;
                 self.clear_hovers();
                 // The Narrow drawer's Settings row opens it.
@@ -565,8 +586,8 @@ impl AppState {
 
     /// Veil targets: the section being read lit, the rest dim (nothing
     /// dims during a search or while the dialog is closed).
-    pub(crate) fn settings_dim_targets(&self) -> [f32; 8] {
-        let mut out = [0.0; 8];
+    pub(crate) fn settings_dim_targets(&self) -> [f32; 9] {
+        let mut out = [0.0; 9];
         if !self.settings.open || self.settings_searching() {
             return out;
         }
@@ -606,6 +627,7 @@ impl AppState {
                 SettingItem::Debug => cfg!(feature = "debug-panel"),
                 SettingItem::Translate => cfg!(feature = "lyrics"),
                 SettingItem::KaraokeCpu => cfg!(feature = "karaoke"),
+                SettingItem::DownloadVideos => crate::download_videos::AVAILABLE,
                 // Mica, Mica Alt and Acrylic exist on Windows only.
                 SettingItem::Backdrop => cfg!(target_os = "windows"),
                 _ => true,
@@ -647,6 +669,26 @@ impl AppState {
             }
             SettingItem::HideExplicit => {
                 words.extend([l.hide_explicit_label(), l.hide_explicit_hint()]);
+            }
+            SettingItem::DownloadedPlaylist => {
+                words.extend([l.downloaded_playlist_label(), l.downloaded_playlist_hint()]);
+            }
+            SettingItem::DownloadFolder => {
+                words.extend([l.download_folder(), l.open_folder(), l.change_folder()]);
+            }
+            SettingItem::DownloadVideos => {
+                words.extend([
+                    l.download_videos(),
+                    l.download_videos_hint(),
+                    l.video_quality(),
+                ]);
+            }
+            SettingItem::DownloadStorage => {
+                words.extend([
+                    l.storage_used(),
+                    l.remove_all_downloads(),
+                    l.remove_all_videos(),
+                ]);
             }
             SettingItem::Equalizer => {
                 words.extend([l.enable_custom_eq(), l.eq_preamp(0.0), "EQ".into()]);
@@ -1048,6 +1090,10 @@ impl AppState {
             .spacing(4)
             .into(),
             SettingItem::HideExplicit => self.hide_explicit_setting(),
+            SettingItem::DownloadFolder => self.download_folder_setting(),
+            SettingItem::DownloadedPlaylist => self.downloaded_playlist_setting(),
+            SettingItem::DownloadVideos => self.download_videos_setting(),
+            SettingItem::DownloadStorage => self.download_storage_setting(),
             SettingItem::Equalizer => self.equalizer_setting(),
             SettingItem::KaraokeCpu => self.karaoke_cpu_setting(),
             SettingItem::Romaji => self.romaji_settings(),

@@ -110,6 +110,7 @@ pub(crate) fn route_word(r: &Route) -> String {
         Route::Home => "home".into(),
         Route::Search => "search".into(),
         Route::History => "history".into(),
+        Route::Library => "library".into(),
         Route::Discovery => "discovery".into(),
         Route::Explore(t) if *t == yutu_core::ExploreTarget::default() => "explore".into(),
         Route::Explore(t) => match &t.params {
@@ -284,6 +285,23 @@ impl AppState {
                 "scrobbled": self.scrobble_sent,
             },
             "hide_explicit": self.hide_explicit,
+            "downloads": {
+                "songs": self.downloads.saved_ids().len(),
+                "playlist": self.downloads.show_playlist,
+                "videos": self.downloads.videos_on,
+                "video_quality": self.download_quality(),
+                "folder": self.downloads.dir.to_string_lossy(),
+                "folder_available": self.downloads.available,
+                "moving": self.downloads.is_moving(),
+                "bytes": {
+                    "songs": self.downloads.used().0,
+                    "videos": self.downloads.used().1,
+                    "lyrics": self.downloads.lyrics_bytes,
+                },
+                "collections": self.downloads.collections.iter().map(|c| json!({
+                    "id": c.id, "title": c.title, "saved": self.control_saved(&c.id),
+                })).collect::<Vec<_>>(),
+            },
             "discord_presence": self.discord_presence,
             "autoplay": self.autoplay_enabled,
             "theme": self.control_theme(),
@@ -291,6 +309,7 @@ impl AppState {
             "recognize": self.control_recognize_state(),
             "account": self.control_account(),
         });
+        state["offline"] = json!(self.connection.offline);
         state["keys"] = self.control_keys();
         state["video"] = json!({
             "available": self.current_video().is_some(),
@@ -354,6 +373,7 @@ impl AppState {
                 .filter_map(|(_, id)| self.find_track(id))
                 .take(self.history_limit)
                 .collect(),
+            Route::Library => self.library_page_tracks(),
             Route::Explore(target) => self.explore_tracks(target),
             Route::Home if self.home_feed_showing() => self.home_feed_tracks(),
             Route::Home => self.home_pick_tracks(),
@@ -385,16 +405,59 @@ impl AppState {
             "id": Self::FAVORITES_ID,
             "title": "Favorites",
             "tracks": self.favorite_tracks().len(),
+            "saved": self.control_saved(Self::FAVORITES_ID),
         })];
+        if self.downloaded_listed() {
+            out.push(json!({
+                "id": Self::DOWNLOADED_ID,
+                "title": Self::DOWNLOADED_TITLE,
+                "tracks": self.downloads.saved_ids().len(),
+            }));
+        }
         out.extend(self.user_playlists.iter().map(|p| {
             json!({
                 "id": p.id,
                 "title": p.title,
                 "tracks": p.tracks.len(),
                 "sync": self.control_sync_word(&p.id),
+                "saved": self.control_saved(&p.id),
             })
         }));
         Value::Array(out)
+    }
+
+    /// `true` saved on this device, `"3/10"` on its way, `false` not.
+    fn control_saved(&self, id: &str) -> Value {
+        use crate::downloads::SavedState;
+        match self.downloads.state(id) {
+            SavedState::No => json!(false),
+            SavedState::Saving { done, total } => json!(format!("{done}/{total}")),
+            SavedState::Saved => json!(true),
+        }
+    }
+
+    /// `download` / `download remove`: a song id, `playlist:<id>` or
+    /// `album:<id>`.
+    fn control_download(&self, target: &str, save: bool) -> Message {
+        use crate::DownloadMsg;
+        match target.split_once(':') {
+            Some(("playlist", id)) if save => Message::PlaylistMenu {
+                id: id.to_string(),
+                action: PlaylistMenuAction::Download,
+            },
+            Some(("playlist", id)) => {
+                Message::Downloads(DownloadMsg::RemoveCollection(self.playlist_download_id(id)))
+            }
+            Some(("album", id)) if save => Message::AlbumMenu {
+                album_id: id.to_string(),
+                action: AlbumMenuAction::Download,
+            },
+            Some(("album", id)) => {
+                Message::Downloads(DownloadMsg::RemoveCollection(self.album_download_id(id)))
+            }
+            _ if save => Message::Downloads(DownloadMsg::Song(target.to_string())),
+            _ => Message::Downloads(DownloadMsg::RemoveSong(target.to_string())),
+        }
     }
 
     /// `synced` / `uploading` / `local` (offline builds: always local).
@@ -492,6 +555,7 @@ impl AppState {
             ("home", None) => vec![Message::Navigate(Route::Home)],
             ("search", None) => vec![Message::Navigate(Route::Search)],
             ("history", None) => vec![Message::Navigate(Route::History)],
+            ("library", None) => vec![Message::Navigate(Route::Library)],
             ("discovery", None) => vec![Message::Navigate(Route::Discovery)],
             #[cfg(feature = "innertube")]
             ("explore", None) => vec![Message::Navigate(Route::Explore(Default::default()))],
@@ -1258,6 +1322,48 @@ impl AppState {
                 vec![Message::SetHideExplicit(
                     want.unwrap_or(!self.hide_explicit),
                 )]
+            }
+            Command::Download(target) => {
+                let target = target.or_else(|| self.queue.current().map(|t| t.id.clone()));
+                match target {
+                    Some(t) => vec![self.control_download(&t, true)],
+                    None => {
+                        reply.err("nothing is playing; pass a track id");
+                        return iced::Task::none();
+                    }
+                }
+            }
+            Command::RemoveDownload(target) => vec![self.control_download(&target, false)],
+            Command::DownloadsPlaylist(want) => {
+                vec![Message::Downloads(crate::DownloadMsg::ShowPlaylist(
+                    want.unwrap_or(!self.downloads.show_playlist),
+                ))]
+            }
+            Command::DownloadVideos(want) => vec![Message::Downloads(crate::DownloadMsg::Videos(
+                want.unwrap_or(!self.downloads.videos_on),
+            ))],
+            Command::DownloadQuality(h) => {
+                vec![Message::Downloads(crate::DownloadMsg::VideoQuality(h))]
+            }
+            Command::DownloadFolder(to) => vec![Message::Downloads(match to.as_deref() {
+                None => crate::DownloadMsg::OpenFolder,
+                Some("default") => crate::DownloadMsg::ResetFolder,
+                Some(path) if std::path::Path::new(path).is_absolute() => {
+                    crate::DownloadMsg::FolderPicked(Some(path.into()))
+                }
+                Some(_) => {
+                    reply.err("pass a full path");
+                    return iced::Task::none();
+                }
+            })],
+            Command::ClearDownloads { videos } => {
+                vec![Message::Downloads(crate::DownloadMsg::RemoveAll(
+                    if videos {
+                        crate::DownloadGroup::Videos
+                    } else {
+                        crate::DownloadGroup::Everything
+                    },
+                ))]
             }
             Command::Discord(want) => {
                 vec![Message::SetDiscordPresence(

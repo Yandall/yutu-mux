@@ -29,6 +29,7 @@ pub use control::{ControlCall, ControlReply, ReplySlot};
 #[cfg(feature = "cast")]
 mod cast;
 mod classic;
+mod connection;
 mod fonts;
 mod helpers;
 mod icons;
@@ -47,6 +48,8 @@ mod info_tests;
 mod settings_tests;
 pub use info::{InfoMsg, InfoTarget};
 mod save_to_playlist;
+pub use downloads::{DownloadGroup, DownloadMsg};
+pub use library_page::{LibraryFilter, LibraryMsg, LibrarySort, LibraryTab};
 pub use save_to_playlist::{SaveMsg, SaveTarget};
 mod radio;
 #[cfg(feature = "recognize")]
@@ -100,6 +103,10 @@ pub(crate) use backdrop::*;
 mod artist_shelves_tests;
 mod autoplay;
 mod dialogs_menus;
+mod download_files;
+mod download_settings;
+mod download_videos;
+mod downloads;
 mod explicit;
 mod explore;
 #[cfg(all(test, feature = "innertube"))]
@@ -115,6 +122,7 @@ mod reload_tests;
 pub(crate) use explicit::*;
 mod auto_drag;
 mod library_ops;
+mod library_page;
 mod lifecycle;
 #[cfg(target_os = "macos")]
 mod macos_nav;

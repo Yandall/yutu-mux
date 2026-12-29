@@ -320,73 +320,7 @@ impl AppState {
     pub(crate) fn lyrics_task(track: Track, provider: LyricsProvider) -> iced::Task<Message> {
         iced::Task::perform(
             async move {
-                let result = match provider {
-                    LyricsProvider::Lrclib => {
-                        #[cfg(feature = "lyrics")]
-                        {
-                            yutu_core::fetch_lrclib(
-                                &track.artist,
-                                &track.title,
-                                track.album.as_deref(),
-                                track.duration_secs,
-                            )
-                            .await
-                        }
-                        #[cfg(not(feature = "lyrics"))]
-                        {
-                            Err("lyrics unavailable".to_string())
-                        }
-                    }
-                    LyricsProvider::BetterLyrics => {
-                        #[cfg(feature = "lyrics")]
-                        {
-                            yutu_core::fetch_better_lyrics(
-                                &track.id,
-                                &track.artist,
-                                &track.title,
-                                track.album.as_deref(),
-                                track.duration_secs,
-                            )
-                            .await
-                        }
-                        #[cfg(not(feature = "lyrics"))]
-                        {
-                            Err("lyrics unavailable".to_string())
-                        }
-                    }
-                    LyricsProvider::YouTubeMusic => {
-                        #[cfg(feature = "innertube")]
-                        {
-                            match Self::detail_backend().await {
-                                Ok(backend) => {
-                                    // Timed model first (synced lines);
-                                    // plain description shelf when the
-                                    // track has no timed model.
-                                    match backend.song_timed_lyrics(&track.id).await {
-                                        Ok(lines) => match yutu_core::ytm_timed_to_result(lines) {
-                                            ok @ Ok(_) => ok,
-                                            Err(_) => match backend.song_lyrics(&track.id).await {
-                                                Ok(plain) => yutu_core::ytm_lyrics_to_result(plain),
-                                                Err(e) => Err(e),
-                                            },
-                                        },
-                                        Err(timed_err) => {
-                                            match backend.song_lyrics(&track.id).await {
-                                                Ok(plain) => yutu_core::ytm_lyrics_to_result(plain),
-                                                Err(_) => Err(timed_err),
-                                            }
-                                        }
-                                    }
-                                }
-                                Err(e) => Err(e),
-                            }
-                        }
-                        #[cfg(not(feature = "innertube"))]
-                        {
-                            Err("lyrics unavailable".to_string())
-                        }
-                    }
-                };
+                let result = Self::read_lyrics(&track, provider).await;
                 (track.id, provider, result)
             },
             |(track_id, provider, result)| Message::LyricsReady {
@@ -395,6 +329,79 @@ impl AppState {
                 result,
             },
         )
+    }
+
+    /// One provider's answer for a song (see [`Self::lyrics_task`]).
+    #[cfg(any(feature = "lyrics", feature = "innertube"))]
+    pub(crate) async fn read_lyrics(
+        track: &Track,
+        provider: LyricsProvider,
+    ) -> Result<LyricsResult, String> {
+        match provider {
+            LyricsProvider::Lrclib => {
+                #[cfg(feature = "lyrics")]
+                {
+                    yutu_core::fetch_lrclib(
+                        &track.artist,
+                        &track.title,
+                        track.album.as_deref(),
+                        track.duration_secs,
+                    )
+                    .await
+                }
+                #[cfg(not(feature = "lyrics"))]
+                {
+                    Err("lyrics unavailable".to_string())
+                }
+            }
+            LyricsProvider::BetterLyrics => {
+                #[cfg(feature = "lyrics")]
+                {
+                    yutu_core::fetch_better_lyrics(
+                        &track.id,
+                        &track.artist,
+                        &track.title,
+                        track.album.as_deref(),
+                        track.duration_secs,
+                    )
+                    .await
+                }
+                #[cfg(not(feature = "lyrics"))]
+                {
+                    Err("lyrics unavailable".to_string())
+                }
+            }
+            LyricsProvider::YouTubeMusic => {
+                #[cfg(feature = "innertube")]
+                {
+                    match Self::detail_backend().await {
+                        Ok(backend) => {
+                            // Timed model first (synced lines);
+                            // plain description shelf when the
+                            // track has no timed model.
+                            match backend.song_timed_lyrics(&track.id).await {
+                                Ok(lines) => match yutu_core::ytm_timed_to_result(lines) {
+                                    ok @ Ok(_) => ok,
+                                    Err(_) => match backend.song_lyrics(&track.id).await {
+                                        Ok(plain) => yutu_core::ytm_lyrics_to_result(plain),
+                                        Err(e) => Err(e),
+                                    },
+                                },
+                                Err(timed_err) => match backend.song_lyrics(&track.id).await {
+                                    Ok(plain) => yutu_core::ytm_lyrics_to_result(plain),
+                                    Err(_) => Err(timed_err),
+                                },
+                            }
+                        }
+                        Err(e) => Err(e),
+                    }
+                }
+                #[cfg(not(feature = "innertube"))]
+                {
+                    Err("lyrics unavailable".to_string())
+                }
+            }
+        }
     }
 
     /// Background prefetch of the next song's URL (never auto-plays).
@@ -647,7 +654,8 @@ impl AppState {
     /// (failures wait the same interval; one fetch at a time).
     #[cfg(feature = "innertube")]
     pub(crate) fn server_history_tick(&mut self, now: std::time::Instant) -> iced::Task<Message> {
-        if self.route != Route::History
+        if self.connection.offline
+            || self.route != Route::History
             || !(self.logged_in || self.cookie_logged_in)
             || self.server_history_busy
         {

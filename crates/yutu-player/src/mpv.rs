@@ -46,7 +46,7 @@
 //!   libmpv loads from paths/URLs, not memory; spilled files are removed
 //!   best-effort on `stop`/`Drop`.
 
-use crate::backend::{AudioBackend, PlayerError};
+use crate::backend::{check_file_within, AudioBackend, PlayerError};
 use crate::eq::{EqPreset, BAND_COUNT, EQ_FREQUENCIES, MAX_GAIN_DB, MIN_GAIN_DB};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -492,24 +492,28 @@ impl MpvBackend {
     }
 
     fn load_file_keyed(&self, path: &str, key: Option<&str>) -> Result<(), PlayerError> {
-        let candidate = std::path::Path::new(path);
-        // Reject symlink final components: `is_file` follows them, so an
-        // attacker-planted `/tmp/x.media -> /etc/passwd` would otherwise
-        // pass. Spills are never symlinks.
-        if candidate
-            .symlink_metadata()
-            .is_ok_and(|m| m.file_type().is_symlink())
-        {
-            return Err(PlayerError::Stream("blocked untrusted file".to_string()));
-        }
-        let temp = std::env::temp_dir();
-        let canonical_temp = temp.canonicalize().unwrap_or(temp);
-        let canonical_candidate = candidate
-            .canonicalize()
-            .map_err(|_| PlayerError::Stream("blocked untrusted file".to_string()))?;
-        if !canonical_candidate.is_file() || !canonical_candidate.starts_with(&canonical_temp) {
-            return Err(PlayerError::Stream("blocked untrusted file".to_string()));
-        }
+        self.load_file_within(path, &std::env::temp_dir(), key)
+    }
+
+    /// Load a song saved on this device: a regular file inside `root`
+    /// (the downloads folder), under the same barrier as
+    /// [`Self::load_file`].
+    pub fn load_saved_keyed(
+        &self,
+        path: &str,
+        root: &std::path::Path,
+        key: Option<&str>,
+    ) -> Result<(), PlayerError> {
+        self.load_file_within(path, root, key)
+    }
+
+    fn load_file_within(
+        &self,
+        path: &str,
+        root: &std::path::Path,
+        key: Option<&str>,
+    ) -> Result<(), PlayerError> {
+        check_file_within(path, root)?;
         self.load_source(path, key)
     }
 

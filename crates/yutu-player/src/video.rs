@@ -262,6 +262,18 @@ impl MpvVideo {
             .map_err(|e| PlayerError::Stream(format!("mpv video loadfile failed: {e}")))
     }
 
+    /// Load a video saved on this device, paused: a regular file inside
+    /// `root` (the downloads folder).
+    pub fn load_saved(&self, path: &str, root: &std::path::Path) -> Result<(), PlayerError> {
+        crate::backend::check_file_within(path, root)?;
+        self.stop();
+        let _ = self.mpv.set_property("pause", true);
+        self.set_speed(1.0);
+        self.mpv
+            .command("loadfile", &[path, "replace"])
+            .map_err(|e| PlayerError::Stream(format!("mpv video loadfile failed: {e}")))
+    }
+
     /// Drop the current video (frames cleared).
     pub fn stop(&self) {
         let _ = self.mpv.command("stop", &[]);

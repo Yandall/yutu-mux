@@ -180,7 +180,25 @@ pub(crate) fn artwork_path_in(dir: &str, url: &str) -> Option<String> {
 
 /// Persisted artwork path for `url`, if cached.
 pub fn artwork_path_for(url: &str) -> Option<String> {
-    artwork_path_in(&artwork_dir(), url)
+    artwork_path_in(&artwork_dir(), url).or_else(|| saved_artwork_in(&offline_art_dir(), url))
+}
+
+/// Covers of downloaded songs: kept until the download is removed,
+/// outside the art cache's age limit and size cap.
+pub(crate) fn offline_art_dir() -> String {
+    match std::env::var("YUTU_TEST_ART_DIR") {
+        Ok(dir) if !dir.is_empty() => format!("{dir}/offline"),
+        _ => format!("{}/downloads/art", data_dir()),
+    }
+}
+
+/// Artwork file for `url` in `dir`, however old.
+pub(crate) fn saved_artwork_in(dir: &str, url: &str) -> Option<String> {
+    let stem = artwork_stem_in(dir, url);
+    ARTWORK_EXTS
+        .iter()
+        .map(|ext| format!("{stem}.{ext}"))
+        .find(|path| std::path::Path::new(path).is_file())
 }
 
 /// True when the artwork bytes for `url` are already on disk.

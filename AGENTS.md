@@ -116,6 +116,11 @@ One line each; full text in the linked feature file.
   `ctl` command.
 - **Platform workarounds** are gated on the detected platform
   (`MiniPlatform`), never applied everywhere. `mini-player.md`
+- **Offline**: no request leaves the app (`net::client_builder` for
+  every HTTP client); an unsaved song waits, never retries or skips.
+  `playback.md`
+- **Downloads**: a saved song plays from its file, else streams; a
+  saved playlist never follows an empty list. `downloads.md`
 - Other areas: `library.md`, `themes.md`, `cast.md`, `music-video.md`,
   `recognize.md`, `settings.md`.
 

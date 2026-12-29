@@ -100,7 +100,8 @@ Providers, timing, romaji, translation, disk caches, word-by-word sweep, follow 
   (`ROMAJI_CACHE_VERSION`, line) with its word ranges, read before the
   dictionary loads (bump the version with the dictionary or the
   joining rules). `prune_lyric_caches` once per launch (TTL, other
-  romaji versions, row cap).
+  romaji versions, row cap). Lyrics of downloaded songs skip the TTL
+  and the prune (`downloads.md`).
 
 ## Word-by-word
 

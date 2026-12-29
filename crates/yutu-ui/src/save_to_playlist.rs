@@ -290,6 +290,8 @@ impl AppState {
         let source_tracks = self.save_source_tracks(target);
         self.playlist_heads()
             .iter()
+            // Filled by downloads, never by adds.
+            .filter(|pl| pl.id != Self::DOWNLOADED_ID)
             .filter(|pl| filter_matches(pl.title, &self.save.filter))
             .map(|pl| SaveRow {
                 id: pl.id.to_string(),
@@ -369,8 +371,7 @@ impl AppState {
             }
             SaveTarget::Playlist(id) => {
                 let art = match self.find_playlist(id) {
-                    Some(p) if p.id == Self::FAVORITES_ID => self.favorites_art(SAVE_ART),
-                    Some(p) => self.mosaic_cover(&p.tracks, SAVE_ART),
+                    Some(p) => self.playlist_cover(&p, SAVE_ART),
                     None => self.art_thumb(self.remote_playlist_cover(id).as_deref(), SAVE_ART),
                 };
                 let sub = self
@@ -597,6 +598,7 @@ impl AppState {
         let rows = self.playlist_heads();
         let head = rows
             .iter()
+            .filter(|p| p.id != Self::DOWNLOADED_ID)
             .find(|p| p.id == playlist_id || p.title.eq_ignore_ascii_case(playlist_id))
             .ok_or_else(|| format!("no playlist `{playlist_id}`"))?;
         let row = SaveRow {
