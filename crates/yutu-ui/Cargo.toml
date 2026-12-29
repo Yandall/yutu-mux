@@ -61,13 +61,16 @@ unicode-script = "0.5"
 # Default is the real app: live search/radio + scrobble submission + mpv
 # playback (seek/position/EQ). `--no-default-features` is the offline
 # compile check (empty states, rodio-only).
-default = ["submit", "innertube", "mpv", "lyrics", "update", "romaji", "file-picker", "cast", "recognize"]
+default = ["submit", "innertube", "mpv", "lyrics", "update", "romaji", "file-picker", "cast", "recognize", "karaoke"]
 innertube = ["yutu-core/innertube", "dep:rfd"]
 # System file picker for Settings > Import theme (off in the offline
 # check, where the button is hidden).
 file-picker = ["dep:rfd"]
 submit = ["yutu-core/submit"]
 mpv = ["yutu-player/mpv"]
+# Karaoke: vocals separated by an ML model (engine files downloaded on
+# first enable, loaded only while it is on).
+karaoke = ["mpv", "yutu-player/karaoke", "yutu-core/karaoke"]
 lyrics = ["yutu-core/lyrics"]
 # Romaji under Japanese lyrics (dictionary downloaded on first enable).
 romaji = ["yutu-core/romaji"]

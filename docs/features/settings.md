@@ -21,7 +21,8 @@ Account button and the Settings dialog. Read before changing this area.
   `SettingItem` per setting with its section and search words (UI
   language labels + section title, accents folded); a search shows
   only the matches, grouped, nothing dimmed. No volume (player bar
-  only); scrobbling fields (Connections section) are inline, the
+  only); karaoke's CPU switch is in Playback (alert icon when the GPU
+  failed, `playback.md`); scrobbling fields (Connections section) are inline, the
   token saved on close. Other
   dialogs (sign-out) stack above it; Esc closes an open dropdown in
   it first. New settings add a

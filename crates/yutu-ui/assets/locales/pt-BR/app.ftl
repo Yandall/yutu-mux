@@ -390,6 +390,12 @@ np-tab-related = Relacionados
 np-lyrics-provider = Provedor de letras
 np-romaji = Romaji
 np-lyrics-size = Tamanho da letra
+np-karaoke = Karaokê
+np-karaoke-vocals = Vozes
+np-karaoke-lead = Só a voz principal
+np-karaoke-downloading = Baixando { $pct }%
+np-karaoke-preparing = Preparando…
+np-karaoke-failed = Não foi possível iniciar, reative para tentar de novo
 lyrics-translate = Traduzir a letra
 lyrics-translate-default = Idioma padrão da tradução
 lyrics-translate-app-language = Idioma do app ({ $lang })
@@ -475,6 +481,9 @@ eq-off-failed = EQ desativado (salvo; { $e })
 
 volume-leveling = Nivelar o volume entre as músicas
 volume-leveling-hint = Toca todas as músicas com um volume parecido.
+karaoke-cpu = Executar o karaokê na CPU
+karaoke-cpu-hint = Usa mais memória que a GPU.
+karaoke-gpu-failed = A GPU não conseguiu executar o karaokê, então a CPU assumiu.
 hide-explicit-label = Ocultar músicas explícitas
 hide-explicit-hint = Músicas marcadas com E saem da pesquisa, dos álbuns, dos artistas, das playlists e da reprodução automática.
 discord-presence-label = Mostrar no Discord
@@ -485,6 +494,9 @@ leveling-on = Nivelamento de volume ativado
 leveling-off = Nivelamento de volume desativado
 leveling-saved = Nivelamento de volume salvo (precisa do backend mpv para ser aplicado)
 leveling-failed = Falha no nivelamento de volume: { $e }
+karaoke-saved = Karaokê salvo (precisa do backend mpv para ser aplicado)
+karaoke-unavailable = O karaokê não está disponível neste sistema
+karaoke-failed = Falha no karaokê: { $e }
 
 ## Debug panel (debug-panel feature only)
 

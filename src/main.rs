@@ -171,6 +171,14 @@ fn cap_async_workers() {
 const ASYNC_WORKERS: usize = 4;
 
 fn main() -> iced::Result {
+    // The karaoke model's worker process (started by the app itself):
+    // no window, no log of its own, nothing else of the app.
+    {
+        let args: Vec<String> = std::env::args().collect();
+        if let Some(code) = yutu_player::karaoke_worker_main(&args) {
+            std::process::exit(code);
+        }
+    }
     #[cfg(target_os = "linux")]
     disable_huge_pages();
     tune_mimalloc();

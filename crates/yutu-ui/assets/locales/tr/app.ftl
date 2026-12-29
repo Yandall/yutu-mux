@@ -346,6 +346,12 @@ np-tab-related = İlgili
 np-lyrics-provider = Şarkı sözü sağlayıcısı
 np-romaji = Romaji
 np-lyrics-size = Şarkı sözü boyutu
+np-karaoke = Karaoke
+np-karaoke-vocals = Vokal
+np-karaoke-lead = Yalnızca ana vokal
+np-karaoke-downloading = İndiriliyor %{ $pct }
+np-karaoke-preparing = Hazırlanıyor…
+np-karaoke-failed = Başlatılamadı, yeniden denemek için tekrar açın
 lyrics-translate = Şarkı sözlerini çevir
 lyrics-translate-default = Varsayılan çeviri dili
 lyrics-translate-app-language = Uygulama dili ({ $lang })
@@ -428,6 +434,9 @@ eq-off-failed = EQ kapalı (kaydedildi; { $e })
 
 volume-leveling = Şarkılar arasında ses düzeyini eşitle
 volume-leveling-hint = Her şarkıyı benzer bir ses yüksekliğinde çalar.
+karaoke-cpu = Karaokeyi CPU'da çalıştır
+karaoke-cpu-hint = GPU'dan daha fazla bellek kullanır.
+karaoke-gpu-failed = GPU karaokeyi çalıştıramadı, bu yüzden CPU çalıştırıyor.
 hide-explicit-label = Müstehcen şarkıları gizle
 hide-explicit-hint = E ile işaretli şarkılar aramadan, albümlerden, sanatçılardan, oynatma listelerinden ve otomatik oynatmadan çıkar.
 discord-presence-label = Discord'da göster
@@ -438,6 +447,9 @@ leveling-on = Ses eşitleme açık
 leveling-off = Ses eşitleme kapalı
 leveling-saved = Ses eşitleme kaydedildi (uygulanması için mpv arka ucu gerekir)
 leveling-failed = Ses eşitleme başarısız oldu: { $e }
+karaoke-saved = Karaoke kaydedildi (uygulanması için mpv arka ucu gerekir)
+karaoke-unavailable = Karaoke bu sistemde kullanılamıyor
+karaoke-failed = Karaoke başarısız: { $e }
 
 ## Debug panel (debug-panel feature only)
 

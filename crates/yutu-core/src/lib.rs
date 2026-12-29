@@ -20,6 +20,7 @@ pub mod history;
 pub mod innertube;
 #[cfg(all(test, feature = "innertube"))]
 mod innertube_tests;
+pub mod karaoke_assets;
 pub mod library;
 #[cfg(test)]
 mod library_tests;

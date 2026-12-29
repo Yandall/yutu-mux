@@ -436,6 +436,12 @@ np-tab-related = Похожие
 np-lyrics-provider = Источник текстов
 np-romaji = Ромадзи
 np-lyrics-size = Размер текста песни
+np-karaoke = Караоке
+np-karaoke-vocals = Вокал
+np-karaoke-lead = Только основной вокал
+np-karaoke-downloading = Загрузка { $pct }%
+np-karaoke-preparing = Подготовка…
+np-karaoke-failed = Не удалось запустить, включите снова для повтора
 lyrics-translate = Переводить текст песни
 lyrics-translate-default = Язык перевода по умолчанию
 lyrics-translate-app-language = Язык приложения ({ $lang })
@@ -522,6 +528,9 @@ eq-off-failed = Эквалайзер выключен (сохранено; { $e 
 
 volume-leveling = Выравнивать громкость между песнями
 volume-leveling-hint = Все песни звучат примерно одинаково громко.
+karaoke-cpu = Запускать караоке на CPU
+karaoke-cpu-hint = Использует больше памяти, чем GPU.
+karaoke-gpu-failed = GPU не смог запустить караоке, поэтому работает CPU.
 hide-explicit-label = Скрывать песни с ненормативной лексикой
 hide-explicit-hint = Песни с пометкой E исчезнут из поиска, альбомов, исполнителей, плейлистов и автовоспроизведения.
 discord-presence-label = Показывать в Discord
@@ -532,6 +541,9 @@ leveling-on = Выравнивание громкости включено
 leveling-off = Выравнивание громкости выключено
 leveling-saved = Выравнивание громкости сохранено (для работы нужен движок mpv)
 leveling-failed = Ошибка выравнивания громкости: { $e }
+karaoke-saved = Караоке сохранено (нужен бэкенд mpv)
+karaoke-unavailable = Караоке недоступно в этой системе
+karaoke-failed = Ошибка караоке: { $e }
 
 ## Debug panel (debug-panel feature only)
 

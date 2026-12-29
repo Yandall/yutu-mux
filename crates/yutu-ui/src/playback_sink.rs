@@ -78,7 +78,7 @@ impl AudioOut {
             Self::Rodio(_) => Err("progressive streaming needs the mpv backend".into()),
             #[cfg(feature = "mpv")]
             Self::Mpv(a) => a
-                .load_url(url)
+                .load_url_keyed(url, Some(&track.id))
                 .and_then(|()| a.play())
                 .map_err(|e| e.to_string()),
             #[cfg(feature = "cast")]
@@ -103,7 +103,7 @@ impl AudioOut {
             Self::Rodio(a) => a.play_bytes(bytes).map_err(|e| e.to_string()),
             #[cfg(feature = "mpv")]
             Self::Mpv(a) => a
-                .load_bytes(&bytes)
+                .load_bytes_keyed(&bytes, Some(&track.id))
                 .and_then(|()| a.play())
                 .map_err(|e| e.to_string()),
             #[cfg(feature = "cast")]
@@ -289,6 +289,143 @@ impl AudioOut {
             Self::Mpv(a) => a.set_leveling(on).map_err(|e| e.to_string()),
             #[cfg(feature = "cast")]
             Self::Cast(_) => Err("volume leveling is not available while casting".into()),
+        }
+    }
+
+    /// Karaoke on with the downloaded engine files (mpv only: the
+    /// separated stream and its filter stage). `Ok(true)` when the
+    /// playing song reloaded through it.
+    #[cfg(feature = "karaoke")]
+    pub(crate) fn karaoke_on(
+        &self,
+        files: yutu_core::karaoke_assets::KaraokeFiles,
+        work_dir: std::path::PathBuf,
+        cache_dir: std::path::PathBuf,
+        vocals: f32,
+    ) -> Result<bool, String> {
+        match self {
+            Self::Mpv(a) => a
+                .karaoke_on(
+                    yutu_player::karaoke::ModelFiles {
+                        runtime: files.runtime,
+                        gpu_plugin: files.gpu_plugin,
+                        model: files.model,
+                        lead_model: files.lead_model,
+                    },
+                    work_dir,
+                    Some(cache_dir),
+                    vocals,
+                )
+                .map_err(|e| e.to_string()),
+            _ => Err("karaoke needs the mpv backend (libmpv)".into()),
+        }
+    }
+
+    /// Karaoke off with the engine files ready: songs prepared earlier
+    /// still play through the idle engine, so turning karaoke on for
+    /// them is instant.
+    #[cfg(feature = "karaoke")]
+    pub(crate) fn karaoke_standby(
+        &self,
+        files: yutu_core::karaoke_assets::KaraokeFiles,
+        work_dir: std::path::PathBuf,
+        cache_dir: std::path::PathBuf,
+    ) {
+        if let Self::Mpv(a) = self {
+            a.karaoke_standby(
+                yutu_player::karaoke::ModelFiles {
+                    runtime: files.runtime,
+                    gpu_plugin: files.gpu_plugin,
+                    model: files.model,
+                    lead_model: files.lead_model,
+                },
+                work_dir,
+                Some(cache_dir),
+            );
+        }
+    }
+
+    /// Karaoke off (the model process ends; a song streaming through
+    /// the engine keeps playing with full vocals). `Ok(true)` when the
+    /// playing song reloaded plain.
+    pub(crate) fn karaoke_off(&self) -> Result<bool, String> {
+        match self {
+            #[cfg(feature = "karaoke")]
+            Self::Mpv(a) => a.karaoke_off().map_err(|e| e.to_string()),
+            _ => Ok(false),
+        }
+    }
+
+    /// Lower only the lead vocal (the lead model must be downloaded).
+    pub(crate) fn set_karaoke_lead(&self, on: bool) {
+        let _ = on;
+        #[cfg(feature = "karaoke")]
+        if let Self::Mpv(a) = self {
+            a.set_karaoke_lead(on);
+        }
+    }
+
+    /// Run karaoke's model on the CPU, or the GPU first.
+    pub(crate) fn set_karaoke_cpu(&self, cpu: bool) {
+        let _ = cpu;
+        #[cfg(feature = "karaoke")]
+        if let Self::Mpv(a) = self {
+            a.set_karaoke_cpu(cpu);
+        }
+    }
+
+    /// Why karaoke's model could not run on the GPU, once it could not.
+    pub(crate) fn karaoke_gpu_problem(&self) -> Option<String> {
+        match self {
+            #[cfg(feature = "karaoke")]
+            Self::Mpv(a) => a.karaoke_gpu_problem(),
+            _ => None,
+        }
+    }
+
+    /// The vocals level, live.
+    pub(crate) fn set_karaoke_vocals(&self, vocals: f32) -> Result<(), String> {
+        let _ = vocals;
+        match self {
+            #[cfg(feature = "karaoke")]
+            Self::Mpv(a) => a.set_karaoke_vocals(vocals).map_err(|e| e.to_string()),
+            _ => Ok(()),
+        }
+    }
+
+    /// A karaoke song whose separation failed goes back to plain
+    /// playback; returns the error once, when it did.
+    pub(crate) fn karaoke_check(&self) -> Option<String> {
+        match self {
+            #[cfg(feature = "karaoke")]
+            Self::Mpv(a) => a.karaoke_check(),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn karaoke_state(&self) -> crate::KaraokeEngineState {
+        use crate::KaraokeEngineState as S;
+        match self {
+            #[cfg(feature = "karaoke")]
+            Self::Mpv(a) => {
+                use yutu_player::karaoke::KaraokeStatus;
+                match a.karaoke_status() {
+                    KaraokeStatus::Idle => S::Idle,
+                    KaraokeStatus::Preparing => S::Preparing,
+                    KaraokeStatus::Playing => S::Playing,
+                    KaraokeStatus::Failed(_) => S::Failed,
+                }
+            }
+            _ => S::Idle,
+        }
+    }
+
+    /// Separate an upcoming song ahead of time.
+    pub(crate) fn karaoke_prepare(&self, url: &str, track_id: &str) {
+        let _ = (url, track_id);
+        #[cfg(feature = "karaoke")]
+        if let Self::Mpv(a) = self {
+            a.karaoke_prepare_url(url, Some(track_id));
         }
     }
 

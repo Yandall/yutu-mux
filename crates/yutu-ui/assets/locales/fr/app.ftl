@@ -406,6 +406,12 @@ np-tab-related = Similaires
 np-lyrics-provider = Source des paroles
 np-romaji = Romaji
 np-lyrics-size = Taille des paroles
+np-karaoke = Karaoké
+np-karaoke-vocals = Voix
+np-karaoke-lead = Voix principale seule
+np-karaoke-downloading = Téléchargement { $pct } %
+np-karaoke-preparing = Préparation…
+np-karaoke-failed = Échec du démarrage, réactivez pour réessayer
 lyrics-translate = Traduire les paroles
 lyrics-translate-default = Langue de traduction par défaut
 lyrics-translate-app-language = Langue de l’app ({ $lang })
@@ -491,6 +497,9 @@ eq-off-failed = Égaliseur désactivé (enregistré ; { $e })
 
 volume-leveling = Égaliser le volume entre les titres
 volume-leveling-hint = Lit chaque titre à un niveau sonore similaire.
+karaoke-cpu = Exécuter le karaoké sur le CPU
+karaoke-cpu-hint = Utilise plus de mémoire que le GPU.
+karaoke-gpu-failed = Le GPU n'a pas pu exécuter le karaoké, le CPU prend le relais.
 hide-explicit-label = Masquer les titres explicites
 hide-explicit-hint = Les titres marqués E disparaissent de la recherche, des albums, des artistes, des playlists et de la lecture automatique.
 discord-presence-label = Afficher sur Discord
@@ -501,6 +510,9 @@ leveling-on = Normalisation du volume activée
 leveling-off = Normalisation du volume désactivée
 leveling-saved = Normalisation du volume enregistrée (nécessite le moteur mpv pour s’appliquer)
 leveling-failed = Échec de la normalisation du volume : { $e }
+karaoke-saved = Karaoké enregistré (nécessite le moteur mpv pour s'appliquer)
+karaoke-unavailable = Le karaoké n'est pas disponible sur ce système
+karaoke-failed = Échec du karaoké : { $e }
 
 ## Debug panel (debug-panel feature only)
 

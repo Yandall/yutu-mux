@@ -346,6 +346,12 @@ np-tab-related = 相关
 np-lyrics-provider = 歌词来源
 np-romaji = 罗马字
 np-lyrics-size = 歌词字号
+np-karaoke = 卡拉 OK
+np-karaoke-vocals = 人声
+np-karaoke-lead = 仅主唱
+np-karaoke-downloading = 正在下载 { $pct }%
+np-karaoke-preparing = 正在准备…
+np-karaoke-failed = 无法启动，请重新开启以重试
 lyrics-translate = 翻译歌词
 lyrics-translate-default = 默认翻译语言
 lyrics-translate-app-language = 应用语言（{ $lang }）
@@ -428,6 +434,9 @@ eq-off-failed = EQ 已关闭（已保存；{ $e }）
 
 volume-leveling = 平衡歌曲之间的音量
 volume-leveling-hint = 以相近的响度播放每首歌曲。
+karaoke-cpu = 用 CPU 运行卡拉 OK
+karaoke-cpu-hint = 比 GPU 占用更多内存。
+karaoke-gpu-failed = GPU 无法运行卡拉 OK，已改用 CPU。
 hide-explicit-label = 隐藏含露骨内容的歌曲
 hide-explicit-hint = 标有 E 的歌曲将不会出现在搜索、专辑、音乐人、播放列表和自动播放中。
 discord-presence-label = 在 Discord 上显示
@@ -438,6 +447,9 @@ leveling-on = 音量平衡已开启
 leveling-off = 音量平衡已关闭
 leveling-saved = 音量平衡已保存（需要 mpv 后端才能生效）
 leveling-failed = 音量平衡失败：{ $e }
+karaoke-saved = 卡拉 OK 已保存（需要 mpv 后端才能生效）
+karaoke-unavailable = 此系统不支持卡拉 OK
+karaoke-failed = 卡拉 OK 失败：{ $e }
 
 ## Debug panel (debug-panel feature only)
 

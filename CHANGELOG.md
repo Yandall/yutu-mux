@@ -4,6 +4,13 @@
 
 ### Added
 
+- Karaoke: a switch in the Now Playing menu separates the singer's
+  voice from the music with an AI model (on the GPU when there is one)
+  and lowers it with a Vocals slider, leaving the music untouched.
+  Turning it on or off never interrupts the song; Settings can run it
+  on the CPU instead. The engine downloads once (about 50 MB) on first
+  use (mpv only, `ctl karaoke`, #263). "Lead vocal only" on the Vocals
+  page keeps the backing vocals (a 53 MB model, downloaded when first used).
 - Number keys jump through the song: `0` goes to the start, `5` to 50%,
   `9` to 90%. Change them in Settings, Shortcuts (#264).
 

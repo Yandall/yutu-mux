@@ -346,6 +346,12 @@ np-tab-related = 関連
 np-lyrics-provider = 歌詞の提供元
 np-romaji = ローマ字
 np-lyrics-size = 歌詞のサイズ
+np-karaoke = カラオケ
+np-karaoke-vocals = ボーカル
+np-karaoke-lead = リードボーカルのみ
+np-karaoke-downloading = ダウンロード中 { $pct }%
+np-karaoke-preparing = 準備中…
+np-karaoke-failed = 開始できませんでした。オンにし直して再試行
 lyrics-translate = 歌詞を翻訳
 lyrics-translate-default = 既定の翻訳言語
 lyrics-translate-app-language = アプリの言語（{ $lang }）
@@ -428,6 +434,9 @@ eq-off-failed = EQ オフ（保存済み。{ $e }）
 
 volume-leveling = 曲間の音量を均一にする
 volume-leveling-hint = すべての曲を同じくらいの音量で再生します。
+karaoke-cpu = カラオケを CPU で実行
+karaoke-cpu-hint = GPU よりメモリを多く使います。
+karaoke-gpu-failed = GPU でカラオケを実行できなかったため、CPU で実行しています。
 hide-explicit-label = 不適切な表現を含む曲を非表示
 hide-explicit-hint = E マークの付いた曲を、検索、アルバム、アーティスト、プレイリスト、自動再生から除外します。
 discord-presence-label = Discord に表示
@@ -438,6 +447,9 @@ leveling-on = 音量の均一化：オン
 leveling-off = 音量の均一化：オフ
 leveling-saved = 音量の均一化を保存しました（適用には mpv バックエンドが必要です）
 leveling-failed = 音量の均一化に失敗しました：{ $e }
+karaoke-saved = カラオケを保存しました（適用には mpv バックエンドが必要です）
+karaoke-unavailable = このシステムではカラオケを利用できません
+karaoke-failed = カラオケに失敗しました：{ $e }
 
 ## Debug panel (debug-panel feature only)
 

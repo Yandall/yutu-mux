@@ -1650,6 +1650,15 @@ impl AppState {
             Message::SetEqPreamp(db) => self.set_eq_preamp(db),
             Message::EqToggled(on) => self.toggle_eq(on),
             Message::VolumeLevelingToggled(on) => self.toggle_volume_leveling(on),
+            Message::KaraokeToggled(on) => return self.toggle_karaoke(on),
+            Message::KaraokeShowVocals(show) => self.karaoke_menu_vocals = show,
+            Message::KaraokeCpuToggled(cpu) => self.set_karaoke_cpu(cpu),
+            Message::KaraokeLeadToggled(on) => return self.set_karaoke_lead(on),
+            Message::SetKaraokeVocals(v) => self.set_karaoke_vocals(v),
+            Message::KaraokeDownloadProgress { gen, done, total } => {
+                self.karaoke_download_progress(gen, done, total);
+            }
+            Message::KaraokeFilesReady { gen, result } => self.karaoke_files_ready(gen, result),
             Message::ScrobbleToggled(on) => {
                 self.scrobble_enabled = on;
                 if let Ok(store) = LibraryStore::open(&self.library_path) {
@@ -4602,6 +4611,8 @@ impl AppState {
                 }) {
                     self.persist_eq();
                 }
+                self.persist_karaoke();
+                self.karaoke_poll();
                 if self.seek_drag.is_some() {
                     // Drag preview holds the display: no backend reads
                     // (paused) and no clock math until release commits.
@@ -4830,6 +4841,7 @@ impl AppState {
                     self.cache_stream_url(&track_id, &url);
                     // The slot only holds the upcoming track.
                     if self.peek_next_id().as_deref() == Some(track_id.as_str()) {
+                        self.karaoke_prepare_next(&track_id, &url);
                         self.prefetched = Some((track_id, url));
                     }
                 }

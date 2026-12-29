@@ -358,6 +358,12 @@ np-tab-related = Ähnlich
 np-lyrics-provider = Songtext-Anbieter
 np-romaji = Romaji
 np-lyrics-size = Songtextgröße
+np-karaoke = Karaoke
+np-karaoke-vocals = Gesang
+np-karaoke-lead = Nur Leadgesang
+np-karaoke-downloading = Wird geladen: { $pct } %
+np-karaoke-preparing = Wird vorbereitet…
+np-karaoke-failed = Start fehlgeschlagen, zum Wiederholen neu einschalten
 lyrics-translate = Songtexte übersetzen
 lyrics-translate-default = Standardsprache für Übersetzungen
 lyrics-translate-app-language = App-Sprache ({ $lang })
@@ -443,6 +449,9 @@ eq-off-failed = EQ aus (gespeichert; { $e })
 
 volume-leveling = Lautstärke zwischen Titeln angleichen
 volume-leveling-hint = Spielt jeden Titel in ähnlicher Lautheit ab.
+karaoke-cpu = Karaoke auf der CPU ausführen
+karaoke-cpu-hint = Braucht mehr Arbeitsspeicher als die GPU.
+karaoke-gpu-failed = Die GPU konnte Karaoke nicht ausführen, daher übernimmt die CPU.
 hide-explicit-label = Explizite Titel ausblenden
 hide-explicit-hint = Mit E markierte Titel verschwinden aus Suche, Alben, Künstlern, Playlists und Autoplay.
 discord-presence-label = Auf Discord anzeigen
@@ -453,6 +462,9 @@ leveling-on = Lautstärkeangleichung an
 leveling-off = Lautstärkeangleichung aus
 leveling-saved = Lautstärkeangleichung gespeichert (wirkt nur mit dem mpv-Backend)
 leveling-failed = Lautstärkeangleichung fehlgeschlagen: { $e }
+karaoke-saved = Karaoke gespeichert (braucht das mpv-Backend)
+karaoke-unavailable = Karaoke ist auf diesem System nicht verfügbar
+karaoke-failed = Karaoke fehlgeschlagen: { $e }
 
 ## Debug panel (debug-panel feature only)
 

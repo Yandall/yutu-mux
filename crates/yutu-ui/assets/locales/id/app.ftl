@@ -346,6 +346,12 @@ np-tab-related = Terkait
 np-lyrics-provider = Penyedia lirik
 np-romaji = Romaji
 np-lyrics-size = Ukuran lirik
+np-karaoke = Karaoke
+np-karaoke-vocals = Vokal
+np-karaoke-lead = Hanya vokal utama
+np-karaoke-downloading = Mengunduh { $pct }%
+np-karaoke-preparing = Menyiapkan…
+np-karaoke-failed = Gagal dimulai, aktifkan ulang untuk mencoba lagi
 lyrics-translate = Terjemahkan lirik
 lyrics-translate-default = Bahasa terjemahan default
 lyrics-translate-app-language = Bahasa aplikasi ({ $lang })
@@ -428,6 +434,9 @@ eq-off-failed = EQ nonaktif (disimpan; { $e })
 
 volume-leveling = Samakan volume antarlagu
 volume-leveling-hint = Memutar setiap lagu dengan kenyaringan yang serupa.
+karaoke-cpu = Jalankan karaoke di CPU
+karaoke-cpu-hint = Memakai lebih banyak memori daripada GPU.
+karaoke-gpu-failed = GPU tidak bisa menjalankan karaoke, jadi CPU yang menjalankannya.
 hide-explicit-label = Sembunyikan lagu eksplisit
 hide-explicit-hint = Lagu bertanda E dihapus dari penelusuran, album, artis, playlist, dan putar otomatis.
 discord-presence-label = Tampilkan di Discord
@@ -438,6 +447,9 @@ leveling-on = Penyamaan volume aktif
 leveling-off = Penyamaan volume nonaktif
 leveling-saved = Penyamaan volume disimpan (memerlukan backend mpv agar berlaku)
 leveling-failed = Penyamaan volume gagal: { $e }
+karaoke-saved = Karaoke disimpan (perlu backend mpv untuk diterapkan)
+karaoke-unavailable = Karaoke tidak tersedia di sistem ini
+karaoke-failed = Karaoke gagal: { $e }
 
 ## Debug panel (debug-panel feature only)
 

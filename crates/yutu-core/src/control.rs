@@ -61,6 +61,16 @@ pub enum Command {
     Level(Option<bool>),
     /// Logarithmic volume slider; `None` toggles.
     LogVolume(Option<bool>),
+    /// Karaoke (vocals lowered); `None` toggles.
+    Karaoke(Option<bool>),
+    /// Karaoke vocals level 0.0..=1.0 (1 = as mixed).
+    KaraokeVocals(f32),
+    /// Karaoke's model on the CPU (`false`: the GPU first); `None`
+    /// toggles.
+    KaraokeCpu(Option<bool>),
+    /// Karaoke lowers only the lead vocal (`false`: all vocals); `None`
+    /// toggles.
+    KaraokeLead(Option<bool>),
     /// `None` toggles.
     Shuffle(Option<bool>),
     /// `None` cycles.
@@ -386,6 +396,10 @@ Playback:
   mute                     toggle mute
   level [on|off]           volume leveling between songs (toggle or set)
   log-volume [on|off]      logarithmic volume slider (toggle or set)
+  karaoke [on|off]         lower the vocals (toggle or set)
+  karaoke vocals <0..1>    karaoke vocals level (0 = lowest, 1 = as mixed)
+  karaoke cpu [on|off]     run karaoke on the CPU (off: the GPU first)
+  karaoke lead [on|off]    lower only the lead vocal (off: all vocals)
   shuffle [on|off]         toggle or set
   autoplay [on|off]        related songs after the queue (toggle or set)
   repeat [off|all|one]     cycle or set
@@ -566,6 +580,18 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
         "mute" => Command::Mute,
         "level" => Command::Level(on_off(args.get(1))?),
         "log-volume" => Command::LogVolume(on_off(args.get(1))?),
+        "karaoke" => match args.get(1).map(String::as_str) {
+            Some("vocals") => {
+                let v: f32 = num(need(args, 2, "vocals level")?, "vocals level")?;
+                if !(0.0..=1.0).contains(&v) {
+                    return Err("vocals level must be within 0..1".into());
+                }
+                Command::KaraokeVocals(v)
+            }
+            Some("cpu") => Command::KaraokeCpu(on_off(args.get(2))?),
+            Some("lead") => Command::KaraokeLead(on_off(args.get(2))?),
+            _ => Command::Karaoke(on_off(args.get(1))?),
+        },
         "shuffle" => Command::Shuffle(on_off(args.get(1))?),
         "repeat" => Command::Repeat(match args.get(1).map(String::as_str) {
             None => None,
@@ -1286,6 +1312,30 @@ mod tests {
         );
         assert_eq!(parse_command(&words("shuffle")), Ok(Command::Shuffle(None)));
         assert_eq!(parse_command(&words("level")), Ok(Command::Level(None)));
+        assert_eq!(parse_command(&words("karaoke")), Ok(Command::Karaoke(None)));
+        assert_eq!(
+            parse_command(&words("karaoke on")),
+            Ok(Command::Karaoke(Some(true)))
+        );
+        assert_eq!(
+            parse_command(&words("karaoke vocals 0.25")),
+            Ok(Command::KaraokeVocals(0.25))
+        );
+        assert!(parse_command(&words("karaoke vocals 2")).is_err());
+        assert!(parse_command(&words("karaoke vocals")).is_err());
+        assert!(parse_command(&words("karaoke loud")).is_err());
+        assert_eq!(
+            parse_command(&words("karaoke cpu on")),
+            Ok(Command::KaraokeCpu(Some(true)))
+        );
+        assert_eq!(
+            parse_command(&words("karaoke cpu")),
+            Ok(Command::KaraokeCpu(None))
+        );
+        assert_eq!(
+            parse_command(&words("karaoke lead off")),
+            Ok(Command::KaraokeLead(Some(false)))
+        );
         assert_eq!(
             parse_command(&words("level off")),
             Ok(Command::Level(Some(false)))
@@ -1656,6 +1706,10 @@ mod tests {
             "scrobble",
             "discord",
             "log-volume",
+            "karaoke",
+            "karaoke vocals",
+            "karaoke cpu",
+            "karaoke lead",
             "theme backdrop",
             "autoplay",
             "search-filter",

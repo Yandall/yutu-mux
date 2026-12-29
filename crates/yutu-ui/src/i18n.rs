@@ -1266,6 +1266,24 @@ impl Language {
     pub fn np_lyrics_size(self) -> String {
         self.tr("np-lyrics-size")
     }
+    pub fn np_karaoke(self) -> String {
+        self.tr("np-karaoke")
+    }
+    pub fn np_karaoke_vocals(self) -> String {
+        self.tr("np-karaoke-vocals")
+    }
+    pub fn np_karaoke_lead(self) -> String {
+        self.tr("np-karaoke-lead")
+    }
+    pub fn np_karaoke_downloading(self, pct: u8) -> String {
+        self.tr_args("np-karaoke-downloading", &[("pct", &pct.to_string())])
+    }
+    pub fn np_karaoke_preparing(self) -> String {
+        self.tr("np-karaoke-preparing")
+    }
+    pub fn np_karaoke_failed(self) -> String {
+        self.tr("np-karaoke-failed")
+    }
     pub fn comments_loading(self) -> String {
         self.tr("comments-loading")
     }
@@ -1914,6 +1932,15 @@ impl Language {
     pub fn volume_leveling_hint(self) -> String {
         self.tr("volume-leveling-hint")
     }
+    pub fn karaoke_cpu(self) -> String {
+        self.tr("karaoke-cpu")
+    }
+    pub fn karaoke_cpu_hint(self) -> String {
+        self.tr("karaoke-cpu-hint")
+    }
+    pub fn karaoke_gpu_failed(self) -> String {
+        self.tr("karaoke-gpu-failed")
+    }
     pub fn leveling_on(self) -> String {
         self.tr("leveling-on")
     }
@@ -1925,6 +1952,15 @@ impl Language {
     }
     pub fn leveling_failed(self, e: &str) -> String {
         self.tr_args("leveling-failed", &[("e", e)])
+    }
+    pub fn karaoke_saved(self) -> String {
+        self.tr("karaoke-saved")
+    }
+    pub fn karaoke_unavailable(self) -> String {
+        self.tr("karaoke-unavailable")
+    }
+    pub fn karaoke_failed(self, e: &str) -> String {
+        self.tr_args("karaoke-failed", &[("e", e)])
     }
     // Likes, radio, playlists.
     pub fn removed_favorite(self, id: &str) -> String {

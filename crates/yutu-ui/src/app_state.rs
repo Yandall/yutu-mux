@@ -101,6 +101,31 @@ pub struct AppState {
     /// Volume leveling (persisted pref, default off): an mpv loudness
     /// stage after the EQ so every song plays near one loudness.
     pub volume_leveling: bool,
+    /// Karaoke (persisted pref, default off): songs play with their
+    /// vocals separated and lowered to [`Self::karaoke_vocals`].
+    pub karaoke: bool,
+    /// Karaoke vocals level `0.0..=1.0` (1 = as mixed).
+    pub karaoke_vocals: f32,
+    /// Last persisted karaoke pair: the Tick saver writes on change, so
+    /// slider drags settle without a write per step.
+    pub karaoke_saved: Option<(bool, f32)>,
+    /// Karaoke engine download (first enable).
+    pub(crate) karaoke_setup: crate::KaraokeSetup,
+    /// Download generation (stale progress drops).
+    pub(crate) karaoke_gen: u64,
+    /// What the engine does for the song playing (polled on Tick).
+    pub(crate) karaoke_engine: crate::KaraokeEngineState,
+    /// The Now Playing menu shows its Vocals page (the level slider).
+    pub(crate) karaoke_menu_vocals: bool,
+    /// Karaoke's model runs on the CPU (`karaoke_cpu` pref, default
+    /// off: the GPU first).
+    pub karaoke_cpu: bool,
+    /// The GPU could not run karaoke, so the CPU took over
+    /// (`karaoke_gpu_failed` pref; cleared by trying the GPU again).
+    pub karaoke_gpu_alert: bool,
+    /// Lower only the lead vocal (`karaoke_lead` pref, default off: all
+    /// vocals): the KARA_2 model, downloaded when first picked.
+    pub karaoke_lead: bool,
     /// Logarithmic volume slider (`log_volume` pref, off by default):
     /// equal slider steps are equal dB steps on local output.
     pub log_volume: bool,

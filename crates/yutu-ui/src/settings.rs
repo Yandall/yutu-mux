@@ -129,6 +129,7 @@ pub(crate) enum SettingItem {
     LogVolume,
     HideExplicit,
     Equalizer,
+    KaraokeCpu,
     Romaji,
     Translate,
     Theme,
@@ -146,13 +147,14 @@ pub(crate) enum SettingItem {
 
 impl SettingItem {
     /// Every item in display order.
-    pub(crate) const ALL: [SettingItem; 19] = [
+    pub(crate) const ALL: [SettingItem; 20] = [
         SettingItem::SignIn,
         SettingItem::Sync,
         SettingItem::Leveling,
         SettingItem::LogVolume,
         SettingItem::HideExplicit,
         SettingItem::Equalizer,
+        SettingItem::KaraokeCpu,
         SettingItem::Romaji,
         SettingItem::Translate,
         SettingItem::Theme,
@@ -172,7 +174,7 @@ impl SettingItem {
         use SettingItem as I;
         match self {
             I::SignIn | I::Sync => SettingsSection::Account,
-            I::Leveling | I::LogVolume | I::HideExplicit | I::Equalizer => {
+            I::Leveling | I::LogVolume | I::HideExplicit | I::Equalizer | I::KaraokeCpu => {
                 SettingsSection::Playback
             }
             I::Romaji | I::Translate => SettingsSection::Lyrics,
@@ -603,6 +605,7 @@ impl AppState {
                 SettingItem::Sync => self.signed_in(),
                 SettingItem::Debug => cfg!(feature = "debug-panel"),
                 SettingItem::Translate => cfg!(feature = "lyrics"),
+                SettingItem::KaraokeCpu => cfg!(feature = "karaoke"),
                 // Mica, Mica Alt and Acrylic exist on Windows only.
                 SettingItem::Backdrop => cfg!(target_os = "windows"),
                 _ => true,
@@ -633,6 +636,12 @@ impl AppState {
             SettingItem::Leveling => {
                 words.extend([l.volume_leveling(), l.volume_leveling_hint()]);
             }
+            SettingItem::KaraokeCpu => words.extend([
+                l.karaoke_cpu(),
+                l.karaoke_cpu_hint(),
+                l.np_karaoke(),
+                "CPU GPU".into(),
+            ]),
             SettingItem::LogVolume => {
                 words.extend([l.log_volume_label(), l.log_volume_hint()]);
             }
@@ -1040,6 +1049,7 @@ impl AppState {
             .into(),
             SettingItem::HideExplicit => self.hide_explicit_setting(),
             SettingItem::Equalizer => self.equalizer_setting(),
+            SettingItem::KaraokeCpu => self.karaoke_cpu_setting(),
             SettingItem::Romaji => self.romaji_settings(),
             SettingItem::Translate => self.translate_settings(),
             SettingItem::Theme => self.theme_settings(),

@@ -958,6 +958,27 @@ pub enum Message {
     SetEqPreamp(f32),
     EqToggled(bool),
     VolumeLevelingToggled(bool),
+    /// Karaoke on/off (Now Playing menu, `ctl karaoke`).
+    KaraokeToggled(bool),
+    /// Karaoke vocals level `0.0..=1.0` (1 = as mixed), applied live.
+    SetKaraokeVocals(f32),
+    /// The Now Playing menu's Vocals page (its slider) in or out.
+    KaraokeShowVocals(bool),
+    /// Settings: run karaoke on the CPU (`false` tries the GPU again).
+    KaraokeCpuToggled(bool),
+    /// Now Playing menu: lower only the lead vocal (`false`: all vocals).
+    KaraokeLeadToggled(bool),
+    /// Karaoke engine download progress (stale generations drop).
+    KaraokeDownloadProgress {
+        gen: u64,
+        done: u64,
+        total: u64,
+    },
+    /// The karaoke engine files are installed (or failed to).
+    KaraokeFilesReady {
+        gen: u64,
+        result: Result<yutu_core::karaoke_assets::KaraokeFiles, String>,
+    },
     SeekPreview(f32),
     SeekRelease,
     ScrobbleToggled(bool),
