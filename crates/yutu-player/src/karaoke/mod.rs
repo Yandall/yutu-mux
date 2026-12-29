@@ -171,7 +171,7 @@ impl KaraokeEngine {
         work_dir: PathBuf,
         cache_dir: Option<PathBuf>,
     ) -> Self {
-        clean_work_dir(&work_dir);
+        crate::local::clean_work_dir(&work_dir);
         let shared = Arc::new(Shared {
             state: Mutex::new(State {
                 current: None,
@@ -659,43 +659,6 @@ fn work(shared: &Shared) {
     }
 }
 
-/// Remove song files left by an earlier run that did not exit cleanly
-/// (files of a still running instance are kept).
-fn clean_work_dir(dir: &Path) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
-    };
-    for e in entries.flatten() {
-        let name = e.file_name();
-        let pid = name
-            .to_str()
-            .and_then(|n| n.split('-').next())
-            .and_then(|p| p.parse::<u32>().ok());
-        if pid.is_some_and(|p| !process_alive(p)) {
-            let _ = std::fs::remove_file(e.path());
-        }
-    }
-}
-
-fn process_alive(pid: u32) -> bool {
-    if pid == std::process::id() {
-        return true;
-    }
-    #[cfg(unix)]
-    {
-        let Ok(pid) = libc::pid_t::try_from(pid) else {
-            return false;
-        };
-        // SAFETY: signal 0 only checks that the process exists.
-        let rc = unsafe { libc::kill(pid, 0) };
-        rc == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
-    }
-    #[cfg(not(unix))]
-    {
-        false
-    }
-}
-
 /// The cache folder for a mode: the lead vocal's in `lead/`.
 fn cache_dir_for(root: Option<&Path>, lead: bool) -> Option<PathBuf> {
     let root = root?;
@@ -1127,7 +1090,7 @@ mod tests {
         std::fs::write(&stale, b"x").unwrap();
         let mine = dir.join(format!("{}-1.mix", std::process::id()));
         std::fs::write(&mine, b"x").unwrap();
-        clean_work_dir(&dir);
+        crate::local::clean_work_dir(&dir);
         assert!(!stale.exists());
         assert!(mine.exists());
         let _ = std::fs::remove_dir_all(&dir);

@@ -24,7 +24,7 @@ pub use backend::{
 };
 pub use controller::{PlaybackState, Player};
 pub use eq::{EqBand, EqError, EqPreset, BAND_COUNT, EQ_FREQUENCIES, MAX_GAIN_DB, MIN_GAIN_DB};
-pub use local::{scan_folder, AUDIO_EXTENSIONS};
+pub use local::{clean_work_dir, scan_folder, AUDIO_EXTENSIONS};
 #[cfg(feature = "mpv")]
 pub use mpv::MpvBackend;
 pub use queue::{Queue, RepeatMode};
