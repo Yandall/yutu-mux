@@ -5,7 +5,7 @@
 ### Added
 
 - Number keys jump through the song: `0` goes to the start, `5` to 50%,
-  `9` to 90%. Change them in Settings, Shortcuts.
+  `9` to 90%. Change them in Settings, Shortcuts (#264).
 
 ## 0.4.3 - 2026-12-27
 
