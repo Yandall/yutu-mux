@@ -455,7 +455,7 @@ pub const DEFAULT_VIDEO_HEIGHT: u32 = 720;
 #[must_use]
 pub fn video_format(max_height: u32) -> String {
     format!(
-        "bv*[height<={max_height}][vcodec^=avc1][protocol=https]/bv*[height<={max_height}][protocol=https]"
+        "bv[height<={max_height}][vcodec^=avc1][protocol=https]/bv[height<={max_height}][protocol=https]"
     )
 }
 
@@ -464,6 +464,8 @@ pub fn video_format(max_height: u32) -> String {
 /// video's soundtrack only lines the picture up with it). One sidecar
 /// run, same client fallback and allowlist as [`resolve_audio_url`].
 /// The video stream is at most `max_height` tall ([`video_format`]).
+/// When every run only has picture and sound combined, both URLs are
+/// that one stream.
 pub fn resolve_video_urls(
     bin: &str,
     video_id: &str,
@@ -490,37 +492,53 @@ pub fn resolve_video_urls_with_session(
         });
     }
     let format = format!(
-        "({})+(bestaudio[ext=m4a]/bestaudio)",
+        "({})+(bestaudio[ext=m4a]/bestaudio)/b[height<={max_height}][protocol=https]",
         video_format(max_height)
     );
-    let run = |args: Option<&str>, auth| -> Result<(String, String), StreamError> {
-        let urls = get_urls(bin, video_id, args, &format, auth)?;
-        match urls.as_slice() {
-            [video, audio, ..] => Ok((video.clone(), audio.clone())),
-            _ => Err(StreamError::Network("no separate video stream".into())),
-        }
-    };
     let preferred = format!("youtube:player_client={PREFERRED_PLAYER_CLIENT}");
-    let anonymous = run(Some(&preferred), None).or_else(|e| {
-        if session.is_some() && is_bot_check(&e) {
-            Err(e)
-        } else {
-            run(None, None)
+    let mut attempts = vec![(Some(preferred), None), (None, None)];
+    if let Some(auth) = session {
+        for variant in PREMIUM_JS_VARIANTS {
+            attempts.push((Some(premium_extractor_args(variant)), Some(auth)));
         }
-    });
-    let err = match anonymous {
-        Ok(urls) => return Ok(urls),
-        Err(e) => e,
-    };
-    let Some(auth) = session else {
-        return Err(err);
-    };
-    for variant in PREMIUM_JS_VARIANTS {
-        if let Ok(urls) = run(Some(&premium_extractor_args(variant)), Some(auth)) {
-            return Ok(urls);
+        attempts.push((None, Some(auth)));
+    }
+    let mut muxed = None;
+    let mut anonymous_err = None;
+    for (args, auth) in attempts {
+        if auth.is_none() && session.is_some() && anonymous_err.as_ref().is_some_and(is_bot_check) {
+            continue;
+        }
+        let err = match get_urls(bin, video_id, args.as_deref(), &format, auth) {
+            Ok(urls) => match urls.as_slice() {
+                [video, audio, ..] => return Ok((video.clone(), audio.clone())),
+                // Picture and sound in one stream: it plays (the engine
+                // drops the sound), but another run may do better.
+                urls => {
+                    muxed = muxed.or_else(|| urls.first().cloned());
+                    StreamError::Network("only a combined stream".into())
+                }
+            },
+            Err(e) => e,
+        };
+        if auth.is_some() {
+            crate::app_log::warn(
+                "video",
+                format_args!(
+                    "signed-in run ({}): {err}",
+                    args.as_deref().unwrap_or("default clients")
+                ),
+            );
+        } else {
+            anonymous_err = Some(err);
         }
     }
-    run(None, Some(auth)).map_err(|_| err)
+    match muxed {
+        Some(url) => Ok((url.clone(), url)),
+        None => {
+            Err(anonymous_err.unwrap_or_else(|| StreamError::Network("no video stream".into())))
+        }
+    }
 }
 
 /// YouTube's "Sign in to confirm you're not a bot" answer.
@@ -597,14 +615,7 @@ fn get_urls(
     if urls.is_empty() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         if auth.is_some() {
-            crate::app_log::warn(
-                "video",
-                format_args!(
-                    "signed-in run ({}): {}",
-                    extractor_args.unwrap_or("default clients"),
-                    run_complaints(&stderr)
-                ),
-            );
+            return Err(StreamError::Network(run_complaints(&stderr)));
         }
         return Err(classify_ytdlp_error(&stderr, video_id));
     }
@@ -832,6 +843,25 @@ mod tests {
         // Signed out: the check is the answer.
         let err = resolve_video_urls(&bin, "dQw4w9WgXcQ", 720).unwrap_err();
         assert!(is_bot_check(&err), "{err:?}");
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_combined_stream_plays_when_nothing_better_comes() {
+        // Never picked over a picture-only stream (360p has both).
+        assert!(!video_format(360).contains("bv*"));
+        let bin = write_fake_script("video-muxed", "echo https://r1.googlevideo.com/both");
+        let one = "https://r1.googlevideo.com/both".to_string();
+        assert_eq!(
+            resolve_video_urls(&bin.to_string_lossy(), "dQw4w9WgXcQ", 360).unwrap(),
+            (one.clone(), one)
+        );
+        let bin = write_fake_script(
+            "video-muxed-first",
+            r#"echo https://r1.googlevideo.com/v; case "$*" in *player_client=*) ;; *) echo https://r1.googlevideo.com/a ;; esac"#,
+        );
+        let (_, audio) = resolve_video_urls(&bin.to_string_lossy(), "dQw4w9WgXcQ", 360).unwrap();
+        assert_eq!(audio, "https://r1.googlevideo.com/a");
     }
 
     #[test]

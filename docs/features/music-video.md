@@ -51,7 +51,9 @@ The synced video beside the song. Read before changing this area.
 - **Streams** come from yt-dlp (`resolve_video_blocking`): anonymous
   first, then as the account (`resolve_video_urls_with_session`,
   `web_music`, cookies via `cookie_jar.rs`) when that fails, which gets
-  past YouTube's "not a bot" check. A video that won't open sets
+  past YouTube's "not a bot" check. Picture-only formats (`bv`, never
+  `bv*`: at 360p that picks the combined itag 18); a combined stream
+  is the last resort. A video that won't open sets
   `VideoUi::failed`: the cover shows, the link and the switch stay, and
   picking Video again or replaying the song retries. A failure never
   marks the song as having no video.
