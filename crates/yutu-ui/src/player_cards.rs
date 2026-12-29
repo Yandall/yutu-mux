@@ -232,6 +232,42 @@ impl AppState {
         }
     }
 
+    /// Album column of playlist rows (muted, one line): the album when
+    /// known, an empty cell otherwise so the columns line up, nothing
+    /// on narrow content. `link` opens the album page from it; rows
+    /// that drag from anywhere pass `false`.
+    pub(crate) fn row_album(&self, t: &Track, link: bool) -> iced::Element<'_, Message> {
+        use iced::widget::{container, text};
+        use iced::Length::FillPortion;
+        let content_w = self.content_width();
+        if content_w < ROW_ALBUM_MIN_CONTENT {
+            return iced::widget::Space::new().into();
+        }
+        let share = f32::from(ROW_ALBUM_PORTION) / f32::from(ROW_ALBUM_PORTION + ROW_TITLE_PORTION);
+        // ~7px per 12px glyph, like the title budget.
+        let budget = ((content_w - ROW_TITLE_CHROME) * share / 7.0) as usize;
+        let album = t.album.as_deref().map(str::trim).unwrap_or_default();
+        let line: iced::Element<'_, Message> = match &t.album_id {
+            Some(id) if link && !album.is_empty() => {
+                linked_line(album, album, Message::OpenAlbum(id.clone()), budget)
+                    .size(12)
+                    .font(medium_font())
+                    .wrapping(iced::widget::text::Wrapping::None)
+                    .into()
+            }
+            _ => text(truncate_title(album, budget))
+                .size(12)
+                .font(medium_font())
+                .color(tk().text_muted)
+                .wrapping(iced::widget::text::Wrapping::None)
+                .into(),
+        };
+        container(line)
+            .width(FillPortion(ROW_ALBUM_PORTION))
+            .clip(true)
+            .into()
+    }
+
     pub(crate) fn numbered_track_row(
         &self,
         scope: &str,
@@ -244,6 +280,12 @@ impl AppState {
         let hover_id = track_hover_key(scope, &t.id);
         let hovered = self.hovered_track.as_deref() == Some(hover_id.as_str());
         let (heart, more) = self.song_actions(t, hovered);
+        // Playlist pages only: search and artist rows have no column.
+        let album: iced::Element<'_, Message> = if matches!(play, RowPlay::RemotePlaylistAt(_)) {
+            self.row_album(t, true)
+        } else {
+            iced::widget::Space::new().into()
+        };
         let play_msg = play.message(&t.id, n);
         mouse_area(
             container(
@@ -253,14 +295,16 @@ impl AppState {
                         .color(tk().text_muted)
                         .width(28),
                     self.art_play_button(t, hovered, play_msg),
-                    Self::track_text_single(
+                    container(Self::track_text_single(
                         &t.title,
                         &t.artist,
                         14,
                         tk().text,
                         self.is_explicit(t),
                         Some(&t.artist)
-                    ),
+                    ))
+                    .width(iced::Length::FillPortion(ROW_TITLE_PORTION)),
+                    album,
                     song_meta_text(self.row_plays(t), self.track_secs(t)),
                     heart,
                     more,

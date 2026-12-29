@@ -830,7 +830,11 @@ impl AppState {
                     0.0
                 };
                 let auto_y0 = upcoming_h + 2.0 + Self::text_h(13.0) + 2.0;
-                slots.extend(Self::track_row_slots(&self.autoplay, auto_y0, TRACK_ROW_H));
+                slots.extend(Self::track_row_slots(
+                    &self.autoplay,
+                    auto_y0,
+                    TRACK_ROW_H + DIVIDER_PX,
+                ));
                 slots
             }
             "body" => self.body_art_slots(),
@@ -1432,20 +1436,6 @@ impl AppState {
             .spacing(2)
             .width(Fill)
             .clip(true)
-            .into()
-    }
-
-    /// Idle remove-slot glyph: the blank frame at button-icon size.
-    /// Parsed once (same precedent as the heart fill-flip); no tint
-    /// needed since there is nothing to paint.
-    pub(crate) fn empty_slot_icon(size: f32) -> iced::Element<'static, Message> {
-        use iced::widget::svg;
-        static EMPTY_HANDLE: std::sync::LazyLock<svg::Handle> =
-            std::sync::LazyLock::new(|| svg::Handle::from_memory(EMPTY_SLOT_SVG.as_bytes()));
-        svg(EMPTY_HANDLE.clone())
-            .width(size)
-            .height(size)
-            .style(|_: &iced::Theme, _| svg::Style { color: None })
             .into()
     }
 }

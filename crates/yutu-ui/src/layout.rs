@@ -103,6 +103,9 @@ pub(crate) const HISTORY_SUGGEST_MAX: usize = 10;
 /// 16px row padding = 61.75px, rounded up). Anything shorter clips
 /// the artist on long titles (the row clips instead of growing).
 pub(crate) const QUEUE_ROW_H: f32 = 64.0;
+/// Right cell of a queue panel row: the duration, or remove (17px)
+/// and `⋮` (27px) on hover.
+pub(crate) const QUEUE_ROW_END_W: f32 = 44.0;
 /// Lazy art sweep: viewport overscan each side (absorbs header-height
 /// estimates and fast scrolls), scroll buckets plus minimum gap (scroll
 /// storms collapse), fetch cap per sweep.
@@ -446,6 +449,9 @@ pub(crate) const NP_HERO_SHARE: f32 = 0.4;
 pub(crate) const NP_EDGE_GAP: f32 = 64.0;
 /// Now Playing sheet padding around its content (`drawer_sheet`).
 pub(crate) const NP_SHEET_PAD: f32 = 16.0;
+/// Two columns: gap between the Up next / Comments / Related content
+/// and the sheet's right edge (the floating scrollbar sits in it).
+pub(crate) const NP_TAB_EDGE: f32 = 8.0;
 /// Height under the cover for the top pad, shadow room, titles and
 /// heart at scale 1 (grows with the scale): the cover never pushes
 /// them out of a short body.
@@ -505,6 +511,11 @@ pub(crate) const PILL_INPUT_PAD_Y: f32 = 10.0;
 pub(crate) const PLAYLIST_COVER_PX: f32 = 190.0;
 /// Content width below which song rows drop the heart button.
 pub(crate) const ROW_HEART_MIN_CONTENT: f32 = 480.0;
+/// Content width from which playlist rows show the album column.
+pub(crate) const ROW_ALBUM_MIN_CONTENT: f32 = 760.0;
+/// Title and album shares of a playlist row's free width.
+pub(crate) const ROW_TITLE_PORTION: u16 = 3;
+pub(crate) const ROW_ALBUM_PORTION: u16 = 2;
 /// Content width from which quick picks use two columns.
 pub(crate) const QUICK_TWO_COL_MIN_CONTENT: f32 = 600.0;
 /// Fixed chrome beside a song row's title (art, paddings, gaps,
@@ -756,6 +767,32 @@ impl AppState {
             (self.np_lyrics_region_w() - (NP_EDGE_GAP - NP_SHEET_PAD)).max(NP_LYRICS_MIN_W)
         } else {
             (self.center_width() - 64.0).clamp(280.0, 560.0)
+        }
+    }
+
+    /// The open tab runs to the sheet's right edge: every two-column
+    /// tab but Lyrics (its text keeps the wide margin).
+    pub(crate) fn np_tab_wide(&self) -> bool {
+        self.np_two_col() && self.np_tabs.tab != crate::np_tabs::NpTab::Lyrics
+    }
+
+    /// Two-column panel width right of the cover column: the lyrics
+    /// region, plus the sheet's own right padding for wide tabs.
+    pub(crate) fn np_panel_w(&self) -> f32 {
+        self.np_lyrics_region_w()
+            + if self.np_tab_wide() {
+                NP_SHEET_PAD
+            } else {
+                0.0
+            }
+    }
+
+    /// Content width of the Up next, Comments and Related tabs.
+    pub(crate) fn np_tab_col_w(&self) -> f32 {
+        if self.np_tab_wide() {
+            (self.np_panel_w() - NP_TAB_EDGE).max(NP_LYRICS_MIN_W)
+        } else {
+            self.lyrics_col_w()
         }
     }
 

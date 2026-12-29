@@ -61,6 +61,9 @@ Window layout modes, Now Playing fullscreen, tabs, live visualizer. Read before 
   out through `reveal` at its full width (lyrics geometry keeps the
   open `np_hero_w`, nothing re-wraps). Two columns put the tab bar in
   the sheet header (top right); stacked keeps it under the hero.
+  With two columns Up next, Comments and Related run to `NP_TAB_EDGE`
+  from the sheet's right edge (`np_tab_col_w`); only the lyrics keep the
+  `NP_EDGE_GAP` margin.
   Settled fullscreen fades the tabs and fullscreen button (top band
   `NP_FS_TOP_BAND`, `np_fs_top`), the Song / Video switch (cover
   hover, `np_fs_face`) until the cursor is near; collapse and `⋮`

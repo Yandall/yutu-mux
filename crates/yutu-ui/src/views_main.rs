@@ -484,13 +484,45 @@ impl AppState {
             .into()
     }
 
+    /// Right end of a queue panel row: the duration at rest, remove
+    /// and `⋮` in its place on hover. One fixed width for both, so the
+    /// title keeps its room and its line breaks. While the cursor is
+    /// on it a press never arms the row's drag (the callers' hover
+    /// messages).
+    fn queue_row_end(
+        &self,
+        t: &Track,
+        hovered: bool,
+        remove: Message,
+    ) -> iced::Element<'_, Message> {
+        use iced::widget::{container, row, text};
+        let content: iced::Element<'_, Message> = if hovered {
+            row![
+                Self::hover_remove_slot(remove),
+                Self::coll_more(true, Message::OpenContext(t.id.clone())),
+            ]
+            .align_y(iced::alignment::Vertical::Center)
+            .into()
+        } else {
+            text(fmt_len(self.track_secs(t)))
+                .size(11)
+                .color(tk().text_muted)
+                .wrapping(iced::widget::text::Wrapping::None)
+                .into()
+        };
+        container(content)
+            .width(iced::Length::Fixed(QUEUE_ROW_END_W))
+            .align_x(iced::alignment::Horizontal::Right)
+            .into()
+    }
+
     /// Queue row (plain visuals only): while live-dragging the origin is
     /// held by the floating ghost and the list shows a gap instead, so the
     /// row itself never renders a held state and siblings only shift for
     /// the gap. Armed-but-unmoved presses render the normal row, so a
     /// click never flickers the layout.
     pub(crate) fn queue_row(&self, i: usize) -> iced::Element<'_, Message> {
-        use iced::widget::{container, mouse_area, row, text};
+        use iced::widget::{container, mouse_area, row};
         use iced::Fill;
         let items = self.queue.items();
         let Some(t) = items.get(i) else {
@@ -500,20 +532,11 @@ impl AppState {
         let is_current = Some(i) == pos;
         let menu_id = t.id.clone();
         let hovered = self.hovered_queue == Some(i);
-        // Width-stable hover reveal (see `hover_remove_slot`): the
-        // idle slot is the same × box, transparent and inert, so the
-        // press dynamics are unchanged (mouse_area only exists armed).
-        let remove_btn: iced::Element<'_, Message> = {
-            let slot = Self::hover_remove_slot(hovered.then_some(Message::RemoveQueueAt(i)));
-            if hovered {
-                mouse_area(slot)
-                    .on_enter(Message::RemoveHover(Some(i)))
-                    .on_exit(Message::RemoveExit(i))
-                    .into()
-            } else {
-                slot
-            }
-        };
+        let actions: iced::Element<'_, Message> =
+            mouse_area(self.queue_row_end(t, hovered, Message::RemoveQueueAt(i)))
+                .on_enter(Message::RemoveHover(Some(i)))
+                .on_exit(Message::RemoveExit(i))
+                .into();
         let row_content = row![
             container(self.thumb(t)).padding(2),
             container(Self::track_text(
@@ -525,13 +548,7 @@ impl AppState {
             ))
             .padding(1)
             .width(Fill),
-            container(
-                text(fmt_len(self.track_secs(t)))
-                    .size(11)
-                    .color(tk().text_muted)
-            )
-            .padding(3),
-            remove_btn,
+            actions,
         ]
         .spacing(6)
         .align_y(iced::alignment::Vertical::Center)
@@ -548,8 +565,8 @@ impl AppState {
             .align_y(iced::alignment::Vertical::Center)
             .into();
         // One press path for the whole row: plain visuals let the press
-        // reach this area from text, art, or gaps (only the tiny remove
-        // button owns its press). A clean press/release plays the row
+        // reach this area from text, art, or gaps (only the remove
+        // and `⋮` buttons own theirs). A clean press/release plays the row
         // via the DragEnd snapshot; a move to a slot reorders instead.
         // The whole row is clickable, so it votes the pointing hand
         // (inner content votes None, the remove × votes Pointer itself).
@@ -653,12 +670,18 @@ impl AppState {
                 let ww = self.window.map(|s| s.width).unwrap_or(1280.0);
                 let press_x = self.press_snap.as_ref().and_then(|s| s.pos.map(|p| p.x));
                 // A drag from Now Playing's Up next rides that list (its
-                // rows sit centered in the scroll area, `lyrics_col_w`
-                // wide), else the queue panel.
+                // rows are `np_tab_col_w` wide, centered in the scroll
+                // area or at its left with two columns), else the queue
+                // panel.
                 let (gw, left) = match self.np_drag_list() {
                     Some(view) => {
-                        let w = self.lyrics_col_w().min(view.bounds.width);
-                        (w, view.bounds.x + (view.bounds.width - w) / 2.0)
+                        let w = self.np_tab_col_w().min(view.bounds.width);
+                        let spare = if self.np_tab_wide() {
+                            0.0
+                        } else {
+                            (view.bounds.width - w) / 2.0
+                        };
+                        (w, view.bounds.x + spare)
                     }
                     None => (
                         (self.right_w - 20.0).clamp(160.0, 600.0),
@@ -799,14 +822,11 @@ impl AppState {
         // Armed-but-unmoved presses render the rest layout, so clicks never
         // shift rows. At rest rows render plain with dividers.
         // The gap a held autoplay song opens here gives back the
-        // autoplay row it leaves (its hairline comes with it), so
-        // nothing below moves.
-        let upcoming = self.drag_list_rows(
-            DragList::Queue,
-            QUEUE_ROW_H,
-            TRACK_ROW_H - HAIRLINE_RULE_H,
-            |k| self.queue_row(k),
-        );
+        // autoplay row it leaves (both lists draw a hairline per row),
+        // so nothing below moves.
+        let upcoming = self.drag_list_rows(DragList::Queue, QUEUE_ROW_H, TRACK_ROW_H, |k| {
+            self.queue_row(k)
+        });
         // Single panel (Recent moved to the History page): a plain
         // heading where the tab row used to be, same height.
         let queue_title = container(btn_text(self.language.queue_tab(), 12)).padding(8);
@@ -820,13 +840,11 @@ impl AppState {
             };
             let menu_id = t.id.clone();
             let hovered = self.hovered_auto == Some(i) && !self.dragging();
-            // Width-stable hover reveal (see `hover_remove_slot`).
-            let remove_btn: iced::Element<'_, Message> = mouse_area(Self::hover_remove_slot(
-                hovered.then_some(Message::RemoveAutoplay(i)),
-            ))
-            .on_enter(Message::AutoActionsHover(Some(i)))
-            .on_exit(Message::AutoActionsHover(None))
-            .into();
+            let actions: iced::Element<'_, Message> =
+                mouse_area(self.queue_row_end(t, hovered, Message::RemoveAutoplay(i)))
+                    .on_enter(Message::AutoActionsHover(Some(i)))
+                    .on_exit(Message::AutoActionsHover(None))
+                    .into();
             {
                 mouse_area(
                     container(
@@ -842,10 +860,7 @@ impl AppState {
                             ))
                             .padding(3)
                             .width(Fill),
-                            text(fmt_len(self.track_secs(t)))
-                                .size(11)
-                                .color(tk().text_muted),
-                            remove_btn,
+                            actions,
                         ]
                         .spacing(6)
                         .align_y(iced::alignment::Vertical::Center)
@@ -865,13 +880,8 @@ impl AppState {
             }
         };
         // The gap a held queue song opens here gives back its queue
-        // row and hairline, so nothing below moves.
-        let auto_mini = self.drag_list_rows(
-            DragList::Autoplay,
-            TRACK_ROW_H,
-            QUEUE_ROW_H + HAIRLINE_RULE_H,
-            auto_row,
-        );
+        // row, so nothing below moves.
+        let auto_mini = self.drag_list_rows(DragList::Autoplay, TRACK_ROW_H, QUEUE_ROW_H, auto_row);
         // A loading mix shows placeholder rows where its songs will land.
         let auto_mini = if self.mix_loading() {
             self.skeleton_rows(MIX_SKELETON_ROWS, SkelRow::PANEL)
@@ -885,7 +895,7 @@ impl AppState {
                 text(self.language.autoplay())
                     .size(13)
                     .color(tk().text_muted),
-                column(auto_mini).spacing(0),
+                column(with_dividers(auto_mini)).spacing(0),
             ]
             .spacing(2)
             .into()
@@ -948,11 +958,8 @@ impl AppState {
                         column(with_dividers(upcoming)).spacing(0),
                         auto_block,
                     ]
-                    .spacing(2)
-                    .padding(iced::Padding {
-                        right: 14.0,
-                        ..iced::Padding::ZERO
-                    }),
+                    // Full width: the floating scrollbar hides at rest.
+                    .spacing(2),
                 )
                 .direction(iced::widget::scrollable::Direction::Vertical(slim_bar()))
                 .style(move |t, s| slim_scroll_alpha(t, s, self.scroll_opacity("queue")))
@@ -2899,10 +2906,24 @@ impl AppState {
             let tab_body: iced::Element<'_, Message> = if lyrics_tab {
                 self.with_resume_follow(lyrics_scroll.into(), &t.id)
             } else {
-                self.np_tab_scroll(self.np_tab_body(self.lyrics_col_w()))
+                // Out to the sheet's edge: the scrollbar floats in the
+                // small margin kept beside the content.
+                self.np_tab_scroll(
+                    container(self.np_tab_body(self.np_tab_col_w()))
+                        .width(iced::Length::Fixed(self.np_tab_col_w() + NP_TAB_EDGE))
+                        .padding(iced::Padding {
+                            right: NP_TAB_EDGE,
+                            ..iced::Padding::ZERO
+                        })
+                        .into(),
+                )
             };
             let lyrics_col = container(tab_body)
-                .width(iced::Length::Fixed(self.lyrics_col_w()))
+                .width(iced::Length::Fixed(if lyrics_tab {
+                    self.lyrics_col_w()
+                } else {
+                    self.np_tab_col_w() + NP_TAB_EDGE
+                }))
                 .height(Fill);
             // Cover column (fixed gaps around the cover), then the
             // lyrics column, the right edge gap left over.
@@ -2912,6 +2933,7 @@ impl AppState {
             let (art_l, art_r) = self.np_art_margins();
             let cover_t = self.np_cover_t();
             let region_w = self.np_lyrics_region_w();
+            let panel_w = self.np_panel_w();
             let body: iced::Element<'_, Message> = container(
                 row![
                     // Art and titles centered on the body's height.
@@ -2927,7 +2949,7 @@ impl AppState {
                         .align_y(iced::alignment::Vertical::Center),
                     crate::reveal::reveal(
                         container(lyrics_col)
-                            .width(iced::Length::Fixed(region_w))
+                            .width(iced::Length::Fixed(panel_w))
                             .height(Fill)
                             .align_x(iced::alignment::Horizontal::Left),
                         1.0 - cover_t,
@@ -2943,7 +2965,7 @@ impl AppState {
                 top: 24.0,
                 ..iced::Padding::ZERO
             })
-            .align_x(iced::alignment::Horizontal::Center)
+            .align_x(iced::alignment::Horizontal::Left)
             .into();
             let track_id = t.id.clone();
             return mouse_area(body)
@@ -2961,8 +2983,8 @@ impl AppState {
                     .width(Fill)
                     .align_x(iced::alignment::Horizontal::Center),
                 tab_bar,
-                container(self.np_tab_body(self.lyrics_col_w()))
-                    .width(iced::Length::Fixed(self.lyrics_col_w())),
+                container(self.np_tab_body(self.np_tab_col_w()))
+                    .width(iced::Length::Fixed(self.np_tab_col_w())),
             ]
             .spacing(16)
             .width(Fill)
@@ -5610,6 +5632,10 @@ impl AppState {
         } else {
             Space::new().into()
         };
+        let right_pad = |right: f32| iced::Padding {
+            right,
+            ..iced::Padding::ZERO
+        };
         let content = container(
             column![
                 row![
@@ -5640,12 +5666,21 @@ impl AppState {
                     ),
                     self.np_menu_button(),
                 ]
+                .padding(right_pad(NP_SHEET_PAD))
                 .align_y(iced::alignment::Vertical::Center),
-                self.drawer_view(),
+                // Wide tabs reach the sheet's edge (`np_panel_w`).
+                container(self.drawer_view()).padding(right_pad(if self.np_tab_wide() {
+                    0.0
+                } else {
+                    NP_SHEET_PAD
+                })),
             ]
             .spacing(8),
         )
-        .padding(NP_SHEET_PAD)
+        .padding(iced::Padding {
+            right: 0.0,
+            ..iced::Padding::new(NP_SHEET_PAD)
+        })
         .width(Fill)
         .height(Fill);
         let blur = self.queue.current().and_then(|t| self.track_blur(t));
