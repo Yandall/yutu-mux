@@ -116,14 +116,6 @@ pub(crate) fn icon(name: &str, size: f32, color: iced::Color) -> iced::Element<'
         .into()
 }
 
-/// Blank 24x24 frame (no paths) backing the idle remove slot: paints
-/// zero pixels in any renderer while holding the exact armed box, so
-/// rows never shift on hover. A transparent-tinted x is NOT a blank:
-/// iced's svg tint keeps the source alpha and replaces RGB, so
-/// TRANSPARENT (rgb 0,0,0) paints a solid black x on both the wgpu and
-/// tiny-skia backends.
-pub(crate) const EMPTY_SLOT_SVG: &str = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\"></svg>";
-
 /// App logo mark (rings + M): shown beside the sidebar wordmark. The
 /// rings take the theme accent and the M the theme text color, so the
 /// mark reads on light themes too (the bundled file is the Dark look:
@@ -239,7 +231,7 @@ pub(crate) fn btn_icon_handle(name: &str) -> iced::widget::svg::Handle {
 }
 
 /// [`btn_icon`] at `alpha` opacity. Fades go through this: the svg tint
-/// keeps the source alpha (see [`EMPTY_SLOT_SVG`]), so a translucent
+/// keeps the source alpha, source alpha (see [`EMPTY_SLOT_SVG`]), so a translucent
 /// color alone never fades an icon.
 pub(crate) fn btn_icon_alpha(
     name: &str,

@@ -126,6 +126,7 @@ impl AppState {
     ) -> iced::Element<'_, Message> {
         use iced::widget::{container, mouse_area, row, text};
         use iced::Fill;
+        use iced::Length::FillPortion;
         // Row-indexed: a song the list holds twice lights only this row.
         let hover_id = playlist_row_hover_key(&t.id, index);
         let hovered = self.hovered_track.as_deref() == Some(hover_id.as_str())
@@ -163,7 +164,8 @@ impl AppState {
                     .style(row_click)
                     .on_press(play_here_text)
                     .padding(3)
-                    .width(Fill),
+                    .width(FillPortion(ROW_TITLE_PORTION)),
+                    self.row_album(t, true),
                     text(fmt_len(self.track_secs(t)))
                         .size(12)
                         .color(tk().text_muted),
@@ -206,6 +208,7 @@ impl AppState {
     ) -> iced::Element<'_, Message> {
         use iced::widget::{container, mouse_area, row, text};
         use iced::Fill;
+        use iced::Length::FillPortion;
         let pid = playlist_id.to_string();
         // No live-origin branch: while live-dragging the origin is held by
         // the floating ghost and the list shows a gap instead, so this
@@ -248,7 +251,8 @@ impl AppState {
                         None
                     ))
                     .padding(3)
-                    .width(Fill),
+                    .width(FillPortion(ROW_TITLE_PORTION)),
+                    self.row_album(t, false),
                     text(fmt_len(self.track_secs(t)))
                         .size(12)
                         .color(tk().text_muted),

@@ -877,3 +877,44 @@ fn holding_a_queue_song_never_shifts_the_rows_below() {
         );
     }
 }
+
+#[test]
+fn wide_tabs_reach_the_sheet_edge_and_lyrics_keep_their_margin() {
+    let mut s = playing();
+    land_tabs(&mut s, None);
+    assert!(s.np_two_col());
+    let sheet = s.center_width();
+    let left = NP_SHEET_PAD + s.np_hero_w();
+    select(&mut s, NpTab::Lyrics);
+    assert!((sheet - left - s.lyrics_col_w() - NP_EDGE_GAP).abs() < 0.01);
+    select(&mut s, NpTab::Related);
+    assert!((sheet - left - s.np_tab_col_w() - NP_TAB_EDGE).abs() < 0.01);
+}
+
+#[test]
+fn queue_panel_menu_button_opens_the_song_menu() {
+    for auto in [false, true] {
+        let mut s = with_autoplay();
+        s.right_pinned = true;
+        settle(&mut s);
+        let (title, id) = if auto {
+            let _ = s.update(Message::AutoHover(Some(1)));
+            ("Radio two", s.autoplay[1].id.clone())
+        } else {
+            let _ = s.update(Message::PanelHover(2));
+            ("Later", s.queue.items()[2].id.clone())
+        };
+        let mut sim = sim(&s);
+        let row = sim.find(title).expect("row").bounds();
+        // The button closes the row, at the panel's right padding.
+        let edge = SIZE.width - window_pad_x() / 2.0 - 12.0;
+        sim.point_at(iced::Point::new(edge - 20.0, row.y + row.height));
+        let _ = sim.simulate(iced_test::simulator::click());
+        let msgs: Vec<Message> = sim.into_messages().collect();
+        assert!(
+            msgs.iter()
+                .any(|m| matches!(m, Message::OpenContext(i) if *i == id)),
+            "{msgs:?}"
+        );
+    }
+}

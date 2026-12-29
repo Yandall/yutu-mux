@@ -13,6 +13,17 @@
   page keeps the backing vocals (a 53 MB model, downloaded when first used).
 - Number keys jump through the song: `0` goes to the start, `5` to 50%,
   `9` to 90%. Change them in Settings, Shortcuts (#264).
+- Playlists show each song's album when the window is wide enough.
+- Queue and Autoplay songs show a `⋮` button on hover that opens their
+  menu.
+
+### Changed
+
+- The queue uses its full width, and Autoplay songs have dividers too.
+- Now Playing: Related, Comments and Up next reach the right edge
+  instead of being cut by a wide margin.
+- Lyrics: only the highlighted verse is bigger; the lines around it no
+  longer grow.
 
 ## 0.4.3 - 2026-12-27
 

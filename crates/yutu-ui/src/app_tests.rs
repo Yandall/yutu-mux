@@ -6813,23 +6813,23 @@ fn resume_pill_follows_the_lyrics_alignment() {
 fn lyric_follow_centers_each_verse() {
     // col 560, viewport 540 (anchor a third down, 180), mini player
     // sizes x1.35 at line height 1.3 plus 8px padding: current row
-    // 36.96, one away 34.33, two away 32.57; rows 40 apart; stanza
+    // 36.96, every other row 32.57; rows 40 apart; stanza
     // gap 50.
     let s = synced_state(1.0);
     assert_eq!(s.lyric_cursor_at("m1"), Some(0));
     // Verse 0 top 460, center 460 + 18.48 - 180.
     let y0 = s.lyric_follow_y("m1", 0).expect("verse 0 targets");
     assert!((y0 - 298.48).abs() < 1.0, "got {y0}");
-    // Verse 1 sits past a stanza gap: top 584.33, taller current row.
+    // Verse 1 sits past a stanza gap: top 582.57, taller current row.
     let s = synced_state(6.0);
     assert_eq!(s.lyric_cursor_at("m1"), Some(1));
     let y1 = s.lyric_follow_y("m1", 1).expect("verse 1 targets");
-    assert!((y1 - 422.80).abs() < 1.0, "got {y1}");
+    assert!((y1 - 421.05).abs() < 1.0, "got {y1}");
     assert!(y1 > y0);
-    // Verse 2 advances again (rows above shrink with distance).
+    // Verse 2 advances again (rows above are all the same size).
     let s = synced_state(11.0);
     let y2 = s.lyric_follow_y("m1", 2).expect("verse 2 targets");
-    assert!((y2 - 495.37).abs() < 1.0, "got {y2}");
+    assert!((y2 - 493.62).abs() < 1.0, "got {y2}");
     assert!(y2 > y1);
     // Room under the lyrics lets the last verse reach the anchor: two
     // thirds of the viewport.
@@ -8779,13 +8779,7 @@ fn import_banner_tracks_active_imports() {
 fn button_helpers_build() {
     // Labels and icons share one construction path for every
     // button; smoke-build both states (int and float sizes).
-    // The idle remove slot paints zero pixels (a blank frame, not a
-    // transparent-tinted x: iced's svg tint keeps source alpha and
-    // replaces RGB, so TRANSPARENT would paint solid black).
-    assert!(!EMPTY_SLOT_SVG.contains("<path"));
-    assert!(!EMPTY_SLOT_SVG.contains("currentColor"));
-    let _ = AppState::empty_slot_icon(11.0);
-    let _ = AppState::hover_remove_slot(None);
+    let _ = AppState::hover_remove_slot(Message::RemoveQueueAt(0));
     // The app logo renders its own colors (no tint surgery).
     let _ = logo_mark(26.0);
     let _ = btn_text("Sync now", 12);
@@ -10977,6 +10971,7 @@ fn layout_snapshots() {
         "accountmenu",
         "fontmenu",
         "nowplaying",
+        "nprelated",
         "npkaraoke",
         "npvocals",
         "npswitch",
@@ -11796,6 +11791,28 @@ fn layout_snapshots() {
                     if s.layout().panels_overlay() {
                         s.right_latched = true;
                     }
+                    // Short queue so the autoplay list shows; one row
+                    // hovered (remove and the menu button).
+                    for t in &tracks[5..] {
+                        s.queue.remove_id(&t.id);
+                    }
+                    s.autoplay = tracks[5..].to_vec();
+                    s.hovered_queue = Some(1);
+                }
+                "nprelated" => {
+                    use crate::np_tabs::{NpTab, NpTabsMsg};
+                    s.drawer_open = true;
+                    s.drawer_anim = 1.0;
+                    let _ = s.update(Message::NpTabs(NpTabsMsg::Select(NpTab::Related)));
+                    s.np_tabs.related =
+                        Some(crate::info::Fetch::Ready(vec![yutu_core::HomeShelf {
+                            title: "You might also like".into(),
+                            strapline: None,
+                            thumbnail_url: None,
+                            cards: Vec::new(),
+                            songs: tracks.clone(),
+                            rows: 4,
+                        }]));
                 }
                 "favorites" => {
                     for t in &tracks[..5] {
@@ -15164,14 +15181,14 @@ fn mini_ticker_glides_on_a_line_change_and_jumps_otherwise() {
 #[test]
 fn now_playing_lyrics_share_the_mini_player_look_and_glide() {
     use crate::mini_player::verse_style;
-    // One scale for every lyrics view: current 16.5 bold white, one
-    // away 15 at 72%, further 14 at 50%, blended in between.
+    // One scale for every lyrics view: current 16.5 bold white, all
+    // others 14 (one away at 72%, further at 50%), blended in between.
     assert_eq!(verse_style(0.0), (16.5, 1.0, true));
-    assert_eq!(verse_style(1.0), (15.0, 0.72, false));
+    assert_eq!(verse_style(1.0), (14.0, 0.72, false));
     assert_eq!(verse_style(-2.0), (14.0, 0.5, false));
     assert_eq!(verse_style(5.0), (14.0, 0.5, false));
     let (mid, _, bold) = verse_style(0.5);
-    assert!(mid < 16.5 && mid > 15.0 && !bold);
+    assert!(mid < 16.5 && mid > 14.0 && !bold);
     // The drawer tracks the current line like the mini player does,
     // even with the mini player closed.
     let mut s = synced_state(1.0);
@@ -21397,5 +21414,26 @@ fn popup_rows_keep_their_hover_under_real_cursor_moves() {
             want.reverse();
         }
         assert_eq!(seen, want);
+    }
+}
+
+#[test]
+fn playlist_rows_show_the_album_when_there_is_room() {
+    let mut s = test_state();
+    let mut t = mk_track("alb1", "Bleed It Out", "Linkin Park");
+    t.album = Some("Minutes to Midnight".into());
+    t.album_id = Some("MPREmtm".into());
+    let _ = s.update(Message::CreatePlaylist("Rocksito".into()));
+    let pl = s.user_playlists.last_mut().unwrap();
+    pl.tracks = vec![t, mk_track("alb2", "Sail Away", "The Long Faces")];
+    let pid = pl.id.clone();
+    let _ = s.update(Message::OpenPlaylist(pid));
+    for (w, shown) in [(1600.0, true), (700.0, false)] {
+        let size = iced::Size::new(w, 900.0);
+        let _ = s.update(Message::WindowResized(size));
+        assert_eq!(s.content_width() >= ROW_ALBUM_MIN_CONTENT, shown);
+        let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), size, s.view());
+        assert!(sim.find("Bleed It Out").is_ok());
+        assert_eq!(sim.find("Minutes to Midnight").is_ok(), shown, "{w}");
     }
 }
