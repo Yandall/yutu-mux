@@ -39,6 +39,9 @@ mod key_hint;
 mod keybinds;
 mod layout;
 mod playback_sink;
+mod preload;
+#[cfg(test)]
+mod preload_tests;
 #[cfg(feature = "cast")]
 pub use cast::CastMsg;
 mod info;
@@ -84,6 +87,7 @@ pub use keybinds::{KeyAction, KeybindMsg};
 pub(crate) use layout::*;
 pub(crate) use pending::*;
 pub(crate) use playback_sink::*;
+pub use preload::PreloadedAudio;
 pub use radio::*;
 pub(crate) use romaji::*;
 pub use search::*;

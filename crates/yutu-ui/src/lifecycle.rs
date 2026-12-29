@@ -112,6 +112,7 @@ impl AppState {
             loading_track: None,
             url_cache: HashMap::new(),
             prefetched: None,
+            preload: crate::preload::Preload::new(&library_path),
             lyrics_cache: HashMap::new(),
             lyrics_loading: HashSet::new(),
             lyrics_manual: HashMap::new(),

@@ -305,6 +305,7 @@ impl AppState {
             self.prefetched = None;
         }
         self.prefetch_attempted = None;
+        self.preload.start_song(&t.id);
         self.resolve_attempts = 0;
         self.heard_audio = false;
         self.reset_play_report();
@@ -337,8 +338,8 @@ impl AppState {
         }
         // Lyrics + hero warming on every track start, whatever the route.
         follow_tasks.extend(self.track_start_tasks(&t));
-        // Saved on this device: no network at all.
-        if self.try_play_saved(&t) {
+        // Saved on this device or preloaded: no network at all.
+        if self.try_play_file(&t) {
             return iced::Task::batch(follow_tasks);
         }
         if self.connection.offline {
@@ -384,6 +385,7 @@ impl AppState {
             audio.stop();
         }
         self.prefetch_attempted = None;
+        self.preload.start_song(&t.id);
         self.resolve_attempts = 0;
         self.heard_audio = false;
         self.reset_play_report();
@@ -405,7 +407,7 @@ impl AppState {
         self.seek_drag_at = None;
         self.seek_paused = false;
         let mut follow_tasks = self.track_start_tasks(&t);
-        if self.try_play_saved(&t) {
+        if self.try_play_file(&t) {
             return iced::Task::batch(follow_tasks);
         }
         if self.connection.offline {
@@ -932,8 +934,8 @@ impl AppState {
             return None;
         }
         let next = self.peek_next_id()?;
-        // Plays from its saved file: nothing to warm.
-        if self.downloads.is_saved(&next) {
+        // Plays from a file: nothing to warm.
+        if self.downloads.is_saved(&next) || self.preload.has(&next) {
             return None;
         }
         if self.prefetched.as_ref().is_some_and(|(id, _)| *id == next) {
@@ -1084,6 +1086,7 @@ impl AppState {
                 self.heard_audio = false;
                 self.stream_opened_at = None;
                 self.prefetch_attempted = None;
+                self.preload.start_song(&t.id);
                 self.loading_track = Some(t.id.clone());
                 self.end_advanced = false;
                 self.paused = false;
@@ -1102,7 +1105,7 @@ impl AppState {
                 self.seek_drag_at = None;
                 self.seek_paused = false;
                 let mut tasks = self.track_start_tasks(&t);
-                if !self.try_play_saved(&t) {
+                if !self.try_play_file(&t) {
                     if self.connection.offline {
                         self.hold_offline(&t);
                     } else {

@@ -4732,9 +4732,12 @@ impl AppState {
                 if self.stream_open_failed(now) {
                     if let Some((_, id)) = self.stream_opened_at.take() {
                         // The URL may have come from a direct resolver:
-                        // rest both so the retry asks yt-dlp instead.
+                        // rest both so the retry asks yt-dlp instead (a
+                        // bad preloaded file says nothing about them).
+                        #[cfg_attr(not(feature = "innertube"), allow(unused_variables))]
+                        let preload_failed = self.preload.forget(&id);
                         #[cfg(feature = "innertube")]
-                        {
+                        if !preload_failed {
                             yutu_core::direct_player::back_off("mpv never opened a stream");
                             yutu_core::premium_player::back_off("mpv never opened a stream");
                         }
@@ -4758,6 +4761,7 @@ impl AppState {
                         tasks.push(Self::prefetch_task(id));
                     }
                 }
+                tasks.push(self.preload_tick());
                 // Auto-advance once per track end. The threshold sits 1s
                 // before the reported duration: mpv's time-pos can hold just
                 // short of it, and the rodio wall-clock can overshoot, so
@@ -4875,6 +4879,9 @@ impl AppState {
                         self.prefetched = Some((track_id, url));
                     }
                 }
+            }
+            Message::AudioPreloaded { track_id, result } => {
+                self.audio_preloaded(track_id, result);
             }
             Message::StreamResolved { video_id, result } => {
                 // Stale errors (user moved on mid-fetch) must not retry
