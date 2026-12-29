@@ -81,12 +81,6 @@ pub(crate) struct JobInner {
     /// Finished vocals were loaded from or saved to the disk cache.
     pub(crate) cached: bool,
     pub(crate) mix_hash: u64,
-    /// The vocals are (being) separated by the lead vocal model.
-    lead: bool,
-    /// Bumped when separation restarts (the mode changed): a window
-    /// claimed before that is discarded, not committed.
-    gen: u64,
-    busy_gen: u64,
 }
 
 pub struct Job {
@@ -101,9 +95,6 @@ pub struct Job {
     mix: File,
     vocals: File,
     inner: Mutex<JobInner>,
-    /// Held while the vocals file is written (a commit, a restart, a
-    /// cache load), so a restart never interleaves with a stale write.
-    writing: Mutex<()>,
     cv: Condvar,
     /// Replaced or stopped: readers give up even if mpv never cancels.
     retired: AtomicBool,
@@ -221,23 +212,12 @@ impl Job {
                 cache_checked: false,
                 cached: false,
                 mix_hash: 0,
-                lead: false,
-                gen: 0,
-                busy_gen: 0,
             }),
-            writing: Mutex::new(()),
             cv: Condvar::new(),
             retired: AtomicBool::new(false),
             cache_wait: AtomicBool::new(true),
             created: Instant::now(),
         })
-    }
-
-    /// Exclusive right to write the vocals file.
-    pub(crate) fn write_guard(&self) -> MutexGuard<'_, ()> {
-        self.writing
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     pub(crate) fn lock(&self) -> MutexGuard<'_, JobInner> {
@@ -332,22 +312,7 @@ impl Job {
 
     /// The disk cache was consulted (`hit`: every window is done).
     pub fn cache_checked(&self, hit: bool) {
-        let gen = self.lock().gen;
-        self.cache_checked_for(gen, hit);
-    }
-
-    /// [`Self::cache_checked`] for separation run `gen`: `false` (and
-    /// nothing changes) when separation restarted since, so the caller
-    /// checks again for the new mode. The first answer for a run wins.
-    pub fn cache_checked_for(&self, gen: u64, hit: bool) -> bool {
-        let _w = self.write_guard();
         let mut g = self.lock();
-        if g.gen != gen {
-            return false;
-        }
-        if g.cache_checked {
-            return true;
-        }
         g.cache_checked = true;
         if hit {
             g.done.fill(true);
@@ -365,60 +330,6 @@ impl Job {
         }
         drop(g);
         self.notify();
-        true
-    }
-
-    /// Which model these vocals are for (`true`: the lead vocal).
-    #[must_use]
-    pub fn lead_only(&self) -> bool {
-        self.lock().lead
-    }
-
-    /// The current separation run (see [`Self::cache_checked_for`]).
-    #[must_use]
-    pub fn gen(&self) -> u64 {
-        self.lock().gen
-    }
-
-    /// Set the mode before anything is separated (a new job).
-    pub fn set_lead(&self, lead: bool) {
-        self.lock().lead = lead;
-    }
-
-    /// The mode changed: drop the vocals separated so far (the song
-    /// plays as it is until the new ones are ready) and separate again.
-    /// `Some(run)` when the decode is done, so the caller looks for the
-    /// new mode's cached copy (then [`Self::cache_checked_for`]); `None`
-    /// while it decodes (the decoder's own check uses the new mode).
-    pub fn restart(&self, lead: bool) -> Option<u64> {
-        let _w = self.write_guard();
-        let mut g = self.lock();
-        g.lead = lead;
-        g.gen += 1;
-        g.cached = false;
-        g.error = None;
-        g.cache_checked = false;
-        if g.phase != Phase::Ready {
-            return None;
-        }
-        g.done.fill(false);
-        let len = g.plan.frames as u64 * 4;
-        if let Err(e) = self
-            .vocals
-            .set_len(0)
-            .and_then(|()| self.vocals.set_len(len))
-        {
-            g.error = Some(format!("karaoke: {e}"));
-        }
-        let ready = g.decode_done.then_some(g.gen);
-        // No model run before the cached copy was looked for.
-        g.expect_cache = true;
-        if ready.is_none() {
-            g.expect_cache = false;
-        }
-        drop(g);
-        self.notify();
-        ready
     }
 
     pub fn fail(&self, msg: String) {
@@ -488,7 +399,6 @@ impl Job {
             .chain(0..from)
             .find(|&k| !g.done[k] && g.plan.range(k).0 < limit)?;
         g.busy = Some(k);
-        g.busy_gen = g.gen;
         Some(k)
     }
 
@@ -524,20 +434,9 @@ impl Job {
     /// zero-padded past the song's end): the shifted second pass.
     #[must_use]
     pub fn input_at(&self, k: usize, shift: usize) -> (Vec<f32>, Vec<f32>) {
-        self.input_scaled(k, shift, true)
-    }
-
-    /// [`Self::input_at`] as the raw mix (for the lead vocal model).
-    #[must_use]
-    pub fn raw_input_at(&self, k: usize, shift: usize) -> (Vec<f32>, Vec<f32>) {
-        self.input_scaled(k, shift, false)
-    }
-
-    fn input_scaled(&self, k: usize, shift: usize, normalize: bool) -> (Vec<f32>, Vec<f32>) {
         let (plan, (mean, std)) = {
             let g = self.lock();
-            let stats = g.stats.unwrap_or((0.0, 1.0));
-            (g.plan, if normalize { stats } else { (0.0, 1.0) })
+            (g.plan, g.stats.unwrap_or((0.0, 1.0)))
         };
         let (start, end) = plan.range(k);
         let (start, end) = (
@@ -557,13 +456,9 @@ impl Job {
     /// Add window `k`'s separated vocals (normalized, [`PADDED`] long),
     /// crossfaded and scaled back to mix units.
     pub fn commit(&self, k: usize, left: &[f32], right: &[f32]) {
-        let _w = self.write_guard();
         let (plan, std) = {
             let g = self.lock();
-            if g.phase != Phase::Ready
-                || g.done.get(k).copied() != Some(false)
-                || g.busy_gen != g.gen
-            {
+            if g.phase != Phase::Ready || g.done.get(k).copied() != Some(false) {
                 drop(g);
                 self.release(k);
                 return;

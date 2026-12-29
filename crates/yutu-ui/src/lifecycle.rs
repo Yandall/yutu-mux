@@ -94,7 +94,6 @@ impl AppState {
             karaoke_menu_vocals: false,
             karaoke_cpu: false,
             karaoke_gpu_alert: false,
-            karaoke_lead: false,
             log_volume: false,
             window_backdrop: yutu_core::backdrop::WindowBackdrop::Off,
             backdrop_asked: None,
@@ -655,12 +654,9 @@ impl AppState {
                 .unwrap_or(None)
                 .as_deref()
                 == Some("1");
-            state.karaoke_lead =
-                store.get_pref("karaoke_lead").unwrap_or(None).as_deref() == Some("1");
             if let Some(audio) = &state.audio {
                 audio.set_karaoke_cpu(state.karaoke_cpu);
             }
-            state.sync_karaoke_lead();
             state.log_volume = store.get_pref("log_volume").unwrap_or(None).as_deref() == Some("1");
             state.window_backdrop = store
                 .get_pref("window_backdrop")

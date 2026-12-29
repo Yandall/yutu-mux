@@ -360,7 +360,6 @@ np-romaji = Romaji
 np-lyrics-size = Songtextgröße
 np-karaoke = Karaoke
 np-karaoke-vocals = Gesang
-np-karaoke-lead = Nur Leadgesang
 np-karaoke-downloading = Wird geladen: { $pct } %
 np-karaoke-preparing = Wird vorbereitet…
 np-karaoke-failed = Start fehlgeschlagen, zum Wiederholen neu einschalten

@@ -438,7 +438,6 @@ np-romaji = Ромадзи
 np-lyrics-size = Размер текста песни
 np-karaoke = Караоке
 np-karaoke-vocals = Вокал
-np-karaoke-lead = Только основной вокал
 np-karaoke-downloading = Загрузка { $pct }%
 np-karaoke-preparing = Подготовка…
 np-karaoke-failed = Не удалось запустить, включите снова для повтора

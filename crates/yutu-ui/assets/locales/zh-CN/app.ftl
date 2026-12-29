@@ -348,7 +348,6 @@ np-romaji = 罗马字
 np-lyrics-size = 歌词字号
 np-karaoke = 卡拉 OK
 np-karaoke-vocals = 人声
-np-karaoke-lead = 仅主唱
 np-karaoke-downloading = 正在下载 { $pct }%
 np-karaoke-preparing = 正在准备…
 np-karaoke-failed = 无法启动，请重新开启以重试

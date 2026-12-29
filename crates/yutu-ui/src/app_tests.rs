@@ -5138,19 +5138,6 @@ fn karaoke_cpu_choice_persists_and_retrying_the_gpu_clears_the_alert() {
 }
 
 #[test]
-fn karaoke_lead_only_choice_persists() {
-    let mut s = test_state();
-    assert!(!s.karaoke_lead, "all vocals by default");
-    let _ = s.update(Message::KaraokeLeadToggled(true));
-    assert!(s.karaoke_lead);
-    let (reopened, _) = AppState::with_library_path(s.library_path.clone());
-    assert!(reopened.karaoke_lead);
-    let _ = s.update(Message::KaraokeLeadToggled(false));
-    let (reopened, _) = AppState::with_library_path(s.library_path.clone());
-    assert!(!reopened.karaoke_lead);
-}
-
-#[test]
 fn karaoke_toggle_and_level_persist() {
     let mut s = test_state();
     assert!(!s.karaoke, "off by default");
@@ -20378,7 +20365,6 @@ fn button_and_menu_labels_fit_in_every_language() {
         "songmenu",
         "playlistmenu",
         "npmenu",
-        "npvocals",
         "savedialog",
         "savenew",
     ];
@@ -20487,16 +20473,6 @@ fn button_and_menu_labels_fit_in_every_language() {
                         .into_iter()
                         .map(|x| (x, 13.0))
                         .collect()
-                    }
-                    "npvocals" => {
-                        // The karaoke Vocals page with its lead row.
-                        let _ = s.update(Message::QueueJump(0));
-                        s.drawer_open = true;
-                        s.drawer_anim = 1.0;
-                        s.karaoke = true;
-                        let _ = s.update(Message::OpenSelectMenu(SelectMenu::NowPlaying));
-                        let _ = s.update(Message::KaraokeShowVocals(true));
-                        vec![(l.np_karaoke_vocals(), 13.0), (l.np_karaoke_lead(), 13.0)]
                     }
                     _ => {
                         let _ = s.update(Message::OpenPlaylist(pid.clone()));

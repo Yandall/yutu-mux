@@ -310,7 +310,6 @@ impl AudioOut {
                         runtime: files.runtime,
                         gpu_plugin: files.gpu_plugin,
                         model: files.model,
-                        lead_model: files.lead_model,
                     },
                     work_dir,
                     Some(cache_dir),
@@ -337,7 +336,6 @@ impl AudioOut {
                     runtime: files.runtime,
                     gpu_plugin: files.gpu_plugin,
                     model: files.model,
-                    lead_model: files.lead_model,
                 },
                 work_dir,
                 Some(cache_dir),
@@ -353,15 +351,6 @@ impl AudioOut {
             #[cfg(feature = "karaoke")]
             Self::Mpv(a) => a.karaoke_off().map_err(|e| e.to_string()),
             _ => Ok(false),
-        }
-    }
-
-    /// Lower only the lead vocal (the lead model must be downloaded).
-    pub(crate) fn set_karaoke_lead(&self, on: bool) {
-        let _ = on;
-        #[cfg(feature = "karaoke")]
-        if let Self::Mpv(a) = self {
-            a.set_karaoke_lead(on);
         }
     }
 

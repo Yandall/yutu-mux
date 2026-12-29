@@ -1124,7 +1124,6 @@ impl AppState {
             l.np_romaji(),
             l.np_lyrics_size(),
             l.np_karaoke_vocals(),
-            l.np_karaoke_lead(),
         ]
         .iter()
         .map(|s| width(s) + NP_MENU_CONTROL_W)
@@ -1337,20 +1336,7 @@ impl AppState {
         .spacing(8)
         .align_y(iced::alignment::Vertical::Center)
         .height(iced::Length::Fixed(32.0));
-        // Lead vocal only: backing vocals and harmonies stay.
-        let lead = row![
-            text(self.language.np_karaoke_lead())
-                .size(13)
-                .color(tk().text)
-                .width(Fill),
-            iced::widget::toggler(self.karaoke_lead)
-                .on_toggle(Message::KaraokeLeadToggled)
-                .style(red_toggle),
-        ]
-        .spacing(8)
-        .align_y(iced::alignment::Vertical::Center)
-        .height(iced::Length::Fixed(32.0));
-        column![header, slider, lead].spacing(4).into()
+        column![header, slider].spacing(4).into()
     }
 }
 

@@ -392,7 +392,6 @@ np-romaji = Romaji
 np-lyrics-size = Tamanho da letra
 np-karaoke = Karaokê
 np-karaoke-vocals = Vozes
-np-karaoke-lead = Só a voz principal
 np-karaoke-downloading = Baixando { $pct }%
 np-karaoke-preparing = Preparando…
 np-karaoke-failed = Não foi possível iniciar, reative para tentar de novo

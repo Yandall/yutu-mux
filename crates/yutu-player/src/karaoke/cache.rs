@@ -13,10 +13,6 @@ use std::path::{Path, PathBuf};
 /// Disk budget for cached vocals (a four minute song takes up to
 /// about 12 MB).
 pub const CACHE_CAP_BYTES: u64 = 512 * 1024 * 1024;
-/// The lead vocal model's vocals, in their own folder under the cache
-/// (the same track has both); [`trim`] counts both against one budget.
-pub const LEAD_DIR: &str = "lead";
-
 /// Bumped whenever the stored vocals change meaning (2: low end
 /// protected, [`super::dsp::LOW_END_HZ`]; 3: the [`vox`] codec).
 const MAGIC: &[u8; 8] = b"YUTUVOX3";
@@ -124,29 +120,25 @@ pub fn save(
         let _ = std::fs::remove_file(&tmp);
         return Err(format!("karaoke cache: {e}"));
     }
+    trim(dir, CACHE_CAP_BYTES);
     Ok(())
 }
 
-/// Delete the least recently used files until the folder (with its
-/// [`LEAD_DIR`]) fits `cap`.
+/// Delete the least recently used files until the folder fits `cap`.
 pub fn trim(dir: &Path, cap: u64) {
-    let list = |d: &Path| -> Vec<(std::time::SystemTime, u64, PathBuf)> {
-        let Ok(entries) = std::fs::read_dir(d) else {
-            return Vec::new();
-        };
-        entries
-            .flatten()
-            .filter_map(|e| {
-                let m = e.metadata().ok()?;
-                if !m.is_file() {
-                    return None;
-                }
-                Some((m.modified().ok()?, m.len(), e.path()))
-            })
-            .collect()
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
     };
-    let mut files = list(dir);
-    files.extend(list(&dir.join(LEAD_DIR)));
+    let mut files: Vec<(std::time::SystemTime, u64, PathBuf)> = entries
+        .flatten()
+        .filter_map(|e| {
+            let m = e.metadata().ok()?;
+            if !m.is_file() {
+                return None;
+            }
+            Some((m.modified().ok()?, m.len(), e.path()))
+        })
+        .collect();
     let mut total: u64 = files.iter().map(|f| f.1).sum();
     files.sort_by_key(|f| f.0);
     for (_, len, path) in files {
@@ -218,14 +210,6 @@ mod tests {
         trim(&d, 150);
         assert!(!old.exists());
         assert!(d.join("b.vox").exists());
-        // The lead vocal folder shares the budget.
-        std::fs::create_dir_all(d.join(LEAD_DIR)).unwrap();
-        std::fs::write(d.join(LEAD_DIR).join("c.vox"), vec![0u8; 100]).unwrap();
-        trim(&d, 150);
-        assert_eq!(
-            usize::from(d.join("b.vox").exists()) + usize::from(d.join("lead/c.vox").exists()),
-            1
-        );
         let _ = std::fs::remove_dir_all(&d);
     }
 }

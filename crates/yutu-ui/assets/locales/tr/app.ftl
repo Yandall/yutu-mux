@@ -348,7 +348,6 @@ np-romaji = Romaji
 np-lyrics-size = Şarkı sözü boyutu
 np-karaoke = Karaoke
 np-karaoke-vocals = Vokal
-np-karaoke-lead = Yalnızca ana vokal
 np-karaoke-downloading = İndiriliyor %{ $pct }
 np-karaoke-preparing = Hazırlanıyor…
 np-karaoke-failed = Başlatılamadı, yeniden denemek için tekrar açın

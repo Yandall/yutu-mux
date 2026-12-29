@@ -9,8 +9,7 @@
   and lowers it with a Vocals slider, leaving the music untouched.
   Turning it on or off never interrupts the song; Settings can run it
   on the CPU instead. The engine downloads once (about 50 MB) on first
-  use (mpv only, `ctl karaoke`, #263). "Lead vocal only" on the Vocals
-  page keeps the backing vocals (a 53 MB model, downloaded when first used).
+  use (mpv only, `ctl karaoke`, #263).
 
 ## 0.4.3 - 2026-12-27
 

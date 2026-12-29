@@ -1,5 +1,4 @@
-//! The separation models on ONNX Runtime (SCNet for all vocals, KARA_2
-//! for the lead vocal, `mdx.rs`): the GPU through the WebGPU plugin
+//! The SCNet model on ONNX Runtime: the GPU through the WebGPU plugin
 //! first, the CPU when there is no usable GPU.
 //!
 //! ONNX Runtime is loaded with `dlopen` from the downloaded files, and
@@ -20,57 +19,6 @@ pub trait Separator: Send {
     fn vocals(&mut self, left: &[f32], right: &[f32]) -> Result<(Vec<f32>, Vec<f32>), String>;
     /// "GPU" or "CPU", for the log.
     fn device(&self) -> &'static str;
-    /// Takes the raw mix instead of normalized samples (and returns
-    /// raw vocals): the lead vocal model.
-    fn wants_raw(&self) -> bool {
-        false
-    }
-}
-
-/// Which model a worker runs.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ModelKind {
-    /// SCNet: all vocals.
-    Scnet,
-    /// KARA_2: the lead vocal only.
-    Lead,
-}
-
-impl ModelKind {
-    #[must_use]
-    pub fn arg(self) -> &'static str {
-        match self {
-            Self::Scnet => "scnet",
-            Self::Lead => "lead",
-        }
-    }
-}
-
-/// Load `kind`'s model from `path`, on the GPU when `prefer_gpu` and
-/// the plugin found one, else on `cpu_threads` CPU threads.
-pub fn load(
-    files: &ModelFiles,
-    kind: ModelKind,
-    prefer_gpu: bool,
-    cpu_threads: usize,
-) -> Result<Box<dyn Separator>, String> {
-    match kind {
-        ModelKind::Scnet => {
-            ScnetModel::load(files, prefer_gpu, cpu_threads).map(|m| Box::new(m) as _)
-        }
-        ModelKind::Lead => {
-            let path = files
-                .lead_model
-                .as_deref()
-                .ok_or("the lead vocal model is not downloaded")?;
-            let (session, device) = open_session(files, path, prefer_gpu, cpu_threads)?;
-            Ok(Box::new(MdxModel {
-                session,
-                device,
-                spectrum: super::mdx::MdxSpectrum::new(),
-            }))
-        }
-    }
 }
 
 /// Engine files, as installed by `yutu_core::karaoke_assets`.
@@ -79,8 +27,6 @@ pub struct ModelFiles {
     pub runtime: PathBuf,
     pub gpu_plugin: Option<PathBuf>,
     pub model: PathBuf,
-    /// The lead vocal model, once downloaded.
-    pub lead_model: Option<PathBuf>,
 }
 
 /// Process-wide ONNX Runtime environment (once per process), keyed by
@@ -124,101 +70,63 @@ impl ScnetModel {
     /// Load the model, on the GPU when `prefer_gpu` and the plugin found
     /// one, else on `cpu_threads` CPU threads.
     pub fn load(files: &ModelFiles, prefer_gpu: bool, cpu_threads: usize) -> Result<Self, String> {
-        let (session, device) = open_session(files, &files.model, prefer_gpu, cpu_threads)?;
+        let rt = runtime(files)?;
+        if prefer_gpu && rt.gpu {
+            match Self::build(&rt.env, &files.model, true, cpu_threads) {
+                Ok(m) => return Ok(m),
+                Err(e) => eprintln!("karaoke: GPU unavailable, using the CPU ({e})"),
+            }
+        }
+        Self::build(&rt.env, &files.model, false, cpu_threads)
+    }
+
+    fn build(
+        env: &ort::environment::Environment,
+        model: &Path,
+        gpu: bool,
+        threads: usize,
+    ) -> Result<Self, String> {
+        use ort::memory::DeviceType;
+        use ort::session::builder::GraphOptimizationLevel;
+        let err = |e: ort::Error| format!("karaoke model failed to load: {e}");
+        // No graph optimization: folding SCNet's constants takes
+        // gigabytes of RAM for no measurable speedup.
+        let mut b = ort::session::Session::builder(env)
+            .map_err(err)?
+            .with_optimization_level(GraphOptimizationLevel::Disable)
+            .map_err(|e| err(e.into()))?
+            .with_intra_threads(threads.max(1))
+            .map_err(|e| err(e.into()))?;
+        if gpu {
+            let devices: Vec<_> = env
+                .devices()
+                .filter(|d| {
+                    d.ep().is_ok_and(|e| e.contains("WebGpu"))
+                        && d.hardware_device().ty() == DeviceType::GPU
+                })
+                .collect();
+            if devices.is_empty() {
+                return Err("no GPU found".into());
+            }
+            b = b.with_devices(devices, None).map_err(|e| err(e.into()))?;
+        } else {
+            // No arena, no memory pattern: buffers go back as each run
+            // ends instead of the peak staying reserved (2.2 GB peak
+            // down to 1.3 GB on 4 threads, 7% slower).
+            b = b
+                .with_memory_pattern(false)
+                .map_err(|e| err(e.into()))?
+                .with_execution_providers([ort::ep::CPU::default()
+                    .with_arena_allocator(false)
+                    .build()])
+                .map_err(|e| err(e.into()))?;
+        }
+        let session = b.commit_from_file(model).map_err(err)?;
         Ok(Self {
             session,
-            device,
+            device: if gpu { "GPU" } else { "CPU" },
             spectrum: Spectrum::new(),
         })
-    }
-}
-
-/// A session over `model`: the GPU first when asked and found.
-fn open_session(
-    files: &ModelFiles,
-    model: &Path,
-    prefer_gpu: bool,
-    cpu_threads: usize,
-) -> Result<(ort::session::Session, &'static str), String> {
-    let rt = runtime(files)?;
-    if prefer_gpu && rt.gpu {
-        match build(&rt.env, model, true, cpu_threads) {
-            Ok(s) => return Ok((s, "GPU")),
-            Err(e) => eprintln!("karaoke: GPU unavailable, using the CPU ({e})"),
-        }
-    }
-    build(&rt.env, model, false, cpu_threads).map(|s| (s, "CPU"))
-}
-
-fn build(
-    env: &ort::environment::Environment,
-    model: &Path,
-    gpu: bool,
-    threads: usize,
-) -> Result<ort::session::Session, String> {
-    use ort::memory::DeviceType;
-    use ort::session::builder::GraphOptimizationLevel;
-    let err = |e: ort::Error| format!("karaoke model failed to load: {e}");
-    // No graph optimization: folding SCNet's constants takes
-    // gigabytes of RAM for no measurable speedup.
-    let mut b = ort::session::Session::builder(env)
-        .map_err(err)?
-        .with_optimization_level(GraphOptimizationLevel::Disable)
-        .map_err(|e| err(e.into()))?
-        .with_intra_threads(threads.max(1))
-        .map_err(|e| err(e.into()))?;
-    if gpu {
-        let devices: Vec<_> = env
-            .devices()
-            .filter(|d| {
-                d.ep().is_ok_and(|e| e.contains("WebGpu"))
-                    && d.hardware_device().ty() == DeviceType::GPU
-            })
-            .collect();
-        if devices.is_empty() {
-            return Err("no GPU found".into());
-        }
-        b = b.with_devices(devices, None).map_err(|e| err(e.into()))?;
-    } else {
-        // No arena, no memory pattern: buffers go back as each run
-        // ends instead of the peak staying reserved (2.2 GB peak
-        // down to 1.3 GB on 4 threads, 7% slower).
-        b = b
-            .with_memory_pattern(false)
-            .map_err(|e| err(e.into()))?
-            .with_execution_providers([ort::ep::CPU::default().with_arena_allocator(false).build()])
-            .map_err(|e| err(e.into()))?;
-    }
-    b.commit_from_file(model).map_err(err)
-}
-
-/// The lead vocal model session (`mdx.rs`).
-pub struct MdxModel {
-    session: ort::session::Session,
-    device: &'static str,
-    spectrum: super::mdx::MdxSpectrum,
-}
-
-impl Separator for MdxModel {
-    fn vocals(&mut self, left: &[f32], right: &[f32]) -> Result<(Vec<f32>, Vec<f32>), String> {
-        use super::mdx::{DIM_F, DIM_T};
-        let session = &mut self.session;
-        super::mdx::lead_vocals(&mut self.spectrum, left, right, &mut |spec| {
-            let err = |e: ort::Error| format!("karaoke separation failed: {e}");
-            let x =
-                ort::value::Tensor::from_array(([1usize, 4, DIM_F, DIM_T], spec)).map_err(err)?;
-            let out = session.run(ort::inputs!["input" => x]).map_err(err)?;
-            let (_, y) = out["output"].try_extract_tensor::<f32>().map_err(err)?;
-            Ok(y.to_vec())
-        })
-    }
-
-    fn device(&self) -> &'static str {
-        self.device
-    }
-
-    fn wants_raw(&self) -> bool {
-        true
     }
 }
 

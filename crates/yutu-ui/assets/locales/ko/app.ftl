@@ -348,7 +348,6 @@ np-romaji = 로마자
 np-lyrics-size = 가사 크기
 np-karaoke = 노래방
 np-karaoke-vocals = 보컬
-np-karaoke-lead = 메인 보컬만
 np-karaoke-downloading = 다운로드 중 { $pct }%
 np-karaoke-preparing = 준비 중…
 np-karaoke-failed = 시작하지 못했습니다. 다시 켜서 재시도

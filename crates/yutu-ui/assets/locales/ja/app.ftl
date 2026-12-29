@@ -348,7 +348,6 @@ np-romaji = ローマ字
 np-lyrics-size = 歌詞のサイズ
 np-karaoke = カラオケ
 np-karaoke-vocals = ボーカル
-np-karaoke-lead = リードボーカルのみ
 np-karaoke-downloading = ダウンロード中 { $pct }%
 np-karaoke-preparing = 準備中…
 np-karaoke-failed = 開始できませんでした。オンにし直して再試行
