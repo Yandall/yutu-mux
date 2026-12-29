@@ -1272,6 +1272,9 @@ impl Language {
     pub fn np_karaoke_vocals(self) -> String {
         self.tr("np-karaoke-vocals")
     }
+    pub fn np_karaoke_lead(self) -> String {
+        self.tr("np-karaoke-lead")
+    }
     pub fn np_karaoke_downloading(self, pct: u8) -> String {
         self.tr_args("np-karaoke-downloading", &[("pct", &pct.to_string())])
     }

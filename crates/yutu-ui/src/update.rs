@@ -1653,6 +1653,7 @@ impl AppState {
             Message::KaraokeToggled(on) => return self.toggle_karaoke(on),
             Message::KaraokeShowVocals(show) => self.karaoke_menu_vocals = show,
             Message::KaraokeCpuToggled(cpu) => self.set_karaoke_cpu(cpu),
+            Message::KaraokeLeadToggled(on) => return self.set_karaoke_lead(on),
             Message::SetKaraokeVocals(v) => self.set_karaoke_vocals(v),
             Message::KaraokeDownloadProgress { gen, done, total } => {
                 self.karaoke_download_progress(gen, done, total);

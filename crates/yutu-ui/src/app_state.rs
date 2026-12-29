@@ -123,6 +123,9 @@ pub struct AppState {
     /// The GPU could not run karaoke, so the CPU took over
     /// (`karaoke_gpu_failed` pref; cleared by trying the GPU again).
     pub karaoke_gpu_alert: bool,
+    /// Lower only the lead vocal (`karaoke_lead` pref, default off: all
+    /// vocals): the KARA_2 model, downloaded when first picked.
+    pub karaoke_lead: bool,
     /// Logarithmic volume slider (`log_volume` pref, off by default):
     /// equal slider steps are equal dB steps on local output.
     pub log_volume: bool,

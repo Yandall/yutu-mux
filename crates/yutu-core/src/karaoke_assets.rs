@@ -1,5 +1,6 @@
 //! Karaoke engine files: the ONNX Runtime library, its WebGPU plugin
-//! and the SCNet vocal separation model, downloaded once on first use.
+//! and the SCNet vocal separation model, downloaded once on first use;
+//! the lead vocal model (KARA_2) only once "Lead vocal only" is picked.
 //!
 //! Nothing here ships with the app: the runtime is about 35 MB and the
 //! karaoke option is opt-in, so the files come from their upstream
@@ -47,7 +48,21 @@ pub struct KaraokeFiles {
     pub runtime: PathBuf,
     pub gpu_plugin: Option<PathBuf>,
     pub model: PathBuf,
+    /// The lead vocal model, once downloaded.
+    pub lead_model: Option<PathBuf>,
 }
+
+/// UVR MDX-Net Karaoke 2 ("KARA_2"): the music with the backing
+/// vocals, so the lead vocal can be lowered alone. From the UVR
+/// project's public model release (the file every UVR front end uses).
+pub const LEAD_MODEL: KaraokeAsset = KaraokeAsset {
+    dir: "kara2-bf32e151",
+    url: "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR_MDXNET_KARA_2.onnx",
+    sha256: "bf32e15105a09c0f7dddd2b67346146334d6f3ecb399ed7638eba2ab07cbf5f4",
+    size: 52_786_726,
+    members: &[],
+    file: "UVR_MDXNET_KARA_2.onnx",
+};
 
 /// SCNet (Tong et al., 2024), int8 ONNX export by audiojs, MIT weights.
 /// Pinned to a Hugging Face commit so the bytes never change under us.
@@ -201,10 +216,18 @@ fn installed(base: &Path, asset: &KaraokeAsset) -> Option<PathBuf> {
     (dir.join(DONE).is_file() && file.is_file()).then_some(file)
 }
 
-/// The installed files when every one is in place (no network).
+/// The installed files when every one is in place (no network); the
+/// lead vocal model is included when it was downloaded.
 #[must_use]
 pub fn ready_files(base: &Path) -> Option<KaraokeFiles> {
     ready_files_for(base, &bundle()?)
+}
+
+/// [`ready_files`], and with the lead vocal model when `lead` asks for
+/// it (`None` until it is downloaded too).
+#[must_use]
+pub fn ready_files_with(base: &Path, lead: bool) -> Option<KaraokeFiles> {
+    ready_files(base).filter(|f| !lead || f.lead_model.is_some())
 }
 
 fn ready_files_for(base: &Path, b: &KaraokeBundle) -> Option<KaraokeFiles> {
@@ -218,17 +241,24 @@ fn ready_files_for(base: &Path, b: &KaraokeBundle) -> Option<KaraokeFiles> {
         runtime,
         gpu_plugin,
         model,
+        lead_model: installed(base, &LEAD_MODEL),
     })
 }
 
-/// Total download size of what is still missing (0 when ready).
+/// Total download size of what is still missing (0 when ready), with
+/// the lead vocal model when `lead`.
 #[must_use]
-pub fn missing_bytes(base: &Path) -> u64 {
+pub fn missing_bytes(base: &Path, lead: bool) -> u64 {
     let Some(b) = bundle() else { return 0 };
-    assets(&b)
+    wanted(&b, lead)
         .filter(|a| installed(base, a).is_none())
         .map(|a| a.size)
         .sum()
+}
+
+/// What to download: the bundle, and the lead vocal model when `lead`.
+fn wanted(b: &KaraokeBundle, lead: bool) -> impl Iterator<Item = &KaraokeAsset> {
+    assets(b).chain(lead.then_some(&LEAD_MODEL))
 }
 
 fn assets(b: &KaraokeBundle) -> impl Iterator<Item = &KaraokeAsset> {
@@ -242,14 +272,15 @@ fn assets(b: &KaraokeBundle) -> impl Iterator<Item = &KaraokeAsset> {
 #[cfg(feature = "karaoke")]
 pub async fn ensure_files(
     base: PathBuf,
+    lead: bool,
     on_progress: &(dyn Fn(u64, u64) + Send + Sync),
 ) -> Result<KaraokeFiles, String> {
     let b = bundle().ok_or("karaoke is not available on this system")?;
-    if let Some(files) = ready_files_for(&base, &b) {
+    if let Some(files) = ready_files_with(&base, lead) {
         return Ok(files);
     }
     std::fs::create_dir_all(&base).map_err(|e| format!("karaoke setup failed: {e}"))?;
-    let missing: Vec<KaraokeAsset> = assets(&b)
+    let missing: Vec<KaraokeAsset> = wanted(&b, lead)
         .filter(|a| installed(&base, a).is_none())
         .copied()
         .collect();
@@ -280,7 +311,7 @@ pub async fn ensure_files(
         on_progress(done, total);
     }
     remove_stale(&base, &b);
-    ready_files_for(&base, &b).ok_or_else(|| "karaoke setup failed: files missing".into())
+    ready_files_with(&base, lead).ok_or_else(|| "karaoke setup failed: files missing".into())
 }
 
 /// Stream one download to `part`, hashing as it goes; a wrong hash
@@ -365,7 +396,7 @@ pub fn install(part: &Path, base: &Path, asset: &KaraokeAsset) -> Result<(), Str
 /// Earlier versions' folders are dead weight once the pinned ones are
 /// in place (the separation cache folder stays).
 fn remove_stale(base: &Path, b: &KaraokeBundle) {
-    let keep: Vec<&str> = assets(b).map(|a| a.dir).collect();
+    let keep: Vec<&str> = wanted(b, true).map(|a| a.dir).collect();
     let Ok(entries) = std::fs::read_dir(base) else {
         return;
     };
@@ -508,7 +539,7 @@ mod tests {
     #[test]
     fn pinned_hashes_are_sha256_hex() {
         let b = bundle();
-        for a in b.iter().flat_map(assets).chain([&MODEL]) {
+        for a in b.iter().flat_map(assets).chain([&MODEL, &LEAD_MODEL]) {
             assert_eq!(a.sha256.len(), 64, "{}", a.url);
             assert!(a.sha256.chars().all(|c| c.is_ascii_hexdigit()));
             assert!(a.url.starts_with("https://"));
@@ -523,9 +554,10 @@ mod tests {
     #[ignore = "network: downloads the karaoke engine files"]
     async fn live_karaoke_files_download_and_verify() {
         let base = temp_base("live");
-        let files = ensure_files(base.clone(), &|_, _| {}).await.unwrap();
+        let files = ensure_files(base.clone(), true, &|_, _| {}).await.unwrap();
         assert!(files.runtime.is_file());
         assert!(files.model.is_file());
+        assert!(files.lead_model.is_some_and(|p| p.is_file()));
         let _ = std::fs::remove_dir_all(&base);
     }
 }

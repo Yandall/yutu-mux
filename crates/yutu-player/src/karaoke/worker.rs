@@ -17,7 +17,7 @@
 //! where an error is `len: u32` and that many UTF-8 bytes. The child
 //! exits when its stdin closes (the app quit or dropped it).
 
-use super::model::{ModelFiles, ScnetModel, Separator, Vocals};
+use super::model::{ModelFiles, ModelKind, Separator, Vocals};
 use std::io::{BufReader, BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -118,22 +118,28 @@ pub fn serve(
 }
 
 /// Entry point for `yutu-mux --karaoke-worker <runtime> <gpu plugin
-/// or -> <model> <threads> <gpu|cpu>`. Runs the worker and returns its
-/// exit code.
+/// or -> <model> <threads> <gpu|cpu> [scnet|lead]`. Runs the worker
+/// and returns its exit code.
 pub fn main(args: &[String]) -> i32 {
-    let [runtime, plugin, model, threads, device] = args else {
-        eprintln!("karaoke worker: bad arguments");
-        return 2;
+    let (runtime, plugin, model, threads, device, kind) = match args {
+        [r, p, m, t, d] => (r, p, m, t, d, ModelKind::Scnet),
+        [r, p, m, t, d, k] if k == "lead" => (r, p, m, t, d, ModelKind::Lead),
+        [r, p, m, t, d, k] if k == "scnet" => (r, p, m, t, d, ModelKind::Scnet),
+        _ => {
+            eprintln!("karaoke worker: bad arguments");
+            return 2;
+        }
     };
     lower_priority();
+    let model = PathBuf::from(model);
     let files = ModelFiles {
         runtime: PathBuf::from(runtime),
         gpu_plugin: (plugin != "-").then(|| PathBuf::from(plugin)),
-        model: PathBuf::from(model),
+        lead_model: (kind == ModelKind::Lead).then(|| model.clone()),
+        model,
     };
     let threads = threads.parse().unwrap_or(2);
-    let loaded = ScnetModel::load(&files, device == "gpu", threads)
-        .map(|m| Box::new(m) as Box<dyn Separator>);
+    let loaded = super::model::load(&files, kind, device == "gpu", threads);
     match serve(loaded, std::io::stdin().lock(), std::io::stdout().lock()) {
         Ok(()) => 0,
         Err(e) => {
@@ -181,6 +187,8 @@ pub struct WorkerSeparator {
     from: Box<dyn Read + Send>,
     device: &'static str,
     watchdog: Option<Arc<Watchdog>>,
+    /// The model takes the raw mix (the lead vocal model).
+    raw: bool,
 }
 
 impl WorkerSeparator {
@@ -188,10 +196,18 @@ impl WorkerSeparator {
     pub fn spawn(
         exe: &Path,
         files: &ModelFiles,
+        kind: ModelKind,
         gpu: bool,
         threads: usize,
     ) -> Result<Self, String> {
         let path = |p: &Path| p.to_string_lossy().into_owned();
+        let model = match kind {
+            ModelKind::Scnet => files.model.as_path(),
+            ModelKind::Lead => files
+                .lead_model
+                .as_deref()
+                .ok_or("the lead vocal model is not downloaded")?,
+        };
         let mut child = Command::new(exe)
             .arg(WORKER_FLAG)
             .arg(path(&files.runtime))
@@ -203,9 +219,10 @@ impl WorkerSeparator {
                     .filter(|_| gpu)
                     .map_or("-".into(), path),
             )
-            .arg(path(&files.model))
+            .arg(path(model))
             .arg(threads.to_string())
             .arg(if gpu { "gpu" } else { "cpu" })
+            .arg(kind.arg())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())
@@ -241,7 +258,9 @@ impl WorkerSeparator {
                     return;
                 }
             });
-        Self::over(Box::new(to), Box::new(BufReader::new(from)), Some(watchdog))
+        let mut w = Self::over(Box::new(to), Box::new(BufReader::new(from)), Some(watchdog))?;
+        w.raw = kind == ModelKind::Lead;
+        Ok(w)
     }
 
     /// A worker over any pipes (tests run [`serve`] in a thread).
@@ -278,6 +297,7 @@ impl WorkerSeparator {
                 from,
                 device,
                 watchdog,
+                raw: false,
             }),
             Ok(Err(e)) => fail(e),
             Err(e) => fail(format!("karaoke engine failed to start: {e}")),
@@ -321,6 +341,10 @@ impl Separator for WorkerSeparator {
 
     fn device(&self) -> &'static str {
         self.device
+    }
+
+    fn wants_raw(&self) -> bool {
+        self.raw
     }
 }
 
@@ -397,7 +421,15 @@ mod tests {
             runtime: "x".into(),
             gpu_plugin: None,
             model: "y".into(),
+            lead_model: None,
         };
-        assert!(WorkerSeparator::spawn(Path::new("/nonexistent/yutu"), &files, false, 2).is_err());
+        assert!(WorkerSeparator::spawn(
+            Path::new("/nonexistent/yutu"),
+            &files,
+            ModelKind::Scnet,
+            false,
+            2
+        )
+        .is_err());
     }
 }
