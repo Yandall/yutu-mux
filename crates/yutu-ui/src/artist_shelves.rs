@@ -205,7 +205,11 @@ impl AppState {
 
     /// Shelf title row: the title, plus the "More" pill when the shelf
     /// has a full page the app can open.
-    fn shelf_header<'a>(&self, title: &str, more: Option<Message>) -> iced::Element<'a, Message> {
+    pub(crate) fn shelf_header<'a>(
+        &self,
+        title: &str,
+        more: Option<Message>,
+    ) -> iced::Element<'a, Message> {
         use iced::widget::{button, row, text};
         use iced::Fill;
         let title = text(title.to_string()).size(19).width(Fill);

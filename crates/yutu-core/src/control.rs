@@ -105,7 +105,8 @@ pub enum Command {
     /// Hide an artist from recommendations (`None` toggles); signed in,
     /// with the artist page loaded.
     HideArtist(String, Option<bool>),
-    /// Go to a page: `home`, `search`, `history`, `library`, `discovery`,
+    /// Go to a page: `home`, `explore`, `search`, `history`, `library`,
+    /// `discovery`, `explore:<browse-id>[:<params>]`,
     /// `back`, `forward` (`settings` opens the dialog), `artist:<id>`, `album:<id>`,
     /// `playlist:<id>`, `lyrics:<id>`, `artist-more:<channel>:<shelf>`,
     /// `artist-songs:<id>`.
@@ -437,7 +438,10 @@ Playback:
   hide-artist <channel> [on|off]     hide an artist from recommendations
 
 UI:
-  nav <page>               home|search|history|discovery|back|forward|reload
+  nav <page>               home|explore|search|history|discovery
+                           back|forward|reload
+                           explore:FEmusic_new_releases|explore:FEmusic_charts
+                           explore:FEmusic_moods_and_genres
                            artist:<id>|album:<id>|playlist:<id>|lyrics:<id>
                            artist-more:<channel>:<shelf> (a shelf's More)
                            artist-songs:<id> (all top songs)

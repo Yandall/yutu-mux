@@ -50,6 +50,7 @@ save-no-match = No playlists match "{ $query }"
 ## Navigation & sidebar
 
 nav-home = Home
+nav-explore = Explore
 nav-search = Search
 nav-history = History
 nav-library = Library
@@ -687,6 +688,7 @@ info-credits = Credits
 info-loading = Loading details…
 info-no-credits = YouTube Music lists no credits for this song.
 info-no-details = YouTube Music has no details for this one.
+explore-failed = Couldn't load this page. Check the connection.
 info-failed = Couldn't load the details. Check the connection.
 info-album = Album
 info-artist = Artist

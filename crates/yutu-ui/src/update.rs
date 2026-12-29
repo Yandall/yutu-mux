@@ -64,10 +64,11 @@ impl AppState {
                 };
                 self.navigate(r);
                 self.publish_mpris();
+                let explore = self.explore_tick(std::time::Instant::now());
                 #[cfg(feature = "innertube")]
-                let focus =
-                    iced::Task::batch([focus, self.library_tick(std::time::Instant::now())]);
-                return iced::Task::batch([self.ensure_visible_tasks(), focus]);
+                let explore =
+                    iced::Task::batch([explore, self.library_tick(std::time::Instant::now())]);
+                return iced::Task::batch([self.ensure_visible_tasks(), focus, explore]);
             }
             Message::OpenUrl(url) => {
                 // Best effort: a missing opener only logs (stderr
@@ -3353,6 +3354,13 @@ impl AppState {
             Message::HomeFeedLoaded { gen, more, result } => {
                 return self.on_home_feed_loaded(gen, more, result);
             }
+            Message::ExploreLoaded {
+                gen,
+                target,
+                result,
+            } => {
+                return self.on_explore_loaded(gen, target, result);
+            }
             Message::HomeChip(params) => {
                 return self.pick_home_chip(params);
             }
@@ -4591,6 +4599,7 @@ impl AppState {
                 if self.route == Route::Home {
                     tasks.push(self.home_feed_tick(now));
                 }
+                tasks.push(self.explore_tick(now));
                 self.settle_reload();
                 // Position clock: manual advance while a user seek settles
                 // (the backend reports the stale pre-seek position for a

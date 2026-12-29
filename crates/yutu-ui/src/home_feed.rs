@@ -120,7 +120,7 @@ impl HomeFeed {
 impl AppState {
     /// Session generation the feed belongs to (offline builds have no
     /// sessions).
-    fn home_session(&self) -> u64 {
+    pub(crate) fn home_session(&self) -> u64 {
         #[cfg(feature = "innertube")]
         {
             self.session_gen

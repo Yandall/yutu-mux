@@ -107,6 +107,9 @@ mod download_settings;
 mod download_videos;
 mod downloads;
 mod explicit;
+mod explore;
+#[cfg(all(test, feature = "innertube"))]
+mod explore_tests;
 mod home_backdrop;
 mod home_feed;
 #[cfg(all(test, feature = "innertube"))]

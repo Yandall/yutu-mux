@@ -4,6 +4,8 @@
 
 ### Added
 
+- Explore in the sidebar: YouTube Music's new releases, charts, top or
+  trending songs, and moods & genres (`ctl nav explore`, #267).
 - Karaoke: a switch in the Now Playing menu separates the singer's
   voice from the music with an AI model (on the GPU when there is one)
   and lowers it with a Vocals slider, leaving the music untouched.
@@ -22,9 +24,17 @@
   artists, and a Downloads tab (#266).
 - Number keys jump through the song: `0` goes to the start, `5` to 50%,
   `9` to 90%. Change them in Settings, Shortcuts (#264).
+- Playlists show each song's album when the window is wide enough (#268).
+- Queue and Autoplay songs show a `⋮` button on hover that opens their
+  menu (#268).
 
 ### Changed
 
+- The queue uses its full width, and Autoplay songs have dividers too (#268).
+- Now Playing: Related, Comments and Up next reach the right edge
+  instead of being cut by a wide margin (#268).
+- Lyrics: only the highlighted verse is bigger; the lines around it no
+  longer grow (#268).
 - History moved from the sidebar to the profile menu (top right) and a
   button on the Library page (#266).
 

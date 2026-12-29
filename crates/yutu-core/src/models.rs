@@ -457,6 +457,105 @@ pub struct HomePage {
     pub visitor: Option<String>,
 }
 
+/// Where an Explore button leads: Explore itself, New releases, Charts,
+/// Moods & genres, or one mood (told apart by `params`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct ExploreTarget {
+    pub browse_id: String,
+    pub params: Option<String>,
+}
+
+impl Default for ExploreTarget {
+    fn default() -> Self {
+        Self {
+            browse_id: "FEmusic_explore".into(),
+            params: None,
+        }
+    }
+}
+
+impl ExploreTarget {
+    /// `None` when `browse_id` is not one of the Explore pages.
+    pub fn new(browse_id: &str, params: Option<String>) -> Option<Self> {
+        const PAGES: [&str; 4] = [
+            "FEmusic_explore",
+            "FEmusic_new_releases",
+            "FEmusic_charts",
+            "FEmusic_moods_and_genres",
+        ];
+        PAGES
+            .iter()
+            .any(|p| browse_id.starts_with(p))
+            .then(|| Self {
+                browse_id: browse_id.to_string(),
+                params: params.filter(|p| !p.is_empty()),
+            })
+    }
+}
+
+/// A button to another Explore page: the three at the top (with the
+/// server's icon name) or a mood or genre (with its stripe color, ARGB).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExploreLink {
+    pub title: String,
+    pub target: ExploreTarget,
+    pub color: Option<u32>,
+    pub icon: Option<String>,
+}
+
+/// What a section's "More" opens.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ExploreMore {
+    Page(ExploreTarget),
+    /// The full list as a playlist (charts), id without `VL`.
+    Playlist(String),
+}
+
+/// How a chart entry moved since the last chart.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChartTrend {
+    Up,
+    Down,
+    Same,
+}
+
+/// A list row with its chart position, when it has one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Ranked<T> {
+    pub rank: Option<u32>,
+    pub trend: Option<ChartTrend>,
+    pub item: T,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ExploreItems {
+    Links(Vec<ExploreLink>),
+    Cards(Vec<ShelfItem>),
+    Songs(Vec<Ranked<Track>>),
+    Artists(Vec<Ranked<ShelfItem>>),
+}
+
+/// One section of an Explore page, in server order.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExploreSection {
+    /// Empty when the server gives none (the page is the title).
+    pub title: String,
+    pub more: Option<ExploreMore>,
+    pub items: ExploreItems,
+    /// A wrapping grid instead of a sideways strip.
+    pub grid: bool,
+    /// Rows per column of a strip of links, songs or artists.
+    pub rows: u8,
+}
+
+/// One Explore page (`raw_explore`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ExplorePage {
+    /// Empty on Explore itself.
+    pub title: String,
+    pub sections: Vec<ExploreSection>,
+}
+
 /// Feedback tokens of the header's hide-recommendations toggle: each
 /// is sent once to `youtubei/v1/feedback` to flip the state.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

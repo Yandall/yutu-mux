@@ -46,6 +46,10 @@ mod raw_artist_tests;
 #[cfg(feature = "innertube")]
 pub mod raw_browse;
 #[cfg(feature = "innertube")]
+pub mod raw_explore;
+#[cfg(all(test, feature = "innertube"))]
+mod raw_explore_tests;
+#[cfg(feature = "innertube")]
 pub mod raw_home;
 #[cfg(all(test, feature = "innertube"))]
 mod raw_home_tests;
@@ -199,11 +203,12 @@ pub use lyrics_providers::{
 };
 pub use models::{
     banner_thumb_url, hires_thumb_url, thumb_size, AboutText, Album, AlbumAbout, Artist,
-    ArtistAbout, ArtistActions, ArtistPage, ArtistRecs, ArtistShelf, ArtistSongList, Comment,
-    CommentsPage, CreditGroup, HistoryEntry, HomeChip, HomePage, HomeShelf, Lyrics, LyricsLine,
-    MixedRef, NewPlaylistSpec, Playlist, PlaylistHit, PlaylistPrivacy, QueueSnapshot, SearchAll,
-    SearchChipKind, SearchResults, ShelfItem, ShelfItemKind, ShelfMore, SongCredits, Suggestion,
-    TopHit, TopKind, Track, WatchTabs,
+    ArtistAbout, ArtistActions, ArtistPage, ArtistRecs, ArtistShelf, ArtistSongList, ChartTrend,
+    Comment, CommentsPage, CreditGroup, ExploreItems, ExploreLink, ExploreMore, ExplorePage,
+    ExploreSection, ExploreTarget, HistoryEntry, HomeChip, HomePage, HomeShelf, Lyrics, LyricsLine,
+    MixedRef, NewPlaylistSpec, Playlist, PlaylistHit, PlaylistPrivacy, QueueSnapshot, Ranked,
+    SearchAll, SearchChipKind, SearchResults, ShelfItem, ShelfItemKind, ShelfMore, SongCredits,
+    Suggestion, TopHit, TopKind, Track, WatchTabs,
 };
 #[cfg(feature = "innertube")]
 pub use play_report::report_play;

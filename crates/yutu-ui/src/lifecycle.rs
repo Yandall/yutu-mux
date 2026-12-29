@@ -249,6 +249,7 @@ impl AppState {
             pending: None,
             artist_pages: HashMap::new(),
             home_feed: Default::default(),
+            explore: Default::default(),
             home_backdrop: crate::home_backdrop::HomeGradient::random().glow(),
             lava_t: 0.0,
             lava_at: None,

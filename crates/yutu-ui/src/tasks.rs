@@ -102,6 +102,27 @@ impl AppState {
         )
     }
 
+    /// One Explore page (raw browse as the session, in the UI language).
+    #[cfg(feature = "innertube")]
+    pub(crate) fn explore_task(
+        gen: u64,
+        target: yutu_core::ExploreTarget,
+        hl: &'static str,
+    ) -> iced::Task<Message> {
+        iced::Task::perform(
+            async move {
+                let auth = Self::session_search_auth();
+                let result = yutu_core::raw_explore::raw_explore(&target, hl, &auth).await;
+                (target, result)
+            },
+            move |(target, result)| Message::ExploreLoaded {
+                gen,
+                target,
+                result,
+            },
+        )
+    }
+
     /// The next home feed page behind a continuation token.
     #[cfg(feature = "innertube")]
     pub(crate) fn home_feed_more_task(

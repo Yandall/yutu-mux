@@ -50,6 +50,7 @@ save-no-match = Tidak ada playlist yang cocok dengan "{ $query }"
 ## Navigation & sidebar
 
 nav-home = Beranda
+nav-explore = Eksplorasi
 nav-search = Telusuri
 nav-history = Histori
 nav-library = Koleksiyon
@@ -684,6 +685,7 @@ info-credits = Kredit
 info-loading = Memuat detail…
 info-no-credits = YouTube Music tidak mencantumkan kredit untuk lagu ini.
 info-no-details = YouTube Music tidak memiliki detail untuk item ini.
+explore-failed = Tidak dapat memuat halaman ini. Periksa koneksi.
 info-failed = Tidak dapat memuat detail. Periksa koneksi.
 info-album = Album
 info-artist = Artis

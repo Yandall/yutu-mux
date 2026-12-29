@@ -50,6 +50,7 @@ save-no-match = Ninguna lista coincide con "{ $query }"
 ## Navigation & sidebar
 
 nav-home = Inicio
+nav-explore = Explorar
 nav-search = Buscar
 nav-history = Historial
 nav-library = Biblioteca
@@ -687,6 +688,7 @@ info-credits = Créditos
 info-loading = Cargando detalles…
 info-no-credits = YouTube Music no muestra créditos para esta canción.
 info-no-details = YouTube Music no tiene detalles de esto.
+explore-failed = No se pudo cargar esta página. Comprueba la conexión.
 info-failed = No se pudieron cargar los detalles. Comprueba la conexión.
 info-album = Álbum
 info-artist = Artista

@@ -62,6 +62,8 @@ yutu-mux ctl np-tab related              # Now Playing tab (up-next|lyrics|comme
 yutu-mux ctl report-plays on             # add plays to the YouTube Music history
 yutu-mux ctl scrobble on                 # scrobble to ListenBrainz
 yutu-mux ctl home reload                 # fetch the YouTube Music home again
+yutu-mux ctl nav explore                 # YouTube Music's Explore page
+yutu-mux ctl nav explore:FEmusic_charts  # New releases (FEmusic_new_releases), Charts, Moods & genres (FEmusic_moods_and_genres)
 yutu-mux ctl nav reload                  # fetch the page on screen again (header reload button)
 yutu-mux ctl home chip relax             # pick a home mood chip (off: plain feed)
 yutu-mux ctl hide-explicit on            # hide songs marked explicit (E)

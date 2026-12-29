@@ -21,24 +21,13 @@ use yutu_player::MpvBackend;
 use yutu_player::{EqPreset, Queue, RodioBackend, BAND_COUNT, MAX_GAIN_DB, MIN_GAIN_DB};
 
 impl AppState {
-    /// Hover-reveal remove slot with a width-stable box: the idle
-    /// branch renders the same button assembly with a blank glyph
-    /// (no press handler) instead of a spacer, so the text column
-    /// keeps the exact same width hovered or not and boundary titles
-    /// never flip word wrap on hover. The x stays invisible until the
-    /// row hovers, then appears white. `None` arms nothing (idle).
-    pub(crate) fn hover_remove_slot(armed: Option<Message>) -> iced::Element<'static, Message> {
-        use iced::widget::button;
-        let glyph = if armed.is_some() {
-            btn_icon("x", 11.0, tk().text)
-        } else {
-            Self::empty_slot_icon(11.0)
-        };
-        let mut btn = button(glyph).style(icon_hover).padding(3);
-        if let Some(msg) = armed {
-            btn = btn.on_press(msg);
-        }
-        btn.into()
+    /// Remove `x` of a hovered queue panel row (`queue_row_end`).
+    pub(crate) fn hover_remove_slot(remove: Message) -> iced::Element<'static, Message> {
+        iced::widget::button(btn_icon("x", 11.0, tk().text))
+            .style(icon_hover)
+            .on_press(remove)
+            .padding(3)
+            .into()
     }
 
     /// Queue panel "Save as playlist" icon (beside Clear queue): opens

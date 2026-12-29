@@ -526,6 +526,8 @@ pub struct AppState {
     pub(crate) artist_pages: HashMap<String, yutu_core::ArtistPage>,
     /// The YouTube Music home feed (`home_feed.rs`).
     pub(crate) home_feed: crate::home_feed::HomeFeed,
+    /// YouTube Music's Explore pages (`explore.rs`).
+    pub(crate) explore: crate::explore::Explore,
     /// Home's top glow: a gradient picked once per launch
     /// (`home_backdrop.rs`), rastered once.
     pub(crate) home_backdrop: crate::home_backdrop::HomeGlow,

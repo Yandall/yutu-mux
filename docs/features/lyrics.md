@@ -130,7 +130,8 @@ Providers, timing, romaji, translation, disk caches, word-by-word sweep, follow 
 - Lyrics cache keyed by track id; `lyrics_content(id)` helper is shared by
   the lyrics page and the Now Playing drawer: don't fork it. Every
   lyrics view uses one look, `mini_player::verse_style` (size, opacity,
-  bold by distance from the current line), and one line-change glide
+  bold by distance from the current line; only the current line is
+  bigger, all others share one size), and one line-change glide
   (`verse_sync` after every update, `verse_focus`). Synced verses are
   broken once at the current-line style (`verse_breaks`) and drawn
   from that text at every size: never re-wrap a lyric at a glide's
