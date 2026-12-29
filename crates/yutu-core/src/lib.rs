@@ -100,6 +100,7 @@ mod update_tests;
 pub mod video_version;
 pub mod winamp;
 pub mod ytdlp;
+pub mod ytdlp_update;
 
 static CACHE_DIR: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
 
@@ -109,7 +110,6 @@ pub fn set_cache_dir(dir: impl Into<std::path::PathBuf>) {
     let _ = CACHE_DIR.set(dir.into());
 }
 
-#[allow(dead_code)] // only read by the `innertube` feature
 pub(crate) fn cache_dir() -> Option<&'static std::path::Path> {
     CACHE_DIR.get().map(|p| p.as_path())
 }

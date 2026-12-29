@@ -1963,12 +1963,7 @@ fn pip_keep_aspect(hyprland: bool) -> iced::Task<Message> {
 fn video_resolve_task(version: VideoVersion, height: u32) -> iced::Task<Message> {
     let song = version.song_id.clone();
     iced::Task::perform(
-        async move {
-            let id = version.video_id.clone();
-            tokio::task::spawn_blocking(move || crate::search::resolve_video_blocking(&id, height))
-                .await
-                .map_err(|e| e.to_string())?
-        },
+        crate::search::resolve_video(version.video_id, height),
         move |r| Message::Video(VideoMsg::Resolved(song.clone(), height, r)),
     )
 }
@@ -1989,7 +1984,7 @@ fn video_align_task(
             let song_url = match song_url {
                 Some(u) => u,
                 None => {
-                    let bin = yutu_core::find_yt_dlp()?;
+                    let bin = crate::search::yt_dlp_bin().await?;
                     let sid = song_id.clone();
                     tokio::task::spawn_blocking(move || {
                         yutu_core::ytdlp::resolve_audio_url(&bin, &sid).ok()

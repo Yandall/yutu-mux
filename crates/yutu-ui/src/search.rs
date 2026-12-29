@@ -548,6 +548,13 @@ pub(crate) async fn resolve_via_raw(video_id: &str) -> Result<Vec<u8>, String> {
     ))
 }
 
+/// [`yutu_core::find_yt_dlp`] off the async workers.
+pub(crate) async fn yt_dlp_bin() -> Option<String> {
+    tokio::task::spawn_blocking(yutu_core::find_yt_dlp)
+        .await
+        .ok()?
+}
+
 /// Stream URL only (no fetch): the path behind instant playback. The
 /// direct resolver goes first (one request, see [`direct_stream_url`]),
 /// then yt-dlp `--get-url`. Failures name the track; the caller decides
@@ -557,7 +564,7 @@ pub(crate) async fn resolve_via_raw(video_id: &str) -> Result<Vec<u8>, String> {
 /// then warmed: some clients' fresh URLs answer 403 for a few seconds,
 /// and mpv opening one at once fails the load.
 pub(crate) async fn resolve_stream_url(video_id: &str) -> Result<String, String> {
-    let bin = yutu_core::find_yt_dlp();
+    let bin = yt_dlp_bin().await;
     #[cfg(feature = "innertube")]
     if let Some(url) = direct_stream_url(video_id, bin.is_some()).await {
         return Ok(url);
@@ -584,7 +591,12 @@ pub(crate) async fn ytdlp_resolve(bin: &str, video_id: &str) -> Result<String, S
     })
     .await
     .map_err(|e| format!("stream resolver stopped: {e}"))?
-    .map_err(|e| e.to_string())
+    .map_err(|e| {
+        // An outdated yt-dlp updates behind the scenes: the song's
+        // retry or the next one gets the new version.
+        tokio::spawn(yutu_core::ytdlp_update::run_if_needed());
+        e.to_string()
+    })
 }
 
 /// Files past this size get the late-byte probe (the cutoff some
@@ -778,6 +790,27 @@ async fn direct_stream_url_inner(video_id: &str) -> Option<String> {
         ),
     );
     Some(stream.url)
+}
+
+/// [`resolve_video_blocking`] off the async workers. When it fails and
+/// yt-dlp turns out to be outdated, waits for the update and tries once
+/// more.
+pub(crate) async fn resolve_video(
+    video_id: String,
+    height: u32,
+) -> Result<(String, String), String> {
+    let run = || {
+        let id = video_id.clone();
+        async move {
+            tokio::task::spawn_blocking(move || resolve_video_blocking(&id, height))
+                .await
+                .map_err(|e| e.to_string())?
+        }
+    };
+    match run().await {
+        Err(_) if yutu_core::ytdlp_update::run_if_needed().await => run().await,
+        result => result,
+    }
 }
 
 /// Video and soundtrack URLs of a music video (blocking: yt-dlp runs),
@@ -1001,7 +1034,7 @@ pub(crate) async fn hydrate_one(_id: String) -> Vec<Track> {
 /// then falls back to a direct sidecar fetch (memory-only) (`-o -`, whose own HTTP
 /// stack handles the headers/retries a bare GET lacks).
 pub(crate) async fn resolve_and_fetch(video_id: &str) -> Result<Vec<u8>, String> {
-    let bin = yutu_core::find_yt_dlp();
+    let bin = yt_dlp_bin().await;
     #[cfg(feature = "innertube")]
     if let Some(url) = direct_stream_url(video_id, bin.is_some()).await {
         match yutu_player::fetch_bytes(&url).await {
