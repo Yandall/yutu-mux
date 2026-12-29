@@ -47,6 +47,7 @@ save-no-match = 「{ $query }」に一致するプレイリストはありませ
 ## Navigation & sidebar
 
 nav-home = ホーム
+nav-explore = 探索
 nav-search = 検索
 nav-history = 履歴
 search-placeholder = YouTube Music を検索…
@@ -652,6 +653,7 @@ info-credits = クレジット
 info-loading = 詳細を読み込んでいます…
 info-no-credits = YouTube Music にはこの曲のクレジットがありません。
 info-no-details = YouTube Music にはこの項目の詳細がありません。
+explore-failed = このページを読み込めませんでした。接続を確認してください。
 info-failed = 詳細を読み込めませんでした。接続を確認してください。
 info-album = アルバム
 info-artist = アーティスト

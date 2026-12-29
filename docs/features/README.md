@@ -11,7 +11,7 @@ changes.
 | `lyrics.md` | providers, timing, romaji, translation, caches, word-by-word |
 | `layout.md` | layout modes, Now Playing fullscreen and tabs, visualizer |
 | `ui-patterns.md` | icons, row clicks, artist art, Iced 0.14 workarounds |
-| `library.md` | history, imports, search, home feed, sync, explicit, info |
+| `library.md` | history, imports, search, home feed, Explore, sync, explicit, info |
 | `auth.md` | cookie sessions, Sign in with Google, refresh |
 | `mini-player.md` | mini player window |
 | `themes.md` | themes, style sections, Windows backdrop, Winamp skins |

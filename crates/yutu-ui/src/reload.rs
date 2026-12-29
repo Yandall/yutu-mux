@@ -7,6 +7,7 @@
 //! - Server pages drop their cached answer for this route only and
 //!   fetch again through the page's own open path (in-flight fetches
 //!   are left to land).
+//! - Explore pages refetch and replace their cached page.
 //! - Home refetches the feed (selected chip kept) and re-ranks the
 //!   local shelves; Search reruns the typed query past the cache;
 //!   History re-reads the account history; a synced library playlist
@@ -39,6 +40,7 @@ impl AppState {
                 iced::Task::batch([feed, self.ensure_visible_tasks()])
             }
             Route::Discovery => self.ensure_visible_tasks(),
+            Route::Explore(target) => self.explore_fetch(target),
             Route::Search => {
                 #[cfg(feature = "innertube")]
                 {
@@ -124,6 +126,7 @@ impl AppState {
         }
         match &self.route {
             Route::Home => self.home_feed.loading,
+            Route::Explore(target) => self.explore.is_loading(target),
             Route::Search => self.searching,
             #[cfg(feature = "innertube")]
             Route::History => self.server_history_busy,
@@ -143,6 +146,7 @@ impl AppState {
             #[cfg(feature = "innertube")]
             Route::History => self.server_history_busy,
             Route::Discovery => false,
+            Route::Explore(target) => self.explore.is_loading(target),
             Route::Artist(id) => {
                 self.artist_channel_id(id).is_some_and(|c| {
                     [
@@ -205,8 +209,10 @@ impl AppState {
     /// A fresh sign-in just saved its session: the feed on screen (or
     /// one fetched since the window closed) is the signed-out one, so
     /// fetch it again now on Home, or on the next visit elsewhere.
+    /// Explore pages are dropped (Tick refetches the one on screen).
     #[cfg(feature = "innertube")]
     pub(crate) fn home_feed_after_sign_in(&mut self) -> iced::Task<Message> {
+        self.explore.clear();
         if self.route == Route::Home {
             return self.home_feed_reload();
         }

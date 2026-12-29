@@ -101,6 +101,9 @@ mod artist_shelves_tests;
 mod autoplay;
 mod dialogs_menus;
 mod explicit;
+mod explore;
+#[cfg(all(test, feature = "innertube"))]
+mod explore_tests;
 mod home_backdrop;
 mod home_feed;
 #[cfg(all(test, feature = "innertube"))]

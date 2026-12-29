@@ -47,6 +47,7 @@ save-no-match = "{ $query }" ile eşleşen oynatma listesi yok
 ## Navigation & sidebar
 
 nav-home = Ana sayfa
+nav-explore = Keşfet
 nav-search = Ara
 nav-history = Geçmiş
 search-placeholder = YouTube Music'te ara…
@@ -652,6 +653,7 @@ info-credits = Katkıda bulunanlar
 info-loading = Ayrıntılar yükleniyor…
 info-no-credits = YouTube Music bu şarkı için katkıda bulunan listelemiyor.
 info-no-details = YouTube Music'te bunun için ayrıntı yok.
+explore-failed = Bu sayfa yüklenemedi. Bağlantıyı kontrol edin.
 info-failed = Ayrıntılar yüklenemedi. Bağlantıyı kontrol edin.
 info-album = Albüm
 info-artist = Sanatçı

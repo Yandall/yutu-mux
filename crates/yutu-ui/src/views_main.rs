@@ -244,6 +244,12 @@ impl AppState {
                         .style(nav_style(self.is_nav(&Route::Home)))
                         .on_press(Message::Navigate(Route::Home))
                         .padding(10),
+                    cfg!(feature = "innertube").then(|| {
+                        button(btn_icon("compass", 18.0, tk().text))
+                            .style(nav_style(self.is_nav(&Route::Explore(Default::default()))))
+                            .on_press(Message::Navigate(Route::Explore(Default::default())))
+                            .padding(10)
+                    }),
                     button(btn_icon("search", 18.0, tk().text))
                         .style(nav_style(self.is_nav(&Route::Search)))
                         .on_press(Message::Navigate(Route::Search))
@@ -388,6 +394,20 @@ impl AppState {
                     .on_press(Message::Navigate(Route::Home))
                     .padding(8)
                     .width(Fill),
+                    cfg!(feature = "innertube").then(|| {
+                        button(
+                            row![
+                                btn_icon("compass", 14.0, tk().text),
+                                btn_text(self.language.nav_explore(), 14),
+                            ]
+                            .spacing(8)
+                            .align_y(iced::alignment::Vertical::Center),
+                        )
+                        .style(nav_style(self.is_nav(&Route::Explore(Default::default()))))
+                        .on_press(Message::Navigate(Route::Explore(Default::default())))
+                        .padding(8)
+                        .width(Fill)
+                    }),
                     button(
                         row![
                             btn_icon("search", 14.0, tk().text),
@@ -3949,6 +3969,7 @@ impl AppState {
                 content
             }
             Route::History => self.history_view(),
+            Route::Explore(target) => self.explore_view(target),
             Route::Discovery => {
                 let weekly: Vec<iced::Element<'_, Message>> = self
                     .home_shelves

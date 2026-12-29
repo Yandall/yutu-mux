@@ -75,6 +75,23 @@ History, imports, search, home feed, playlist sync, explicit songs, info dialogs
   import stage; a fetch between the window closing and then is still
   the signed-out feed), at once on Home, else on the next visit.
 
+## Explore
+
+- **Explore** (`yutu_core::raw_explore`, `yutu-ui/src/explore.rs`,
+  sidebar button, `ctl nav explore[:<browse-id>[:<params>]]`): YouTube
+  Music's `FEmusic_explore` and the pages its buttons open (New
+  releases, Charts, Moods & genres, one mood). All are one route
+  (`Route::Explore(ExploreTarget)`), one parser and one view: sections
+  in server order, each holding links, cards, ranked songs or ranked
+  artists, as a sideways strip or a wrapping grid. What the server
+  sends decides what shows (some accounts get Top songs, others
+  Trending). The country comes from the connection or the session: the
+  server ignores the request's `gl`. The Charts country picker and
+  podcasts are not shown. Pages are cached in memory per target and
+  refetch after `HOME_FEED_TTL`, a session change or a language change;
+  an empty answer counts as a failure. Mood colors come from the server
+  (`argb_color`). Offline builds have no Explore button.
+
 ## Reload button
 
 - **Reload** (`reload.rs`, header button after the nav arrows, same

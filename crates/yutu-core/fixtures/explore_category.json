@@ -1,0 +1,831 @@
+{
+ "contents": {
+  "singleColumnBrowseResultsRenderer": {
+   "tabs": [
+    {
+     "tabRenderer": {
+      "content": {
+       "sectionListRenderer": {
+        "contents": [
+         {
+          "gridRenderer": {
+           "items": [
+            {
+             "musicTwoRowItemRenderer": {
+              "thumbnailRenderer": {
+               "musicThumbnailRenderer": {
+                "thumbnail": {
+                 "thumbnails": [
+                  {
+                   "url": "https://yt3.googleusercontent.com/tNBTIoDYRy0je1kyeKH5sJjOlb65G2mCAbeQI16cmivMK2FWzQMthGsKmt-STjyDzL1KpuPIEd3eLQ=w226-h226-l90-rj",
+                   "width": 226,
+                   "height": 226
+                  },
+                  {
+                   "url": "https://yt3.googleusercontent.com/tNBTIoDYRy0je1kyeKH5sJjOlb65G2mCAbeQI16cmivMK2FWzQMthGsKmt-STjyDzL1KpuPIEd3eLQ=w544-h544-l90-rj",
+                   "width": 544,
+                   "height": 544
+                  }
+                 ]
+                },
+                "thumbnailCrop": "MUSIC_THUMBNAIL_CROP_UNSPECIFIED",
+                "thumbnailScale": "MUSIC_THUMBNAIL_SCALE_ASPECT_FILL"
+               }
+              },
+              "aspectRatio": "MUSIC_TWO_ROW_ITEM_THUMBNAIL_ASPECT_RATIO_SQUARE",
+              "title": {
+               "runs": [
+                {
+                 "text": "Hits Navideños en Español",
+                 "navigationEndpoint": {
+                  "browseEndpoint": {
+                   "browseId": "VLRDCLAK5uy_l-R6UY6WVClzY3sAXA1BD5-pXNgUq0In0",
+                   "browseEndpointContextSupportedConfigs": {
+                    "browseEndpointContextMusicConfig": {
+                     "pageType": "MUSIC_PAGE_TYPE_PLAYLIST"
+                    }
+                   }
+                  }
+                 }
+                }
+               ]
+              },
+              "subtitle": {
+               "runs": [
+                {
+                 "text": "Luis Miguel"
+                },
+                {
+                 "text": ", "
+                },
+                {
+                 "text": "PANDORA"
+                },
+                {
+                 "text": ", "
+                },
+                {
+                 "text": "Natalia Jiménez"
+                },
+                {
+                 "text": ", "
+                },
+                {
+                 "text": "Tatiana"
+                }
+               ]
+              },
+              "navigationEndpoint": {
+               "browseEndpoint": {
+                "browseId": "VLRDCLAK5uy_l-R6UY6WVClzY3sAXA1BD5-pXNgUq0In0",
+                "browseEndpointContextSupportedConfigs": {
+                 "browseEndpointContextMusicConfig": {
+                  "pageType": "MUSIC_PAGE_TYPE_PLAYLIST"
+                 }
+                }
+               }
+              }
+             }
+            },
+            {
+             "musicTwoRowItemRenderer": {
+              "thumbnailRenderer": {
+               "musicThumbnailRenderer": {
+                "thumbnail": {
+                 "thumbnails": [
+                  {
+                   "url": "https://yt3.googleusercontent.com/kgA631IdBdROnSqByo77AY2d_mfkI-MyzeYhi_b_l0OsqibXfh30IaEqAW8SYCXTItIPZ9_920D0pvvh=w226-h226-l90-rj",
+                   "width": 226,
+                   "height": 226
+                  },
+                  {
+                   "url": "https://yt3.googleusercontent.com/kgA631IdBdROnSqByo77AY2d_mfkI-MyzeYhi_b_l0OsqibXfh30IaEqAW8SYCXTItIPZ9_920D0pvvh=w544-h544-l90-rj",
+                   "width": 544,
+                   "height": 544
+                  }
+                 ]
+                },
+                "thumbnailCrop": "MUSIC_THUMBNAIL_CROP_UNSPECIFIED",
+                "thumbnailScale": "MUSIC_THUMBNAIL_SCALE_ASPECT_FILL"
+               }
+              },
+              "aspectRatio": "MUSIC_TWO_ROW_ITEM_THUMBNAIL_ASPECT_RATIO_SQUARE",
+              "title": {
+               "runs": [
+                {
+                 "text": "Villancicos Navideños",
+                 "navigationEndpoint": {
+                  "browseEndpoint": {
+                   "browseId": "VLRDCLAK5uy_mfxr4NJuY0CvpMCCmbF73xlXDk37lAnp4",
+                   "browseEndpointContextSupportedConfigs": {
+                    "browseEndpointContextMusicConfig": {
+                     "pageType": "MUSIC_PAGE_TYPE_PLAYLIST"
+                    }
+                   }
+                  }
+                 }
+                }
+               ]
+              },
+              "subtitle": {
+               "runs": [
+                {
+                 "text": "Fuentes Kids"
+                },
+                {
+                 "text": ", "
+                },
+                {
+                 "text": "Los Niños Cantores"
+                },
+                {
+                 "text": ", "
+                },
+                {
+                 "text": "Niños Cantores del Santuario"
+                },
+                {
+                 "text": ", "
+                },
+                {
+                 "text": "Villancicos"
+                }
+               ]
+              },
+              "navigationEndpoint": {
+               "browseEndpoint": {
+                "browseId": "VLRDCLAK5uy_mfxr4NJuY0CvpMCCmbF73xlXDk37lAnp4",
+                "browseEndpointContextSupportedConfigs": {
+                 "browseEndpointContextMusicConfig": {
+                  "pageType": "MUSIC_PAGE_TYPE_PLAYLIST"
+                 }
+                }
+               }
+              }
+             }
+            }
+           ],
+           "header": {
+            "gridHeaderRenderer": {
+             "title": {
+              "runs": [
+               {
+                "text": "Spotlight"
+               }
+              ]
+             }
+            }
+           }
+          }
+         },
+         {
+          "musicCarouselShelfRenderer": {
+           "header": {
+            "musicCarouselShelfBasicHeaderRenderer": {
+             "title": {
+              "runs": [
+               {
+                "text": "Featured playlists"
+               }
+              ]
+             },
+             "headerStyle": "MUSIC_CAROUSEL_SHELF_BASIC_HEADER_STYLE_DISPLAY_TWO"
+            }
+           },
+           "contents": [
+            {
+             "musicTwoRowItemRenderer": {
+              "thumbnailRenderer": {
+               "musicThumbnailRenderer": {
+                "thumbnail": {
+                 "thumbnails": [
+                  {
+                   "url": "https://yt3.googleusercontent.com/H9_OX9IBemGYEMGk6F72QNp0Byc7LcIMeHoi1rxQuIl0p-_qoqSvYVRNCN3cLGksxotO0H9UTimNhsE=w226-h226-l90-rj",
+                   "width": 226,
+                   "height": 226
+                  },
+                  {
+                   "url": "https://yt3.googleusercontent.com/H9_OX9IBemGYEMGk6F72QNp0Byc7LcIMeHoi1rxQuIl0p-_qoqSvYVRNCN3cLGksxotO0H9UTimNhsE=w544-h544-l90-rj",
+                   "width": 544,
+                   "height": 544
+                  }
+                 ]
+                },
+                "thumbnailCrop": "MUSIC_THUMBNAIL_CROP_UNSPECIFIED",
+                "thumbnailScale": "MUSIC_THUMBNAIL_SCALE_ASPECT_FILL"
+               }
+              },
+              "aspectRatio": "MUSIC_TWO_ROW_ITEM_THUMBNAIL_ASPECT_RATIO_SQUARE",
+              "title": {
+               "runs": [
+                {
+                 "text": "Feliz Navidad",
+                 "navigationEndpoint": {
+                  "browseEndpoint": {
+                   "browseId": "VLRDCLAK5uy_k-1GcJ3HBnA0AnqKZNXCqP573RMFL9AFU",
+                   "browseEndpointContextSupportedConfigs": {
+                    "browseEndpointContextMusicConfig": {
+                     "pageType": "MUSIC_PAGE_TYPE_PLAYLIST"
+                    }
+                   }
+                  }
+                 }
+                }
+               ]
+              },
+              "subtitle": {
+               "runs": [
+                {
+                 "text": "Michael Bublé"
+                },
+                {
+                 "text": ", "
+                },
+                {
+                 "text": "Ariana Grande"
+                },
+                {
+                 "text": ", "
+                },
+                {
+                 "text": "Gloria Estefan"
+                },
+                {
+                 "text": ", "
+                },
+                {
+                 "text": "Carlos Rivera"
+                }
+               ]
+              },
+              "navigationEndpoint": {
+               "browseEndpoint": {
+                "browseId": "VLRDCLAK5uy_k-1GcJ3HBnA0AnqKZNXCqP573RMFL9AFU",
+                "browseEndpointContextSupportedConfigs": {
+                 "browseEndpointContextMusicConfig": {
+                  "pageType": "MUSIC_PAGE_TYPE_PLAYLIST"
+                 }
+                }
+               }
+              }
+             }
+            },
+            {
+             "musicTwoRowItemRenderer": {
+              "thumbnailRenderer": {
+               "musicThumbnailRenderer": {
+                "thumbnail": {
+                 "thumbnails": [
+                  {
+                   "url": "https://yt3.googleusercontent.com/pHd-W-wYN8ZswMcG1bdz2U5vWNlBfKbeKUioBWf-95hTs1LfNuDRf3qjHdGgHP_VPVR3wtDQ3KLcPUQ=w226-h226-l90-rj",
+                   "width": 226,
+                   "height": 226
+                  },
+                  {
+                   "url": "https://yt3.googleusercontent.com/pHd-W-wYN8ZswMcG1bdz2U5vWNlBfKbeKUioBWf-95hTs1LfNuDRf3qjHdGgHP_VPVR3wtDQ3KLcPUQ=w544-h544-l90-rj",
+                   "width": 544,
+                   "height": 544
+                  }
+                 ]
+                },
+                "thumbnailCrop": "MUSIC_THUMBNAIL_CROP_UNSPECIFIED",
+                "thumbnailScale": "MUSIC_THUMBNAIL_SCALE_ASPECT_FILL"
+               }
+              },
+              "aspectRatio": "MUSIC_TWO_ROW_ITEM_THUMBNAIL_ASPECT_RATIO_SQUARE",
+              "title": {
+               "runs": [
+                {
+                 "text": "This Christmas",
+                 "navigationEndpoint": {
+                  "browseEndpoint": {
+                   "browseId": "VLRDCLAK5uy_ns8ghALwo2t9QqB7VBq_8FT6ktbL1XGIk",
+                   "browseEndpointContextSupportedConfigs": {
+                    "browseEndpointContextMusicConfig": {
+                     "pageType": "MUSIC_PAGE_TYPE_PLAYLIST"
+                    }
+                   }
+                  }
+                 }
+                }
+               ]
+              },
+              "subtitle": {
+               "runs": [
+                {
+                 "text": "Chris Tomlin"
+                },
+                {
+                 "text": ", "
+                },
+                {
+                 "text": "Phil Wickham"
+                },
+                {
+                 "text": ", "
+                },
+                {
+                 "text": "Madison Calley"
+                },
+                {
+                 "text": ", "
+                },
+                {
+                 "text": "Kinsley"
+                }
+               ]
+              },
+              "navigationEndpoint": {
+               "browseEndpoint": {
+                "browseId": "VLRDCLAK5uy_ns8ghALwo2t9QqB7VBq_8FT6ktbL1XGIk",
+                "browseEndpointContextSupportedConfigs": {
+                 "browseEndpointContextMusicConfig": {
+                  "pageType": "MUSIC_PAGE_TYPE_PLAYLIST"
+                 }
+                }
+               }
+              }
+             }
+            },
+            {
+             "musicTwoRowItemRenderer": {
+              "thumbnailRenderer": {
+               "musicThumbnailRenderer": {
+                "thumbnail": {
+                 "thumbnails": [
+                  {
+                   "url": "https://yt3.googleusercontent.com/V_86ZjxCBSpF6o7pKl9gO0ZhB2dz26M1_eL8AR3jlVeCmgEviNH5MSZ8p4YwrSNZCHMhTzn4nXoUKA=w226-h226-l90-rj",
+                   "width": 226,
+                   "height": 226
+                  },
+                  {
+                   "url": "https://yt3.googleusercontent.com/V_86ZjxCBSpF6o7pKl9gO0ZhB2dz26M1_eL8AR3jlVeCmgEviNH5MSZ8p4YwrSNZCHMhTzn4nXoUKA=w544-h544-l90-rj",
+                   "width": 544,
+                   "height": 544
+                  }
+                 ]
+                },
+                "thumbnailCrop": "MUSIC_THUMBNAIL_CROP_UNSPECIFIED",
+                "thumbnailScale": "MUSIC_THUMBNAIL_SCALE_ASPECT_FILL"
+               }
+              },
+              "aspectRatio": "MUSIC_TWO_ROW_ITEM_THUMBNAIL_ASPECT_RATIO_SQUARE",
+              "title": {
+               "runs": [
+                {
+                 "text": "Tropical Christmas",
+                 "navigationEndpoint": {
+                  "browseEndpoint": {
+                   "browseId": "VLRDCLAK5uy_n9YD4tLR8JkS5pwQOOHnsBYY1OvB06D3E",
+                   "browseEndpointContextSupportedConfigs": {
+                    "browseEndpointContextMusicConfig": {
+                     "pageType": "MUSIC_PAGE_TYPE_PLAYLIST"
+                    }
+                   }
+                  }
+                 }
+                }
+               ]
+              },
+              "subtitle": {
+               "runs": [
+                {
+                 "text": "Víctor Manuelle"
+                },
+                {
+                 "text": ", "
+                },
+                {
+                 "text": "Ricardo \"Richie\" Ray"
+                },
+                {
+                 "text": ", "
+                },
+                {
+                 "text": "Bobby Cruz"
+                },
+                {
+                 "text": ", "
+                },
+                {
+                 "text": "La Sonora Matancera"
+                }
+               ]
+              },
+              "navigationEndpoint": {
+               "browseEndpoint": {
+                "browseId": "VLRDCLAK5uy_n9YD4tLR8JkS5pwQOOHnsBYY1OvB06D3E",
+                "browseEndpointContextSupportedConfigs": {
+                 "browseEndpointContextMusicConfig": {
+                  "pageType": "MUSIC_PAGE_TYPE_PLAYLIST"
+                 }
+                }
+               }
+              }
+             }
+            }
+           ],
+           "itemSize": "COLLECTION_STYLE_ITEM_SIZE_MEDIUM",
+           "numItemsPerColumn": "2"
+          }
+         },
+         {
+          "musicCarouselShelfRenderer": {
+           "header": {
+            "musicCarouselShelfBasicHeaderRenderer": {
+             "title": {
+              "runs": [
+               {
+                "text": "Community playlists"
+               }
+              ]
+             },
+             "headerStyle": "MUSIC_CAROUSEL_SHELF_BASIC_HEADER_STYLE_DISPLAY_TWO"
+            }
+           },
+           "contents": [
+            {
+             "musicTwoRowItemRenderer": {
+              "thumbnailRenderer": {
+               "musicThumbnailRenderer": {
+                "thumbnail": {
+                 "thumbnails": [
+                  {
+                   "url": "https://yt3.googleusercontent.com/77nkkzbV1GA47QihW0YOEZwZd2jU187Kz4HE4Pvz_FAH8lkarU6_3urqwXaLdnS3pt5LGJwN71w=s192",
+                   "width": 192,
+                   "height": 192
+                  },
+                  {
+                   "url": "https://yt3.googleusercontent.com/77nkkzbV1GA47QihW0YOEZwZd2jU187Kz4HE4Pvz_FAH8lkarU6_3urqwXaLdnS3pt5LGJwN71w=s576",
+                   "width": 576,
+                   "height": 576
+                  }
+                 ]
+                },
+                "thumbnailCrop": "MUSIC_THUMBNAIL_CROP_UNSPECIFIED",
+                "thumbnailScale": "MUSIC_THUMBNAIL_SCALE_ASPECT_FILL"
+               }
+              },
+              "aspectRatio": "MUSIC_TWO_ROW_ITEM_THUMBNAIL_ASPECT_RATIO_SQUARE",
+              "title": {
+               "runs": [
+                {
+                 "text": "Christmas in the air",
+                 "navigationEndpoint": {
+                  "browseEndpoint": {
+                   "browseId": "VLPLecH5XyvTYoKUnO_u_W_CQ04-aU9Kcyoa",
+                   "browseEndpointContextSupportedConfigs": {
+                    "browseEndpointContextMusicConfig": {
+                     "pageType": "MUSIC_PAGE_TYPE_PLAYLIST"
+                    }
+                   }
+                  }
+                 }
+                }
+               ]
+              },
+              "subtitle": {
+               "runs": [
+                {
+                 "text": "Playlist"
+                },
+                {
+                 "text": " • "
+                },
+                {
+                 "text": "Young K",
+                 "navigationEndpoint": {
+                  "browseEndpoint": {
+                   "browseId": "UCzhA0hxGiCRqtZgg7JYoVCw",
+                   "browseEndpointContextSupportedConfigs": {
+                    "browseEndpointContextMusicConfig": {
+                     "pageType": "MUSIC_PAGE_TYPE_USER_CHANNEL"
+                    }
+                   }
+                  }
+                 }
+                },
+                {
+                 "text": " • "
+                },
+                {
+                 "text": "1.9K views"
+                }
+               ]
+              },
+              "navigationEndpoint": {
+               "browseEndpoint": {
+                "browseId": "VLPLecH5XyvTYoKUnO_u_W_CQ04-aU9Kcyoa",
+                "browseEndpointContextSupportedConfigs": {
+                 "browseEndpointContextMusicConfig": {
+                  "pageType": "MUSIC_PAGE_TYPE_PLAYLIST"
+                 }
+                }
+               }
+              },
+              "thumbnailCornerOverlay": {
+               "musicThumbnailRenderer": {
+                "thumbnail": {
+                 "thumbnails": [
+                  {
+                   "url": "https://yt3.ggpht.com/ytc/AIdro_nr3Mck38UpkvKhVCKWi8Y7wTXammRh5ej8V5d3xJ32s68E=s48-c-k-c0x00000000-no-cc-rj-rp",
+                   "width": 48,
+                   "height": 48
+                  },
+                  {
+                   "url": "https://yt3.ggpht.com/ytc/AIdro_nr3Mck38UpkvKhVCKWi8Y7wTXammRh5ej8V5d3xJ32s68E=s96-c-k-c0x00000000-no-cc-rj-rp",
+                   "width": 96,
+                   "height": 96
+                  },
+                  {
+                   "url": "https://yt3.ggpht.com/ytc/AIdro_nr3Mck38UpkvKhVCKWi8Y7wTXammRh5ej8V5d3xJ32s68E=s48-c-k-c0x00000000-no-cc-rj-rp",
+                   "width": 48,
+                   "height": 48
+                  },
+                  {
+                   "url": "https://yt3.ggpht.com/ytc/AIdro_nr3Mck38UpkvKhVCKWi8Y7wTXammRh5ej8V5d3xJ32s68E=s96-c-k-c0x00000000-no-cc-rj-rp",
+                   "width": 96,
+                   "height": 96
+                  }
+                 ]
+                },
+                "thumbnailCrop": "MUSIC_THUMBNAIL_CROP_CIRCLE",
+                "onTap": {
+                 "browseEndpoint": {
+                  "browseId": "UCzhA0hxGiCRqtZgg7JYoVCw",
+                  "browseEndpointContextSupportedConfigs": {
+                   "browseEndpointContextMusicConfig": {
+                    "pageType": "MUSIC_PAGE_TYPE_USER_CHANNEL"
+                   }
+                  }
+                 }
+                }
+               }
+              }
+             }
+            },
+            {
+             "musicTwoRowItemRenderer": {
+              "thumbnailRenderer": {
+               "musicThumbnailRenderer": {
+                "thumbnail": {
+                 "thumbnails": [
+                  {
+                   "url": "https://yt3.googleusercontent.com/WB8KqEFopx24yE1rSvSIDe1LIQ4a06CygvGZwA3JxB8CG0wuD8K3tlA4ItpbSNprVcC3Xpm3GAU=s192",
+                   "width": 192,
+                   "height": 192
+                  },
+                  {
+                   "url": "https://yt3.googleusercontent.com/WB8KqEFopx24yE1rSvSIDe1LIQ4a06CygvGZwA3JxB8CG0wuD8K3tlA4ItpbSNprVcC3Xpm3GAU=s576",
+                   "width": 576,
+                   "height": 576
+                  }
+                 ]
+                },
+                "thumbnailCrop": "MUSIC_THUMBNAIL_CROP_UNSPECIFIED",
+                "thumbnailScale": "MUSIC_THUMBNAIL_SCALE_ASPECT_FILL"
+               }
+              },
+              "aspectRatio": "MUSIC_TWO_ROW_ITEM_THUMBNAIL_ASPECT_RATIO_SQUARE",
+              "title": {
+               "runs": [
+                {
+                 "text": "navidad",
+                 "navigationEndpoint": {
+                  "browseEndpoint": {
+                   "browseId": "VLPLjGMK98V7dRK8MzKKNvbFlwr2hhg6-wRf",
+                   "browseEndpointContextSupportedConfigs": {
+                    "browseEndpointContextMusicConfig": {
+                     "pageType": "MUSIC_PAGE_TYPE_PLAYLIST"
+                    }
+                   }
+                  }
+                 }
+                }
+               ]
+              },
+              "subtitle": {
+               "runs": [
+                {
+                 "text": "Playlist"
+                },
+                {
+                 "text": " • "
+                },
+                {
+                 "text": "Cris Mejia",
+                 "navigationEndpoint": {
+                  "browseEndpoint": {
+                   "browseId": "UCOXDp99PwbUNclFfo8IE26Q",
+                   "browseEndpointContextSupportedConfigs": {
+                    "browseEndpointContextMusicConfig": {
+                     "pageType": "MUSIC_PAGE_TYPE_USER_CHANNEL"
+                    }
+                   }
+                  }
+                 }
+                },
+                {
+                 "text": " • "
+                },
+                {
+                 "text": "242 views"
+                }
+               ]
+              },
+              "navigationEndpoint": {
+               "browseEndpoint": {
+                "browseId": "VLPLjGMK98V7dRK8MzKKNvbFlwr2hhg6-wRf",
+                "browseEndpointContextSupportedConfigs": {
+                 "browseEndpointContextMusicConfig": {
+                  "pageType": "MUSIC_PAGE_TYPE_PLAYLIST"
+                 }
+                }
+               }
+              },
+              "thumbnailCornerOverlay": {
+               "musicThumbnailRenderer": {
+                "thumbnail": {
+                 "thumbnails": [
+                  {
+                   "url": "https://yt3.ggpht.com/R4tf3DusFEKkn_9i64k8QwWmMx8UbO53ZKz6dQG5FpcoYZ4ZNY0kRacRCIp_1TPdPJHJhuZ4Vbw=s48-c-k-c0x00000000-no-cc-rj-rp",
+                   "width": 48,
+                   "height": 48
+                  },
+                  {
+                   "url": "https://yt3.ggpht.com/R4tf3DusFEKkn_9i64k8QwWmMx8UbO53ZKz6dQG5FpcoYZ4ZNY0kRacRCIp_1TPdPJHJhuZ4Vbw=s96-c-k-c0x00000000-no-cc-rj-rp",
+                   "width": 96,
+                   "height": 96
+                  },
+                  {
+                   "url": "https://yt3.ggpht.com/R4tf3DusFEKkn_9i64k8QwWmMx8UbO53ZKz6dQG5FpcoYZ4ZNY0kRacRCIp_1TPdPJHJhuZ4Vbw=s48-c-k-c0x00000000-no-cc-rj-rp",
+                   "width": 48,
+                   "height": 48
+                  },
+                  {
+                   "url": "https://yt3.ggpht.com/R4tf3DusFEKkn_9i64k8QwWmMx8UbO53ZKz6dQG5FpcoYZ4ZNY0kRacRCIp_1TPdPJHJhuZ4Vbw=s96-c-k-c0x00000000-no-cc-rj-rp",
+                   "width": 96,
+                   "height": 96
+                  }
+                 ]
+                },
+                "thumbnailCrop": "MUSIC_THUMBNAIL_CROP_CIRCLE",
+                "onTap": {
+                 "browseEndpoint": {
+                  "browseId": "UCOXDp99PwbUNclFfo8IE26Q",
+                  "browseEndpointContextSupportedConfigs": {
+                   "browseEndpointContextMusicConfig": {
+                    "pageType": "MUSIC_PAGE_TYPE_USER_CHANNEL"
+                   }
+                  }
+                 }
+                }
+               }
+              }
+             }
+            },
+            {
+             "musicTwoRowItemRenderer": {
+              "thumbnailRenderer": {
+               "musicThumbnailRenderer": {
+                "thumbnail": {
+                 "thumbnails": [
+                  {
+                   "url": "https://yt3.googleusercontent.com/mgsXvWvTKqbc4kruWhuoOY7qjKArI3TaZ6_M7mM-3BufQQeFsKt-mddxkW9ugyr-SeiKUKGJyXo=s192",
+                   "width": 192,
+                   "height": 192
+                  },
+                  {
+                   "url": "https://yt3.googleusercontent.com/mgsXvWvTKqbc4kruWhuoOY7qjKArI3TaZ6_M7mM-3BufQQeFsKt-mddxkW9ugyr-SeiKUKGJyXo=s576",
+                   "width": 576,
+                   "height": 576
+                  }
+                 ]
+                },
+                "thumbnailCrop": "MUSIC_THUMBNAIL_CROP_UNSPECIFIED",
+                "thumbnailScale": "MUSIC_THUMBNAIL_SCALE_ASPECT_FILL"
+               }
+              },
+              "aspectRatio": "MUSIC_TWO_ROW_ITEM_THUMBNAIL_ASPECT_RATIO_SQUARE",
+              "title": {
+               "runs": [
+                {
+                 "text": "Christmas Favorite Songs",
+                 "navigationEndpoint": {
+                  "browseEndpoint": {
+                   "browseId": "VLPLKGLW_35hZR3ThzSYSfJ_EFdTaO5NiY-L",
+                   "browseEndpointContextSupportedConfigs": {
+                    "browseEndpointContextMusicConfig": {
+                     "pageType": "MUSIC_PAGE_TYPE_PLAYLIST"
+                    }
+                   }
+                  }
+                 }
+                }
+               ]
+              },
+              "subtitle": {
+               "runs": [
+                {
+                 "text": "Playlist"
+                },
+                {
+                 "text": " • "
+                },
+                {
+                 "text": "Wendy Mae Opone",
+                 "navigationEndpoint": {
+                  "browseEndpoint": {
+                   "browseId": "UCbOGbsW9ZppJFZuJvItOPtw",
+                   "browseEndpointContextSupportedConfigs": {
+                    "browseEndpointContextMusicConfig": {
+                     "pageType": "MUSIC_PAGE_TYPE_USER_CHANNEL"
+                    }
+                   }
+                  }
+                 }
+                },
+                {
+                 "text": " • "
+                },
+                {
+                 "text": "582 views"
+                }
+               ]
+              },
+              "navigationEndpoint": {
+               "browseEndpoint": {
+                "browseId": "VLPLKGLW_35hZR3ThzSYSfJ_EFdTaO5NiY-L",
+                "browseEndpointContextSupportedConfigs": {
+                 "browseEndpointContextMusicConfig": {
+                  "pageType": "MUSIC_PAGE_TYPE_PLAYLIST"
+                 }
+                }
+               }
+              },
+              "thumbnailCornerOverlay": {
+               "musicThumbnailRenderer": {
+                "thumbnail": {
+                 "thumbnails": [
+                  {
+                   "url": "https://yt3.ggpht.com/LMdjzfBkppIr67onmCFh_mtCHyS9P0yy3WnslU86MAboUoPio-5KeFYU6ancME4wsIt-cQ3N6Q=s48-c-k-c0x00000000-no-cc-rj-rp",
+                   "width": 48,
+                   "height": 48
+                  },
+                  {
+                   "url": "https://yt3.ggpht.com/LMdjzfBkppIr67onmCFh_mtCHyS9P0yy3WnslU86MAboUoPio-5KeFYU6ancME4wsIt-cQ3N6Q=s96-c-k-c0x00000000-no-cc-rj-rp",
+                   "width": 96,
+                   "height": 96
+                  },
+                  {
+                   "url": "https://yt3.ggpht.com/LMdjzfBkppIr67onmCFh_mtCHyS9P0yy3WnslU86MAboUoPio-5KeFYU6ancME4wsIt-cQ3N6Q=s48-c-k-c0x00000000-no-cc-rj-rp",
+                   "width": 48,
+                   "height": 48
+                  },
+                  {
+                   "url": "https://yt3.ggpht.com/LMdjzfBkppIr67onmCFh_mtCHyS9P0yy3WnslU86MAboUoPio-5KeFYU6ancME4wsIt-cQ3N6Q=s96-c-k-c0x00000000-no-cc-rj-rp",
+                   "width": 96,
+                   "height": 96
+                  }
+                 ]
+                },
+                "thumbnailCrop": "MUSIC_THUMBNAIL_CROP_CIRCLE",
+                "onTap": {
+                 "browseEndpoint": {
+                  "browseId": "UCbOGbsW9ZppJFZuJvItOPtw",
+                  "browseEndpointContextSupportedConfigs": {
+                   "browseEndpointContextMusicConfig": {
+                    "pageType": "MUSIC_PAGE_TYPE_USER_CHANNEL"
+                   }
+                  }
+                 }
+                }
+               }
+              }
+             }
+            }
+           ],
+           "itemSize": "COLLECTION_STYLE_ITEM_SIZE_MEDIUM",
+           "numItemsPerColumn": "2"
+          }
+         }
+        ]
+       }
+      }
+     }
+    }
+   ]
+  }
+ },
+ "header": {
+  "musicHeaderRenderer": {
+   "title": {
+    "runs": [
+     {
+      "text": "Christmas"
+     }
+    ]
+   }
+  }
+ }
+}

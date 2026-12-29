@@ -528,6 +528,7 @@ impl AppState {
             }
             Route::Lyrics(id) => vec![id.clone()],
             Route::ArtistShelf { .. } => Vec::new(),
+            Route::Explore(_) => Vec::new(),
         }
     }
 

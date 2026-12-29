@@ -46,7 +46,7 @@ fn bundle_of(filtered: SearchResults) -> SearchBundle {
     }
 }
 
-fn test_state() -> AppState {
+pub(crate) fn test_state() -> AppState {
     let n = TEST_DB_SEQ.fetch_add(1, Ordering::SeqCst);
     let path = std::env::temp_dir().join(format!("yutu-test-{}-{}.db", std::process::id(), n));
     let (mut s, _) = AppState::with_library_path(path.to_string_lossy().into_owned());
@@ -10956,6 +10956,8 @@ fn layout_snapshots() {
     let names = [
         "home",
         "homefeed",
+        "explore",
+        "exploremoods",
         "search",
         "playlist",
         "album",
@@ -11086,6 +11088,22 @@ fn layout_snapshots() {
                     let id = s.queue.current().map(|t| t.id.clone()).unwrap_or_default();
                     s.cursor = Some(iced::Point::new(w * 0.25, h - 40.0));
                     let _ = s.update(Message::OpenContext(id));
+                }
+                #[cfg(feature = "innertube")]
+                "explore" => crate::explore_tests::open_sample(&mut s),
+                #[cfg(feature = "innertube")]
+                "exploremoods" => {
+                    // The sections below the fold: moods, artists, genres.
+                    let _ = s.update(Message::Navigate(Route::Explore(Default::default())));
+                    let mut page = crate::explore_tests::sample_page();
+                    page.title = "Moods & genres".into();
+                    page.sections.drain(..3);
+                    let gen = s.explore.gen;
+                    let _ = s.update(Message::ExploreLoaded {
+                        gen,
+                        target: Default::default(),
+                        result: Ok(page),
+                    });
                 }
                 "homefeed" => {
                     // The YouTube Music home: chips, a song grid with a
