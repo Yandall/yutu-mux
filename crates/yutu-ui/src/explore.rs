@@ -44,6 +44,8 @@ const LINK_GAP: f32 = 8.0;
 /// Chart position cell (trend + number) before a list row, and the row
 /// column's width.
 const RANK_W: f32 = 48.0;
+/// Dot of a chart entry that kept its place.
+const TREND_DOT: f32 = 6.0;
 const ROW_COL_W: f32 = 380.0;
 
 #[derive(Debug)]
@@ -512,9 +514,17 @@ impl AppState {
             return row_el;
         };
         let trend: iced::Element<'a, Message> = match entry.trend {
-            Some(ChartTrend::Up) => icon("arrow-up", 12.0, tk().text),
-            Some(ChartTrend::Down) => icon("arrow-down", 12.0, tk().text_muted),
-            Some(ChartTrend::Same) => text("·").size(13).color(tk().text_muted).into(),
+            Some(ChartTrend::Up) => icon("arrow-up", 14.0, TREND_UP),
+            Some(ChartTrend::Down) => icon("arrow-down", 14.0, TREND_DOWN),
+            Some(ChartTrend::Same) => container(Space::new())
+                .style(|_: &iced::Theme| iced::widget::container::Style {
+                    background: Some(tk().text_muted.into()),
+                    border: iced::Border::default().rounded(TREND_DOT / 2.0),
+                    ..Default::default()
+                })
+                .width(iced::Length::Fixed(TREND_DOT))
+                .height(iced::Length::Fixed(TREND_DOT))
+                .into(),
             None => Space::new().into(),
         };
         row![

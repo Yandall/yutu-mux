@@ -65,6 +65,11 @@ pub(crate) const fn to_color(c: yutu_core::theme::Rgba) -> iced::Color {
     iced::Color::from_rgba8(c.r, c.g, c.b, c.a as f32 / 255.0)
 }
 
+/// Chart trend arrows, YouTube Music's green and red: mid tones that
+/// read on dark and light themes alike.
+pub(crate) const TREND_UP: iced::Color = iced::Color::from_rgb(0.17, 0.65, 0.25);
+pub(crate) const TREND_DOWN: iced::Color = iced::Color::from_rgb(0.90, 0.16, 0.22);
+
 /// Color of a mood or genre button as YouTube Music sends it (ARGB).
 pub(crate) const fn argb_color(argb: u32) -> iced::Color {
     let [a, r, g, b] = argb.to_be_bytes();
