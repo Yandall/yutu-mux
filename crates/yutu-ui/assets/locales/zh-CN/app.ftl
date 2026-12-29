@@ -604,6 +604,7 @@ fail-remove-download = 移除下载内容失败：它属于 { $title }
 fail-signin = 登录失败
 fail-check = 检查失败
 fail-hint-rate-limited = YouTube 正在限制此网络，请过几分钟再试
+offline = 当前处于离线状态
 fail-update-check = 检查更新失败
 fail-update-download = 下载更新失败
 fail-update-install = 安装更新失败

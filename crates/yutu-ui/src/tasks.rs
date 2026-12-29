@@ -654,7 +654,8 @@ impl AppState {
     /// (failures wait the same interval; one fetch at a time).
     #[cfg(feature = "innertube")]
     pub(crate) fn server_history_tick(&mut self, now: std::time::Instant) -> iced::Task<Message> {
-        if self.route != Route::History
+        if self.connection.offline
+            || self.route != Route::History
             || !(self.logged_in || self.cookie_logged_in)
             || self.server_history_busy
         {

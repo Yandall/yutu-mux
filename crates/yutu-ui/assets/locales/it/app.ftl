@@ -703,6 +703,7 @@ fail-remove-download = Rimozione del download non riuscita: fa parte di { $title
 fail-signin = Accesso non riuscito
 fail-check = Verifica non riuscita
 fail-hint-rate-limited = YouTube sta limitando questa rete, riprova tra qualche minuto
+offline = Sei offline
 fail-update-check = Controllo aggiornamenti non riuscito
 fail-update-download = Download dell'aggiornamento non riuscito
 fail-update-install = Installazione dell'aggiornamento non riuscita

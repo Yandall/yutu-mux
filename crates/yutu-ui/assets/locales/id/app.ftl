@@ -604,6 +604,7 @@ fail-remove-download = Gagal menghapus download: bagian dari { $title }
 fail-signin = Login gagal
 fail-check = Pemeriksaan gagal
 fail-hint-rate-limited = YouTube sedang membatasi jaringan ini, coba lagi dalam beberapa menit
+offline = Kamu sedang offline
 fail-update-check = Pemeriksaan update gagal
 fail-update-download = Download update gagal
 fail-update-install = Instalasi update gagal

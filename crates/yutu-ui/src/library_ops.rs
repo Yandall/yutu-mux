@@ -2436,6 +2436,7 @@ impl AppState {
             Message::NpTabs(msg) => self.update_np_tabs(msg),
             Message::Translate(msg) => self.update_translate(msg),
             Message::Account(msg) => self.update_account(msg),
+            Message::ConnectionProbed(reached) => self.on_connection_probed(reached),
             Message::Settings(msg) => self.update_settings(msg),
             Message::Key(key, modified, modifiers) => self.on_key(key, modified, modifiers),
             Message::Keybinds(msg) => self.update_keybinds(msg),

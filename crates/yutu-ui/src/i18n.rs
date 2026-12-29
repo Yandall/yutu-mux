@@ -2308,6 +2308,9 @@ impl Language {
         let _ = detail;
         label
     }
+    pub fn offline(self) -> String {
+        self.tr("offline")
+    }
     pub fn fail_check(self) -> String {
         self.tr("fail-check")
     }

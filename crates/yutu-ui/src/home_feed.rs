@@ -133,7 +133,7 @@ impl AppState {
 
     /// Tick hook while Home shows: start a fetch when one is due.
     pub(crate) fn home_feed_tick(&mut self, now: Instant) -> iced::Task<Message> {
-        if !self.home_feed.due(now, self.home_session()) {
+        if self.connection.offline || !self.home_feed.due(now, self.home_session()) {
             return iced::Task::none();
         }
         self.home_feed_reload()

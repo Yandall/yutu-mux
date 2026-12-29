@@ -683,6 +683,7 @@ fail-remove-download = Échec de la suppression du téléchargement : il fait pa
 fail-signin = Échec de la connexion
 fail-check = Échec de la vérification
 fail-hint-rate-limited = YouTube limite ce réseau, réessayez dans quelques minutes
+offline = Vous êtes hors ligne
 fail-update-check = Échec de la recherche de mises à jour
 fail-update-download = Échec du téléchargement de la mise à jour
 fail-update-install = Échec de l’installation de la mise à jour

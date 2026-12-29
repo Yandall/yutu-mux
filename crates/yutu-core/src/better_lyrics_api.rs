@@ -767,7 +767,7 @@ fn kick(g: &mut Shared) {
     let Some(helper) = g.helper.clone() else {
         return;
     };
-    if !due || g.checking || resting {
+    if !due || g.checking || resting || crate::net::is_offline() {
         return;
     }
     let Ok(rt) = tokio::runtime::Handle::try_current() else {

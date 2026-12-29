@@ -636,7 +636,7 @@ impl AppState {
         }
         let mut need_meta: Vec<String> = Vec::new();
         for id in self.visible_ids() {
-            if need_meta.len() >= META_CAP {
+            if need_meta.len() >= META_CAP || self.connection.offline {
                 break;
             }
             if self.hydrating.contains(&id) || Self::cooled(&self.hydrate_cooldown, &id) {

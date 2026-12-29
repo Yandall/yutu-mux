@@ -10972,6 +10972,7 @@ fn layout_snapshots() {
         "settingskeys",
         "keyhints",
         "accountmenu",
+        "offline",
         "fontmenu",
         "nowplaying",
         "nprelated",
@@ -11501,6 +11502,9 @@ fn layout_snapshots() {
                     let _ = s.update(Message::Settings(crate::settings::SettingsMsg::Query(
                         "theme".into(),
                     )));
+                }
+                "offline" => {
+                    let _ = s.set_offline(true);
                 }
                 "accountmenu" => {
                     let _ = s.update(Message::Account(crate::account::AccountMsg::Menu(Some(

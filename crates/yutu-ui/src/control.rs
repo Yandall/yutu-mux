@@ -309,6 +309,7 @@ impl AppState {
             "recognize": self.control_recognize_state(),
             "account": self.control_account(),
         });
+        state["offline"] = json!(self.connection.offline);
         state["keys"] = self.control_keys();
         state["video"] = json!({
             "available": self.current_video().is_some(),

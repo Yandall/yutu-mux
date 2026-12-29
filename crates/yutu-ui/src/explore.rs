@@ -103,6 +103,11 @@ impl Explore {
         })
     }
 
+    /// Drop the wait after a failure.
+    pub(crate) fn retry_now(&mut self) {
+        self.failed = None;
+    }
+
     /// Forget every page and orphan the request in flight.
     #[cfg(feature = "innertube")]
     pub(crate) fn clear(&mut self) {
@@ -143,9 +148,10 @@ impl AppState {
         let Route::Explore(target) = &self.route else {
             return iced::Task::none();
         };
-        if !self
-            .explore
-            .due(target, now, self.home_session(), self.language)
+        if self.connection.offline
+            || !self
+                .explore
+                .due(target, now, self.home_session(), self.language)
         {
             return iced::Task::none();
         }
@@ -249,6 +255,7 @@ impl AppState {
     /// The page has nothing to show yet but is on its way.
     pub(crate) fn explore_pending(&self, target: &ExploreTarget) -> bool {
         self.explore.page(target).is_none()
+            && !self.connection.offline
             && !self
                 .explore
                 .failed

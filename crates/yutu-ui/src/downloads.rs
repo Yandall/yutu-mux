@@ -177,6 +177,12 @@ impl Downloads {
         }
     }
 
+    /// Drop the waits after failed songs.
+    pub(crate) fn retry_now(&mut self) {
+        self.failed.clear();
+        self.settled = false;
+    }
+
     /// Settings opens with nothing asked and the list closed.
     pub(crate) fn close_settings(&mut self) {
         self.listed = false;
@@ -1345,7 +1351,7 @@ impl AppState {
     /// Start the next missing songs, up to [`PARALLEL`] at once.
     pub(crate) fn downloads_pump(&mut self, now: Instant) -> iced::Task<Message> {
         let d = &mut self.downloads;
-        if d.settled || d.move_next.is_some() || d.busy() {
+        if self.connection.offline || d.settled || d.move_next.is_some() || d.busy() {
             return iced::Task::none();
         }
         if !d.there() {

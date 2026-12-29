@@ -29,6 +29,7 @@ pub use control::{ControlCall, ControlReply, ReplySlot};
 #[cfg(feature = "cast")]
 mod cast;
 mod classic;
+mod connection;
 mod fonts;
 mod helpers;
 mod icons;

@@ -619,6 +619,7 @@ fail-remove-download = Entfernen des Downloads fehlgeschlagen: Er gehört zu { $
 fail-signin = Anmeldung fehlgeschlagen
 fail-check = Prüfung fehlgeschlagen
 fail-hint-rate-limited = YouTube drosselt dieses Netzwerk, versuch es in ein paar Minuten noch einmal
+offline = Du bist offline
 fail-update-check = Updateprüfung fehlgeschlagen
 fail-update-download = Update-Download fehlgeschlagen
 fail-update-install = Update-Installation fehlgeschlagen

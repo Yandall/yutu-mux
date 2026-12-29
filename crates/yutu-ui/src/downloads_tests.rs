@@ -326,6 +326,56 @@ fn a_saved_song_plays_from_its_file() {
 }
 
 #[test]
+fn offline_the_next_song_is_the_next_saved_one() {
+    let mut s = test_state();
+    for id in ["d1", "d2", "d3", "d4"] {
+        let t = mk_track(id, id, "A");
+        s.catalog.insert(id.into(), t.clone());
+        s.queue.push(t);
+    }
+    s.queue.jump_to(0);
+    for id in ["d1", "d3"] {
+        let _ = s.update(Message::Downloads(DownloadMsg::Song(id.into())));
+        land(&mut s, id);
+    }
+    // Online the order is the order.
+    assert!(s.advance_queue());
+    assert_eq!(s.queue.position(), Some(1));
+    s.queue.jump_to(0);
+    let _ = s.set_offline(true);
+    assert!(s.advance_queue());
+    assert_eq!(s.queue.position(), Some(2));
+    // Nothing saved is left: the next song waits for the connection.
+    assert!(s.advance_queue());
+    assert_eq!(s.queue.position(), Some(3));
+    // Repeat All comes around to the first saved one.
+    s.queue.repeat = yutu_player::RepeatMode::All;
+    assert!(s.advance_queue());
+    assert_eq!(s.queue.position(), Some(0));
+    // The Autoplay list gives its saved songs too.
+    s.queue.repeat = yutu_player::RepeatMode::Off;
+    s.clear_queue();
+    s.queue.push(mk_track("d2", "d2", "A"));
+    s.autoplay = vec![mk_track("d4", "d4", "A"), mk_track("d3", "d3", "A")];
+    assert!(s.advance_queue());
+    assert_eq!(s.queue.current().unwrap().id, "d3");
+    assert_eq!(s.autoplay.len(), 1);
+}
+
+#[test]
+fn downloads_wait_for_the_connection() {
+    let mut s = test_state();
+    let id = playlist(&mut s, "Trip", &["d1", "d2"]);
+    let _ = s.set_offline(true);
+    save_playlist(&mut s, &id);
+    tick(&mut s);
+    assert!(s.downloads.active.is_empty());
+    let _ = s.set_offline(false);
+    tick(&mut s);
+    assert!(!s.downloads.active.is_empty());
+}
+
+#[test]
 fn control_commands_download_and_remove() {
     let mut s = test_state();
     let id = playlist(&mut s, "Trip", &["d1"]);

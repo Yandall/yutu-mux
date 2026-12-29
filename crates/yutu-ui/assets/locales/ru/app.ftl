@@ -728,6 +728,7 @@ fail-remove-download = Ошибка удаления: песня входит в
 fail-signin = Ошибка входа
 fail-check = Ошибка проверки
 fail-hint-rate-limited = YouTube ограничивает эту сеть, повторите попытку через несколько минут
+offline = Нет подключения к интернету
 fail-update-check = Ошибка проверки обновлений
 fail-update-download = Ошибка загрузки обновления
 fail-update-install = Ошибка установки обновления

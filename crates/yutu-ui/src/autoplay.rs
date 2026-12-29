@@ -61,7 +61,11 @@ impl AppState {
     /// song has not been asked about yet. Pure, so tests read it.
     #[cfg_attr(not(feature = "innertube"), allow(dead_code))]
     pub(crate) fn autoplay_seed(&self) -> Option<String> {
-        if !self.autoplay_enabled || !self.autoplay.is_empty() || self.mix_loading() {
+        if !self.autoplay_enabled
+            || !self.autoplay.is_empty()
+            || self.mix_loading()
+            || self.connection.offline
+        {
             return None;
         }
         let last = self.queue.items().last()?;

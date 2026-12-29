@@ -36,6 +36,7 @@ pub(crate) fn icon_bytes(name: &str) -> &'static [u8] {
         "heart" => include_bytes!("../assets/icons/heart.svg"),
         "search" => include_bytes!("../assets/icons/search.svg"),
         "house" => include_bytes!("../assets/icons/house.svg"),
+        "wifi-off" => include_bytes!("../assets/icons/wifi-off.svg"),
         "download" => include_bytes!("../assets/icons/download.svg"),
         "circle-arrow-down" => include_bytes!("../assets/icons/circle-arrow-down.svg"),
         "compass" => include_bytes!("../assets/icons/compass.svg"),

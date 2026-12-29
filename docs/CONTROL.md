@@ -78,6 +78,7 @@ yutu-mux ctl download folder /mnt/music  # change the folder (bare: open it, `de
 yutu-mux ctl download clear videos       # remove all videos (`all`: every download)
 yutu-mux ctl discord on                  # show the song on your Discord profile
 yutu-mux ctl log-volume on               # logarithmic volume slider
+yutu-mux ctl state | jq .offline         # true while there is no internet connection
 yutu-mux ctl karaoke on                  # lower the vocals (mpv only; state: `ctl state` karaoke.state)
 yutu-mux ctl karaoke vocals 0.2          # karaoke vocals level (0 = lowest, 1 = as mixed)
 yutu-mux ctl karaoke cpu on              # run karaoke on the CPU (off: the GPU first)

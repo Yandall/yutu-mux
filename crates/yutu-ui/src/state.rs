@@ -764,6 +764,8 @@ pub enum Message {
     Translate(crate::lyrics_translate::TranslateMsg),
     /// Header account button and its menu (`account.rs`).
     Account(crate::account::AccountMsg),
+    /// The connection check answered: whether YouTube was reached.
+    ConnectionProbed(bool),
     /// A key press no widget took (`keybinds.rs` resolves it).
     /// Key, the same key with Shift applied, modifiers.
     Key(

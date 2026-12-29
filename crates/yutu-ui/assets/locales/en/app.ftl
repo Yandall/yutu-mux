@@ -611,6 +611,7 @@ fail-remove-download = Removing the download failed: it is part of { $title }
 fail-signin = Sign-in failed
 fail-check = Check failed
 fail-hint-rate-limited = YouTube is limiting this network, try again in a few minutes
+offline = You're offline
 fail-update-check = Update check failed
 fail-update-download = Update download failed
 fail-update-install = Update install failed

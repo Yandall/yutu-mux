@@ -188,7 +188,8 @@ impl AppState {
             }
             return iced::Task::none();
         }
-        if self.account.busy
+        if self.connection.offline
+            || self.account.busy
             || self.account.profile_gen == Some(self.session_gen)
             || !crate::storage::session_unlocked()
             || self

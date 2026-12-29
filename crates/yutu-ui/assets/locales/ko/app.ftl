@@ -604,6 +604,7 @@ fail-remove-download = 삭제 실패: { $title }에 포함된 노래입니다
 fail-signin = 로그인 실패
 fail-check = 확인 실패
 fail-hint-rate-limited = YouTube에서 이 네트워크를 제한하고 있습니다. 몇 분 후에 다시 시도하세요
+offline = 오프라인 상태입니다
 fail-update-check = 업데이트 확인 실패
 fail-update-download = 업데이트 다운로드 실패
 fail-update-install = 업데이트 설치 실패

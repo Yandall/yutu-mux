@@ -604,6 +604,7 @@ fail-remove-download = 削除に失敗しました: { $title } に含まれて�
 fail-signin = ログインに失敗しました
 fail-check = 確認に失敗しました
 fail-hint-rate-limited = YouTube がこのネットワークを制限しています。数分後にもう一度お試しください
+offline = オフラインです
 fail-update-check = 更新の確認に失敗しました
 fail-update-download = 更新のダウンロードに失敗しました
 fail-update-install = 更新のインストールに失敗しました

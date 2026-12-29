@@ -3136,14 +3136,21 @@ impl AppState {
         menu + arrows
     }
 
-    /// Header items right of the pill: the Narrow queue button or the
-    /// account button (plus the gap before it).
+    /// Header items right of the pill: the offline mark, then the
+    /// Narrow queue button or the account button (each plus the gap
+    /// before it).
     pub(crate) fn header_trail_w(&self) -> f32 {
-        if self.layout() == LayoutMode::Narrow {
+        let offline = if self.connection.offline {
             Self::NAV_BTN_W + 4.0
         } else {
-            Self::ACCOUNT_W + 4.0
-        }
+            0.0
+        };
+        let last = if self.layout() == LayoutMode::Narrow {
+            Self::NAV_BTN_W
+        } else {
+            Self::ACCOUNT_W
+        };
+        offline + last + 4.0
     }
 
     /// Pill left edge in window coords (base pad + left slot + gap +
@@ -3390,6 +3397,9 @@ impl AppState {
             KeyAction::Search,
             crate::key_hint::HintAt::Left(8.0 + 7.0),
         ));
+        if self.connection.offline {
+            h = h.push(self.offline_mark());
+        }
         // macOS (no title bar): the header's empty middle moves the
         // window, as a title bar would.
         let spacer: iced::Element<'_, Message> = if MAC_TITLEBAR {

@@ -6,7 +6,7 @@ description = "Iced app shell (yutu-mux): native UI, no webview"
 license = "MIT"
 
 [dependencies]
-yutu-core = { path = "../yutu-core" }
+yutu-core = { path = "../yutu-core", features = ["http"] }
 yutu-player = { path = "../yutu-player" }
 yutu-desktop = { path = "../yutu-desktop" }
 # Cast to network speakers (Google Cast + DLNA). Optional so the

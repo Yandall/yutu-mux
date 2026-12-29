@@ -38,11 +38,12 @@ impl AppState {
             Message::NpTabs(_)
             | Message::Translate(_)
             | Message::Account(_)
+            | Message::ConnectionProbed(_)
             | Message::Key(..)
             | Message::Keybinds(_)
             | Message::Settings(_) => {
                 unreachable!(
-                    "tab, translate, account, key and settings messages are dispatched in update()"
+                    "tab, translate, account, connection, key and settings messages are dispatched in update()"
                 )
             }
             Message::Save(_) | Message::Downloads(_) | Message::Library(_) => {
@@ -552,6 +553,7 @@ impl AppState {
                 // Stop mid-load cancels it: the in-flight resolve lands
                 // as stale and drops instead of starting the song.
                 self.cancel_load();
+                self.release_held();
                 if let Some(a) = &self.audio {
                     a.stop();
                     self.paused = false;
@@ -4537,8 +4539,10 @@ impl AppState {
                 return iced::Task::none();
             }
             Message::Tick(now) => {
+                let connection = self.connection_tick(now);
                 // Desktop transport commands first (widget / media keys).
                 let mut tasks = vec![
+                    connection,
                     self.drain_player_commands(),
                     // Keeps a paused music video on the song's frame.
                     self.video_sync(),
@@ -4581,9 +4585,10 @@ impl AppState {
                 // Lengths for rows whose source sent none (search All,
                 // artist top songs, some playlists): batched probes,
                 // throttled since the scan walks whole lists.
-                if self
-                    .duration_scan_at
-                    .is_none_or(|at| now.duration_since(at).as_secs() >= DURATION_SCAN_SECS)
+                if !self.connection.offline
+                    && self
+                        .duration_scan_at
+                        .is_none_or(|at| now.duration_since(at).as_secs() >= DURATION_SCAN_SECS)
                 {
                     self.duration_scan_at = Some(now);
                     tasks.push(self.duration_tasks());
@@ -4807,7 +4812,7 @@ impl AppState {
                 // signed in (plus Sync now in Settings). Idle only: never
                 // while a pull is already in flight.
                 #[cfg(feature = "innertube")]
-                {
+                if !self.connection.offline {
                     if sync_due(self.auto_sync, self.last_sync, self.started_at, now)
                         && Self::has_session()
                     {

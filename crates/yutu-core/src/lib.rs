@@ -32,6 +32,7 @@ pub mod lyrics_providers;
 mod lyrics_tests;
 pub mod lyrics_translate;
 pub mod models;
+pub mod net;
 pub mod play_report;
 pub mod playlist_sources;
 pub mod pot;
@@ -120,7 +121,7 @@ pub(crate) fn cache_dir() -> Option<&'static std::path::Path> {
 /// builds keep no idle connections.
 #[cfg(any(feature = "innertube", feature = "lyrics", feature = "recognize"))]
 pub(crate) fn static_client_builder() -> reqwest::ClientBuilder {
-    let builder = reqwest::Client::builder();
+    let builder = net::client_builder();
     #[cfg(test)]
     let builder = builder.pool_max_idle_per_host(0);
     builder
@@ -139,7 +140,7 @@ pub(crate) fn shared_client() -> &'static reqwest::Client {
             .timeout(std::time::Duration::from_secs(15))
             .redirect(reqwest::redirect::Policy::none())
             .build()
-            .unwrap_or_else(|_| reqwest::Client::new())
+            .unwrap_or_else(|_| net::plain_client())
     })
 }
 
@@ -153,7 +154,7 @@ pub(crate) fn ytm_client() -> ytmapi_rs::Client {
     let inner = CLIENT.get_or_init(|| {
         static_client_builder()
             .build()
-            .unwrap_or_else(|_| reqwest::Client::new())
+            .unwrap_or_else(|_| net::plain_client())
     });
     ytmapi_rs::Client::new_from_reqwest_client(inner.clone())
 }

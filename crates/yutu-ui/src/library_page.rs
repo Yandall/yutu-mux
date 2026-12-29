@@ -105,7 +105,7 @@ pub(crate) struct LibraryPage {
     #[cfg(feature = "innertube")]
     fetched: Option<(u64, Instant)>,
     #[cfg(feature = "innertube")]
-    failed_at: Option<Instant>,
+    pub(crate) failed_at: Option<Instant>,
 }
 
 /// One grid card.
@@ -253,7 +253,12 @@ impl AppState {
         let cooling = page
             .failed_at
             .is_some_and(|at| now.duration_since(at) < FEED_RETRY);
-        if page.loading || fresh || cooling || !crate::storage::session_unlocked() {
+        if self.connection.offline
+            || page.loading
+            || fresh
+            || cooling
+            || !crate::storage::session_unlocked()
+        {
             return iced::Task::none();
         }
         self.library_page.loading = true;

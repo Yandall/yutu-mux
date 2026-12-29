@@ -361,7 +361,7 @@ pub async fn begin_google_login() -> Result<GoogleLogin, String> {
             "google login needs a client secret: set YUTU_OAUTH_CLIENT_SECRET (or YOUTUI_OAUTH_CLIENT_SECRET)"
                 .to_string()
         })?;
-    let client = Client::new().map_err(|e| format!("oauth client setup failed: {e}"))?;
+    let client = crate::ytm_client();
     let generator = OAuthTokenGenerator::new(&client, &client_id)
         .await
         .map_err(|e| format!("oauth device code request failed: {e}"))?;

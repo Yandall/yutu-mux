@@ -663,6 +663,7 @@ fail-remove-download = Falha ao remover o download: faz parte de { $title }
 fail-signin = Falha no login
 fail-check = Falha na verificação
 fail-hint-rate-limited = O YouTube está limitando esta rede, tente novamente em alguns minutos
+offline = Você está offline
 fail-update-check = Falha ao verificar atualizações
 fail-update-download = Falha ao baixar a atualização
 fail-update-install = Falha ao instalar a atualização

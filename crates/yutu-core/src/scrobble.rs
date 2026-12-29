@@ -149,7 +149,7 @@ pub fn build_playing_now_payload(artist: &str, track: &str, album: Option<&str>)
 
 #[cfg(feature = "submit")]
 fn lb_client() -> Result<reqwest::Client, String> {
-    reqwest::Client::builder()
+    crate::net::client_builder()
         .timeout(std::time::Duration::from_secs(15))
         .user_agent(LISTENBRAINZ_USER_AGENT)
         .build()

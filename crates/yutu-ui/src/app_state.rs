@@ -190,6 +190,7 @@ pub struct AppState {
     pub(crate) hide_explicit: bool,
     /// Songs saved on this device (`downloads.rs`).
     pub(crate) downloads: crate::downloads::Downloads,
+    pub(crate) connection: crate::connection::Connection,
     /// Library page state (`library_page.rs`).
     pub(crate) library_page: crate::library_page::LibraryPage,
     /// Discord Rich Presence (persisted `discord_presence` pref, off by

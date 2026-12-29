@@ -604,6 +604,7 @@ fail-remove-download = İndirileni kaldırma başarısız oldu: { $title } liste
 fail-signin = Oturum açma başarısız oldu
 fail-check = Denetim başarısız oldu
 fail-hint-rate-limited = YouTube bu ağı sınırlıyor, birkaç dakika sonra tekrar deneyin
+offline = Çevrimdışısın
 fail-update-check = Güncelleme denetimi başarısız oldu
 fail-update-download = Güncelleme indirme başarısız oldu
 fail-update-install = Güncelleme yükleme başarısız oldu

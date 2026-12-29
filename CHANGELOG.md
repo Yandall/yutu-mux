@@ -23,6 +23,9 @@
   and clear everything, the videos or single items (#266).
 - Library: a new sidebar page with your playlists, songs, albums and
   artists, and a Downloads tab (#266).
+- Offline mode: without a connection the app stops asking the network,
+  shows an icon beside the search bar and plays your saved songs; it
+  catches up once you are back (#266).
 - Number keys jump through the song: `0` goes to the start, `5` to 50%,
   `9` to 90%. Change them in Settings, Shortcuts (#264).
 - Playlists show each song's album when the window is wide enough (#268).

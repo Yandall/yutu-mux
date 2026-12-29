@@ -654,12 +654,12 @@ const DEEZER_MAX_PAGES: usize = 100;
 fn page_client() -> &'static reqwest::Client {
     static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
     CLIENT.get_or_init(|| {
-        reqwest::Client::builder()
+        crate::net::client_builder()
             .timeout(std::time::Duration::from_secs(FETCH_TIMEOUT_SECS))
             .redirect(reqwest::redirect::Policy::limited(5))
             .user_agent(crate::innertube::USER_AGENT)
             .build()
-            .unwrap_or_else(|_| reqwest::Client::new())
+            .unwrap_or_else(|_| crate::net::plain_client())
     })
 }
 

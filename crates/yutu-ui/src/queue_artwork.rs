@@ -282,6 +282,9 @@ impl AppState {
     /// Skips memory, in-flight, on-disk, and cooldown-failed URLs.
     pub(crate) fn artwork_tasks_for_urls(&mut self, urls: &[String]) -> Vec<iced::Task<Message>> {
         let mut tasks = Vec::new();
+        if self.connection.offline {
+            return tasks;
+        }
         for url in urls {
             if self.art_mem(url).is_none()
                 && !self.artwork_loading.contains(url)

@@ -491,7 +491,11 @@ impl AppState {
     /// network: wait a few minutes).
     pub(crate) fn failure_line(&self, label: String, detail: impl std::fmt::Display) -> String {
         let detail = detail.to_string();
-        let label = self.language.with_failure_hint(label, &detail);
+        let label = if self.connection.offline {
+            format!("{label} · {}", self.language.offline())
+        } else {
+            self.language.with_failure_hint(label, &detail)
+        };
         Self::failure_status(label, detail)
     }
 

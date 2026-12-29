@@ -351,6 +351,7 @@ fn get_url_signed_in(
     auth: &crate::auth::CookieAuth,
     js_variant: Option<&str>,
 ) -> Result<(String, String), StreamError> {
+    crate::net::check().map_err(StreamError::Network)?;
     let jar = crate::cookie_jar::CookieJarFile::create(auth).map_err(StreamError::Network)?;
     let url = format!("https://www.youtube.com/watch?v={video_id}");
     let output = sidecar_command(bin)
@@ -404,6 +405,7 @@ fn premium_extractor_args(js_variant: Option<&str>) -> String {
 
 /// One `yt-dlp --get-url` run, optionally pinned to a player client.
 fn get_url(bin: &str, video_id: &str, client: Option<&str>) -> Result<String, StreamError> {
+    crate::net::check().map_err(StreamError::Network)?;
     let url = format!("https://www.youtube.com/watch?v={video_id}");
     let mut cmd = sidecar_command(bin);
     if let Some(client) = client {
@@ -498,6 +500,7 @@ fn get_urls(
     client: Option<&str>,
     format: &str,
 ) -> Result<Vec<String>, StreamError> {
+    crate::net::check().map_err(StreamError::Network)?;
     let url = format!("https://www.youtube.com/watch?v={video_id}");
     let mut cmd = sidecar_command(bin);
     if let Some(client) = client {
@@ -555,6 +558,7 @@ pub fn download_audio_bytes(bin: &str, video_id: &str) -> Result<Vec<u8>, Stream
             video_id: crate::security::truncate_for_log(video_id, 64),
         });
     }
+    crate::net::check().map_err(StreamError::Network)?;
     let url = format!("https://www.youtube.com/watch?v={video_id}");
     let output = sidecar_command(bin)
         .args([
