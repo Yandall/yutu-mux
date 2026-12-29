@@ -176,15 +176,7 @@ pub(crate) fn parse_section(section: &Value) -> Option<HomeShelf> {
     if cards.is_empty() && songs.is_empty() {
         return None;
     }
-    let rows = shelf
-        .get("numItemsPerColumn")
-        .and_then(|n| {
-            n.as_u64()
-                .or_else(|| n.as_str().and_then(|s| s.parse().ok()))
-        })
-        .and_then(|n| u8::try_from(n).ok())
-        .filter(|n| *n > 0)
-        .unwrap_or(DEFAULT_ROWS);
+    let rows = rows_per_column(shelf);
     // A shelf is one kind: songs win when a carousel somehow mixes
     // both (the grid layout is the row one).
     let (cards, songs) = if songs.is_empty() {
@@ -202,11 +194,24 @@ pub(crate) fn parse_section(section: &Value) -> Option<HomeShelf> {
     })
 }
 
+/// Rows per column of a carousel, the server's own count.
+pub(crate) fn rows_per_column(shelf: &Value) -> u8 {
+    shelf
+        .get("numItemsPerColumn")
+        .and_then(|n| {
+            n.as_u64()
+                .or_else(|| n.as_str().and_then(|s| s.parse().ok()))
+        })
+        .and_then(|n| u8::try_from(n).ok())
+        .filter(|n| *n > 0)
+        .unwrap_or(DEFAULT_ROWS)
+}
+
 /// One song grid row: title (column 0), then `[type,] artist · plays`
 /// (column 1) and the album (column 2, when present). Rows that only
 /// browse (artists, playlists listed as rows) and podcast episodes are
 /// skipped.
-fn parse_song_row(item: &Value) -> Option<Track> {
+pub(crate) fn parse_song_row(item: &Value) -> Option<Track> {
     if music_video_type(item).is_some_and(|t| t.contains("PODCAST")) {
         return None;
     }

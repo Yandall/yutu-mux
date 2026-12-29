@@ -65,6 +65,12 @@ pub(crate) const fn to_color(c: yutu_core::theme::Rgba) -> iced::Color {
     iced::Color::from_rgba8(c.r, c.g, c.b, c.a as f32 / 255.0)
 }
 
+/// Color of a mood or genre button as YouTube Music sends it (ARGB).
+pub(crate) const fn argb_color(argb: u32) -> iced::Color {
+    let [a, r, g, b] = argb.to_be_bytes();
+    to_color(yutu_core::theme::Rgba { r, g, b, a })
+}
+
 impl Tokens {
     /// The default look (dark surfaces, vivid red accent).
     pub(crate) const DARK: Tokens = Tokens::from_palette(&yutu_core::theme::Palette::DARK, false);

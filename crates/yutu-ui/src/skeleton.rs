@@ -89,6 +89,7 @@ impl AppState {
             Route::Album(id) => self.album_list_pending(id),
             Route::RemotePlaylist(id) => self.remote_playlist_pending(id),
             Route::History => self.history_server_pending(),
+            Route::Explore(target) => self.explore_pending(target),
             _ => false,
         }
     }

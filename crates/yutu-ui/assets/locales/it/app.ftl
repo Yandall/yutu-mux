@@ -51,6 +51,7 @@ save-no-match = Nessuna playlist corrisponde a "{ $query }"
 ## Navigation & sidebar
 
 nav-home = Home
+nav-explore = Esplora
 nav-search = Cerca
 nav-history = Cronologia
 search-placeholder = Cerca su YouTube Music…
@@ -755,6 +756,7 @@ info-credits = Riconoscimenti
 info-loading = Caricamento dei dettagli…
 info-no-credits = YouTube Music non indica riconoscimenti per questo brano.
 info-no-details = YouTube Music non ha dettagli per questo elemento.
+explore-failed = Impossibile caricare questa pagina. Controlla la connessione.
 info-failed = Impossibile caricare i dettagli. Controlla la connessione.
 info-album = Album
 info-artist = Artista

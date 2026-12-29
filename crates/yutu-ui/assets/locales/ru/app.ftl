@@ -47,6 +47,7 @@ save-no-match = Нет плейлистов по запросу «{ $query }»
 ## Navigation & sidebar
 
 nav-home = Главная
+nav-explore = Навигатор
 nav-search = Поиск
 nav-history = История
 search-placeholder = Поиск в YouTube Music…
@@ -776,6 +777,7 @@ info-credits = Участники и создатели
 info-loading = Загрузка сведений…
 info-no-credits = В YouTube Music нет сведений об участниках этой песни.
 info-no-details = В YouTube Music нет сведений об этом.
+explore-failed = Не удалось загрузить эту страницу. Проверьте подключение.
 info-failed = Не удалось загрузить сведения. Проверьте подключение.
 info-album = Альбом
 info-artist = Исполнитель

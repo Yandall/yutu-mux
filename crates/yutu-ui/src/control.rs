@@ -111,6 +111,11 @@ pub(crate) fn route_word(r: &Route) -> String {
         Route::Search => "search".into(),
         Route::History => "history".into(),
         Route::Discovery => "discovery".into(),
+        Route::Explore(t) if *t == yutu_core::ExploreTarget::default() => "explore".into(),
+        Route::Explore(t) => match &t.params {
+            Some(p) => format!("explore:{}:{p}", t.browse_id),
+            None => format!("explore:{}", t.browse_id),
+        },
         Route::Artist(id) => format!("artist:{id}"),
         Route::Album(id) => format!("album:{id}"),
         Route::PlaylistDetail(id) => format!("playlist:{id}"),
@@ -349,6 +354,7 @@ impl AppState {
                 .filter_map(|(_, id)| self.find_track(id))
                 .take(self.history_limit)
                 .collect(),
+            Route::Explore(target) => self.explore_tracks(target),
             Route::Home if self.home_feed_showing() => self.home_feed_tracks(),
             Route::Home => self.home_pick_tracks(),
             _ => Vec::new(),
@@ -477,7 +483,7 @@ impl AppState {
         iced::Task::batch(tasks)
     }
 
-    fn control_nav(&mut self, page: &str) -> Result<Vec<Message>, String> {
+    pub(crate) fn control_nav(&mut self, page: &str) -> Result<Vec<Message>, String> {
         let (kind, id) = match page.split_once(':') {
             Some((k, id)) if !id.is_empty() => (k, Some(id.to_string())),
             _ => (page, None),
@@ -487,6 +493,18 @@ impl AppState {
             ("search", None) => vec![Message::Navigate(Route::Search)],
             ("history", None) => vec![Message::Navigate(Route::History)],
             ("discovery", None) => vec![Message::Navigate(Route::Discovery)],
+            #[cfg(feature = "innertube")]
+            ("explore", None) => vec![Message::Navigate(Route::Explore(Default::default()))],
+            #[cfg(feature = "innertube")]
+            ("explore", Some(rest)) => {
+                let (id, params) = match rest.split_once(':') {
+                    Some((id, p)) => (id, Some(p.to_string())),
+                    None => (rest.as_str(), None),
+                };
+                let target = yutu_core::ExploreTarget::new(id, params)
+                    .ok_or_else(|| format!("unknown explore page `{id}`"))?;
+                vec![Message::Navigate(Route::Explore(target))]
+            }
             ("settings", None) => vec![Message::Settings(SettingsMsg::Open(None))],
             ("back", None) => vec![Message::NavBack],
             ("forward", None) => vec![Message::NavForward],

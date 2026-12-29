@@ -47,6 +47,7 @@ save-no-match = 没有与“{ $query }”匹配的播放列表
 ## Navigation & sidebar
 
 nav-home = 首页
+nav-explore = 探索
 nav-search = 搜索
 nav-history = 历史记录
 search-placeholder = 搜索 YouTube Music…
@@ -652,6 +653,7 @@ info-credits = 制作人员
 info-loading = 正在加载详细信息…
 info-no-credits = YouTube Music 未列出这首歌曲的制作人员。
 info-no-details = YouTube Music 没有此项的详细信息。
+explore-failed = 无法加载此页面。请检查网络连接。
 info-failed = 无法加载详细信息。请检查网络连接。
 info-album = 专辑
 info-artist = 音乐人

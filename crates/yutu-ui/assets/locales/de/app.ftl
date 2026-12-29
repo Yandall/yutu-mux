@@ -47,6 +47,7 @@ save-no-match = Keine Playlist passt zu „{ $query }“
 ## Navigation & sidebar
 
 nav-home = Startseite
+nav-explore = Entdecken
 nav-search = Suchen
 nav-history = Verlauf
 search-placeholder = In YouTube Music suchen…
@@ -667,6 +668,7 @@ info-credits = Mitwirkende
 info-loading = Details werden geladen…
 info-no-credits = YouTube Music listet keine Mitwirkenden für diesen Titel.
 info-no-details = YouTube Music hat keine Details dazu.
+explore-failed = Diese Seite konnte nicht geladen werden. Prüfe die Verbindung.
 info-failed = Die Details konnten nicht geladen werden. Prüfe die Verbindung.
 info-album = Album
 info-artist = Künstler

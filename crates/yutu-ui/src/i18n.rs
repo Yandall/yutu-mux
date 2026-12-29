@@ -456,6 +456,12 @@ impl Language {
     pub fn nav_home(self) -> String {
         self.tr("nav-home")
     }
+    pub fn nav_explore(self) -> String {
+        self.tr("nav-explore")
+    }
+    pub fn explore_failed(self) -> String {
+        self.tr("explore-failed")
+    }
     pub fn nav_search(self) -> String {
         self.tr("nav-search")
     }

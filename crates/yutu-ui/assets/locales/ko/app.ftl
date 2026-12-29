@@ -47,6 +47,7 @@ save-no-match = "{ $query }"와(과) 일치하는 재생목록이 없습니다
 ## Navigation & sidebar
 
 nav-home = 홈
+nav-explore = 둘러보기
 nav-search = 검색
 nav-history = 기록
 search-placeholder = YouTube Music 검색…
@@ -652,6 +653,7 @@ info-credits = 크레딧
 info-loading = 세부정보 불러오는 중…
 info-no-credits = YouTube Music에 이 노래의 크레딧이 없습니다.
 info-no-details = YouTube Music에 이 항목의 세부정보가 없습니다.
+explore-failed = 이 페이지를 불러올 수 없습니다. 연결을 확인하세요.
 info-failed = 세부정보를 불러올 수 없습니다. 연결을 확인하세요.
 info-album = 앨범
 info-artist = 아티스트

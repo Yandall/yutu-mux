@@ -83,6 +83,9 @@ pub enum Route {
     Search,
     History,
     Discovery,
+    /// Explore, or a page its buttons open (New releases, Charts,
+    /// Moods & genres, one mood).
+    Explore(yutu_core::ExploreTarget),
     Artist(String),
     Album(String),
     PlaylistDetail(String),
@@ -1467,6 +1470,12 @@ pub enum Message {
         gen: u64,
         more: bool,
         result: Result<yutu_core::HomePage, String>,
+    },
+    /// An Explore page arrived (`gen` drops answers of older requests).
+    ExploreLoaded {
+        gen: u64,
+        target: yutu_core::ExploreTarget,
+        result: Result<yutu_core::ExplorePage, String>,
     },
     /// Pick a home mood chip by its params (the selected one again, or
     /// `None`, goes back to the plain feed).

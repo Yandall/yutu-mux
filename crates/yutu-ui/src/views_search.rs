@@ -1169,6 +1169,11 @@ impl AppState {
     /// one fixed row height, hover highlight + menu. Photo and name open
     /// the artist; the hover `…` (or right-click) opens its menu.
     pub(crate) fn search_artist_row(&self, a: &Artist) -> iced::Element<'_, Message> {
+        self.artist_row(a, self.language.artist_label())
+    }
+
+    /// [`Self::search_artist_row`] with its own second line.
+    pub(crate) fn artist_row(&self, a: &Artist, sub: String) -> iced::Element<'_, Message> {
         use iced::widget::text::Wrapping;
         use iced::widget::{column, container, mouse_area, row};
         use iced::Fill;
@@ -1189,9 +1194,7 @@ impl AppState {
                                 .color(tk().text)
                                 .width(Fill)
                                 .wrapping(Wrapping::None),
-                            btn_text(self.language.artist_label(), 11)
-                                .color(tk().text_muted)
-                                .width(Fill),
+                            btn_text(sub, 11).color(tk().text_muted).width(Fill),
                         ]
                         .spacing(2)
                         .width(Fill)
