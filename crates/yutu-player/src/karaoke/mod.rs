@@ -26,6 +26,7 @@ pub mod dsp;
 pub mod job;
 pub mod model;
 pub mod stream;
+pub mod vox;
 pub mod worker;
 
 pub use job::{Job, JobStatus, Phase};
@@ -681,7 +682,10 @@ mod tests {
         wait_for("next song never cached", || dir.join("trackB.vox").exists());
         let second = e.start("b", Some("trackB")).unwrap();
         assert!(second.complete());
-        assert!(dir.join("trackA.vox").exists());
+        // Saved right after its last window (which may come after B's).
+        wait_for("current song never cached", || {
+            dir.join("trackA.vox").exists()
+        });
         // A fresh engine finds the cache.
         drop(e);
         let e2 = KaraokeEngine::with_parts(

@@ -1,18 +1,21 @@
 //! Separated vocals on disk, so a song heard again (or the toggle
-//! flipped twice) plays karaoke at once. One compressed file per
-//! track id, valid only for the exact decode it came from; the folder
-//! is trimmed to [`CACHE_CAP_BYTES`], least recently used first.
+//! flipped twice) plays karaoke at once. One file per track id, coded
+//! with [`super::vox`] (12-bit, about 12 MB for four minutes), valid
+//! only for the exact decode it came from; the folder is trimmed to
+//! [`CACHE_CAP_BYTES`], least recently used first.
 
 use super::job::{read_at, write_at};
+use super::vox;
 use std::fs::File;
 use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
 
-/// Disk budget for cached vocals (a four minute song takes 20 to 40 MB).
+/// Disk budget for cached vocals (a four minute song takes up to
+/// about 12 MB).
 pub const CACHE_CAP_BYTES: u64 = 512 * 1024 * 1024;
 /// Bumped whenever the stored vocals change meaning (2: low end
-/// protected, [`super::dsp::LOW_END_HZ`]).
-const MAGIC: &[u8; 8] = b"YUTUVOX2";
+/// protected, [`super::dsp::LOW_END_HZ`]; 3: the [`vox`] codec).
+const MAGIC: &[u8; 8] = b"YUTUVOX3";
 
 fn file_for(dir: &Path, key: &str) -> Option<PathBuf> {
     // Track ids are short URL-safe tokens; anything else is not cached.
@@ -49,23 +52,22 @@ pub fn load(dir: &Path, key: &str, samples: usize, mix_hash: u64, out: &File) ->
     {
         return false;
     }
-    let mut z = flate2::read::DeflateDecoder::new(std::io::BufReader::new(f));
-    let mut buf = vec![0u8; 1 << 20];
-    let mut at = 0u64;
-    loop {
-        match z.read(&mut buf) {
-            Ok(0) => break,
-            Ok(n) => {
-                if at + n as u64 > samples as u64 * 2 || write_at(out, &buf[..n], at).is_err() {
-                    return false;
-                }
-                at += n as u64;
-            }
-            Err(_) => return false,
-        }
-    }
-    if at != samples as u64 * 2 {
+    if !samples.is_multiple_of(2) {
         return false;
+    }
+    let mut r = vox::BitReader::new(std::io::BufReader::new(f));
+    let frames = samples / 2;
+    let mut at = 0;
+    while at < frames {
+        let len = (frames - at).min(vox::BLOCK);
+        let Some(block) = vox::get_block(&mut r, len) else {
+            return false;
+        };
+        let bytes: Vec<u8> = block.iter().flat_map(|v| v.to_le_bytes()).collect();
+        if write_at(out, &bytes, at as u64 * 4).is_err() {
+            return false;
+        }
+        at += len;
     }
     // Recently used: trimming keeps it longer.
     let _ = File::options()
@@ -92,20 +94,23 @@ pub fn save(
         f.write_all(MAGIC)?;
         f.write_all(&(samples as u64).to_le_bytes())?;
         f.write_all(&mix_hash.to_le_bytes())?;
-        let mut z = flate2::write::DeflateEncoder::new(
-            std::io::BufWriter::new(f),
-            flate2::Compression::fast(),
-        );
-        let total = samples as u64 * 2;
-        let mut buf = vec![0u8; 1 << 20];
-        let mut at = 0u64;
-        while at < total {
-            let n = (total - at).min(buf.len() as u64) as usize;
-            read_at(src, &mut buf[..n], at)?;
-            z.write_all(&buf[..n])?;
-            at += n as u64;
+        let mut w = vox::BitWriter::new(std::io::BufWriter::new(f));
+        let frames = samples / 2;
+        let mut buf = vec![0u8; vox::BLOCK * 4];
+        let mut at = 0;
+        while at < frames {
+            let len = (frames - at).min(vox::BLOCK);
+            read_at(src, &mut buf[..len * 4], at as u64 * 4)?;
+            let block: Vec<i16> = buf[..len * 4]
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|b| i16::from_le_bytes(*b))
+                .collect();
+            vox::put_block(&mut w, &block)?;
+            at += len;
         }
-        z.finish()?
+        w.finish()?
             .into_inner()
             .map_err(|e| e.into_error())?
             .sync_all()?;
@@ -166,8 +171,9 @@ mod tests {
     #[test]
     fn vocals_round_trip_only_for_their_mix() {
         let d = dir("rt");
+        // On the 12-bit grid, so they come back exactly.
         let v: Vec<u8> = (0..1000)
-            .flat_map(|i| ((i * 37 % 2000 - 1000) as i16).to_le_bytes())
+            .flat_map(|i| (((i * 37 % 2000 - 1000) * 16) as i16).to_le_bytes())
             .collect();
         let src = file_with(&d.join("work"), "src", &v);
         save(&d, "abc_123-X", &src, 1000, 42).unwrap();

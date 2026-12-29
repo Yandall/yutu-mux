@@ -182,8 +182,7 @@ and opens a Vocals page with the slider, like Translate's language), prefs `kara
   zero-phase 100 Hz high-pass (`protect_low_end`, a 2nd-order
   Butterworth run both ways over the window's audio) before they are
   stored, so bass and kick (almost never singing) always play as in
-  the original whatever the model made of them. The cache format is
-  `YUTUVOX2` (older files miss and are separated again).
+  the original whatever the model made of them.
 - **Playback**: mpv plays `yutukaraoke://<job>` (`stream.rs`, a libmpv
   custom stream): a 4-channel float WAV, channels 1-2 the music (mix
   minus vocals), 3-4 the vocals. Reads wait only for the decoder, never
@@ -224,9 +223,20 @@ and opens a Vocals page with the slider, like Translate's language), prefs `kara
   done (it starts when its URL is prefetched), so its vocals are ready
   at its start.
 - **Cache**: finished vocals go to `data_dir/karaoke/cache/<track
-  id>.vox` (deflate, 20 to 40 MB a song), valid only for the exact
-  decode (sample count and hash), trimmed to 512 MB least recently
-  used first. A song heard again plays karaoke immediately.
+  id>.vox`, valid only for the exact decode (sample count and hash),
+  trimmed to 512 MB least recently used first. A song heard again
+  plays karaoke immediately, without the model. Coded by `vox.rs`:
+  samples rounded to 12 bits (57 dB under the music at 0% vocals,
+  about 30 dB below the model's own error, inaudible), then FLAC-style
+  lossless coding (per 4096-frame block the cheapest stereo pair of
+  left/right/mid/side, a fixed predictor of order 0 to 4 per channel,
+  residuals Rice coded in up to 16 runs), streamed block by block.
+  13.5 MB for four minutes of dense singing (16-bit raw: 42 MB; the
+  old deflate saved nothing on audio), less with instrumental parts.
+  Format `YUTUVOX3` (2: low end protected; older files miss and are
+  separated again). Opus and other lossy codecs were measured and
+  rejected: their noise hides under the voice, which karaoke removes
+  (25 dB under the music at 128 kbps, audible).
 - **Failures** never stop the music: a model failure leaves the song
   playing as it is (the menu says it failed); a decode failure swaps
   the song back to plain playback at the same position on the next
