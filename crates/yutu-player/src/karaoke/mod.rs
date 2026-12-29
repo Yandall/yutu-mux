@@ -250,7 +250,7 @@ impl KaraokeEngine {
         let reuse = st
             .next
             .take()
-            .filter(|j| j.source == source && !matches!(j.phase(), Phase::Failed(_)));
+            .filter(|j| j.is_for(source, key) && !matches!(j.phase(), Phase::Failed(_)));
         drop(st);
         let job = match reuse {
             Some(j) => j,
@@ -273,7 +273,7 @@ impl KaraokeEngine {
     /// Get the next queued song ready ahead of time (while active).
     pub fn prepare(&self, source: &str, key: Option<&str>) {
         let st = self.shared.lock();
-        let known = |j: &Option<Arc<Job>>| j.as_ref().is_some_and(|j| j.source == source);
+        let known = |j: &Option<Arc<Job>>| j.as_ref().is_some_and(|j| j.is_for(source, key));
         if !st.active || known(&st.current) || known(&st.next) {
             return;
         }
@@ -866,6 +866,21 @@ mod tests {
         let mean = again.lock().stats.unwrap().0;
         assert!((s[2] - (m - mean) * 0.5).abs() < 1e-3, "{s:?}");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_prepared_song_is_kept_when_its_url_changes() {
+        let e = engine(dsp::SAMPLE_RATE, None);
+        let _first = e.start("a", Some("trackA")).unwrap();
+        e.prepare("b-old-url", Some("trackB"));
+        // Asking again for the same track at a newer URL keeps it.
+        e.prepare("b-new-url", Some("trackB"));
+        let prepared = e.shared.lock().next.clone().unwrap();
+        assert_eq!(prepared.source, "b-old-url");
+        wait_for("next song never separated", || prepared.complete());
+        let second = e.start("b-new-url", Some("trackB")).unwrap();
+        assert_eq!(second.id, prepared.id, "re-separated instead");
+        assert!(second.complete());
     }
 
     #[test]

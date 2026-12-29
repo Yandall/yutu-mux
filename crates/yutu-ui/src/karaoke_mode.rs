@@ -294,6 +294,28 @@ impl AppState {
             self.status = self.language.karaoke_failed(&e);
         }
         self.karaoke_engine = audio.karaoke_state();
+        // The next song's URL may be known without a prefetch (cached,
+        // or karaoke turned on after it): keep it prepared either way.
+        if let Some((id, url)) = self.next_known_url() {
+            self.karaoke_prepare_next(&id, &url);
+        }
+    }
+
+    /// The upcoming song and a fresh stream URL for it, once the
+    /// current song plays (never while one loads).
+    pub(crate) fn next_known_url(&self) -> Option<(String, String)> {
+        if self.loading_track.is_some() || !self.heard_audio {
+            return None;
+        }
+        let next = self.peek_next_id()?;
+        if let Some((id, url)) = &self.prefetched {
+            if *id == next {
+                return Some((next, url.clone()));
+            }
+        }
+        let fresh_after = crate::storage::now_unix() as u64 + crate::layout::URL_FRESH_MARGIN_SECS;
+        let (url, expires) = self.url_cache.get(&next)?;
+        (*expires > fresh_after).then(|| (next.clone(), url.clone()))
     }
 
     /// The upcoming song's URL is known: separate it ahead of time.

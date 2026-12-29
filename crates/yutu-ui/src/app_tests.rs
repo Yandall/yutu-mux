@@ -12872,6 +12872,33 @@ fn prefetch_is_kept_only_for_the_upcoming_track() {
 }
 
 #[test]
+fn karaoke_prepares_the_next_song_from_a_cached_url_too() {
+    let mut s = test_state();
+    s.queue.push(mk_track("m1", "One", "A"));
+    s.queue.push(mk_track("m2", "Two", "A"));
+    s.heard_audio = true;
+    // No URL known: nothing to prepare (the prefetch handles it).
+    assert_eq!(s.next_known_url(), None);
+    // A fresh cached URL (no prefetch will run): prepared from it.
+    let far = now_unix() as u64 + 3600;
+    s.url_cache
+        .insert("m2".into(), ("https://example.invalid/m2".into(), far));
+    assert_eq!(
+        s.next_known_url(),
+        Some(("m2".into(), "https://example.invalid/m2".into()))
+    );
+    // The prefetch slot wins.
+    s.prefetched = Some(("m2".into(), "https://example.invalid/p".into()));
+    assert_eq!(
+        s.next_known_url(),
+        Some(("m2".into(), "https://example.invalid/p".into()))
+    );
+    // Not while a song loads.
+    s.loading_track = Some("m1".into());
+    assert_eq!(s.next_known_url(), None);
+}
+
+#[test]
 fn prefetch_due_fires_early_in_the_song() {
     let mut s = test_state();
     s.queue.push(mk_track("m1", "One", "A"));

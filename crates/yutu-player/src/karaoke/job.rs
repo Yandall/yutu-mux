@@ -368,6 +368,13 @@ impl Job {
         true
     }
 
+    /// Whether this job is the song at `source`, or the same track
+    /// (`key`) at a newer stream URL (the decoded audio is the same).
+    #[must_use]
+    pub fn is_for(&self, source: &str, key: Option<&str>) -> bool {
+        self.source == source || (key.is_some() && self.cache_key.as_deref() == key)
+    }
+
     /// Which model these vocals are for (`true`: the lead vocal).
     #[must_use]
     pub fn lead_only(&self) -> bool {

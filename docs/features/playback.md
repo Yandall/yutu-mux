@@ -237,8 +237,12 @@ and opens a Vocals page with the slider, like Translate's language), prefs `kara
 - **Waiting**: none for playback. The menu says "Preparing" while the
   song plays as it is and the first windows separate (about 5 s). The
   next queued song is decoded and its first 30 s separated once the
-  current one is 30 s ahead (it starts when its URL is prefetched), so
-  its vocals are ready at its start.
+  current one is 30 s ahead, so its vocals are ready at its start. It
+  starts once the next song's URL is known: from the prefetch, or
+  (`karaoke_poll`, every Tick while a song plays) from a fresh cached
+  URL, which gets no prefetch, and when karaoke turns on after the
+  prefetch. A prepared song is matched by track id as well as URL
+  (`Job::is_for`), so a newer URL for it keeps the work.
 - **Cache**: finished vocals go to `data_dir/karaoke/cache/<track
   id>.vox`, valid only for the exact decode (sample count and hash),
   trimmed to 512 MB least recently used first. A song heard again
