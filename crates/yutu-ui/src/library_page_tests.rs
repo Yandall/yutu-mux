@@ -1,5 +1,5 @@
 use super::*;
-use crate::app_tests::{control_call, mk_track, test_state};
+use crate::app_tests::{click_view, control_call, mk_track, test_state};
 
 fn titles(s: &AppState) -> Vec<String> {
     s.library_cards()
@@ -171,4 +171,20 @@ fn long_lists_page_in() {
     assert!(find(&s, "Show more (5)"));
     press(&mut s, LibraryMsg::More);
     assert!(!find(&s, "Show more (5)"));
+}
+
+#[test]
+fn the_history_button_opens_history() {
+    let mut s = test_state();
+    let size = iced::Size::new(360.0, 720.0);
+    let _ = s.update(Message::WindowResized(size));
+    let _ = s.update(Message::Navigate(Route::Library));
+    // Under the chips, at the left edge, on a narrow window (how many
+    // lines the chips take depends on the font).
+    let opens = (150..300).step_by(20).any(|y| {
+        click_view(&s, size, iced::Point::new(48.0, y as f32))
+            .iter()
+            .any(|m| matches!(m, Message::Navigate(Route::History)))
+    });
+    assert!(opens);
 }

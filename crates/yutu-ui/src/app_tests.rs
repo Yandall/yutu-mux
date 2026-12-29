@@ -10335,7 +10335,7 @@ fn narrow_mode_uses_drawers() {
 }
 
 /// Click at `at` on the real view (headless) and return the messages.
-fn click_view(s: &AppState, size: iced::Size, at: iced::Point) -> Vec<Message> {
+pub(crate) fn click_view(s: &AppState, size: iced::Size, at: iced::Point) -> Vec<Message> {
     let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), size, s.view());
     sim.point_at(at);
     let _ = sim.simulate(iced_test::simulator::click());

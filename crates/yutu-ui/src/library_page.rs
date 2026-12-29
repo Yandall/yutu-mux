@@ -647,16 +647,41 @@ impl AppState {
             .wrap()
             .vertical_spacing(8);
         // One line while both fit; a narrow window gives the sort its own.
+        let tools = row![self.library_history_button(), self.library_sort_button()].spacing(8);
         if self.hero_stacked() {
-            column![tabs, chips, self.library_sort_button()]
+            column![tabs, chips, tools]
         } else {
             column![
-                row![tabs, Space::new().width(Fill), self.library_sort_button()]
+                row![tabs, Space::new().width(Fill), tools]
                     .align_y(iced::alignment::Vertical::Center),
                 chips,
             ]
         }
         .spacing(14)
+        .into()
+    }
+
+    /// Round button to the History page, as on YouTube Music.
+    fn library_history_button(&self) -> iced::Element<'_, Message> {
+        use iced::widget::{button, container, text, tooltip};
+        let face = button(
+            container(btn_icon("history", 16.0, tk().text))
+                .center_x(iced::Fill)
+                .center_y(iced::Fill),
+        )
+        .style(ghost_button)
+        .on_press(Message::Navigate(Route::History))
+        .padding(0)
+        .width(iced::Length::Fixed(PILL_H))
+        .height(iced::Length::Fixed(PILL_H));
+        tooltip(
+            face,
+            container(text(self.language.nav_history()).size(12).color(tk().text))
+                .style(floating_panel_bg)
+                .padding([8, 10]),
+            tooltip::Position::Bottom,
+        )
+        .gap(6)
         .into()
     }
 

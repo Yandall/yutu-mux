@@ -23,8 +23,8 @@
 
 ### Changed
 
-- History moved from the sidebar to the profile menu (top right; in the
-  sidebar menu on narrow windows, #266).
+- History moved from the sidebar to the profile menu (top right) and a
+  button on the Library page (#266).
 
 ## 0.4.3 - 2026-12-27
 
