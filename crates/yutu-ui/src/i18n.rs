@@ -497,6 +497,55 @@ impl Language {
     pub fn fail_export(self, title: &str) -> String {
         self.tr_args("fail-export", &[("title", title)])
     }
+    // Downloads and the Library page.
+    pub fn nav_library(self) -> String {
+        self.tr("nav-library")
+    }
+    pub fn download(self) -> String {
+        self.tr("download")
+    }
+    pub fn remove_download(self) -> String {
+        self.tr("remove-download")
+    }
+    pub fn downloads_tab(self) -> String {
+        self.tr("downloads-tab")
+    }
+    pub fn sort_recent(self) -> String {
+        self.tr("sort-recent")
+    }
+    pub fn sort_az(self) -> String {
+        self.tr("sort-az")
+    }
+    pub fn sort_za(self) -> String {
+        self.tr("sort-za")
+    }
+    pub fn library_empty(self) -> String {
+        self.tr("library-empty")
+    }
+    pub fn downloads_empty(self) -> String {
+        self.tr("downloads-empty")
+    }
+    pub fn downloads_saved(self) -> String {
+        self.tr("downloads-saved")
+    }
+    pub fn downloaded_playlist_label(self) -> String {
+        self.tr("downloaded-playlist-label")
+    }
+    pub fn show_more_count(self, n: usize) -> String {
+        self.tr_args("show-more-count", &[("n", &n.to_string())])
+    }
+    pub fn downloads_progress(self, done: usize, total: usize) -> String {
+        self.tr_args(
+            "downloads-progress",
+            &[("done", &done.to_string()), ("total", &total.to_string())],
+        )
+    }
+    pub fn fail_download(self, title: &str) -> String {
+        self.tr_args("fail-download", &[("title", title)])
+    }
+    pub fn fail_remove_download(self, title: &str) -> String {
+        self.tr_args("fail-remove-download", &[("title", title)])
+    }
     pub fn playlist_exported(self, title: &str, path: &str) -> String {
         self.tr_args("playlist-exported", &[("title", title), ("path", path)])
     }
@@ -1093,6 +1142,8 @@ impl Language {
             self.delete_playlist(),
             self.album_info(),
             self.artist_info(),
+            self.download(),
+            self.remove_download(),
         ]
     }
     pub fn add_to_playlist(self) -> String {

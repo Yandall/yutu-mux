@@ -82,6 +82,9 @@ pub enum Route {
     Home,
     Search,
     History,
+    /// Playlists, songs, albums and artists of the user's library, and
+    /// what is saved on this device.
+    Library,
     Discovery,
     Artist(String),
     Album(String),
@@ -368,6 +371,16 @@ impl PlaylistSort {
         Self::Manual,
     ];
 
+    /// Downloaded picks: no Manual (saved order has no hand-made one).
+    pub const DOWNLOADED: [Self; 6] = [
+        Self::NewestFirst,
+        Self::OldestFirst,
+        Self::Title,
+        Self::Artist,
+        Self::Album,
+        Self::LikedFirst,
+    ];
+
     /// `self` when Favorites offers it, else its default (Oldest first).
     pub fn for_favorites(self) -> Self {
         if Self::FAVORITES.contains(&self) {
@@ -425,6 +438,8 @@ impl PlaylistSort {
 pub enum SelectMenu {
     /// Sort picks for this playlist id (detail header).
     Sort(String),
+    /// Library page sort pick.
+    Library,
     /// Settings language pick.
     Language,
     /// Settings display-font pick.
@@ -659,6 +674,8 @@ pub enum AlbumMenuAction {
     Queue,
     Radio,
     CopyLink,
+    /// Save every song on this device.
+    Download,
     /// Flyout press: add the whole album to this playlist (the menu
     /// stays open for more adds).
     AddToPlaylist(String),
@@ -673,6 +690,8 @@ pub enum PlaylistMenuAction {
     Next,
     /// Append every song to the queue.
     Queue,
+    /// Save every song on this device.
+    Download,
     /// Add every song to this playlist (Add to playlist dialog: the
     /// dialog stays open for more adds).
     AddToPlaylist(String),
@@ -832,6 +851,10 @@ pub enum Message {
     SetReportPlays(bool),
     /// Hide explicit songs on/off (Settings toggle, `ctl hide-explicit`).
     SetHideExplicit(bool),
+    /// Songs saved on this device (`downloads.rs`).
+    Downloads(crate::DownloadMsg),
+    /// Library page (`library_page.rs`).
+    Library(crate::LibraryMsg),
     /// Discord Rich Presence on/off (Settings toggle, `ctl discord`).
     SetDiscordPresence(bool),
     /// Logarithmic volume slider on/off (Settings toggle,

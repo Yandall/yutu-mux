@@ -492,6 +492,27 @@ impl MpvBackend {
     }
 
     fn load_file_keyed(&self, path: &str, key: Option<&str>) -> Result<(), PlayerError> {
+        self.load_file_within(path, &std::env::temp_dir(), key)
+    }
+
+    /// Load a song saved on this device: a regular file inside `root`
+    /// (the downloads folder), under the same barrier as
+    /// [`Self::load_file`].
+    pub fn load_saved_keyed(
+        &self,
+        path: &str,
+        root: &std::path::Path,
+        key: Option<&str>,
+    ) -> Result<(), PlayerError> {
+        self.load_file_within(path, root, key)
+    }
+
+    fn load_file_within(
+        &self,
+        path: &str,
+        root: &std::path::Path,
+        key: Option<&str>,
+    ) -> Result<(), PlayerError> {
         let candidate = std::path::Path::new(path);
         // Reject symlink final components: `is_file` follows them, so an
         // attacker-planted `/tmp/x.media -> /etc/passwd` would otherwise
@@ -502,12 +523,11 @@ impl MpvBackend {
         {
             return Err(PlayerError::Stream("blocked untrusted file".to_string()));
         }
-        let temp = std::env::temp_dir();
-        let canonical_temp = temp.canonicalize().unwrap_or(temp);
+        let canonical_root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
         let canonical_candidate = candidate
             .canonicalize()
             .map_err(|_| PlayerError::Stream("blocked untrusted file".to_string()))?;
-        if !canonical_candidate.is_file() || !canonical_candidate.starts_with(&canonical_temp) {
+        if !canonical_candidate.is_file() || !canonical_candidate.starts_with(&canonical_root) {
             return Err(PlayerError::Stream("blocked untrusted file".to_string()));
         }
         self.load_source(path, key)

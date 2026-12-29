@@ -46,7 +46,7 @@ fn bundle_of(filtered: SearchResults) -> SearchBundle {
     }
 }
 
-fn test_state() -> AppState {
+pub(crate) fn test_state() -> AppState {
     let n = TEST_DB_SEQ.fetch_add(1, Ordering::SeqCst);
     let path = std::env::temp_dir().join(format!("yutu-test-{}-{}.db", std::process::id(), n));
     let (mut s, _) = AppState::with_library_path(path.to_string_lossy().into_owned());
@@ -10990,6 +10990,9 @@ fn layout_snapshots() {
         "karaoke",
         "karaokeromaji",
         "history",
+        "librarypage",
+        "librarydownloads",
+        "downloadsaving",
         "library",
         "queue",
         "newplaylist",
@@ -11500,6 +11503,23 @@ fn layout_snapshots() {
                     s.sort_menu = Some(SelectMenu::FontFamily);
                 }
                 "history" => s.navigate(Route::History),
+                "librarypage" | "librarydownloads" | "downloadsaving" => {
+                    s.merge_live_tracks(tracks.clone());
+                    for t in &tracks[..9] {
+                        s.like_id(&t.id);
+                    }
+                    s.user_playlists[0].tracks = tracks.clone();
+                    let id = s.user_playlists[0].id.clone();
+                    s.fake_downloads(&id, if name == "downloadsaving" { 6 } else { 14 });
+                    if name == "downloadsaving" {
+                        let _ = s.update(Message::OpenPlaylist(id));
+                    } else {
+                        s.navigate(Route::Library);
+                        if name == "librarydownloads" {
+                            s.library_page.tab = LibraryTab::Downloads;
+                        }
+                    }
+                }
                 "nowplaying" | "npkaraoke" | "npvocals" | "npfullscreen" | "npfsmid"
                 | "npswitch" | "npvideo" | "npinpip" | "videofull" | "videopip" => {
                     s.drawer_open = true;
@@ -15787,7 +15807,7 @@ fn mini_player_snapshots() {
 }
 
 /// Send one control command through `update`, return its JSON reply.
-fn control_call(s: &mut AppState, words: &str) -> Result<serde_json::Value, String> {
+pub(crate) fn control_call(s: &mut AppState, words: &str) -> Result<serde_json::Value, String> {
     let args: Vec<String> = words.split_whitespace().map(String::from).collect();
     let command = yutu_core::control::parse_command(&args)?;
     let (tx, mut rx) = futures::channel::oneshot::channel();

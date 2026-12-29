@@ -128,6 +128,7 @@ pub(crate) enum SettingItem {
     Leveling,
     LogVolume,
     HideExplicit,
+    DownloadedPlaylist,
     Equalizer,
     KaraokeCpu,
     Romaji,
@@ -147,12 +148,13 @@ pub(crate) enum SettingItem {
 
 impl SettingItem {
     /// Every item in display order.
-    pub(crate) const ALL: [SettingItem; 20] = [
+    pub(crate) const ALL: [SettingItem; 21] = [
         SettingItem::SignIn,
         SettingItem::Sync,
         SettingItem::Leveling,
         SettingItem::LogVolume,
         SettingItem::HideExplicit,
+        SettingItem::DownloadedPlaylist,
         SettingItem::Equalizer,
         SettingItem::KaraokeCpu,
         SettingItem::Romaji,
@@ -174,9 +176,12 @@ impl SettingItem {
         use SettingItem as I;
         match self {
             I::SignIn | I::Sync => SettingsSection::Account,
-            I::Leveling | I::LogVolume | I::HideExplicit | I::Equalizer | I::KaraokeCpu => {
-                SettingsSection::Playback
-            }
+            I::Leveling
+            | I::LogVolume
+            | I::HideExplicit
+            | I::DownloadedPlaylist
+            | I::Equalizer
+            | I::KaraokeCpu => SettingsSection::Playback,
             I::Romaji | I::Translate => SettingsSection::Lyrics,
             I::Theme | I::Backdrop | I::Font | I::Scale | I::Animations => {
                 SettingsSection::Appearance
@@ -648,6 +653,9 @@ impl AppState {
             SettingItem::HideExplicit => {
                 words.extend([l.hide_explicit_label(), l.hide_explicit_hint()]);
             }
+            SettingItem::DownloadedPlaylist => {
+                words.extend([l.downloaded_playlist_label(), l.downloads_tab()]);
+            }
             SettingItem::Equalizer => {
                 words.extend([l.enable_custom_eq(), l.eq_preamp(0.0), "EQ".into()]);
                 words.extend(EqPreset::builtin_presets().into_iter().map(|p| p.name));
@@ -1048,6 +1056,7 @@ impl AppState {
             .spacing(4)
             .into(),
             SettingItem::HideExplicit => self.hide_explicit_setting(),
+            SettingItem::DownloadedPlaylist => self.downloaded_playlist_setting(),
             SettingItem::Equalizer => self.equalizer_setting(),
             SettingItem::KaraokeCpu => self.karaoke_cpu_setting(),
             SettingItem::Romaji => self.romaji_settings(),

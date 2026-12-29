@@ -334,6 +334,10 @@ impl AppState {
         }
         // Lyrics + hero warming on every track start, whatever the route.
         follow_tasks.extend(self.track_start_tasks(&t));
+        // Saved on this device: no network at all.
+        if self.try_play_saved(&t) {
+            return iced::Task::batch(follow_tasks);
+        }
         // Prefetched URL: instant, unless its expiry passed while we
         // sat paused (a stale URL fails slow in mpv; re-resolve fast).
         if let Some((_, url)) = self.prefetched.take() {
@@ -394,6 +398,9 @@ impl AppState {
         self.seek_drag_at = None;
         self.seek_paused = false;
         let mut follow_tasks = self.track_start_tasks(&t);
+        if self.try_play_saved(&t) {
+            return iced::Task::batch(follow_tasks);
+        }
         self.status = self.language.loading_track(&t.title, &t.artist);
         let audio_task = match &self.audio {
             Some(a) if a.wants_stream() => Self::resolve_url_task(t.id),
@@ -488,37 +495,7 @@ impl AppState {
                     if let Some(format) = yutu_core::AudioFormat::from_stream_url(url) {
                         self.info.put_stream_format(&t.id, format);
                     }
-                    // Paused mid-load (play/pause while "Loading..."):
-                    // the landing must honor it, not start the song.
-                    let paused_mid_load = self.paused && !self.autoload;
-                    self.loading_track = None;
-                    self.stream_opened_at = Some((std::time::Instant::now(), t.id.clone()));
-                    self.status = self.language.playing_line(&t.title, &t.artist);
-                    let held = self.seek_drag.is_some();
-                    self.consume_deferred_seeks();
-                    // A resolve landing mid-drag stays silent until
-                    // release (the bar is held, not the backend).
-                    if held {
-                        if let Some(audio) = &self.audio {
-                            audio.pause();
-                        }
-                    }
-                    // A startup autoload buffers paused: silence the
-                    // backend right after the load (the user never
-                    // pressed play).
-                    if self.autoload {
-                        self.autoload = false;
-                        if let Some(audio) = &self.audio {
-                            audio.pause();
-                        }
-                        self.paused = true;
-                        self.status = self.language.paused_line(&t.title, &t.artist);
-                    } else if paused_mid_load {
-                        if let Some(audio) = &self.audio {
-                            audio.pause();
-                        }
-                        self.status = self.language.paused_line(&t.title, &t.artist);
-                    }
+                    self.land_playback(t);
                     true
                 }
                 Err(e) => {
@@ -533,6 +510,42 @@ impl AppState {
                 self.status = self.language.stream_no_device();
                 false
             }
+        }
+    }
+
+    /// The backend took the current song (a stream or a saved file):
+    /// apply what the user did while it loaded.
+    pub(crate) fn land_playback(&mut self, t: &Track) {
+        // Paused mid-load (play/pause while "Loading..."):
+        // the landing must honor it, not start the song.
+        let paused_mid_load = self.paused && !self.autoload;
+        self.loading_track = None;
+        self.stream_opened_at = Some((std::time::Instant::now(), t.id.clone()));
+        self.status = self.language.playing_line(&t.title, &t.artist);
+        let held = self.seek_drag.is_some();
+        self.consume_deferred_seeks();
+        // A resolve landing mid-drag stays silent until
+        // release (the bar is held, not the backend).
+        if held {
+            if let Some(audio) = &self.audio {
+                audio.pause();
+            }
+        }
+        // A startup autoload buffers paused: silence the
+        // backend right after the load (the user never
+        // pressed play).
+        if self.autoload {
+            self.autoload = false;
+            if let Some(audio) = &self.audio {
+                audio.pause();
+            }
+            self.paused = true;
+            self.status = self.language.paused_line(&t.title, &t.artist);
+        } else if paused_mid_load {
+            if let Some(audio) = &self.audio {
+                audio.pause();
+            }
+            self.status = self.language.paused_line(&t.title, &t.artist);
         }
     }
 
@@ -897,6 +910,10 @@ impl AppState {
             return None;
         }
         let next = self.peek_next_id()?;
+        // Plays from its saved file: nothing to warm.
+        if self.downloads.is_saved(&next) {
+            return None;
+        }
         if self.prefetched.as_ref().is_some_and(|(id, _)| *id == next) {
             return None;
         }
@@ -1061,7 +1078,9 @@ impl AppState {
                 self.seek_drag_at = None;
                 self.seek_paused = false;
                 let mut tasks = self.track_start_tasks(&t);
-                tasks.push(Self::resolve_task(t.id));
+                if !self.try_play_saved(&t) {
+                    tasks.push(Self::resolve_task(t.id));
+                }
                 iced::Task::batch(tasks)
             }
         }

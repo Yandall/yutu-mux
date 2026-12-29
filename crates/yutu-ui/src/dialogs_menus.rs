@@ -1576,6 +1576,8 @@ impl AppState {
                 let current = self.playlist_sort_cached(pid);
                 let picks: &[PlaylistSort] = if pid == Self::FAVORITES_ID {
                     &PlaylistSort::FAVORITES
+                } else if pid == Self::DOWNLOADED_ID {
+                    &PlaylistSort::DOWNLOADED
                 } else {
                     &PlaylistSort::ALL
                 };
@@ -1593,6 +1595,7 @@ impl AppState {
                     })
                     .collect()
             }
+            SelectMenu::Library => self.library_sort_rows(),
             SelectMenu::Language => Language::ALL
                 .iter()
                 .map(|lang| {

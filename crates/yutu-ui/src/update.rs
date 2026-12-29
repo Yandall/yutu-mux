@@ -45,7 +45,9 @@ impl AppState {
                     "tab, translate, account, key and settings messages are dispatched in update()"
                 )
             }
-            Message::Save(_) => unreachable!("save messages are dispatched in update()"),
+            Message::Save(_) | Message::Downloads(_) | Message::Library(_) => {
+                unreachable!("save, download and library messages are dispatched in update()")
+            }
             Message::PlayTrack(_) | Message::EnqueueTrack(_) => {
                 unreachable!("play actions are dispatched in update()")
             }
@@ -62,6 +64,9 @@ impl AppState {
                 };
                 self.navigate(r);
                 self.publish_mpris();
+                #[cfg(feature = "innertube")]
+                let focus =
+                    iced::Task::batch([focus, self.library_tick(std::time::Instant::now())]);
                 return iced::Task::batch([self.ensure_visible_tasks(), focus]);
             }
             Message::OpenUrl(url) => {
@@ -1367,6 +1372,10 @@ impl AppState {
             } => {
                 // Same either-form rule as adds (see AddToPlaylist).
                 let playlist_id = yutu_core::canonical_playlist_id(&playlist_id);
+                // The Downloaded list holds what is saved.
+                if playlist_id == Self::DOWNLOADED_ID {
+                    return self.update_downloads(crate::DownloadMsg::RemoveSong(track_id));
+                }
                 // Virtual Favorites maps to unlikes, never SQLite.
                 if playlist_id == Self::FAVORITES_ID {
                     if !self.liked.contains(&track_id) {
@@ -1468,7 +1477,7 @@ impl AppState {
                 self.close_menu();
                 // Same either-form rule as adds (see AddToPlaylist).
                 let id = yutu_core::canonical_playlist_id(&id);
-                if id == Self::FAVORITES_ID {
+                if Self::is_builtin_playlist(&id) {
                     self.status = self.language.favorites_locked();
                     return iced::Task::none();
                 }
@@ -1522,7 +1531,7 @@ impl AppState {
                 self.close_menu();
                 // Same either-form rule as adds (see AddToPlaylist).
                 let id = yutu_core::canonical_playlist_id(&id);
-                if id == Self::FAVORITES_ID {
+                if Self::is_builtin_playlist(&id) {
                     self.status = self.language.favorites_locked();
                     return iced::Task::none();
                 }
@@ -1556,7 +1565,7 @@ impl AppState {
                 self.rename_playlist_name.clear();
                 // Same either-form rule as adds (see AddToPlaylist).
                 let id = yutu_core::canonical_playlist_id(&playlist_id);
-                if id == Self::FAVORITES_ID {
+                if Self::is_builtin_playlist(&id) {
                     self.status = self.language.favorites_locked();
                     self.publish_mpris();
                     return iced::Task::none();
@@ -1603,7 +1612,7 @@ impl AppState {
                 self.rename_playlist_name.clear();
                 // Same either-form rule as adds (see AddToPlaylist).
                 let id = yutu_core::canonical_playlist_id(&id);
-                if id == Self::FAVORITES_ID {
+                if Self::is_builtin_playlist(&id) {
                     self.status = self.language.favorites_locked();
                     self.publish_mpris();
                     return iced::Task::none();
@@ -1612,6 +1621,7 @@ impl AppState {
                 self.user_playlists.retain(|p| p.id != id);
                 if self.user_playlists.len() < before {
                     self.persist_playlist_deleted(&id);
+                    self.remove_collection_download(&id);
                     // Nothing it queued may replay, and a stopped-syncing
                     // record pointing at it dies with it.
                     #[cfg(feature = "innertube")]
@@ -4195,6 +4205,7 @@ impl AppState {
                         return iced::Task::none();
                     };
                     let pl = self.user_playlists.remove(pos);
+                    self.repoint_download(&local_id, &server_id);
                     if self.route == Route::PlaylistDetail(local_id.clone()) {
                         self.go(Route::PlaylistDetail(server_id.clone()));
                     }
@@ -4554,6 +4565,10 @@ impl AppState {
                 // session (dropped when signed out).
                 #[cfg(feature = "innertube")]
                 tasks.push(self.account_tick(now));
+                // Downloads: follow edited playlists, start what is due.
+                tasks.push(self.downloads_tick(now));
+                #[cfg(feature = "innertube")]
+                tasks.push(self.library_tick(now));
                 // Lengths for rows whose source sent none (search All,
                 // artist top songs, some playlists): batched probes,
                 // throttled since the scan walks whole lists.

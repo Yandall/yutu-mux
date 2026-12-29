@@ -6,6 +6,7 @@
 //!   `LyricsResult` as JSON. Only found lyrics are kept (a miss may be
 //!   filled later by the provider). Rows older than
 //!   [`LYRICS_CACHE_TTL_SECS`] read as missing, so edits upstream land.
+//!   Songs saved on this device (`downloads.rs`) keep theirs for good.
 //! - Translations: one row per (target language, line text), `NULL`
 //!   for "no translation" (already in the target), so those lines are
 //!   never asked again either. Line keyed, like the memory maps.
@@ -89,10 +90,21 @@ impl LibraryStore {
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .ok()?;
-        if now.saturating_sub(saved_at) > LYRICS_CACHE_TTL_SECS {
+        if now.saturating_sub(saved_at) > LYRICS_CACHE_TTL_SECS && !self.is_saved_offline(track_id)
+        {
             return None;
         }
         serde_json::from_str(&json).ok()
+    }
+
+    fn is_saved_offline(&self, track_id: &str) -> bool {
+        self.conn
+            .query_row(
+                "SELECT 1 FROM offline_tracks WHERE track_id = ?1 AND file != ''",
+                params![track_id],
+                |_| Ok(()),
+            )
+            .is_ok()
     }
 
     /// Keep found lyrics for `track_id` from `provider`.
@@ -264,7 +276,8 @@ impl LibraryStore {
                 .map_err(|e| e.to_string())
         };
         run(
-            "DELETE FROM lyrics_cache WHERE saved_at < ?1",
+            "DELETE FROM lyrics_cache WHERE saved_at < ?1 AND track_id NOT IN
+             (SELECT track_id FROM offline_tracks WHERE file != '')",
             &[&lyrics_cut],
         )?;
         run(
@@ -275,11 +288,16 @@ impl LibraryStore {
             "DELETE FROM lyric_romaji WHERE saved_at < ?1 OR version != ?2",
             &[&line_cut, &romaji_version],
         )?;
-        for table in ["lyrics_cache", "lyric_translations", "lyric_romaji"] {
+        let saved = " AND track_id NOT IN (SELECT track_id FROM offline_tracks WHERE file != '')";
+        for (table, keep) in [
+            ("lyrics_cache", saved),
+            ("lyric_translations", ""),
+            ("lyric_romaji", ""),
+        ] {
             run(
                 &format!(
                     "DELETE FROM {table} WHERE rowid NOT IN
-                     (SELECT rowid FROM {table} ORDER BY saved_at DESC LIMIT ?1)"
+                     (SELECT rowid FROM {table} ORDER BY saved_at DESC LIMIT ?1){keep}"
                 ),
                 &[&LYRIC_CACHE_MAX_ROWS],
             )?;

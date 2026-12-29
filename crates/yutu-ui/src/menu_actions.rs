@@ -30,9 +30,17 @@ impl AppState {
             .album_display_tracks(&route)
             .first()
             .map(|t| t.id.clone());
+        if action == AlbumMenuAction::Download && seed.is_some() {
+            let tracks = self.album_display_tracks(&route);
+            // The library may hold part of the album only: the whole
+            // tracklist first, what is known when it cannot be read.
+            if self.album_live_tracks(&route).is_some() {
+                return self.download_album(&route, &tracks);
+            }
+        }
         let ready = match (&action, seed) {
             (AlbumMenuAction::CopyLink, _) => self.album_share_link(&route).map(Message::CopyLink),
-            (_, None) => None,
+            (_, None) | (AlbumMenuAction::Download, _) => None,
             (AlbumMenuAction::Play, Some(seed)) => Some(Message::PlayAlbumAt {
                 album_id: route.clone(),
                 index: 0,
@@ -63,6 +71,12 @@ impl AppState {
                 self.pending_menu = Some(PendingMenu::Album { route, action });
                 self.publish_mpris();
                 return iced::Task::batch(tasks);
+            }
+        }
+        if action == AlbumMenuAction::Download {
+            let tracks = self.album_display_tracks(&route);
+            if !tracks.is_empty() {
+                return self.download_album(&route, &tracks);
             }
         }
         self.status = if action == AlbumMenuAction::CopyLink {
@@ -219,6 +233,10 @@ impl AppState {
             self.close_menu();
         }
         self.show_suggest = false;
+        // Every song in it already is a download.
+        if action == PlaylistMenuAction::Download && id == Self::DOWNLOADED_ID {
+            return iced::Task::none();
+        }
         let title = self.playlist_source_title(&id);
         let label = self.language.playlist_queue_label(&title);
         let tracks = self.playlist_source_tracks(&id);
@@ -226,6 +244,7 @@ impl AppState {
             return match action {
                 PlaylistMenuAction::Next => self.insert_tracks_next(tracks, &label),
                 PlaylistMenuAction::Queue => self.append_tracks(tracks, &label),
+                PlaylistMenuAction::Download => self.download_playlist(&id, title, &tracks),
                 PlaylistMenuAction::AddToPlaylist(pl) => {
                     self.add_tracks_to_playlist(&pl, &title, tracks)
                 }

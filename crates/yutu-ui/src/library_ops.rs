@@ -303,6 +303,16 @@ impl AppState {
             first,
             tracks: &[],
         }];
+        if self.downloaded_listed() {
+            let saved = self.downloads.saved_ids();
+            out.push(PlaylistHead {
+                id: Self::DOWNLOADED_ID,
+                title: Self::DOWNLOADED_TITLE,
+                len: saved.len(),
+                first: saved.iter().find_map(|id| self.catalog.get(id)),
+                tracks: &[],
+            });
+        }
         out.extend(self.user_playlists.iter().map(|p| PlaylistHead {
             id: p.id.as_str(),
             title: p.title.as_str(),
@@ -356,6 +366,9 @@ impl AppState {
                 tracks: self.favorite_tracks(),
             });
         }
+        if id == Self::DOWNLOADED_ID {
+            return Some(self.downloaded_playlist());
+        }
         // Clone only the match (the playlist page asks every frame).
         self.user_playlists.iter().find(|p| p.id == id).cloned()
     }
@@ -398,6 +411,8 @@ impl AppState {
     pub(crate) fn default_sort(&self, playlist_id: &str) -> PlaylistSort {
         if playlist_id == Self::FAVORITES_ID {
             PlaylistSort::OldestFirst
+        } else if playlist_id == Self::DOWNLOADED_ID {
+            PlaylistSort::NewestFirst
         } else {
             PlaylistSort::Manual
         }
@@ -408,6 +423,8 @@ impl AppState {
     pub(crate) fn sort_for(&self, playlist_id: &str, sort: PlaylistSort) -> PlaylistSort {
         if playlist_id == Self::FAVORITES_ID {
             sort.for_favorites()
+        } else if playlist_id == Self::DOWNLOADED_ID && !PlaylistSort::DOWNLOADED.contains(&sort) {
+            PlaylistSort::NewestFirst
         } else {
             sort
         }
@@ -1278,6 +1295,7 @@ impl AppState {
     pub(crate) fn open_album(&mut self, route_id: String) -> iced::Task<Message> {
         self.go(Route::Album(route_id.clone()));
         self.publish_mpris();
+        self.seed_saved_album(&route_id);
         // The 180px header renders the hires key while row slots
         // only warm row rasters: warm it here (shared key helper).
         let mut tasks = vec![self.ensure_visible_tasks()];
@@ -2155,6 +2173,9 @@ impl AppState {
         if let Some(own) = self.library_playlist_id(&id) {
             return self.update(Message::OpenPlaylist(own));
         }
+        #[cfg(feature = "innertube")]
+        let known = self.remote_playlist_live.contains_key(&id);
+        self.seed_saved_playlist(&id);
         if let Some(hit) = self.remote_playlist_hit(&id) {
             self.remote_playlist_meta.insert(id.clone(), hit);
         }
@@ -2166,9 +2187,7 @@ impl AppState {
         }
         #[cfg(feature = "innertube")]
         {
-            if !self.remote_playlist_live.contains_key(&id)
-                && self.remote_playlist_loading.as_deref() != Some(id.as_str())
-            {
+            if !known && self.remote_playlist_loading.as_deref() != Some(id.as_str()) {
                 self.remote_playlist_loading = Some(id.clone());
                 tasks.push(Self::remote_playlist_task(id));
             }
@@ -2197,6 +2216,7 @@ impl AppState {
                         self.status = self.language.playlist_nothing_playable(&label);
                     }
                 } else {
+                    self.refresh_saved_playlist(&id, &ids);
                     let _ = Self::capped_detail_insert(
                         &mut self.remote_playlist_live,
                         &mut self.remote_playlist_live_order,
@@ -2420,6 +2440,12 @@ impl AppState {
             Message::Key(key, modified, modifiers) => self.on_key(key, modified, modifiers),
             Message::Keybinds(msg) => self.update_keybinds(msg),
             Message::Save(msg) => self.update_save(msg),
+            Message::Downloads(msg) => {
+                let task = self.update_downloads(msg);
+                self.publish_mpris();
+                task
+            }
+            Message::Library(msg) => self.update_library(msg),
             Message::PlayTrack(i) => {
                 self.show_suggest = false;
                 let task = self.play_index(i);

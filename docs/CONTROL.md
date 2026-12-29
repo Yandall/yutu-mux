@@ -65,6 +65,11 @@ yutu-mux ctl home reload                 # fetch the YouTube Music home again
 yutu-mux ctl nav reload                  # fetch the page on screen again (header reload button)
 yutu-mux ctl home chip relax             # pick a home mood chip (off: plain feed)
 yutu-mux ctl hide-explicit on            # hide songs marked explicit (E)
+yutu-mux ctl nav library                 # the Library page
+yutu-mux ctl download                    # save the song playing (or a song id)
+yutu-mux ctl download playlist:PLabc     # save a playlist (album:<id> too)
+yutu-mux ctl download remove playlist:PLabc   # remove a download (same ids)
+yutu-mux ctl download playlist off       # hide the Downloaded playlist
 yutu-mux ctl discord on                  # show the song on your Discord profile
 yutu-mux ctl log-volume on               # logarithmic volume slider
 yutu-mux ctl karaoke on                  # lower the vocals (mpv only; state: `ctl state` karaoke.state)

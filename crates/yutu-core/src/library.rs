@@ -388,10 +388,11 @@ impl LibraryStore {
                  CREATE INDEX IF NOT EXISTS idx_ptracks_pid ON playlist_tracks(playlist_id);",
             )
             .map_err(|e| e.to_string())?;
-        // One-time cleanup: pre-release installs may hold a `downloads`
-        // table from the removed offline-download surface.
+        // One-time cleanup: pre-release installs may hold the first
+        // `downloads` table (its files are gone; see `downloads.rs`).
         let _ = self.conn.execute_batch("DROP TABLE IF EXISTS downloads");
         self.migrate_lyric_caches()?;
+        self.migrate_downloads()?;
         self.conn
             .execute_batch(
                 "CREATE TABLE IF NOT EXISTS queue_items(

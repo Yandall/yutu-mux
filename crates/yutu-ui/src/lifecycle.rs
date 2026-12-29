@@ -119,6 +119,8 @@ impl AppState {
             lyrics_romaji: false,
             report_plays: true,
             hide_explicit: false,
+            downloads: crate::downloads::Downloads::new(&library_path),
+            library_page: Default::default(),
             discord_presence: false,
             autoplay_enabled: true,
             report_listened: 0.0,
@@ -757,6 +759,8 @@ impl AppState {
             seed = merged.into_values().collect();
         }
         state.seed_catalog_mem(seed);
+        // Before the session restore: a saved song loads from its file.
+        state.load_downloads();
         // Session restore last: the catalog is warm, so saved ids
         // resolve to full rows with art.
         state.restore_queue();

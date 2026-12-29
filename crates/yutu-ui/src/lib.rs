@@ -47,6 +47,8 @@ mod info_tests;
 mod settings_tests;
 pub use info::{InfoMsg, InfoTarget};
 mod save_to_playlist;
+pub use downloads::DownloadMsg;
+pub use library_page::{LibraryFilter, LibraryMsg, LibrarySort, LibraryTab};
 pub use save_to_playlist::{SaveMsg, SaveTarget};
 mod radio;
 #[cfg(feature = "recognize")]
@@ -100,6 +102,7 @@ pub(crate) use backdrop::*;
 mod artist_shelves_tests;
 mod autoplay;
 mod dialogs_menus;
+mod downloads;
 mod explicit;
 mod home_backdrop;
 mod home_feed;
@@ -112,6 +115,7 @@ mod reload_tests;
 pub(crate) use explicit::*;
 mod auto_drag;
 mod library_ops;
+mod library_page;
 mod lifecycle;
 #[cfg(target_os = "macos")]
 mod macos_nav;

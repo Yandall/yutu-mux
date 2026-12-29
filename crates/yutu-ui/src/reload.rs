@@ -57,6 +57,7 @@ impl AppState {
                 }
                 iced::Task::batch(tasks)
             }
+            Route::Library => self.library_reload(),
             Route::Artist(id) => {
                 if let Some(channel) = self.artist_channel_id(&id) {
                     self.forget_artist(&channel);
@@ -125,6 +126,7 @@ impl AppState {
         match &self.route {
             Route::Home => self.home_feed.loading,
             Route::Search => self.searching,
+            Route::Library => self.library_page.loading,
             #[cfg(feature = "innertube")]
             Route::History => self.server_history_busy,
             #[cfg(feature = "innertube")]
@@ -143,6 +145,7 @@ impl AppState {
             #[cfg(feature = "innertube")]
             Route::History => self.server_history_busy,
             Route::Discovery => false,
+            Route::Library => self.library_page.loading,
             Route::Artist(id) => {
                 self.artist_channel_id(id).is_some_and(|c| {
                     [

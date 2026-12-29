@@ -28,6 +28,9 @@ impl AppState {
         if pl.id == Self::FAVORITES_ID {
             return self.favorites_art(size);
         }
+        if pl.id == Self::DOWNLOADED_ID {
+            return self.downloaded_art(size);
+        }
         self.mosaic_cover(&pl.tracks, size)
     }
 

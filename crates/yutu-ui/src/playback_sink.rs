@@ -111,6 +111,27 @@ impl AudioOut {
         }
     }
 
+    /// Play a song saved on this device: a file inside `root`.
+    pub(crate) fn play_saved_file(
+        &self,
+        path: &std::path::Path,
+        root: &std::path::Path,
+        track: &Track,
+    ) -> Result<(), String> {
+        match self {
+            #[cfg(feature = "mpv")]
+            Self::Mpv(a) => a
+                .load_saved_keyed(&path.to_string_lossy(), root, Some(&track.id))
+                .and_then(|()| a.play())
+                .map_err(|e| e.to_string()),
+            _ => {
+                let _ = root;
+                let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+                self.play_track_bytes(bytes, track)
+            }
+        }
+    }
+
     pub(crate) fn pause(&self) {
         match self {
             Self::Rodio(a) => a.pause(),

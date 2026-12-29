@@ -35,11 +35,15 @@ impl AppState {
         time: &str,
     ) -> iced::Element<'_, Message> {
         use iced::widget::{container, row, text};
-        let meta = text(self.language.playlist_meta(n, time))
-            .size(12)
-            .color(tk().text_muted);
+        let meta = self.with_saved_badge(
+            text(self.language.playlist_meta(n, time))
+                .size(12)
+                .color(tk().text_muted)
+                .into(),
+            &self.playlist_download_id(id),
+        );
         let Some(&missing) = self.playlist_unavailable.get(id) else {
-            return meta.into();
+            return meta;
         };
         let info = iced::widget::tooltip(
             btn_icon("info", 13.0, tk().text_muted),
@@ -248,6 +252,10 @@ impl AppState {
                         .style(nav_style(self.is_nav(&Route::Search)))
                         .on_press(Message::Navigate(Route::Search))
                         .padding(10),
+                    button(btn_icon("library", 18.0, tk().text))
+                        .style(nav_style(self.is_nav(&Route::Library)))
+                        .on_press(Message::Navigate(Route::Library))
+                        .padding(10),
                     button(btn_icon("list-music", 18.0, tk().text))
                         .style(nav_style(self.is_nav(&Route::History)))
                         .on_press(Message::Navigate(Route::History))
@@ -282,6 +290,8 @@ impl AppState {
             .map(|pl| {
                 let art: iced::Element<'_, Message> = if pl.id == Self::FAVORITES_ID {
                     self.favorites_art(40.0)
+                } else if pl.id == Self::DOWNLOADED_ID {
+                    self.downloaded_art(40.0)
                 } else {
                     pl.first
                         .map(|t| {
@@ -398,6 +408,18 @@ impl AppState {
                     )
                     .style(nav_style(self.is_nav(&Route::Search)))
                     .on_press(Message::Navigate(Route::Search))
+                    .padding(8)
+                    .width(Fill),
+                    button(
+                        row![
+                            btn_icon("library", 14.0, tk().text),
+                            btn_text(self.language.nav_library(), 14),
+                        ]
+                        .spacing(8)
+                        .align_y(iced::alignment::Vertical::Center),
+                    )
+                    .style(nav_style(self.is_nav(&Route::Library)))
+                    .on_press(Message::Navigate(Route::Library))
                     .padding(8)
                     .width(Fill),
                     button(
@@ -3927,6 +3949,7 @@ impl AppState {
                 content
             }
             Route::History => self.history_view(),
+            Route::Library => self.library_view(),
             Route::Discovery => {
                 let weekly: Vec<iced::Element<'_, Message>> = self
                     .home_shelves
@@ -4187,7 +4210,10 @@ impl AppState {
                                 .size(12)
                                 .color(tk().text_muted),
                             text(title.clone()).size(34).font(bold_font()),
-                            self.meta_line_linked(pending, meta, Some(&artist)),
+                            self.with_saved_badge(
+                                self.meta_line_linked(pending, meta, Some(&artist)),
+                                &self.album_download_id(id),
+                            ),
                             row![
                                 self.play_pill(Message::PlayAll),
                                 self.shuffle_pill(
@@ -4256,7 +4282,10 @@ impl AppState {
                                 .size(12)
                                 .color(tk().text_muted),
                             text(title).size(34).font(bold_font()),
-                            self.meta_line(pending, meta),
+                            self.with_saved_badge(
+                                self.meta_line(pending, meta),
+                                &self.playlist_download_id(id),
+                            ),
                             row![
                                 self.play_pill(Message::PlaySearchPlaylist(id.clone())),
                                 self.shuffle_pill(
@@ -4416,13 +4445,8 @@ impl AppState {
                         None
                     };
                     // Favorites shows its generated heart cover.
-                    let cover_art = |size: f32| -> iced::Element<'_, Message> {
-                        if p.id == Self::FAVORITES_ID {
-                            self.favorites_art(size)
-                        } else {
-                            self.mosaic_cover(&p.tracks, size)
-                        }
-                    };
+                    let cover_art =
+                        |size: f32| -> iced::Element<'_, Message> { self.playlist_cover(&p, size) };
                     // Sync state with YouTube Music (own lists only).
                     #[cfg(feature = "innertube")]
                     let sync_line = self.playlist_sync_line(&p.id);
@@ -5038,6 +5062,15 @@ impl AppState {
                     self.language.add_to_playlist(),
                     Message::Save(SaveMsg::Open(SaveTarget::Playlist(pid3.clone()))),
                 )];
+                if pid3 != Self::DOWNLOADED_ID {
+                    share_group.push(self.download_collection_item(
+                        &self.playlist_download_id(&pid3),
+                        Message::PlaylistMenu {
+                            id: pid3.clone(),
+                            action: PlaylistMenuAction::Download,
+                        },
+                    ));
+                }
                 // Only lists that live on YouTube Music have a link
                 // (local shells and Favorites hide the entry).
                 if let Some(url) = yutu_core::share::playlist_link(&pid3) {
@@ -5074,7 +5107,7 @@ impl AppState {
                     )),
                     _ => {}
                 }
-                if pid3 != Self::FAVORITES_ID {
+                if !Self::is_builtin_playlist(&pid3) {
                     manage_group.push(menu_item(
                         "pencil",
                         self.language.rename_playlist(),
@@ -5239,6 +5272,10 @@ impl AppState {
                             self.language.add_to_playlist(),
                             Message::Save(SaveMsg::Open(SaveTarget::Album(id.clone()))),
                         ));
+                        library.push(self.download_collection_item(
+                            &self.album_download_id(&id),
+                            entry(AlbumMenuAction::Download),
+                        ));
                         if !artist.is_empty() {
                             go.push(menu_item(
                                 "user-round",
@@ -5309,7 +5346,14 @@ impl AppState {
                         library.push(menu_item(
                             "list-plus",
                             self.language.add_to_playlist(),
-                            Message::Save(SaveMsg::Open(SaveTarget::Playlist(id))),
+                            Message::Save(SaveMsg::Open(SaveTarget::Playlist(id.clone()))),
+                        ));
+                        library.push(self.download_collection_item(
+                            &self.playlist_download_id(&id),
+                            Message::PlaylistMenu {
+                                id: id.clone(),
+                                action: PlaylistMenuAction::Download,
+                            },
                         ));
                     }
                     CollectionMenu::HomeAlbum { album, artist } => {
@@ -5351,6 +5395,14 @@ impl AppState {
                                 Message::StartRadio(seed),
                             ));
                         }
+                        let route = Self::album_route(&album, &artist);
+                        library.push(self.download_collection_item(
+                            &self.album_download_id(&route),
+                            Message::AlbumMenu {
+                                album_id: route,
+                                action: AlbumMenuAction::Download,
+                            },
+                        ));
                         if !artist.is_empty() {
                             go.push(menu_item(
                                 "user-round",
@@ -5832,6 +5884,7 @@ impl AppState {
             self.language.add_to_playlist(),
             Message::Save(SaveMsg::Open(SaveTarget::Song(t.id.clone()))),
         ));
+        library_group.push(self.download_song_item(&t.id));
         if let Some(url) = yutu_core::share::song_link(&t.id) {
             library_group.push(menu_item(
                 "link",

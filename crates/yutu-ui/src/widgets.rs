@@ -204,6 +204,32 @@ pub(crate) fn cloud_icon(
         .into()
 }
 
+/// Saved-on-this-device mark: a filled disc with the arrow cut out
+/// once everything is saved (active), the outline while songs are
+/// still on their way.
+pub(crate) fn saved_icon(
+    saved: bool,
+    size: f32,
+    color: iced::Color,
+) -> iced::Element<'static, Message> {
+    use iced::widget::svg;
+    if !saved {
+        return btn_icon("circle-arrow-down", size, color);
+    }
+    const DISC: &str = concat!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor">"#,
+        r#"<path fill-rule="evenodd" d="M12 1a11 11 0 1 0 0 22 11 11 0 0 0 0-22z"#,
+        r#"M11 7h2v6.2l2.3-2.3 1.4 1.4L12 17l-4.7-4.7 1.4-1.4L11 13.2z"/></svg>"#,
+    );
+    static FILLED: std::sync::LazyLock<svg::Handle> =
+        std::sync::LazyLock::new(|| svg::Handle::from_memory(DISC.as_bytes()));
+    svg(FILLED.clone())
+        .width(size)
+        .height(size)
+        .style(move |_: &iced::Theme, _| svg::Style { color: Some(color) })
+        .into()
+}
+
 /// Rounded text input (search bar pill, filter fields): dark fill, soft
 /// border, comfortable radius. One style for every input in the app.
 pub(crate) fn rounded_input(

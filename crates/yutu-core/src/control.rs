@@ -105,7 +105,7 @@ pub enum Command {
     /// Hide an artist from recommendations (`None` toggles); signed in,
     /// with the artist page loaded.
     HideArtist(String, Option<bool>),
-    /// Go to a page: `home`, `search`, `history`, `discovery`,
+    /// Go to a page: `home`, `search`, `history`, `library`, `discovery`,
     /// `back`, `forward` (`settings` opens the dialog), `artist:<id>`, `album:<id>`,
     /// `playlist:<id>`, `lyrics:<id>`, `artist-more:<channel>:<shelf>`,
     /// `artist-songs:<id>`.
@@ -155,6 +155,13 @@ pub enum Command {
     ReportPlays(Option<bool>),
     /// Hide explicit songs (`None` toggles).
     HideExplicit(Option<bool>),
+    /// Save on this device: a song id (the current track when omitted),
+    /// `playlist:<id>` or `album:<id>`.
+    Download(Option<String>),
+    /// Remove a download (same targets).
+    RemoveDownload(String),
+    /// The Downloaded playlist (`None` toggles).
+    DownloadsPlaylist(Option<bool>),
     /// Scrobbling switch (`None` toggles).
     Scrobble(Option<bool>),
     /// Discord Rich Presence (`None` toggles).
@@ -463,6 +470,10 @@ UI:
   home reload                        fetch the YouTube Music home again
   home chip <name|off>               pick a home mood chip (off: plain feed)
   hide-explicit [on|off]             hide songs marked explicit (E)
+  download [id]                      save a song on this device (default: the
+                                     song playing), playlist:<id> or album:<id>
+  download remove <id>               remove a download (same ids)
+  download playlist [on|off]         show the Downloaded playlist
   scrobble [on|off]                  scrobble to ListenBrainz
   discord [on|off]                   show the song on your Discord profile
   theme [list]                       themes and the current pick
@@ -763,6 +774,11 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
             },
         ),
         "hide-explicit" => Command::HideExplicit(on_off(args.get(1))?),
+        "download" => match args.get(1).map(String::as_str) {
+            Some("remove") => Command::RemoveDownload(need(args, 2, "id")?.to_string()),
+            Some("playlist") => Command::DownloadsPlaylist(on_off(args.get(2))?),
+            id => Command::Download(id.map(str::to_string)),
+        },
         "scrobble" => Command::Scrobble(on_off(args.get(1))?),
         "discord" => Command::Discord(on_off(args.get(1))?),
         "settings" => Command::Settings(
@@ -1112,6 +1128,25 @@ mod tests {
         );
         assert!(parse_command(&words("playlist-sync PLabc")).is_err());
         assert!(parse_command(&words("playlist-sync PLabc delete")).is_err());
+    }
+
+    #[test]
+    fn parses_downloads() {
+        let parse = |line: &str| parse_command(&words(line));
+        assert_eq!(parse("download").unwrap(), Command::Download(None));
+        assert_eq!(
+            parse("download album:MPREb_1").unwrap(),
+            Command::Download(Some("album:MPREb_1".into()))
+        );
+        assert_eq!(
+            parse("download remove playlist:u3").unwrap(),
+            Command::RemoveDownload("playlist:u3".into())
+        );
+        assert!(parse("download remove").is_err());
+        assert_eq!(
+            parse("download playlist off").unwrap(),
+            Command::DownloadsPlaylist(Some(false))
+        );
     }
 
     #[test]
@@ -1703,6 +1738,9 @@ mod tests {
             "home reload",
             "home chip",
             "hide-explicit",
+            "download [id]",
+            "download remove",
+            "download playlist",
             "scrobble",
             "discord",
             "log-volume",

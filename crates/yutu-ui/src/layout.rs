@@ -495,7 +495,7 @@ pub(crate) const ARTIST_BANNER_FETCH_W: u32 = 1440;
 pub(crate) const LYRIC_TOP_HOLD_PX: f32 = 8.0;
 /// Library panel height below which the whole panel scrolls (fixed
 /// header, nav and new-playlist button plus ~3 playlist rows).
-pub(crate) const SIDEBAR_SHORT_BELOW: f32 = 540.0;
+pub(crate) const SIDEBAR_SHORT_BELOW: f32 = 575.0;
 /// Header control height: pills, pill inputs and round buttons share
 /// it (the 20px button radius makes a 40px button a true circle).
 pub(crate) const PILL_H: f32 = 40.0;

@@ -75,6 +75,22 @@ History, imports, search, home feed, playlist sync, explicit songs, info dialogs
   import stage; a fetch between the window closing and then is still
   the signed-out feed), at once on Home, else on the next visit.
 
+## Library page
+
+- **Library page** (`library_page.rs`, `yutu_core::server_library`,
+  `Route::Library`, `ctl nav library`): tabs Library and Downloads,
+  chips Playlists / Songs / Albums / Artists (press the active one to
+  clear it; no Artists on Downloads), sort Recent activity / A to Z /
+  Z to A. Favorites and Downloaded always lead the playlists.
+- Signed in, cards follow the account's recent activity and add its
+  saved albums, artists and public playlists; signed out, albums and
+  artists come from the favorites. The account's answer is cached
+  (`library_feed` pref), read again after 10 minutes while the page
+  shows, and a section that failed keeps its last answer. Signing out
+  drops it.
+- Profiles and Podcasts are left out: the app has no pages for them.
+- Long lists show 100 at a time with Show more.
+
 ## Reload button
 
 - **Reload** (`reload.rs`, header button after the nav arrows, same

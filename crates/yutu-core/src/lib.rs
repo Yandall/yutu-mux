@@ -15,6 +15,7 @@ pub mod cookie_refresh;
 #[cfg(feature = "innertube")]
 pub mod direct_player;
 pub mod discovery;
+pub mod downloads;
 pub mod history;
 #[cfg(feature = "innertube")]
 pub mod innertube;
@@ -73,6 +74,10 @@ pub mod security;
 pub mod server_history;
 #[cfg(feature = "innertube")]
 pub use server_history::{fetch_server_history, ClientClock};
+#[cfg(feature = "innertube")]
+pub mod server_library;
+#[cfg(feature = "innertube")]
+pub use server_library::{fetch_server_library, ServerLibrary};
 pub mod share;
 pub mod sign_in_window;
 pub mod song_match;
@@ -158,6 +163,7 @@ pub use backend::MusicBackend;
 #[cfg(feature = "lyrics")]
 pub use better_lyrics::fetch_better_lyrics;
 pub use discovery::{forgotten_favorites, weekly_mix};
+pub use downloads::{OfflineCollection, OfflineKind, OfflineTrack};
 pub use history::{
     history_date, history_day, history_hhmm, history_section, history_section_label,
     history_section_local, history_week, history_ymd, month_name, server_period, HistorySection,

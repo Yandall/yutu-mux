@@ -89,6 +89,7 @@ impl AppState {
             Route::Album(id) => self.album_list_pending(id),
             Route::RemotePlaylist(id) => self.remote_playlist_pending(id),
             Route::History => self.history_server_pending(),
+            Route::Library => self.library_pending(),
             _ => false,
         }
     }
@@ -246,6 +247,16 @@ impl AppState {
         .width(iced::Length::Fixed(HOME_CARD_W))
         .height(iced::Length::Fixed(HOME_CARD_H))
         .into()
+    }
+
+    /// Placeholder card grid (Library page).
+    pub(crate) fn skeleton_grid(&self, cards: usize) -> iced::Element<'static, Message> {
+        iced::widget::Row::with_children((0..cards).map(|i| self.skeleton_card(i)))
+            .spacing(10)
+            .width(iced::Fill)
+            .wrap()
+            .vertical_spacing(10)
+            .into()
     }
 
     /// Placeholder shelves (title + card strip), artist page style.
