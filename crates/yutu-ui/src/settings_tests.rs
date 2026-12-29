@@ -778,6 +778,52 @@ fn shortcut_keys_run_their_actions() {
 }
 
 #[test]
+fn number_keys_jump_through_the_song() {
+    use crate::app_tests::mk_track;
+    use crate::keybinds::{Chord, KeyAction};
+    use iced::keyboard::{Key, Modifiers};
+    let to = |s: &AppState, key: &str| match s
+        .key_message(&Key::Character(key.into()), Modifiers::empty())
+    {
+        Some(Message::SeekTo(secs)) => Some(secs),
+        None => None,
+        other => panic!("{key}: {other:?}"),
+    };
+    let mut s = test_state();
+    assert_eq!(to(&s, "5"), None, "nothing playing");
+    let mut track = mk_track("m1", "One", "A");
+    track.duration_secs = 200;
+    s.queue.push(track);
+    for n in 0..10u8 {
+        assert_eq!(to(&s, &n.to_string()), Some(f32::from(n) * 20.0));
+    }
+    // The typed digit counts where digits need Shift (AZERTY).
+    assert!(matches!(
+        s.key_message_typed(
+            &Key::Character("(".into()),
+            &Key::Character("5".into()),
+            Modifiers::SHIFT
+        ),
+        Some(Message::SeekTo(secs)) if secs == 100.0
+    ));
+    // Rebinding moves the jump to the new key.
+    s.keymap
+        .set(KeyAction::SeekTenth(5), 0, Chord::parse("ctrl+j"));
+    assert_eq!(to(&s, "5"), None);
+    assert!(matches!(
+        s.key_message(&Key::Character("j".into()), Modifiers::CTRL),
+        Some(Message::SeekTo(secs)) if secs == 100.0
+    ));
+    // Unknown length: only the start is a known place.
+    let mut s = test_state();
+    let mut track = mk_track("unknown", "Two", "B");
+    track.duration_secs = 0;
+    s.queue.push(track);
+    assert_eq!(to(&s, "0"), Some(0.0));
+    assert_eq!(to(&s, "9"), None);
+}
+
+#[test]
 fn search_finds_the_shortcuts() {
     let mut s = test_state();
     open_settings(&mut s, None);

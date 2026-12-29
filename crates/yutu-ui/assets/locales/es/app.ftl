@@ -672,6 +672,7 @@ shortcut-next = Siguiente canción
 shortcut-prev = Canción anterior
 shortcut-seek-forward = Adelantar 5 segundos
 shortcut-seek-back = Retroceder 5 segundos
+shortcut-seek-percent = Ir al { $pct }%
 shortcut-volume-up = Subir volumen
 shortcut-volume-down = Bajar volumen
 shortcut-mute = Silenciar / activar sonido

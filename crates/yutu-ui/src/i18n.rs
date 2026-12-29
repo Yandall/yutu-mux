@@ -1484,6 +1484,10 @@ impl Language {
     pub fn shortcut_action(self, word: &str) -> String {
         self.tr(&format!("shortcut-{word}"))
     }
+    /// The label of the shortcuts that jump to a share of the song.
+    pub fn shortcut_seek_percent(self, percent: u8) -> String {
+        self.tr_args("shortcut-seek-percent", &[("pct", &percent.to_string())])
+    }
     pub fn about_section(self) -> String {
         self.tr("about-section")
     }

@@ -22,6 +22,11 @@ pub(crate) const SEEK_STEP_SECS: f32 = 5.0;
 pub(crate) const SCALE_STEP: f32 = 0.05;
 /// Volume step of the volume shortcuts.
 pub(crate) const VOLUME_STEP: f32 = 0.05;
+/// Words of the jump shortcuts, by tenth of the song.
+const SEEK_TENTH_WORDS: [&str; 10] = [
+    "seek-0", "seek-10", "seek-20", "seek-30", "seek-40", "seek-50", "seek-60", "seek-70",
+    "seek-80", "seek-90",
+];
 /// Pref key of the saved map.
 const PREF: &str = "keybinds";
 
@@ -33,6 +38,8 @@ pub enum KeyAction {
     Prev,
     SeekForward,
     SeekBack,
+    /// Jump to this many tenths of the song (0 to 9).
+    SeekTenth(u8),
     VolumeUp,
     VolumeDown,
     Mute,
@@ -53,12 +60,22 @@ pub enum KeyAction {
 
 impl KeyAction {
     /// Every action, in Settings order.
-    pub(crate) const ALL: [KeyAction; 21] = [
+    pub(crate) const ALL: [KeyAction; 31] = [
         KeyAction::PlayPause,
         KeyAction::Next,
         KeyAction::Prev,
         KeyAction::SeekForward,
         KeyAction::SeekBack,
+        KeyAction::SeekTenth(0),
+        KeyAction::SeekTenth(1),
+        KeyAction::SeekTenth(2),
+        KeyAction::SeekTenth(3),
+        KeyAction::SeekTenth(4),
+        KeyAction::SeekTenth(5),
+        KeyAction::SeekTenth(6),
+        KeyAction::SeekTenth(7),
+        KeyAction::SeekTenth(8),
+        KeyAction::SeekTenth(9),
         KeyAction::VolumeUp,
         KeyAction::VolumeDown,
         KeyAction::Mute,
@@ -92,6 +109,7 @@ impl KeyAction {
             KeyAction::Prev => "prev",
             KeyAction::SeekForward => "seek-forward",
             KeyAction::SeekBack => "seek-back",
+            KeyAction::SeekTenth(n) => SEEK_TENTH_WORDS[n as usize],
             KeyAction::VolumeUp => "volume-up",
             KeyAction::VolumeDown => "volume-down",
             KeyAction::Mute => "mute",
@@ -118,7 +136,10 @@ impl KeyAction {
     }
 
     pub(crate) fn label(self, lang: Language) -> String {
-        lang.shortcut_action(self.word())
+        match self {
+            KeyAction::SeekTenth(n) => lang.shortcut_seek_percent(n * 10),
+            _ => lang.shortcut_action(self.word()),
+        }
     }
 
     /// Chords a fresh install starts with (Ctrl on Linux and Windows
@@ -131,6 +152,7 @@ impl KeyAction {
             KeyAction::Prev => (c("p"), None),
             KeyAction::SeekForward => (c("shift+right"), None),
             KeyAction::SeekBack => (c("shift+left"), None),
+            KeyAction::SeekTenth(n) => (c(&n.to_string()), None),
             // `+` is the typed character (Shift+= on US layouts, its own
             // key elsewhere, the keypad's); `=` is the same key unshifted.
             KeyAction::VolumeUp => (c("="), None),
@@ -709,6 +731,15 @@ impl AppState {
                     to = to.min(len);
                 }
                 Message::SeekTo(to)
+            }
+            KeyAction::SeekTenth(n) => {
+                self.queue.current()?;
+                let len = self.audio_duration() as f32;
+                // The start needs no length; the rest wait for one.
+                if n > 0 && len <= 0.0 {
+                    return None;
+                }
+                Message::SeekTo(len * n as f32 / 10.0)
             }
             KeyAction::VolumeUp => Message::SetVolume((self.volume + VOLUME_STEP).min(1.0)),
             KeyAction::VolumeDown => Message::SetVolume((self.volume - VOLUME_STEP).max(0.0)),
