@@ -92,11 +92,6 @@ Homebrew on macOS for system packages; review `packaging/install.sh`
 See [CONTRIBUTING.md](CONTRIBUTING.md) and
 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 
-## Inspiration
-
-[Aeri](https://github.com/grapedjuice/aeri), another native YouTube Music
-app written in Rust, was used as inspiration.
-
 ## License
 
 MIT, see `LICENSE`. Third-party notices are in `NOTICE.md` (Adwaita
