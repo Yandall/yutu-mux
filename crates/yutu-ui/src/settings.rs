@@ -436,8 +436,8 @@ impl AppState {
                 }
                 self.close_menu();
                 self.account.menu_open = false;
-                self.downloads.listed = false;
-                self.downloads.asking = None;
+                self.downloads.close_settings();
+                self.count_space();
                 self.show_suggest = false;
                 self.clear_hovers();
                 // The Narrow drawer's Settings row opens it.

@@ -11526,6 +11526,11 @@ fn layout_snapshots() {
                     let _ = s.update(Message::Settings(crate::settings::SettingsMsg::Open(None)));
                     s.settings.query = s.language.downloads_tab();
                     s.downloads.listed = true;
+                    s.downloads.songs_open = true;
+                    s.fake_storage(&tracks[0].id, 48_000_000, 220_000_000);
+                    let _ = s.update(Message::Downloads(crate::DownloadMsg::Ask(Some(
+                        crate::DownloadGroup::Everything,
+                    ))));
                 }
                 "librarypage" | "librarydownloads" | "downloadsaving" => {
                     s.merge_live_tracks(tracks.clone());

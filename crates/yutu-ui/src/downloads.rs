@@ -37,6 +37,9 @@ const PARALLEL: usize = 2;
 const RETRY_SECS: [u64; 4] = [30, 120, 900, 3600];
 /// Lyrics never hold a finished song back longer than this.
 const LYRICS_WAIT: Duration = Duration::from_secs(45);
+/// The confirmation appears under the pointer: presses this soon after
+/// asking are the second half of a double click.
+const CONFIRM_AFTER: Duration = Duration::from_millis(500);
 /// Pref of the picked folder (empty: the default one).
 const DIR_PREF: &str = "downloads_dir";
 /// Pref of the Downloads playlist switch (on unless "0").
@@ -51,6 +54,8 @@ pub enum DownloadMsg {
     Song(String),
     /// Forget a song saved by itself.
     RemoveSong(String),
+    /// Forget every song saved by itself.
+    RemoveSongs,
     /// Forget a saved playlist or album (its collection id).
     RemoveCollection(String),
     /// The Downloads playlist switch.
@@ -76,10 +81,14 @@ pub enum DownloadMsg {
     },
     /// Ask before removing many (`None`: never mind).
     Ask(Option<DownloadGroup>),
+    /// The confirmation button that took the asking one's place.
+    Confirm(DownloadGroup),
     RemoveAll(DownloadGroup),
     /// Show the list of downloads in Settings, and more of it.
     List(bool),
     ListMore,
+    /// Open or close the songs in that list.
+    ListSongs(bool),
     /// A song's download ended: its file name and size.
     Landed {
         id: String,
@@ -117,9 +126,13 @@ pub(crate) struct Downloads {
     pub(crate) videos_on: bool,
     pub(crate) video_active: Option<String>,
     pub(crate) lyrics_bytes: u64,
-    /// Settings: what a removal is being asked for, the list of
-    /// downloads and how much of it shows.
+    /// Free space on the folder's disk, as last read.
+    pub(crate) free_bytes: Option<u64>,
+    /// Settings: what a removal is being asked for (and since when), the
+    /// list of downloads and how much of it shows.
     pub(crate) asking: Option<DownloadGroup>,
+    asked_at: Option<Instant>,
+    pub(crate) songs_open: bool,
     pub(crate) listed: bool,
     pub(crate) list_pages: usize,
     rows: HashMap<String, OfflineTrack>,
@@ -145,7 +158,10 @@ impl Downloads {
             videos_on: false,
             video_active: None,
             lyrics_bytes: 0,
+            free_bytes: None,
             asking: None,
+            asked_at: None,
+            songs_open: false,
             listed: false,
             list_pages: 1,
             rows: HashMap::new(),
@@ -156,6 +172,13 @@ impl Downloads {
             show_playlist: true,
             settled: true,
         }
+    }
+
+    /// Settings opens with nothing asked and the list closed.
+    pub(crate) fn close_settings(&mut self) {
+        self.listed = false;
+        self.songs_open = false;
+        self.asking = None;
     }
 
     fn incoming(&self) -> PathBuf {
@@ -412,11 +435,18 @@ impl AppState {
             DownloadMsg::RemoveSong(id) => {
                 self.close_menu();
                 self.remove_song_download(&id);
+                self.count_space();
+                iced::Task::none()
+            }
+            DownloadMsg::RemoveSongs => {
+                self.remove_single_songs();
+                self.count_space();
                 iced::Task::none()
             }
             DownloadMsg::RemoveCollection(id) => {
                 self.close_menu();
                 self.remove_collection_download(&id);
+                self.count_space();
                 iced::Task::none()
             }
             DownloadMsg::ShowPlaylist(on) => {
@@ -428,6 +458,9 @@ impl AppState {
             }
             DownloadMsg::Landed { id, audio, lyrics } => {
                 let task = self.download_landed(id, audio, lyrics);
+                if self.settings.open {
+                    self.count_space();
+                }
                 iced::Task::batch([task, self.start_queued_move()])
             }
             DownloadMsg::OpenFolder => {
@@ -452,11 +485,23 @@ impl AppState {
             DownloadMsg::Videos(on) => self.set_download_videos(on),
             DownloadMsg::VideoLanded { id, result } => {
                 let task = self.video_landed(id, result);
+                if self.settings.open {
+                    self.count_space();
+                }
                 iced::Task::batch([task, self.start_queued_move()])
             }
             DownloadMsg::Ask(group) => {
                 self.downloads.asking = group;
+                self.downloads.asked_at = group.map(|_| Instant::now());
                 iced::Task::none()
+            }
+            DownloadMsg::Confirm(group) => {
+                let d = &self.downloads;
+                let ready = d.asked_at.is_some_and(|at| at.elapsed() >= CONFIRM_AFTER);
+                if d.asking != Some(group) || !ready {
+                    return iced::Task::none();
+                }
+                self.update_downloads(DownloadMsg::RemoveAll(group))
             }
             DownloadMsg::RemoveAll(group) => {
                 self.downloads.asking = None;
@@ -464,6 +509,7 @@ impl AppState {
                     DownloadGroup::Videos => self.remove_saved_videos(),
                     DownloadGroup::Everything => self.remove_all_downloads(),
                 }
+                self.count_space();
                 iced::Task::none()
             }
             DownloadMsg::List(on) => {
@@ -473,6 +519,10 @@ impl AppState {
             }
             DownloadMsg::ListMore => {
                 self.downloads.list_pages += 1;
+                iced::Task::none()
+            }
+            DownloadMsg::ListSongs(on) => {
+                self.downloads.songs_open = on;
                 iced::Task::none()
             }
         }
@@ -566,6 +616,13 @@ impl AppState {
         if let Ok(store) = LibraryStore::open(&self.library_path) {
             let _ = store.save_offline_tracks(&rows);
         }
+    }
+
+    /// Read the free disk space while Settings shows it.
+    pub(crate) fn count_space(&mut self) {
+        self.downloads.free_bytes = (self.downloads.available)
+            .then(|| download_files::free_space(&self.downloads.dir))
+            .flatten();
     }
 
     fn count_lyrics(&mut self) {
@@ -748,6 +805,7 @@ impl AppState {
                 }
                 self.save_download_rows(&ids);
                 self.check_download_files();
+                self.count_space();
             }
             Err(e) => {
                 self.folder_failed(&e);
@@ -757,6 +815,25 @@ impl AppState {
         }
         self.downloads.settled = false;
         self.downloads_pump(Instant::now())
+    }
+
+    /// Forget the songs saved by themselves; those a saved playlist or
+    /// album lists keep their file there.
+    fn remove_single_songs(&mut self) {
+        if self.downloads.busy() {
+            return;
+        }
+        let ids: Vec<String> = (self.downloads.singles().iter())
+            .map(|r| r.id.clone())
+            .collect();
+        for id in &ids {
+            if let Some(row) = self.downloads.rows.get_mut(id) {
+                row.single = false;
+            }
+        }
+        self.save_download_rows(&ids);
+        self.drop_unwanted_downloads();
+        self.arrange_downloads(None);
     }
 
     /// Forget and delete every download.
@@ -1505,6 +1582,22 @@ impl AppState {
             self.downloads.rows.insert(t.id.clone(), row);
             self.downloads.saved.push(t.id.clone());
         }
+    }
+
+    /// A song saved by itself, with a video, on a disk with this much
+    /// free (layout snapshots).
+    #[cfg(test)]
+    pub(crate) fn fake_storage(&mut self, id: &str, video: u64, free: u64) {
+        let row = self.downloads.rows.get_mut(id).unwrap();
+        row.single = true;
+        row.video = Some(OfflineVideo {
+            file: "Videos/v.mp4".into(),
+            bytes: video,
+            height: 720,
+            video_id: "v".into(),
+            segments: Vec::new(),
+        });
+        self.downloads.free_bytes = Some(free);
     }
 }
 

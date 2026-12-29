@@ -750,6 +750,63 @@ pub(crate) fn player_bg(_: &iced::Theme) -> iced::widget::container::Style {
     }
 }
 
+/// Removals that can't be undone, whatever the theme's accent.
+pub(crate) const DANGER: iced::Color = iced::Color::from_rgb(0.86, 0.16, 0.20);
+pub(crate) const ON_DANGER: iced::Color = iced::Color::from_rgb(1.0, 1.0, 1.0);
+
+/// A removal: the danger color as outline and text, filled under the
+/// pointer.
+pub(crate) fn danger_button(
+    theme: &iced::Theme,
+    status: iced::widget::button::Status,
+) -> iced::widget::button::Style {
+    use iced::widget::button::Status;
+    if matches!(status, Status::Hovered | Status::Pressed) {
+        return danger_filled_button(theme, Status::Active);
+    }
+    let disabled = matches!(status, Status::Disabled);
+    let edge = iced::Color {
+        a: if disabled { 0.4 } else { 1.0 },
+        ..DANGER
+    };
+    iced::widget::button::Style {
+        background: Some(iced::Background::Color(iced::Color { a: 0.12, ..DANGER })),
+        // Toward the theme's text, so it reads on dark and light.
+        text_color: iced::Color {
+            a: edge.a,
+            ..mix_color(DANGER, tk().text, 0.35)
+        },
+        border: iced::Border {
+            color: edge,
+            width: 1.0,
+            radius: pill_r().into(),
+        },
+        ..Default::default()
+    }
+}
+
+/// The confirmation of a removal.
+pub(crate) fn danger_filled_button(
+    _: &iced::Theme,
+    status: iced::widget::button::Status,
+) -> iced::widget::button::Style {
+    let bg = match status {
+        iced::widget::button::Status::Hovered => mix_color(DANGER, ON_DANGER, 0.12),
+        _ => DANGER,
+    };
+    iced::widget::button::Style {
+        background: Some(iced::Background::Color(bg)),
+        text_color: ON_DANGER,
+        border: iced::Border::default().rounded(pill_r()),
+        ..Default::default()
+    }
+}
+
+/// Videos in the downloads' storage bar, beside songs in the accent.
+pub(crate) fn storage_video_color() -> iced::Color {
+    mix_color(tk().accent, tk().text, 0.55)
+}
+
 /// Accent circular primary action (red CTA button).
 pub(crate) fn accent_button(
     _: &iced::Theme,

@@ -602,13 +602,48 @@ fn settings_list_downloads_only_after_show_all() {
         let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), size, s.view());
         sim.find(label).is_ok()
     };
-    let row = format!("A · {}", download_files::size_text(M4A.len() as u64));
-    assert!(sees(&s, "Show all") && !sees(&s, &row));
+    let size = download_files::size_text(M4A.len() as u64);
+    let (songs, row) = (format!("1 song · {size}"), format!("A · {size}"));
+    assert!(sees(&s, "Show all") && !sees(&s, &songs));
     let _ = s.update(Message::Downloads(DownloadMsg::List(true)));
-    assert!(sees(&s, "Hide list") && sees(&s, &row));
+    assert!(sees(&s, "Show less") && sees(&s, &songs) && !sees(&s, &row));
+    // Songs saved by themselves sit together under one row.
+    let _ = s.update(Message::Downloads(DownloadMsg::ListSongs(true)));
+    assert!(sees(&s, &row));
     // Closed again the next time Settings opens.
     let _ = s.update(Message::Settings(crate::settings::SettingsMsg::Open(None)));
-    assert!(!s.downloads.listed);
+    assert!(!s.downloads.listed && !s.downloads.songs_open);
+}
+
+#[test]
+fn removing_the_songs_keeps_what_playlists_need() {
+    let mut s = test_state();
+    let id = playlist(&mut s, "Trip", &["d1"]);
+    save_playlist(&mut s, &id);
+    land(&mut s, "d1");
+    let _ = s.update(Message::Downloads(DownloadMsg::Song("d1".into())));
+    save_song(&mut s, "d2");
+    assert_eq!(s.downloads.singles().len(), 2);
+    let _ = s.update(Message::Downloads(DownloadMsg::RemoveSongs));
+    assert!(s.downloads.singles().is_empty());
+    assert!(s.downloads.is_saved("d1") && !s.downloads.has_song("d2"));
+    assert_eq!(files(&s).len(), 1);
+}
+
+#[test]
+fn a_double_click_on_clear_all_removes_nothing() {
+    let mut s = test_state();
+    save_song(&mut s, "d1");
+    let everything = DownloadGroup::Everything;
+    let confirm = Message::Downloads(DownloadMsg::Confirm(everything));
+    let _ = s.update(confirm.clone());
+    assert!(s.downloads.is_saved("d1"), "never asked");
+    let _ = s.update(Message::Downloads(DownloadMsg::Ask(Some(everything))));
+    let _ = s.update(confirm.clone());
+    assert!(s.downloads.is_saved("d1"), "too soon");
+    std::thread::sleep(CONFIRM_AFTER);
+    let _ = s.update(confirm);
+    assert!(!s.downloads.has_song("d1"));
 }
 
 #[test]

@@ -270,6 +270,12 @@ pub(crate) fn default_dir(library_path: &str) -> PathBuf {
     path.with_file_name(name)
 }
 
+/// Free bytes on the disk of `dir`, which may not exist yet.
+pub(crate) fn free_space(dir: &Path) -> Option<u64> {
+    let there = dir.ancestors().find(|d| d.is_dir())?;
+    fs4::available_space(there).ok()
+}
+
 /// "1.2 GB", as file managers write it.
 pub(crate) fn size_text(bytes: u64) -> String {
     let b = bytes as f64;

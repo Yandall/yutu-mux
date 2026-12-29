@@ -570,8 +570,11 @@ impl Language {
     pub fn storage_used(self) -> String {
         self.tr("storage-used")
     }
-    pub fn hide_downloads(self) -> String {
-        self.tr("hide-downloads")
+    pub fn storage_free(self) -> String {
+        self.tr("storage-free")
+    }
+    pub fn show_less(self) -> String {
+        self.tr("show-less")
     }
     pub fn remove_all_downloads(self) -> String {
         self.tr("remove-all-downloads")
@@ -579,14 +582,8 @@ impl Language {
     pub fn remove_all_videos(self) -> String {
         self.tr("remove-all-videos")
     }
-    pub fn remove_all_downloads_ask(self) -> String {
-        self.tr("remove-all-downloads-ask")
-    }
-    pub fn remove_all_videos_ask(self) -> String {
-        self.tr("remove-all-videos-ask")
-    }
-    pub fn remove_word(self) -> String {
-        self.tr("remove-word")
+    pub fn confirm_word(self) -> String {
+        self.tr("confirm-word")
     }
     pub fn fail_download_folder(self) -> String {
         self.tr("fail-download-folder")

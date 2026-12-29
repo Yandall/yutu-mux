@@ -45,9 +45,13 @@ this area. Code: `yutu_core::downloads` (rows),
   without a video is asked once, and again when the switch turns on. The
   player uses the file unless a higher quality is picked.
 - **Settings, Downloads** (`download_settings.rs`): folder, playlist and
-  video switches, space by songs, videos and lyrics, and removal of
-  everything, all videos (turns the switch off, or they would come back)
-  or one playlist, album or song (listed only after Show all).
+  video switches, and a bar of songs, videos and lyrics against the free
+  space of the folder's disk (`free_space`, read when Settings opens and
+  when downloads change). Clear all and Delete videos (which turns the
+  switch off, or they would come back) turn into Confirm in place;
+  presses in its first half second are ignored (double clicks). Show all
+  opens the list: playlists and albums, then the songs saved by
+  themselves under one Songs row that opens too.
 - **Downloads playlist** (`__downloaded`) is virtual, latest first,
   shown while something is saved and the Settings, Downloads switch
   (`downloaded_playlist` pref) is on. It can't be renamed, deleted,

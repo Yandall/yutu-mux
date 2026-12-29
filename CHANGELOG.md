@@ -18,8 +18,8 @@
   Saved playlists stay up to date and show an icon in their header (#266).
 - Downloads playlist: every saved song in one automatic playlist (#266).
 - Settings, Downloads: change the download folder (one folder per
-  playlist and album), save music videos too, see the space used and
-  remove everything, all videos or single items (#266).
+  playlist and album), save music videos too, see the space used and free,
+  and clear everything, the videos or single items (#266).
 - Library: a new sidebar page with your playlists, songs, albums and
   artists, and a Downloads tab (#266).
 - Number keys jump through the song: `0` goes to the start, `5` to 50%,

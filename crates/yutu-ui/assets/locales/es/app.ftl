@@ -149,7 +149,11 @@ searching-for = Buscando en YouTube Music “{ $q }”…
 suggest-hint = Resultados principales: Enter para ver todos los resultados
 link-hint = De tu enlace: Enter para reproducir
 link-hint-open = De tu enlace: Enter para abrir
-link-songs = { $n } canciones
+link-songs =
+    { $n ->
+        [one] { $n } canción
+       *[other] { $n } canciones
+    }
 playlist-sub-detail = Lista · { $detail }
 artist-search-hint = Artistas: Enter para abrir el primero
 link-not-found = No se encontró nada para este enlace
@@ -464,12 +468,11 @@ download-folder-missing = Esta carpeta no está disponible ahora.
 download-videos = Descargar videos
 download-videos-hint = También guarda el video musical de cada canción que tenga uno.
 storage-used = Espacio usado
-hide-downloads = Ocultar lista
-remove-all-downloads = Eliminar todo
-remove-all-videos = Eliminar todos los videos
-remove-all-downloads-ask = ¿Eliminar todas las descargas de este dispositivo?
-remove-all-videos-ask = ¿Eliminar todos los videos descargados de este dispositivo?
-remove-word = Eliminar
+storage-free = Libre
+show-less = Mostrar menos
+remove-all-downloads = Borrar todo
+remove-all-videos = Eliminar videos
+confirm-word = Confirmar
 downloads-progress = Descargando { $done } de { $total }
 downloads-saved = Guardada en este dispositivo
 discord-presence-label = Mostrar en Discord

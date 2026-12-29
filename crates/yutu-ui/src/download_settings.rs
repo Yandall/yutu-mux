@@ -8,6 +8,9 @@ use crate::downloads::{DownloadGroup, DownloadMsg};
 
 /// Rows the list of downloads grows by.
 const LIST_PAGE: usize = 30;
+/// The folder's path keeps at least this much beside its buttons.
+const FOLDER_MIN_W: f32 = 180.0;
+const STORAGE_BAR_H: f32 = 10.0;
 
 fn hint(label: String) -> iced::Element<'static, Message> {
     iced::widget::text(label)
@@ -34,10 +37,98 @@ fn pills(items: Vec<iced::Element<'_, Message>>) -> iced::Element<'_, Message> {
         .into()
 }
 
+/// Parts of the bar, out of 1000: every kind in use keeps a visible
+/// sliver, however large the disk.
+fn storage_parts(kinds: &[u64], free: u64) -> (Vec<u16>, u16) {
+    const WHOLE: u16 = 1000;
+    const SLIVER: u16 = 8;
+    let total = kinds.iter().sum::<u64>() + free;
+    let parts: Vec<u16> = kinds
+        .iter()
+        .map(|&bytes| match bytes {
+            0 => 0,
+            _ => ((bytes as f64 / total as f64 * f64::from(WHOLE)) as u16).max(SLIVER),
+        })
+        .collect();
+    let rest = match free {
+        0 => 0,
+        _ => WHOLE.saturating_sub(parts.iter().sum()).max(SLIVER),
+    };
+    (parts, rest)
+}
+
+/// What the downloads use, filling up the space they could.
+fn storage_bar(
+    kinds: &[(String, u64, iced::Color)],
+    free: Option<u64>,
+) -> iced::Element<'static, Message> {
+    use iced::widget::{container, Row, Space};
+    let bytes: Vec<u64> = kinds.iter().map(|(_, b, _)| *b).collect();
+    let (parts, rest) = storage_parts(&bytes, free.unwrap_or(0));
+    let mut bar = Row::new().spacing(1).height(iced::Fill);
+    for (part, (_, _, color)) in parts.into_iter().zip(kinds) {
+        if part > 0 {
+            let color = *color;
+            bar = bar.push(
+                container(Space::new())
+                    .width(iced::Length::FillPortion(part))
+                    .height(iced::Fill)
+                    .style(move |_| container::Style::default().background(color)),
+            );
+        }
+    }
+    if rest > 0 {
+        bar = bar.push(Space::new().width(iced::Length::FillPortion(rest)));
+    }
+    container(bar)
+        .width(iced::Fill)
+        .height(STORAGE_BAR_H)
+        .style(|_| container::Style::default().background(tk().surface_active))
+        .into()
+}
+
+/// The bar's colors with their sizes.
+fn storage_legend(
+    kinds: Vec<(String, u64, iced::Color)>,
+    free: Option<(String, u64)>,
+) -> iced::Element<'static, Message> {
+    use iced::widget::{container, row, text, Space};
+    kinds
+        .into_iter()
+        .chain(free.map(|(label, bytes)| (label, bytes, tk().surface_active)))
+        .map(|(label, bytes, color)| {
+            row![
+                container(Space::new().width(8).height(8)).style(move |_| {
+                    container::Style {
+                        border: iced::Border {
+                            color: tk().outline_strong,
+                            width: 1.0,
+                            radius: 4.0.into(),
+                        },
+                        ..container::Style::default().background(color)
+                    }
+                }),
+                text(format!("{label} {}", size_text(bytes)))
+                    .size(12)
+                    .color(tk().text_muted)
+                    .wrapping(text::Wrapping::None),
+            ]
+            .spacing(6)
+            .align_y(iced::alignment::Vertical::Center)
+            .into()
+        })
+        .collect::<iced::widget::Row<'static, Message>>()
+        .spacing(16)
+        .wrap()
+        .vertical_spacing(4)
+        .into()
+}
+
 impl AppState {
-    /// The folder, with Open and Change.
+    /// The folder, with Open and Change beside it (below it when there
+    /// is no room).
     pub(crate) fn download_folder_setting(&self) -> iced::Element<'_, Message> {
-        use iced::widget::{column, text};
+        use iced::widget::{column, row, text};
         let l = self.language;
         let d = &self.downloads;
         let mut block = column![
@@ -47,26 +138,39 @@ impl AppState {
                 .color(tk().text_muted)
                 .wrapping(text::Wrapping::Glyph),
         ]
-        .spacing(6);
+        .spacing(6)
+        .width(iced::Fill);
         if d.is_moving() {
-            block = block.push(hint(l.moving_downloads()));
-            return block.into();
+            return block.push(hint(l.moving_downloads())).into();
         }
         if !d.available {
             block = block.push(hint(l.download_folder_missing()));
         }
         let act = |msg| Message::Downloads(msg);
-        let mut buttons = vec![pill(l.open_folder(), Some(act(DownloadMsg::OpenFolder)))];
+        let mut labels = vec![(l.open_folder(), DownloadMsg::OpenFolder)];
         if cfg!(feature = "file-picker") {
-            buttons.push(pill(l.change_folder(), Some(act(DownloadMsg::PickFolder))));
+            labels.push((l.change_folder(), DownloadMsg::PickFolder));
         }
         if !d.is_default_dir() {
-            buttons.push(pill(
-                l.default_folder(),
-                Some(act(DownloadMsg::ResetFolder)),
-            ));
+            labels.push((l.default_folder(), DownloadMsg::ResetFolder));
         }
-        block.push(pills(buttons)).into()
+        let buttons_w: f32 = labels
+            .iter()
+            .map(|(label, _)| button_text_width(label, 12.0) + 2.0 * 16.0 + 8.0)
+            .sum();
+        let buttons = labels
+            .into_iter()
+            .map(|(label, msg)| pill(label, Some(act(msg))))
+            .collect();
+        let block = if self.settings_body_w().min(SETTINGS_INPUT_W) - buttons_w >= FOLDER_MIN_W {
+            row![block, iced::widget::Row::with_children(buttons).spacing(8)]
+                .spacing(8)
+                .align_y(iced::alignment::Vertical::Center)
+                .into()
+        } else {
+            block.push(pills(buttons)).into()
+        };
+        settings_input(block)
     }
 
     pub(crate) fn downloaded_playlist_setting(&self) -> iced::Element<'_, Message> {
@@ -95,101 +199,128 @@ impl AppState {
         .into()
     }
 
-    /// Space by kind, and the ways to free it.
+    /// Space by kind beside the free space, and the ways to free it.
     pub(crate) fn download_storage_setting(&self) -> iced::Element<'_, Message> {
-        use iced::widget::{column, row, text};
+        use iced::widget::{button, column, row, text};
         use iced::Fill;
         let l = self.language;
         let d = &self.downloads;
         let (songs, videos) = d.used();
         let lyrics = d.lyrics_bytes;
-        let line = |label: String, bytes: u64| {
-            row![
-                text(label).size(13).color(tk().text_muted).width(Fill),
-                text(size_text(bytes)).size(13),
-            ]
-        };
-        let mut sizes = column![
+        let mut kinds = vec![(l.filter_songs(), songs, tk().accent)];
+        if download_videos::AVAILABLE {
+            kinds.push((l.filter_videos(), videos, storage_video_color()));
+        }
+        kinds.push((l.lyrics_section(), lyrics, tk().text_muted));
+        let usage = column![
             row![
                 text(l.storage_used()).size(13).width(Fill),
                 text(size_text(songs + videos + lyrics)).size(13),
             ],
-            line(l.filter_songs(), songs),
+            storage_bar(&kinds, d.free_bytes),
+            storage_legend(kinds, d.free_bytes.map(|free| (l.storage_free(), free))),
         ]
-        .spacing(6);
-        if download_videos::AVAILABLE {
-            sizes = sizes.push(line(l.filter_videos(), videos));
-        }
-        sizes = sizes.push(line(l.lyrics_section(), lyrics));
-        let mut block = column![settings_input(sizes.into())].spacing(12);
+        .spacing(8);
+        let mut block = column![settings_input(usage.into())].spacing(12);
         if d.collections.is_empty() && d.singles().is_empty() {
             return block.into();
         }
-        let act = |msg| (!d.busy()).then_some(Message::Downloads(msg));
-        if let Some(group) = d.asking {
-            let ask = match group {
-                DownloadGroup::Videos => l.remove_all_videos_ask(),
-                DownloadGroup::Everything => l.remove_all_downloads_ask(),
-            };
-            block = block.push(text(ask).size(13)).push(pills(vec![
-                pill(l.new_playlist_cancel(), act(DownloadMsg::Ask(None))),
-                iced::widget::button(pill_label(l.remove_word()))
-                    .style(accent_button)
-                    .on_press_maybe(act(DownloadMsg::RemoveAll(group)))
-                    .padding([12, 16])
-                    .height(iced::Length::Fixed(PILL_H))
-                    .into(),
-            ]));
-            return block.into();
-        }
-        let mut buttons = vec![
-            pill(
-                if d.listed {
-                    l.hide_downloads()
-                } else {
-                    l.show_all()
-                },
-                Some(Message::Downloads(DownloadMsg::List(!d.listed))),
-            ),
-            pill(
-                l.remove_all_downloads(),
-                act(DownloadMsg::Ask(Some(DownloadGroup::Everything))),
-            ),
-        ];
+        let mut buttons = Vec::new();
         if videos > 0 {
-            buttons.push(pill(
-                l.remove_all_videos(),
-                act(DownloadMsg::Ask(Some(DownloadGroup::Videos))),
-            ));
+            self.push_removal(&mut buttons, l.remove_all_videos(), DownloadGroup::Videos);
         }
-        block = block.push(pills(buttons));
+        self.push_removal(
+            &mut buttons,
+            l.remove_all_downloads(),
+            DownloadGroup::Everything,
+        );
+        let caret = if d.listed {
+            "chevron-up"
+        } else {
+            "chevron-down"
+        };
+        let label = if d.listed {
+            l.show_less()
+        } else {
+            l.show_all()
+        };
+        block = block.push(pills(buttons)).push(
+            button(
+                row![
+                    text(label).size(13).wrapping(text::Wrapping::None),
+                    btn_icon(caret, 14.0, tk().text_muted),
+                ]
+                .spacing(6)
+                .align_y(iced::alignment::Vertical::Center),
+            )
+            .style(row_click)
+            .on_press(Message::Downloads(DownloadMsg::List(!d.listed)))
+            .padding([4, 0]),
+        );
         if d.listed {
             block = block.push(settings_input(self.download_list()));
         }
         block.into()
     }
 
-    /// Every playlist, album and single song, each with its size and a
-    /// button to remove it.
+    /// A removal button; once pressed, its confirmation and a way out.
+    fn push_removal(
+        &self,
+        buttons: &mut Vec<iced::Element<'_, Message>>,
+        label: String,
+        group: DownloadGroup,
+    ) {
+        let d = &self.downloads;
+        let act = |msg| (!d.busy()).then_some(Message::Downloads(msg));
+        let asked = d.asking == Some(group);
+        let (label, msg) = if asked {
+            (self.language.confirm_word(), DownloadMsg::Confirm(group))
+        } else {
+            (label, DownloadMsg::Ask(Some(group)))
+        };
+        buttons.push(
+            iced::widget::button(pill_label(label))
+                .style(if asked {
+                    danger_filled_button
+                } else {
+                    danger_button
+                })
+                .on_press_maybe(act(msg))
+                .padding([12, 16])
+                .height(iced::Length::Fixed(PILL_H))
+                .into(),
+        );
+        if asked {
+            buttons.push(pill(
+                self.language.new_playlist_cancel(),
+                Some(Message::Downloads(DownloadMsg::Ask(None))),
+            ));
+        }
+    }
+
+    /// Every playlist and album, then the songs saved by themselves
+    /// under one row that opens; each with its size and a button to
+    /// remove it.
     fn download_list(&self) -> iced::Element<'_, Message> {
         use iced::widget::{button, column, row, text};
         use iced::Fill;
         let d = &self.downloads;
-        let shown = d.list_pages * LIST_PAGE;
         let singles = d.singles();
-        let total = d.collections.len() + singles.len();
-        let entry = |title: String, sub: String, bytes: u64, remove: DownloadMsg| {
+        let lines = |title: String, sub: String, bytes: u64| {
+            column![
+                text(title).size(13).wrapping(text::Wrapping::None),
+                text(format!("{sub} · {}", size_text(bytes)))
+                    .size(12)
+                    .color(tk().text_muted)
+                    .wrapping(text::Wrapping::None),
+            ]
+            .spacing(2)
+            .width(Fill)
+            .clip(true)
+        };
+        let entry = |label: iced::Element<'static, Message>, remove: DownloadMsg| {
             row![
-                column![
-                    text(title).size(13).wrapping(text::Wrapping::None),
-                    text(format!("{sub} · {}", size_text(bytes)))
-                        .size(12)
-                        .color(tk().text_muted)
-                        .wrapping(text::Wrapping::None),
-                ]
-                .spacing(2)
-                .width(Fill)
-                .clip(true),
+                label,
                 button(btn_icon("trash", 14.0, tk().text_muted))
                     .style(icon_hover)
                     .on_press_maybe((!d.busy()).then_some(Message::Downloads(remove)))
@@ -199,36 +330,67 @@ impl AppState {
             .align_y(iced::alignment::Vertical::Center)
             .into()
         };
+        let shown = d.list_pages * LIST_PAGE;
+        let mut total = d.collections.len();
         let mut rows: Vec<iced::Element<'_, Message>> = d
             .collections
             .iter()
             .take(shown)
             .map(|c| {
-                let count = c.track_ids.len();
                 let sub = match c.kind {
                     yutu_core::OfflineKind::Album if !c.subtitle.is_empty() => c.subtitle.clone(),
-                    _ => self.language.playlist_sub(count),
+                    _ => self.language.playlist_sub(c.track_ids.len()),
                 };
                 entry(
-                    c.title.clone(),
-                    sub,
-                    d.used_by(&c.track_ids),
+                    lines(c.title.clone(), sub, d.used_by(&c.track_ids)).into(),
                     DownloadMsg::RemoveCollection(c.id.clone()),
                 )
             })
             .collect();
-        let left = shown.saturating_sub(d.collections.len());
-        rows.extend(singles.into_iter().take(left).map(|r| {
-            let (title, artist) = self
-                .find_track(&r.id)
-                .map_or_else(|| (r.id.clone(), String::new()), |t| (t.title, t.artist));
-            entry(
-                title,
-                artist,
-                d.used_by([&r.id]),
-                DownloadMsg::RemoveSong(r.id.clone()),
-            )
-        }));
+        if !singles.is_empty() {
+            total += 1;
+            if total <= shown {
+                let bytes = d.used_by(singles.iter().map(|r| &r.id));
+                let caret = if d.songs_open {
+                    "chevron-up"
+                } else {
+                    "chevron-down"
+                };
+                let label = button(
+                    row![
+                        lines(
+                            self.language.filter_songs(),
+                            self.language.song_count(singles.len()),
+                            bytes,
+                        ),
+                        btn_icon(caret, 14.0, tk().text_muted),
+                    ]
+                    .spacing(8)
+                    .align_y(iced::alignment::Vertical::Center),
+                )
+                .style(row_click)
+                .on_press(Message::Downloads(DownloadMsg::ListSongs(!d.songs_open)))
+                .padding(0)
+                .width(Fill);
+                rows.push(entry(label.into(), DownloadMsg::RemoveSongs));
+            }
+            if d.songs_open {
+                let left = shown.saturating_sub(total);
+                total += singles.len();
+                rows.extend(singles.into_iter().take(left).map(|r| {
+                    let (title, artist) = self
+                        .find_track(&r.id)
+                        .map_or_else(|| (r.id.clone(), String::new()), |t| (t.title, t.artist));
+                    let label = lines(title, artist, d.used_by([&r.id]));
+                    iced::widget::container(entry(
+                        label.into(),
+                        DownloadMsg::RemoveSong(r.id.clone()),
+                    ))
+                    .padding(iced::Padding::ZERO.left(16))
+                    .into()
+                }));
+            }
+        }
         if total > shown {
             rows.push(pill(
                 self.language.show_more_count(total - shown),
@@ -236,5 +398,21 @@ impl AppState {
             ));
         }
         column(rows).spacing(8).into()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn storage_bar_shows_small_downloads_on_a_large_disk() {
+        let (parts, free) = storage_parts(&[175_000_000, 0, 135_000], 500_000_000_000);
+        assert!(parts[0] > 0 && parts[1] == 0 && parts[2] > 0);
+        assert!(free > 950);
+        // No free space known or left: the downloads fill it.
+        let (parts, free) = storage_parts(&[300, 100], 0);
+        assert_eq!((parts, free), (vec![750, 250], 0));
+        assert_eq!(storage_parts(&[0, 0], 0), (vec![0, 0], 0));
     }
 }
