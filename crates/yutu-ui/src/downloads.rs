@@ -2,9 +2,11 @@
 //!
 //! Rules:
 //! - Rows live in the library database (`yutu_core::downloads`), files
-//!   in `downloads/` beside it: `audio/<id>.<m4a|webm>`, `art/` for
-//!   covers. Lyrics of every provider go to `lyrics_cache`, where a
-//!   saved song's rows never expire.
+//!   in the downloads folder (`download_files.rs` lays it out; the user
+//!   can move it). Lyrics of every provider go to `lyrics_cache`, where
+//!   a saved song's rows never expire.
+//! - While the folder moves, or its disk is not there, nothing is
+//!   fetched, deleted or forgotten; songs stream meanwhile.
 //! - A song is wanted while it was downloaded by itself or is listed by
 //!   a saved collection. One reconcile step does everything: wanted but
 //!   missing songs download (two at a time), saved but unwanted ones
@@ -14,7 +16,7 @@
 //!   A list that left the library keeps its last known songs.
 //! - A saved song always plays from its file, on every output. A missing
 //!   or broken file falls back to streaming.
-//! - "Downloaded" is a virtual playlist like Favorites: every saved
+//! - "Downloads" is a virtual playlist like Favorites: every saved
 //!   song, shown while the setting is on and something is saved.
 
 use std::collections::{HashMap, HashSet};
@@ -22,9 +24,11 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use super::*;
+use crate::download_files::{self, Slot, INCOMING};
+use crate::download_videos;
 use yutu_core::{
     Album, LibraryStore, LyricsProvider, LyricsResult, OfflineCollection, OfflineKind,
-    OfflineTrack, Playlist, PlaylistHit, Track,
+    OfflineTrack, OfflineVideo, Playlist, PlaylistHit, Track,
 };
 
 /// Songs downloading at once.
@@ -33,7 +37,9 @@ const PARALLEL: usize = 2;
 const RETRY_SECS: [u64; 4] = [30, 120, 900, 3600];
 /// Lyrics never hold a finished song back longer than this.
 const LYRICS_WAIT: Duration = Duration::from_secs(45);
-/// Pref of the Downloaded playlist switch (on unless "0").
+/// Pref of the picked folder (empty: the default one).
+const DIR_PREF: &str = "downloads_dir";
+/// Pref of the Downloads playlist switch (on unless "0").
 const SHOW_PREF: &str = "downloaded_playlist";
 
 /// Lyrics found for a song, by provider.
@@ -47,14 +53,46 @@ pub enum DownloadMsg {
     RemoveSong(String),
     /// Forget a saved playlist or album (its collection id).
     RemoveCollection(String),
-    /// The Downloaded playlist switch.
+    /// The Downloads playlist switch.
     ShowPlaylist(bool),
+    /// Show the downloads folder in the file manager.
+    OpenFolder,
+    /// The system folder picker.
+    PickFolder,
+    /// A folder was picked (`None`: cancelled).
+    FolderPicked(Option<PathBuf>),
+    /// Back to the default folder.
+    ResetFolder,
+    /// The move to a new folder ended: new paths by old ones.
+    Moved {
+        to: PathBuf,
+        result: Result<Vec<(String, String)>, String>,
+    },
+    /// Save music videos too.
+    Videos(bool),
+    VideoLanded {
+        id: String,
+        result: Result<Option<OfflineVideo>, String>,
+    },
+    /// Ask before removing many (`None`: never mind).
+    Ask(Option<DownloadGroup>),
+    RemoveAll(DownloadGroup),
+    /// Show the list of downloads in Settings, and more of it.
+    List(bool),
+    ListMore,
     /// A song's download ended: its file name and size.
     Landed {
         id: String,
         audio: Result<(String, u64), String>,
         lyrics: FoundLyrics,
     },
+}
+
+/// Downloads removed together.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DownloadGroup {
+    Videos,
+    Everything,
 }
 
 /// How much of a collection is on this device.
@@ -66,8 +104,24 @@ pub(crate) enum SavedState {
 }
 
 pub(crate) struct Downloads {
-    /// `downloads/` beside the library database.
+    /// The downloads folder.
     pub(crate) dir: PathBuf,
+    default_dir: PathBuf,
+    /// The folder is there (its disk may be unplugged).
+    pub(crate) available: bool,
+    /// Moving to this folder.
+    pub(crate) moving: Option<PathBuf>,
+    /// Picked while songs were on their way: moves once they landed.
+    move_next: Option<PathBuf>,
+    /// Save music videos too (`download_videos.rs`).
+    pub(crate) videos_on: bool,
+    pub(crate) video_active: Option<String>,
+    pub(crate) lyrics_bytes: u64,
+    /// Settings: what a removal is being asked for, the list of
+    /// downloads and how much of it shows.
+    pub(crate) asking: Option<DownloadGroup>,
+    pub(crate) listed: bool,
+    pub(crate) list_pages: usize,
     rows: HashMap<String, OfflineTrack>,
     /// Songs with a file, oldest first.
     saved: Vec<String>,
@@ -81,15 +135,19 @@ pub(crate) struct Downloads {
 
 impl Downloads {
     pub(crate) fn new(library_path: &str) -> Self {
-        let path = Path::new(library_path);
-        // Another database in the same folder never shares files.
-        let name = match path.file_stem().and_then(|s| s.to_str()) {
-            Some("library") | None => "downloads".to_string(),
-            Some(stem) => format!("{stem}-downloads"),
-        };
-        let dir = path.with_file_name(name);
+        let dir = download_files::default_dir(library_path);
         Self {
+            default_dir: dir.clone(),
             dir,
+            available: true,
+            moving: None,
+            move_next: None,
+            videos_on: false,
+            video_active: None,
+            lyrics_bytes: 0,
+            asking: None,
+            listed: false,
+            list_pages: 1,
             rows: HashMap::new(),
             saved: Vec::new(),
             collections: Vec::new(),
@@ -100,8 +158,101 @@ impl Downloads {
         }
     }
 
-    fn audio_dir(&self) -> PathBuf {
-        self.dir.join("audio")
+    fn incoming(&self) -> PathBuf {
+        self.dir.join(INCOMING)
+    }
+
+    pub(crate) fn is_default_dir(&self) -> bool {
+        self.dir == self.default_dir
+    }
+
+    /// The folder can be used: the default one is made on demand, a
+    /// picked one must be there (never recreated on an empty mount).
+    fn there(&self) -> bool {
+        self.is_default_dir() || self.dir.is_dir()
+    }
+
+    /// Moving, or about to.
+    pub(crate) fn is_moving(&self) -> bool {
+        self.moving.is_some() || self.move_next.is_some()
+    }
+
+    /// Files must stay as they are for now.
+    pub(crate) fn busy(&self) -> bool {
+        self.moving.is_some() || !self.available
+    }
+
+    pub(crate) fn lacks_video(&self, id: &str) -> bool {
+        self.rows
+            .get(id)
+            .is_some_and(|r| !r.file.is_empty() && r.video.is_none() && !r.video_checked)
+    }
+
+    pub(crate) fn video(&self, id: &str) -> Option<&OfflineVideo> {
+        self.rows.get(id)?.video.as_ref()
+    }
+
+    pub(crate) fn set_video(&mut self, id: &str, video: Option<OfflineVideo>) {
+        if let Some(row) = self.rows.get_mut(id) {
+            row.video = video;
+            row.video_checked = true;
+        }
+        self.failed.remove(&download_videos::fail_key(id));
+    }
+
+    /// Songs known to have no video, to be asked again.
+    pub(crate) fn forget_missing_videos(&mut self) -> Vec<String> {
+        self.settled = false;
+        self.failed.retain(|key, _| !key.starts_with("video:"));
+        self.rows
+            .values_mut()
+            .filter(|r| r.video_checked && r.video.is_none())
+            .map(|r| {
+                r.video_checked = false;
+                r.id.clone()
+            })
+            .collect()
+    }
+
+    /// Forget every video: the songs that had one and the files.
+    pub(crate) fn take_videos(&mut self) -> (Vec<String>, Vec<String>) {
+        self.rows
+            .values_mut()
+            .filter_map(|r| {
+                r.video_checked = false;
+                r.video.take().map(|v| (r.id.clone(), v.file))
+            })
+            .unzip()
+    }
+
+    pub(crate) fn fail(&mut self, key: String, now: Instant) -> usize {
+        let tries = self.failed.get(&key).map_or(0, |(n, _)| *n) + 1;
+        self.failed.insert(key, (tries, now));
+        tries
+    }
+
+    /// Bytes of songs and of videos.
+    pub(crate) fn used(&self) -> (u64, u64) {
+        self.rows.values().fold((0, 0), |(songs, videos), r| {
+            let video = r.video.as_ref().map_or(0, |v| v.bytes);
+            (songs + r.bytes, videos + video)
+        })
+    }
+
+    /// Bytes of these songs, videos included.
+    pub(crate) fn used_by<'a>(&self, ids: impl IntoIterator<Item = &'a String>) -> u64 {
+        let ids: HashSet<&String> = ids.into_iter().collect();
+        ids.into_iter()
+            .filter_map(|id| self.rows.get(id))
+            .map(|r| r.bytes + r.video.as_ref().map_or(0, |v| v.bytes))
+            .sum()
+    }
+
+    /// Songs downloaded by themselves, newest first.
+    pub(crate) fn singles(&self) -> Vec<&OfflineTrack> {
+        let mut out: Vec<&OfflineTrack> = self.rows.values().filter(|r| r.single).collect();
+        out.sort_by(|a, b| (b.saved_at, &b.id).cmp(&(a.saved_at, &a.id)));
+        out
     }
 
     /// Songs that should be on this device, in download order.
@@ -154,7 +305,7 @@ impl Downloads {
         }
     }
 
-    fn cooling(&self, id: &str, now: Instant) -> bool {
+    pub(crate) fn cooling(&self, id: &str, now: Instant) -> bool {
         self.failed.get(id).is_some_and(|(tries, at)| {
             let wait = RETRY_SECS[tries.saturating_sub(1).min(RETRY_SECS.len() - 1)];
             now.saturating_duration_since(*at).as_secs() < wait
@@ -163,7 +314,7 @@ impl Downloads {
 }
 
 /// Container by its first bytes: only what the resolver hands out.
-fn audio_ext(bytes: &[u8]) -> Option<&'static str> {
+pub(crate) fn audio_ext(bytes: &[u8]) -> Option<&'static str> {
     if bytes.get(4..8) == Some(b"ftyp") {
         Some("m4a")
     } else if bytes.starts_with(&[0x1A, 0x45, 0xDF, 0xA3]) {
@@ -173,20 +324,17 @@ fn audio_ext(bytes: &[u8]) -> Option<&'static str> {
     }
 }
 
-/// Write a song into `dir` (whole or not at all): file name and size.
+/// Write a song into the incoming folder: file name and size.
 fn store_audio(dir: &Path, id: &str, bytes: &[u8]) -> Result<(String, u64), String> {
     let ext = audio_ext(bytes).ok_or("the server sent no audio")?;
     let name = format!("{}.{ext}", sanitize_filename(id));
-    let part = dir.join(format!("{name}.part"));
-    let write = || -> std::io::Result<()> {
-        std::fs::create_dir_all(dir)?;
-        std::fs::write(&part, bytes)?;
-        std::fs::rename(&part, dir.join(&name))
-    };
-    write().map_err(|e| {
-        let _ = std::fs::remove_file(&part);
-        e.to_string()
-    })?;
+    let path = dir.join(&name);
+    std::fs::create_dir_all(dir)
+        .and_then(|()| std::fs::write(&path, bytes))
+        .map_err(|e| {
+            let _ = std::fs::remove_file(&path);
+            e.to_string()
+        })?;
     Ok((name, bytes.len() as u64))
 }
 
@@ -246,9 +394,9 @@ async fn fetch_lyrics(track: Track, providers: Vec<LyricsProvider>) -> FoundLyri
 }
 
 impl AppState {
-    /// Virtual Downloaded playlist id (never stored, like Favorites).
+    /// Virtual Downloads playlist id (never stored, like Favorites).
     pub(crate) const DOWNLOADED_ID: &'static str = "__downloaded";
-    pub(crate) const DOWNLOADED_TITLE: &'static str = "Downloaded";
+    pub(crate) const DOWNLOADED_TITLE: &'static str = "Downloads";
 
     /// A built-in list: no rename, delete, sync or manual adds.
     pub(crate) fn is_builtin_playlist(id: &str) -> bool {
@@ -278,48 +426,361 @@ impl AppState {
                 }
                 iced::Task::none()
             }
-            DownloadMsg::Landed { id, audio, lyrics } => self.download_landed(id, audio, lyrics),
+            DownloadMsg::Landed { id, audio, lyrics } => {
+                let task = self.download_landed(id, audio, lyrics);
+                iced::Task::batch([task, self.start_queued_move()])
+            }
+            DownloadMsg::OpenFolder => {
+                let dir = &self.downloads.dir;
+                let made = if self.downloads.is_default_dir() {
+                    std::fs::create_dir_all(dir)
+                } else {
+                    Ok(())
+                };
+                if let Err(e) = made.and_then(|()| open::that_detached(dir)) {
+                    self.folder_failed(&e.to_string());
+                }
+                iced::Task::none()
+            }
+            DownloadMsg::PickFolder => Self::pick_folder_task(),
+            DownloadMsg::FolderPicked(picked) => match picked {
+                Some(to) => self.move_downloads(to),
+                None => iced::Task::none(),
+            },
+            DownloadMsg::ResetFolder => self.move_downloads(self.downloads.default_dir.clone()),
+            DownloadMsg::Moved { to, result } => self.downloads_moved(to, result),
+            DownloadMsg::Videos(on) => self.set_download_videos(on),
+            DownloadMsg::VideoLanded { id, result } => {
+                let task = self.video_landed(id, result);
+                iced::Task::batch([task, self.start_queued_move()])
+            }
+            DownloadMsg::Ask(group) => {
+                self.downloads.asking = group;
+                iced::Task::none()
+            }
+            DownloadMsg::RemoveAll(group) => {
+                self.downloads.asking = None;
+                match group {
+                    DownloadGroup::Videos => self.remove_saved_videos(),
+                    DownloadGroup::Everything => self.remove_all_downloads(),
+                }
+                iced::Task::none()
+            }
+            DownloadMsg::List(on) => {
+                self.downloads.listed = on;
+                self.downloads.list_pages = 1;
+                iced::Task::none()
+            }
+            DownloadMsg::ListMore => {
+                self.downloads.list_pages += 1;
+                iced::Task::none()
+            }
         }
     }
 
-    /// Read what is saved (startup, after the catalog seed). Rows whose
-    /// file is gone download again; files no row knows are deleted.
+    /// Read what is saved (startup, after the catalog seed).
     pub(crate) fn load_downloads(&mut self) {
         let Ok(store) = LibraryStore::open(&self.library_path) else {
             return;
         };
-        self.downloads.show_playlist =
-            store.get_pref(SHOW_PREF).unwrap_or(None).as_deref() != Some("0");
+        let pref = |key: &str| store.get_pref(key).unwrap_or(None);
+        let d = &mut self.downloads;
+        d.show_playlist = pref(SHOW_PREF).as_deref() != Some("0");
+        d.videos_on = download_videos::AVAILABLE
+            && pref(download_videos::VIDEOS_PREF).as_deref() == Some("1");
+        if let Some(dir) = pref(DIR_PREF).filter(|dir| !dir.is_empty()) {
+            d.dir = PathBuf::from(dir);
+        }
         let (Ok(rows), Ok(collections)) = (store.offline_tracks(), store.offline_collections())
         else {
             return;
         };
-        let dir = self.downloads.audio_dir();
-        let mut on_disk: HashSet<String> = std::fs::read_dir(&dir)
-            .into_iter()
-            .flatten()
-            .filter_map(|e| e.ok()?.file_name().into_string().ok())
+        d.saved = rows
+            .iter()
+            .filter(|r| !r.file.is_empty())
+            .map(|r| r.id.clone())
             .collect();
-        let d = &mut self.downloads;
-        for mut row in rows {
-            if !row.file.is_empty() && !on_disk.remove(&row.file) {
-                row.file.clear();
-                row.bytes = 0;
-            }
-            if !row.file.is_empty() {
-                d.saved.push(row.id.clone());
-            }
-            d.rows.insert(row.id.clone(), row);
-        }
+        d.rows = rows.into_iter().map(|r| (r.id.clone(), r)).collect();
         d.collections = collections;
-        d.settled = false;
-        for orphan in on_disk {
-            let _ = std::fs::remove_file(dir.join(orphan));
+        d.available = d.there();
+        if d.available {
+            self.check_download_files();
         }
-        self.drop_unwanted_downloads();
+        self.count_lyrics();
         for c in self.downloads.collections.clone() {
             self.register_saved_collection(&c);
         }
+    }
+
+    /// Compare the rows with the folder (at launch, and when its disk
+    /// comes back): songs whose file is gone download again.
+    fn check_download_files(&mut self) {
+        let d = &mut self.downloads;
+        if d.active.is_empty() && d.video_active.is_none() {
+            let _ = std::fs::remove_dir_all(d.incoming());
+        }
+        let root = d.dir.clone();
+        let there = |rel: &String| root.join(rel).is_file();
+        let mut changed = Vec::new();
+        for row in d.rows.values_mut() {
+            let before = row.clone();
+            // Early downloads were all in one folder.
+            if !row.file.is_empty() && !row.file.contains('/') {
+                row.file = format!("audio/{}", row.file);
+            }
+            let mut have: Vec<String> = std::iter::once(row.file.clone())
+                .chain(row.links.drain(..))
+                .filter(there)
+                .collect();
+            if have.is_empty() {
+                row.file.clear();
+                row.bytes = 0;
+            } else {
+                row.file = have.remove(0);
+                row.links = have;
+            }
+            if row.video.as_ref().is_some_and(|v| !there(&v.file)) {
+                row.video = None;
+                row.video_checked = false;
+            }
+            if *row != before {
+                changed.push(row.id.clone());
+            }
+        }
+        let rows = &d.rows;
+        d.saved
+            .retain(|id| rows.get(id).is_some_and(|r| !r.file.is_empty()));
+        d.settled = false;
+        self.save_download_rows(&changed);
+        self.drop_unwanted_downloads();
+    }
+
+    pub(crate) fn save_download_rows(&self, ids: &[String]) {
+        let rows: Vec<OfflineTrack> = ids
+            .iter()
+            .filter_map(|id| self.downloads.rows.get(id).cloned())
+            .collect();
+        if rows.is_empty() {
+            return;
+        }
+        if let Ok(store) = LibraryStore::open(&self.library_path) {
+            let _ = store.save_offline_tracks(&rows);
+        }
+    }
+
+    fn count_lyrics(&mut self) {
+        if let Ok(store) = LibraryStore::open(&self.library_path) {
+            self.downloads.lyrics_bytes = store.offline_lyrics_bytes().unwrap_or(0);
+        }
+    }
+
+    /// Bring files to the folders they belong in: every saved song's, or
+    /// one's.
+    pub(crate) fn arrange_downloads(&mut self, only: Option<&str>) {
+        if self.downloads.busy() {
+            return;
+        }
+        let d = &self.downloads;
+        let names = download_files::folder_names(&d.collections);
+        let mut folders: HashMap<&str, Vec<&str>> = HashMap::new();
+        for (c, name) in d.collections.iter().zip(&names) {
+            for id in &c.track_ids {
+                let of = folders.entry(id).or_default();
+                if !of.contains(&name.as_str()) {
+                    of.push(name);
+                }
+            }
+        }
+        let mut changed: Vec<OfflineTrack> = Vec::new();
+        for id in &d.saved {
+            let Some(row) = d.rows.get(id).filter(|_| only.is_none_or(|o| o == id)) else {
+                continue;
+            };
+            let stem = self.find_track(id).map_or_else(
+                || download_files::label(id),
+                |t| download_files::label(&format!("{} - {}", t.artist, t.title)),
+            );
+            let mut row = row.clone();
+            let slots: Vec<Slot> = row
+                .single
+                .then_some(download_files::SONGS_DIR)
+                .into_iter()
+                .chain(folders.get(id.as_str()).into_iter().flatten().copied())
+                .map(|folder| Slot::new(folder, &stem, id))
+                .collect();
+            let have: Vec<String> = std::iter::once(row.file.clone())
+                .chain(row.links.drain(..))
+                .collect();
+            let mut now = download_files::settle(&d.dir, &have, &slots);
+            if !now.is_empty() {
+                row.file = now.remove(0);
+                row.links = now;
+            }
+            if let Some(v) = &mut row.video {
+                let slot = Self::video_slot(&stem, id);
+                let have = std::slice::from_ref(&v.file);
+                if let Some(at) = download_files::settle(&d.dir, have, &[slot]).pop() {
+                    v.file = at;
+                }
+            }
+            if d.rows.get(id) != Some(&row) {
+                changed.push(row);
+            }
+        }
+        let ids: Vec<String> = changed.iter().map(|r| r.id.clone()).collect();
+        for row in changed {
+            self.downloads.rows.insert(row.id.clone(), row);
+        }
+        self.save_download_rows(&ids);
+    }
+
+    fn folder_failed(&mut self, e: &str) {
+        yutu_core::app_log::warn("downloads", format_args!("folder: {e}"));
+        self.status = self.failure_line(self.language.fail_download_folder(), e);
+        self.publish_mpris();
+    }
+
+    #[cfg(feature = "file-picker")]
+    fn pick_folder_task() -> iced::Task<Message> {
+        iced::Task::perform(
+            async {
+                rfd::AsyncFileDialog::new()
+                    .set_title("Download folder")
+                    .pick_folder()
+                    .await
+                    .map(|h| h.path().to_path_buf())
+            },
+            |picked| Message::Downloads(DownloadMsg::FolderPicked(picked)),
+        )
+    }
+
+    #[cfg(not(feature = "file-picker"))]
+    fn pick_folder_task() -> iced::Task<Message> {
+        iced::Task::none()
+    }
+
+    /// Change the downloads folder and take every file along, once no
+    /// song is on its way.
+    fn move_downloads(&mut self, to: PathBuf) -> iced::Task<Message> {
+        if self.downloads.moving.is_some() {
+            return iced::Task::none();
+        }
+        if !to.is_absolute() {
+            self.folder_failed("not a full path");
+            return iced::Task::none();
+        }
+        self.downloads.move_next = (to != self.downloads.dir).then_some(to);
+        self.start_queued_move()
+    }
+
+    fn start_queued_move(&mut self) -> iced::Task<Message> {
+        let d = &mut self.downloads;
+        if !d.active.is_empty() || d.video_active.is_some() {
+            return iced::Task::none();
+        }
+        let Some(to) = d.move_next.take() else {
+            return iced::Task::none();
+        };
+        d.moving = Some(to.clone());
+        // Links are made again at the new place; an unplugged folder has
+        // nothing to bring.
+        let files: Vec<String> = d
+            .rows
+            .values()
+            .filter(|r| d.available && !r.file.is_empty())
+            .flat_map(|r| std::iter::once(&r.file).chain(r.video.as_ref().map(|v| &v.file)))
+            .cloned()
+            .collect();
+        let from = d.dir.clone();
+        let target = to.clone();
+        iced::Task::perform(
+            async move {
+                tokio::task::spawn_blocking(move || {
+                    download_files::move_all(&from, &target, &files)
+                })
+                .await
+                .map_err(|e| e.to_string())?
+            },
+            move |result| {
+                Message::Downloads(DownloadMsg::Moved {
+                    to: to.clone(),
+                    result,
+                })
+            },
+        )
+    }
+
+    fn downloads_moved(
+        &mut self,
+        to: PathBuf,
+        result: Result<Vec<(String, String)>, String>,
+    ) -> iced::Task<Message> {
+        self.downloads.moving = None;
+        match result {
+            Ok(moved) => {
+                let moved: HashMap<String, String> = moved.into_iter().collect();
+                let d = &mut self.downloads;
+                let old = std::mem::replace(&mut d.dir, to);
+                let was_there = std::mem::replace(&mut d.available, true);
+                for row in d.rows.values_mut() {
+                    for link in row.links.drain(..) {
+                        if was_there {
+                            download_files::remove(&old, &link);
+                        }
+                    }
+                    if let Some(new) = moved.get(&row.file) {
+                        row.file.clone_from(new);
+                    }
+                    if let Some(v) = &mut row.video {
+                        if let Some(new) = moved.get(&v.file) {
+                            v.file.clone_from(new);
+                        }
+                    }
+                }
+                let ids: Vec<String> = d.rows.keys().cloned().collect();
+                let dir = if d.is_default_dir() {
+                    String::new()
+                } else {
+                    d.dir.to_string_lossy().into_owned()
+                };
+                if let Ok(store) = LibraryStore::open(&self.library_path) {
+                    let _ = store.set_pref(DIR_PREF, &dir);
+                }
+                self.save_download_rows(&ids);
+                self.check_download_files();
+            }
+            Err(e) => {
+                self.folder_failed(&e);
+                // What was removed while it moved.
+                self.drop_unwanted_downloads();
+            }
+        }
+        self.downloads.settled = false;
+        self.downloads_pump(Instant::now())
+    }
+
+    /// Forget and delete every download.
+    fn remove_all_downloads(&mut self) {
+        if self.downloads.busy() {
+            return;
+        }
+        let (ids, art): (Vec<String>, Vec<Option<String>>) = self
+            .downloads
+            .collections
+            .drain(..)
+            .map(|c| (c.id, c.art_url))
+            .unzip();
+        let art = art.into_iter().flatten().collect();
+        if let Ok(store) = LibraryStore::open(&self.library_path) {
+            for id in &ids {
+                let _ = store.forget_offline_collection(id);
+            }
+        }
+        for row in self.downloads.rows.values_mut() {
+            row.single = false;
+        }
+        self.drop_unwanted_downloads();
+        self.drop_saved_art(art);
     }
 
     /// Albums and public playlists open from their saved details.
@@ -387,7 +848,7 @@ impl AppState {
         }
     }
 
-    /// Every saved song, oldest first (the Downloaded playlist's rows).
+    /// Every saved song, oldest first (the Downloads playlist's rows).
     pub(crate) fn downloaded_tracks(&self) -> Vec<Track> {
         self.downloads
             .saved
@@ -396,7 +857,7 @@ impl AppState {
             .collect()
     }
 
-    /// The Downloaded playlist shows in lists: switched on, not empty.
+    /// The Downloads playlist shows in lists: switched on, not empty.
     pub(crate) fn downloaded_listed(&self) -> bool {
         self.downloads.show_playlist && !self.downloads.saved.is_empty()
     }
@@ -412,16 +873,16 @@ impl AppState {
             .entry(id.to_string())
             .or_insert(OfflineTrack {
                 id: id.to_string(),
-                file: String::new(),
-                bytes: 0,
                 saved_at: now_unix(),
                 single: true,
+                ..Default::default()
             });
         row.single = true;
         let row = row.clone();
         if let Ok(store) = LibraryStore::open(&self.library_path) {
             let _ = store.save_offline_track(&row);
         }
+        self.arrange_downloads(Some(id));
         self.downloads.failed.remove(id);
         self.downloads.settled = false;
         self.downloads_pump(Instant::now())
@@ -462,6 +923,7 @@ impl AppState {
             None => self.downloads.collections.push(c.clone()),
         }
         self.register_saved_collection(&c);
+        self.arrange_downloads(None);
         self.downloads.settled = false;
         let mut tasks = vec![self.downloads_pump(Instant::now())];
         if let Some(url) = art_url {
@@ -569,8 +1031,13 @@ impl AppState {
         self.drop_saved_art(art);
     }
 
-    /// Delete the rows and files nothing wants anymore.
+    /// Delete the rows and files nothing wants anymore, and bring the
+    /// rest to their folders.
     fn drop_unwanted_downloads(&mut self) {
+        // Later: the folder's return or the move's end comes back here.
+        if self.downloads.busy() {
+            return;
+        }
         let wanted: HashSet<String> = self
             .downloads
             .wanted()
@@ -584,16 +1051,21 @@ impl AppState {
             .filter(|id| !wanted.contains(*id))
             .cloned()
             .collect();
-        self.downloads.failed.retain(|id, _| wanted.contains(id));
+        self.downloads
+            .failed
+            .retain(|key, _| wanted.contains(key.strip_prefix("video:").unwrap_or(key)));
         if gone.is_empty() {
+            self.arrange_downloads(None);
             return;
         }
-        let dir = self.downloads.audio_dir();
+        let dir = self.downloads.dir.clone();
         for id in &gone {
             if let Some(row) = self.downloads.rows.remove(id) {
-                if !row.file.is_empty() {
-                    // A file still open (Windows) goes at next launch.
-                    let _ = std::fs::remove_file(dir.join(row.file));
+                let video = row.video.map(|v| v.file);
+                for rel in row.links.iter().chain([&row.file]).chain(video.as_ref()) {
+                    if !rel.is_empty() {
+                        download_files::remove(&dir, rel);
+                    }
                 }
             }
         }
@@ -602,6 +1074,8 @@ impl AppState {
         if let Ok(store) = LibraryStore::open(&self.library_path) {
             let _ = store.forget_offline_tracks(&gone);
         }
+        self.count_lyrics();
+        self.arrange_downloads(None);
         let art = gone
             .iter()
             .filter_map(|id| self.find_track(id))
@@ -653,6 +1127,17 @@ impl AppState {
     /// Every Tick: saved playlists follow their live lists, then the
     /// next songs start.
     pub(crate) fn downloads_tick(&mut self, now: Instant) -> iced::Task<Message> {
+        if self.downloads.moving.is_some() {
+            return iced::Task::none();
+        }
+        if !self.downloads.available {
+            if !self.downloads.there() {
+                return iced::Task::none();
+            }
+            // The disk is back.
+            self.downloads.available = true;
+            self.check_download_files();
+        }
         self.follow_live_playlists();
         self.downloads_pump(now)
     }
@@ -755,8 +1240,13 @@ impl AppState {
     }
 
     /// Start the next missing songs, up to [`PARALLEL`] at once.
-    fn downloads_pump(&mut self, now: Instant) -> iced::Task<Message> {
-        if self.downloads.settled {
+    pub(crate) fn downloads_pump(&mut self, now: Instant) -> iced::Task<Message> {
+        let d = &mut self.downloads;
+        if d.settled || d.move_next.is_some() || d.busy() {
+            return iced::Task::none();
+        }
+        if !d.there() {
+            d.available = false;
             return iced::Task::none();
         }
         let d = &self.downloads;
@@ -766,10 +1256,8 @@ impl AppState {
             .filter(|id| !d.is_saved(id))
             .map(str::to_string)
             .collect();
-        if missing.is_empty() {
-            self.downloads.settled = true;
-            return iced::Task::none();
-        }
+        self.downloads.settled =
+            missing.is_empty() && (!d.videos_on || !d.saved.iter().any(|id| d.lacks_video(id)));
         let mut tasks = Vec::new();
         for id in missing {
             if self.downloads.active.len() >= PARALLEL {
@@ -783,6 +1271,12 @@ impl AppState {
             };
             self.downloads.active.insert(id);
             tasks.push(self.download_task(track));
+        }
+        // Videos follow the songs, one at a time.
+        if self.downloads.active.is_empty() {
+            if let Some(track) = self.next_saved_video(now) {
+                tasks.push(self.video_download_task(track));
+            }
         }
         iced::Task::batch(tasks)
     }
@@ -801,7 +1295,7 @@ impl AppState {
         let urls = self.saved_art_urls(&track);
         iced::Task::perform(
             fetch_song(
-                self.downloads.audio_dir(),
+                self.downloads.incoming(),
                 offline_art_dir(),
                 track,
                 urls,
@@ -827,18 +1321,19 @@ impl AppState {
         self.downloads.active.remove(&id);
         let wanted = self.downloads.wanted().contains(&id.as_str());
         match audio {
-            // Removed while it was on its way.
-            Ok((file, _)) if !wanted => {
-                let _ = std::fs::remove_file(self.downloads.audio_dir().join(file));
+            // Removed while it was on its way, or here already.
+            Ok((file, _)) if !wanted || self.downloads.is_saved(&id) => {
+                let _ = std::fs::remove_file(self.downloads.incoming().join(file));
             }
             Ok((file, bytes)) => {
                 let single = self.downloads.rows.get(&id).is_some_and(|r| r.single);
                 let row = OfflineTrack {
                     id: id.clone(),
-                    file,
+                    file: format!("{INCOMING}/{file}"),
                     bytes,
                     saved_at: now_unix(),
                     single,
+                    ..Default::default()
                 };
                 if let Ok(store) = LibraryStore::open(&self.library_path) {
                     let _ = store.save_offline_track(&row);
@@ -849,12 +1344,14 @@ impl AppState {
                 self.downloads.failed.remove(&id);
                 self.downloads.rows.insert(id.clone(), row);
                 self.downloads.saved.retain(|s| *s != id);
-                self.downloads.saved.push(id);
+                self.downloads.saved.push(id.clone());
+                self.arrange_downloads(Some(&id));
+                self.count_lyrics();
             }
             Err(_) if !wanted => {}
             Err(e) => {
                 yutu_core::app_log::warn("downloads", format_args!("{id}: {e}"));
-                let tries = self.downloads.failed.get(&id).map_or(0, |(n, _)| *n) + 1;
+                let tries = self.downloads.fail(id.clone(), now);
                 // One line per song, not one per retry.
                 if tries == 1 {
                     let title = self
@@ -863,16 +1360,15 @@ impl AppState {
                     self.status = self.failure_line(self.language.fail_download(&title), &e);
                     self.publish_mpris();
                 }
-                self.downloads.failed.insert(id, (tries, now));
             }
         }
         self.downloads_pump(now)
     }
 
     /// The saved file of a song, when it is really there.
-    fn saved_file(&self, id: &str) -> Option<PathBuf> {
+    pub(crate) fn saved_file(&self, id: &str) -> Option<PathBuf> {
         let row = self.downloads.rows.get(id).filter(|r| !r.file.is_empty())?;
-        let path = self.downloads.audio_dir().join(&row.file);
+        let path = self.downloads.dir.join(&row.file);
         path.is_file().then_some(path)
     }
 
@@ -973,7 +1469,7 @@ impl AppState {
         }
     }
 
-    /// Cover of the Downloaded playlist: the download glyph on a tile.
+    /// Cover of the Downloads playlist: the download glyph on a tile.
     pub(crate) fn downloaded_art(&self, size: f32) -> iced::Element<'static, Message> {
         iced::widget::container(icon("download", size * 0.42, tk().accent))
             .style(art_bg)
@@ -983,7 +1479,7 @@ impl AppState {
             .into()
     }
 
-    /// The Downloaded playlist itself.
+    /// The Downloads playlist itself.
     pub(crate) fn downloaded_playlist(&self) -> Playlist {
         Playlist {
             id: Self::DOWNLOADED_ID.into(),
@@ -1001,23 +1497,14 @@ impl AppState {
         for t in p.tracks.iter().take(done) {
             let row = OfflineTrack {
                 id: t.id.clone(),
-                file: format!("{}.m4a", t.id),
-                bytes: 1,
+                file: format!("Songs/{}.m4a", t.id),
+                bytes: 4_200_000,
                 saved_at: 1,
-                single: false,
+                ..Default::default()
             };
             self.downloads.rows.insert(t.id.clone(), row);
             self.downloads.saved.push(t.id.clone());
         }
-    }
-
-    /// Settings row: the Downloaded playlist switch.
-    pub(crate) fn downloaded_playlist_setting(&self) -> iced::Element<'_, Message> {
-        iced::widget::toggler(self.downloads.show_playlist)
-            .label(self.language.downloaded_playlist_label())
-            .on_toggle(|on| Message::Downloads(DownloadMsg::ShowPlaylist(on)))
-            .style(red_toggle)
-            .into()
     }
 }
 

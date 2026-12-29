@@ -82,7 +82,7 @@ History, imports, search, home feed, playlist sync, explicit songs, info dialogs
   chips Playlists / Songs / Albums / Artists (press the active one to
   clear it; no Artists on Downloads), sort Recent activity / A to Z /
   Z to A, with a round History button beside it. Favorites and
-  Downloaded always lead the playlists.
+  Downloads always lead the playlists.
 - Signed in, cards follow the account's recent activity and add its
   saved albums, artists and public playlists; signed out, albums and
   artists come from the favorites. The account's answer is cached

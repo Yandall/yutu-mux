@@ -12,7 +12,7 @@ changes.
 | `layout.md` | layout modes, Now Playing fullscreen and tabs, visualizer |
 | `ui-patterns.md` | icons, row clicks, artist art, Iced 0.14 workarounds |
 | `library.md` | history, imports, search, home feed, sync, explicit, info |
-| `downloads.md` | saved songs, playlists and albums, Downloaded playlist |
+| `downloads.md` | saved songs, playlists and albums, their folder and videos |
 | `auth.md` | cookie sessions, Sign in with Google, refresh |
 | `mini-player.md` | mini player window |
 | `themes.md` | themes, style sections, Windows backdrop, Winamp skins |

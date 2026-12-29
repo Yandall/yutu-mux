@@ -10972,6 +10972,7 @@ fn layout_snapshots() {
         "settings",
         "settingssearch",
         "settingskaraoke",
+        "settingsdownloads",
         "settingskeys",
         "keyhints",
         "accountmenu",
@@ -11503,6 +11504,16 @@ fn layout_snapshots() {
                     s.sort_menu = Some(SelectMenu::FontFamily);
                 }
                 "history" => s.navigate(Route::History),
+                "settingsdownloads" => {
+                    s.merge_live_tracks(tracks.clone());
+                    s.user_playlists[0].tracks = tracks.clone();
+                    let id = s.user_playlists[0].id.clone();
+                    s.fake_downloads(&id, 14);
+                    s.downloads.lyrics_bytes = 84_000;
+                    let _ = s.update(Message::Settings(crate::settings::SettingsMsg::Open(None)));
+                    s.settings.query = s.language.downloads_tab();
+                    s.downloads.listed = true;
+                }
                 "librarypage" | "librarydownloads" | "downloadsaving" => {
                     s.merge_live_tracks(tracks.clone());
                     for t in &tracks[..9] {

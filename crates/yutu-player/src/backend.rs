@@ -50,6 +50,28 @@ pub(crate) fn new_http_client() -> reqwest::Client {
     }
 }
 
+/// A regular file (never a symlink) inside `root`.
+#[cfg(feature = "mpv")]
+pub(crate) fn check_file_within(path: &str, root: &std::path::Path) -> Result<(), PlayerError> {
+    let blocked = || PlayerError::Stream("blocked untrusted file".to_string());
+    let candidate = std::path::Path::new(path);
+    // Reject symlink final components: `is_file` follows them, so an
+    // attacker-planted `/tmp/x.media -> /etc/passwd` would otherwise
+    // pass. Spills are never symlinks.
+    if candidate
+        .symlink_metadata()
+        .is_ok_and(|m| m.file_type().is_symlink())
+    {
+        return Err(blocked());
+    }
+    let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+    let candidate = candidate.canonicalize().map_err(|_| blocked())?;
+    if !candidate.is_file() || !candidate.starts_with(&root) {
+        return Err(blocked());
+    }
+    Ok(())
+}
+
 /// One ranged GET (`bytes=start..=end`) with the fetcher's headers and
 /// allowlist. Returns the body and the total length the server
 /// advertised (`Content-Range`), if any. A server ignoring the range

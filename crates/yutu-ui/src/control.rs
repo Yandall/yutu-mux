@@ -283,6 +283,15 @@ impl AppState {
             "downloads": {
                 "songs": self.downloads.saved_ids().len(),
                 "playlist": self.downloads.show_playlist,
+                "videos": self.downloads.videos_on,
+                "folder": self.downloads.dir.to_string_lossy(),
+                "folder_available": self.downloads.available,
+                "moving": self.downloads.is_moving(),
+                "bytes": {
+                    "songs": self.downloads.used().0,
+                    "videos": self.downloads.used().1,
+                    "lyrics": self.downloads.lyrics_bytes,
+                },
                 "collections": self.downloads.collections.iter().map(|c| json!({
                     "id": c.id, "title": c.title, "saved": self.control_saved(&c.id),
                 })).collect::<Vec<_>>(),
@@ -1308,6 +1317,29 @@ impl AppState {
             Command::DownloadsPlaylist(want) => {
                 vec![Message::Downloads(crate::DownloadMsg::ShowPlaylist(
                     want.unwrap_or(!self.downloads.show_playlist),
+                ))]
+            }
+            Command::DownloadVideos(want) => vec![Message::Downloads(crate::DownloadMsg::Videos(
+                want.unwrap_or(!self.downloads.videos_on),
+            ))],
+            Command::DownloadFolder(to) => vec![Message::Downloads(match to.as_deref() {
+                None => crate::DownloadMsg::OpenFolder,
+                Some("default") => crate::DownloadMsg::ResetFolder,
+                Some(path) if std::path::Path::new(path).is_absolute() => {
+                    crate::DownloadMsg::FolderPicked(Some(path.into()))
+                }
+                Some(_) => {
+                    reply.err("pass a full path");
+                    return iced::Task::none();
+                }
+            })],
+            Command::ClearDownloads { videos } => {
+                vec![Message::Downloads(crate::DownloadMsg::RemoveAll(
+                    if videos {
+                        crate::DownloadGroup::Videos
+                    } else {
+                        crate::DownloadGroup::Everything
+                    },
                 ))]
             }
             Command::Discord(want) => {

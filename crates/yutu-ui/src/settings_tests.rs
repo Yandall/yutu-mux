@@ -227,22 +227,22 @@ fn the_section_in_view_is_lit_and_the_rest_dim() {
     assert_eq!(g.active_at(0.0), Some(SettingsSection::Account));
     assert_eq!(g.active_at(120.0), Some(SettingsSection::Account));
     assert_eq!(g.active_at(130.0), Some(SettingsSection::Playback));
-    assert_eq!(g.active_at(450.0), Some(SettingsSection::Lyrics));
-    assert_eq!(g.active_at(2100.0), Some(SettingsSection::About));
+    assert_eq!(g.active_at(450.0), Some(SettingsSection::Downloads));
+    assert_eq!(g.active_at(2400.0), Some(SettingsSection::About));
     // The last section gets room to reach the top of the view.
     assert_eq!(g.tail_room(), 300.0);
 
     let mut s = test_state();
     open_settings(&mut s, None);
-    let _ = s.update(Message::Settings(SettingsMsg::Scrolled(620.0)));
+    let _ = s.update(Message::Settings(SettingsMsg::Scrolled(920.0)));
     let _ = s.update(Message::Settings(SettingsMsg::Measured {
         geom: geom(),
         jump: None,
     }));
     assert_eq!(s.settings.section, SettingsSection::Lyrics);
     let targets = s.settings_dim_targets();
-    assert_eq!(targets[2], 0.0, "lyrics lit");
-    assert!(targets.iter().enumerate().all(|(i, t)| i == 2 || *t == 1.0));
+    assert_eq!(targets[3], 0.0, "lyrics lit");
+    assert!(targets.iter().enumerate().all(|(i, t)| i == 3 || *t == 1.0));
     // The veils glide there on the Animate tick.
     assert!(s.settings_dim_animating());
     for _ in 0..200 {
@@ -251,7 +251,7 @@ fn the_section_in_view_is_lit_and_the_rest_dim() {
     assert_eq!(s.settings.dim, targets);
     // A search dims nothing.
     let _ = s.update(Message::Settings(SettingsMsg::Query("theme".into())));
-    assert_eq!(s.settings_dim_targets(), [0.0; 8]);
+    assert_eq!(s.settings_dim_targets(), [0.0; 9]);
 }
 
 #[test]
@@ -266,7 +266,7 @@ fn section_picks_scroll_there_and_clear_the_search() {
         SettingsSection::Appearance,
     )));
     assert_eq!(s.settings.section, SettingsSection::Appearance);
-    assert_eq!(s.settings.offset, 900.0, "scrolled to its top");
+    assert_eq!(s.settings.offset, 1200.0, "scrolled to its top");
     // From a search: cleared, then the measured list lands the section.
     let _ = s.update(Message::Settings(SettingsMsg::Query("volume".into())));
     let _ = s.update(Message::Settings(SettingsMsg::Section(
@@ -278,7 +278,7 @@ fn section_picks_scroll_there_and_clear_the_search() {
         jump: Some(SettingsSection::About),
     }));
     assert_eq!(s.settings.section, SettingsSection::About);
-    assert_eq!(s.settings.offset, 2100.0);
+    assert_eq!(s.settings.offset, 2400.0);
     // The section list sends the same message.
     let msgs = sim_messages(&s, "Appearance");
     assert!(

@@ -164,7 +164,7 @@ pub use backend::MusicBackend;
 #[cfg(feature = "lyrics")]
 pub use better_lyrics::fetch_better_lyrics;
 pub use discovery::{forgotten_favorites, weekly_mix};
-pub use downloads::{OfflineCollection, OfflineKind, OfflineTrack};
+pub use downloads::{OfflineCollection, OfflineKind, OfflineTrack, OfflineVideo};
 pub use history::{
     history_date, history_day, history_hhmm, history_section, history_section_label,
     history_section_local, history_week, history_ymd, month_name, server_period, HistorySection,

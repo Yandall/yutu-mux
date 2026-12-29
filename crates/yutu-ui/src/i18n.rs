@@ -534,6 +534,57 @@ impl Language {
     pub fn show_more_count(self, n: usize) -> String {
         self.tr_args("show-more-count", &[("n", &n.to_string())])
     }
+    pub fn downloaded_playlist_hint(self) -> String {
+        self.tr("downloaded-playlist-hint")
+    }
+    pub fn download_folder(self) -> String {
+        self.tr("download-folder")
+    }
+    pub fn open_folder(self) -> String {
+        self.tr("open-folder")
+    }
+    pub fn change_folder(self) -> String {
+        self.tr("change-folder")
+    }
+    pub fn default_folder(self) -> String {
+        self.tr("default-folder")
+    }
+    pub fn moving_downloads(self) -> String {
+        self.tr("moving-downloads")
+    }
+    pub fn download_folder_missing(self) -> String {
+        self.tr("download-folder-missing")
+    }
+    pub fn download_videos(self) -> String {
+        self.tr("download-videos")
+    }
+    pub fn download_videos_hint(self) -> String {
+        self.tr("download-videos-hint")
+    }
+    pub fn storage_used(self) -> String {
+        self.tr("storage-used")
+    }
+    pub fn hide_downloads(self) -> String {
+        self.tr("hide-downloads")
+    }
+    pub fn remove_all_downloads(self) -> String {
+        self.tr("remove-all-downloads")
+    }
+    pub fn remove_all_videos(self) -> String {
+        self.tr("remove-all-videos")
+    }
+    pub fn remove_all_downloads_ask(self) -> String {
+        self.tr("remove-all-downloads-ask")
+    }
+    pub fn remove_all_videos_ask(self) -> String {
+        self.tr("remove-all-videos-ask")
+    }
+    pub fn remove_word(self) -> String {
+        self.tr("remove-word")
+    }
+    pub fn fail_download_folder(self) -> String {
+        self.tr("fail-download-folder")
+    }
     pub fn downloads_progress(self, done: usize, total: usize) -> String {
         self.tr_args(
             "downloads-progress",

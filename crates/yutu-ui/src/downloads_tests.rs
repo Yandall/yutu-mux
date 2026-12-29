@@ -17,7 +17,7 @@ fn playlist(s: &mut AppState, title: &str, ids: &[&str]) -> String {
 
 /// What a finished download does, without the network.
 fn land(s: &mut AppState, id: &str) {
-    let audio = store_audio(&s.downloads.audio_dir(), id, M4A);
+    let audio = store_audio(&s.downloads.incoming(), id, M4A);
     let _ = s.update(Message::Downloads(DownloadMsg::Landed {
         id: id.into(),
         audio,
@@ -132,7 +132,7 @@ fn a_song_removed_while_downloading_leaves_no_file() {
     land(&mut s, "d1");
     assert!(!s.downloads.has_song("d1"));
     assert_eq!(
-        std::fs::read_dir(s.downloads.audio_dir()).unwrap().count(),
+        std::fs::read_dir(s.downloads.incoming()).unwrap().count(),
         0
     );
 }
@@ -166,7 +166,8 @@ fn downloads_survive_a_restart_and_lost_files_download_again() {
     land(&mut s, "d1");
     land(&mut s, "d2");
     std::fs::remove_file(s.saved_file("d2").unwrap()).unwrap();
-    let orphan = s.downloads.audio_dir().join("old.m4a.part");
+    let orphan = s.downloads.incoming().join("old.m4a");
+    std::fs::create_dir_all(s.downloads.incoming()).unwrap();
     std::fs::write(&orphan, b"x").unwrap();
     let (mut again, _) = AppState::with_library_path(s.library_path.clone());
     assert!(again.downloads.is_saved("d1"));
@@ -191,7 +192,7 @@ fn found_lyrics_are_saved_with_the_song() {
     };
     let _ = s.update(Message::Downloads(DownloadMsg::Landed {
         id: "d1".into(),
-        audio: store_audio(&s.downloads.audio_dir(), "d1", M4A),
+        audio: store_audio(&s.downloads.incoming(), "d1", M4A),
         lyrics: vec![(LyricsProvider::Lrclib, lyrics)],
     }));
     let store = LibraryStore::open(&s.library_path).unwrap();
@@ -345,4 +346,298 @@ fn control_commands_download_and_remove() {
     assert!(!s.downloads.has_song("d1"));
     control_call(&mut s, "download playlist off").unwrap();
     assert!(!s.downloads.show_playlist);
+}
+
+/// Files inside the downloads folder, sorted.
+fn files(s: &AppState) -> Vec<String> {
+    let root = &s.downloads.dir;
+    let mut out = Vec::new();
+    for folder in std::fs::read_dir(root).into_iter().flatten().flatten() {
+        for f in std::fs::read_dir(folder.path())
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
+            let path = f.path();
+            let rel = path.strip_prefix(root).unwrap();
+            out.push(rel.to_string_lossy().replace('\\', "/"));
+        }
+    }
+    out.sort();
+    out
+}
+
+fn temp_root(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("yutu-dl-state-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    dir
+}
+
+/// Change the folder, running the move the task would.
+fn change_folder(s: &mut AppState, to: &Path) {
+    let from = s.downloads.dir.clone();
+    let _ = s.update(Message::Downloads(DownloadMsg::FolderPicked(Some(
+        to.to_path_buf(),
+    ))));
+    assert!(s.downloads.is_moving());
+    let paths: Vec<String> = s
+        .downloads
+        .rows
+        .values()
+        .filter(|r| !r.file.is_empty())
+        .flat_map(|r| std::iter::once(&r.file).chain(r.video.as_ref().map(|v| &v.file)))
+        .cloned()
+        .collect();
+    let result = download_files::move_all(&from, to, &paths);
+    let _ = s.update(Message::Downloads(DownloadMsg::Moved {
+        to: to.to_path_buf(),
+        result,
+    }));
+}
+
+fn save_song(s: &mut AppState, id: &str) {
+    if !s.catalog.contains_key(id) {
+        s.catalog.insert(id.into(), mk_track(id, id, "A"));
+    }
+    let _ = s.update(Message::Downloads(DownloadMsg::Song(id.into())));
+    land(s, id);
+}
+
+fn land_video(s: &mut AppState, id: &str) {
+    let file = format!("{INCOMING}/{id}.video.mp4");
+    std::fs::create_dir_all(s.downloads.incoming()).unwrap();
+    std::fs::write(s.downloads.dir.join(&file), M4A).unwrap();
+    let _ = s.update(Message::Downloads(DownloadMsg::VideoLanded {
+        id: id.into(),
+        result: Ok(Some(OfflineVideo {
+            file,
+            bytes: 100,
+            height: 720,
+            video_id: "vid".into(),
+            segments: vec![(0, 5000, 100_000)],
+        })),
+    }));
+}
+
+#[test]
+fn songs_sit_in_a_folder_per_list() {
+    let mut s = test_state();
+    let id = playlist(&mut s, "Trip", &["d1", "d2"]);
+    save_playlist(&mut s, &id);
+    land(&mut s, "d1");
+    land(&mut s, "d2");
+    save_song(&mut s, "d1");
+    save_song(&mut s, "d3");
+    assert_eq!(
+        files(&s),
+        [
+            "Songs/A - d1.m4a",
+            "Songs/A - d3.m4a",
+            "Trip/A - d1.m4a",
+            "Trip/A - d2.m4a"
+        ]
+    );
+    assert_eq!(s.downloads.used().0, 3 * M4A.len() as u64, "counted once");
+    let _ = s.update(Message::RenamePlaylist {
+        playlist_id: id.clone(),
+        title: "Road".into(),
+    });
+    tick(&mut s);
+    assert!(s.saved_file("d2").unwrap().ends_with("Road/A - d2.m4a"));
+    assert!(!s.downloads.dir.join("Trip").exists());
+    let _ = s.update(Message::Downloads(DownloadMsg::RemoveCollection(id)));
+    assert_eq!(files(&s), ["Songs/A - d1.m4a", "Songs/A - d3.m4a"]);
+}
+
+#[test]
+fn early_downloads_move_to_their_folders() {
+    let mut s = test_state();
+    save_song(&mut s, "d1");
+    let root = s.downloads.dir.clone();
+    std::fs::create_dir_all(root.join("audio")).unwrap();
+    std::fs::rename(s.saved_file("d1").unwrap(), root.join("audio/d1.m4a")).unwrap();
+    let mut row = s.downloads.rows["d1"].clone();
+    row.file = "d1.m4a".into();
+    LibraryStore::open(&s.library_path)
+        .unwrap()
+        .save_offline_track(&row)
+        .unwrap();
+    let (again, _) = AppState::with_library_path(s.library_path.clone());
+    assert!(again.saved_file("d1").is_some());
+    assert!(files(&again)[0].starts_with("Songs/"));
+    assert!(!root.join("audio").exists());
+}
+
+#[test]
+fn the_folder_changes_with_every_file() {
+    let mut s = test_state();
+    let id = playlist(&mut s, "Trip", &["d1"]);
+    save_playlist(&mut s, &id);
+    land(&mut s, "d1");
+    save_song(&mut s, "d1");
+    s.downloads.videos_on = true;
+    land_video(&mut s, "d1");
+    let (old, new) = (s.downloads.dir.clone(), temp_root("new"));
+    change_folder(&mut s, &new);
+    assert_eq!(s.downloads.dir, new);
+    assert_eq!(
+        files(&s),
+        ["Songs/A - d1.m4a", "Trip/A - d1.m4a", "Videos/A - d1.mp4"]
+    );
+    assert!(!old.join("Songs").exists() && !old.join("Trip").exists());
+    let (again, _) = AppState::with_library_path(s.library_path.clone());
+    assert_eq!(again.downloads.dir, new, "remembered");
+    assert!(again.saved_file("d1").is_some());
+    let _ = std::fs::remove_dir_all(new);
+}
+
+#[test]
+fn a_move_waits_for_songs_on_their_way() {
+    let mut s = test_state();
+    s.catalog.insert("d1".into(), mk_track("d1", "One", "A"));
+    let _ = s.update(Message::Downloads(DownloadMsg::Song("d1".into())));
+    let new = temp_root("wait");
+    let _ = s.update(Message::Downloads(DownloadMsg::FolderPicked(Some(
+        new.clone(),
+    ))));
+    assert!(s.downloads.moving.is_none() && s.downloads.is_moving());
+    land(&mut s, "d1");
+    assert_eq!(s.downloads.moving, Some(new));
+}
+
+#[test]
+fn a_failed_move_keeps_the_old_folder() {
+    let mut s = test_state();
+    save_song(&mut s, "d1");
+    let old = s.downloads.dir.clone();
+    let _ = s.update(Message::Downloads(DownloadMsg::Moved {
+        to: temp_root("fail"),
+        result: Err("disk full".into()),
+    }));
+    assert_eq!(s.downloads.dir, old);
+    assert!(s.saved_file("d1").is_some());
+    assert!(!s.downloads.is_moving());
+}
+
+#[test]
+fn an_unplugged_disk_forgets_nothing() {
+    let mut s = test_state();
+    save_song(&mut s, "d1");
+    let new = temp_root("disk");
+    change_folder(&mut s, &new);
+    let away = temp_root("disk-away");
+    std::fs::rename(&new, &away).unwrap();
+    let (mut again, _) = AppState::with_library_path(s.library_path.clone());
+    assert!(!again.downloads.available);
+    assert!(again.downloads.is_saved("d1"), "still listed");
+    assert!(again.saved_file("d1").is_none(), "streams meanwhile");
+    let _ = again.update(Message::Downloads(DownloadMsg::RemoveAll(
+        DownloadGroup::Everything,
+    )));
+    tick(&mut again);
+    assert!(again.downloads.active.is_empty(), "nothing downloads again");
+    assert!(!new.exists(), "never made anew");
+    std::fs::rename(&away, &new).unwrap();
+    tick(&mut again);
+    assert!(again.downloads.available);
+    assert!(again.saved_file("d1").is_some());
+    let _ = std::fs::remove_dir_all(new);
+}
+
+#[test]
+fn videos_are_kept_apart_and_removed_together() {
+    let mut s = test_state();
+    save_song(&mut s, "d1");
+    assert!(s.next_saved_video(Instant::now()).is_none(), "off");
+    s.downloads.videos_on = true;
+    let mut clip = mk_track("d2", "Clip", "A");
+    clip.is_video = true;
+    s.catalog.insert("d2".into(), clip);
+    save_song(&mut s, "d2");
+    // Signed out, only a video track has a known video.
+    s.downloads.video_active = None;
+    let next = s.next_saved_video(Instant::now()).map(|t| t.id);
+    assert_eq!(next.as_deref(), Some("d2"));
+    land_video(&mut s, "d2");
+    let (path, _) = s.saved_video("d2").unwrap();
+    assert!(path.ends_with("Videos/A - Clip.mp4"));
+    assert_eq!(s.downloads.used().1, 100);
+    assert_eq!(
+        s.video.version_of("d2").unwrap().video_time(1.0),
+        Some(6.0),
+        "the clocks were saved"
+    );
+    let _ = s.update(Message::Downloads(DownloadMsg::RemoveAll(
+        DownloadGroup::Videos,
+    )));
+    assert!(!path.exists());
+    assert!(!s.downloads.videos_on, "or they would come right back");
+    assert!(s.downloads.is_saved("d2"), "the song stays");
+}
+
+#[test]
+fn a_song_without_a_video_is_asked_once() {
+    let mut s = test_state();
+    s.downloads.videos_on = true;
+    let mut clip = mk_track("d1", "Clip", "A");
+    clip.is_video = true;
+    s.catalog.insert("d1".into(), clip);
+    save_song(&mut s, "d1");
+    let _ = s.update(Message::Downloads(DownloadMsg::VideoLanded {
+        id: "d1".into(),
+        result: Ok(None),
+    }));
+    assert!(s.next_saved_video(Instant::now()).is_none());
+    assert!(s.downloads.settled);
+}
+
+#[test]
+fn settings_list_downloads_only_after_show_all() {
+    let mut s = test_state();
+    save_song(&mut s, "d1");
+    let _ = s.update(Message::Settings(crate::settings::SettingsMsg::Open(None)));
+    s.settings.query = s.language.storage_used();
+    let sees = |s: &AppState, label: &str| {
+        let size = iced::Size::new(1280.0, 800.0);
+        let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), size, s.view());
+        sim.find(label).is_ok()
+    };
+    let row = format!("A · {}", download_files::size_text(M4A.len() as u64));
+    assert!(sees(&s, "Show all") && !sees(&s, &row));
+    let _ = s.update(Message::Downloads(DownloadMsg::List(true)));
+    assert!(sees(&s, "Hide list") && sees(&s, &row));
+    // Closed again the next time Settings opens.
+    let _ = s.update(Message::Settings(crate::settings::SettingsMsg::Open(None)));
+    assert!(!s.downloads.listed);
+}
+
+#[test]
+fn removing_everything_asks_first_then_empties_the_folder() {
+    let mut s = test_state();
+    let id = playlist(&mut s, "Trip", &["d1"]);
+    save_playlist(&mut s, &id);
+    land(&mut s, "d1");
+    save_song(&mut s, "d2");
+    let _ = s.update(Message::Downloads(DownloadMsg::Ask(Some(
+        DownloadGroup::Everything,
+    ))));
+    assert_eq!(files(&s).len(), 2, "only asked");
+    let _ = s.update(Message::Downloads(DownloadMsg::RemoveAll(
+        DownloadGroup::Everything,
+    )));
+    assert!(files(&s).is_empty());
+    assert!(s.downloads.collections.is_empty() && s.downloads.asking.is_none());
+    assert_eq!(s.downloads.used(), (0, 0));
+    assert_eq!(s.user_playlists.len(), 1, "the playlist itself stays");
+}
+
+#[test]
+fn control_changes_the_folder_and_clears() {
+    let mut s = test_state();
+    save_song(&mut s, "d1");
+    assert!(control_call(&mut s, "download folder music").is_err());
+    let st = control_call(&mut s, "state").unwrap();
+    assert_eq!(st["downloads"]["bytes"]["songs"], M4A.len());
+    control_call(&mut s, "download clear all").unwrap();
+    assert!(!s.downloads.has_song("d1"));
 }

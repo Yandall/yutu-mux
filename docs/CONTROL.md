@@ -69,7 +69,10 @@ yutu-mux ctl nav library                 # the Library page
 yutu-mux ctl download                    # save the song playing (or a song id)
 yutu-mux ctl download playlist:PLabc     # save a playlist (album:<id> too)
 yutu-mux ctl download remove playlist:PLabc   # remove a download (same ids)
-yutu-mux ctl download playlist off       # hide the Downloaded playlist
+yutu-mux ctl download playlist off       # hide the Downloads playlist
+yutu-mux ctl download videos on          # save music videos too
+yutu-mux ctl download folder /mnt/music  # change the folder (bare: open it, `default`: back)
+yutu-mux ctl download clear videos       # remove all videos (`all`: every download)
 yutu-mux ctl discord on                  # show the song on your Discord profile
 yutu-mux ctl log-volume on               # logarithmic volume slider
 yutu-mux ctl karaoke on                  # lower the vocals (mpv only; state: `ctl state` karaoke.state)

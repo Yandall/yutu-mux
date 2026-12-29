@@ -160,8 +160,16 @@ pub enum Command {
     Download(Option<String>),
     /// Remove a download (same targets).
     RemoveDownload(String),
-    /// The Downloaded playlist (`None` toggles).
+    /// The Downloads playlist (`None` toggles).
     DownloadsPlaylist(Option<bool>),
+    /// Save music videos too (`None` toggles).
+    DownloadVideos(Option<bool>),
+    /// The downloads folder: a full path, `default`, or shown (`None`).
+    DownloadFolder(Option<String>),
+    /// Remove every download, or only the videos.
+    ClearDownloads {
+        videos: bool,
+    },
     /// Scrobbling switch (`None` toggles).
     Scrobble(Option<bool>),
     /// Discord Rich Presence (`None` toggles).
@@ -473,7 +481,10 @@ UI:
   download [id]                      save a song on this device (default: the
                                      song playing), playlist:<id> or album:<id>
   download remove <id>               remove a download (same ids)
-  download playlist [on|off]         show the Downloaded playlist
+  download playlist [on|off]         show the Downloads playlist
+  download videos [on|off]           save music videos too
+  download folder [path|default]     change the downloads folder (bare: open it)
+  download clear <all|videos>        remove every download, or all videos
   scrobble [on|off]                  scrobble to ListenBrainz
   discord [on|off]                   show the song on your Discord profile
   theme [list]                       themes and the current pick
@@ -777,6 +788,15 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
         "download" => match args.get(1).map(String::as_str) {
             Some("remove") => Command::RemoveDownload(need(args, 2, "id")?.to_string()),
             Some("playlist") => Command::DownloadsPlaylist(on_off(args.get(2))?),
+            Some("videos") => Command::DownloadVideos(on_off(args.get(2))?),
+            Some("folder") => {
+                Command::DownloadFolder((args.len() > 2).then(|| args[2..].join(" ")))
+            }
+            Some("clear") => match need(args, 2, "all|videos")? {
+                "all" => Command::ClearDownloads { videos: false },
+                "videos" => Command::ClearDownloads { videos: true },
+                other => return Err(format!("cannot clear `{other}` (all|videos)")),
+            },
             id => Command::Download(id.map(str::to_string)),
         },
         "scrobble" => Command::Scrobble(on_off(args.get(1))?),
@@ -1147,6 +1167,19 @@ mod tests {
             parse("download playlist off").unwrap(),
             Command::DownloadsPlaylist(Some(false))
         );
+        assert_eq!(
+            parse("download videos").unwrap(),
+            Command::DownloadVideos(None)
+        );
+        assert_eq!(
+            parse("download folder /mnt/my music").unwrap(),
+            Command::DownloadFolder(Some("/mnt/my music".into()))
+        );
+        assert_eq!(
+            parse("download clear videos").unwrap(),
+            Command::ClearDownloads { videos: true }
+        );
+        assert!(parse("download clear").is_err());
     }
 
     #[test]

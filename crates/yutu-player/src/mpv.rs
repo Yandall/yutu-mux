@@ -46,7 +46,7 @@
 //!   libmpv loads from paths/URLs, not memory; spilled files are removed
 //!   best-effort on `stop`/`Drop`.
 
-use crate::backend::{AudioBackend, PlayerError};
+use crate::backend::{check_file_within, AudioBackend, PlayerError};
 use crate::eq::{EqPreset, BAND_COUNT, EQ_FREQUENCIES, MAX_GAIN_DB, MIN_GAIN_DB};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -513,23 +513,7 @@ impl MpvBackend {
         root: &std::path::Path,
         key: Option<&str>,
     ) -> Result<(), PlayerError> {
-        let candidate = std::path::Path::new(path);
-        // Reject symlink final components: `is_file` follows them, so an
-        // attacker-planted `/tmp/x.media -> /etc/passwd` would otherwise
-        // pass. Spills are never symlinks.
-        if candidate
-            .symlink_metadata()
-            .is_ok_and(|m| m.file_type().is_symlink())
-        {
-            return Err(PlayerError::Stream("blocked untrusted file".to_string()));
-        }
-        let canonical_root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
-        let canonical_candidate = candidate
-            .canonicalize()
-            .map_err(|_| PlayerError::Stream("blocked untrusted file".to_string()))?;
-        if !canonical_candidate.is_file() || !canonical_candidate.starts_with(&canonical_root) {
-            return Err(PlayerError::Stream("blocked untrusted file".to_string()));
-        }
+        check_file_within(path, root)?;
         self.load_source(path, key)
     }
 

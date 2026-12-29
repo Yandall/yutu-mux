@@ -44,3 +44,5 @@ The synced video beside the song. Read before changing this area.
   texture per window (`video_surface.rs`), never image handles: a
   handle per frame churned iced's atlas and flickered at 720p+. The
   picture pauses whenever nothing shows it (`was_showing`).
+- **Downloaded videos** play from their file (`open_saved_video`), with
+  the clock map saved with them: see `downloads.md`.

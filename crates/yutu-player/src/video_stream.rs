@@ -241,6 +241,68 @@ impl RangedSource {
     }
 }
 
+/// Download a whole stream to `path` in ranges, without holding it in
+/// memory: its size. Refused ranges retry, then get a fresh link, like a
+/// playing video. A failed download leaves no file.
+pub async fn save_stream(
+    mut url: String,
+    refresh: impl Fn() -> Option<String> + Send + Sync + 'static,
+    path: &std::path::Path,
+) -> Result<u64, String> {
+    if !crate::backend::is_fetchable(&url) {
+        return Err("blocked untrusted URL".to_string());
+    }
+    let refresh = Arc::new(refresh);
+    let run = async {
+        let mut file = std::fs::File::create(path).map_err(|e| e.to_string())?;
+        let client = crate::backend::new_http_client();
+        let (mut at, mut failures, mut refreshes) = (0u64, 0u32, 0u32);
+        loop {
+            match crate::backend::fetch_range(&client, &url, at, at + CHUNK - 1).await {
+                Ok((body, total)) => {
+                    if body.is_empty() {
+                        return Err("the server sent no video".to_string());
+                    }
+                    std::io::Write::write_all(&mut file, &body).map_err(|e| e.to_string())?;
+                    at += body.len() as u64;
+                    if at > MAX_STREAM_BYTES || total.is_some_and(|t| t > MAX_STREAM_BYTES) {
+                        return Err("the video is too large".to_string());
+                    }
+                    // No length: the server sent the whole body at once.
+                    if total.is_none_or(|t| at >= t) {
+                        return Ok(at);
+                    }
+                    (failures, refreshes) = (0, 0);
+                }
+                Err(e) => {
+                    failures += 1;
+                    match retry_step(failures, refreshes, true) {
+                        Retry::Wait(ms) => {
+                            tokio::time::sleep(std::time::Duration::from_millis(ms)).await;
+                        }
+                        Retry::Refresh => {
+                            refreshes += 1;
+                            let ask = refresh.clone();
+                            let fresh = tokio::task::spawn_blocking(move || ask()).await;
+                            let ok = |u: &String| crate::backend::is_fetchable(u);
+                            if let Some(fresh) = fresh.ok().flatten().filter(ok) {
+                                url = fresh;
+                                failures = 0;
+                            }
+                        }
+                        Retry::GiveUp => return Err(e.to_string()),
+                    }
+                }
+            }
+        }
+    };
+    let result = run.await;
+    if result.is_err() {
+        let _ = std::fs::remove_file(path);
+    }
+    result
+}
+
 impl Drop for RangedSource {
     fn drop(&mut self) {
         self.close();
@@ -500,6 +562,37 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(200));
         }
         eprintln!("{total} bytes in {:?}", began.elapsed());
+    }
+
+    #[test]
+    #[ignore = "network + yt-dlp"]
+    fn saves_a_whole_video_live() {
+        let bin = std::env::var("YUTU_YTDLP_BIN").unwrap_or_else(|_| "yt-dlp".into());
+        let id = std::env::var("YUTU_TEST_VIDEO_ID").unwrap_or_else(|_| "F8qqWkmtCG0".into());
+        let (url, _) = yutu_core::ytdlp::resolve_video_urls(&bin, &id, 360).expect("resolve");
+        let path = std::env::temp_dir().join(format!("yutu-save-{}.video", std::process::id()));
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let size = rt
+            .block_on(save_stream(url, || None, &path))
+            .expect("download");
+        assert!(size > CHUNK, "{size}");
+        assert_eq!(std::fs::metadata(&path).unwrap().len(), size);
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn a_refused_download_leaves_no_file() {
+        let path = std::env::temp_dir().join(format!("yutu-refused-{}.video", std::process::id()));
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let url = "https://evil.example/v.mp4".to_string();
+        assert!(rt.block_on(save_stream(url, || None, &path)).is_err());
+        assert!(!path.exists());
     }
 
     #[test]

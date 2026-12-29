@@ -14,8 +14,10 @@
 - Downloads: save songs, playlists and albums from their right-click
   menu, lyrics and covers included, and play them without a connection.
   Saved playlists stay up to date and show an icon in their header (#266).
-- Downloaded: an automatic playlist with every saved song (turn it off
-  in Settings, Playback, #266).
+- Downloads playlist: every saved song in one automatic playlist (#266).
+- Settings, Downloads: change the download folder (one folder per
+  playlist and album), save music videos too, see the space used and
+  remove everything, all videos or single items (#266).
 - Library: a new sidebar page with your playlists, songs, albums and
   artists, and a Downloads tab (#266).
 - Number keys jump through the song: `0` goes to the start, `5` to 50%,
