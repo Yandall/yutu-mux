@@ -73,7 +73,7 @@ Account button and the Settings dialog. Read before changing this area.
 
 - **Keymap** (`keybinds.rs`): every shortcut is a `KeyAction` that
   dispatches an existing `Message` (play/pause, next, previous, seek
-  5s, volume 5%, mute, shuffle, repeat, add to favorites, search,
+  5s, jump to 0% to 90% of the song, volume 5%, mute, shuffle, repeat, add to favorites, search,
   search in this page, fullscreen, mini player, Settings, interface
   scale 5% up/down and reset, back, forward), each with two
   chord slots. Keys reach the app only when no widget took them, so a
@@ -81,7 +81,9 @@ Account button and the Settings dialog. Read before changing this area.
   order: the slot being recorded, the fixed keys (Esc closes, the
   Browser Back/Forward keys that mouse drivers send always navigate),
   then the keymap. The open search suggestions keep Up/Down.
-- **Defaults**: Space, `n`, `p`, Shift+Right/Left (seek), `=` and `-`
+- **Defaults**: Space, `n`, `p`, Shift+Right/Left (seek), `0` to `9` (jump
+  to 0% to 90%, `ctl keys press seek-50`; past 0% they need a known
+  song length), `=` and `-`
   (volume), Shift+= and Shift+- (interface scale, down to 50%), Shift+0
   (scale back to 100%), `m`, `s`,
   `r`, `l`, `/`, Ctrl+F (search in this page), `f` and F11, Ctrl+,

@@ -684,6 +684,7 @@ shortcut-next = Next song
 shortcut-prev = Previous song
 shortcut-seek-forward = Forward 5 seconds
 shortcut-seek-back = Back 5 seconds
+shortcut-seek-percent = Go to { $pct }%
 shortcut-volume-up = Volume up
 shortcut-volume-down = Volume down
 shortcut-mute = Mute / unmute

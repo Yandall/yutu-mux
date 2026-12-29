@@ -681,6 +681,7 @@ shortcut-next = Sonraki şarkı
 shortcut-prev = Önceki şarkı
 shortcut-seek-forward = 5 saniye ileri
 shortcut-seek-back = 5 saniye geri
+shortcut-seek-percent = %{ $pct } konumuna git
 shortcut-volume-up = Sesi aç
 shortcut-volume-down = Sesi kıs
 shortcut-mute = Sessize al / sesi aç

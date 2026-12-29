@@ -784,6 +784,7 @@ shortcut-next = Brano successivo
 shortcut-prev = Brano precedente
 shortcut-seek-forward = Avanti di 5 secondi
 shortcut-seek-back = Indietro di 5 secondi
+shortcut-seek-percent = Vai al { $pct }%
 shortcut-volume-up = Alza il volume
 shortcut-volume-down = Abbassa il volume
 shortcut-mute = Disattiva / riattiva audio

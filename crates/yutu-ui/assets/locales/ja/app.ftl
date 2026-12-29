@@ -681,6 +681,7 @@ shortcut-next = 次の曲
 shortcut-prev = 前の曲
 shortcut-seek-forward = 5 秒進む
 shortcut-seek-back = 5 秒戻る
+shortcut-seek-percent = { $pct }% の位置へ移動
 shortcut-volume-up = 音量を上げる
 shortcut-volume-down = 音量を下げる
 shortcut-mute = ミュート / ミュート解除

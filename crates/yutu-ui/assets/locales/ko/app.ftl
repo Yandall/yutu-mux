@@ -681,6 +681,7 @@ shortcut-next = 다음 곡
 shortcut-prev = 이전 곡
 shortcut-seek-forward = 5초 앞으로
 shortcut-seek-back = 5초 뒤로
+shortcut-seek-percent = { $pct }% 위치로 이동
 shortcut-volume-up = 볼륨 높이기
 shortcut-volume-down = 볼륨 낮추기
 shortcut-mute = 음소거 / 음소거 해제

@@ -696,6 +696,7 @@ shortcut-next = Nächster Titel
 shortcut-prev = Vorheriger Titel
 shortcut-seek-forward = 5 Sekunden vor
 shortcut-seek-back = 5 Sekunden zurück
+shortcut-seek-percent = Zu { $pct } % springen
 shortcut-volume-up = Lauter
 shortcut-volume-down = Leiser
 shortcut-mute = Stumm / Ton an

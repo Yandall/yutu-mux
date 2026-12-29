@@ -681,6 +681,7 @@ shortcut-next = 下一首
 shortcut-prev = 上一首
 shortcut-seek-forward = 快进 5 秒
 shortcut-seek-back = 快退 5 秒
+shortcut-seek-percent = 跳转到 { $pct }%
 shortcut-volume-up = 调高音量
 shortcut-volume-down = 调低音量
 shortcut-mute = 静音 / 取消静音

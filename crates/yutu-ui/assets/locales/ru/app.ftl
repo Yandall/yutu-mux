@@ -805,6 +805,7 @@ shortcut-next = Следующий трек
 shortcut-prev = Предыдущий трек
 shortcut-seek-forward = Вперёд на 5 секунд
 shortcut-seek-back = Назад на 5 секунд
+shortcut-seek-percent = Перейти к { $pct }%
 shortcut-volume-up = Громче
 shortcut-volume-down = Тише
 shortcut-mute = Выключить / включить звук

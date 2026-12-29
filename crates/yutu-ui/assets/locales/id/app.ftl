@@ -681,6 +681,7 @@ shortcut-next = Lagu berikutnya
 shortcut-prev = Lagu sebelumnya
 shortcut-seek-forward = Maju 5 detik
 shortcut-seek-back = Mundur 5 detik
+shortcut-seek-percent = Ke posisi { $pct }%
 shortcut-volume-up = Naikkan volume
 shortcut-volume-down = Turunkan volume
 shortcut-mute = Bisukan / bunyikan

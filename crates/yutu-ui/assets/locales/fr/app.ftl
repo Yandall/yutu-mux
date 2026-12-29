@@ -760,6 +760,7 @@ shortcut-next = Titre suivant
 shortcut-prev = Titre précédent
 shortcut-seek-forward = Avancer de 5 secondes
 shortcut-seek-back = Reculer de 5 secondes
+shortcut-seek-percent = Aller à { $pct } %
 shortcut-volume-up = Augmenter le volume
 shortcut-volume-down = Baisser le volume
 shortcut-mute = Couper / rétablir le son
