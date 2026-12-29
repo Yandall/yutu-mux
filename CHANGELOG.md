@@ -13,11 +13,11 @@
   page keeps the backing vocals (a 53 MB model, downloaded when first used).
 - Downloads: save songs, playlists and albums from their right-click
   menu, lyrics and covers included, and play them without a connection.
-  Saved playlists stay up to date and show an icon in their header.
+  Saved playlists stay up to date and show an icon in their header (#266).
 - Downloaded: an automatic playlist with every saved song (turn it off
-  in Settings, Playback).
+  in Settings, Playback, #266).
 - Library: a new sidebar page with your playlists, songs, albums and
-  artists, and a Downloads tab.
+  artists, and a Downloads tab (#266).
 - Number keys jump through the song: `0` goes to the start, `5` to 50%,
   `9` to 90%. Change them in Settings, Shortcuts (#264).
 
