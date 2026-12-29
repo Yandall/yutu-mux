@@ -217,6 +217,12 @@ pub(crate) struct VideoUi {
     /// Song (and quality) whose stream is being resolved.
     pub(crate) resolving: Option<(String, u32)>,
     pub(crate) loaded: Option<LoadedVideo>,
+    /// Since when the open video stands still waiting for data (a seek
+    /// or an empty buffer).
+    pub(crate) waiting_since: Option<std::time::Instant>,
+    /// Song whose video would not open: its cover shows and the switch
+    /// stays, picking Video again (or the song coming back) retries.
+    pub(crate) failed: Option<String>,
     /// The video engine failed to start (no video this run).
     pub(crate) engine_failed: bool,
     #[cfg(feature = "mpv")]
@@ -339,7 +345,16 @@ impl VideoUi {
         false
     }
 
-    /// Drop the buffered video (new song, or no song).
+    /// The open video stands still long enough to say so: no frame at
+    /// all yet, or a wait past [`WAIT_SPIN_AFTER`].
+    fn stalled(&self) -> bool {
+        #[cfg(feature = "mpv")]
+        if self.player.as_ref().is_some_and(|p| p.frames().is_empty()) {
+            return true;
+        }
+        wait_spins(self.waiting_since, std::time::Instant::now())
+    }
+
     /// Close the video engine (its mpv instance, buffered stream and
     /// decoder), keeping the lookups: the next view opens a new one.
     fn release_engine(&mut self) {
@@ -352,7 +367,9 @@ impl VideoUi {
         trim_c_heap();
     }
 
+    /// Drop the buffered video (new song, or no song).
     fn drop_loaded(&mut self) {
+        self.waiting_since = None;
         self.loaded = None;
         self.resolving = None;
         #[cfg(feature = "mpv")]
@@ -398,9 +415,15 @@ impl AppState {
             .flatten()
     }
 
-    /// Video face picked and the song has a video.
+    /// Video face picked and the song has a video that opens.
     pub(crate) fn showing_video_face(&self) -> bool {
-        self.video.face == NpFace::Video && self.current_video().is_some()
+        self.video.face == NpFace::Video && self.current_video().is_some() && !self.video_failed()
+    }
+
+    /// The current song's video would not open.
+    fn video_failed(&self) -> bool {
+        self.video.failed.is_some()
+            && self.video.failed.as_ref() == self.queue.current().map(|t| &t.id)
     }
 
     /// Somewhere a video could be seen right now.
@@ -415,7 +438,9 @@ impl AppState {
 
     /// Loader glyph turning on the video box.
     pub(crate) fn video_spinning(&self) -> bool {
-        self.showing_video_face() && self.video_wanted() && !self.video.ready()
+        self.showing_video_face()
+            && self.video_wanted()
+            && (!self.video.ready() || self.video.stalled())
     }
 
     /// After every update: follow the current song (drop a stale
@@ -435,6 +460,7 @@ impl AppState {
         let id = current.as_ref().map(|t| t.id.clone());
         if self.video.track != id {
             self.video.track = id;
+            self.video.failed = None;
             self.video.drop_loaded();
         }
         let Some(song) = current else {
@@ -474,6 +500,9 @@ impl AppState {
         let Some(version) = self.video.version_of(&song.id).cloned() else {
             return iced::Task::none();
         };
+        if self.video_failed() {
+            return iced::Task::none();
+        }
         // Buffer only once the video was asked for: the first Video
         // pick of a song waits for its stream, later switches of that
         // song are instant. The Song face alone never opens an engine
@@ -590,6 +619,7 @@ impl AppState {
         match msg {
             VideoMsg::Show(on) => {
                 self.video.face = if on { NpFace::Video } else { NpFace::Song };
+                self.video.failed = None;
                 if !on {
                     self.video_hold();
                 }
@@ -678,8 +708,7 @@ impl AppState {
     ) -> Option<yutu_player::video_stream::Refresh> {
         let video_id = self.video.version_of(song_id)?.video_id.clone();
         Some(Box::new(move || {
-            let bin = yutu_core::find_yt_dlp()?;
-            yutu_core::ytdlp::resolve_video_urls(&bin, &video_id, height)
+            crate::search::resolve_video_blocking(&video_id, height)
                 .ok()
                 .map(|(video, _)| video)
         }))
@@ -704,8 +733,8 @@ impl AppState {
                 if self.open_saved_video(&id, height) {
                     return iced::Task::none();
                 }
-                // Never retried this run: the switch hides.
-                self.video.versions.insert(id, None);
+                self.video.drop_loaded();
+                self.video.failed = Some(id);
                 return iced::Task::none();
             }
         };
@@ -754,7 +783,8 @@ impl AppState {
         if let Some(p) = &self.video.player {
             if let Err(e) = p.load_url_with(&video_url, refresh) {
                 yutu_core::app_log::warn("video", format_args!("load: {e}"));
-                self.video.versions.insert(id, None);
+                self.video.drop_loaded();
+                self.video.failed = Some(id);
                 return iced::Task::none();
             }
         }
@@ -811,6 +841,11 @@ impl AppState {
                 && self.loading_track.is_none()
                 && self.seek_drag.is_none();
             player.follow(target, playing);
+            self.video.waiting_since = player.is_waiting().then(|| {
+                self.video
+                    .waiting_since
+                    .unwrap_or_else(std::time::Instant::now)
+            });
             if let Some(target) = target {
                 self.video_switch_step(target, playing);
             }
@@ -880,6 +915,7 @@ impl AppState {
         // One picture at a time: full screen takes it from the PiP.
         let close_pip = if on {
             self.video.face = NpFace::Video;
+            self.video.failed = None;
             self.close_menu();
             self.set_video_pip(false)
         } else {
@@ -912,6 +948,7 @@ impl AppState {
             return iced::Task::none();
         }
         self.video.quality = height;
+        self.video.failed = None;
         if let Ok(store) = yutu_core::LibraryStore::open(&self.library_path) {
             let _ = store.set_pref(VIDEO_QUALITY_PREF, &height.to_string());
         }
@@ -934,6 +971,7 @@ impl AppState {
             (true, Some(id)) => iced::window::gain_focus(id),
             (true, None) => {
                 self.video.face = NpFace::Video;
+                self.video.failed = None;
                 // One floating window at a time: the PiP replaces the
                 // mini player, and takes the picture from full screen.
                 let close_mini = self.close_mini_player();
@@ -1118,7 +1156,7 @@ impl AppState {
     pub(crate) fn np_face_switch(&self) -> Option<iced::Element<'_, Message>> {
         use iced::widget::{button, container, row, text};
         self.current_video()?;
-        let video = self.video.face == NpFace::Video;
+        let video = self.showing_video_face();
         // Fullscreen fades it until the cursor nears the cover's top.
         let alpha = self.np_fs_face;
         let seg = |label: String, active: bool, show: bool| {
@@ -1196,6 +1234,21 @@ impl AppState {
             .into()
     }
 
+    /// Play glyph over a paused video (empty while it plays, loads or
+    /// shows in the PiP).
+    pub(crate) fn video_paused_glyph(&self) -> iced::Element<'_, Message> {
+        let shown = self.paused && self.video.pip.is_none() && !self.video_spinning();
+        let icon: iced::Element<'_, Message> = if shown {
+            btn_icon("play", 28.0, ART_FG)
+        } else {
+            iced::widget::Space::new().into()
+        };
+        iced::widget::container(icon)
+            .center(iced::Length::Fixed(64.0))
+            .style(art_glyph_disc(if shown { 1.0 } else { 0.0 }))
+            .into()
+    }
+
     /// Now Playing's video box while the PiP window shows the video:
     /// a note and a button that brings the picture back here.
     fn np_in_pip_box(&self, w: f32, h: f32) -> iced::Element<'_, Message> {
@@ -1263,7 +1316,8 @@ impl AppState {
     }
 
     /// The picture at a size: frames once ready, black with the loader
-    /// while it buffers.
+    /// while it opens, the last frame dimmed under the loader while a
+    /// seek or an empty buffer holds it.
     fn video_picture(&self, w: iced::Length, h: iced::Length) -> iced::Element<'_, Message> {
         use iced::widget::container;
         let radius = if self.video.fullscreen {
@@ -1271,28 +1325,43 @@ impl AppState {
         } else {
             tk().shape.art
         };
+        let spinning = self.video_spinning();
+        let backdrop = move |color: iced::Color, w, h| {
+            let loader: iced::Element<'_, Message> = if spinning {
+                Self::spinner_frame(self.spin_frame, 28.0, ART_FG)
+            } else {
+                iced::widget::Space::new().into()
+            };
+            container(loader)
+                .width(w)
+                .height(h)
+                .align_x(iced::alignment::Horizontal::Center)
+                .align_y(iced::alignment::Vertical::Center)
+                .style(move |_: &iced::Theme| iced::widget::container::Style {
+                    background: Some(iced::Background::Color(color)),
+                    border: iced::Border::default().rounded(radius),
+                    ..Default::default()
+                })
+        };
         #[cfg(feature = "mpv")]
         if self.video.ready() {
             if let Some(frames) = self.video.frames() {
-                return crate::video_surface::VideoSurface::new(frames, w, h, radius).into();
+                let picture = crate::video_surface::VideoSurface::new(frames, w, h, radius);
+                let dim = iced::Color {
+                    a: if spinning { WAIT_DIM } else { 0.0 },
+                    ..VIDEO_BG
+                };
+                // The layer stays while idle, so the tree never changes.
+                return iced::widget::stack![
+                    picture,
+                    backdrop(dim, iced::Length::Fill, iced::Length::Fill)
+                ]
+                .width(w)
+                .height(h)
+                .into();
             }
         }
-        let loader: iced::Element<'_, Message> = if self.video_spinning() {
-            Self::spinner_frame(self.spin_frame, 28.0, ART_FG)
-        } else {
-            iced::widget::Space::new().into()
-        };
-        container(loader)
-            .width(w)
-            .height(h)
-            .align_x(iced::alignment::Horizontal::Center)
-            .align_y(iced::alignment::Vertical::Center)
-            .style(move |_: &iced::Theme| iced::widget::container::Style {
-                background: Some(iced::Background::Color(VIDEO_BG)),
-                border: iced::Border::default().rounded(radius),
-                ..Default::default()
-            })
-            .into()
+        backdrop(VIDEO_BG, w, h).into()
     }
 
     /// The main window while the video is full screen: the picture on
@@ -1303,19 +1372,31 @@ impl AppState {
     pub(crate) fn video_fullscreen_view(&self) -> iced::Element<'_, Message> {
         use iced::widget::{container, float, mouse_area, stack};
         use iced::Fill;
-        let picture: iced::Element<'_, Message> = if self.current_video().is_some() {
-            self.video_picture(Fill, Fill)
-        } else {
-            // A song without a video: its cover, centered.
-            let art = self.queue.current().and_then(|t| self.hero_art_for(t));
-            container(self.art_thumb(art.as_deref(), 480.0))
-                .center(Fill)
-                .into()
-        };
+        let picture: iced::Element<'_, Message> =
+            if self.current_video().is_some() && !self.video_failed() {
+                self.video_picture(Fill, Fill)
+            } else {
+                // A song without a video: its cover, centered.
+                let art = self.queue.current().and_then(|t| self.hero_art_for(t));
+                container(self.art_thumb(art.as_deref(), 480.0))
+                    .center(Fill)
+                    .into()
+            };
         let shown = drawer_ease(self.video.fs_anim);
+        // A click on the picture toggles pause (or closes the open quality
+        // list), as on Now Playing; the bar and the list keep theirs.
+        let picture = mouse_area(stack![
+            picture,
+            container(self.video_paused_glyph()).center(Fill)
+        ])
+        .on_press(if self.video.quality_open {
+            Message::Video(VideoMsg::QualityMenu(false))
+        } else {
+            Message::TogglePause
+        });
         let mut layers = stack![picture];
         if shown > 0.0 {
-            let bar = container(self.fs_control_bar())
+            let bar = container(iced::widget::opaque(self.fs_control_bar()))
                 .width(Fill)
                 .height(Fill)
                 .padding(FS_BAR_INSET)
@@ -1350,7 +1431,7 @@ impl AppState {
         use iced::Fill;
         let win = self.window.map_or(1280.0, |s| s.width);
         let pill = icon_pill_width(&quality_label(self.video.quality()));
-        container(self.quality_list())
+        container(iced::widget::opaque(self.quality_list()))
             .width(Fill)
             .height(Fill)
             .align_x(iced::alignment::Horizontal::Right)
@@ -1883,15 +1964,10 @@ fn video_resolve_task(version: VideoVersion, height: u32) -> iced::Task<Message>
     let song = version.song_id.clone();
     iced::Task::perform(
         async move {
-            let Some(bin) = yutu_core::find_yt_dlp() else {
-                return Err("yt-dlp not found".to_string());
-            };
             let id = version.video_id.clone();
-            tokio::task::spawn_blocking(move || {
-                yutu_core::ytdlp::resolve_video_urls(&bin, &id, height).map_err(|e| e.to_string())
-            })
-            .await
-            .map_err(|e| e.to_string())?
+            tokio::task::spawn_blocking(move || crate::search::resolve_video_blocking(&id, height))
+                .await
+                .map_err(|e| e.to_string())?
         },
         move |r| Message::Video(VideoMsg::Resolved(song.clone(), height, r)),
     )
@@ -1974,6 +2050,17 @@ async fn fetch_prefix_retry(url: &str, bytes: u64) -> Option<Vec<u8>> {
         }
     }
     None
+}
+
+/// A wait this long shows the loader over the picture; shorter ones
+/// (seeks inside the buffer) would only flash it.
+const WAIT_SPIN_AFTER: std::time::Duration = std::time::Duration::from_millis(250);
+/// How much the held frame darkens under the loader.
+#[cfg(feature = "mpv")]
+const WAIT_DIM: f32 = 0.45;
+
+fn wait_spins(since: Option<std::time::Instant>, now: std::time::Instant) -> bool {
+    since.is_some_and(|at| now.saturating_duration_since(at) >= WAIT_SPIN_AFTER)
 }
 
 #[cfg(test)]
@@ -2102,6 +2189,53 @@ mod tests {
 
     #[cfg(feature = "mpv")]
     #[test]
+    fn a_click_on_the_video_toggles_play() {
+        let toggles = |s: &AppState, size, at: iced::Point| {
+            let view = if s.video.fullscreen {
+                s.video_fullscreen_view()
+            } else {
+                s.view()
+            };
+            let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), size, view);
+            sim.point_at(at);
+            let _ = sim.simulate(iced_test::simulator::click());
+            sim.into_messages()
+                .filter(|m| matches!(m, Message::TogglePause))
+                .count()
+        };
+        let mut s = state();
+        s.drawer_open = true;
+        s.drawer_anim = 1.0;
+        found(&mut s, "song1");
+        let size = iced::Size::new(1280.0, 800.0);
+        let _ = s.update(Message::WindowResized(size));
+        let _ = s.update(Message::Video(VideoMsg::Show(true)));
+        assert!(s.showing_video_face());
+        // Below the switch, inside the picture.
+        let at = {
+            let mut sim =
+                iced_test::Simulator::with_size(iced::Settings::default(), size, s.view());
+            let b = sim.find("Video").expect("switch").bounds();
+            iced::Point::new(b.center_x(), b.center_y() + 40.0)
+        };
+        assert_eq!(toggles(&s, size, at), 1);
+        // Full screen: the picture toggles, the bar's blank parts don't.
+        s.video.fullscreen = true;
+        s.video.fs_anim = 1.0;
+        s.paused = true;
+        assert_eq!(toggles(&s, size, iced::Point::new(640.0, 300.0)), 1);
+        let bar = iced::Point::new(
+            (size.width - FS_BAR_MAX_W) / 2.0 + 4.0,
+            size.height - FS_BAR_INSET - 4.0,
+        );
+        assert_eq!(toggles(&s, size, bar), 0);
+        // With the quality list open, the click only closes it.
+        s.video.quality_open = true;
+        assert_eq!(toggles(&s, size, iced::Point::new(640.0, 300.0)), 0);
+    }
+
+    #[cfg(feature = "mpv")]
+    #[test]
     fn video_button_switches_to_the_video() {
         let mut s = state();
         s.drawer_open = true;
@@ -2161,13 +2295,35 @@ mod tests {
             )),
         )));
         assert!(s.video.loaded.is_none());
-        // A failed resolve hides the switch for that song.
+        // A failed resolve shows the cover and keeps the switch.
         let _ = s.update(Message::Video(VideoMsg::Resolved(
             "song1".into(),
             720,
             Err("gone".into()),
         )));
-        assert!(s.current_video().is_none());
+        assert!(s.current_video().is_some());
+        assert!(!s.showing_video_face() && !s.video_spinning());
+        // Not asked again by itself, only by picking Video.
+        let _ = s.update(Message::NoOp);
+        assert_eq!(s.video.resolving, None);
+        let _ = s.update(Message::Video(VideoMsg::Show(true)));
+        assert_eq!(s.video.resolving, Some(("song1".to_string(), 720)));
+    }
+
+    #[test]
+    fn only_a_real_wait_shows_the_loader() {
+        let t = std::time::Instant::now();
+        assert!(!wait_spins(None, t));
+        assert!(!wait_spins(Some(t), t));
+        let short = WAIT_SPIN_AFTER - std::time::Duration::from_millis(1);
+        assert!(!wait_spins(Some(t), t + short));
+        assert!(wait_spins(Some(t), t + WAIT_SPIN_AFTER));
+        // A new song never inherits the old one's wait.
+        let mut s = state();
+        s.video.waiting_since = Some(t);
+        s.video.track = Some("old".into());
+        let _ = s.update(Message::NoOp);
+        assert_eq!(s.video.waiting_since.is_none(), cfg!(feature = "mpv"));
     }
 
     #[test]

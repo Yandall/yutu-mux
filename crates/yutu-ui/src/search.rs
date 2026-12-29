@@ -780,7 +780,22 @@ async fn direct_stream_url_inner(video_id: &str) -> Option<String> {
     Some(stream.url)
 }
 
-/// The signed-in cookie session for Premium audio, if any.
+/// Video and soundtrack URLs of a music video (blocking: yt-dlp runs),
+/// as the account when YouTube turns anonymous requests away.
+pub(crate) fn resolve_video_blocking(
+    video_id: &str,
+    height: u32,
+) -> Result<(String, String), String> {
+    let bin = yutu_core::find_yt_dlp().ok_or("yt-dlp not found")?;
+    let session = playback_session();
+    yutu_core::ytdlp::resolve_video_urls_with_session(&bin, video_id, height, session.as_ref())
+        .map_err(|e| match session {
+            Some(_) => format!("signed out and signed in both failed: {e}"),
+            None => format!("no signed-in session to retry with: {e}"),
+        })
+}
+
+/// The signed-in cookie session for playback, if any.
 #[cfg(feature = "innertube")]
 fn playback_session() -> Option<yutu_core::CookieAuth> {
     if !crate::storage::cookie_session_exists() {

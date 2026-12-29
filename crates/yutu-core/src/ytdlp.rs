@@ -455,7 +455,7 @@ pub const DEFAULT_VIDEO_HEIGHT: u32 = 720;
 #[must_use]
 pub fn video_format(max_height: u32) -> String {
     format!(
-        "bv*[height<={max_height}][vcodec^=avc1][protocol=https]/bv*[height<={max_height}][protocol=https]"
+        "bv[height<={max_height}][vcodec^=avc1][protocol=https]/bv[height<={max_height}][protocol=https]"
     )
 }
 
@@ -464,10 +464,27 @@ pub fn video_format(max_height: u32) -> String {
 /// video's soundtrack only lines the picture up with it). One sidecar
 /// run, same client fallback and allowlist as [`resolve_audio_url`].
 /// The video stream is at most `max_height` tall ([`video_format`]).
+/// When every run only has picture and sound combined, both URLs are
+/// that one stream.
 pub fn resolve_video_urls(
     bin: &str,
     video_id: &str,
     max_height: u32,
+) -> Result<(String, String), StreamError> {
+    resolve_video_urls_with_session(bin, video_id, max_height, None)
+}
+
+/// [`resolve_video_urls`] with an optional signed-in session: the
+/// anonymous runs go first, and when they fail (YouTube's "confirm
+/// you're not a bot" check, age limits) the account asks. A bot check
+/// covers every anonymous client, so it goes to the account at once.
+/// The cookies travel like the audio path's (see [`crate::cookie_jar`]).
+/// When every run fails the anonymous error wins.
+pub fn resolve_video_urls_with_session(
+    bin: &str,
+    video_id: &str,
+    max_height: u32,
+    session: Option<&crate::auth::CookieAuth>,
 ) -> Result<(String, String), StreamError> {
     if !crate::security::is_valid_video_id(video_id) {
         return Err(StreamError::NotFound {
@@ -475,45 +492,109 @@ pub fn resolve_video_urls(
         });
     }
     let format = format!(
-        "({})+(bestaudio[ext=m4a]/bestaudio)",
+        "({})+(bestaudio[ext=m4a]/bestaudio)/b[height<={max_height}][protocol=https]",
         video_format(max_height)
     );
-    let run = |client| -> Result<(String, String), StreamError> {
-        let urls = get_urls(bin, video_id, client, &format)?;
-        match urls.as_slice() {
-            [video, audio, ..] => Ok((video.clone(), audio.clone())),
-            _ => Err(StreamError::Network("no separate video stream".into())),
+    let preferred = format!("youtube:player_client={PREFERRED_PLAYER_CLIENT}");
+    let mut attempts = vec![(Some(preferred), None), (None, None)];
+    if let Some(auth) = session {
+        for variant in PREMIUM_JS_VARIANTS {
+            attempts.push((Some(premium_extractor_args(variant)), Some(auth)));
         }
-    };
-    match run(Some(PREFERRED_PLAYER_CLIENT)) {
-        Ok(urls) => Ok(urls),
-        Err(_) => run(None),
+        attempts.push((None, Some(auth)));
+    }
+    let mut muxed = None;
+    let mut anonymous_err = None;
+    for (args, auth) in attempts {
+        if auth.is_none() && session.is_some() && anonymous_err.as_ref().is_some_and(is_bot_check) {
+            continue;
+        }
+        let err = match get_urls(bin, video_id, args.as_deref(), &format, auth) {
+            Ok(urls) => match urls.as_slice() {
+                [video, audio, ..] => return Ok((video.clone(), audio.clone())),
+                // Picture and sound in one stream: it plays (the engine
+                // drops the sound), but another run may do better.
+                urls => {
+                    muxed = muxed.or_else(|| urls.first().cloned());
+                    StreamError::Network("only a combined stream".into())
+                }
+            },
+            Err(e) => e,
+        };
+        if auth.is_some() {
+            crate::app_log::warn(
+                "video",
+                format_args!(
+                    "signed-in run ({}): {err}",
+                    args.as_deref().unwrap_or("default clients")
+                ),
+            );
+        } else {
+            anonymous_err = Some(err);
+        }
+    }
+    match muxed {
+        Some(url) => Ok((url.clone(), url)),
+        None => {
+            Err(anonymous_err.unwrap_or_else(|| StreamError::Network("no video stream".into())))
+        }
+    }
+}
+
+/// YouTube's "Sign in to confirm you're not a bot" answer.
+fn is_bot_check(e: &StreamError) -> bool {
+    matches!(e, StreamError::Network(m) if m.contains("not a bot"))
+}
+
+/// The warning and error lines of a sidecar run, for the log.
+fn run_complaints(stderr: &str) -> String {
+    let lines: Vec<String> = stderr
+        .lines()
+        .map(str::trim)
+        .filter(|l| l.starts_with("WARNING") || l.starts_with("ERROR"))
+        .take(6)
+        .map(|l| crate::security::truncate_for_log(l, 240))
+        .collect();
+    if lines.is_empty() {
+        "no streams and no reason".into()
+    } else {
+        lines.join(" | ")
     }
 }
 
 /// Every allowlisted `https` URL one `yt-dlp --get-url -f <format>`
 /// run prints (merged formats print one line per stream, in format
-/// order). An off-domain URL fails the whole run.
+/// order), optionally with extractor arguments and as an account. An
+/// off-domain URL fails the whole run.
 fn get_urls(
     bin: &str,
     video_id: &str,
-    client: Option<&str>,
+    extractor_args: Option<&str>,
     format: &str,
+    auth: Option<&crate::auth::CookieAuth>,
 ) -> Result<Vec<String>, StreamError> {
     crate::net::check().map_err(StreamError::Network)?;
     let url = format!("https://www.youtube.com/watch?v={video_id}");
     let mut cmd = sidecar_command(bin);
-    if let Some(client) = client {
-        cmd.args([
-            "--extractor-args",
-            &format!("youtube:player_client={client}"),
-        ]);
+    let jar = auth
+        .map(crate::cookie_jar::CookieJarFile::create)
+        .transpose()
+        .map_err(StreamError::Network)?;
+    if let Some(jar) = &jar {
+        cmd.arg("--cookies").arg(jar.path());
+    }
+    if let Some(args) = extractor_args {
+        cmd.args(["--extractor-args", args]);
+    }
+    // An account run keeps its warnings: they say why it got nothing
+    // (stale cookies, no JavaScript runtime).
+    if auth.is_none() {
+        cmd.arg("--no-warnings");
     }
     let output = cmd
         .args([
             "--get-url",
             "--quiet",
-            "--no-warnings",
             "-f",
             format,
             "--no-playlist",
@@ -522,6 +603,8 @@ fn get_urls(
         ])
         .output()
         .map_err(|e| StreamError::Network(format!("run {bin}: {e}")))?;
+    // The jar goes as soon as the run ends (the sidecar rewrote it).
+    drop(jar);
     let stdout = String::from_utf8_lossy(&output.stdout);
     let urls: Vec<String> = stdout
         .lines()
@@ -531,6 +614,9 @@ fn get_urls(
         .collect();
     if urls.is_empty() {
         let stderr = String::from_utf8_lossy(&output.stderr);
+        if auth.is_some() {
+            return Err(StreamError::Network(run_complaints(&stderr)));
+        }
         return Err(classify_ytdlp_error(&stderr, video_id));
     }
     if !urls
@@ -739,6 +825,54 @@ mod tests {
             r#"printf 'https://r1.googlevideo.com/v\nhttps://evil.example/a\n'"#,
         );
         assert!(resolve_video_urls(&bin.to_string_lossy(), "dQw4w9WgXcQ", 720).is_err());
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_bot_check_on_a_video_asks_as_the_account() {
+        // Only a run with a jar gets streams; the secret never on argv.
+        let bin = write_fake_script(
+            "video-bot",
+            r#"case "$*" in *secret-*) exit 9 ;; *--cookies*player_client=web_music*) printf 'https://r1.googlevideo.com/v\nhttps://r1.googlevideo.com/a\n' ;; *) echo "ERROR: Sign in to confirm you’re not a bot." >&2; exit 1 ;; esac"#,
+        );
+        let bin = bin.to_string_lossy();
+        let auth = session("video-bot");
+        let (video, _) =
+            resolve_video_urls_with_session(&bin, "dQw4w9WgXcQ", 720, Some(&auth)).unwrap();
+        assert_eq!(video, "https://r1.googlevideo.com/v");
+        // Signed out: the check is the answer.
+        let err = resolve_video_urls(&bin, "dQw4w9WgXcQ", 720).unwrap_err();
+        assert!(is_bot_check(&err), "{err:?}");
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_combined_stream_plays_when_nothing_better_comes() {
+        // Never picked over a picture-only stream (360p has both).
+        assert!(!video_format(360).contains("bv*"));
+        let bin = write_fake_script("video-muxed", "echo https://r1.googlevideo.com/both");
+        let one = "https://r1.googlevideo.com/both".to_string();
+        assert_eq!(
+            resolve_video_urls(&bin.to_string_lossy(), "dQw4w9WgXcQ", 360).unwrap(),
+            (one.clone(), one)
+        );
+        let bin = write_fake_script(
+            "video-muxed-first",
+            r#"echo https://r1.googlevideo.com/v; case "$*" in *player_client=*) ;; *) echo https://r1.googlevideo.com/a ;; esac"#,
+        );
+        let (_, audio) = resolve_video_urls(&bin.to_string_lossy(), "dQw4w9WgXcQ", 360).unwrap();
+        assert_eq!(audio, "https://r1.googlevideo.com/a");
+    }
+
+    #[test]
+    fn complaints_keep_only_warnings_and_errors() {
+        assert_eq!(
+            run_complaints(
+                "[debug] x\nWARNING: cookies are no longer valid\n\nERROR: no formats\n"
+            ),
+            "WARNING: cookies are no longer valid | ERROR: no formats"
+        );
+        assert_eq!(run_complaints(""), "no streams and no reason");
     }
 
     /// Session whose cookie value marks the test (unique backoff key).

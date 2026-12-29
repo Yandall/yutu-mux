@@ -34,6 +34,10 @@
 
 ### Changed
 
+- Click a music video to pause or play it, in Now Playing and full
+  screen (#270).
+- Music videos show a loading spinner while they catch up after you jump
+  to another part of the song (#270).
 - The next song in the queue downloads ahead of time, so it starts at
   once when you press Next (about 8 MB for four minutes of Premium audio, #269).
 - The queue uses its full width, and Autoplay songs have dividers too (#268).
@@ -46,6 +50,9 @@
 
 ### Fixed
 
+- Music videos open again when YouTube asks to confirm you're not a bot
+  (signed in) and at 360p, and the Song / Video switch stays if a
+  video fails (#270).
 - macOS: the app no longer closes by itself when it opens or plays a
   song without a connection (#266).
 
