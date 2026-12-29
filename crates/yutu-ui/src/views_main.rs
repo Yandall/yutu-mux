@@ -2795,6 +2795,19 @@ impl AppState {
                     .into(),
             );
         }
+        if video_face {
+            // The video takes the same click; its glyph shows only while
+            // paused, so it never covers a playing picture.
+            layers.push(
+                container(self.video_paused_glyph())
+                    .center(Fill)
+                    .padding(iced::Padding {
+                        top: HERO_ART_SHADOW_PAD,
+                        ..iced::Padding::ZERO
+                    })
+                    .into(),
+            );
+        }
         if let Some(switch) = self.np_face_switch() {
             layers.push(
                 container(switch)
@@ -2811,14 +2824,10 @@ impl AppState {
         let face_area = mouse_area(stacked)
             .on_enter(Message::NpTabs(crate::np_tabs::NpTabsMsg::NearFace(true)))
             .on_exit(Message::NpTabs(crate::np_tabs::NpTabsMsg::NearFace(false)));
-        let face: iced::Element<'_, Message> = if video_face {
-            face_area.into()
-        } else {
-            face_area
-                .on_press(Message::TogglePause)
-                .interaction(iced::mouse::Interaction::Pointer)
-                .into()
-        };
+        let face: iced::Element<'_, Message> = face_area
+            .on_press(Message::TogglePause)
+            .interaction(iced::mouse::Interaction::Pointer)
+            .into();
         let titles = column![
             title_with_explicit_badge(
                 &t.title,

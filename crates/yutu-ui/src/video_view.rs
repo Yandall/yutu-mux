@@ -1234,6 +1234,21 @@ impl AppState {
             .into()
     }
 
+    /// Play glyph over a paused video (empty while it plays, loads or
+    /// shows in the PiP).
+    pub(crate) fn video_paused_glyph(&self) -> iced::Element<'_, Message> {
+        let shown = self.paused && self.video.pip.is_none() && !self.video_spinning();
+        let icon: iced::Element<'_, Message> = if shown {
+            btn_icon("play", 28.0, ART_FG)
+        } else {
+            iced::widget::Space::new().into()
+        };
+        iced::widget::container(icon)
+            .center(iced::Length::Fixed(64.0))
+            .style(art_glyph_disc(if shown { 1.0 } else { 0.0 }))
+            .into()
+    }
+
     /// Now Playing's video box while the PiP window shows the video:
     /// a note and a button that brings the picture back here.
     fn np_in_pip_box(&self, w: f32, h: f32) -> iced::Element<'_, Message> {
@@ -1368,9 +1383,20 @@ impl AppState {
                     .into()
             };
         let shown = drawer_ease(self.video.fs_anim);
+        // A click on the picture toggles pause (or closes the open quality
+        // list), as on Now Playing; the bar and the list keep theirs.
+        let picture = mouse_area(stack![
+            picture,
+            container(self.video_paused_glyph()).center(Fill)
+        ])
+        .on_press(if self.video.quality_open {
+            Message::Video(VideoMsg::QualityMenu(false))
+        } else {
+            Message::TogglePause
+        });
         let mut layers = stack![picture];
         if shown > 0.0 {
-            let bar = container(self.fs_control_bar())
+            let bar = container(iced::widget::opaque(self.fs_control_bar()))
                 .width(Fill)
                 .height(Fill)
                 .padding(FS_BAR_INSET)
@@ -1405,7 +1431,7 @@ impl AppState {
         use iced::Fill;
         let win = self.window.map_or(1280.0, |s| s.width);
         let pill = icon_pill_width(&quality_label(self.video.quality()));
-        container(self.quality_list())
+        container(iced::widget::opaque(self.quality_list()))
             .width(Fill)
             .height(Fill)
             .align_x(iced::alignment::Horizontal::Right)
@@ -2159,6 +2185,53 @@ mod tests {
         assert_eq!(s.position_secs, 42.0);
         let _ = s.update(Message::Video(VideoMsg::Show(false)));
         assert!(!s.showing_video_face());
+    }
+
+    #[cfg(feature = "mpv")]
+    #[test]
+    fn a_click_on_the_video_toggles_play() {
+        let toggles = |s: &AppState, size, at: iced::Point| {
+            let view = if s.video.fullscreen {
+                s.video_fullscreen_view()
+            } else {
+                s.view()
+            };
+            let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), size, view);
+            sim.point_at(at);
+            let _ = sim.simulate(iced_test::simulator::click());
+            sim.into_messages()
+                .filter(|m| matches!(m, Message::TogglePause))
+                .count()
+        };
+        let mut s = state();
+        s.drawer_open = true;
+        s.drawer_anim = 1.0;
+        found(&mut s, "song1");
+        let size = iced::Size::new(1280.0, 800.0);
+        let _ = s.update(Message::WindowResized(size));
+        let _ = s.update(Message::Video(VideoMsg::Show(true)));
+        assert!(s.showing_video_face());
+        // Below the switch, inside the picture.
+        let at = {
+            let mut sim =
+                iced_test::Simulator::with_size(iced::Settings::default(), size, s.view());
+            let b = sim.find("Video").expect("switch").bounds();
+            iced::Point::new(b.center_x(), b.center_y() + 40.0)
+        };
+        assert_eq!(toggles(&s, size, at), 1);
+        // Full screen: the picture toggles, the bar's blank parts don't.
+        s.video.fullscreen = true;
+        s.video.fs_anim = 1.0;
+        s.paused = true;
+        assert_eq!(toggles(&s, size, iced::Point::new(640.0, 300.0)), 1);
+        let bar = iced::Point::new(
+            (size.width - FS_BAR_MAX_W) / 2.0 + 4.0,
+            size.height - FS_BAR_INSET - 4.0,
+        );
+        assert_eq!(toggles(&s, size, bar), 0);
+        // With the quality list open, the click only closes it.
+        s.video.quality_open = true;
+        assert_eq!(toggles(&s, size, iced::Point::new(640.0, 300.0)), 0);
     }
 
     #[cfg(feature = "mpv")]

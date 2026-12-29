@@ -44,6 +44,9 @@ The synced video beside the song. Read before changing this area.
   texture per window (`video_surface.rs`), never image handles: a
   handle per frame churned iced's atlas and flickered at 720p+. The
   picture pauses whenever nothing shows it (`was_showing`).
+- **Click** on the picture toggles pause (Now Playing and full screen;
+  an open quality list closes first); a play glyph shows while paused.
+  The PiP keeps press-to-move.
 - **Waiting**: mpv's `seeking` / `paused-for-cache`
   (`MpvVideo::is_waiting`, read on every sync) keeps the last frame,
   dimmed under the loader, after `WAIT_SPIN_AFTER` (quick seeks inside

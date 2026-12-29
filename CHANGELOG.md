@@ -34,6 +34,8 @@
 
 ### Changed
 
+- Click a music video to pause or play it, in Now Playing and full
+  screen (#270).
 - Music videos show a loading spinner while they catch up after you jump
   to another part of the song (#270).
 - The queue uses its full width, and Autoplay songs have dividers too (#268).
