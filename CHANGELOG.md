@@ -35,7 +35,7 @@
 ### Changed
 
 - The next song in the queue downloads ahead of time, so it starts at
-  once when you press Next (about 8 MB for four minutes of Premium audio).
+  once when you press Next (about 8 MB for four minutes of Premium audio, #269).
 - The queue uses its full width, and Autoplay songs have dividers too (#268).
 - Now Playing: Related, Comments and Up next reach the right edge
   instead of being cut by a wide margin (#268).
