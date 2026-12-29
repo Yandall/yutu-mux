@@ -582,8 +582,8 @@ impl Language {
     pub fn remove_all_videos(self) -> String {
         self.tr("remove-all-videos")
     }
-    pub fn confirm_word(self) -> String {
-        self.tr("confirm-word")
+    pub fn hold_to_confirm(self) -> String {
+        self.tr("hold-to-confirm")
     }
     pub fn fail_download_folder(self) -> String {
         self.tr("fail-download-folder")

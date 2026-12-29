@@ -187,15 +187,28 @@ impl AppState {
     }
 
     pub(crate) fn download_videos_setting(&self) -> iced::Element<'_, Message> {
-        use iced::widget::{column, toggler};
-        column![
+        use iced::widget::{column, text, toggler};
+        let block = column![
             toggler(self.downloads.videos_on)
                 .label(self.language.download_videos())
                 .on_toggle(|on| Message::Downloads(DownloadMsg::Videos(on)))
                 .style(red_toggle),
             hint(self.language.download_videos_hint()),
         ]
-        .spacing(4)
+        .spacing(4);
+        if !self.downloads.videos_on {
+            return block.into();
+        }
+        let quality = crate::video_view::quality_label(self.download_quality());
+        column![
+            block,
+            column![
+                text(self.language.video_quality()).size(13),
+                self.settings_select(SelectMenu::DownloadQuality, quality),
+            ]
+            .spacing(6),
+        ]
+        .spacing(12)
         .into()
     }
 
@@ -225,15 +238,7 @@ impl AppState {
         if d.collections.is_empty() && d.singles().is_empty() {
             return block.into();
         }
-        let mut buttons = Vec::new();
-        if videos > 0 {
-            self.push_removal(&mut buttons, l.remove_all_videos(), DownloadGroup::Videos);
-        }
-        self.push_removal(
-            &mut buttons,
-            l.remove_all_downloads(),
-            DownloadGroup::Everything,
-        );
+        block = block.push(self.removal_buttons(videos > 0));
         let caret = if d.listed {
             "chevron-up"
         } else {
@@ -244,7 +249,7 @@ impl AppState {
         } else {
             l.show_all()
         };
-        block = block.push(pills(buttons)).push(
+        block = block.push(
             button(
                 row![
                     text(label).size(13).wrapping(text::Wrapping::None),
@@ -263,39 +268,42 @@ impl AppState {
         block.into()
     }
 
-    /// A removal button; once pressed, its confirmation and a way out.
-    fn push_removal(
-        &self,
-        buttons: &mut Vec<iced::Element<'_, Message>>,
-        label: String,
-        group: DownloadGroup,
-    ) {
+    /// Delete videos and Clear all: each fills up while held down and
+    /// acts once full; letting go or moving off it cancels.
+    fn removal_buttons(&self, videos: bool) -> iced::Element<'_, Message> {
+        use iced::widget::{container, mouse_area};
+        let l = self.language;
         let d = &self.downloads;
-        let act = |msg| (!d.busy()).then_some(Message::Downloads(msg));
-        let asked = d.asking == Some(group);
-        let (label, msg) = if asked {
-            (self.language.confirm_word(), DownloadMsg::Confirm(group))
-        } else {
-            (label, DownloadMsg::Ask(Some(group)))
+        let hold = |label: String, group: DownloadGroup| {
+            let filled = d
+                .holding
+                .filter(|(held, _)| *held == group)
+                .map_or(0.0, |(_, filled)| filled);
+            let busy = d.busy();
+            let face = container(pill_label(label))
+                .padding([0, 16])
+                .center_y(PILL_H)
+                .style(move |_| danger_hold(filled, busy));
+            if busy {
+                return face.into();
+            }
+            let msg = |held| Message::Downloads(DownloadMsg::Hold(held));
+            mouse_area(face)
+                .on_press(msg(Some(group)))
+                .on_release(msg(None))
+                .on_exit(msg(None))
+                .interaction(iced::mouse::Interaction::Pointer)
+                .into()
         };
-        buttons.push(
-            iced::widget::button(pill_label(label))
-                .style(if asked {
-                    danger_filled_button
-                } else {
-                    danger_button
-                })
-                .on_press_maybe(act(msg))
-                .padding([12, 16])
-                .height(iced::Length::Fixed(PILL_H))
-                .into(),
-        );
-        if asked {
-            buttons.push(pill(
-                self.language.new_playlist_cancel(),
-                Some(Message::Downloads(DownloadMsg::Ask(None))),
-            ));
+        let mut items = Vec::new();
+        if videos {
+            items.push(hold(l.remove_all_videos(), DownloadGroup::Videos));
         }
+        items.push(hold(l.remove_all_downloads(), DownloadGroup::Everything));
+        if d.hold_hint {
+            items.push(container(hint(l.hold_to_confirm())).center_y(PILL_H).into());
+        }
+        pills(items)
     }
 
     /// Every playlist and album, then the songs saved by themselves

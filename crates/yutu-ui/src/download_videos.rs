@@ -18,6 +18,9 @@ use yutu_core::{LibraryStore, OfflineVideo, Track};
 /// Pref of the switch ("1": on).
 pub(crate) const VIDEOS_PREF: &str = "download_videos";
 
+/// Pref of the quality videos are saved at.
+pub(crate) const QUALITY_PREF: &str = "download_video_quality";
+
 /// This build can find, save and show music videos.
 pub(crate) const AVAILABLE: bool = cfg!(all(feature = "mpv", feature = "innertube"));
 
@@ -142,7 +145,7 @@ impl AppState {
         let known = VideoVersion::of_video_track(&track)
             .or_else(|| self.video.version_of(&track.id).cloned());
         let auth = Self::session_search_auth();
-        let (height, root) = (self.video.quality(), self.downloads.dir.clone());
+        let (height, root) = (self.download_quality(), self.downloads.dir.clone());
         iced::Task::perform(
             fetch_video(track, known, auth, height, song_file, root),
             move |result| {
@@ -186,6 +189,22 @@ impl AppState {
             }
         }
         self.downloads_pump(now)
+    }
+
+    /// Quality videos are saved at: the picked one, else the player's.
+    pub(crate) fn download_quality(&self) -> u32 {
+        (self.downloads.video_quality).unwrap_or_else(|| self.video.quality())
+    }
+
+    /// Pick that quality. Saved videos stay as they are.
+    pub(crate) fn set_download_quality(&mut self, height: u32) {
+        if !yutu_core::ytdlp::VIDEO_HEIGHTS.contains(&height) {
+            return;
+        }
+        self.downloads.video_quality = Some(height);
+        if let Ok(store) = LibraryStore::open(&self.library_path) {
+            let _ = store.set_pref(QUALITY_PREF, &height.to_string());
+        }
     }
 
     /// The switch. Songs without a video are asked again when it turns

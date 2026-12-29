@@ -429,6 +429,9 @@ pub(crate) fn matches(haystack: &str, query: &str) -> bool {
 
 impl AppState {
     pub(crate) fn update_settings(&mut self, msg: SettingsMsg) -> iced::Task<Message> {
+        // The page moves: a held removal button is no longer under the
+        // pointer.
+        self.downloads.holding = None;
         match msg {
             SettingsMsg::Open(section) => {
                 if self.modal_target() == 0.0 {
@@ -674,7 +677,11 @@ impl AppState {
                 words.extend([l.download_folder(), l.open_folder(), l.change_folder()]);
             }
             SettingItem::DownloadVideos => {
-                words.extend([l.download_videos(), l.download_videos_hint()]);
+                words.extend([
+                    l.download_videos(),
+                    l.download_videos_hint(),
+                    l.video_quality(),
+                ]);
             }
             SettingItem::DownloadStorage => {
                 words.extend([

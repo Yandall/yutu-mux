@@ -38,8 +38,9 @@ this area. Code: `yutu_core::downloads` (rows),
 - **Saved albums and public playlists** keep their track list, so they
   open without a connection.
 - **Music videos** (`download_videos.rs`, off by default, `mpv` +
-  `innertube`): after the songs, one at a time, at the picked video
-  quality. Picture only: the song keeps its own audio, so the file is
+  `innertube`): after the songs, one at a time, at the quality picked
+  under the switch (`download_video_quality` pref; until then the
+  player's), which leaves saved videos as they are. Picture only: the song keeps its own audio, so the file is
   silent in other players. The clock offset is worked out while
   downloading and saved. Only an account knows the videos of songs; one
   without a video is asked once, and again when the switch turns on. The
@@ -48,8 +49,9 @@ this area. Code: `yutu_core::downloads` (rows),
   video switches, and a bar of songs, videos and lyrics against the free
   space of the folder's disk (`free_space`, read when Settings opens and
   when downloads change). Clear all and Delete videos (which turns the
-  switch off, or they would come back) turn into Confirm in place;
-  presses in its first half second are ignored (double clicks). Show all
+  switch off, or they would come back) are held down to act
+  (`step_download_hold`, `HOLD_MS`): letting go, moving off or scrolling
+  cancels, and a plain click shows how. Show all
   opens the list: playlists and albums, then the songs saved by
   themselves under one Songs row that opens too.
 - **Downloads playlist** (`__downloaded`) is virtual, latest first,

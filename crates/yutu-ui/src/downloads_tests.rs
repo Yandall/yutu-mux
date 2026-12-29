@@ -631,37 +631,96 @@ fn removing_the_songs_keeps_what_playlists_need() {
 }
 
 #[test]
-fn a_double_click_on_clear_all_removes_nothing() {
+fn removals_need_the_button_held_down() {
     let mut s = test_state();
     save_song(&mut s, "d1");
-    let everything = DownloadGroup::Everything;
-    let confirm = Message::Downloads(DownloadMsg::Confirm(everything));
-    let _ = s.update(confirm.clone());
-    assert!(s.downloads.is_saved("d1"), "never asked");
-    let _ = s.update(Message::Downloads(DownloadMsg::Ask(Some(everything))));
-    let _ = s.update(confirm.clone());
-    assert!(s.downloads.is_saved("d1"), "too soon");
-    std::thread::sleep(CONFIRM_AFTER);
-    let _ = s.update(confirm);
-    assert!(!s.downloads.has_song("d1"));
+    let _ = s.update(Message::Settings(crate::settings::SettingsMsg::Open(None)));
+    let hold =
+        |on: bool| Message::Downloads(DownloadMsg::Hold(on.then_some(DownloadGroup::Everything)));
+    let ticks = (HOLD_MS / ANIM_TICK_MS as f32).ceil() as usize + 1;
+    // A click, and a hold let go early.
+    for held in [0, ticks / 2] {
+        let _ = s.update(hold(true));
+        assert!(s.animating());
+        for _ in 0..held {
+            let _ = s.update(Message::Animate);
+        }
+        let _ = s.update(hold(false));
+        assert!(s.downloads.hold_hint, "says how");
+        for _ in 0..ticks {
+            let _ = s.update(Message::Animate);
+        }
+        assert!(s.downloads.is_saved("d1"));
+    }
+    // Scrolling away or searching ends the hold too.
+    let _ = s.update(hold(true));
+    let _ = s.update(Message::Settings(crate::settings::SettingsMsg::Scrolled(
+        9.0,
+    )));
+    assert!(s.downloads.holding.is_none());
+    let _ = s.update(hold(true));
+    for _ in 0..ticks {
+        let _ = s.update(Message::Animate);
+    }
+    assert!(!s.downloads.has_song("d1") && s.downloads.holding.is_none());
+    assert!(!s.downloads.hold_hint);
 }
 
 #[test]
-fn removing_everything_asks_first_then_empties_the_folder() {
+fn a_press_on_clear_all_starts_the_hold() {
+    let mut s = test_state();
+    save_song(&mut s, "d1");
+    let _ = s.update(Message::Settings(crate::settings::SettingsMsg::Open(None)));
+    s.settings.query = s.language.storage_used();
+    let size = iced::Size::new(1280.0, 800.0);
+    let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), size, s.view());
+    sim.click("Clear all").unwrap();
+    let held: Vec<bool> = sim
+        .into_messages()
+        .filter_map(|m| match m {
+            Message::Downloads(DownloadMsg::Hold(g)) => Some(g.is_some()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(held, [true, false]);
+}
+
+#[test]
+fn video_quality_shows_with_the_switch_and_is_kept() {
+    let mut s = test_state();
+    let _ = s.update(Message::Settings(crate::settings::SettingsMsg::Open(None)));
+    s.settings.query = s.language.download_videos();
+    let sees = |s: &AppState, label: &str| {
+        let size = iced::Size::new(1280.0, 800.0);
+        let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), size, s.view());
+        sim.find(label).is_ok()
+    };
+    assert_eq!(s.download_quality(), s.video.quality(), "the player's");
+    assert!(!sees(&s, "Quality"));
+    s.downloads.videos_on = true;
+    let _ = s.update(Message::Downloads(DownloadMsg::VideoQuality(480)));
+    let _ = s.update(Message::Downloads(DownloadMsg::VideoQuality(999)));
+    assert_eq!(s.download_quality(), 480);
+    if download_videos::AVAILABLE {
+        assert!(sees(&s, "Quality") && sees(&s, "480p"));
+    }
+    s.downloads.video_quality = None;
+    s.load_downloads();
+    assert_eq!(s.download_quality(), 480);
+}
+
+#[test]
+fn removing_everything_empties_the_folder() {
     let mut s = test_state();
     let id = playlist(&mut s, "Trip", &["d1"]);
     save_playlist(&mut s, &id);
     land(&mut s, "d1");
     save_song(&mut s, "d2");
-    let _ = s.update(Message::Downloads(DownloadMsg::Ask(Some(
-        DownloadGroup::Everything,
-    ))));
-    assert_eq!(files(&s).len(), 2, "only asked");
     let _ = s.update(Message::Downloads(DownloadMsg::RemoveAll(
         DownloadGroup::Everything,
     )));
     assert!(files(&s).is_empty());
-    assert!(s.downloads.collections.is_empty() && s.downloads.asking.is_none());
+    assert!(s.downloads.collections.is_empty());
     assert_eq!(s.downloads.used(), (0, 0));
     assert_eq!(s.user_playlists.len(), 1, "the playlist itself stays");
 }
@@ -673,6 +732,8 @@ fn control_changes_the_folder_and_clears() {
     assert!(control_call(&mut s, "download folder music").is_err());
     let st = control_call(&mut s, "state").unwrap();
     assert_eq!(st["downloads"]["bytes"]["songs"], M4A.len());
+    control_call(&mut s, "download quality 720p").unwrap();
+    assert_eq!(s.download_quality(), 720);
     control_call(&mut s, "download clear all").unwrap();
     assert!(!s.downloads.has_song("d1"));
 }

@@ -289,6 +289,7 @@ impl AppState {
                 "songs": self.downloads.saved_ids().len(),
                 "playlist": self.downloads.show_playlist,
                 "videos": self.downloads.videos_on,
+                "video_quality": self.download_quality(),
                 "folder": self.downloads.dir.to_string_lossy(),
                 "folder_available": self.downloads.available,
                 "moving": self.downloads.is_moving(),
@@ -1340,6 +1341,9 @@ impl AppState {
             Command::DownloadVideos(want) => vec![Message::Downloads(crate::DownloadMsg::Videos(
                 want.unwrap_or(!self.downloads.videos_on),
             ))],
+            Command::DownloadQuality(h) => {
+                vec![Message::Downloads(crate::DownloadMsg::VideoQuality(h))]
+            }
             Command::DownloadFolder(to) => vec![Message::Downloads(match to.as_deref() {
                 None => crate::DownloadMsg::OpenFolder,
                 Some("default") => crate::DownloadMsg::ResetFolder,

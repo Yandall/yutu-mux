@@ -2366,6 +2366,7 @@ impl AppState {
                 // setting (an accessibility aid, not decoration).
                 let edge = self.drag_edge_scroll_task();
                 self.tick_pending(std::time::Instant::now());
+                self.step_download_hold();
                 if self.accent_glide.is_some() {
                     self.step_accent_glide();
                 }

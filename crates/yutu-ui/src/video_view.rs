@@ -1658,7 +1658,7 @@ pub(crate) fn quality_list_right(window_w: f32, pill_w: f32) -> f32 {
 }
 
 /// Quality label: the stream height cap ("720p").
-fn quality_label(height: u32) -> String {
+pub(crate) fn quality_label(height: u32) -> String {
     format!("{height}p")
 }
 

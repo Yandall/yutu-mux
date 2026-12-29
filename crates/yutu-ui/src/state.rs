@@ -458,6 +458,8 @@ pub enum SelectMenu {
     NowPlaying,
     /// Settings default translation language pick.
     TranslateLanguage,
+    /// Settings quality of downloaded videos.
+    DownloadQuality,
 }
 
 /// Which sign-in started an import (status wording only). `Sync` is a

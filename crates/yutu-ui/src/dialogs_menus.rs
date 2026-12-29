@@ -1337,6 +1337,7 @@ impl AppState {
             || self.accent_glide.is_some()
             || self.drag_edge_velocity().is_some()
             || self.video_drawers_moving()
+            || self.downloads.holding.is_some()
     }
 
     /// Any loader glyph turning: the shared `spin_frame` advances one
@@ -1643,6 +1644,16 @@ impl AppState {
             // Its own card (`np_menu_card`), never a pick list.
             SelectMenu::NowPlaying => Vec::new(),
             SelectMenu::TranslateLanguage => self.translate_default_rows(),
+            SelectMenu::DownloadQuality => yutu_core::ytdlp::VIDEO_HEIGHTS
+                .iter()
+                .map(|&h| {
+                    (
+                        crate::video_view::quality_label(h),
+                        h == self.download_quality(),
+                        Message::Downloads(crate::DownloadMsg::VideoQuality(h)),
+                    )
+                })
+                .collect(),
         };
         // Theme rows lead with a swatch strip (window, surface, accent,
         // text), in the same order as `rows` ("Follow system" has none).

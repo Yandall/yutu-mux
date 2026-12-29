@@ -73,6 +73,7 @@ yutu-mux ctl download playlist:PLabc     # save a playlist (album:<id> too)
 yutu-mux ctl download remove playlist:PLabc   # remove a download (same ids)
 yutu-mux ctl download playlist off       # hide the Downloads playlist
 yutu-mux ctl download videos on          # save music videos too
+yutu-mux ctl download quality 720        # quality videos are saved at (1080|720|480|360)
 yutu-mux ctl download folder /mnt/music  # change the folder (bare: open it, `default`: back)
 yutu-mux ctl download clear videos       # remove all videos (`all`: every download)
 yutu-mux ctl discord on                  # show the song on your Discord profile

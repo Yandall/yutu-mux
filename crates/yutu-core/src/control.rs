@@ -165,6 +165,8 @@ pub enum Command {
     DownloadsPlaylist(Option<bool>),
     /// Save music videos too (`None` toggles).
     DownloadVideos(Option<bool>),
+    /// Quality music videos are saved at (stream height).
+    DownloadQuality(u32),
     /// The downloads folder: a full path, `default`, or shown (`None`).
     DownloadFolder(Option<String>),
     /// Remove every download, or only the videos.
@@ -487,6 +489,7 @@ UI:
   download remove <id>               remove a download (same ids)
   download playlist [on|off]         show the Downloads playlist
   download videos [on|off]           save music videos too
+  download quality <1080|720|480|360>  quality videos are saved at
   download folder [path|default]     change the downloads folder (bare: open it)
   download clear <all|videos>        remove every download, or all videos
   scrobble [on|off]                  scrobble to ListenBrainz
@@ -535,6 +538,14 @@ fn on_off(arg: Option<&String>) -> Result<Option<bool>, String> {
         Some("toggle") => Ok(None),
         Some(other) => Err(format!("expected on|off, got `{other}`")),
     }
+}
+
+/// `1080`, `1080p`...: one of the video qualities.
+fn video_height(arg: Option<&String>) -> Result<u32, String> {
+    arg.map(|s| s.to_ascii_lowercase())
+        .and_then(|s| s.trim_end_matches('p').parse().ok())
+        .filter(|h| crate::ytdlp::VIDEO_HEIGHTS.contains(h))
+        .ok_or_else(|| "video quality needs 1080, 720, 480 or 360".to_string())
 }
 
 fn num<T: std::str::FromStr>(s: &str, what: &str) -> Result<T, String> {
@@ -698,14 +709,7 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
                 Some("fullscreen" | "full") => VideoArg::Fullscreen(on_off(args.get(2))?),
                 Some("pip") => VideoArg::Pip(on_off(args.get(2))?),
                 Some("quality") => {
-                    let raw = args.get(2).map(|s| s.to_ascii_lowercase());
-                    let height = raw
-                        .as_deref()
-                        .map(|s| s.trim_end_matches('p'))
-                        .and_then(|s| s.parse::<u32>().ok())
-                        .filter(|h| crate::ytdlp::VIDEO_HEIGHTS.contains(h))
-                        .ok_or_else(|| "video quality needs 1080, 720, 480 or 360".to_string())?;
-                    VideoArg::Quality(height)
+                    VideoArg::Quality(video_height(args.get(2))?)
                 }
                 Some(other) => {
                     return Err(format!(
@@ -793,6 +797,7 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
             Some("remove") => Command::RemoveDownload(need(args, 2, "id")?.to_string()),
             Some("playlist") => Command::DownloadsPlaylist(on_off(args.get(2))?),
             Some("videos") => Command::DownloadVideos(on_off(args.get(2))?),
+            Some("quality") => Command::DownloadQuality(video_height(args.get(2))?),
             Some("folder") => {
                 Command::DownloadFolder((args.len() > 2).then(|| args[2..].join(" ")))
             }
@@ -1175,6 +1180,11 @@ mod tests {
             parse("download videos").unwrap(),
             Command::DownloadVideos(None)
         );
+        assert_eq!(
+            parse("download quality 480p").unwrap(),
+            Command::DownloadQuality(480)
+        );
+        assert!(parse("download quality 999").is_err());
         assert_eq!(
             parse("download folder /mnt/my music").unwrap(),
             Command::DownloadFolder(Some("/mnt/my music".into()))

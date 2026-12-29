@@ -11528,9 +11528,8 @@ fn layout_snapshots() {
                     s.downloads.listed = true;
                     s.downloads.songs_open = true;
                     s.fake_storage(&tracks[0].id, 48_000_000, 220_000_000);
-                    let _ = s.update(Message::Downloads(crate::DownloadMsg::Ask(Some(
-                        crate::DownloadGroup::Everything,
-                    ))));
+                    s.downloads.videos_on = true;
+                    s.downloads.hold_hint = true;
                 }
                 "librarypage" | "librarydownloads" | "downloadsaving" => {
                     s.merge_live_tracks(tracks.clone());
@@ -11986,6 +11985,10 @@ fn layout_snapshots() {
             // Fullscreen caught halfway (the ticks above settle it).
             if name == "npfsmid" {
                 s.np_fs_anim = 0.5;
+            }
+            // Clear all, held halfway (the ticks would complete it).
+            if name == "settingsdownloads" {
+                s.downloads.holding = Some((crate::DownloadGroup::Everything, 0.5));
             }
             let settings = iced::Settings {
                 fonts: vec![include_bytes!("../assets/fonts/AdwaitaSans-Regular.ttf")

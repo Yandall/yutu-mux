@@ -37,9 +37,8 @@ const PARALLEL: usize = 2;
 const RETRY_SECS: [u64; 4] = [30, 120, 900, 3600];
 /// Lyrics never hold a finished song back longer than this.
 const LYRICS_WAIT: Duration = Duration::from_secs(45);
-/// The confirmation appears under the pointer: presses this soon after
-/// asking are the second half of a double click.
-const CONFIRM_AFTER: Duration = Duration::from_millis(500);
+/// How long a removal button is held before it acts.
+const HOLD_MS: f32 = 1200.0;
 /// Pref of the picked folder (empty: the default one).
 const DIR_PREF: &str = "downloads_dir";
 /// Pref of the Downloads playlist switch (on unless "0").
@@ -79,10 +78,10 @@ pub enum DownloadMsg {
         id: String,
         result: Result<Option<OfflineVideo>, String>,
     },
-    /// Ask before removing many (`None`: never mind).
-    Ask(Option<DownloadGroup>),
-    /// The confirmation button that took the asking one's place.
-    Confirm(DownloadGroup),
+    /// Quality music videos are saved at (stream height).
+    VideoQuality(u32),
+    /// A removal button is held down (`None`: let go).
+    Hold(Option<DownloadGroup>),
     RemoveAll(DownloadGroup),
     /// Show the list of downloads in Settings, and more of it.
     List(bool),
@@ -124,14 +123,17 @@ pub(crate) struct Downloads {
     move_next: Option<PathBuf>,
     /// Save music videos too (`download_videos.rs`).
     pub(crate) videos_on: bool,
+    /// Picked quality (`None`: the player's).
+    pub(crate) video_quality: Option<u32>,
     pub(crate) video_active: Option<String>,
     pub(crate) lyrics_bytes: u64,
     /// Free space on the folder's disk, as last read.
     pub(crate) free_bytes: Option<u64>,
-    /// Settings: what a removal is being asked for (and since when), the
-    /// list of downloads and how much of it shows.
-    pub(crate) asking: Option<DownloadGroup>,
-    asked_at: Option<Instant>,
+    /// Settings: the removal button held down and how far it filled (0 to
+    /// 1), whether one was let go early, the list of downloads and how
+    /// much of it shows.
+    pub(crate) holding: Option<(DownloadGroup, f32)>,
+    pub(crate) hold_hint: bool,
     pub(crate) songs_open: bool,
     pub(crate) listed: bool,
     pub(crate) list_pages: usize,
@@ -156,11 +158,12 @@ impl Downloads {
             moving: None,
             move_next: None,
             videos_on: false,
+            video_quality: None,
             video_active: None,
             lyrics_bytes: 0,
             free_bytes: None,
-            asking: None,
-            asked_at: None,
+            holding: None,
+            hold_hint: false,
             songs_open: false,
             listed: false,
             list_pages: 1,
@@ -178,7 +181,8 @@ impl Downloads {
     pub(crate) fn close_settings(&mut self) {
         self.listed = false;
         self.songs_open = false;
-        self.asking = None;
+        self.holding = None;
+        self.hold_hint = false;
     }
 
     fn incoming(&self) -> PathBuf {
@@ -483,6 +487,11 @@ impl AppState {
             DownloadMsg::ResetFolder => self.move_downloads(self.downloads.default_dir.clone()),
             DownloadMsg::Moved { to, result } => self.downloads_moved(to, result),
             DownloadMsg::Videos(on) => self.set_download_videos(on),
+            DownloadMsg::VideoQuality(height) => {
+                self.sort_menu = None;
+                self.set_download_quality(height);
+                iced::Task::none()
+            }
             DownloadMsg::VideoLanded { id, result } => {
                 let task = self.video_landed(id, result);
                 if self.settings.open {
@@ -490,21 +499,14 @@ impl AppState {
                 }
                 iced::Task::batch([task, self.start_queued_move()])
             }
-            DownloadMsg::Ask(group) => {
-                self.downloads.asking = group;
-                self.downloads.asked_at = group.map(|_| Instant::now());
+            DownloadMsg::Hold(group) => {
+                let d = &mut self.downloads;
+                // A click alone does nothing: say what does.
+                d.hold_hint |= d.holding.is_some() && group.is_none();
+                d.holding = group.filter(|_| !d.busy()).map(|g| (g, 0.0));
                 iced::Task::none()
             }
-            DownloadMsg::Confirm(group) => {
-                let d = &self.downloads;
-                let ready = d.asked_at.is_some_and(|at| at.elapsed() >= CONFIRM_AFTER);
-                if d.asking != Some(group) || !ready {
-                    return iced::Task::none();
-                }
-                self.update_downloads(DownloadMsg::RemoveAll(group))
-            }
             DownloadMsg::RemoveAll(group) => {
-                self.downloads.asking = None;
                 match group {
                     DownloadGroup::Videos => self.remove_saved_videos(),
                     DownloadGroup::Everything => self.remove_all_downloads(),
@@ -538,6 +540,9 @@ impl AppState {
         d.show_playlist = pref(SHOW_PREF).as_deref() != Some("0");
         d.videos_on = download_videos::AVAILABLE
             && pref(download_videos::VIDEOS_PREF).as_deref() == Some("1");
+        d.video_quality = pref(download_videos::QUALITY_PREF)
+            .and_then(|v| v.parse().ok())
+            .filter(|h| yutu_core::ytdlp::VIDEO_HEIGHTS.contains(h));
         if let Some(dir) = pref(DIR_PREF).filter(|dir| !dir.is_empty()) {
             d.dir = PathBuf::from(dir);
         }
@@ -616,6 +621,27 @@ impl AppState {
         if let Ok(store) = LibraryStore::open(&self.library_path) {
             let _ = store.save_offline_tracks(&rows);
         }
+    }
+
+    /// One animation tick of a held removal button. Counted in ticks, not
+    /// by the clock: a stalled app never turns a click into a hold.
+    pub(crate) fn step_download_hold(&mut self) {
+        let d = &mut self.downloads;
+        let Some((group, filled)) = d.holding else {
+            return;
+        };
+        if !self.settings.open {
+            d.holding = None;
+            return;
+        }
+        let filled = filled + ANIM_TICK_MS as f32 / HOLD_MS;
+        if filled < 1.0 {
+            d.holding = Some((group, filled));
+            return;
+        }
+        d.holding = None;
+        d.hold_hint = false;
+        let _ = self.update_downloads(DownloadMsg::RemoveAll(group));
     }
 
     /// Read the free disk space while Settings shows it.

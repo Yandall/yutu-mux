@@ -752,52 +752,37 @@ pub(crate) fn player_bg(_: &iced::Theme) -> iced::widget::container::Style {
 
 /// Removals that can't be undone, whatever the theme's accent.
 pub(crate) const DANGER: iced::Color = iced::Color::from_rgb(0.86, 0.16, 0.20);
-pub(crate) const ON_DANGER: iced::Color = iced::Color::from_rgb(1.0, 1.0, 1.0);
 
-/// A removal: the danger color as outline and text, filled under the
-/// pointer.
-pub(crate) fn danger_button(
-    theme: &iced::Theme,
-    status: iced::widget::button::Status,
-) -> iced::widget::button::Style {
-    use iced::widget::button::Status;
-    if matches!(status, Status::Hovered | Status::Pressed) {
-        return danger_filled_button(theme, Status::Active);
-    }
-    let disabled = matches!(status, Status::Disabled);
-    let edge = iced::Color {
-        a: if disabled { 0.4 } else { 1.0 },
-        ..DANGER
+/// A removal button that is held down to act: outlined in the danger
+/// color, which fills it from the left (`filled`, 0 to 1).
+pub(crate) fn danger_hold(filled: f32, disabled: bool) -> iced::widget::container::Style {
+    let alpha = if disabled { 0.4 } else { 1.0 };
+    let faint = iced::Color { a: 0.12, ..DANGER };
+    let background: iced::Background = if filled > 0.0 {
+        let edge = filled.min(1.0);
+        iced::gradient::Linear::new(iced::Radians(std::f32::consts::FRAC_PI_2))
+            .add_stop(0.0, DANGER)
+            .add_stop(edge, DANGER)
+            .add_stop((edge + 0.001).min(1.0), faint)
+            .add_stop(1.0, faint)
+            .into()
+    } else {
+        faint.into()
     };
-    iced::widget::button::Style {
-        background: Some(iced::Background::Color(iced::Color { a: 0.12, ..DANGER })),
-        // Toward the theme's text, so it reads on dark and light.
-        text_color: iced::Color {
-            a: edge.a,
-            ..mix_color(DANGER, tk().text, 0.35)
-        },
+    // Toward the theme's text, so it reads on dark and light, and all
+    // the way there while the fill passes under it.
+    let toward = if filled > 0.0 { 1.0 } else { 0.35 };
+    iced::widget::container::Style {
+        background: Some(background),
+        text_color: Some(iced::Color {
+            a: alpha,
+            ..mix_color(DANGER, tk().text, toward)
+        }),
         border: iced::Border {
-            color: edge,
+            color: iced::Color { a: alpha, ..DANGER },
             width: 1.0,
             radius: pill_r().into(),
         },
-        ..Default::default()
-    }
-}
-
-/// The confirmation of a removal.
-pub(crate) fn danger_filled_button(
-    _: &iced::Theme,
-    status: iced::widget::button::Status,
-) -> iced::widget::button::Style {
-    let bg = match status {
-        iced::widget::button::Status::Hovered => mix_color(DANGER, ON_DANGER, 0.12),
-        _ => DANGER,
-    };
-    iced::widget::button::Style {
-        background: Some(iced::Background::Color(bg)),
-        text_color: ON_DANGER,
-        border: iced::Border::default().rounded(pill_r()),
         ..Default::default()
     }
 }
