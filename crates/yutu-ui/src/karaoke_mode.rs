@@ -84,7 +84,9 @@ impl AppState {
                 self.status = self.language.karaoke_unavailable();
                 return iced::Task::none();
             }
-            if let Some(files) = yutu_core::karaoke_assets::ready_files(&dir) {
+            if let Some(files) =
+                yutu_core::karaoke_assets::ready_files_with(&dir, self.karaoke_lead)
+            {
                 self.start_karaoke_engine(files);
                 return iced::Task::none();
             }
@@ -94,10 +96,10 @@ impl AppState {
             ) {
                 return iced::Task::none();
             }
-            let total = yutu_core::karaoke_assets::missing_bytes(&dir);
+            let total = yutu_core::karaoke_assets::missing_bytes(&dir, self.karaoke_lead);
             self.karaoke_setup = KaraokeSetup::Downloading { done: 0, total };
             self.karaoke_gen += 1;
-            Self::karaoke_download_task(dir, self.karaoke_gen)
+            Self::karaoke_download_task(dir, self.karaoke_lead, self.karaoke_gen)
         }
         #[cfg(not(feature = "karaoke"))]
         {
@@ -128,7 +130,12 @@ impl AppState {
         let dir = karaoke_data_dir();
         let work = dir.join(yutu_core::karaoke_assets::WORK_DIR);
         let cache = dir.join(yutu_core::karaoke_assets::CACHE_DIR);
-        match audio.karaoke_on(files, work, cache, self.karaoke_vocals) {
+        let lead = self.karaoke_lead && files.lead_model.is_some();
+        let result = audio.karaoke_on(files, work, cache, self.karaoke_vocals);
+        // After the engine has the files (the lead model may be new);
+        // it is set before the first model loads (the decode comes first).
+        audio.set_karaoke_lead(lead);
+        match result {
             Ok(reloaded) => {
                 if reloaded {
                     // The song reloads through the engine: the EOF net
@@ -144,11 +151,11 @@ impl AppState {
     /// The engine download with per-chunk progress (same pattern as
     /// the update download: `gen` drops stale ticks).
     #[cfg(feature = "karaoke")]
-    fn karaoke_download_task(dir: std::path::PathBuf, gen: u64) -> iced::Task<Message> {
+    fn karaoke_download_task(dir: std::path::PathBuf, lead: bool, gen: u64) -> iced::Task<Message> {
         let (tick_tx, mut tick_rx) = tokio::sync::mpsc::unbounded_channel::<(u64, u64)>();
         let fetch = iced::Task::perform(
             async move {
-                let result = yutu_core::karaoke_assets::ensure_files(dir, &|done, total| {
+                let result = yutu_core::karaoke_assets::ensure_files(dir, lead, &|done, total| {
                     let _ = tick_tx.send((done, total));
                 })
                 .await;
@@ -199,6 +206,46 @@ impl AppState {
                     self.status = self.language.karaoke_failed(&e);
                 }
             }
+        }
+    }
+
+    /// Now Playing menu: lower only the lead vocal, or all vocals. The
+    /// lead model downloads the first time (karaoke on); until then all
+    /// vocals stay lowered.
+    pub(crate) fn set_karaoke_lead(&mut self, on: bool) -> iced::Task<Message> {
+        if on == self.karaoke_lead {
+            return iced::Task::none();
+        }
+        self.karaoke_lead = on;
+        if let Ok(store) = LibraryStore::open(&self.library_path) {
+            let _ = store.set_pref("karaoke_lead", if on { "1" } else { "0" });
+        }
+        self.sync_karaoke_lead();
+        let missing = on && !self.karaoke_lead_ready();
+        if self.karaoke && missing && self.karaoke_setup != KaraokeSetup::Failed {
+            // Downloads the lead model, then restarts the engine on it.
+            return self.apply_karaoke();
+        }
+        iced::Task::none()
+    }
+
+    /// Whether the lead vocal model is downloaded.
+    pub(crate) fn karaoke_lead_ready(&self) -> bool {
+        #[cfg(feature = "karaoke")]
+        {
+            yutu_core::karaoke_assets::ready_files_with(&karaoke_data_dir(), true).is_some()
+        }
+        #[cfg(not(feature = "karaoke"))]
+        {
+            false
+        }
+    }
+
+    /// Tell the player which vocals to lower: the lead vocal only once
+    /// its model is on disk (all vocals until then).
+    pub(crate) fn sync_karaoke_lead(&self) {
+        if let Some(audio) = &self.audio {
+            audio.set_karaoke_lead(self.karaoke_lead && self.karaoke_lead_ready());
         }
     }
 

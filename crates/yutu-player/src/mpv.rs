@@ -340,6 +340,9 @@ pub struct MpvBackend {
     /// Karaoke's model runs on the CPU (the user's choice).
     #[cfg(feature = "karaoke")]
     karaoke_cpu: AtomicBool,
+    /// Karaoke lowers only the lead vocal (the user's choice).
+    #[cfg(feature = "karaoke")]
+    karaoke_lead: AtomicBool,
     /// What is loaded, to reload it with or without karaoke.
     #[cfg(feature = "karaoke")]
     source: Mutex<Option<Source>>,
@@ -425,6 +428,8 @@ impl MpvBackend {
             engine: Mutex::new(None),
             #[cfg(feature = "karaoke")]
             karaoke_cpu: AtomicBool::new(false),
+            #[cfg(feature = "karaoke")]
+            karaoke_lead: AtomicBool::new(false),
             #[cfg(feature = "karaoke")]
             source: Mutex::new(None),
         }
@@ -916,7 +921,9 @@ impl MpvBackend {
         cache_dir: Option<PathBuf>,
     ) {
         if let Ok(mut slot) = self.engine.lock() {
-            if slot.is_none() {
+            if let Some(e) = slot.as_ref() {
+                e.set_files(files);
+            } else {
                 let e = self.new_engine(files, work_dir, cache_dir);
                 e.set_active(false);
                 *slot = Some(e);
@@ -967,11 +974,13 @@ impl MpvBackend {
         if let Ok(mut l) = self.karaoke_level.lock() {
             *l = vocals;
         }
-        let state = self
-            .engine
-            .lock()
-            .ok()
-            .and_then(|e| e.as_ref().map(|e| e.is_active()));
+        let state = self.engine.lock().ok().and_then(|e| {
+            e.as_ref().map(|e| {
+                // Newer files (the lead vocal model just downloaded).
+                e.set_files(files.clone());
+                e.is_active()
+            })
+        });
         match state {
             Some(true) => {
                 self.set_stage_gain(vocals)?;
@@ -1003,7 +1012,20 @@ impl MpvBackend {
     ) -> crate::karaoke::KaraokeEngine {
         let e = crate::karaoke::KaraokeEngine::new(files, work_dir, cache_dir);
         e.set_prefer_cpu(self.karaoke_cpu.load(Ordering::Relaxed));
+        e.set_lead_only(self.karaoke_lead.load(Ordering::Relaxed));
         e
+    }
+
+    /// Lower only the lead vocal (its model must be in the engine
+    /// files), or all vocals. The playing song is separated again.
+    #[cfg(feature = "karaoke")]
+    pub fn set_karaoke_lead(&self, on: bool) {
+        self.karaoke_lead.store(on, Ordering::Relaxed);
+        if let Ok(e) = self.engine.lock() {
+            if let Some(e) = e.as_ref() {
+                e.set_lead_only(on);
+            }
+        }
     }
 
     /// Run karaoke's model on the CPU, or try the GPU first (which also
@@ -1495,7 +1517,7 @@ mod tests {
         let backend = MpvBackend::from_mpv(mpv);
         let fixture = tone.clone();
         let engine = KaraokeEngine::with_parts(
-            Box::new(|_| Ok(Box::new(Half) as Box<dyn Separator>)),
+            Box::new(|_, _| Ok(Box::new(Half) as Box<dyn Separator>)),
             Arc::new(move |job: &crate::karaoke::Job| {
                 crate::karaoke::job::tests::fill(job, &fixture);
                 Ok(())
@@ -1606,6 +1628,7 @@ mod tests {
             runtime: "x".into(),
             gpu_plugin: None,
             model: "y".into(),
+            lead_model: None,
         };
         assert!(!backend
             .karaoke_on(unused, tmp.join("work"), None, 0.3)

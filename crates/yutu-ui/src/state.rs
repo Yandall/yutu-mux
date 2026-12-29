@@ -966,6 +966,8 @@ pub enum Message {
     KaraokeShowVocals(bool),
     /// Settings: run karaoke on the CPU (`false` tries the GPU again).
     KaraokeCpuToggled(bool),
+    /// Now Playing menu: lower only the lead vocal (`false`: all vocals).
+    KaraokeLeadToggled(bool),
     /// Karaoke engine download progress (stale generations drop).
     KaraokeDownloadProgress {
         gen: u64,

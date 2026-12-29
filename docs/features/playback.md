@@ -124,7 +124,7 @@ and opens a Vocals page with the slider, like Translate's language), prefs `kara
   the app never links or maps it.
 - **Worker process** (`worker.rs`): the model runs in a child,
   `yutu-mux --karaoke-worker <runtime> <plugin|-> <model> <threads>
-  <gpu|cpu>` (handled first thing in `main`, before `ctl`), at nice
+  <gpu|cpu> [scnet|lead]` (handled first thing in `main`, before `ctl`), at nice
   10, fed windows over stdin and answering over stdout (little-endian
   binary, see the module doc). It ends when karaoke turns off, after
   60 s with nothing to separate (`IDLE_UNLOAD`), or when its stdin
@@ -254,6 +254,29 @@ and opens a Vocals page with the slider, like Translate's language), prefs `kara
   separated again). Opus and other lossy codecs were measured and
   rejected: their noise hides under the voice, which karaoke removes
   (25 dB under the music at 128 kbps, audible).
+- **Lead vocal only**: a switch on the Vocals page (`karaoke_lead`
+  pref, `ctl karaoke lead [on|off]`, `ctl state` `karaoke.lead`)
+  lowers only the lead singer and keeps the backing vocals. SCNet
+  cannot tell them apart, so this runs UVR's MDX-Net Karaoke 2
+  (`UVR_MDXNET_KARA_2.onnx`, 53 MB, from the UVR model repo at a pinned
+  size and SHA-256, downloaded the first time the switch is on, into
+  `data_dir/karaoke/kara2-bf32e151/`) instead of SCNet: the worker
+  gets `lead` as its sixth argument (`ModelKind`). The model takes the
+  raw mix (`wants_raw`, no normalization) as a 5120-point STFT (hop
+  1024, periodic Hann, 2048 bins x 256 frames, re/im per channel,
+  `mdx.rs`) and returns the music plus the backing vocals; the lead is
+  the mix minus 1.065 times that (measured: halves what is left where
+  nobody sings). Same windows, shift and average, low-end protection
+  and pacing as SCNet. Measured (30 s, RX 7900 XT / 5700X3D): GPU RTF
+  0.11, 223 MB worker peak, 34% GPU busy; CPU RTF 0.52 with two passes,
+  843 MB. Checked against the reference Python pipeline: -24.7 dB
+  error vs one pass, -26.7 dB vs two averaged (the windows' crossfades
+  and the shift). Its cache is `cache/lead/` (the 512 MB cap counts
+  both folders). Switching mid-song restarts the current and next
+  songs' separation (`Job::restart` bumps a generation so a window in
+  flight for the old mode is discarded): a cached copy for the new
+  mode answers at once, otherwise the vocals play at full for the few
+  seconds until the new model is ahead again.
 - **Failures** never stop the music: a model failure leaves the song
   playing as it is (the menu says it failed); a decode failure swaps
   the song back to plain playback at the same position on the next
