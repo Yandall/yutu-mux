@@ -202,8 +202,12 @@ and opens a Vocals page with the slider, like Translate's language), prefs `kara
   stretches and pumped the drums, with it on 0.2%. At full vocals the
   song passes untouched. A slider change is `af-command yutukaraoke
   volume <g> volume` plus `af-command yutukaraoke level_in <h>
-  alimiter` (live, no re-init). Plain stereo
-  passes the stage unchanged.
+  alimiter` (live, no re-init). Live commands leave the `af` property
+  as it was, and mpv rebuilds the stage from it on every load and
+  seek: `karaoke_chain` tracks the property's gain, and a load or seek
+  whose live gain differs writes it first (the seek hides the swap).
+  Without that, Prev restarting a song after karaoke went off played
+  it without vocals again. Plain stereo passes the stage unchanged.
 - **Toggling never cuts the song**: off stops separating (the worker
   ends) and glides the stage's vocals back to full over about 50 ms;
   the stream keeps playing, and the engine and the stage go with the

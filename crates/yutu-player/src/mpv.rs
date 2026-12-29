@@ -326,6 +326,11 @@ pub struct MpvBackend {
     /// After karaoke turns off the stage stays at full vocals until
     /// the next song, so the stream keeps playing without a reload.
     karaoke: Mutex<Option<f32>>,
+    /// The vocals gain written in the `af` property. Live changes
+    /// (`af-command`) leave the property as it was, and mpv rebuilds
+    /// the chain from it on every load: a load that needs another gain
+    /// pushes it first.
+    karaoke_chain: Mutex<Option<f32>>,
     /// The vocals level the user chose (karaoke on).
     karaoke_level: Mutex<f32>,
     /// The separation engine while karaoke is on, and while the song
@@ -414,6 +419,7 @@ impl MpvBackend {
             leveling: AtomicBool::new(false),
             meter: AtomicBool::new(false),
             karaoke: Mutex::new(None),
+            karaoke_chain: Mutex::new(None),
             karaoke_level: Mutex::new(1.0),
             #[cfg(feature = "karaoke")]
             engine: Mutex::new(None),
@@ -576,6 +582,12 @@ impl MpvBackend {
                 "mpv seek failed: non-finite position {secs}"
             )));
         }
+        // A seek rebuilds the karaoke stage from the `af` property:
+        // write the live gain into it first (the seek hides the swap).
+        let live = self.karaoke();
+        if self.karaoke_chain.lock().map_or(None, |c| *c) != live {
+            let _ = self.push_karaoke_stage(live);
+        }
         let arg = secs.max(0.0).to_string();
         self.mpv
             .command("seek", &[arg.as_str(), "absolute"])
@@ -662,10 +674,18 @@ impl MpvBackend {
         self.mpv
             .set_property("af", full.as_str())
             .map_err(|e| mpv_op_err("set karaoke", e))?;
+        self.set_stage_state(vocals);
+        Ok(())
+    }
+
+    /// The live gain and the property's are `vocals` again.
+    fn set_stage_state(&self, vocals: Option<f32>) {
         if let Ok(mut slot) = self.karaoke.lock() {
             *slot = vocals;
         }
-        Ok(())
+        if let Ok(mut slot) = self.karaoke_chain.lock() {
+            *slot = vocals;
+        }
     }
 
     /// Change the vocals level (`0.0..=1.0`) while karaoke is on: the
@@ -739,8 +759,13 @@ impl MpvBackend {
 
     /// Push the whole `af` chain (see [`Self::full_chain`]).
     fn push_af(&self, eq: &str, leveling: bool, meter: bool) -> Result<(), libmpv2::Error> {
-        let full = Self::full_chain(eq, leveling, meter, self.karaoke());
-        self.mpv.set_property("af", full.as_str())
+        let vocals = self.karaoke();
+        let full = Self::full_chain(eq, leveling, meter, vocals);
+        self.mpv.set_property("af", full.as_str())?;
+        if let Ok(mut slot) = self.karaoke_chain.lock() {
+            *slot = vocals;
+        }
+        Ok(())
     }
 
     /// Whether volume leveling is on.
@@ -870,8 +895,13 @@ impl MpvBackend {
         } else {
             None
         };
-        if self.karaoke() != want {
+        // The new file's chain comes from the property, not from the
+        // live gain (a slider move or the off glide changed only that).
+        let chain = self.karaoke_chain.lock().map_or(None, |c| *c);
+        if chain != want {
             let _ = self.push_karaoke_stage(want);
+        } else {
+            self.set_stage_state(want);
         }
     }
 
@@ -1540,6 +1570,17 @@ mod tests {
         // The level is kept for next time, not applied while off.
         backend.set_karaoke_vocals(0.3).unwrap();
         assert_eq!(backend.karaoke(), Some(1.0));
+        // Prev restarting the song (a seek) rebuilds the stage from the
+        // property: it holds the live full vocals, not the old 0.2.
+        backend.seek_secs(0.0).unwrap();
+        let af: String = backend.mpv.get_property("af").unwrap();
+        assert!(af.contains("volume=volume=1.000000"), "{af}");
+        assert_eq!(job(&backend), playing, "the same stream");
+        // Replaying it too (it is cached: through the idle engine).
+        backend.set_karaoke_vocals(0.3).unwrap();
+        backend.load_source("fixture", Some("t1")).unwrap();
+        let af: String = backend.mpv.get_property("af").unwrap();
+        assert!(af.contains("volume=volume=1.000000"), "{af}");
         // A song never prepared plays plain: no stage, the engine idles.
         backend.load_source("fixture", Some("t2")).unwrap();
         assert_eq!(job(&backend), None);
@@ -1551,6 +1592,8 @@ mod tests {
         let prepared = job(&backend);
         assert!(prepared.is_some());
         assert_eq!(backend.karaoke(), Some(1.0));
+        let af: String = backend.mpv.get_property("af").unwrap();
+        assert!(af.contains("volume=volume=1.000000"), "{af}");
         loop {
             match backend.mpv.wait_event(10.0) {
                 Some(Ok(libmpv2::events::Event::PlaybackRestart)) => break,
