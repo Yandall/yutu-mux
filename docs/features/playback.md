@@ -47,6 +47,18 @@ Audio backends, volume, stream resolver, queue contracts and MPRIS. Read before 
   their real folders (`ytdlp::sidecar_path`, unresolvable ones
   dropped): yt-dlp dies with `WinError 448` on any entry crossing an
   untrusted junction (Scoop's `apps\<app>\current`).
+- **yt-dlp updates itself after a failure** (`ytdlp_update.rs`, `update`
+  feature; no setting, no UI, log only). A run that fails like an
+  outdated yt-dlp (challenge solver, extractor, missing formats; never
+  a bot check, a private video or the network) makes `run_if_needed`
+  look up the latest official release. A newer one downloads to
+  `<data>/ytdlp/`, must match `SHA2-256SUMS` and run `--version` before
+  it goes in place. `find_yt_dlp` runs the newer of that copy and the
+  installed one, which is never touched; `YUTU_YTDLP_BIN` always wins
+  and turns updates off. Rests 6 h after an answer, 10 min after an
+  error (per run of the app). Videos wait for it and retry once; songs
+  get the new version on their next resolve. Live check:
+  `latest_release_installs_live` (ignored, network).
 
 ## Contracts
 

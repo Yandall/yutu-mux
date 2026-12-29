@@ -59,6 +59,8 @@ The synced video beside the song. Read before changing this area.
   is the last resort. A video that won't open sets
   `VideoUi::failed`: the cover shows, the link and the switch stay, and
   picking Video again or replaying the song retries. A failure never
-  marks the song as having no video.
+  marks the song as having no video. When yt-dlp looks outdated the
+  resolve waits for its update and tries once more (`resolve_video`,
+  see `playback.md`).
 - **Downloaded videos** play from their file (`open_saved_video`), with
   the clock map saved with them: see `downloads.md`.

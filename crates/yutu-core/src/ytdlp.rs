@@ -19,19 +19,31 @@ pub const YTDLP_BIN_NAME: &str = "yt-dlp";
 /// Locate the sidecar: `YUTU_YTDLP_BIN` env override first (tests, custom
 /// installs), then the directory holding the running executable (the
 /// Windows installer and the Scoop/zip layout ship `yt-dlp` beside
-/// `yutu-mux` so nothing needs to be on PATH), then `PATH`.
+/// `yutu-mux` so nothing needs to be on PATH), then `PATH`. The app's
+/// own copy replaces the last two when it is newer
+/// ([`crate::ytdlp_update`]).
 /// No current-directory fallback: running from an attacker directory must
 /// never pick up a planted binary.
+///
+/// Blocking: with a copy of the app's own around, the installed one is
+/// asked its version (once per version).
 pub fn find_yt_dlp() -> Option<String> {
-    if let Some(path) = std::env::var_os("YUTU_YTDLP_BIN") {
-        let path = PathBuf::from(path);
-        // Env override must be absolute: a relative name would resolve
-        // against the current directory, reintroducing the plant this
-        // barrier removes.
-        if path.is_absolute() && is_executable_file(&path) {
-            return Some(path.to_string_lossy().into_owned());
-        }
+    if let Some(path) = env_yt_dlp() {
+        return Some(path.to_string_lossy().into_owned());
     }
+    crate::ytdlp_update::pick(installed_yt_dlp())
+}
+
+/// The `YUTU_YTDLP_BIN` override. Must be absolute: a relative name
+/// would resolve against the current directory, reintroducing the plant
+/// `find_yt_dlp` guards against.
+pub(crate) fn env_yt_dlp() -> Option<PathBuf> {
+    let path = PathBuf::from(std::env::var_os("YUTU_YTDLP_BIN")?);
+    (path.is_absolute() && is_executable_file(&path)).then_some(path)
+}
+
+/// The yt-dlp shipped beside the app, else the one on `PATH`.
+fn installed_yt_dlp() -> Option<String> {
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
             for name in [YTDLP_BIN_NAME, &format!("{YTDLP_BIN_NAME}.exe")] {
@@ -440,6 +452,7 @@ fn get_url(bin: &str, video_id: &str, client: Option<&str>) -> Result<String, St
         ));
     }
     let stderr = String::from_utf8_lossy(&output.stderr);
+    crate::ytdlp_update::note_failure(&stderr);
     Err(classify_ytdlp_error(&stderr, video_id))
 }
 
@@ -614,6 +627,7 @@ fn get_urls(
         .collect();
     if urls.is_empty() {
         let stderr = String::from_utf8_lossy(&output.stderr);
+        crate::ytdlp_update::note_failure(&stderr);
         if auth.is_some() {
             return Err(StreamError::Network(run_complaints(&stderr)));
         }
@@ -662,10 +676,12 @@ pub fn download_audio_bytes(bin: &str, video_id: &str) -> Result<Vec<u8>, Stream
         .map_err(|e| StreamError::Network(format!("run {bin}: {e}")))?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
+        crate::ytdlp_update::note_failure(&stderr);
         return Err(classify_ytdlp_error(&stderr, video_id));
     }
     if output.stdout.is_empty() {
         let stderr = String::from_utf8_lossy(&output.stderr);
+        crate::ytdlp_update::note_failure(&stderr);
         return Err(classify_ytdlp_error(&stderr, video_id));
     }
     if output.stdout.len() as u64 > MAX_BYTES {

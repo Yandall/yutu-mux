@@ -47,6 +47,8 @@ Also in `docs/`: `CONTROL.md` (control socket), `THEMES.md` and
   7-day retention) + stderr mirror; every prod `eprintln!` routes here.
 - `crates/yutu-core/src/models.rs`: Track/Album/Artist.
 - `crates/yutu-core/src/ytdlp.rs`: yt-dlp resolver flags.
+- `crates/yutu-core/src/ytdlp_update.rs`: the app's own yt-dlp copy,
+  updated after a failure.
 - `crates/yutu-core/src/lyrics_providers.rs`: `parse_lrc`, `line_at`,
   LRCLIB fetch.
 - `crates/yutu-core/src/better_lyrics.rs`: Better Lyrics (Unison) fetch,

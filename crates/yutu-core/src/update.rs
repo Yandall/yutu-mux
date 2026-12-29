@@ -315,7 +315,7 @@ pub fn verify_sha256(asset_path: &Path, sha_path: &Path) -> Result<(), String> {
 
 /// Lowercase hex for a digest (no extra dep for one formatting loop).
 #[cfg(feature = "update")]
-fn hex_of(bytes: &[u8]) -> String {
+pub(crate) fn hex_of(bytes: &[u8]) -> String {
     const HEX: &[u8; 16] = b"0123456789abcdef";
     let mut out = String::with_capacity(bytes.len() * 2);
     for b in bytes {

@@ -72,9 +72,8 @@ async fn fetch_video(
         let id = version.video_id.clone();
         move || crate::search::resolve_video_blocking(&id, height)
     };
-    let (video_url, audio_url) = tokio::task::spawn_blocking(resolve.clone())
-        .await
-        .map_err(|e| e.to_string())??;
+    let (video_url, audio_url) =
+        crate::search::resolve_video(version.video_id.clone(), height).await?;
     let name = format!("{}.video", sanitize_filename(&track.id));
     let dir = root.join(INCOMING);
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
