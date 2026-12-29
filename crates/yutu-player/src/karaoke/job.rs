@@ -373,6 +373,13 @@ impl Job {
     /// Take the next window to separate: the first undone one from
     /// where playback reads, then any earlier one (for rewinds).
     pub fn claim(&self) -> Option<usize> {
+        self.claim_ahead(usize::MAX)
+    }
+
+    /// [`Self::claim`] limited to windows starting less than `ahead`
+    /// samples past where playback reads (pacing: the model does not
+    /// run the whole song at full speed).
+    pub fn claim_ahead(&self, ahead: usize) -> Option<usize> {
         let mut g = self.lock();
         if g.phase != Phase::Ready
             || g.busy.is_some()
@@ -387,7 +394,10 @@ impl Job {
             .covering(g.want.min(g.plan.frames.saturating_sub(1)))
             .0;
         let n = g.done.len();
-        let k = (from..n).chain(0..from).find(|&k| !g.done[k])?;
+        let limit = g.want.saturating_add(ahead);
+        let k = (from..n)
+            .chain(0..from)
+            .find(|&k| !g.done[k] && g.plan.range(k).0 < limit)?;
         g.busy = Some(k);
         Some(k)
     }

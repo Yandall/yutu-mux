@@ -158,11 +158,24 @@ and opens a Vocals page with the slider, like Translate's language), prefs `kara
   second pass over the input shifted by half a second (off the STFT
   grid and the window edges), and the two vocals are averaged (the
   second faded in over 4096 samples); each pass's artifacts fall in
-  different places, so the average has fewer. Time means: the song
-  is separated ahead of time (not playing), the window starts 15 s or
-  more past playback, or one pass takes under a quarter of a window's
-  8.25 s step. Near playback a slower model runs once, so the lead
-  builds first and the second passes follow (`double_pass`).
+  different places, so the average has fewer. Only when both passes
+  fit the device's share of playback time (`double_pass`): half of a
+  window's 8.25 s step on the GPU, 80% on the CPU (low priority, a few
+  cores). On the RX 7900 XT (3.75 s a pass) the GPU runs once; the
+  5700X3D's CPU (about 3 s a pass) runs twice.
+- **Pacing (GPU load)**: a window keeps the GPU at 100% for its whole
+  run (3.75 s here), and the desktop shares that GPU: separating whole
+  songs at full speed held it at 100% for minutes and made the whole
+  computer stutter. Now separation runs at most 30 s past playback
+  (`LEAD_AHEAD`, `Job::claim_ahead`) and covers the first 30 s of the
+  next song ahead of time; after a GPU window that was not urgent
+  (starting a step or more past playback) the GPU rests as long as it
+  worked (`rest`). Measured over 75 s of simulated playback: about
+  11 s at 100% while it gets ahead at the song start, then 3.7 s busy
+  and about 4.5 s idle in turn (45% on average). The rest of a song is
+  separated as it plays, so a song is cached once it has played to
+  the end. `YUTU_KARAOKE_REALTIME=<secs>` makes the ignored live test
+  play at real time to watch this.
 - **Pipeline**: a silent second mpv decodes the whole song to 44.1 kHz
   s16 stereo (`decode.rs`, about a second for four minutes, songs over
   30 minutes refused) into `data_dir/karaoke/work/<pid>-<n>.mix`; the
@@ -223,9 +236,9 @@ and opens a Vocals page with the slider, like Translate's language), prefs `kara
   plays at once, with the vocals dropping a few seconds later.
 - **Waiting**: none for playback. The menu says "Preparing" while the
   song plays as it is and the first windows separate (about 5 s). The
-  next queued song is decoded and separated once the current one is
-  done (it starts when its URL is prefetched), so its vocals are ready
-  at its start.
+  next queued song is decoded and its first 30 s separated once the
+  current one is 30 s ahead (it starts when its URL is prefetched), so
+  its vocals are ready at its start.
 - **Cache**: finished vocals go to `data_dir/karaoke/cache/<track
   id>.vox`, valid only for the exact decode (sample count and hash),
   trimmed to 512 MB least recently used first. A song heard again

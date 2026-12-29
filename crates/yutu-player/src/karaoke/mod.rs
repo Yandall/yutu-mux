@@ -10,10 +10,11 @@
 //!    vocals are separated the song plays as it is (`job.rs`).
 //! 3. A worker process (`worker.rs`) runs the model on the GPU (WebGPU
 //!    plugin) or the CPU (`model.rs`) over 11 second windows, from
-//!    where playback is and ahead of it; the vocals fade out once
+//!    where playback is to 30 s ahead of it (paced, so the GPU stays
+//!    free for the desktop most of the time); the vocals fade out once
 //!    separation is a few seconds ahead.
-//! 4. Finished vocals go to a disk cache (`cache.rs`); the next queued
-//!    song is decoded and separated once the current one is done.
+//! 4. Finished vocals go to a disk cache (`cache.rs`); the first 30 s
+//!    of the next queued song are separated ahead of time.
 //!
 //! Turning karaoke off keeps the stream playing (the vocals glide back
 //! to full) and ends the worker process; it also ends after a minute
@@ -71,6 +72,9 @@ struct State {
     gpu_problem: Option<String>,
     /// The loaded model must go (the device choice changed).
     reload: bool,
+    /// Separation runs at most this far past where playback reads
+    /// (and over this much of the next song).
+    lead: usize,
 }
 
 struct Shared {
@@ -147,6 +151,7 @@ impl KaraokeEngine {
                 gpu_slow: false,
                 gpu_problem: None,
                 reload: false,
+                lead: LEAD_AHEAD,
             }),
             cv: Condvar::new(),
             factory,
@@ -336,6 +341,19 @@ impl KaraokeEngine {
         self.shared.cv.notify_all();
     }
 
+    /// How far ahead of playback separation runs, in seconds (default
+    /// [`LEAD_AHEAD`]; `f64::INFINITY` separates whole songs at once,
+    /// for benchmarks).
+    pub fn set_lead_secs(&self, secs: f64) {
+        let frames = secs * SAMPLE_RATE as f64;
+        self.shared.lock().lead = if frames >= usize::MAX as f64 {
+            usize::MAX
+        } else {
+            frames.max(0.0) as usize
+        };
+        self.shared.cv.notify_all();
+    }
+
     /// Why the GPU cannot run the model, once it could not (the CPU
     /// runs it instead).
     #[must_use]
@@ -382,10 +400,11 @@ fn next(shared: &Shared, loaded: bool, idle_since: Instant) -> Next {
         }
         if st.active && st.model_error.is_none() {
             // The current song first, then the next one.
+            let lead = st.lead;
             let found = [st.current.clone(), st.next.clone()]
                 .into_iter()
                 .flatten()
-                .find_map(|j| j.claim().map(|k| (j, k)));
+                .find_map(|j| j.claim_ahead(lead).map(|k| (j, k)));
             if let Some((j, k)) = found {
                 return Next::Work(j, k);
             }
@@ -401,29 +420,45 @@ fn next(shared: &Shared, loaded: bool, idle_since: Instant) -> Next {
     }
 }
 
-/// Windows this far ahead of playback get the shifted second pass.
-const DOUBLE_LEAD: usize = 15 * SAMPLE_RATE;
+/// Separation keeps this far ahead of playback, and prepares this
+/// much of the next song: plenty for seeks nearby and an instant start,
+/// while the model works in step with playback instead of running the
+/// whole song at full speed (which kept the GPU at 100% for minutes).
+pub const LEAD_AHEAD: usize = 30 * SAMPLE_RATE;
 
 /// One window's time budget at playback speed.
 const STEP_TIME: Duration = Duration::from_millis((STEP * 1000 / SAMPLE_RATE) as u64);
 
-/// Whether window `k` of `job` gets the shifted second pass: when
-/// there is time for it. A song separated ahead of time (not the one
-/// playing) or a window well ahead of playback always has time; near
-/// playback only a model fast enough to run twice with room to spare.
-fn wants_double(shared: &Shared, job: &Arc<Job>, k: usize, last_pass: Option<Duration>) -> bool {
-    let playing = shared
-        .lock()
-        .current
-        .as_ref()
-        .is_some_and(|c| Arc::ptr_eq(c, job));
-    double_pass(playing, job.lead(k), last_pass)
+/// Whether a window gets the shifted second pass: only when both
+/// passes fit the device's share of playback time (one pass took
+/// `last_pass`). The GPU gets half (it is shared with the desktop:
+/// a busier GPU makes the whole computer stutter); the CPU, at low
+/// priority on a few cores, 80%.
+fn double_pass(gpu: bool, last_pass: Option<Duration>) -> bool {
+    let budget = if gpu {
+        STEP_TIME / 2
+    } else {
+        STEP_TIME * 4 / 5
+    };
+    last_pass.is_some_and(|t| t * 2 <= budget)
 }
 
-/// [`wants_double`]'s rule: `lead` samples ahead of playback, one pass
-/// last took `last_pass`.
-fn double_pass(playing: bool, lead: usize, last_pass: Option<Duration>) -> bool {
-    !playing || lead >= DOUBLE_LEAD || last_pass.is_some_and(|t| t * 4 <= STEP_TIME)
+/// After a GPU window that was not urgent, the GPU rests as long as it
+/// worked, so the desktop gets it at least half the time. Ends early
+/// on shutdown, when karaoke turns off, or once playback nears `k`.
+fn rest(shared: &Shared, job: &Job, k: usize, worked: Duration) {
+    let until = Instant::now() + worked;
+    let mut st = shared.lock();
+    while !st.shutdown && st.active && job.lead(k) >= STEP {
+        let Some(left) = until.checked_duration_since(Instant::now()) else {
+            return;
+        };
+        st = shared
+            .cv
+            .wait_timeout(st, left.min(Duration::from_millis(250)))
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .0;
+    }
 }
 
 /// Window `k`'s vocals: one pass, or two (the second over the input
@@ -494,19 +529,22 @@ fn work(shared: &Shared) {
             }
         }
         let Some(m) = model.as_mut() else { continue };
-        let double = wants_double(shared, &job, k, last_pass);
-        let started = Instant::now();
         let on_gpu = m.device() == "GPU";
+        let double = double_pass(on_gpu, last_pass);
+        let started = Instant::now();
         match separate(m.as_mut(), &job, k, double) {
             Ok((l, r)) => {
                 job.commit(k, &l, &r);
-                let pass = started.elapsed() / if double { 2 } else { 1 };
+                let worked = started.elapsed();
+                let pass = worked / if double { 2 } else { 1 };
                 last_pass = Some(pass);
                 if on_gpu && pass > GPU_TOO_SLOW {
                     eprintln!("karaoke: the GPU is too slow, using the CPU");
                     shared.lock().gpu_slow = true;
                     model = None;
                     last_pass = None;
+                } else if on_gpu {
+                    rest(shared, &job, k, worked);
                 }
             }
             Err(e) if on_gpu => {
@@ -678,7 +716,8 @@ mod tests {
         let first = e.start("a", Some("trackA")).unwrap();
         e.prepare("b", Some("trackB"));
         wait_for("current song never separated", || first.complete());
-        // The next song gets separated once the current one is done.
+        // The next song gets separated once the current one is done
+        // (both are short: within the lead).
         wait_for("next song never cached", || dir.join("trackB.vox").exists());
         let second = e.start("b", Some("trackB")).unwrap();
         assert!(second.complete());
@@ -749,13 +788,15 @@ mod tests {
     #[test]
     fn the_shifted_second_pass_runs_when_there_is_time() {
         let step = STEP_TIME;
-        // The song playing, near playback: only for a fast model.
-        assert!(!double_pass(true, 0, None));
-        assert!(!double_pass(true, 0, Some(step / 2)));
-        assert!(double_pass(true, 0, Some(step / 5)));
-        // Well ahead of playback, or a song prepared ahead of time.
-        assert!(double_pass(true, DOUBLE_LEAD, Some(step)));
-        assert!(double_pass(false, 0, Some(step)));
+        // Not before one pass was timed.
+        assert!(!double_pass(false, None));
+        // The GPU at most half of playback time: this RX 7900 XT's
+        // 3.75 s a pass runs once.
+        assert!(!double_pass(true, Some(Duration::from_millis(3750))));
+        assert!(double_pass(true, Some(step / 5)));
+        // The CPU (low priority) up to 80%: its 3 s a pass runs twice.
+        assert!(double_pass(false, Some(Duration::from_secs(3))));
+        assert!(!double_pass(false, Some(step / 2)));
         // A fast model runs every window twice (the shifted pass is
         // skipped only for a song shorter than the shift).
         static CALLS: AtomicU64 = AtomicU64::new(0);
@@ -779,6 +820,25 @@ mod tests {
         wait_for("never separated", || job.complete());
         // The first window of the first run has no timing yet: one pass.
         assert_eq!(CALLS.load(Ordering::SeqCst), 3);
+    }
+
+    #[test]
+    fn separation_keeps_a_lead_instead_of_running_the_whole_song() {
+        // 66 s: windows start every 8.25 s.
+        let e = engine(SEG * 6, None);
+        let job = e.start("a", None).unwrap();
+        let done = |job: &Job| job.lock().done.iter().filter(|d| **d).count();
+        // Nothing read yet: the windows starting under 30 s (4 of 8).
+        wait_for("lead never separated", || done(&job) == 4);
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!(done(&job), 4, "ran past the lead");
+        assert!(!job.complete());
+        // Playback moves on: so does separation, to the end.
+        job.seek_to(
+            job::HEADER_LEN + (SEG * 4) as u64 * job::FRAME_BYTES,
+            &mut Blend::default(),
+        );
+        wait_for("never caught up", || job.complete());
     }
 
     #[test]
@@ -916,7 +976,28 @@ mod tests {
                 None,
             )
         };
+        // The whole song at once (a benchmark), not paced by playback;
+        // `YUTU_KARAOKE_REALTIME=<secs>` instead plays it at real time
+        // for that long (the paced load, e.g. to watch the GPU).
+        let realtime = std::env::var("YUTU_KARAOKE_REALTIME")
+            .ok()
+            .and_then(|s| s.parse::<u64>().ok());
+        if realtime.is_none() {
+            e.set_lead_secs(f64::INFINITY);
+        }
         let job = e.start(&song, None).unwrap();
+        if let Some(secs) = realtime {
+            let t0 = Instant::now();
+            while t0.elapsed() < Duration::from_secs(secs) {
+                let frame = (t0.elapsed().as_secs_f64() * SAMPLE_RATE as f64) as u64;
+                job.seek_to(
+                    job::HEADER_LEN + frame * job::FRAME_BYTES,
+                    &mut job::Blend::default(),
+                );
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            return;
+        }
         let deadline = Instant::now() + Duration::from_secs(600);
         while !job.complete() {
             assert!(Instant::now() < deadline, "{:?}", e.status());
