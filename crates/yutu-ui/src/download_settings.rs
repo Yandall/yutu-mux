@@ -37,36 +37,27 @@ fn pills(items: Vec<iced::Element<'_, Message>>) -> iced::Element<'_, Message> {
         .into()
 }
 
-/// Parts of the bar, out of 1000: every kind in use keeps a visible
-/// sliver, however large the disk.
-fn storage_parts(kinds: &[u64], free: u64) -> (Vec<u16>, u16) {
-    const WHOLE: u16 = 1000;
+/// Parts of the bar, out of about 1000: every kind in use keeps a
+/// visible sliver.
+fn storage_parts(kinds: &[u64]) -> Vec<u16> {
+    const WHOLE: f64 = 1000.0;
     const SLIVER: u16 = 8;
-    let total = kinds.iter().sum::<u64>() + free;
-    let parts: Vec<u16> = kinds
+    let total = kinds.iter().sum::<u64>() as f64;
+    kinds
         .iter()
         .map(|&bytes| match bytes {
             0 => 0,
-            _ => ((bytes as f64 / total as f64 * f64::from(WHOLE)) as u16).max(SLIVER),
+            _ => ((bytes as f64 / total * WHOLE) as u16).max(SLIVER),
         })
-        .collect();
-    let rest = match free {
-        0 => 0,
-        _ => WHOLE.saturating_sub(parts.iter().sum()).max(SLIVER),
-    };
-    (parts, rest)
+        .collect()
 }
 
-/// What the downloads use, filling up the space they could.
-fn storage_bar(
-    kinds: &[(String, u64, iced::Color)],
-    free: Option<u64>,
-) -> iced::Element<'static, Message> {
+/// What the downloads use, by kind.
+fn storage_bar(kinds: &[(String, u64, iced::Color)]) -> iced::Element<'static, Message> {
     use iced::widget::{container, Row, Space};
     let bytes: Vec<u64> = kinds.iter().map(|(_, b, _)| *b).collect();
-    let (parts, rest) = storage_parts(&bytes, free.unwrap_or(0));
     let mut bar = Row::new().spacing(1).height(iced::Fill);
-    for (part, (_, _, color)) in parts.into_iter().zip(kinds) {
+    for (part, (_, _, color)) in storage_parts(&bytes).into_iter().zip(kinds) {
         if part > 0 {
             let color = *color;
             bar = bar.push(
@@ -77,9 +68,6 @@ fn storage_bar(
             );
         }
     }
-    if rest > 0 {
-        bar = bar.push(Space::new().width(iced::Length::FillPortion(rest)));
-    }
     container(bar)
         .width(iced::Fill)
         .height(STORAGE_BAR_H)
@@ -87,7 +75,7 @@ fn storage_bar(
         .into()
 }
 
-/// The bar's colors with their sizes.
+/// The bar's colors with their sizes, and the free space.
 fn storage_legend(
     kinds: Vec<(String, u64, iced::Color)>,
     free: Option<(String, u64)>,
@@ -212,7 +200,7 @@ impl AppState {
         .into()
     }
 
-    /// Space by kind beside the free space, and the ways to free it.
+    /// Space by kind, the free space, and the ways to free it.
     pub(crate) fn download_storage_setting(&self) -> iced::Element<'_, Message> {
         use iced::widget::{button, column, row, text};
         use iced::Fill;
@@ -230,7 +218,7 @@ impl AppState {
                 text(l.storage_used()).size(13).width(Fill),
                 text(size_text(songs + videos + lyrics)).size(13),
             ],
-            storage_bar(&kinds, d.free_bytes),
+            storage_bar(&kinds),
             storage_legend(kinds, d.free_bytes.map(|free| (l.storage_free(), free))),
         ]
         .spacing(8);
@@ -414,13 +402,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn storage_bar_shows_small_downloads_on_a_large_disk() {
-        let (parts, free) = storage_parts(&[175_000_000, 0, 135_000], 500_000_000_000);
-        assert!(parts[0] > 0 && parts[1] == 0 && parts[2] > 0);
-        assert!(free > 950);
-        // No free space known or left: the downloads fill it.
-        let (parts, free) = storage_parts(&[300, 100], 0);
-        assert_eq!((parts, free), (vec![750, 250], 0));
-        assert_eq!(storage_parts(&[0, 0], 0), (vec![0, 0], 0));
+    fn storage_bar_keeps_small_kinds_visible() {
+        let parts = storage_parts(&[175_000_000, 0, 135_000]);
+        assert!(parts[0] > 950 && parts[1] == 0 && parts[2] > 0);
+        assert_eq!(storage_parts(&[300, 100]), [750, 250]);
+        assert_eq!(storage_parts(&[0, 0]), [0, 0]);
     }
 }

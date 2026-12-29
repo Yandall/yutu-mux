@@ -46,8 +46,8 @@ this area. Code: `yutu_core::downloads` (rows),
   without a video is asked once, and again when the switch turns on. The
   player uses the file unless a higher quality is picked.
 - **Settings, Downloads** (`download_settings.rs`): folder, playlist and
-  video switches, and a bar of songs, videos and lyrics against the free
-  space of the folder's disk (`free_space`, read when Settings opens and
+  video switches, and a bar of songs, videos and lyrics with the free space
+  of the folder's disk written under it (`free_space`, read when Settings opens and
   when downloads change). Clear all and Delete videos (which turns the
   switch off, or they would come back) are held down to act
   (`step_download_hold`, `HOLD_MS`): letting go, moving off or scrolling
