@@ -10,8 +10,9 @@ Account button and the Settings dialog. Read before changing this area.
   the photo lands, the person placeholder signed out), read once per
   `session_gen` from Tick only once `session_unlocked`, saved as the
   `account_profile` pref (painted at boot, dropped on sign out). It
-  opens a menu (dropdown `align_end`): the account, Settings, Sign in
-  with Google / Sign out (the confirm dialog). Settings is a modal
+  opens a menu (dropdown `align_end`): the account, History, Settings
+  (both in the library drawer on Narrow), Sign in with Google / Sign
+  out (the confirm dialog). Settings is a modal
   dialog, never a page (no `Route::Settings`; `ctl nav settings` opens
   it): sections on the left (an icon strip on narrow cards), every
   setting on the right in one continuous scroll; a section pick

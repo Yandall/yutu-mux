@@ -256,10 +256,6 @@ impl AppState {
                         .style(nav_style(self.is_nav(&Route::Library)))
                         .on_press(Message::Navigate(Route::Library))
                         .padding(10),
-                    button(btn_icon("list-music", 18.0, tk().text))
-                        .style(nav_style(self.is_nav(&Route::History)))
-                        .on_press(Message::Navigate(Route::History))
-                        .padding(10),
                 ]
                 .spacing(2),
             )
@@ -422,37 +418,40 @@ impl AppState {
                     .on_press(Message::Navigate(Route::Library))
                     .padding(8)
                     .width(Fill),
-                    button(
-                        row![
-                            btn_icon("list-music", 14.0, tk().text),
-                            btn_text(self.language.nav_history(), 14),
-                        ]
-                        .spacing(8)
-                        .align_y(iced::alignment::Vertical::Center),
-                    )
-                    .style(nav_style(self.is_nav(&Route::History)))
-                    .on_press(Message::Navigate(Route::History))
-                    .padding(8)
-                    .width(Fill),
                 ]
                 .push(
                     // The Narrow header has no room for the account
-                    // button: Settings lives in the library drawer.
+                    // button: its History and Settings live in the
+                    // library drawer.
                     (self.layout() == LayoutMode::Narrow).then(|| {
                         button(
                             row![
-                                btn_icon("settings", 14.0, tk().text),
-                                btn_text(self.language.settings_title(), 14),
+                                btn_icon("history", 14.0, tk().text),
+                                btn_text(self.language.nav_history(), 14),
                             ]
                             .spacing(8)
                             .align_y(iced::alignment::Vertical::Center),
                         )
-                        .style(nav_style(self.settings.open))
-                        .on_press(Message::Settings(crate::settings::SettingsMsg::Open(None)))
+                        .style(nav_style(self.is_nav(&Route::History)))
+                        .on_press(Message::Navigate(Route::History))
                         .padding(8)
                         .width(Fill)
                     }),
                 )
+                .push((self.layout() == LayoutMode::Narrow).then(|| {
+                    button(
+                        row![
+                            btn_icon("settings", 14.0, tk().text),
+                            btn_text(self.language.settings_title(), 14),
+                        ]
+                        .spacing(8)
+                        .align_y(iced::alignment::Vertical::Center),
+                    )
+                    .style(nav_style(self.settings.open))
+                    .on_press(Message::Settings(crate::settings::SettingsMsg::Open(None)))
+                    .padding(8)
+                    .width(Fill)
+                }),)
                 .spacing(2),
                 column![
                     // Heads the playlist list, shaped like a playlist row

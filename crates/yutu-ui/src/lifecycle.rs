@@ -820,6 +820,8 @@ impl AppState {
         // (the queue drag lives in the global panel and survives).
         self.drawer_open = false;
         self.show_suggest = false;
+        // The account menu's History opens a page: close it behind.
+        self.account.menu_open = false;
         // Picking a page from a floating library panel closes it.
         self.close_drawers();
         self.pl_drag = None;

@@ -44,6 +44,24 @@ fn open_settings(s: &mut AppState, section: Option<SettingsSection>) {
 }
 
 #[test]
+fn history_lives_in_the_account_menu() {
+    let mut s = test_state();
+    {
+        let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), SIZE, s.view());
+        assert!(sim.find("History").is_err(), "not in the sidebar");
+    }
+    let _ = s.update(Message::Account(AccountMsg::Menu(None)));
+    let msgs = sim_messages(&s, "History");
+    assert!(
+        msgs.iter()
+            .any(|m| matches!(m, Message::Navigate(Route::History))),
+        "{msgs:?}"
+    );
+    let _ = s.update(Message::Navigate(Route::History));
+    assert!(!s.account.menu_open, "the menu closes behind the page");
+}
+
+#[test]
 fn account_menu_toggles_and_opens_settings() {
     let mut s = test_state();
     let _ = s.update(Message::Account(AccountMsg::Menu(None)));
@@ -942,8 +960,8 @@ fn hints_never_move_the_layout() {
     // Same tree with or without hints: the keycaps live in overlays,
     // so a click lands on the same control either way.
     let mut s = test_state();
-    let before = sim_messages(&s, "History");
+    let before = sim_messages(&s, "Library");
     let _ = s.update(Message::Keybinds(crate::keybinds::KeybindMsg::Hints(true)));
-    let after = sim_messages(&s, "History");
+    let after = sim_messages(&s, "Library");
     assert_eq!(format!("{before:?}"), format!("{after:?}"));
 }

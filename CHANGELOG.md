@@ -21,6 +21,11 @@
 - Number keys jump through the song: `0` goes to the start, `5` to 50%,
   `9` to 90%. Change them in Settings, Shortcuts (#264).
 
+### Changed
+
+- History moved from the sidebar to the profile menu (top right; in the
+  sidebar menu on narrow windows, #266).
+
 ## 0.4.3 - 2026-12-27
 
 ### Added

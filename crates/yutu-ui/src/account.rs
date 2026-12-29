@@ -289,7 +289,8 @@ impl AppState {
         dropdown(face, menu).gap(6.0).align_end().into()
     }
 
-    /// The open menu: who is signed in, Settings, sign in or out.
+    /// The open menu: who is signed in, History, Settings, sign in or
+    /// out.
     fn account_menu_card(&self) -> iced::Element<'_, Message> {
         use iced::widget::{column, container, row, text};
         use iced::Fill;
@@ -307,11 +308,18 @@ impl AppState {
             .spacing(10)
             .align_y(iced::alignment::Vertical::Center);
         #[cfg_attr(not(feature = "innertube"), allow(unused_mut))]
-        let mut items: Vec<iced::Element<'_, Message>> = vec![menu_item(
-            "settings",
-            self.language.settings_title(),
-            Message::Account(AccountMsg::OpenSettings),
-        )];
+        let mut items: Vec<iced::Element<'_, Message>> = vec![
+            menu_item(
+                "history",
+                self.language.nav_history(),
+                Message::Navigate(Route::History),
+            ),
+            menu_item(
+                "settings",
+                self.language.settings_title(),
+                Message::Account(AccountMsg::OpenSettings),
+            ),
+        ];
         #[cfg(feature = "innertube")]
         items.push(self.account_session_item());
         container(column![header, column(items).spacing(0)].spacing(8))
