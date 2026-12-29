@@ -421,19 +421,19 @@ impl AppState {
                 ]
                 .push(
                     // The Narrow header has no room for the account
-                    // button: its History and Settings live in the
+                    // button: its Settings and History live in the
                     // library drawer.
                     (self.layout() == LayoutMode::Narrow).then(|| {
                         button(
                             row![
-                                btn_icon("history", 14.0, tk().text),
-                                btn_text(self.language.nav_history(), 14),
+                                btn_icon("settings", 14.0, tk().text),
+                                btn_text(self.language.settings_title(), 14),
                             ]
                             .spacing(8)
                             .align_y(iced::alignment::Vertical::Center),
                         )
-                        .style(nav_style(self.is_nav(&Route::History)))
-                        .on_press(Message::Navigate(Route::History))
+                        .style(nav_style(self.settings.open))
+                        .on_press(Message::Settings(crate::settings::SettingsMsg::Open(None)))
                         .padding(8)
                         .width(Fill)
                     }),
@@ -441,17 +441,17 @@ impl AppState {
                 .push((self.layout() == LayoutMode::Narrow).then(|| {
                     button(
                         row![
-                            btn_icon("settings", 14.0, tk().text),
-                            btn_text(self.language.settings_title(), 14),
+                            btn_icon("history", 14.0, tk().text),
+                            btn_text(self.language.nav_history(), 14),
                         ]
                         .spacing(8)
                         .align_y(iced::alignment::Vertical::Center),
                     )
-                    .style(nav_style(self.settings.open))
-                    .on_press(Message::Settings(crate::settings::SettingsMsg::Open(None)))
+                    .style(nav_style(self.is_nav(&Route::History)))
+                    .on_press(Message::Navigate(Route::History))
                     .padding(8)
                     .width(Fill)
-                }),)
+                }))
                 .spacing(2),
                 column![
                     // Heads the playlist list, shaped like a playlist row
