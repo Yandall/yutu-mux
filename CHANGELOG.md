@@ -5,7 +5,7 @@
 ### Added
 
 - Explore in the sidebar: YouTube Music's new releases, charts, top or
-  trending songs, and moods & genres (`ctl nav explore`).
+  trending songs, and moods & genres (`ctl nav explore`, #267).
 - Karaoke: a switch in the Now Playing menu separates the singer's
   voice from the music with an AI model (on the GPU when there is one)
   and lowers it with a Vocals slider, leaving the music untouched.
