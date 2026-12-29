@@ -39,6 +39,11 @@
 - History moved from the sidebar to the profile menu (top right) and a
   button on the Library page (#266).
 
+### Fixed
+
+- macOS: the app no longer closes by itself when it opens or plays a
+  song without a connection (#266).
+
 ## 0.4.3 - 2026-12-27
 
 ### Added

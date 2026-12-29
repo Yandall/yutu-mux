@@ -45,6 +45,61 @@ pub fn meta_of(player: &MprisPlayer) -> MediaMeta {
     }
 }
 
+/// `file://` URL of an absolute path. Anything else than plain ASCII is
+/// escaped: `NSURL` gives nothing at all for a raw space.
+#[must_use]
+pub fn file_url(path: &str) -> String {
+    let mut url = String::from("file://");
+    for b in path.bytes() {
+        if b.is_ascii_alphanumeric() || b"/-._~".contains(&b) {
+            url.push(char::from(b));
+        } else {
+            url.push_str(&format!("%{b:02X}"));
+        }
+    }
+    url
+}
+
+/// Cover the OS may load. macOS: souvlaki opens it without checking the
+/// result, and a cover that does not open (no connection, a broken file)
+/// ends the app with an Objective-C exception. So only local files, and
+/// only once they opened here.
+#[cfg(target_os = "macos")]
+fn cover_for_os(url: &str) -> Option<&str> {
+    use objc2::rc::{autoreleasepool, Allocated, Retained};
+    use objc2::runtime::AnyObject;
+    use objc2::{class, msg_send};
+    use objc2_core_foundation::CGSize;
+    use objc2_foundation::NSString;
+    if !url.starts_with("file://") {
+        return None;
+    }
+    let opens = autoreleasepool(|_| {
+        let text = NSString::from_str(url);
+        // SAFETY: documented AppKit/Foundation calls with matching types;
+        // both results may be nil and are checked. `NSImage` may be made
+        // off the main thread.
+        unsafe {
+            let url: Option<Retained<AnyObject>> = msg_send![class!(NSURL), URLWithString: &*text];
+            let Some(url) = url else {
+                return false;
+            };
+            let image: Allocated<AnyObject> = msg_send![class!(NSImage), alloc];
+            let image: Option<Retained<AnyObject>> = msg_send![image, initWithContentsOfURL: &*url];
+            image.is_some_and(|image| {
+                let size: CGSize = msg_send![&*image, size];
+                size.width > 0.0 && size.height > 0.0
+            })
+        }
+    });
+    opens.then_some(url)
+}
+
+#[cfg(target_os = "windows")]
+fn cover_for_os(url: &str) -> Option<&str> {
+    (!url.is_empty()).then_some(url)
+}
+
 /// Fixed step for undetermined `Seek` events. Windows FastForward and
 /// Rewind buttons report no amount, so a 10s hop keeps them useful
 /// (macOS never emits this event: its backend registers no
@@ -137,12 +192,14 @@ pub(crate) fn drive(
                 title: Some(meta.title.as_str()),
                 artist: Some(meta.artist.as_str()),
                 album: Some(meta.album.as_str()),
-                cover_url: (!meta.art_url.is_empty()).then_some(meta.art_url.as_str()),
+                cover_url: cover_for_os(&meta.art_url),
                 duration: Some(Duration::from_secs(u64::from(meta.length_secs))),
             };
             if controls.set_metadata(metadata).is_err() {
                 yutu_core::app_log::error(log_module, "metadata push failed");
             }
+            // The new card starts without a clock.
+            last_play = None;
         }
         // Playback re-pushes only on real change (frozen pause/stop
         // costs nothing; playing ticks keep progress live). The clock
@@ -207,6 +264,32 @@ mod tests {
             ..NowPlaying::default()
         });
         assert_ne!(meta_of(&a), meta_of(&c));
+    }
+
+    #[test]
+    fn file_urls_escape_what_nsurl_refuses() {
+        assert_eq!(
+            file_url("/Users/Ana María/art/a_1.jpg"),
+            "file:///Users/Ana%20Mar%C3%ADa/art/a_1.jpg"
+        );
+    }
+
+    /// Souvlaki would throw on each of these.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn covers_that_do_not_open_are_left_out() {
+        let broken = std::env::temp_dir().join(format!("yutu-cover-{}.jpg", std::process::id()));
+        std::fs::write(&broken, b"not a picture").unwrap();
+        let broken_url = file_url(&broken.to_string_lossy());
+        for url in [
+            "",
+            "https://example.invalid/x",
+            "file:///nope.jpg",
+            &broken_url,
+        ] {
+            assert_eq!(cover_for_os(url), None, "{url}");
+        }
+        let _ = std::fs::remove_file(&broken);
     }
 
     #[test]

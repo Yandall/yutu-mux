@@ -737,3 +737,22 @@ fn control_changes_the_folder_and_clears() {
     control_call(&mut s, "download clear all").unwrap();
     assert!(!s.downloads.has_song("d1"));
 }
+
+#[test]
+fn the_cover_for_the_system_is_a_file_or_nothing() {
+    let _ = crate::app_tests::redirect_art_cache();
+    let mut s = test_state();
+    let mut t = mk_track("coverfile", "Song", "A");
+    // Unique, on a host covers may come from.
+    let url = format!(
+        "https://i.ytimg.com/vi/coverfile{}/hqdefault.jpg",
+        std::process::id()
+    );
+    t.thumbnail_url = Some(url.clone());
+    s.merge_live_tracks(vec![t.clone()]);
+    assert_eq!(s.cover_file_url(&t), None, "never the web address");
+    let hero = s.hero_art_for(&t).unwrap();
+    save_artwork_in(&offline_art_dir(), &hero, &[0xFF, 0xD8, 0xFF, 0xE0]);
+    let file = s.cover_file_url(&t).unwrap();
+    assert!(file.starts_with("file://") && file.ends_with(".jpg"));
+}

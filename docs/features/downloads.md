@@ -33,6 +33,10 @@ this area. Code: `yutu_core::downloads` (rows),
 - **Playback**: the saved file comes first, before any resolve, and a
   missing or broken file falls back to streaming. A saved next song is
   not prefetched, so karaoke separates it only when it starts.
+- **macOS Now Playing** gets the cover as a local file that opened
+  (`cover_file_url`, `yutu_desktop::media::cover_for_os`), never its web
+  address: souvlaki does not check the image, so a failed load (no
+  connection) ended the app with an Objective-C exception.
 - **Lyrics** of every provider are saved with the song (`lyrics_cache`)
   and never expire while it is saved.
 - **Saved albums and public playlists** keep their track list, so they

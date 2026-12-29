@@ -6214,7 +6214,7 @@ fn artwork_ready_chains_the_capped_remainder() {
 /// value in every test, so parallel `set_var` races are benign;
 /// urls stay unique per test so files never collide; nanos-unique
 /// so stale files from past runs cannot linger).
-fn redirect_art_cache() -> String {
+pub(crate) fn redirect_art_cache() -> String {
     pub(crate) static DIR: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     let dir = DIR
         .get_or_init(|| {
