@@ -70,10 +70,7 @@ async fn fetch_video(
     };
     let resolve = {
         let id = version.video_id.clone();
-        move || {
-            let bin = yutu_core::find_yt_dlp().ok_or("yt-dlp not found")?;
-            yutu_core::ytdlp::resolve_video_urls(&bin, &id, height).map_err(|e| e.to_string())
-        }
+        move || crate::search::resolve_video_blocking(&id, height)
     };
     let (video_url, audio_url) = tokio::task::spawn_blocking(resolve.clone())
         .await

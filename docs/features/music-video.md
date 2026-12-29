@@ -44,5 +44,12 @@ The synced video beside the song. Read before changing this area.
   texture per window (`video_surface.rs`), never image handles: a
   handle per frame churned iced's atlas and flickered at 720p+. The
   picture pauses whenever nothing shows it (`was_showing`).
+- **Streams** come from yt-dlp (`resolve_video_blocking`): anonymous
+  first, then as the account (`resolve_video_urls_with_session`,
+  `web_music`, cookies via `cookie_jar.rs`) when that fails, which gets
+  past YouTube's "not a bot" check. A video that won't open sets
+  `VideoUi::failed`: the cover shows, the link and the switch stay, and
+  picking Video again or replaying the song retries. A failure never
+  marks the song as having no video.
 - **Downloaded videos** play from their file (`open_saved_video`), with
   the clock map saved with them: see `downloads.md`.

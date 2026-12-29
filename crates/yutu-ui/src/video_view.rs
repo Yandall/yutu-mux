@@ -217,6 +217,9 @@ pub(crate) struct VideoUi {
     /// Song (and quality) whose stream is being resolved.
     pub(crate) resolving: Option<(String, u32)>,
     pub(crate) loaded: Option<LoadedVideo>,
+    /// Song whose video would not open: its cover shows and the switch
+    /// stays, picking Video again (or the song coming back) retries.
+    pub(crate) failed: Option<String>,
     /// The video engine failed to start (no video this run).
     pub(crate) engine_failed: bool,
     #[cfg(feature = "mpv")]
@@ -398,9 +401,15 @@ impl AppState {
             .flatten()
     }
 
-    /// Video face picked and the song has a video.
+    /// Video face picked and the song has a video that opens.
     pub(crate) fn showing_video_face(&self) -> bool {
-        self.video.face == NpFace::Video && self.current_video().is_some()
+        self.video.face == NpFace::Video && self.current_video().is_some() && !self.video_failed()
+    }
+
+    /// The current song's video would not open.
+    fn video_failed(&self) -> bool {
+        self.video.failed.is_some()
+            && self.video.failed.as_ref() == self.queue.current().map(|t| &t.id)
     }
 
     /// Somewhere a video could be seen right now.
@@ -435,6 +444,7 @@ impl AppState {
         let id = current.as_ref().map(|t| t.id.clone());
         if self.video.track != id {
             self.video.track = id;
+            self.video.failed = None;
             self.video.drop_loaded();
         }
         let Some(song) = current else {
@@ -474,6 +484,9 @@ impl AppState {
         let Some(version) = self.video.version_of(&song.id).cloned() else {
             return iced::Task::none();
         };
+        if self.video_failed() {
+            return iced::Task::none();
+        }
         // Buffer only once the video was asked for: the first Video
         // pick of a song waits for its stream, later switches of that
         // song are instant. The Song face alone never opens an engine
@@ -590,6 +603,7 @@ impl AppState {
         match msg {
             VideoMsg::Show(on) => {
                 self.video.face = if on { NpFace::Video } else { NpFace::Song };
+                self.video.failed = None;
                 if !on {
                     self.video_hold();
                 }
@@ -678,8 +692,7 @@ impl AppState {
     ) -> Option<yutu_player::video_stream::Refresh> {
         let video_id = self.video.version_of(song_id)?.video_id.clone();
         Some(Box::new(move || {
-            let bin = yutu_core::find_yt_dlp()?;
-            yutu_core::ytdlp::resolve_video_urls(&bin, &video_id, height)
+            crate::search::resolve_video_blocking(&video_id, height)
                 .ok()
                 .map(|(video, _)| video)
         }))
@@ -704,8 +717,8 @@ impl AppState {
                 if self.open_saved_video(&id, height) {
                     return iced::Task::none();
                 }
-                // Never retried this run: the switch hides.
-                self.video.versions.insert(id, None);
+                self.video.drop_loaded();
+                self.video.failed = Some(id);
                 return iced::Task::none();
             }
         };
@@ -754,7 +767,8 @@ impl AppState {
         if let Some(p) = &self.video.player {
             if let Err(e) = p.load_url_with(&video_url, refresh) {
                 yutu_core::app_log::warn("video", format_args!("load: {e}"));
-                self.video.versions.insert(id, None);
+                self.video.drop_loaded();
+                self.video.failed = Some(id);
                 return iced::Task::none();
             }
         }
@@ -880,6 +894,7 @@ impl AppState {
         // One picture at a time: full screen takes it from the PiP.
         let close_pip = if on {
             self.video.face = NpFace::Video;
+            self.video.failed = None;
             self.close_menu();
             self.set_video_pip(false)
         } else {
@@ -912,6 +927,7 @@ impl AppState {
             return iced::Task::none();
         }
         self.video.quality = height;
+        self.video.failed = None;
         if let Ok(store) = yutu_core::LibraryStore::open(&self.library_path) {
             let _ = store.set_pref(VIDEO_QUALITY_PREF, &height.to_string());
         }
@@ -934,6 +950,7 @@ impl AppState {
             (true, Some(id)) => iced::window::gain_focus(id),
             (true, None) => {
                 self.video.face = NpFace::Video;
+                self.video.failed = None;
                 // One floating window at a time: the PiP replaces the
                 // mini player, and takes the picture from full screen.
                 let close_mini = self.close_mini_player();
@@ -1118,7 +1135,7 @@ impl AppState {
     pub(crate) fn np_face_switch(&self) -> Option<iced::Element<'_, Message>> {
         use iced::widget::{button, container, row, text};
         self.current_video()?;
-        let video = self.video.face == NpFace::Video;
+        let video = self.showing_video_face();
         // Fullscreen fades it until the cursor nears the cover's top.
         let alpha = self.np_fs_face;
         let seg = |label: String, active: bool, show: bool| {
@@ -1303,15 +1320,16 @@ impl AppState {
     pub(crate) fn video_fullscreen_view(&self) -> iced::Element<'_, Message> {
         use iced::widget::{container, float, mouse_area, stack};
         use iced::Fill;
-        let picture: iced::Element<'_, Message> = if self.current_video().is_some() {
-            self.video_picture(Fill, Fill)
-        } else {
-            // A song without a video: its cover, centered.
-            let art = self.queue.current().and_then(|t| self.hero_art_for(t));
-            container(self.art_thumb(art.as_deref(), 480.0))
-                .center(Fill)
-                .into()
-        };
+        let picture: iced::Element<'_, Message> =
+            if self.current_video().is_some() && !self.video_failed() {
+                self.video_picture(Fill, Fill)
+            } else {
+                // A song without a video: its cover, centered.
+                let art = self.queue.current().and_then(|t| self.hero_art_for(t));
+                container(self.art_thumb(art.as_deref(), 480.0))
+                    .center(Fill)
+                    .into()
+            };
         let shown = drawer_ease(self.video.fs_anim);
         let mut layers = stack![picture];
         if shown > 0.0 {
@@ -1883,15 +1901,10 @@ fn video_resolve_task(version: VideoVersion, height: u32) -> iced::Task<Message>
     let song = version.song_id.clone();
     iced::Task::perform(
         async move {
-            let Some(bin) = yutu_core::find_yt_dlp() else {
-                return Err("yt-dlp not found".to_string());
-            };
             let id = version.video_id.clone();
-            tokio::task::spawn_blocking(move || {
-                yutu_core::ytdlp::resolve_video_urls(&bin, &id, height).map_err(|e| e.to_string())
-            })
-            .await
-            .map_err(|e| e.to_string())?
+            tokio::task::spawn_blocking(move || crate::search::resolve_video_blocking(&id, height))
+                .await
+                .map_err(|e| e.to_string())?
         },
         move |r| Message::Video(VideoMsg::Resolved(song.clone(), height, r)),
     )
@@ -2161,13 +2174,19 @@ mod tests {
             )),
         )));
         assert!(s.video.loaded.is_none());
-        // A failed resolve hides the switch for that song.
+        // A failed resolve shows the cover and keeps the switch.
         let _ = s.update(Message::Video(VideoMsg::Resolved(
             "song1".into(),
             720,
             Err("gone".into()),
         )));
-        assert!(s.current_video().is_none());
+        assert!(s.current_video().is_some());
+        assert!(!s.showing_video_face() && !s.video_spinning());
+        // Not asked again by itself, only by picking Video.
+        let _ = s.update(Message::NoOp);
+        assert_eq!(s.video.resolving, None);
+        let _ = s.update(Message::Video(VideoMsg::Show(true)));
+        assert_eq!(s.video.resolving, Some(("song1".to_string(), 720)));
     }
 
     #[test]

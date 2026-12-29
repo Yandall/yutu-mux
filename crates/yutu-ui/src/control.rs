@@ -314,7 +314,7 @@ impl AppState {
         state["video"] = json!({
             "available": self.current_video().is_some(),
             "id": self.current_video().map(|v| v.video_id.clone()),
-            "showing": self.video.face == crate::video_view::NpFace::Video,
+            "showing": self.showing_video_face(),
             "ready": self.video.ready(),
             "fullscreen": self.video.fullscreen,
             "pip": self.video.pip.is_some(),
@@ -1418,7 +1418,7 @@ impl AppState {
                 }
             },
             Command::Video(arg) => {
-                use crate::video_view::{NpFace, VideoMsg};
+                use crate::video_view::VideoMsg;
                 if self.current_video().is_none()
                     && !matches!(
                         arg,
@@ -1432,7 +1432,7 @@ impl AppState {
                 }
                 match arg {
                     VideoArg::Show(want) => vec![Message::Video(VideoMsg::Show(
-                        want.unwrap_or(self.video.face == NpFace::Song),
+                        want.unwrap_or(!self.showing_video_face()),
                     ))],
                     VideoArg::Fullscreen(want) => vec![Message::Video(VideoMsg::Fullscreen(
                         want.unwrap_or(!self.video.fullscreen),

@@ -44,6 +44,8 @@
 
 ### Fixed
 
+- Music videos open again when YouTube asks to confirm you're not a bot
+  (signed in), and the Song / Video switch stays if a video fails.
 - macOS: the app no longer closes by itself when it opens or plays a
   song without a connection (#266).
 
