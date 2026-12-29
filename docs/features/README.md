@@ -39,8 +39,9 @@ Also in `docs/`: `CONTROL.md` (control socket), `THEMES.md` and
 - `crates/yutu-core/src/auth.rs`: OAuth device flow + `OAuthPersist` +
   cookie auth (redacted Debug).
 - `crates/yutu-core/src/sign_in_window.rs`: finds and runs the
-  `yutu-mux-login` helper, parses its answer;
-  `src/login/`: the sign-in window itself.
+  `yutu-mux-login` helper; `helper_answer.rs` reads its JSON answer;
+  `src/login/`: the helper itself (`page_window.rs` hosts the page for
+  both the sign-in and the lyrics check).
 - `crates/yutu-core/src/app_log.rs`: file logging (`<data>/logs/`,
   7-day retention) + stderr mirror; every prod `eprintln!` routes here.
 - `crates/yutu-core/src/models.rs`: Track/Album/Artist.

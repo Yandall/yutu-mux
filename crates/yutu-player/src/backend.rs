@@ -447,9 +447,9 @@ pub async fn warm_stream_url(url: &str, max_wait: std::time::Duration) -> Result
 }
 
 /// True unless googlevideo refuses the byte at `offset` (HTTP 403).
-/// Some networks get a YouTube experiment that cuts the visionOS
-/// client's file URLs off past 1 MiB; asking for a late byte finds it
-/// before mpv plays 1 MiB and stalls. Same barrier and fail-open rule
+/// On some networks YouTube serves only the first 1 MiB of the visionOS
+/// client's file URLs. Asking for a later byte tells in advance, instead
+/// of mpv stalling there. Same barrier and fail-open rule
 /// as [`warm_stream_url`]: only a 403 reads as refused.
 pub async fn stream_serves_byte(url: &str, offset: u64) -> Result<bool, PlayerError> {
     if !yutu_core::security::is_allowed_stream_url(url) && !is_test_loopback(url) {

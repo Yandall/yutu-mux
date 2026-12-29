@@ -193,7 +193,7 @@ fn client() -> Result<&'static reqwest::Client, String> {
     Ok(CLIENT.get_or_init(|| built))
 }
 
-/// Ask Google for fresh session cookies, as an open YouTube tab does:
+/// One `RotateCookies` round for the session in the header:
 /// the `Set-Cookie` lines it answers with.
 pub async fn rotate(header: &str) -> Result<Vec<String>, RefreshError> {
     let resp = client()

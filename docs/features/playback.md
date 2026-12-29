@@ -134,8 +134,7 @@ and opens a Vocals page with the slider, like Translate's language), prefs `kara
   worker peaks at 240 MB on the GPU and 1.3 GB on the CPU, and all of
   it goes back to the system when the worker exits. The CPU session
   runs without ONNX Runtime's arena and memory pattern (2.2 GB peak
-  with them, 7% faster). Idea credit: aeri (GPL-3.0) runs its model
-  the same way; no code was taken from it.
+  with them, 7% faster).
 - **GPU first**: the WebGPU plugin (Vulkan, Metal or D3D12 through
   Dawn) runs the model when it finds a GPU: about 3.7 s per 11 s
   window (RTF 0.46), almost no CPU and 240 MB of system RAM (VRAM
