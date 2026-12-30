@@ -469,7 +469,7 @@ impl AppState {
             CaptureSource::System => ("laptop", self.language.recognize_this_computer()),
             CaptureSource::Microphone => ("mic", self.language.recognize_microphone()),
         };
-        let color = if active { tk().on_accent } else { tk().text };
+        let color = if active { tk().window } else { tk().text };
         button(
             row![
                 btn_icon(glyph, 14.0, color),
@@ -478,7 +478,7 @@ impl AppState {
             .spacing(6)
             .align_y(iced::alignment::Vertical::Center),
         )
-        .style(if active { accent_button } else { ghost_button })
+        .style(seg_button(active))
         .on_press_maybe((!active).then_some(Message::Recognize(RecognizeMsg::SetSource(source))))
         .padding([8, 14])
         .into()
@@ -544,11 +544,15 @@ impl AppState {
                 .padding(6),
         ]
         .align_y(iced::alignment::Vertical::Center);
-        let sources = row![
-            self.recognize_source_tab(CaptureSource::System),
-            self.recognize_source_tab(CaptureSource::Microphone),
-        ]
-        .spacing(8);
+        let sources = container(
+            row![
+                self.recognize_source_tab(CaptureSource::System),
+                self.recognize_source_tab(CaptureSource::Microphone),
+            ]
+            .spacing(2),
+        )
+        .style(seg_group)
+        .padding(4);
         let muted = |s: String| text(s).size(12).color(tk().text_muted);
         let again = |label: String, primary: bool| {
             button(pill_label(label))
@@ -618,7 +622,7 @@ impl AppState {
                     .size(11)
                     .color(tk().text_muted),
             ]
-            .spacing(14),
+            .spacing(16),
         )
         .style(card_bg)
         .padding(16)

@@ -210,7 +210,9 @@ impl AppState {
         strip: Option<&Strip>,
     ) -> iced::Element<'a, Message> {
         use iced::widget::{row, text};
-        let title = text(title.to_string()).size(19).width(iced::Fill);
+        let title = text(title.to_string())
+            .size(SECTION_TITLE)
+            .width(iced::Fill);
         let mut line = row![strip_title(title)]
             .spacing(8)
             .align_y(iced::alignment::Vertical::Center);
@@ -236,10 +238,12 @@ impl AppState {
     ) -> iced::Element<'a, Message> {
         use iced::widget::{column, row, text};
         use iced::Fill;
-        let mut head = row![text(self.language.popular()).size(19).width(Fill)]
-            .align_y(iced::alignment::Vertical::Center)
-            .height(iced::Length::Fixed(POPULAR_HEAD_H))
-            .width(Fill);
+        let mut head = row![text(self.language.popular())
+            .size(SECTION_TITLE)
+            .width(Fill)]
+        .align_y(iced::alignment::Vertical::Center)
+        .height(iced::Length::Fixed(POPULAR_HEAD_H))
+        .width(Fill);
         if let Some(button) = show_all {
             head = head.push(button);
         }
@@ -287,7 +291,7 @@ impl AppState {
                 .into()
             })
             .collect();
-        Some(column(sections).spacing(18).into())
+        Some(column(sections).spacing(16).into())
     }
 
     /// Full page behind a shelf's "More": the artist, the shelf title,
@@ -319,14 +323,14 @@ impl AppState {
             && self.artist_shelf_grid_key() == self.artist_grid_loading;
         let heading: iced::Element<'_, Message> = if loading {
             row![
-                text(title).size(28).font(bold_font()),
+                text(title).size(PAGE_TITLE).font(bold_font()),
                 Self::spinner_frame(self.spin_frame, 14.0, tk().text_muted),
             ]
             .spacing(10)
             .align_y(iced::alignment::Vertical::Center)
             .into()
         } else {
-            text(title).size(28).font(bold_font()).into()
+            text(title).size(PAGE_TITLE).font(bold_font()).into()
         };
         column![
             iced::widget::button(btn_text(page.name.clone(), 13).color(tk().text_muted))
@@ -442,7 +446,7 @@ impl AppState {
                     .as_deref()
                     .map(|u| (yutu_core::hires_thumb_url(u, 544), y))
             }));
-            y += HOME_CARD_H + HOME_STRIP_GAP + 18.0;
+            y += HOME_CARD_H + HOME_STRIP_GAP + 16.0;
         }
         slots
     }

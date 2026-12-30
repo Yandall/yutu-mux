@@ -41,7 +41,7 @@ export-playlist-csv = Exporter en CSV
 rename-playlist-title = Renommer la playlist
 rename-playlist-save = Enregistrer
 rename-playlist-cancel = Annuler
-rename-playlist-placeholder = Nouveau nom…
+rename-playlist-placeholder = Nouveau nom
 done-button = Terminé
 add-to-playlist = Ajouter à une playlist
 save-search = Rechercher des playlists
@@ -58,14 +58,14 @@ downloads-tab = Téléchargements
 sort-recent = Activité récente
 sort-az = De A à Z
 sort-za = De Z à A
-library-empty = Rien ici pour l’instant.
-downloads-empty = Aucun téléchargement pour l’instant.
-search-placeholder = Rechercher sur YouTube Music…
-history-filter-placeholder = Rechercher dans l’historique…
-playlist-filter-placeholder = Rechercher dans la playlist…
-no-playlists-sidebar = Aucune playlist pour l’instant : créez-en une dans la barre latérale.
-no-playlists-above = Aucune playlist pour l’instant : créez-en une ci-dessus.
-no-playlists-menu = Aucune playlist pour l’instant : créez-en une dans la barre latérale.
+library-empty = Rien ici pour l’instant
+downloads-empty = Aucun téléchargement pour l’instant
+search-placeholder = Rechercher sur YouTube Music
+history-filter-placeholder = Rechercher dans l’historique
+playlist-filter-placeholder = Rechercher dans la playlist
+no-playlists-sidebar = Aucune playlist pour l’instant : créez-en une dans la barre latérale
+no-playlists-above = Aucune playlist pour l’instant : créez-en une ci-dessus
+no-playlists-menu = Aucune playlist pour l’instant : créez-en une dans la barre latérale
 
 
 ## Text field edit menu
@@ -92,13 +92,13 @@ privacy-unlisted = Non répertoriée
 privacy-private = Privée
 new-playlist-local-hint = Enregistrée sur cet appareil. Connectez-vous pour la créer aussi sur YouTube Music.
 new-playlist-link-placeholder = Collez un lien de playlist
-new-playlist-import-hint = Les titres sont recherchés sur YouTube Music, en privilégiant les versions audio plutôt que les clips.
+new-playlist-import-hint = Les titres sont recherchés sur YouTube Music, en privilégiant les versions audio plutôt que les clips
 new-playlist-create = Créer
 new-playlist-import = Importer
 new-playlist-importing = Importation…
 new-playlist-progress = Progression { $done }/{ $total }
 import-summary-spotify-cap = Les liens Spotify n’importent que les { $n } premiers titres. Pour la playlist entière, exportez-la en CSV (par exemple avec Exportify) et importez le fichier.
-import-summary-partial = Seuls { $got } titres sur { $total } ont pu être lus dans la playlist.
+import-summary-partial = Seuls { $got } titres sur { $total } ont pu être lus dans la playlist
 import-summary-more = et { $n } de plus
 import-summary-missing =
     { $n ->
@@ -116,15 +116,15 @@ import-summary-repeats =
        *[other] { $n } titres en double ignorés.
     }
 import-summary-title = { $title } importée
-new-playlist-none-found = Aucun des titres n’a été trouvé sur YouTube Music.
+new-playlist-none-found = Aucun des titres n’a été trouvé sur YouTube Music
 new-playlist-file-failed = Impossible de lire ce fichier. Utilisez un export CSV avec des colonnes titre et artiste.
 new-playlist-import-failed-from = Impossible de lire cette playlist { $platform }. Vérifiez qu’elle est publique, ou importez plutôt un export CSV.
 new-playlist-choose-file = Choisir un fichier CSV
 new-playlist-link-tooltip = Collez un lien de playlist YouTube Music, Spotify, Apple Music ou Deezer. Vous pouvez aussi choisir un fichier d’export CSV.
 new-playlist-cancel = Annuler
-new-playlist-bad-link = Ce n’est pas un lien de playlist YouTube Music, Spotify, Apple Music ou Deezer.
+new-playlist-bad-link = Ce n’est pas un lien de playlist YouTube Music, Spotify, Apple Music ou Deezer
 new-playlist-import-failed = Impossible de lire cette playlist. Vérifiez le lien, ou connectez-vous pour les playlists privées.
-new-playlist-import-empty = Cette playlist ne contient aucun titre lisible.
+new-playlist-import-empty = Cette playlist ne contient aucun titre lisible
 new-playlist-imported-title = Playlist importée
 playlist-imported =
     { $n ->
@@ -132,17 +132,11 @@ playlist-imported =
        *[other] { $title } importée ({ $n } titres).
     }
 playlist-exported = { $title } exportée vers { $path }
-playlist-imported-swapped = { $title } importée ({ $n } titres, { $swapped } vidéos remplacées par leur version audio).
+playlist-imported-swapped = { $title } importée ({ $n } titres, { $swapped } vidéos remplacées par leur version audio)
 
 ## Home
 
-quick-picks = Sélection rapide
-from-library = De votre bibliothèque
-recommended-albums = Albums recommandés
-more-from = Plus de { $artist }
-jump-back-in = Réécouter
 made-for-you = Conçu pour vous
-discovery-link = Découverte
 weekly-mix = Mix de la semaine
 forgotten = Favoris oubliés
 track-count =
@@ -155,23 +149,15 @@ playlist-sub =
         [one] Playlist · { $n } titre
        *[other] Playlist · { $n } titres
     }
-home-empty-hint = Vos écoutes récentes apparaîtront ici.
-home-empty-hint2 = Saisissez votre recherche dans la barre ci-dessus : les résultats s’affichent au fil de la saisie.
-home-album-sub =
-    { $n ->
-        [one] Album · { $artist } · { $n } titre
-       *[other] Album · { $artist } · { $n } titres
-    }
-discovery-hint-play = Commencez par écouter et aimer quelques titres.
-discovery-hint-like = Aimez quelques titres pour remplir cette section.
-weekly-empty = Mix de la semaine : rien à ajouter à la file.
-forgotten-empty = Favoris oubliés : rien à ajouter à la file.
-quick-empty = Sélection rapide : rien à ajouter à la file pour l’instant.
+discovery-hint-play = Commencez par écouter et aimer quelques titres
+discovery-hint-like = Aimez quelques titres pour remplir cette section
+weekly-empty = Mix de la semaine : rien à ajouter à la file
+forgotten-empty = Favoris oubliés : rien à ajouter à la file
 
 ## Search page
 
-search-hint-empty = Saisissez quelque chose dans la barre de recherche pour trouver de la musique.
-search-hint-short = Saisissez quelque chose dans la barre de recherche ci-dessus : les résultats s’affichent au fil de la saisie.
+search-hint-empty = Saisissez quelque chose dans la barre de recherche pour trouver de la musique
+search-hint-short = Saisissez quelque chose dans la barre de recherche ci-dessus : les résultats s’affichent au fil de la saisie
 searching-short = Recherche…
 searching-for = Recherche de « { $q } » sur YouTube Music…
 suggest-hint = Meilleurs résultats : Entrée pour tous les résultats
@@ -186,10 +172,10 @@ playlist-sub-detail = Playlist · { $detail }
 artist-search-hint = Artistes : Entrée pour ouvrir le premier
 link-not-found = Aucun résultat pour ce lien
 no-results = Aucun résultat trouvé
-no-songs-for = Aucun titre pour « { $q } ».
-no-albums-for = Aucun album pour « { $q } ».
-no-artists-for = Aucun artiste pour « { $q } ».
-no-playlists-for = Aucune playlist pour « { $q } ».
+no-songs-for = Aucun titre pour « { $q } »
+no-albums-for = Aucun album pour « { $q } »
+no-artists-for = Aucun artiste pour « { $q } »
+no-playlists-for = Aucune playlist pour « { $q } »
 top-result = Meilleur résultat
 artist-label = Artiste
 album-label = Album
@@ -214,10 +200,10 @@ filter-featured-playlists = Sélection de playlists
 album-sub = Album · { $artist }
 album-sub-year = Album · { $artist } · { $year }
 playlist-sub-full = Playlist · { $author } · { $detail }
-type-to-search = Saisissez quelque chose pour rechercher sur YouTube Music.
+type-to-search = Saisissez quelque chose pour rechercher sur YouTube Music
 loading-playlist = Chargement de la playlist { $label }…
 search-results-label = Résultats de recherche
-result-gone = Ce résultat n’existe plus : relancez la recherche.
+result-gone = Ce résultat n’existe plus : relancez la recherche
 
 ## Artist, album & playlist pages
 
@@ -240,18 +226,16 @@ album-song-meta-year =
        *[other] { $artist } · { $year } · { $n } titres · { $time }
     }
 playlist-not-found = Playlist introuvable : { $id }
-playlist-not-found-plain = Playlist introuvable.
-album-not-cached = L’album { $album } n’est plus en cache.
-album-gone = Cet album n’est plus en cache.
-section-empty = Rien ici pour l’instant.
+playlist-not-found-plain = Playlist introuvable
+section-empty = Rien ici pour l’instant
 
 ## Lyrics & radio pages
 
 lyrics-for = { $title } · paroles
 instrumental = [Instrumental]
-no-lyrics = Pas encore de paroles pour ce titre.
+no-lyrics = Pas encore de paroles pour ce titre
 loading-lyrics = Chargement des paroles ({ $provider })
-no-track-selected = Aucune sélection : choisissez un titre pour voir ses paroles.
+no-track-selected = Aucune sélection : choisissez un titre pour voir ses paroles
 
 ## History page
 
@@ -278,12 +262,8 @@ history-this-month = Ce mois-ci
 history-last-week = La semaine dernière
 history-older = { $month } { $year }
 
-## Time & greeting
+## Time
 
-greeting-morning = Bonjour
-greeting-day = Bon après-midi
-greeting-evening = Bonsoir
-greeting-night = Bonne nuit
 sync-never = jamais
 sync-just-now = à l’instant
 sync-m = il y a { $n } min
@@ -330,9 +310,9 @@ save-queue-songs =
        *[other] { $n } titres de la file d’attente
     }
 save-queue-cta = Enregistrer
-save-queue-empty = Rien à enregistrer dans la file d’attente.
+save-queue-empty = Rien à enregistrer dans la file d’attente
 save-queue-include-autoplay = Inclure la lecture automatique
-save-queue-is-playlist = Cette file d’attente est déjà une playlist.
+save-queue-is-playlist = Cette file d’attente est déjà une playlist
 nothing-playing = Aucune lecture en cours
 volume = Volume { $pct } %
 volume-muted = Volume { $pct } % (coupé)
@@ -354,7 +334,7 @@ import-choice-body = Cet appareil contient { $favorites } favoris et { $playlist
 import-choice-keep = Conserver mes playlists
 import-choice-keep-hint = Conserver : les playlists restent. Celles absentes de votre compte restent uniquement sur cet appareil.
 import-choice-fresh = Repartir de zéro
-import-choice-fresh-hint = Repartir de zéro : supprime les playlists d’ici, puis importe les vôtres.
+import-choice-fresh-hint = Repartir de zéro : supprime les playlists d’ici, puis importe les vôtres
 import-choice-cancel = Annuler
 playlist-synced = Synchronisée avec YouTube Music
 playlist-synced-offline = Sur YouTube Music · connectez-vous pour synchroniser
@@ -363,25 +343,25 @@ playlist-local = Uniquement sur cet appareil
 upload-playlist = Envoyer vers YouTube Music
 stop-playlist-sync = Arrêter la synchronisation
 playlist-sync-stopped = { $title } n’existe plus que sur cet appareil. La copie YouTube Music reste intacte.
-upload-needs-signin = Échec de l’envoi : connectez-vous d’abord.
+upload-needs-signin = Échec de l’envoi : connectez-vous d’abord
 uploading-playlist = Envoi de { $title } vers YouTube Music…
 enable-scrobbling = Activer le scrobbling
-scrobble-lb-placeholder = Jeton ListenBrainz…
+scrobble-lb-token = Jeton ListenBrainz
 
 ## Settings
 
 settings-title = Paramètres
 settings-search-placeholder = Rechercher dans les paramètres
-settings-no-match = Aucun paramètre ne correspond à « { $query } ».
+settings-no-match = Aucun paramètre ne correspond à « { $query } »
 account-not-signed-in = Non connecté
 language-section = Langue
 playback-section = Lecture
 appearance-section = Apparence
 display-font = Police d’affichage (prise en compte au redémarrage)
-stale-font-note = Cette famille de polices n’est plus installée : le texte utilise une police de secours jusqu’à ce que vous en choisissiez une autre.
+stale-font-note = Cette famille de polices n’est plus installée : le texte utilise une police de secours jusqu’à ce que vous en choisissiez une autre
 relaunch-to-apply = Redémarrer maintenant pour appliquer
 interface-scale = Échelle de l’interface : { $pct } %
-scale-hint = Met à l’échelle le texte et les commandes ensemble.
+scale-hint = Met à l’échelle le texte et les commandes ensemble
 theme-label = Thème
 theme-system = Suivre le système
 theme-light-pick = Thème en mode clair
@@ -392,14 +372,14 @@ theme-reload = Recharger les thèmes
 theme-hint = Les thèmes sont des fichiers .toml ou .json (ou des skins Winamp .wsz) dans le dossier des thèmes. Copiez-en un pour créer le vôtre.
 theme-failures = Certains fichiers de thème n’ont pas pu être utilisés :
 theme-import-failed = Échec de l’importation du thème : { $reason }
-theme-folder-failed = Échec de l’ouverture du dossier des thèmes.
+theme-folder-failed = Échec de l’ouverture du dossier des thèmes
 accent-from-art = Couleur d’accent tirée de la pochette
 window-backdrop = Arrière-plan de la fenêtre
 window-backdrop-off = Désactivé
-window-backdrop-unsupported = Nécessite Windows 11 version 22H2 ou ultérieure.
-skin-resize-hint = Faites glisser le coin inférieur droit du mini-lecteur Winamp pour le redimensionner.
-skin-unreadable = Impossible de lire le skin Winamp de ce thème : le mini-lecteur garde son apparence habituelle.
-theme-font-restart = Redémarrez yutu-mux pour utiliser la police de ce thème.
+window-backdrop-unsupported = Nécessite Windows 11 version 22H2 ou ultérieure
+skin-resize-hint = Faites glisser le coin inférieur droit du mini-lecteur Winamp pour le redimensionner
+skin-unreadable = Impossible de lire le skin Winamp de ce thème : le mini-lecteur garde son apparence habituelle
+theme-font-restart = Redémarrez yutu-mux pour utiliser la police de ce thème
 theme-warnings = Ignoré dans le fichier de ce thème :
 animations-section = Animations
 enable-animations = Activer les animations
@@ -408,8 +388,8 @@ connections-section = Connexions
 lyrics-section = Paroles
 lyrics-back-to-autoscroll = Revenir au défilement auto
 lyrics-romaji = Afficher le romaji sous les paroles japonaises
-lyrics-romaji-tooltip = Le romaji est généré automatiquement et peut donc contenir des erreurs.
-lyrics-romaji-hint = Télécharge une seule fois un dictionnaire japonais (environ 46 Mo).
+lyrics-romaji-tooltip = Le romaji est généré automatiquement et peut donc contenir des erreurs
+lyrics-romaji-hint = Télécharge une seule fois un dictionnaire japonais (environ 46 Mo)
 lyrics-romaji-preparing = Installation du dictionnaire japonais…
 lyrics-romaji-failed = Impossible d’installer le romaji. Vérifiez votre connexion, puis désactivez et réactivez l’option pour réessayer.
 np-tab-comments = Commentaires
@@ -456,7 +436,7 @@ sync-section-title = Synchroniser les modifications web
 sync-now = Synchroniser maintenant
 auto-sync-label = Synchronisation auto toutes les 15 min
 report-plays-label = Ajouter les écoutes à mon historique YouTube Music
-report-plays-hint = Les titres écoutés pendant 30 secondes comptent sur YouTube Music : historique, recommandations et votre récap annuel.
+report-plays-hint = Les titres écoutés pendant 30 secondes comptent sur YouTube Music : historique, recommandations et votre récap annuel
 last-sync = Dernière synchronisation : { $ago }
 needs-innertube-sync = La synchronisation nécessite `--features innertube`.
 needs-innertube-import = La connexion nécessite `--features innertube`.
@@ -464,19 +444,19 @@ needs-innertube-playlists = Les playlists nécessitent `--features innertube`.
 needs-innertube-radio = La radio nécessite `--features innertube`.
 needs-innertube-search-offline = La vraie recherche nécessite `--features innertube` (version hors ligne).
 needs-update-check = La recherche de mises à jour nécessite `--features update`.
-ready-status = Prêt : recherchez de la musique.
+ready-status = Prêt : recherchez de la musique
 
 ## About (Settings)
 
 about-section = À propos
 about-version = Version { $version }
-about-license = Licence MIT : logiciel libre, voir LICENSE.
+about-license = Licence MIT : logiciel libre, voir LICENSE
 about-source = Code source sur GitHub
 about-notices = Police incluse : Adwaita Sans (OFL-1.1). Icônes : Lucide (ISC).
-about-backend = La lecture utilise la libmpv du système (GPL-2.0) ; la version rodio seule est libre de GPL.
+about-backend = La lecture utilise la libmpv du système (GPL-2.0) ; la version rodio seule est libre de GPL
 check-for-updates = Rechercher des mises à jour
 checking-for-updates = Recherche de mises à jour…
-update-available = Nouvelle version { $tag } disponible, consultez le journal des modifications ici.
+update-available = Nouvelle version { $tag } disponible, consultez le journal des modifications ici
 update-title = Nouvelle version disponible
 update-and-restart = Mettre à jour et redémarrer
 omit-version = Ignorer cette version
@@ -484,18 +464,18 @@ update-later = Plus tard
 update-progress = Téléchargement de la mise à jour… { $pct } %
 update-progress-unknown = Téléchargement de la mise à jour…
 update-installing = Installation de la mise à jour…
-update-no-build = Aucune mise à jour disponible pour cette plateforme.
-up-to-date = À jour ({ $version }).
+update-no-build = Aucune mise à jour disponible pour cette plateforme
+up-to-date = À jour ({ $version })
 
 ## Equalizer (Settings)
 
 enable-custom-eq = Activer l’égaliseur personnalisé
 eq-preamp = Préampli : { $db } dB
-eq-needs-mpv = L’égaliseur nécessite le moteur mpv : installez libmpv / recompilez avec --features mpv.
-eq-no-device = Égaliseur : aucun périphérique audio.
+eq-needs-mpv = L’égaliseur nécessite le moteur mpv : installez libmpv / recompilez avec --features mpv
+eq-no-device = Égaliseur : aucun périphérique audio
 eq-saved = Égaliseur : { $name } (conservé ; activez l’égaliseur pour l’entendre)
-eq-preset-invalid = Préréglage d’égaliseur non valide : { $e }.
-eq-preset-unknown = Préréglage d’égaliseur inconnu : { $name }.
+eq-preset-invalid = Préréglage d’égaliseur non valide : { $e }
+eq-preset-unknown = Préréglage d’égaliseur inconnu : { $name }
 eq-adjusting = Égaliseur : { $name } (réglage…)
 eq-no-device-name = Égaliseur : { $name } (aucun périphérique audio)
 eq-active = Égaliseur : { $name } (actif sur { $backend })
@@ -507,22 +487,22 @@ eq-off-failed = Égaliseur désactivé (enregistré ; { $e })
 ## Volume leveling (Settings)
 
 volume-leveling = Égaliser le volume entre les titres
-volume-leveling-hint = Lit chaque titre à un niveau sonore similaire.
+volume-leveling-hint = Lit chaque titre à un niveau sonore similaire
 karaoke-cpu = Exécuter le karaoké sur le CPU
-karaoke-cpu-hint = Utilise plus de mémoire que le GPU.
-karaoke-gpu-failed = Le GPU n'a pas pu exécuter le karaoké, le CPU prend le relais.
+karaoke-cpu-hint = Utilise plus de mémoire que le GPU
+karaoke-gpu-failed = Le GPU n'a pas pu exécuter le karaoké, le CPU prend le relais
 hide-explicit-label = Masquer les titres explicites
-hide-explicit-hint = Les titres marqués E disparaissent de la recherche, des albums, des artistes, des playlists et de la lecture automatique.
+hide-explicit-hint = Les titres marqués E disparaissent de la recherche, des albums, des artistes, des playlists et de la lecture automatique
 downloaded-playlist-label = Afficher la playlist « Downloads »
-downloaded-playlist-hint = Tous les titres téléchargés dans une playlist.
+downloaded-playlist-hint = Tous les titres téléchargés dans une playlist
 download-folder = Dossier de téléchargement
 open-folder = Ouvrir
 change-folder = Modifier
 default-folder = Dossier par défaut
 moving-downloads = Déplacement des téléchargements…
-download-folder-missing = Ce dossier n’est pas disponible pour le moment.
+download-folder-missing = Ce dossier n’est pas disponible pour le moment
 download-videos = Télécharger les vidéos
-download-videos-hint = Enregistre aussi le clip des titres qui en ont un.
+download-videos-hint = Enregistre aussi le clip des titres qui en ont un
 storage-used = Espace utilisé
 storage-free = Libre
 show-less = Afficher moins
@@ -532,9 +512,9 @@ hold-to-confirm = Maintenir pour confirmer
 downloads-progress = Téléchargement : { $done } sur { $total }
 downloads-saved = Enregistrée sur cet appareil
 discord-presence-label = Afficher sur Discord
-discord-presence-hint = Le titre en cours apparaît sur votre profil Discord.
+discord-presence-hint = Le titre en cours apparaît sur votre profil Discord
 log-volume-label = Volume logarithmique
-log-volume-hint = Les paliers de volume suivent la perception de l’oreille, pour un réglage plus fin à bas niveau.
+log-volume-hint = Les paliers de volume suivent la perception de l’oreille, pour un réglage plus fin à bas niveau
 leveling-on = Normalisation du volume activée
 leveling-off = Normalisation du volume désactivée
 leveling-saved = Normalisation du volume enregistrée (nécessite le moteur mpv pour s’appliquer)
@@ -710,23 +690,23 @@ verb-unlike = je n’aime plus
 verb-dont-recommend = ne pas recommander
 verb-clear-dislike = annuler le rejet
 stream-retrying = Échec du flux, nouvelle tentative ({ $attempt }/{ $max })…
-stream-skipped = { $title } ignoré : { $max } échecs du flux.
+stream-skipped = { $title } ignoré : { $max } échecs du flux
 lyrics-failed = Échec des paroles : { $e }
-import-done-lists-errors = { $head } terminé avec des échecs : { $songs } titres ({ $liked } aimés), { $done }/{ $total } playlists.
-playlist-fetch-failed = Échec de la playlist '{ $title }' ({ $e }) - { $done }/{ $total }.
+import-done-lists-errors = { $head } terminé avec des échecs : { $songs } titres ({ $liked } aimés), { $done }/{ $total } playlists
+playlist-fetch-failed = Échec de la playlist '{ $title }' ({ $e }) - { $done }/{ $total }
 
 ## Cast (player bar cast button and device picker)
 
 cast-to-device = Lire sur une enceinte
-cast-experimental = La diffusion est expérimentale : certaines enceintes peuvent ne pas encore fonctionner, ou nécessiter une exception dans le pare-feu.
+cast-experimental = La diffusion est expérimentale : certaines enceintes peuvent ne pas encore fonctionner, ou nécessiter une exception dans le pare-feu
 cast-this-computer = Cet ordinateur
-cast-hint = Enceintes Google Cast (Chromecast, Nest) et DLNA (Sonos, téléviseurs connectés) de ce réseau.
+cast-hint = Enceintes Google Cast (Chromecast, Nest) et DLNA (Sonos, téléviseurs connectés) de ce réseau
 cast-searching = Recherche d’enceintes…
 cast-none-found = Aucune enceinte trouvée. Vérifiez qu’elles sont sur le même réseau Wi-Fi.
 cast-search-again = Rechercher à nouveau
 cast-connecting = Connexion en cours…
 cast-playing-on = Lecture sur { $name }
-cast-eq-note = L’égaliseur est désactivé pendant la diffusion (c’est l’enceinte qui lit l’audio).
+cast-eq-note = L’égaliseur est désactivé pendant la diffusion (c’est l’enceinte qui lit l’audio)
 cast-connect-failed = Échec de la diffusion sur { $name }
 cast-lost = Échec de la diffusion sur { $name } : connexion perdue, mis en pause ici
 cast-play-failed = Échec de la diffusion : { $name } n’a pas pu lire ce titre
@@ -736,24 +716,24 @@ cast-play-failed = Échec de la diffusion : { $name } n’a pas pu lire ce titr
 recognize-song = Identifier un titre
 recognize-this-computer = Cet ordinateur
 recognize-microphone = Micro
-recognize-hint-system = Lancez le titre dans une autre application (un onglet de navigateur, une vidéo) et laissez-le jouer.
-recognize-hint-mic = Approchez le micro de la musique.
+recognize-hint-system = Lancez le titre dans une autre application (un onglet de navigateur, une vidéo) et laissez-le jouer
+recognize-hint-mic = Approchez le micro de la musique
 recognize-listen = Écouter
 recognize-listen-again = Écouter à nouveau
 recognize-listening = Écoute en cours…
-recognize-paused-note = Votre musique est en pause pendant l’écoute.
+recognize-paused-note = Votre musique est en pause pendant l’écoute
 recognize-stop = Arrêter
 recognize-no-match = Aucune correspondance
-recognize-no-match-hint = Réessayez avec le titre un peu plus fort, ou à partir d’un autre passage.
+recognize-no-match-hint = Réessayez avec le titre un peu plus fort, ou à partir d’un autre passage
 recognize-unsupported-system = Cet ordinateur ne peut pas enregistrer son propre son ici. Sous Linux, installez pulseaudio-utils (parec) ou pipewire, ou utilisez le micro.
 recognize-unsupported-mic = Impossible d’enregistrer le micro ici. Vérifiez que l’application est autorisée à l’utiliser.
-recognize-no-device = Aucun périphérique audio à enregistrer.
+recognize-no-device = Aucun périphérique audio à enregistrer
 recognize-nothing-playing = Rien ne semble être en lecture. Lancez le titre, puis écoutez à nouveau.
 recognize-nothing-heard = Le micro n’a rien entendu. Rapprochez-vous de la musique, puis écoutez à nouveau.
 recognize-offline = Impossible de joindre le service de reconnaissance. Vérifiez la connexion.
 recognize-rate-limited = Trop de tentatives. Patientez { $secs } s et écoutez à nouveau.
 recognize-recorder-failed = L’enregistrement s’est arrêté de façon inattendue. Écoutez à nouveau pour réessayer.
-recognize-privacy = Seule une empreinte du son est envoyée, jamais l’enregistrement.
+recognize-privacy = Seule une empreinte du son est envoyée, jamais l’enregistrement
 
 ## Info dialogs (song, album and artist menus) and the lyrics credits
 
@@ -762,8 +742,8 @@ album-info = Infos sur l’album
 artist-info = Infos sur l’artiste
 info-credits = Crédits
 info-loading = Chargement des détails…
-info-no-credits = YouTube Music n’indique aucun crédit pour ce titre.
-info-no-details = YouTube Music n’a aucun détail pour cet élément.
+info-no-credits = YouTube Music n’indique aucun crédit pour ce titre
+info-no-details = YouTube Music n’a aucun détail pour cet élément
 explore-failed = Impossible de charger cette page. Vérifiez la connexion.
 info-failed = Impossible de charger les détails. Vérifiez la connexion.
 info-album = Album

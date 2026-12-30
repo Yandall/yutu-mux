@@ -9,6 +9,19 @@ App-wide visual rules and the Iced gaps we work around. Read before changing thi
   Icon rule: hollow outline for **inactive** states, **filled** version
   for **active** states (e.g. heart vs heart-filled for liked); with no
   active/inactive distinction, prefer the filled version.
+- Type sizes: page titles are `PAGE_TITLE` (28, bold), section and
+  dialog titles `SECTION_TITLE` (18), switch labels 13, hints 12. No
+  all-caps labels: YouTube Music's own go through `sentence_case`.
+- One selected look: chips use `search_chip`, segmented choices
+  `seg_group` + `seg_button` (text-colored fill, window-colored label).
+  The accent is for playback, the live song, switches and the main
+  button of a dialog, never for status text, pins or plain icons.
+  Errors and warnings use `warn_color()` (amber), so they never read as
+  a selection. A secondary action beside a heading is a `quiet_button`.
+- Copy: a one-sentence hint or status has no trailing period, and
+  placeholders have no "…".
+- One-line row titles end in "…" (`with_row_title_budget`,
+  `with_column_title_budget`), never cut mid-letter.
 - Row click rule (app-wide UI pattern, no exceptions for new lists):
   song rows play on **art click** (hover play overlay via
   `art_play_button`) **and title click** (`row_button` with
@@ -39,8 +52,8 @@ App-wide visual rules and the Iced gaps we work around. Read before changing thi
 
 - Sideways strips (`strips.rs`): every one goes through `strip_view`,
   its title row through `strip_controls` (or `shelf_header`), fed the
-  same `Strip`. Round arrows show only when the items overflow, go
-  muted at the end they point to, and move one page. Page
+  same `Strip`. "More" is a `quiet_button`, the arrows are
+  `icon_hover`: they show only when the items overflow, go dim at the end they point to, and move one page. Page
   starts are fixed (every screenful of whole items, then the end), so
   back retraces forward. The slide runs at 70% of the animation speed
   (`SLIDE_SPEED`), a jump with animations off. Each strip lights only
@@ -120,6 +133,12 @@ App-wide visual rules and the Iced gaps we work around. Read before changing thi
   (`image_sweep.rs`, `view_for`) whose handle is replaced twice,
   `IMAGE_SWEEP_SECS` apart, after any message: covers off screen for a
   few seconds leave the GPU; an idle app stops ticking.
+- Bundled font: Adwaita Sans is one variable file that declares
+  Regular only, so Medium and Bold used to fall back to a system font.
+  `bundled_fonts` (`fonts.rs`) registers a copy per weight. iced's
+  `advanced-shaping` feature must stay on: its basic path spaces every
+  weight like Regular. Code that measures text calls
+  `ensure_bundled_fonts` first, or it measures the fallback font.
 - `text_input` padding: use the widget's own `.padding(10)` **at the end
   of the chain**. Never insert `.padding` mid-chain inside `row!`/`column!`
   macros: it breaks macro parsing ("no rules expected `.`"). Never let

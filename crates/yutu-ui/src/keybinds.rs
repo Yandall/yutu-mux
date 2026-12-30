@@ -818,15 +818,29 @@ impl AppState {
         }
     }
 
-    /// Words a settings search matches for the shortcuts.
-    pub(crate) fn keybind_keywords(&self) -> Vec<String> {
+    /// The shortcuts a settings search shows: the actions it names, else
+    /// (it names the section: "keyboard") every one. Empty when it
+    /// matches neither.
+    pub(crate) fn keybinds_shown(&self) -> Vec<KeyAction> {
+        use crate::settings::{fold, matches, SettingsSection};
         let l = self.language;
-        let mut words = vec![
-            l.shortcuts_help(),
-            "keyboard shortcuts keybinds hotkeys keys".into(),
-        ];
-        words.extend(KeyAction::ALL.iter().map(|a| a.label(l)));
-        words
+        let query = fold(&self.settings.query);
+        let section = format!(
+            "{} keyboard shortcuts keybinds hotkeys keys",
+            SettingsSection::Shortcuts.title(l)
+        );
+        let named = |prefix: &str| -> Vec<KeyAction> {
+            KeyAction::ALL
+                .into_iter()
+                .filter(|a| matches(&fold(&format!("{prefix} {}", a.label(l))), &query))
+                .collect()
+        };
+        let hits = named("");
+        if hits.is_empty() {
+            named(&section)
+        } else {
+            hits
+        }
     }
 
     /// The Settings shortcuts list: one row per action, two chord boxes
@@ -844,7 +858,7 @@ impl AppState {
         };
         let mut list = column![text(l.shortcuts_help()).size(12).color(tk().text_muted)]
             .spacing(if beside { 6 } else { 12 });
-        for action in KeyAction::ALL {
+        for action in self.keybinds_shown() {
             let label = text(action.label(l)).size(13).width(Fill);
             let reset: iced::Element<'_, Message> = if self.keymap.is_default(action) {
                 Space::new().width(Length::Fixed(RESET_W)).into()

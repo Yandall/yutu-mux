@@ -358,7 +358,7 @@ mod tests {
             s.setting_view(SettingItem::Backdrop),
         );
         assert!(sim.find("Acrylic").is_ok());
-        assert!(sim.find("Needs Windows 11 version 22H2 or later.").is_ok());
+        assert!(sim.find("Needs Windows 11 version 22H2 or later").is_ok());
         // Search finds it by the material names.
         assert!(s.setting_keywords(SettingItem::Backdrop).contains("mica"));
     }

@@ -258,15 +258,14 @@ pub struct AppState {
     pub(crate) nav_forward_scroll: Vec<f32>,
     /// Body scroll the next `update` commands (set by navigation).
     pub(crate) body_scroll_to: Option<f32>,
-    /// Memoized Home/Discovery shelves (quick picks, albums, more-from,
-    /// weekly mix, forgotten): ranking scans the whole catalog plus a
+    /// Memoized Discovery shelves (weekly mix, forgotten): ranking scans the whole catalog plus a
     /// history query, so views read this instead of recomputing per
     /// frame. Refreshed on navigation and on Tick while visible.
-    pub(crate) home_shelves: HomeShelves,
+    pub(crate) discovery_shelves: DiscoveryShelves,
     /// Input fingerprint and time of the last shelf refresh: Tick
     /// skips the ranking (catalog scans plus SQLite history reads on
     /// the GUI thread) while the inputs are unchanged.
-    pub(crate) home_shelves_key: Option<(u64, std::time::Instant)>,
+    pub(crate) discovery_shelves_key: Option<(u64, std::time::Instant)>,
     /// Queue id order before shuffle was turned on. Toggling off restores
     /// it (ids added while shuffled append at the end); the playing song
     /// never skips: [`Queue::reorder`] retargets its index by identity.
@@ -515,9 +514,6 @@ pub struct AppState {
     /// a time per kind, chained into the list fetch on success.
     pub(crate) artist_resolving: Option<String>,
     pub(crate) album_resolving: Option<String>,
-    /// Home album action deferred until the album's full tracklist
-    /// lands (the catalog may hold only a song or two of it).
-    pub(crate) pending_album: Option<PendingAlbum>,
     /// Album/artist menu action waiting on its fetch (instant menus).
     pub(crate) pending_menu: Option<PendingMenu>,
     /// Slow action in flight (mix, playlist or album fetch): drives the

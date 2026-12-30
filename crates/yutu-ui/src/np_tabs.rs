@@ -600,7 +600,7 @@ impl AppState {
                     ))
                     .style(row_click)
                     .on_press(play)
-                    .padding(3)
+                    .padding(4)
                     .width(Fill),
                     text(fmt_len(self.track_secs(t)))
                         .size(11)
@@ -653,6 +653,7 @@ impl AppState {
                     toggler(self.autoplay_enabled)
                         .label(self.language.autoplay())
                         .on_toggle(Message::SetAutoplay)
+                        .text_size(13)
                         .style(red_toggle),
                     Space::new().width(Fill),
                 ]
@@ -749,7 +750,7 @@ impl AppState {
                         self.is_explicit(t),
                         None
                     ))
-                    .padding(3)
+                    .padding(4)
                     .width(Fill),
                     text(fmt_len(self.track_secs(t)))
                         .size(11)
@@ -818,7 +819,7 @@ impl AppState {
                         self.is_explicit(t),
                         None
                     ))
-                    .padding(3)
+                    .padding(4)
                     .width(Fill),
                     text(fmt_len(self.track_secs(t)))
                         .size(11)
@@ -895,7 +896,7 @@ impl AppState {
                 .into(),
             );
         }
-        column(rows).spacing(18).padding([16, 8]).width(Fill).into()
+        column(rows).spacing(16).padding([16, 8]).width(Fill).into()
     }
 
     fn comment_row<'a>(&'a self, c: &'a Comment) -> iced::Element<'a, Message> {
@@ -965,9 +966,14 @@ impl AppState {
         for (si, shelf) in shelves.iter().enumerate() {
             let mut title_col: Vec<iced::Element<'_, Message>> = Vec::new();
             if let Some(strap) = &shelf.strapline {
-                title_col.push(text(strap.clone()).size(11).color(tk().text_muted).into());
+                title_col.push(
+                    text(sentence_case(strap))
+                        .size(12)
+                        .color(tk().text_muted)
+                        .into(),
+                );
             }
-            title_col.push(text(shelf.title.clone()).size(18).font(bold_font()).into());
+            title_col.push(text(shelf.title.clone()).size(SECTION_TITLE).into());
             let title: iced::Element<'_, Message> = match &shelf.thumbnail_url {
                 Some(url) => row![
                     self.artist_art(Some(url.as_str()), 40.0),
@@ -1006,13 +1012,20 @@ impl AppState {
                     .chunks(per_col)
                     .enumerate()
                     .map(|(ci, chunk)| {
-                        column(chunk.iter().enumerate().map(|(ri, t)| {
-                            self.np_song_row(
-                                &format!("np-r-{si}-{}", ci * per_col + ri),
-                                t,
-                                false,
-                                Message::PlayNow(t.id.clone()),
-                            )
+                        // The heart and menu slots take room too.
+                        column(with_column_title_budget(width - 72.0, || {
+                            chunk
+                                .iter()
+                                .enumerate()
+                                .map(|(ri, t)| {
+                                    self.np_song_row(
+                                        &format!("np-r-{si}-{}", ci * per_col + ri),
+                                        t,
+                                        false,
+                                        Message::PlayNow(t.id.clone()),
+                                    )
+                                })
+                                .collect::<Vec<_>>()
                         }))
                         .spacing(2)
                         .width(iced::Length::Fixed(width))
@@ -1043,7 +1056,7 @@ impl AppState {
             sections.push(column![header, body].spacing(10).into());
         }
         column(sections)
-            .spacing(28)
+            .spacing(24)
             .padding([16, 0])
             .width(Fill)
             .into()

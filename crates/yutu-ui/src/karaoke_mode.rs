@@ -393,13 +393,14 @@ impl AppState {
         let mut line = row![toggler(self.karaoke_cpu)
             .label(l.karaoke_cpu())
             .on_toggle(Message::KaraokeCpuToggled)
+            .text_size(13)
             .style(red_toggle)]
         .spacing(6)
         .align_y(iced::alignment::Vertical::Center);
         if self.karaoke_gpu_alert {
             line = line.push(
                 tooltip(
-                    container(btn_icon("triangle-alert", 14.0, tk().accent_hover)).padding(4),
+                    container(btn_icon("triangle-alert", 14.0, warn_color())).padding(4),
                     container(text(l.karaoke_gpu_failed()).size(12).color(tk().text))
                         .style(floating_panel_bg)
                         .padding([8, 10])

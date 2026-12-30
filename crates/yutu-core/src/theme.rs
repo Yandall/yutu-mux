@@ -277,7 +277,7 @@ impl Palette {
         text_body: Rgba::rgb(0xE6, 0xE6, 0xE6),
         text_muted: Rgba::rgb(0xB3, 0xB3, 0xB3),
         text_disabled: Rgba::rgb(0x6E, 0x6E, 0x6E),
-        placeholder: Rgba::rgb(0xDD, 0xDD, 0xDD),
+        placeholder: Rgba::rgb(0x9A, 0x9A, 0x9A),
         accent: Rgba::rgb(0xFF, 0x00, 0x33),
         accent_hover: Rgba::rgb(0xFF, 0x33, 0x66),
         on_accent: Rgba::WHITE,

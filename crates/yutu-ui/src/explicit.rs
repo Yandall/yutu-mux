@@ -79,7 +79,7 @@ impl AppState {
                 .filter(|t| !self.hides_track(t))
                 .collect();
         }
-        self.refresh_home_shelves();
+        self.refresh_discovery_shelves();
     }
 
     /// Playback section row: the switch plus what it does.
@@ -89,6 +89,7 @@ impl AppState {
             toggler(self.hide_explicit)
                 .label(self.language.hide_explicit_label())
                 .on_toggle(Message::SetHideExplicit)
+                .text_size(13)
                 .style(red_toggle),
             text(self.language.hide_explicit_hint())
                 .size(12)

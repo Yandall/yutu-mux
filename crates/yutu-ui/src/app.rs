@@ -152,8 +152,10 @@ pub fn run(mpris: Option<yutu_desktop::SharedPlayer>, control: bool) -> iced::Re
         AppState::update,
         AppState::view_for,
     )
-    .title(AppState::title_for)
-    .font(include_bytes!("../assets/fonts/AdwaitaSans-Regular.ttf").as_slice());
+    .title(AppState::title_for);
+    let app = crate::fonts::bundled_fonts()
+        .into_iter()
+        .fold(app, |app, face| app.font(face));
     let app = match theme_font_bytes {
         Some(bytes) => app.font(bytes),
         None => app,

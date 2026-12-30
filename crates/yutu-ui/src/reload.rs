@@ -8,8 +8,8 @@
 //!   fetch again through the page's own open path (in-flight fetches
 //!   are left to land).
 //! - Explore pages refetch and replace their cached page.
-//! - Home refetches the feed (selected chip kept) and re-ranks the
-//!   local shelves; Search reruns the typed query past the cache;
+//! - Home refetches the feed (selected chip kept); Search reruns the
+//!   typed query past the cache;
 //!   History re-reads the account history; a synced library playlist
 //!   (or Favorites) runs a sync. Device-only pages just repaint.
 //! - Loading shows the page's skeleton. Pages whose cache the reload
@@ -35,7 +35,6 @@ impl AppState {
         self.reloading = Some(self.route.clone());
         match self.route.clone() {
             Route::Home => {
-                self.refresh_home_shelves();
                 let feed = self.home_feed_reload();
                 iced::Task::batch([feed, self.ensure_visible_tasks()])
             }

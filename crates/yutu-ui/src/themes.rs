@@ -547,10 +547,12 @@ impl AppState {
             }
             block = block.push(lines);
         }
-        block = block.push(
+        // Its own group, apart from the theme buttons' hint.
+        block = block.push(iced::widget::Space::new().height(4)).push(
             toggler(self.accent_from_art_on())
                 .label(self.language.accent_from_art())
                 .on_toggle(Message::AccentFromArtToggled)
+                .text_size(13)
                 .style(red_toggle),
         );
         // Winamp skin themes: how to size the classic mini player, or

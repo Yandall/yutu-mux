@@ -29,7 +29,6 @@ const EXPLORE_KEEP: usize = 24;
 const SECTION_GAP: f32 = 18.0;
 const TITLE_GAP: f32 = 10.0;
 /// The page title's text size.
-const PAGE_TITLE: f32 = 28.0;
 /// Big page buttons (New releases, Charts, Moods & genres).
 const TILE_H: f32 = 92.0;
 /// Below this content width the page buttons stack as plain rows.
@@ -370,15 +369,15 @@ impl AppState {
             }
             ExploreItems::Songs(songs) => {
                 let scope = format!("explore-{index}");
-                self.explore_ranked(
-                    id,
+                let row_w = self.explore_row_col_w() - RANK_W;
+                let items = with_column_title_budget(row_w, || {
                     songs
                         .iter()
                         .filter(|s| !self.hides_track(&s.item))
                         .map(|s| Self::with_rank(s, self.home_song_row(&scope, &s.item)))
-                        .collect(),
-                    rows,
-                )
+                        .collect()
+                });
+                self.explore_ranked(id, items, rows)
             }
             ExploreItems::Artists(artists) => self.explore_ranked(
                 id,

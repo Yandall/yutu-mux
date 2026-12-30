@@ -451,6 +451,7 @@ impl AppState {
                 toggler(self.translate.on)
                     .label(l.lyrics_translate())
                     .on_toggle(|on| Message::Translate(TranslateMsg::SetOn(on)))
+                    .text_size(13)
                     .style(red_toggle),
                 column![
                     text(l.lyrics_translate_default()).size(13),
@@ -554,7 +555,7 @@ impl AppState {
             )
             .style(hover_row)
             .on_press(msg)
-            .padding([7, 8])
+            .padding(8)
             .width(Fill)
             .into()
         };

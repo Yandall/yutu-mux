@@ -68,9 +68,10 @@ History, imports, search, home feed, playlist sync, explicit songs, info dialogs
   request context; up to `HOME_FEED_MAX_PAGES` follow by themselves.
   Fetched from Tick while Home shows (first sight, `HOME_FEED_TTL`,
   `session_gen` change); the plain feed is saved (`home_feed` pref)
-  and paints at boot. The local shelves stay as the fallback (offline
-  builds, never fetched); the feed has no local rows (Made for you,
-  and its Discovery link, live only in the local Home).
+  and paints at boot, also offline. Home has no local shelves: until a
+  first feed lands it shows placeholder shelves, or a short message
+  when the fetch fails or there is no connection. The Discovery page
+  (Weekly Mix, Forgotten Favorites) opens with `ctl nav discovery`.
   A shelf's "More" (`HomeShelf::more`, only when the server sends the
   button) opens a playlist or an Explore-shaped page: "Listen again"
   and "Mixed for you" (`ExploreTarget::is_home_page`, signed in only)

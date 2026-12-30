@@ -95,7 +95,7 @@ name a Winamp skin with `skin = "file.wsz"` (see Winamp skins below).
 | `text_body` | plain labels | `#E6E6E6` | `#1E1E22` |
 | `text_muted` | secondary text, idle icons | `#B3B3B3` | `#5C5C63` |
 | `text_disabled` | disabled entries | `#6E6E6E` | `#A8A8AE` |
-| `placeholder` | input placeholders | `#DDDDDD` | `#6E6E75` |
+| `placeholder` | input placeholders | `#9A9A9A` | `#6E6E75` |
 | `accent` | active controls, the live song | `#FF0033` | `#E0002D` |
 | `accent_hover` | accent under the pointer | `#FF3366` | `#FF0033` |
 | `on_accent` | glyphs on the accent | `#FFFFFF` | `#FFFFFF` |

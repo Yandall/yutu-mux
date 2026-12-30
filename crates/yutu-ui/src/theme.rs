@@ -753,6 +753,23 @@ pub(crate) fn player_bg(_: &iced::Theme) -> iced::widget::container::Style {
 /// Removals that can't be undone, whatever the theme's accent.
 pub(crate) const DANGER: iced::Color = iced::Color::from_rgb(0.86, 0.16, 0.20);
 
+/// Error text and warning glyphs: amber, so they never read as the red
+/// accent (which marks what is playing or picked). Kept readable on the
+/// theme's own surfaces.
+pub(crate) fn warn_color() -> iced::Color {
+    use yutu_core::theme::Rgba;
+    let base = if tk().light {
+        Rgba::rgb(0xB4, 0x53, 0x09)
+    } else {
+        Rgba::rgb(0xF5, 0xA5, 0x24)
+    };
+    let bg = |c: iced::Color| {
+        let [r, g, b, _] = c.into_rgba8();
+        Rgba::rgb(r, g, b)
+    };
+    to_color(base.ensure_contrast(&[bg(tk().surface), bg(tk().window)], 4.5))
+}
+
 /// A removal button that is held down to act: outlined in the danger
 /// color, which fills it from the left (`filled`, 0 to 1).
 pub(crate) fn danger_hold(filled: f32, disabled: bool) -> iced::widget::container::Style {

@@ -14,7 +14,9 @@ yutu-desktop = { path = "../yutu-desktop" }
 yutu-cast = { path = "../yutu-cast", optional = true }
 # URL opener for About page links (xdg-open/open/start per platform).
 open = "5"
-iced = { version = "0.14", features = ["tokio", "image", "svg", "advanced", "canvas"] }
+# advanced-shaping: iced's basic path (its default for ASCII text) spaces
+# every weight of a variable font like Regular, so bold text sets too tight.
+iced = { version = "0.14", features = ["tokio", "image", "svg", "advanced", "canvas", "advanced-shaping"] }
 # iced's own renderer (patched in `vendor/iced_wgpu`): only for its
 # Windows backdrop surface switch (`backdrop.rs`). Same version iced
 # pulls in, no features of its own.
@@ -36,7 +38,7 @@ serde_json = "1"
 # native panel on macOS). Optional so the offline compile check stays
 # lean; only the innertube cookie flow uses it.
 rfd = { version = "0.18", optional = true }
-# Local hour for the home greeting (`chrono::Local`, WinAPI on Windows,
+# Local UTC offset for history days (`chrono::Local`, WinAPI on Windows,
 # tzdata on Unix). Default features carry the `clock` module; already in
 # the closure via ytmapi-rs, so this adds no new crates.
 chrono = "0.4"

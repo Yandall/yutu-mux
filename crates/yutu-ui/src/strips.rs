@@ -139,11 +139,11 @@ impl AppState {
         if strip.is_none() && more.is_none() {
             return None;
         }
-        let mut line = row![].spacing(8).align_y(iced::alignment::Vertical::Center);
+        let mut line = row![].spacing(4).align_y(iced::alignment::Vertical::Center);
         if let Some(msg) = more {
             line = line.push(
                 button(pill_label(self.language.shelf_more()))
-                    .style(ghost_button)
+                    .style(quiet_button)
                     .on_press(msg)
                     .padding([6, 14]),
             );
@@ -234,17 +234,11 @@ impl AppState {
                 .then(|| Self::related_strip_id(index));
         }
         match &self.route {
-            Route::Home if self.home_feed_showing() => Some(Self::home_strip_id(index)),
-            Route::Home => Some(Self::local_home_strip_id(index)),
+            Route::Home => Some(Self::home_strip_id(index)),
             Route::Explore(target) => Some(Self::explore_strip_id(target, index)),
             Route::Artist(id) => Some(Self::artist_strip_id(&self.artist_channel_id(id)?, index)),
             _ => None,
         }
-    }
-
-    /// Local Home strips, top to bottom.
-    pub(crate) fn local_home_strip_id(index: usize) -> String {
-        format!("home-local-{index}")
     }
 
     /// A strip of Home-sized cards across the page.
@@ -279,9 +273,9 @@ fn strip_arrow(id: &str, next: bool, on: bool) -> Element<'static, Message> {
     } else {
         "chevron-left"
     };
-    let color = if on { tk().text } else { tk().text_muted };
+    let color = if on { tk().text } else { tk().text_disabled };
     iced::widget::button(iced::widget::container(btn_icon(glyph, 16.0, color)).center(iced::Fill))
-        .style(ghost_button)
+        .style(icon_hover)
         .on_press_maybe(on.then(|| Message::StripPage {
             id: id.to_string(),
             next,

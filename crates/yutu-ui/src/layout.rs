@@ -108,6 +108,9 @@ pub(crate) const QUEUE_ROW_H: f32 = 64.0;
 /// Right cell of a queue panel row: the duration, or remove (17px)
 /// and `⋮` (27px) on hover.
 pub(crate) const QUEUE_ROW_END_W: f32 = 44.0;
+/// Panel padding, art, gaps and the fixed right end around the title
+/// of an autoplay row.
+pub(crate) const AUTO_ROW_CHROME: f32 = 136.0;
 /// Lazy art sweep: viewport overscan each side (absorbs header-height
 /// estimates and fast scrolls), scroll buckets plus minimum gap (scroll
 /// storms collapse), fetch cap per sweep.
@@ -520,8 +523,6 @@ pub(crate) const ROW_ALBUM_MIN_CONTENT: f32 = 760.0;
 /// Title and album shares of a playlist row's free width.
 pub(crate) const ROW_TITLE_PORTION: u16 = 3;
 pub(crate) const ROW_ALBUM_PORTION: u16 = 2;
-/// Content width from which quick picks use two columns.
-pub(crate) const QUICK_TWO_COL_MIN_CONTENT: f32 = 600.0;
 /// Fixed chrome beside a song row's title (art, paddings, gaps,
 /// duration, ellipsis and heart buttons), for the title budget.
 pub(crate) const ROW_TITLE_CHROME: f32 = 200.0;
@@ -550,6 +551,31 @@ pub(crate) fn row_title_budget(content_w: f32) -> usize {
 pub(crate) fn set_row_title_chars(n: usize) {
     ROW_TITLE_CHARS.with(|c| c.set(n));
 }
+
+/// [`with_row_title_budget`] for song rows in a column `col_w` wide
+/// that show only the art, the title and the length: they leave the
+/// title more room than a full-width row.
+pub(crate) fn with_column_title_budget<T>(col_w: f32, build: impl FnOnce() -> T) -> T {
+    /// Art, paddings, gaps and the length around the title.
+    const CHROME: f32 = 116.0;
+    with_row_title_budget(col_w - CHROME + ROW_TITLE_CHROME, build)
+}
+
+/// Build rows under a narrower title budget (half-width grids, the
+/// side list): the per-frame budget is for full-width rows. Restored
+/// after, and never raised.
+pub(crate) fn with_row_title_budget<T>(width: f32, build: impl FnOnce() -> T) -> T {
+    let full = row_title_chars();
+    set_row_title_chars(row_title_budget(width).min(full));
+    let out = build();
+    set_row_title_chars(full);
+    out
+}
+
+/// Title of a page ("Explore", "History").
+pub(crate) const PAGE_TITLE: f32 = 28.0;
+/// Title of a section or shelf inside a page.
+pub(crate) const SECTION_TITLE: f32 = 18.0;
 
 /// Center body padding (each side), see `center_view`.
 pub(crate) const BODY_PAD_X: f32 = 20.0;
@@ -751,15 +777,6 @@ impl AppState {
     /// Artist page banner height for the current content width.
     pub(crate) fn artist_banner_h(&self) -> f32 {
         (self.content_width() * ARTIST_BANNER_RATIO).clamp(ARTIST_BANNER_MIN_H, ARTIST_BANNER_MAX_H)
-    }
-
-    /// Single-column quick picks on narrow content.
-    pub(crate) fn quick_picks_cols(&self) -> usize {
-        if self.content_width() < QUICK_TWO_COL_MIN_CONTENT {
-            1
-        } else {
-            2
-        }
     }
 
     /// Now Playing lyrics column: the center minus breathing room,
@@ -1206,9 +1223,11 @@ pub(crate) const SEARCH_INPUT_ID: &str = "yutu-search";
 pub(crate) const PL_SEARCH_INPUT_ID: &str = "yutu-pl-search";
 /// Header pill chrome around the placeholder text: pill padding
 /// (8 + 4), magnifier (14), input padding (2 x 10), row gaps (3 x 4),
-/// empty clear slot (1), submit button (14 + 2 x 6), plus breathing
-/// room so the placeholder never touches the button.
-pub(crate) const SEARCH_PILL_CHROME: f32 = 8.0 + 4.0 + 14.0 + 20.0 + 12.0 + 1.0 + 26.0 + 16.0;
+/// empty clear slot (1), Recognize button (14 + 2 x 6, and its gap),
+/// submit button (14 + 2 x 6), plus a little breathing room so the
+/// placeholder never touches the button.
+pub(crate) const SEARCH_PILL_CHROME: f32 =
+    8.0 + 4.0 + 14.0 + 20.0 + 12.0 + 1.0 + (26.0 + 4.0) + 26.0 + 4.0;
 /// Playlist input chrome: padding (2 x 10), border, breathing room.
 /// Pref holding each synced playlist's unavailable song count (one
 /// `id<TAB>count` per line, see `AppState::playlist_unavailable`).
@@ -1225,7 +1244,9 @@ pub(crate) const FAVORITES_ORDER_PREF: &str = "favorites_manual_order";
 pub(crate) const ALBUM_LINKS_PREF: &str = "album_links";
 /// Most album ids kept (oldest dropped first).
 pub(crate) const ALBUM_LINKS_CAP: usize = 3000;
-pub(crate) const PL_SEARCH_CHROME: f32 = 20.0 + 2.0 + 16.0;
+/// Playlist and History search chrome: input padding, border, and room
+/// for the text to move over beside the Alt keycap without being cut.
+pub(crate) const PL_SEARCH_CHROME: f32 = 20.0 + 2.0 + 32.0;
 
 /// Search field grow/shrink duration: fixed (not the Settings speed,
 /// which is tuned for sidebar travel and reads as a jump on a field),

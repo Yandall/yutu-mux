@@ -375,8 +375,7 @@ impl AppState {
                 .collect(),
             Route::Library => self.library_page_tracks(),
             Route::Explore(target) => self.explore_tracks(target),
-            Route::Home if self.home_feed_showing() => self.home_feed_tracks(),
-            Route::Home => self.home_pick_tracks(),
+            Route::Home => self.home_feed_tracks(),
             _ => Vec::new(),
         };
         json!({ "route": route_word(&self.route), "tracks": tracks_json(&tracks) })

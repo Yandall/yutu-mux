@@ -463,29 +463,12 @@ impl AppState {
     }
 
     /// First screenful of track ids for the current route (lazy scope).
-    /// Home shows the recent grid (or Favorites fallback); detail routes
-    /// show the head of their list; the sidebar covers come from the head
+    /// Detail routes show the head of their list; the sidebar covers come from the head
     /// of each playlist's first track. Everything is capped: never a
     /// whole-library sweep.
     pub(crate) fn visible_ids(&self) -> Vec<String> {
         pub(crate) const CAP: usize = 12;
         match &self.route {
-            Route::Home => {
-                let mut ids: Vec<String> = Vec::new();
-                let mut seen = std::collections::HashSet::new();
-                for id in self.history.iter().rev() {
-                    if ids.len() >= 8 {
-                        break;
-                    }
-                    if seen.insert(id.clone()) {
-                        ids.push(id.clone());
-                    }
-                }
-                if ids.is_empty() {
-                    ids.extend(self.liked_order.iter().take(8).cloned());
-                }
-                ids
-            }
             Route::History => self
                 .history_rows(now_unix())
                 .into_iter()
@@ -537,7 +520,8 @@ impl AppState {
             }
             Route::Lyrics(id) => vec![id.clone()],
             Route::ArtistShelf { .. } => Vec::new(),
-            Route::Explore(_) => Vec::new(),
+            // Feed pages bring their own metadata and covers.
+            Route::Home | Route::Explore(_) => Vec::new(),
         }
     }
 
@@ -551,24 +535,6 @@ impl AppState {
                 .find_playlist(id)
                 .map(|p| p.tracks.into_iter().take(15).collect())
                 .unwrap_or_default(),
-            Route::Home => {
-                let mut out = Vec::new();
-                let mut seen = std::collections::HashSet::new();
-                for id in self.history.iter().rev() {
-                    if out.len() >= 8 {
-                        break;
-                    }
-                    if seen.insert(id.clone()) {
-                        if let Some(t) = self.find_track(id) {
-                            out.push(t);
-                        }
-                    }
-                }
-                if out.is_empty() {
-                    out = self.favorite_tracks().into_iter().take(8).collect();
-                }
-                out
-            }
             _ => self
                 .visible_ids()
                 .into_iter()
@@ -631,8 +597,8 @@ impl AppState {
         // Shelf rankings are memoized (views read the cache, never
         // recompute): refresh on navigation while the shelves are
         // visible so the first paint is already correct.
-        if matches!(self.route, Route::Home | Route::Discovery) {
-            self.refresh_home_shelves();
+        if self.route == Route::Discovery {
+            self.refresh_discovery_shelves();
         }
         let mut need_meta: Vec<String> = Vec::new();
         for id in self.visible_ids() {
@@ -665,38 +631,9 @@ impl AppState {
         art_tracks.extend(self.queue.items().iter().take(6).cloned());
         art_tracks.extend(self.autoplay.iter().take(2).cloned());
         tasks.extend(self.artwork_tasks(&art_tracks));
-        // Home-pick cards render heroes but live in the horizontal strip
-        // (no sweep slots of their own): warm them here on the Home
-        // route, deduped by the usual memory/in-flight/disk gates.
-        // Same for the new shelf strips (library + albums cards).
-        if matches!(self.route, Route::Home) {
-            for t in self.home_pick_tracks() {
-                if let Some(task) = self.large_art_task(&t) {
-                    tasks.push(task);
-                }
-            }
-            let mut strip_art: Vec<Track> = self
-                .home_strip_playlists()
-                .into_iter()
-                .take(12)
-                .flat_map(|p| self.mosaic_tracks(&p.tracks))
-                .collect();
-            strip_art.extend(
-                self.home_shelves
-                    .albums
-                    .iter()
-                    .filter_map(|g| g.tracks.first().cloned())
-                    .take(12),
-            );
-            for t in &strip_art {
-                if let Some(task) = self.large_art_task(t) {
-                    tasks.push(task);
-                }
-            }
-        }
         // Viewport sweeps for the scrolled lists (forced: new content
         // must fetch its window without waiting for a scroll event).
-        for key in ["body", "home", "queue"] {
+        for key in ["body", "queue"] {
             tasks.push(self.sweep_visible_art(key, true));
         }
         if self.drawer_open && self.np_tabs.tab != crate::np_tabs::NpTab::Lyrics {

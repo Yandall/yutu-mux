@@ -54,19 +54,12 @@ pub enum CastMsg {
     Stop,
 }
 
-/// Alert surface for the experimental notice (accent family, low
-/// alpha, so white text keeps its contrast on the dark card).
+/// Surface of the experimental notice: a quiet inset with a hairline.
 fn experimental_notice(_: &iced::Theme) -> iced::widget::container::Style {
     iced::widget::container::Style {
-        background: Some(iced::Background::Color(iced::Color {
-            a: 0.10,
-            ..tk().accent
-        })),
+        background: Some(iced::Background::Color(tk().inset)),
         border: iced::Border {
-            color: iced::Color {
-                a: 0.45,
-                ..tk().accent
-            },
+            color: tk().outline,
             width: 1.0,
             radius: card_r(8.0).into(),
         },
@@ -432,11 +425,10 @@ impl AppState {
             )
             .into()
         };
-        // Experimental notice: faint accent tint + hairline edge so it
-        // reads as an alert without shouting over the device list.
+        // Experimental notice: quiet, the device list leads.
         let notice: iced::Element<'_, Message> = container(
             row![
-                icon("info", 16.0, tk().accent),
+                icon("info", 16.0, tk().text_muted),
                 text(self.language.cast_experimental())
                     .size(12)
                     .width(iced::Length::Fill),
@@ -449,7 +441,7 @@ impl AppState {
         .width(iced::Length::Fill)
         .into();
         let mut card = column![
-            text(self.language.cast_to_device()).size(16),
+            text(self.language.cast_to_device()).size(18),
             notice,
             text(self.language.cast_hint())
                 .size(12)
@@ -458,7 +450,7 @@ impl AppState {
         ]
         .spacing(10);
         if let Some(e) = &self.cast.error {
-            card = card.push(text(e.clone()).size(12).color(tk().accent));
+            card = card.push(text(e.clone()).size(12).color(warn_color()));
         }
         if casting {
             card = card.push(

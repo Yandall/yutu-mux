@@ -1544,13 +1544,13 @@ impl AppState {
         .into()
     }
 
-    /// The full screen quality list, the picked one on the accent.
+    /// The full screen quality list, the picked one inverted.
     fn quality_list(&self) -> iced::Element<'_, Message> {
         use iced::widget::{button, column, container, text};
         let picked = self.video.quality();
         let items = yutu_core::ytdlp::VIDEO_HEIGHTS.iter().map(|&h| {
             button(text(quality_label(h)).size(13))
-                .style(move |_: &iced::Theme, status| face_segment(h == picked, status))
+                .style(seg_button(h == picked))
                 .width(iced::Length::Fill)
                 .padding([6, 14])
                 .on_press(Message::Video(VideoMsg::Quality(h)))
@@ -1761,8 +1761,8 @@ fn chip_style(status: iced::widget::button::Status) -> iced::widget::button::Sty
     }
 }
 
-/// One Song / Video segment over the art: the accent pill when
-/// active, light text on the dark chip otherwise.
+/// One Song / Video segment over the art: a white pill when active,
+/// light text on the dark chip otherwise.
 fn switch_segment(
     active: bool,
     status: iced::widget::button::Status,
@@ -1773,14 +1773,14 @@ fn switch_segment(
     );
     iced::widget::button::Style {
         background: if active {
-            Some(iced::Background::Color(tk().accent))
+            Some(iced::Background::Color(ART_FG))
         } else if hovered {
             Some(iced::Background::Color(VIDEO_CHIP_HOVER))
         } else {
             None
         },
         text_color: if active {
-            tk().on_accent
+            VIDEO_BG
         } else if hovered {
             ART_FG
         } else {
