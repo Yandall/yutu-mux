@@ -861,18 +861,16 @@ impl AppState {
         title: String,
         show_all: Option<SearchFilter>,
     ) -> iced::Element<'_, Message> {
-        use iced::widget::{button, container, row, text};
+        use iced::widget::{container, row, text};
         use iced::Fill;
         let mut head = row![text(title).size(SECTION_TITLE)]
             .spacing(16)
             .align_y(iced::alignment::Vertical::Center);
         if let Some(f) = show_all {
-            head = head.push(
-                button(btn_text(self.language.show_all(), 12))
-                    .style(quiet_button)
-                    .on_press(Message::SetSearchFilter(f))
-                    .padding([6, 14]),
-            );
+            head = head.push(heading_button(
+                self.language.show_all(),
+                Message::SetSearchFilter(f),
+            ));
         }
         container(head)
             .width(Fill)

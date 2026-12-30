@@ -432,7 +432,7 @@ impl AppState {
 
     /// The open "Add to playlist" dialog (scrim/Esc/the top-right X dismiss it).
     pub(crate) fn save_dialog(&self) -> Option<iced::Element<'_, Message>> {
-        use iced::widget::{button, column, container, row, scrollable, text, text_input, Space};
+        use iced::widget::{column, container, row, scrollable, text, text_input};
         use iced::Fill;
         let target = self.save.open.as_ref()?;
         let (art, title, sub) = self.save_header(target);
@@ -449,13 +449,8 @@ impl AppState {
             .width(Fill),
             // Pinned to the card's top-right corner, above the title.
             container(
-                container(
-                    button(btn_icon("x", 16.0, tk().text_muted))
-                        .style(icon_hover)
-                        .on_press(Message::Save(SaveMsg::Close))
-                        .padding(6),
-                )
-                .id(iced::widget::Id::new(SAVE_CLOSE_ID)),
+                container(dialog_close(Message::Save(SaveMsg::Close)),)
+                    .id(iced::widget::Id::new(SAVE_CLOSE_ID)),
             )
             .height(iced::Length::Fixed(SAVE_ART))
             .align_y(iced::alignment::Vertical::Top),
@@ -523,23 +518,14 @@ impl AppState {
                 );
                 column![
                     field,
-                    row![
-                        Space::new().width(Fill),
-                        button(pill_label(self.language.new_playlist_cancel()))
-                            .style(ghost_button)
-                            .on_press(Message::Save(SaveMsg::NewCancel))
-                            .padding([12, 16])
-                            .height(iced::Length::Fixed(PILL_H)),
-                        button(pill_label(self.language.new_playlist_create()))
-                            .style(accent_button)
-                            .on_press_maybe(submit)
-                            .padding([12, 18])
-                            .height(iced::Length::Fixed(PILL_H)),
-                    ]
-                    .spacing(8)
-                    .align_y(iced::alignment::Vertical::Center),
+                    dialog_actions(vec![
+                        dialog_button(self.language.new_playlist_cancel(), ghost_button)
+                            .on_press(Message::Save(SaveMsg::NewCancel)),
+                        dialog_button(self.language.new_playlist_create(), accent_button)
+                            .on_press_maybe(submit),
+                    ]),
                 ]
-                .spacing(10)
+                .spacing(16)
                 .into()
             }
             None => row![icon_pill_button(

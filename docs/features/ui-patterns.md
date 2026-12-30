@@ -167,6 +167,13 @@ Design rules for new UI: `ui-design.md`.
   menu button on Medium windows). The playlist action row never wraps
   from Medium up; Narrow gives the "…" menu its own line on purpose
   (`pl_menu_own_line`), so the search keeps its width.
+- Text buttons come from shared helpers, never a hand-set size or
+  padding: `pill_button` (pages and Settings, `PILL_H` tall),
+  `icon_pill_button` (the same with an icon), `heading_button` (quiet,
+  beside a heading) and `dialog_button`. Labels are 13px in all of them.
+- A dialog ends with `dialog_actions`: right-aligned, 16px below the
+  content, secondary buttons first and the main one (`accent_button`)
+  last. Its X is `dialog_close`.
 - Translations never break a label: pill buttons use `pill_label`
   (one line, never wraps) and rows of side by side pills `.wrap()`
   so a long label moves its whole pill down. Context menus share

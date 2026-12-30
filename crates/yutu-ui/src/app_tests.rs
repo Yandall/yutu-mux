@@ -10598,6 +10598,9 @@ fn layout_snapshots() {
         "importsummary",
         "favorites",
         "importchoice",
+        "signout",
+        "deleteplaylist",
+        "renameplaylist",
         "cast",
         "recognize",
         "searchpopup",
@@ -11501,6 +11504,22 @@ fn layout_snapshots() {
                     s.cookie_logged_in = false;
                     s.sign_in_helper = Some("/nonexistent/yutu-mux-login".into());
                     let _ = s.update(Message::SignInWithGoogle);
+                }
+                #[cfg(feature = "innertube")]
+                "signout" => s.pending_signout = true,
+                "deleteplaylist" | "renameplaylist" => {
+                    let _ = s.update(Message::CreatePlaylist("Road trip".into()));
+                    let id = s
+                        .user_playlists
+                        .iter()
+                        .find(|p| p.title == "Road trip")
+                        .map(|p| p.id.clone())
+                        .unwrap();
+                    let _ = s.update(if name == "deleteplaylist" {
+                        Message::RequestDeletePlaylist(id)
+                    } else {
+                        Message::RequestRenamePlaylist(id)
+                    });
                 }
                 // Cast picker: casting to one fake speaker, another listed.
                 #[cfg(feature = "cast")]
@@ -20156,21 +20175,27 @@ fn button_and_menu_labels_fit_in_every_language() {
                         });
                         vec![l.update_and_restart(), l.omit_version(), l.update_later()]
                             .into_iter()
-                            .map(|x| (x, 12.0))
+                            .map(|x| (x, ICON_PILL_TEXT))
                             .collect()
                     }
                     #[cfg(feature = "innertube")]
                     "signout" => {
                         s.pending_signout = true;
-                        vec![(l.sign_out(), 12.0), (l.stay_signed_in(), 12.0)]
+                        vec![
+                            (l.sign_out(), ICON_PILL_TEXT),
+                            (l.stay_signed_in(), ICON_PILL_TEXT),
+                        ]
                     }
                     "delete" => {
                         s.pending_playlist_delete = Some(pid.clone());
-                        vec![(l.delete_playlist(), 12.0), (l.keep_playlist(), 12.0)]
+                        vec![
+                            (l.delete_playlist(), ICON_PILL_TEXT),
+                            (l.keep_playlist(), ICON_PILL_TEXT),
+                        ]
                     }
                     "rename" => {
                         s.pending_playlist_rename = Some(pid.clone());
-                        vec![(l.rename_playlist_cancel(), 12.0)]
+                        vec![(l.rename_playlist_cancel(), ICON_PILL_TEXT)]
                     }
                     "savedialog" | "savenew" => {
                         use crate::save_to_playlist::{SaveMsg, SaveTarget};
@@ -20181,8 +20206,8 @@ fn button_and_menu_labels_fit_in_every_language() {
                             let _ = s.update(Message::Save(SaveMsg::NewStart));
                             let _ = s.update(Message::Save(SaveMsg::NewTitle("Gym".into())));
                             vec![
-                                (l.new_playlist_cancel(), 12.0),
-                                (l.new_playlist_create(), 12.0),
+                                (l.new_playlist_cancel(), ICON_PILL_TEXT),
+                                (l.new_playlist_create(), ICON_PILL_TEXT),
                             ]
                         } else {
                             vec![(l.new_playlist(), ICON_PILL_TEXT)]

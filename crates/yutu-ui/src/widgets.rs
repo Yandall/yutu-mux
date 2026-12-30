@@ -32,14 +32,84 @@ pub(crate) fn btn_text<'a>(
     text(label).size(size).font(medium_font())
 }
 
-/// Pill button label (12px, the dialog and section pills): never
-/// breaks onto a second line. A translation longer than the room
-/// moves the whole pill instead: rows of side by side pills
-/// `.wrap()`, so the last pill drops to a second line.
+/// Pill button label: never breaks onto a second line. A translation
+/// longer than the room moves the whole pill instead: rows of side by
+/// side pills `.wrap()`, so the last pill drops to a second line.
 pub(crate) fn pill_label<'a>(
     label: impl iced::widget::text::IntoFragment<'a>,
 ) -> iced::widget::Text<'a, iced::Theme, iced::Renderer> {
-    btn_text(label, 12).wrapping(iced::widget::text::Wrapping::None)
+    btn_text(label, ICON_PILL_TEXT).wrapping(iced::widget::text::Wrapping::None)
+}
+
+/// Text pill on a page or in Settings: `PILL_H` tall, the same look as
+/// [`icon_pill_button`] without the icon. Add `on_press` after it.
+pub(crate) fn pill_button<'a>(
+    label: impl iced::widget::text::IntoFragment<'a>,
+    style: fn(&iced::Theme, iced::widget::button::Status) -> iced::widget::button::Style,
+) -> iced::widget::Button<'a, Message> {
+    pill_button_with(pill_label(label), style)
+}
+
+/// [`pill_button`] around any label (one with a spinner beside it).
+pub(crate) fn pill_button_with<'a>(
+    label: impl Into<iced::Element<'a, Message>>,
+    style: fn(&iced::Theme, iced::widget::button::Status) -> iced::widget::button::Style,
+) -> iced::widget::Button<'a, Message> {
+    iced::widget::button(
+        iced::widget::container(label)
+            .height(iced::Fill)
+            .align_y(iced::alignment::Vertical::Center),
+    )
+    .style(style)
+    .padding([0.0, ICON_PILL_PAD_X])
+    .height(iced::Length::Fixed(PILL_H))
+}
+
+/// Button in a dialog's [`dialog_actions`] row: `accent_button` for the
+/// main action, `ghost_button` for the others.
+pub(crate) fn dialog_button<'a>(
+    label: impl iced::widget::text::IntoFragment<'a>,
+    style: fn(&iced::Theme, iced::widget::button::Status) -> iced::widget::button::Style,
+) -> iced::widget::Button<'a, Message> {
+    iced::widget::button(pill_label(label))
+        .style(style)
+        .padding([8.0, ICON_PILL_PAD_X])
+}
+
+/// The buttons that end a dialog: right-aligned, the main action last.
+/// A row too narrow for them wraps, still on the right.
+pub(crate) fn dialog_actions<'a>(
+    buttons: Vec<iced::widget::Button<'a, Message>>,
+) -> iced::Element<'a, Message> {
+    // `Wrapping` aligns its lines to the widest one only, so the
+    // container pins the block to the card's right edge.
+    iced::widget::container(
+        iced::widget::Row::with_children(buttons.into_iter().map(Into::into))
+            .spacing(8)
+            .wrap()
+            .vertical_spacing(8)
+            .align_x(iced::alignment::Horizontal::Right),
+    )
+    .align_right(iced::Fill)
+    .into()
+}
+
+/// Small quiet action beside a heading (Show all, More).
+pub(crate) fn heading_button<'a>(label: String, on_press: Message) -> iced::Element<'a, Message> {
+    iced::widget::button(pill_label(label))
+        .style(quiet_button)
+        .on_press(on_press)
+        .padding([6, 14])
+        .into()
+}
+
+/// The X in a dialog's top-right corner.
+pub(crate) fn dialog_close<'a>(on_press: Message) -> iced::Element<'a, Message> {
+    iced::widget::button(btn_icon("x", 16.0, tk().text_muted))
+        .style(icon_hover)
+        .on_press(on_press)
+        .padding(6)
+        .into()
 }
 
 /// Context-menu rows: card padding, row padding, icon and gap around

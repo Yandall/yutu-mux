@@ -68,7 +68,7 @@ impl AppState {
     /// Rows render newest-first inside a render window ("Show more"
     /// pages in older plays); the header counts every match.
     pub(crate) fn history_view(&self) -> iced::Element<'_, Message> {
-        use iced::widget::{button, column, text};
+        use iced::widget::{column, text};
         let (groups, total) = self.history_groups(now_unix(), self.history_limit);
         let shown: usize = groups.iter().map(|(_, rows)| rows.len()).sum();
         // Signed in, first fetch in flight: placeholders only (showing
@@ -136,11 +136,8 @@ impl AppState {
         }
         if total > shown {
             body = body.push(
-                button(pill_label(self.language.show_more_older(total - shown)))
-                    .style(ghost_button)
-                    .on_press(Message::HistoryMore)
-                    .padding([12, 16])
-                    .height(iced::Length::Fixed(PILL_H)),
+                pill_button(self.language.show_more_older(total - shown), ghost_button)
+                    .on_press(Message::HistoryMore),
             );
         }
         body.into()
@@ -988,13 +985,11 @@ impl AppState {
                         .color(tk().text_muted)
                         .width(Fill),
                     self.queue_saveable().then(|| self.save_queue_button()),
-                    button(pill_label(
-                        self.language.clear_queue(self.clearable_queue_len())
-                    ))
-                    .style(quiet_button)
-                    .on_press(Message::QueueClear)
-                    .padding([12, 16])
-                    .height(iced::Length::Fixed(PILL_H)),
+                    pill_button(
+                        self.language.clear_queue(self.clearable_queue_len()),
+                        quiet_button
+                    )
+                    .on_press(Message::QueueClear),
                 ]
                 .spacing(8)
                 .align_y(iced::alignment::Vertical::Center)
@@ -2701,7 +2696,7 @@ impl AppState {
             .align_y(iced::alignment::Vertical::Center),
         )
         .style(accent_button)
-        .padding([8.0, 14.0])
+        .padding([8.0, ICON_PILL_PAD_X])
         .on_press(Message::LyricsResumeFollow);
         let overlay = container(pill)
             .width(iced::Fill)
@@ -3808,11 +3803,10 @@ impl AppState {
                     // the full page could hold more: more than 5 known
                     // songs, or a full shelf not fetched yet.
                     let more = (songs.len() > 5 || !full).then(|| {
-                        button(btn_text(self.language.show_all(), 12))
-                            .style(quiet_button)
-                            .on_press(Message::OpenArtistSongs(id.clone()))
-                            .padding([6, 14])
-                            .into()
+                        heading_button(
+                            self.language.show_all(),
+                            Message::OpenArtistSongs(id.clone()),
+                        )
                     });
                     let rows: Vec<iced::Element<'_, Message>> = songs
                         .iter()
@@ -4728,7 +4722,7 @@ impl AppState {
     }
 
     pub(crate) fn view_inner(&self) -> iced::Element<'_, Message> {
-        use iced::widget::{column, container, mouse_area, row, text, Stack};
+        use iced::widget::{column, container, mouse_area, text, Stack};
         use iced::Fill;
         set_row_title_chars(row_title_budget(self.content_width()));
         let (base, window_popup) = self.main_base();

@@ -20,11 +20,8 @@ fn hint(label: String) -> iced::Element<'static, Message> {
 }
 
 fn pill(label: String, on_press: Option<Message>) -> iced::Element<'static, Message> {
-    iced::widget::button(pill_label(label))
-        .style(ghost_button)
+    pill_button(label, ghost_button)
         .on_press_maybe(on_press)
-        .padding([12, 16])
-        .height(iced::Length::Fixed(PILL_H))
         .into()
 }
 

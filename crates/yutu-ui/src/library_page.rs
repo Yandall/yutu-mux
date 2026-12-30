@@ -596,11 +596,8 @@ impl AppState {
         }
         if hidden > 0 {
             body = body.push(
-                iced::widget::button(pill_label(self.language.show_more_count(hidden)))
-                    .style(ghost_button)
-                    .on_press(Message::Library(LibraryMsg::More))
-                    .padding([12, 16])
-                    .height(iced::Length::Fixed(PILL_H)),
+                pill_button(self.language.show_more_count(hidden), ghost_button)
+                    .on_press(Message::Library(LibraryMsg::More)),
             );
         }
         body.into()

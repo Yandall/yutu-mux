@@ -346,7 +346,7 @@ impl AppState {
 
     /// The open info dialog (scrim/Esc/the top-right X dismiss it).
     pub(crate) fn info_dialog(&self) -> Option<iced::Element<'_, Message>> {
-        use iced::widget::{button, column, container, row, scrollable, text};
+        use iced::widget::{column, container, row, scrollable, text};
         use iced::Fill;
         let target = self.info.open.as_ref()?;
         let (art, kind, title, sub, body) = match target {
@@ -365,13 +365,8 @@ impl AppState {
             .width(Fill),
             // Pinned to the card's top-right corner, above the title.
             container(
-                container(
-                    button(btn_icon("x", 16.0, tk().text_muted))
-                        .style(icon_hover)
-                        .on_press(Message::Info(InfoMsg::Close))
-                        .padding(6),
-                )
-                .id(iced::widget::Id::new(INFO_CLOSE_ID)),
+                container(dialog_close(Message::Info(InfoMsg::Close)),)
+                    .id(iced::widget::Id::new(INFO_CLOSE_ID)),
             )
             .height(iced::Length::Fixed(INFO_ART))
             .align_y(iced::alignment::Vertical::Top),
