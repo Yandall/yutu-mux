@@ -1,6 +1,7 @@
 # UI patterns and Iced 0.14 notes
 
 App-wide visual rules and the Iced gaps we work around. Read before changing this area.
+Design rules for new UI: `ui-design.md`.
 
 ## Visual rules
 

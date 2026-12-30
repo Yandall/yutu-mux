@@ -23,6 +23,11 @@
 - **Zero emoji in the app; Lucide SVG icons only** (pinned 0.469.0,
   `crates/yutu-ui/assets/icons/`): outline when inactive, filled when
   active, filled when there is no distinction.
+- **Every new or changed UI follows `docs/features/ui-design.md`**
+  (unslop): read it before writing the view and run its checklist
+  before committing. Quiet chrome, one rare accent, spacing on the
+  scale, plain short copy; no gradients, glows, badges, all-caps labels
+  or decorative icons, cards and motion.
 - **No mock data in the app**: `MockBackend` is for tests only.
 - **Helper text** under settings and controls: one short clause, only
   when something truly needs explaining. Sources, privacy notes and

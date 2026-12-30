@@ -10,6 +10,7 @@ changes.
 | `playback.md` | mpv/rodio, volume, resolver, queue contracts, karaoke, MPRIS |
 | `lyrics.md` | providers, timing, romaji, translation, caches, word-by-word |
 | `layout.md` | layout modes, Now Playing fullscreen and tabs, visualizer |
+| `ui-design.md` | design rules for every new or changed UI (unslop), checklist |
 | `ui-patterns.md` | icons, row clicks, artist art, Iced 0.14 workarounds |
 | `library.md` | history, imports, search, home feed, Explore, sync, explicit, info |
 | `downloads.md` | saved songs, playlists and albums, their folder and videos |
