@@ -187,6 +187,9 @@ pub struct AppState {
     /// Report plays to YouTube Music (persisted `report_plays` pref,
     /// on by default; see `play_report.rs`).
     pub(crate) report_plays: bool,
+    /// The queue follows the account (persisted `sync_queue` pref, on by
+    /// default; see `cloud_queue.rs`).
+    pub(crate) cloud: crate::cloud_queue::CloudSync,
     /// Hide songs YouTube Music marks explicit (persisted
     /// `hide_explicit` pref, off by default; see `explicit.rs`).
     pub(crate) hide_explicit: bool,

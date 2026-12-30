@@ -94,6 +94,9 @@ One line each; full text in the linked feature file.
   `playback.md`
 - **EOF-idle advance**: a silent backend after heard audio advances.
   `playback.md`
+- **Queue sync**: the account's queue is taken over once per launch,
+  only untouched and only when newer; a song never counts as two plays
+  to resend the queue. `queue-sync.md`
 - **Lyrics `line_at`**: last line with `start_ms <= position`; empty
   stanza markers never take the highlight; LRC blank lines survive.
   `lyrics.md`

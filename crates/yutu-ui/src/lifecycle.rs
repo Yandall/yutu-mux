@@ -119,6 +119,7 @@ impl AppState {
             lyrics_started: HashMap::new(),
             lyrics_romaji: false,
             report_plays: true,
+            cloud: Default::default(),
             hide_explicit: false,
             downloads: crate::downloads::Downloads::new(&library_path),
             connection: Default::default(),
@@ -684,6 +685,7 @@ impl AppState {
             // Saved lyrics, translations and romaji: expired rows and old
             // dictionary versions go, once per launch.
             let _ = store.prune_lyric_caches(yutu_core::romaji::ROMAJI_CACHE_VERSION);
+            state.load_cloud_sync(&store);
             state.report_plays =
                 store.get_pref("report_plays").unwrap_or(None).as_deref() != Some("0");
             state.autoplay_enabled =
@@ -768,6 +770,8 @@ impl AppState {
         // Session restore last: the catalog is warm, so saved ids
         // resolve to full rows with art.
         state.restore_queue();
+        #[cfg(feature = "innertube")]
+        state.cloud_boot();
         // Buffer the restored track paused so the first play/seek is
         // instant (resolving takes ~1s) and the bar never flashes
         // 00:00. Stays silent until the user presses play; skipped

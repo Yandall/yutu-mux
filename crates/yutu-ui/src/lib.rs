@@ -125,6 +125,7 @@ mod live_vis;
 mod reload_tests;
 pub(crate) use explicit::*;
 mod auto_drag;
+mod cloud_queue;
 mod library_ops;
 mod library_page;
 mod lifecycle;

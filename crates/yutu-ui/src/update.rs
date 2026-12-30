@@ -800,6 +800,9 @@ impl AppState {
             }
             Message::SetLyricsRomaji(on) => self.set_lyrics_romaji(on),
             Message::SetReportPlays(on) => self.set_report_plays(on),
+            Message::SetSyncQueue(on) => self.set_sync_queue(on),
+            #[cfg(feature = "innertube")]
+            Message::CloudQueue(msg) => return self.on_cloud_queue(msg),
             Message::SetHideExplicit(on) => self.set_hide_explicit(on),
             Message::SetDiscordPresence(on) => self.set_discord_presence(on),
             Message::SetLogVolume(on) => self.set_log_volume(on),
@@ -4675,6 +4678,9 @@ impl AppState {
                 }
                 // YouTube Music play report (once per load, after real
                 // listening; see `play_report.rs`).
+                // The account's queue: position updates, launch pull.
+                #[cfg(feature = "innertube")]
+                tasks.push(self.cloud_tick(dt));
                 tasks.push(self.play_report_tick(dt));
                 // Scrobbling: now playing once heard, the scrobble after
                 // real listening (see `scrobbling.rs`).

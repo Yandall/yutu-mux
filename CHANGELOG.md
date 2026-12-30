@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Added
+
+- Your queue follows your account: continue on YouTube Music (app or
+  web) or on another device with this app, and the other way round when
+  the app opens. Switch it off in Settings, Sync (`ctl sync-queue`).
+
 ## 0.4.4 - 2026-12-30
 
 ### Added

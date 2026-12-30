@@ -654,6 +654,7 @@ impl AppState {
                 l.auto_sync_label(),
                 l.report_plays_label(),
                 l.report_plays_hint(),
+                l.sync_queue_label(),
             ]),
             SettingItem::Leveling => {
                 words.extend([l.volume_leveling(), l.volume_leveling_hint()]);

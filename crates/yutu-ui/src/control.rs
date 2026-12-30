@@ -310,6 +310,7 @@ impl AppState {
             "account": self.control_account(),
         });
         state["offline"] = json!(self.connection.offline);
+        state["sync_queue"] = json!(self.cloud.on);
         state["keys"] = self.control_keys();
         state["video"] = json!({
             "available": self.current_video().is_some(),
@@ -1219,6 +1220,9 @@ impl AppState {
                 } else {
                     vec![Message::HomeChip(Some(chip.params.clone()))]
                 }
+            }
+            Command::SyncQueue(want) => {
+                vec![Message::SetSyncQueue(want.unwrap_or(!self.cloud.on))]
             }
             Command::ReportPlays(want) => {
                 vec![Message::SetReportPlays(want.unwrap_or(!self.report_plays))]

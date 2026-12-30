@@ -972,6 +972,7 @@ impl AppState {
                 .text_size(13)
                 .style(red_toggle),
             self.report_plays_setting(),
+            self.sync_queue_setting(),
         ]
         .spacing(12)
         .into()

@@ -1389,6 +1389,12 @@ impl Language {
     pub fn report_plays_hint(self) -> String {
         self.tr("report-plays-hint")
     }
+    pub fn sync_queue_label(self) -> String {
+        self.tr("sync-queue-label")
+    }
+    pub fn sync_queue_hint(self) -> String {
+        self.tr("sync-queue-hint")
+    }
     pub fn log_volume_label(self) -> String {
         self.tr("log-volume-label")
     }

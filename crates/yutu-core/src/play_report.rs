@@ -117,17 +117,19 @@ pub fn playback_ping_url(tracking: &PlaybackTracking, cpn: &str, cver: &str) -> 
     )
 }
 
-/// The watch-time ping URL for `heard_secs` of a `length_secs` song,
-/// heard from the start (`st`/`et` span, `cmt` media time).
+/// The watch-time ping URL for one stretch really heard, `from..to`
+/// seconds into the song. The pings of one play (same `cpn`) add up:
+/// YouTube Music resumes the song elsewhere at that sum.
 #[must_use]
-pub fn watchtime_ping_url(
+pub fn segment_ping_url(
     base: &str,
     cpn: &str,
     cver: &str,
-    heard_secs: f64,
+    (from, to): (f64, f64),
     length_secs: f64,
 ) -> String {
-    let heard = format!("{:.3}", heard_secs.max(0.0));
+    let from = from.max(0.0);
+    let end = format!("{:.3}", to.max(from));
     with_params(
         base,
         &[
@@ -135,9 +137,9 @@ pub fn watchtime_ping_url(
             ("c", "WEB_REMIX".into()),
             ("cver", cver.into()),
             ("cpn", cpn.into()),
-            ("st", "0".into()),
-            ("et", heard.clone()),
-            ("cmt", heard),
+            ("st", format!("{from:.3}")),
+            ("et", end.clone()),
+            ("cmt", end),
             ("len", format!("{:.3}", length_secs.max(0.0))),
             ("state", "playing".into()),
         ],
@@ -145,13 +147,15 @@ pub fn watchtime_ping_url(
 }
 
 #[cfg(feature = "innertube")]
-pub use net::report_play;
+pub use net::{report_play, start_play, PlaySession};
 
 #[cfg(feature = "innertube")]
 mod net {
     use sha1::{Digest, Sha1};
 
-    use super::{cpn_from_bytes, parse_tracking, playback_ping_url, watchtime_ping_url};
+    use super::{
+        cpn_from_bytes, parse_tracking, playback_ping_url, segment_ping_url, PlaybackTracking,
+    };
     use crate::innertube::{player_request_body, web_remix_version, USER_AGENT};
     use crate::raw_search::{with_auth, SearchAuth, ORIGIN};
 
@@ -188,25 +192,80 @@ mod net {
             .map_err(|_| format!("{what} timed out"))?
     }
 
-    /// Report one play of `video_id`, heard for `heard_secs` of a
-    /// `length_secs` song. Needs a signed-in `auth`; an anonymous one
-    /// returns an error without any request. Errors never carry
-    /// cookie material.
-    pub async fn report_play(
+    /// One GET to the stats endpoint (it answers 204 No Content).
+    async fn ping(url: String, auth: &SearchAuth) -> Result<(), String> {
+        let request = crate::shared_client()
+            .get(url)
+            .header("User-Agent", USER_AGENT)
+            .header("X-Origin", ORIGIN)
+            .header("Origin", ORIGIN)
+            .header("Referer", "https://music.youtube.com/");
+        let response = with_auth(request, auth)
+            .send()
+            .await
+            .map_err(|e| format!("ping request: {e}"))?;
+        if response.status().is_success() {
+            Ok(())
+        } else {
+            Err(format!("ping: HTTP {}", response.status()))
+        }
+    }
+
+    /// One reported play: more listening adds to it ([`Self::heard`])
+    /// without counting as another play.
+    #[derive(Clone)]
+    pub struct PlaySession {
+        tracking: PlaybackTracking,
+        cpn: String,
+    }
+
+    /// The tracking URLs are signed for the account: never printed.
+    impl std::fmt::Debug for PlaySession {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("PlaySession(..)")
+        }
+    }
+
+    impl PlaySession {
+        /// Report the stretch `from..to` (seconds into the song) of a
+        /// `length_secs` song as heard. No-op without a watch-time URL.
+        pub async fn heard(
+            &self,
+            from: f64,
+            to: f64,
+            length_secs: f64,
+            auth: &SearchAuth,
+        ) -> Result<(), String> {
+            let Some(base) = &self.tracking.watchtime_url else {
+                return Ok(());
+            };
+            let cver = web_remix_version();
+            let url = segment_ping_url(base, &self.cpn, &cver, (from, to), length_secs);
+            with_timeout("watch-time ping", ping(url, auth)).await
+        }
+    }
+
+    /// Count one play of `video_id`: adds it to the account's history.
+    /// `list` names the account queue it plays from (`cloud_queue.rs`),
+    /// which makes that queue the one other devices continue. Needs a
+    /// signed-in `auth`; an anonymous one returns an error without any
+    /// request. Errors never carry cookie material.
+    pub async fn start_play(
         video_id: &str,
+        list: Option<&str>,
         auth: &SearchAuth,
-        heard_secs: f64,
-        length_secs: f64,
-    ) -> Result<(), String> {
+    ) -> Result<PlaySession, String> {
         if !auth.authed() {
             return Err("not signed in".into());
         }
         if !super::is_video_id(video_id) {
             return Err("not a YouTube song".into());
         }
-        let client = crate::shared_client();
-        let body = player_request_body(video_id, None);
-        let request = client
+        let mut body = player_request_body(video_id, None);
+        if let Some(list) = list {
+            body["playlistId"] = list.into();
+        }
+        let request = crate::shared_client()
             .post(PLAYER_URL)
             .header("User-Agent", USER_AGENT)
             .header("X-Origin", ORIGIN)
@@ -230,35 +289,24 @@ mod net {
         .await?;
         let tracking = parse_tracking(&player).ok_or("no playback tracking in the player reply")?;
         let cpn = fresh_cpn(video_id);
-        let cver = web_remix_version();
-        let ping = |url: String| {
-            let request = client
-                .get(url)
-                .header("User-Agent", USER_AGENT)
-                .header("X-Origin", ORIGIN)
-                .header("Origin", ORIGIN)
-                .header("Referer", "https://music.youtube.com/");
-            async move {
-                let response = with_auth(request, auth)
-                    .send()
-                    .await
-                    .map_err(|e| format!("ping request: {e}"))?;
-                // The stats endpoint answers 204 No Content.
-                if response.status().is_success() {
-                    Ok(())
-                } else {
-                    Err(format!("ping: HTTP {}", response.status()))
-                }
-            }
-        };
-        with_timeout("play ping", ping(playback_ping_url(&tracking, &cpn, &cver))).await?;
+        let url = playback_ping_url(&tracking, &cpn, &web_remix_version());
+        with_timeout("play ping", ping(url, auth)).await?;
+        Ok(PlaySession { tracking, cpn })
+    }
+
+    /// Report one play of `video_id`, heard for `heard_secs` of a
+    /// `length_secs` song (see [`start_play`]).
+    pub async fn report_play(
+        video_id: &str,
+        auth: &SearchAuth,
+        heard_secs: f64,
+        length_secs: f64,
+    ) -> Result<(), String> {
+        let play = start_play(video_id, None, auth).await?;
         // Listening time is extra signal: the play already counts, so
         // a failure here is only logged.
-        if let Some(base) = &tracking.watchtime_url {
-            let url = watchtime_ping_url(base, &cpn, &cver, heard_secs, length_secs);
-            if let Err(e) = with_timeout("watch-time ping", ping(url)).await {
-                crate::app_log::warn("yutu-report", format!("watch-time ping failed: {e}"));
-            }
+        if let Err(e) = play.heard(0.0, heard_secs, length_secs, auth).await {
+            crate::app_log::warn("yutu-report", format!("watch-time ping failed: {e}"));
         }
         Ok(())
     }
@@ -280,6 +328,15 @@ mod tests {
         assert!(should_report(30.0, 0.0));
         // Never on nothing heard, even for a tiny clip.
         assert!(!should_report(0.0, 0.5));
+    }
+
+    #[test]
+    fn a_later_stretch_pings_its_own_bounds() {
+        let url = segment_ping_url("https://s/w?a=1", "n", "1", (30.0, 45.5), 200.0);
+        assert!(url.contains("&st=30.000&et=45.500&cmt=45.500&len=200.000"));
+        // Never backwards.
+        let url = segment_ping_url("https://s/w?a=1", "n", "1", (30.0, 10.0), 200.0);
+        assert!(url.contains("&st=30.000&et=30.000"));
     }
 
     #[test]
@@ -349,14 +406,14 @@ mod tests {
             "https://s.youtube.com/api/stats/playback?cl=1&ver=2&c=WEB_REMIX\
              &cver=1.20261208.01.00&cpn=abcdabcdabcdabcd"
         );
-        let wt = watchtime_ping_url(
+        let wt = segment_ping_url(
             "https://s.youtube.com/api/stats/watchtime?cl=1",
             "abcdabcdabcdabcd",
             "1.0",
-            31.5,
+            (0.0, 31.5),
             200.0,
         );
-        assert!(wt.contains("&st=0&et=31.500&cmt=31.500&len=200.000&state=playing"));
+        assert!(wt.contains("&st=0.000&et=31.500&cmt=31.500&len=200.000&state=playing"));
         assert_eq!(
             with_params("https://x/y", &[("a", "1".into())]),
             "https://x/y?a=1"
