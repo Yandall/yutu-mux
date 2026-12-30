@@ -690,6 +690,8 @@ pub struct AppState {
     /// the silent startup probe, never by manual checks (those report
     /// inline in the settings row + status).
     pub(crate) pending_update: Option<UpdateInfo>,
+    /// The open modal's release notes, parsed once when it opens.
+    pub(crate) update_notes: Vec<iced::widget::markdown::Item>,
     /// Install phase for the modal progress UI (`Idle` otherwise).
     pub(crate) update_phase: UpdatePhase,
     /// Download progress: `(bytes, total)` (`None` total reads as

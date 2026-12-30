@@ -10576,6 +10576,7 @@ fn layout_snapshots() {
         "library",
         "queue",
         "newplaylist",
+        "update",
         "savetoplaylist",
         "savenewplaylist",
         "importplaylist",
@@ -11522,6 +11523,20 @@ fn layout_snapshots() {
                         let _ = s.update(Message::Save(SaveMsg::NewStart));
                         let _ = s.update(Message::Save(SaveMsg::NewTitle("Gym mix".into())));
                     }
+                    s.modal_anim = 1.0;
+                }
+                "update" => {
+                    s.navigate(Route::Home);
+                    // Real notes: the changelog's newest release.
+                    let log = include_str!("../../../CHANGELOG.md");
+                    let notes = log.split("\n## ").nth(2).unwrap_or_default();
+                    let notes = notes.split_once('\n').map_or("", |(_, n)| n);
+                    s.open_update_modal(yutu_core::UpdateInfo {
+                        latest_tag: "v9.9.9".into(),
+                        html_url: "https://example.test/r".into(),
+                        notes: notes.trim().into(),
+                        newer: true,
+                    });
                     s.modal_anim = 1.0;
                 }
                 "newplaylist" => {

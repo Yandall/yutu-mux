@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Changed
+
+- The update dialog is bigger and shows the release notes formatted, and
+  in full instead of cut short.
+
 ## 0.4.4 - 2026-12-30
 
 ### Added

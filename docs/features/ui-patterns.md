@@ -18,6 +18,9 @@ App-wide visual rules and the Iced gaps we work around. Read before changing thi
   button of a dialog, never for status text, pins or plain icons.
   Errors and warnings use `warn_color()` (amber), so they never read as
   a selection. A secondary action beside a heading is a `quiet_button`.
+- Release notes in the update dialog are Markdown (`release_notes.rs`,
+  iced's `markdown` widget with our fonts and tokens), parsed once in
+  `open_update_modal`, never in `view`; only http(s) links open.
 - Copy: a one-sentence hint or status has no trailing period, and
   placeholders have no "…".
 - One-line row titles end in "…" (`with_row_title_budget`,
