@@ -6,7 +6,7 @@
 
 - Arrow buttons on every row that scrolls sideways (Home, Explore,
   artists, Related), and a "More" button on Home rows that have a full
-  page, like Listen again (`ctl strip`).
+  page, like Listen again (`ctl strip`, #273).
 - Explore in the sidebar: YouTube Music's new releases, charts, top or
   trending songs, and moods & genres (`ctl nav explore`, #267).
 - Karaoke: a switch in the Now Playing menu separates the singer's
