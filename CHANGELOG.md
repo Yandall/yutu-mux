@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.4 - 2026-12-30
+
 ### Added
 
 - Arrow buttons on every row that scrolls sideways (Home, Explore,
