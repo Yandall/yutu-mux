@@ -47,6 +47,10 @@
   longer grow (#268).
 - History moved from the sidebar to the profile menu (top right) and a
   button on the Library page (#266).
+- A calmer, more consistent look: matching title sizes, chips and
+  spacing, red kept for playback and selection, and errors in amber (#NNN).
+- Home's title is now "Home" instead of a greeting, and "Clear queue"
+  is a quieter button (#NNN).
 
 ### Fixed
 
@@ -57,6 +61,10 @@
   the latest version in the background (#271).
 - macOS: the app no longer closes by itself when it opens or plays a
   song without a connection (#266).
+- Bold and medium text uses the app's own font instead of whichever one
+  the system had (#NNN).
+- Long song titles in Home, Explore, Related and Autoplay end in "…"
+  instead of being cut mid-letter (#NNN).
 
 ## 0.4.3 - 2026-12-27
 

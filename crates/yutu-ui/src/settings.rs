@@ -1065,7 +1065,7 @@ impl AppState {
                 block.push(self.cookie_section()).into()
             }
             SettingItem::Sync => {
-                column![text(l.sync_section_title()).size(15), self.sync_section(),]
+                column![text(l.sync_section_title()).size(13), self.sync_section(),]
                     .spacing(INNER_GAP)
                     .into()
             }
@@ -1073,6 +1073,7 @@ impl AppState {
                 toggler(self.volume_leveling)
                     .label(l.volume_leveling())
                     .on_toggle(Message::VolumeLevelingToggled)
+                    .text_size(13)
                     .style(red_toggle),
                 text(l.volume_leveling_hint())
                     .size(12)
@@ -1084,6 +1085,7 @@ impl AppState {
                 toggler(self.log_volume)
                     .label(l.log_volume_label())
                     .on_toggle(Message::SetLogVolume)
+                    .text_size(13)
                     .style(red_toggle),
                 text(l.log_volume_hint()).size(12).color(tk().text_muted),
             ]
@@ -1177,6 +1179,7 @@ impl AppState {
                 toggler(self.animations_enabled)
                     .label(l.enable_animations())
                     .on_toggle(Message::AnimationsToggled)
+                    .text_size(13)
                     .style(red_toggle),
                 text(l.animation_duration(self.anim_ms)).size(13),
                 settings_input(

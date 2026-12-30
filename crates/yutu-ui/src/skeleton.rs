@@ -176,7 +176,7 @@ impl AppState {
                 if kind.art {
                     cells.push(self.skel_block(iced::Length::Fixed(ROW_ART), ROW_ART, i));
                 }
-                let mut lines = column![self.skel_line(w, 11.0, i)].spacing(7).width(Fill);
+                let mut lines = column![self.skel_line(w, 11.0, i)].spacing(8).width(Fill);
                 if kind.sub {
                     lines = lines.push(self.skel_line((w / 2).max(2), 9.0, i));
                 }
@@ -240,7 +240,7 @@ impl AppState {
                     self.skel_line(w + 2, 11.0, i),
                     self.skel_line(w - 1, 9.0, i)
                 ]
-                .spacing(7),
+                .spacing(8),
             ]
             .spacing(10)
             .padding(8),
@@ -326,7 +326,7 @@ impl AppState {
                 .spacing(12)
                 .width(Fill),
             ]
-            .spacing(18)
+            .spacing(16)
             .align_y(iced::alignment::Vertical::Center),
         )
         .style(card_bg)

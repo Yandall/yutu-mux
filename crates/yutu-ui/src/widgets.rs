@@ -496,16 +496,6 @@ pub(crate) fn eq_flow_rows(names: &[String], body_w: f32) -> Vec<Vec<String>> {
     rows.into_iter().filter(|r| !r.is_empty()).collect()
 }
 
-/// Current local hour for the home greeting. chrono reads the OS local
-/// clock on every platform (tzdata on Unix, WinAPI on Windows): std only
-/// has UTC, and a hand-rolled libc `localtime_r` does not exist on
-/// Windows, so it cannot link there. Falls back to 12 (afternoon) when
-/// the clock is unreadable.
-pub(crate) fn local_hour() -> u8 {
-    use chrono::Timelike;
-    chrono::Local::now().hour().clamp(0, 23) as u8
-}
-
 /// Knob outline width: 1px only when the theme's knob needs an edge
 /// to stand out from the panel (light themes), 0 otherwise.
 pub(crate) fn knob_edge_width() -> f32 {
@@ -607,6 +597,23 @@ pub(crate) fn hover_row(
     }
 }
 
+/// Quiet text button for an action beside a heading: muted label, a
+/// surface only under the pointer.
+pub(crate) fn quiet_button(
+    theme: &iced::Theme,
+    status: iced::widget::button::Status,
+) -> iced::widget::button::Style {
+    let hovered = matches!(
+        status,
+        iced::widget::button::Status::Hovered | iced::widget::button::Status::Pressed
+    );
+    iced::widget::button::Style {
+        text_color: if hovered { tk().text } else { tk().text_muted },
+        border: iced::Border::default().rounded(pill_r()),
+        ..hover_row(theme, status)
+    }
+}
+
 /// Secondary button: visible dark fill + border at rest, so standalone
 /// text actions never read as plain text. The red `accent_button` stays
 /// the CTA; menus and rows keep `hover_row` (hover feedback only).
@@ -687,8 +694,8 @@ pub(crate) fn seg_group(_: &iced::Theme) -> iced::widget::container::Style {
     }
 }
 
-/// One EQ preset segment: red fill when active, transparent otherwise
-/// (hover lifts inactive segments). Glyphs on red are always white.
+/// One segment of a picker: inverted when active like [`search_chip`],
+/// transparent otherwise (hover lifts inactive segments).
 pub(crate) fn seg_button(
     active: bool,
 ) -> impl Fn(&iced::Theme, iced::widget::button::Status) -> iced::widget::button::Style {
@@ -699,46 +706,13 @@ pub(crate) fn seg_button(
         );
         iced::widget::button::Style {
             background: if active {
-                Some(iced::Background::Color(if hovered {
-                    tk().accent_hover
-                } else {
-                    tk().accent
-                }))
+                Some(iced::Background::Color(tk().text))
             } else if hovered {
                 Some(iced::Background::Color(tk().surface_hover))
             } else {
                 None
             },
-            text_color: if active { tk().on_accent } else { tk().text },
-            border: iced::Border::default().rounded(card_r(10.0)),
-            ..Default::default()
-        }
-    }
-}
-
-/// Quiet segment (dialog choices): grey lift when active instead of the
-/// red fill, so a form's only red stays its primary action.
-pub(crate) fn seg_button_quiet(
-    active: bool,
-) -> impl Fn(&iced::Theme, iced::widget::button::Status) -> iced::widget::button::Style {
-    move |_: &iced::Theme, status: iced::widget::button::Status| {
-        let hovered = matches!(
-            status,
-            iced::widget::button::Status::Hovered | iced::widget::button::Status::Pressed
-        );
-        iced::widget::button::Style {
-            background: if active {
-                Some(iced::Background::Color(tk().outline))
-            } else if hovered {
-                Some(iced::Background::Color(tk().surface_hover))
-            } else {
-                None
-            },
-            text_color: if active || hovered {
-                tk().text
-            } else {
-                tk().text_muted
-            },
+            text_color: if active { tk().window } else { tk().text },
             border: iced::Border::default().rounded(card_r(10.0)),
             ..Default::default()
         }

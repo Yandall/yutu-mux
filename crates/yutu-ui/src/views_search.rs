@@ -163,7 +163,7 @@ impl AppState {
                     ))
                     .style(row_click)
                     .on_press(play_here_text)
-                    .padding(3)
+                    .padding(4)
                     .width(FillPortion(ROW_TITLE_PORTION)),
                     self.row_album(t, true),
                     text(fmt_len(self.track_secs(t)))
@@ -250,7 +250,7 @@ impl AppState {
                         self.is_explicit(t),
                         None
                     ))
-                    .padding(3)
+                    .padding(4)
                     .width(FillPortion(ROW_TITLE_PORTION)),
                     self.row_album(t, false),
                     text(fmt_len(self.track_secs(t)))
@@ -497,7 +497,9 @@ impl AppState {
         } else {
             column(rows).spacing(2).into()
         };
-        column![text(title).size(19), list,].spacing(6).into()
+        column![text(title).size(SECTION_TITLE), list,]
+            .spacing(6)
+            .into()
     }
 
     /// Wrapping card strip: fixed-size cards flow onto the next line when
@@ -528,7 +530,7 @@ impl AppState {
                 button(btn_text(self.search_filter_label(f, server), 13))
                     .style(search_chip(f == active))
                     .on_press(Message::SetSearchFilter(f))
-                    .padding([7, 14])
+                    .padding([8, 14])
                     .into()
             })
             .collect();
@@ -570,7 +572,7 @@ impl AppState {
             column![art.into(), info.into()].spacing(12).into()
         } else {
             row![art.into(), info.into()]
-                .spacing(14)
+                .spacing(16)
                 .align_y(iced::alignment::Vertical::Center)
                 .into()
         }
@@ -785,7 +787,7 @@ impl AppState {
                 ),
             )
             .style(card_bg)
-            .padding(14),
+            .padding(16),
         )
         .on_right_press(p.menu)
         .into()
@@ -856,8 +858,8 @@ impl AppState {
     ) -> iced::Element<'_, Message> {
         use iced::widget::{button, container, row, text};
         use iced::Fill;
-        let mut head = row![text(title).size(19)]
-            .spacing(14)
+        let mut head = row![text(title).size(SECTION_TITLE)]
+            .spacing(16)
             .align_y(iced::alignment::Vertical::Center);
         if let Some(f) = show_all {
             head = head.push(
@@ -1149,7 +1151,7 @@ impl AppState {
                     )
                     .style(row_click)
                     .on_press(Message::OpenAlbum(a.id.clone()))
-                    .padding(3)
+                    .padding(4)
                     .width(Fill),
                     Self::coll_more(hovered, Message::OpenAlbumMenu(a.id.clone())),
                 ]
@@ -1206,7 +1208,7 @@ impl AppState {
                     )
                     .style(row_click)
                     .on_press(Message::OpenArtist(a.id.clone()))
-                    .padding(3)
+                    .padding(4)
                     .width(Fill),
                     Self::coll_more(hovered, Message::OpenArtistMenu(a.id.clone())),
                 ]
@@ -1274,7 +1276,7 @@ impl AppState {
                     )
                     .style(row_click)
                     .on_press(Message::OpenSearchPlaylist(p.id.clone()))
-                    .padding(3)
+                    .padding(4)
                     .width(Fill),
                     Self::coll_more(hovered, Message::OpenSearchPlaylistMenu(p.id.clone())),
                 ]
@@ -1466,15 +1468,4 @@ pub(crate) struct HeroParts<'a> {
     pub(crate) sub_artist: String,
     pub(crate) actions: iced::Element<'a, Message>,
     pub(crate) menu: Message,
-}
-
-/// Build rows under a narrower title budget (half-width grids, the
-/// side list): the per-frame budget is for full-width rows. Restored
-/// after, and never raised.
-pub(crate) fn with_row_title_budget<T>(width: f32, build: impl FnOnce() -> T) -> T {
-    let full = row_title_chars();
-    set_row_title_chars(row_title_budget(width).min(full));
-    let out = build();
-    set_row_title_chars(full);
-    out
 }

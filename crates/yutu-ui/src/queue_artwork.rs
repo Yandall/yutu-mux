@@ -876,7 +876,7 @@ impl AppState {
                 // Vertical page scrolls under the "body" key (the "home"
                 // key belongs to the horizontal strip, which needs no
                 // sweep: its cards warm on nav).
-                let mut y = BODY_PAD + Self::text_h(24.0) + 12.0;
+                let mut y = BODY_PAD + Self::text_h(PAGE_TITLE) + 12.0;
                 let mut slots = Vec::new();
                 // Picks grid (same order as the view): the cards render
                 // the hero key (`thumb_hero`), so only it is warmed.
@@ -885,7 +885,7 @@ impl AppState {
                 // 544px key), so the y-flow just steps past them.
                 let quick = &self.home_shelves.quick;
                 if !quick.is_empty() {
-                    y += Self::text_h(19.0) + 10.0;
+                    y += Self::text_h(SECTION_TITLE) + 10.0;
                     for (k, pair) in quick.chunks(2).enumerate() {
                         for t in pair {
                             if let Some(url) = t.thumbnail_url.as_deref().map(Self::row_art_url) {
@@ -897,20 +897,20 @@ impl AppState {
                 }
                 let lib_shown = self.user_playlists.iter().any(|p| !p.tracks.is_empty());
                 if lib_shown {
-                    y += Self::text_h(19.0) + 10.0 + HOME_CARD_H + HOME_STRIP_GAP + 12.0;
+                    y += Self::text_h(SECTION_TITLE) + 10.0 + HOME_CARD_H + HOME_STRIP_GAP + 12.0;
                 }
                 let albums = &self.home_shelves.albums;
                 if !albums.is_empty() {
-                    y += Self::text_h(19.0) + 10.0 + HOME_CARD_H + HOME_STRIP_GAP + 12.0;
+                    y += Self::text_h(SECTION_TITLE) + 10.0 + HOME_CARD_H + HOME_STRIP_GAP + 12.0;
                 }
                 let more = &self.home_shelves.more;
                 if !more.is_empty() {
-                    y += Self::text_h(19.0) + 10.0;
+                    y += Self::text_h(SECTION_TITLE) + 10.0;
                     slots.extend(Self::track_row_slots(more, y, ROW_PITCH));
                     y += more.len() as f32 * ROW_PITCH + 12.0;
                 }
-                y += Self::text_h(19.0) + 12.0;
-                y += Self::text_h(19.0) + 12.0;
+                y += Self::text_h(SECTION_TITLE) + 12.0;
+                y += Self::text_h(SECTION_TITLE) + 12.0;
                 let picks = self.home_pick_tracks();
                 let cols = self.grid_cols();
                 for (i, t) in picks.iter().enumerate() {
@@ -1044,7 +1044,7 @@ impl AppState {
                 slots
             }
             Route::ArtistShelf { channel, shelf } => {
-                let y0 = BODY_PAD + Self::text_h(13.0) + 10.0 + Self::text_h(28.0) + 10.0;
+                let y0 = BODY_PAD + Self::text_h(13.0) + 10.0 + Self::text_h(PAGE_TITLE) + 10.0;
                 self.grid_art_slots(
                     y0,
                     self.artist_shelf_cards(channel, *shelf)
@@ -1070,11 +1070,11 @@ impl AppState {
                 let forgotten = &self.home_shelves.forgotten;
                 let mut slots = Self::track_row_slots(
                     weekly,
-                    BODY_PAD + Self::text_h(22.0) + 10.0 + 32.0 + 10.0,
+                    BODY_PAD + Self::text_h(PAGE_TITLE) + 10.0 + 32.0 + 10.0,
                     ROW_PITCH,
                 );
                 let fy0 = BODY_PAD
-                    + Self::text_h(22.0)
+                    + Self::text_h(PAGE_TITLE)
                     + 10.0
                     + 32.0
                     + 10.0
@@ -1091,7 +1091,7 @@ impl AppState {
                 // rows). Overscan absorbs the input-height estimate.
                 const FILTER_H: f32 = 42.0;
                 let mut y = BODY_PAD
-                    + Self::text_h(22.0)
+                    + Self::text_h(PAGE_TITLE)
                     + 10.0
                     + Self::text_h(12.0)
                     + 10.0
@@ -1100,7 +1100,7 @@ impl AppState {
                 let mut slots = Vec::new();
                 let (groups, _) = self.history_groups(now_unix(), self.history_limit);
                 for (_, rows) in &groups {
-                    y += Self::text_h(19.0) + 6.0;
+                    y += Self::text_h(SECTION_TITLE) + 6.0;
                     slots.extend(Self::track_row_slots(rows, y, ROW_PITCH));
                     y += rows.len() as f32 * ROW_PITCH + 10.0;
                 }

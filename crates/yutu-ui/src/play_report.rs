@@ -102,6 +102,7 @@ impl AppState {
             toggler(self.report_plays)
                 .label(self.language.report_plays_label())
                 .on_toggle(Message::SetReportPlays)
+                .text_size(13)
                 .style(red_toggle),
             text(self.language.report_plays_hint())
                 .size(12)

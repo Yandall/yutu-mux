@@ -4694,7 +4694,7 @@ fn queue_restore_drops_unknown_ids() {
     let (s, _) = AppState::with_library_path(path);
     assert!(s.queue.is_empty());
     assert!(!s.restored_pending);
-    assert_eq!(s.status, "Ready: search for music.");
+    assert_eq!(s.status, "Ready: search for music");
 }
 
 #[test]
@@ -5415,48 +5415,61 @@ fn seg_button_marks_active_preset() {
     let theme = iced::Theme::Dark;
     let on = seg_button(true)(&theme, Status::Hovered);
     let off = seg_button(false)(&theme, Status::Hovered);
-    assert_eq!(
-        on.background,
-        Some(iced::Background::Color(tk().accent_hover))
-    );
+    assert_eq!(on.background, Some(iced::Background::Color(tk().text)));
     assert_eq!(
         off.background,
         Some(iced::Background::Color(tk().surface_hover))
     );
     let idle_on = seg_button(true)(&theme, Status::Active);
     let idle_off = seg_button(false)(&theme, Status::Active);
-    assert_eq!(
-        idle_on.background,
-        Some(iced::Background::Color(tk().accent))
-    );
+    assert_eq!(idle_on.background, Some(iced::Background::Color(tk().text)));
     assert_eq!(idle_off.background, None);
-    // Pressed counts as hovered; disabled falls back to idle.
+    // A pressed pick keeps its fill; disabled falls back to idle.
     let pressed_on = seg_button(true)(&theme, Status::Pressed);
     let disabled_off = seg_button(false)(&theme, Status::Disabled);
     assert_eq!(
         pressed_on.background,
-        Some(iced::Background::Color(tk().accent_hover))
+        Some(iced::Background::Color(tk().text))
     );
     assert_eq!(disabled_off.background, None);
 }
 
 #[test]
-fn home_greeting_follows_local_hour() {
-    let en = Language::English;
-    assert_eq!(en.greeting(4), "Good night");
-    assert_eq!(en.greeting(5), "Good morning");
-    assert_eq!(en.greeting(11), "Good morning");
-    assert_eq!(en.greeting(12), "Good afternoon");
-    assert_eq!(en.greeting(17), "Good afternoon");
-    assert_eq!(en.greeting(18), "Good evening");
-    assert_eq!(en.greeting(22), "Good evening");
-    assert_eq!(en.greeting(23), "Good night");
-    // Same bounds, Spanish words.
-    let es = Language::Spanish;
-    assert_eq!(es.greeting(4), "Buenas noches");
-    assert_eq!(es.greeting(5), "Buenos días");
-    assert_eq!(es.greeting(12), "Buenas tardes");
-    assert_eq!(es.greeting(22), "Buenas noches");
+fn all_caps_labels_read_in_sentence_case() {
+    assert_eq!(
+        sentence_case("START RADIO FROM A SONG"),
+        "Start radio from a song"
+    );
+    assert_eq!(sentence_case("SIMILAR TO"), "Similar to");
+    assert_eq!(sentence_case("PARECIDO A ÉL"), "Parecido a él");
+    // Mixed case is someone's choice, one word may be a name.
+    assert_eq!(sentence_case("Similar to ABBA"), "Similar to ABBA");
+    assert_eq!(sentence_case("ABBA"), "ABBA");
+    assert_eq!(sentence_case(""), "");
+}
+
+/// Every weight the app asks for has a bundled face that declares it:
+/// the text engine takes no near match and would use a system font.
+#[test]
+fn bundled_font_has_a_face_per_weight() {
+    let mut db = fontdb::Database::new();
+    for face in crate::fonts::bundled_fonts() {
+        db.load_font_data(face.into_owned());
+    }
+    let mut weights: Vec<u16> = db.faces().map(|f| f.weight.0).collect();
+    weights.sort_unstable();
+    assert_eq!(weights, [400, 500, 600, 700]);
+    assert_eq!(family_names_of(&db), vec!["Adwaita Sans".to_string()]);
+}
+
+#[test]
+fn warnings_never_share_the_accent() {
+    for theme in ["dark", "light"] {
+        let mut s = test_state();
+        let _ = s.update(Message::ThemeSelected(theme.into()));
+        assert_ne!(warn_color(), tk().accent, "{theme}");
+    }
+    set_tokens(Tokens::DARK);
 }
 
 #[test]
@@ -11995,9 +12008,7 @@ fn layout_snapshots() {
                 s.downloads.holding = Some((crate::DownloadGroup::Everything, 0.5));
             }
             let settings = iced::Settings {
-                fonts: vec![include_bytes!("../assets/fonts/AdwaitaSans-Regular.ttf")
-                    .as_slice()
-                    .into()],
+                fonts: crate::fonts::bundled_fonts(),
                 default_font: iced::Font::with_name("Adwaita Sans"),
                 ..iced::Settings::default()
             };
@@ -13804,9 +13815,7 @@ fn lyric_probe_measures_live_layout_in_short_window() {
     let _ = s.lyric_follow_task();
     let estimate = s.lyrics_target;
     let settings = iced::Settings {
-        fonts: vec![include_bytes!("../assets/fonts/AdwaitaSans-Regular.ttf")
-            .as_slice()
-            .into()],
+        fonts: crate::fonts::bundled_fonts(),
         default_font: iced::Font::with_name("Adwaita Sans"),
         ..iced::Settings::default()
     };
@@ -13880,9 +13889,7 @@ fn never_bounces_at(w: f32, h: f32, text: &str, from: u64) {
         .unwrap()
         .synced = synced;
     let settings = iced::Settings {
-        fonts: vec![include_bytes!("../assets/fonts/AdwaitaSans-Regular.ttf")
-            .as_slice()
-            .into()],
+        fonts: crate::fonts::bundled_fonts(),
         default_font: iced::Font::with_name("Adwaita Sans"),
         ..iced::Settings::default()
     };
@@ -14365,7 +14372,7 @@ fn import_shows_song_search_progress_and_reports_swaps() {
     assert!(s.new_playlist.is_none());
     assert_eq!(
         s.status,
-        "Imported Mixed (2 songs, 2 videos swapped for their song version)."
+        "Imported Mixed (2 songs, 2 videos swapped for their song version)"
     );
 }
 
@@ -15844,9 +15851,7 @@ fn mini_player_snapshots() {
             });
         }
         let settings = iced::Settings {
-            fonts: vec![include_bytes!("../assets/fonts/AdwaitaSans-Regular.ttf")
-                .as_slice()
-                .into()],
+            fonts: crate::fonts::bundled_fonts(),
             default_font: iced::Font::with_name("Adwaita Sans"),
             ..iced::Settings::default()
         };
@@ -20618,9 +20623,7 @@ fn button_and_menu_labels_fit_in_every_language() {
                     let _ = s.update(Message::Animate);
                 }
                 let settings = iced::Settings {
-                    fonts: vec![include_bytes!("../assets/fonts/AdwaitaSans-Regular.ttf")
-                        .as_slice()
-                        .into()],
+                    fonts: crate::fonts::bundled_fonts(),
                     default_font: iced::Font::with_name("Adwaita Sans"),
                     ..iced::Settings::default()
                 };
@@ -20643,7 +20646,13 @@ fn button_and_menu_labels_fit_in_every_language() {
                                 return None;
                             }
                             seen += 1;
-                            let full = crate::fonts::button_text_width(content, *px);
+                            // Now Playing's options are body text; every
+                            // other label here is a Medium button.
+                            let full = if scene.starts_with("np") {
+                                crate::fonts::body_text_width(content, *px)
+                            } else {
+                                crate::fonts::button_text_width(content, *px)
+                            };
                             if lines > 1.0 || bounds.width + 1.0 < full {
                                 cut.push(format!(
                                     "{content:?} {:.0}px of {full:.0}px",

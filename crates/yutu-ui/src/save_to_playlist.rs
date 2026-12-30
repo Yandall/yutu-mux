@@ -442,7 +442,7 @@ impl AppState {
                 text(self.language.add_to_playlist())
                     .size(12)
                     .color(tk().text_muted),
-                text(title).size(16).font(bold_font()),
+                text(title).size(18).font(bold_font()),
                 text(sub).size(12).color(tk().text_muted),
             ]
             .spacing(2)
@@ -553,11 +553,11 @@ impl AppState {
         };
         let card: iced::Element<'_, Message> = container(
             column![header, search, body, footer]
-                .spacing(14)
+                .spacing(16)
                 .width(Fill),
         )
         .style(card_bg)
-        .padding(18)
+        .padding(16)
         .width(iced::Length::Fixed(self.save_card_width()))
         .into();
         Some(self.modal_frame(card, Message::Save(SaveMsg::Close)))

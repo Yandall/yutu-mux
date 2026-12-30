@@ -137,7 +137,7 @@ impl<Message> overlay::Overlay<Message, iced::Theme, iced::Renderer> for HintOve
                 snap: true,
                 ..Quad::default()
             },
-            tk().accent,
+            tk().text,
         );
         // Parts left to right, centered as a group.
         let mut x = bounds.center_x() - parts_width(self.label, HINT_TEXT) / 2.0;
@@ -151,7 +151,7 @@ impl<Message> overlay::Overlay<Message, iced::Theme, iced::Renderer> for HintOve
                     );
                     iced::advanced::svg::Renderer::draw_svg(
                         renderer,
-                        iced::advanced::svg::Svg::new(btn_icon_handle(name)).color(tk().on_accent),
+                        iced::advanced::svg::Svg::new(btn_icon_handle(name)).color(tk().window),
                         r,
                         bounds,
                     );
@@ -172,7 +172,7 @@ impl<Message> overlay::Overlay<Message, iced::Theme, iced::Renderer> for HintOve
                             wrapping: text::Wrapping::None,
                         },
                         Point::new(x, bounds.center_y()),
-                        tk().on_accent,
+                        tk().window,
                         bounds,
                     );
                     x += w;

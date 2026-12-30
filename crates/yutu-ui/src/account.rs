@@ -325,7 +325,7 @@ impl AppState {
         items.push(self.account_session_item());
         container(column![header, column(items).spacing(0)].spacing(8))
             .style(card_bg)
-            .padding(14)
+            .padding(16)
             .width(iced::Length::Fixed(ACCOUNT_MENU_W))
             .into()
     }

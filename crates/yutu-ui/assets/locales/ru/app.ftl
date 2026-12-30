@@ -41,7 +41,7 @@ export-playlist-csv = Экспорт в CSV
 rename-playlist-title = Переименовать плейлист
 rename-playlist-save = Сохранить
 rename-playlist-cancel = Отмена
-rename-playlist-placeholder = Новое название…
+rename-playlist-placeholder = Новое название
 done-button = Готово
 add-to-playlist = Добавить в плейлист
 save-search = Поиск плейлистов
@@ -58,14 +58,14 @@ downloads-tab = Скачанное
 sort-recent = Недавние действия
 sort-az = От А до Я
 sort-za = От Я до А
-library-empty = Здесь пока ничего нет.
-downloads-empty = Скачанного пока нет.
-search-placeholder = Поиск в YouTube Music…
-history-filter-placeholder = Поиск в истории…
-playlist-filter-placeholder = Поиск в плейлисте…
-no-playlists-sidebar = Плейлистов пока нет: создайте плейлист на боковой панели.
-no-playlists-above = Плейлистов пока нет: создайте плейлист выше.
-no-playlists-menu = Плейлистов пока нет: создайте плейлист на боковой панели.
+library-empty = Здесь пока ничего нет
+downloads-empty = Скачанного пока нет
+search-placeholder = Поиск в YouTube Music
+history-filter-placeholder = Поиск в истории
+playlist-filter-placeholder = Поиск в плейлисте
+no-playlists-sidebar = Плейлистов пока нет: создайте плейлист на боковой панели
+no-playlists-above = Плейлистов пока нет: создайте плейлист выше
+no-playlists-menu = Плейлистов пока нет: создайте плейлист на боковой панели
 
 
 ## Text field edit menu
@@ -92,7 +92,7 @@ privacy-unlisted = Доступ по ссылке
 privacy-private = Закрытый
 new-playlist-local-hint = Сохраняется на этом устройстве. Войдите, чтобы создать его и в YouTube Music.
 new-playlist-link-placeholder = Вставьте ссылку на плейлист
-new-playlist-import-hint = Песни подбираются в YouTube Music, причём версии песен предпочитаются клипам.
+new-playlist-import-hint = Песни подбираются в YouTube Music, причём версии песен предпочитаются клипам
 new-playlist-create = Создать
 new-playlist-import = Импортировать
 new-playlist-importing = Импорт…
@@ -107,18 +107,18 @@ import-summary-partial =
     }
 import-summary-more = и ещё { $n }
 import-summary-missing = Не найдено в YouTube Music ({ $n }):
-import-summary-added = Добавлено песен: { $added } из { $total }.
-import-summary-repeats = Пропущено повторяющихся песен: { $n }.
+import-summary-added = Добавлено песен: { $added } из { $total }
+import-summary-repeats = Пропущено повторяющихся песен: { $n }
 import-summary-title = Импортирован плейлист { $title }
-new-playlist-none-found = Ни одной песни не удалось найти в YouTube Music.
+new-playlist-none-found = Ни одной песни не удалось найти в YouTube Music
 new-playlist-file-failed = Не удалось прочитать файл. Используйте экспорт CSV со столбцами названия и исполнителя.
 new-playlist-import-failed-from = Не удалось прочитать плейлист { $platform }. Проверьте, что он открытый, или импортируйте экспорт CSV.
 new-playlist-choose-file = Выбрать файл CSV
 new-playlist-link-tooltip = Вставьте ссылку на плейлист из YouTube Music, Spotify, Apple Music или Deezer. Можно также выбрать файл экспорта CSV.
 new-playlist-cancel = Отмена
-new-playlist-bad-link = Это не ссылка на плейлист из YouTube Music, Spotify, Apple Music или Deezer.
+new-playlist-bad-link = Это не ссылка на плейлист из YouTube Music, Spotify, Apple Music или Deezer
 new-playlist-import-failed = Не удалось прочитать плейлист. Проверьте ссылку или войдите, чтобы открыть закрытые плейлисты.
-new-playlist-import-empty = В этом плейлисте нет песен, которые можно воспроизвести.
+new-playlist-import-empty = В этом плейлисте нет песен, которые можно воспроизвести
 new-playlist-imported-title = Импортированный плейлист
 playlist-imported =
     { $n ->
@@ -128,7 +128,7 @@ playlist-imported =
        *[other] Импортирован плейлист { $title } ({ $n } песни).
     }
 playlist-exported = Плейлист { $title } экспортирован в { $path }
-playlist-imported-swapped = Импортирован плейлист { $title } (песен: { $n }, клипов заменено версиями песен: { $swapped }).
+playlist-imported-swapped = Импортирован плейлист { $title } (песен: { $n }, клипов заменено версиями песен: { $swapped })
 
 ## Home
 
@@ -155,8 +155,8 @@ playlist-sub =
         [many] Плейлист · { $n } песен
        *[other] Плейлист · { $n } песни
     }
-home-empty-hint = Здесь появятся недавно прослушанные треки.
-home-empty-hint2 = Начните вводить запрос в строке поиска выше: результаты появляются по мере ввода.
+home-empty-hint = Здесь появятся недавно прослушанные треки
+home-empty-hint2 = Начните вводить запрос в строке поиска выше: результаты появляются по мере ввода
 home-album-sub =
     { $n ->
         [one] Альбом · { $artist } · { $n } трек
@@ -164,16 +164,16 @@ home-album-sub =
         [many] Альбом · { $artist } · { $n } треков
        *[other] Альбом · { $artist } · { $n } трека
     }
-discovery-hint-play = Сначала послушайте музыку и отметьте понравившиеся треки.
-discovery-hint-like = Отметьте понравившуюся музыку, чтобы заполнить этот раздел.
-weekly-empty = Микс недели: нечего добавить в очередь.
-forgotten-empty = Забытые любимые треки: нечего добавить в очередь.
-quick-empty = Быстрый выбор: пока нечего добавить в очередь.
+discovery-hint-play = Сначала послушайте музыку и отметьте понравившиеся треки
+discovery-hint-like = Отметьте понравившуюся музыку, чтобы заполнить этот раздел
+weekly-empty = Микс недели: нечего добавить в очередь
+forgotten-empty = Забытые любимые треки: нечего добавить в очередь
+quick-empty = Быстрый выбор: пока нечего добавить в очередь
 
 ## Search page
 
-search-hint-empty = Введите запрос в строке поиска, чтобы найти музыку.
-search-hint-short = Введите запрос в строке поиска выше: результаты появляются по мере ввода.
+search-hint-empty = Введите запрос в строке поиска, чтобы найти музыку
+search-hint-short = Введите запрос в строке поиска выше: результаты появляются по мере ввода
 searching-short = Поиск…
 searching-for = Поиск в YouTube Music: «{ $q }»…
 suggest-hint = Лучшие результаты: Enter, чтобы показать все
@@ -190,10 +190,10 @@ playlist-sub-detail = Плейлист · { $detail }
 artist-search-hint = Исполнители: Enter, чтобы открыть первого
 link-not-found = По этой ссылке ничего не найдено
 no-results = Результатов не найдено
-no-songs-for = Нет песен по запросу «{ $q }».
-no-albums-for = Нет альбомов по запросу «{ $q }».
-no-artists-for = Нет исполнителей по запросу «{ $q }».
-no-playlists-for = Нет плейлистов по запросу «{ $q }».
+no-songs-for = Нет песен по запросу «{ $q }»
+no-albums-for = Нет альбомов по запросу «{ $q }»
+no-artists-for = Нет исполнителей по запросу «{ $q }»
+no-playlists-for = Нет плейлистов по запросу «{ $q }»
 top-result = Лучший результат
 artist-label = Исполнитель
 album-label = Альбом
@@ -226,10 +226,10 @@ filter-featured-playlists = Плейлисты YouTube Music
 album-sub = Альбом · { $artist }
 album-sub-year = Альбом · { $artist } · { $year }
 playlist-sub-full = Плейлист · { $author } · { $detail }
-type-to-search = Введите запрос для поиска в YouTube Music.
+type-to-search = Введите запрос для поиска в YouTube Music
 loading-playlist = Загрузка плейлиста { $label }…
 search-results-label = Результаты поиска
-result-gone = Этот результат больше недоступен: повторите поиск.
+result-gone = Этот результат больше недоступен: повторите поиск
 
 ## Artist, album & playlist pages
 
@@ -256,18 +256,18 @@ album-song-meta-year =
        *[other] { $artist } · { $year } · { $n } песни · { $time }
     }
 playlist-not-found = Плейлист не найден: { $id }
-playlist-not-found-plain = Плейлист не найден.
-album-not-cached = Альбома { $album } больше нет в кеше.
-album-gone = Этого альбома больше нет в кеше.
-section-empty = Здесь пока ничего нет.
+playlist-not-found-plain = Плейлист не найден
+album-not-cached = Альбома { $album } больше нет в кеше
+album-gone = Этого альбома больше нет в кеше
+section-empty = Здесь пока ничего нет
 
 ## Lyrics & radio pages
 
 lyrics-for = { $title } · текст песни
 instrumental = [Инструментал]
-no-lyrics = Для этого трека пока нет текста.
+no-lyrics = Для этого трека пока нет текста
 loading-lyrics = Загрузка текста ({ $provider })
-no-track-selected = Ничего не выбрано: выберите песню, чтобы увидеть её текст.
+no-track-selected = Ничего не выбрано: выберите песню, чтобы увидеть её текст
 
 ## History page
 
@@ -300,12 +300,8 @@ history-this-month = В этом месяце
 history-last-week = На прошлой неделе
 history-older = { $month } { $year } г.
 
-## Time & greeting
+## Time
 
-greeting-morning = Доброе утро
-greeting-day = Добрый день
-greeting-evening = Добрый вечер
-greeting-night = Доброй ночи
 sync-never = никогда
 sync-just-now = только что
 sync-m = { $n } мин назад
@@ -354,9 +350,9 @@ save-queue-songs =
        *[other] { $n } песни из очереди
     }
 save-queue-cta = Сохранить
-save-queue-empty = В очереди нечего сохранять.
+save-queue-empty = В очереди нечего сохранять
 save-queue-include-autoplay = Включая автовоспроизведение
-save-queue-is-playlist = Эта очередь уже является плейлистом.
+save-queue-is-playlist = Эта очередь уже является плейлистом
 nothing-playing = Ничего не воспроизводится
 volume = Громкость { $pct }%
 volume-muted = Громкость { $pct }% (без звука)
@@ -384,7 +380,7 @@ import-choice-body = На этом устройстве понравившихс
 import-choice-keep = Оставить мои плейлисты
 import-choice-keep-hint = Оставить: плейлисты сохранятся. Те, которых нет в аккаунте, останутся только на этом устройстве.
 import-choice-fresh = Начать заново
-import-choice-fresh-hint = Начать заново: плейлисты на этом устройстве будут удалены, затем импортируются ваши.
+import-choice-fresh-hint = Начать заново: плейлисты на этом устройстве будут удалены, затем импортируются ваши
 import-choice-cancel = Отмена
 playlist-synced = Синхронизирован с YouTube Music
 playlist-synced-offline = В YouTube Music · войдите, чтобы синхронизировать
@@ -393,25 +389,25 @@ playlist-local = Только на этом устройстве
 upload-playlist = Загрузить в YouTube Music
 stop-playlist-sync = Отключить синхронизацию
 playlist-sync-stopped = Плейлист { $title } теперь хранится только на этом устройстве. Копия в YouTube Music не изменена.
-upload-needs-signin = Ошибка загрузки: сначала войдите в аккаунт.
+upload-needs-signin = Ошибка загрузки: сначала войдите в аккаунт
 uploading-playlist = Загрузка плейлиста { $title } в YouTube Music…
 enable-scrobbling = Включить скробблинг
-scrobble-lb-placeholder = Токен ListenBrainz…
+scrobble-lb-placeholder = Токен ListenBrainz
 
 ## Settings
 
 settings-title = Настройки
 settings-search-placeholder = Поиск по настройкам
-settings-no-match = Нет настроек, подходящих под «{ $query }».
+settings-no-match = Нет настроек, подходящих под «{ $query }»
 account-not-signed-in = Вход не выполнен
 language-section = Язык
 playback-section = Воспроизведение
 appearance-section = Внешний вид
 display-font = Шрифт интерфейса (применится после перезапуска)
-stale-font-note = Это семейство шрифтов больше не установлено: используется запасной шрифт, пока вы не выберете другой.
+stale-font-note = Это семейство шрифтов больше не установлено: используется запасной шрифт, пока вы не выберете другой
 relaunch-to-apply = Перезапустить, чтобы применить
 interface-scale = Масштаб интерфейса: { $pct }%
-scale-hint = Масштабирует текст и элементы управления вместе.
+scale-hint = Масштабирует текст и элементы управления вместе
 theme-label = Тема
 theme-system = Как в системе
 theme-light-pick = Тема в светлом режиме
@@ -422,14 +418,14 @@ theme-reload = Перезагрузить темы
 theme-hint = Темы - это файлы .toml или .json (или скины Winamp .wsz) в папке тем. Скопируйте любой, чтобы создать свою.
 theme-failures = Некоторые файлы тем не удалось использовать:
 theme-import-failed = Ошибка импорта темы: { $reason }
-theme-folder-failed = Ошибка: не удалось открыть папку тем.
+theme-folder-failed = Ошибка: не удалось открыть папку тем
 accent-from-art = Акцентный цвет из обложки альбома
 window-backdrop = Фон окна
 window-backdrop-off = Выкл.
-window-backdrop-unsupported = Нужна Windows 11 версии 22H2 или новее.
-skin-resize-hint = Потяните за правый нижний угол мини-плеера Winamp, чтобы изменить его размер.
-skin-unreadable = Не удалось прочитать скин Winamp этой темы: мини-плеер сохранит обычный вид.
-theme-font-restart = Перезапустите yutu-mux, чтобы использовать шрифт этой темы.
+window-backdrop-unsupported = Нужна Windows 11 версии 22H2 или новее
+skin-resize-hint = Потяните за правый нижний угол мини-плеера Winamp, чтобы изменить его размер
+skin-unreadable = Не удалось прочитать скин Winamp этой темы: мини-плеер сохранит обычный вид
+theme-font-restart = Перезапустите yutu-mux, чтобы использовать шрифт этой темы
 theme-warnings = Пропущено в файле этой темы:
 animations-section = Анимации
 enable-animations = Включить анимации
@@ -438,8 +434,8 @@ connections-section = Подключения
 lyrics-section = Текст песни
 lyrics-back-to-autoscroll = Вернуться к автопрокрутке
 lyrics-romaji = Показывать romaji под японскими текстами
-lyrics-romaji-tooltip = Romaji создаётся автоматически, поэтому может содержать неточности.
-lyrics-romaji-hint = Один раз загружается японский словарь (около 46 МБ).
+lyrics-romaji-tooltip = Romaji создаётся автоматически, поэтому может содержать неточности
+lyrics-romaji-hint = Один раз загружается японский словарь (около 46 МБ)
 lyrics-romaji-preparing = Настройка японского словаря…
 lyrics-romaji-failed = Не удалось настроить romaji. Проверьте подключение, затем выключите и снова включите параметр, чтобы повторить.
 np-tab-comments = Комментарии
@@ -487,7 +483,7 @@ sync-section-title = Синхронизация изменений из веба
 sync-now = Синхронизировать
 auto-sync-label = Автосинхронизация каждые 15 мин
 report-plays-label = Добавлять прослушивания в историю YouTube Music
-report-plays-hint = Песни, прослушанные 30 секунд, учитываются в YouTube Music: в истории, рекомендациях и вашем годовом итоге.
+report-plays-hint = Песни, прослушанные 30 секунд, учитываются в YouTube Music: в истории, рекомендациях и вашем годовом итоге
 last-sync = Последняя синхронизация: { $ago }
 needs-innertube-sync = Для синхронизации нужен `--features innertube`.
 needs-innertube-import = Для входа нужен `--features innertube`.
@@ -495,7 +491,7 @@ needs-innertube-playlists = Для плейлистов нужен `--features i
 needs-innertube-radio = Для радио нужен `--features innertube`.
 needs-innertube-search-offline = Для настоящего поиска нужен `--features innertube` (офлайн-сборка).
 needs-update-check = Для проверки обновлений нужен `--features update`.
-ready-status = Готово: найдите музыку.
+ready-status = Готово: найдите музыку
 
 ## About (Settings)
 
@@ -504,10 +500,10 @@ about-version = Версия { $version }
 about-license = Лицензия MIT: свободное ПО, см. LICENSE.
 about-source = Исходный код на GitHub
 about-notices = Встроенный шрифт: Adwaita Sans (OFL-1.1). Значки: Lucide (ISC).
-about-backend = Воспроизведение использует системную libmpv (GPL-2.0); сборка только с rodio свободна от GPL.
+about-backend = Воспроизведение использует системную libmpv (GPL-2.0); сборка только с rodio свободна от GPL
 check-for-updates = Проверить обновления
 checking-for-updates = Проверка обновлений…
-update-available = Доступна новая версия { $tag }, список изменений здесь.
+update-available = Доступна новая версия { $tag }, список изменений здесь
 update-title = Доступна новая версия
 update-and-restart = Обновить и перезапустить
 omit-version = Пропустить эту версию
@@ -515,18 +511,18 @@ update-later = Обновить позже
 update-progress = Загрузка обновления… { $pct }%
 update-progress-unknown = Загрузка обновления…
 update-installing = Установка обновления…
-update-no-build = Для этой платформы нет сборки обновления.
-up-to-date = Установлена последняя версия ({ $version }).
+update-no-build = Для этой платформы нет сборки обновления
+up-to-date = Установлена последняя версия ({ $version })
 
 ## Equalizer (Settings)
 
 enable-custom-eq = Включить свой эквалайзер
 eq-preamp = Предусилитель: { $db } дБ
-eq-needs-mpv = Эквалайзеру нужен движок mpv: установите libmpv или пересоберите с --features mpv.
-eq-no-device = Эквалайзер: нет аудиоустройства.
+eq-needs-mpv = Эквалайзеру нужен движок mpv: установите libmpv или пересоберите с --features mpv
+eq-no-device = Эквалайзер: нет аудиоустройства
 eq-saved = Эквалайзер: { $name } (сохранено; включите эквалайзер, чтобы услышать)
-eq-preset-invalid = Недопустимый пресет эквалайзера: { $e }.
-eq-preset-unknown = Неизвестный пресет эквалайзера: { $name }.
+eq-preset-invalid = Недопустимый пресет эквалайзера: { $e }
+eq-preset-unknown = Неизвестный пресет эквалайзера: { $name }
 eq-adjusting = Эквалайзер: { $name } (настройка…)
 eq-no-device-name = Эквалайзер: { $name } (нет аудиоустройства)
 eq-active = Эквалайзер: { $name } (работает через { $backend })
@@ -538,22 +534,22 @@ eq-off-failed = Эквалайзер выключен (сохранено; { $e 
 ## Volume leveling (Settings)
 
 volume-leveling = Выравнивать громкость между песнями
-volume-leveling-hint = Все песни звучат примерно одинаково громко.
+volume-leveling-hint = Все песни звучат примерно одинаково громко
 karaoke-cpu = Запускать караоке на CPU
-karaoke-cpu-hint = Использует больше памяти, чем GPU.
-karaoke-gpu-failed = GPU не смог запустить караоке, поэтому работает CPU.
+karaoke-cpu-hint = Использует больше памяти, чем GPU
+karaoke-gpu-failed = GPU не смог запустить караоке, поэтому работает CPU
 hide-explicit-label = Скрывать песни с ненормативной лексикой
-hide-explicit-hint = Песни с пометкой E исчезнут из поиска, альбомов, исполнителей, плейлистов и автовоспроизведения.
+hide-explicit-hint = Песни с пометкой E исчезнут из поиска, альбомов, исполнителей, плейлистов и автовоспроизведения
 downloaded-playlist-label = Показывать плейлист «Downloads»
-downloaded-playlist-hint = Все скачанные песни в одном плейлисте.
+downloaded-playlist-hint = Все скачанные песни в одном плейлисте
 download-folder = Папка для скачивания
 open-folder = Открыть
 change-folder = Изменить
 default-folder = По умолчанию
 moving-downloads = Перемещение скачанного…
-download-folder-missing = Эта папка сейчас недоступна.
+download-folder-missing = Эта папка сейчас недоступна
 download-videos = Скачивать видео
-download-videos-hint = Сохранять и клип, если он есть у песни.
+download-videos-hint = Сохранять и клип, если он есть у песни
 storage-used = Занято места
 storage-free = Свободно
 show-less = Показать меньше
@@ -563,9 +559,9 @@ hold-to-confirm = Удерживайте для подтверждения
 downloads-progress = Скачано { $done } из { $total }
 downloads-saved = Сохранено на этом устройстве
 discord-presence-label = Показывать в Discord
-discord-presence-hint = Играющая песня появится в вашем профиле Discord.
+discord-presence-hint = Играющая песня появится в вашем профиле Discord
 log-volume-label = Логарифмическая громкость
-log-volume-hint = Шаги громкости соответствуют восприятию на слух, для точной настройки на низкой громкости.
+log-volume-hint = Шаги громкости соответствуют восприятию на слух, для точной настройки на низкой громкости
 leveling-on = Выравнивание громкости включено
 leveling-off = Выравнивание громкости выключено
 leveling-saved = Выравнивание громкости сохранено (для работы нужен движок mpv)
@@ -758,20 +754,20 @@ stream-retrying = Ошибка потока, повтор ({ $attempt }/{ $max }
 stream-skipped = Пропущено: { $title }. Ошибка потока, попыток: { $max }.
 lyrics-failed = Ошибка загрузки текста: { $e }
 import-done-lists-errors = { $head }: готово с ошибками. Песен: { $songs } (понравившихся: { $liked }), плейлистов: { $done }/{ $total }.
-playlist-fetch-failed = Ошибка плейлиста «{ $title }» ({ $e }) - { $done }/{ $total }.
+playlist-fetch-failed = Ошибка плейлиста «{ $title }» ({ $e }) - { $done }/{ $total }
 
 ## Cast (player bar cast button and device picker)
 
 cast-to-device = Воспроизвести на колонке
-cast-experimental = Трансляция пока экспериментальная: некоторые колонки могут не работать или требовать исключения в брандмауэре.
+cast-experimental = Трансляция пока экспериментальная: некоторые колонки могут не работать или требовать исключения в брандмауэре
 cast-this-computer = Этот компьютер
-cast-hint = Колонки Google Cast (Chromecast, Nest) и DLNA (Sonos, смарт-телевизоры) в этой сети.
+cast-hint = Колонки Google Cast (Chromecast, Nest) и DLNA (Sonos, смарт-телевизоры) в этой сети
 cast-searching = Поиск колонок…
 cast-none-found = Колонки не найдены. Проверьте, что они подключены к той же сети Wi-Fi.
 cast-search-again = Повторить поиск
 cast-connecting = Подключение…
 cast-playing-on = Воспроизводится на { $name }
-cast-eq-note = Во время трансляции эквалайзер выключен (звук воспроизводит колонка).
+cast-eq-note = Во время трансляции эквалайзер выключен (звук воспроизводит колонка)
 cast-connect-failed = Ошибка трансляции на { $name }
 cast-lost = Ошибка трансляции на { $name }: соединение потеряно, пауза здесь
 cast-play-failed = Ошибка трансляции: { $name } не может воспроизвести эту песню
@@ -781,24 +777,24 @@ cast-play-failed = Ошибка трансляции: { $name } не может 
 recognize-song = Распознать песню
 recognize-this-computer = Этот компьютер
 recognize-microphone = Микрофон
-recognize-hint-system = Включите песню в другом приложении (вкладка браузера, видео) и не останавливайте её.
-recognize-hint-mic = Поднесите микрофон ближе к источнику музыки.
+recognize-hint-system = Включите песню в другом приложении (вкладка браузера, видео) и не останавливайте её
+recognize-hint-mic = Поднесите микрофон ближе к источнику музыки
 recognize-listen = Слушать
 recognize-listen-again = Слушать снова
 recognize-listening = Слушаю…
-recognize-paused-note = Ваша музыка на паузе, пока идёт распознавание.
+recognize-paused-note = Ваша музыка на паузе, пока идёт распознавание
 recognize-stop = Остановить
 recognize-no-match = Совпадений нет
-recognize-no-match-hint = Попробуйте ещё раз, сделав песню чуть громче, или с другого её фрагмента.
+recognize-no-match-hint = Попробуйте ещё раз, сделав песню чуть громче, или с другого её фрагмента
 recognize-unsupported-system = Этот компьютер не может записывать собственный звук. В Linux установите pulseaudio-utils (parec) или pipewire либо используйте микрофон.
 recognize-unsupported-mic = Не удаётся записывать с микрофона. Проверьте, что приложению разрешено его использовать.
-recognize-no-device = Нет аудиоустройства для записи.
+recognize-no-device = Нет аудиоустройства для записи
 recognize-nothing-playing = Похоже, ничего не воспроизводится. Включите песню и послушайте снова.
 recognize-nothing-heard = Микрофон ничего не услышал. Подойдите ближе к музыке и послушайте снова.
 recognize-offline = Не удалось связаться со службой распознавания. Проверьте подключение.
 recognize-rate-limited = Слишком много попыток. Подождите { $secs } с и послушайте снова.
 recognize-recorder-failed = Запись неожиданно прервалась. Послушайте снова, чтобы повторить.
-recognize-privacy = Отправляется только цифровой отпечаток звука, а не сама запись.
+recognize-privacy = Отправляется только цифровой отпечаток звука, а не сама запись
 
 ## Info dialogs (song, album and artist menus) and the lyrics credits
 
@@ -807,8 +803,8 @@ album-info = Об альбоме
 artist-info = Об исполнителе
 info-credits = Участники и создатели
 info-loading = Загрузка сведений…
-info-no-credits = В YouTube Music нет сведений об участниках этой песни.
-info-no-details = В YouTube Music нет сведений об этом.
+info-no-credits = В YouTube Music нет сведений об участниках этой песни
+info-no-details = В YouTube Music нет сведений об этом
 explore-failed = Не удалось загрузить эту страницу. Проверьте подключение.
 info-failed = Не удалось загрузить сведения. Проверьте подключение.
 info-album = Альбом

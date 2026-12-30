@@ -90,7 +90,9 @@ impl AppState {
                 .into()
         };
         let mut body = column![
-            text(self.language.nav_history()).size(22),
+            text(self.language.nav_history())
+                .size(PAGE_TITLE)
+                .font(bold_font()),
             head,
             // Same rules as the playlist search: compact pill at rest,
             // grows while focused.
@@ -128,7 +130,9 @@ impl AppState {
                 next_row += 1;
                 items.push(row);
             }
-            body = body.push(column![text(header).size(19), column(items).spacing(2),].spacing(6));
+            body = body.push(
+                column![text(header).size(SECTION_TITLE), column(items).spacing(2),].spacing(6),
+            );
         }
         if total > shown {
             body = body.push(
@@ -165,7 +169,7 @@ impl AppState {
                     ))
                     .style(row_click)
                     .on_press(Message::PlayNow(t.id.clone()))
-                    .padding(3)
+                    .padding(4)
                     .width(Fill),
                     text(fmt_len(self.track_secs(t)))
                         .size(11)
@@ -213,7 +217,7 @@ impl AppState {
                 },
                 16.0,
                 if self.sidebar_pinned {
-                    tk().accent
+                    tk().text
                 } else {
                     tk().text_muted
                 },
@@ -776,7 +780,7 @@ impl AppState {
                             self.is_explicit(&t),
                             None
                         ))
-                        .padding(3)
+                        .padding(4)
                         .width(Fill),
                         text(fmt_len(self.track_secs(&t)))
                             .size(12)
@@ -899,7 +903,7 @@ impl AppState {
                                 self.is_explicit(t),
                                 None
                             ))
-                            .padding(3)
+                            .padding(4)
                             .width(Fill),
                             actions,
                         ]
@@ -922,7 +926,12 @@ impl AppState {
         };
         // The gap a held queue song opens here gives back its queue
         // row, so nothing below moves.
-        let auto_mini = self.drag_list_rows(DragList::Autoplay, TRACK_ROW_H, QUEUE_ROW_H, auto_row);
+        // Titles end in "…" within the panel: its 12px text fits a bit
+        // more than the budget's 14px.
+        let auto_room = (w - AUTO_ROW_CHROME).max(0.0) * 1.1;
+        let auto_mini = with_row_title_budget(auto_room + ROW_TITLE_CHROME, || {
+            self.drag_list_rows(DragList::Autoplay, TRACK_ROW_H, QUEUE_ROW_H, auto_row)
+        });
         // A loading mix shows placeholder rows where its songs will land.
         let auto_mini = if self.mix_loading() {
             self.skeleton_rows(MIX_SKELETON_ROWS, SkelRow::PANEL)
@@ -982,7 +991,7 @@ impl AppState {
                     button(pill_label(
                         self.language.clear_queue(self.clearable_queue_len())
                     ))
-                    .style(ghost_button)
+                    .style(quiet_button)
                     .on_press(Message::QueueClear)
                     .padding([12, 16])
                     .height(iced::Length::Fixed(PILL_H)),
@@ -1017,7 +1026,7 @@ impl AppState {
                 .on_press(Message::CloseDrawers)
                 .padding(6)
                 .into(),
-            LayoutMode::Medium => container(icon("list-music", 16.0, tk().accent))
+            LayoutMode::Medium => container(icon("list-music", 16.0, tk().text_muted))
                 .padding(6)
                 .into(),
             _ => button(btn_icon(
@@ -1028,7 +1037,7 @@ impl AppState {
                 },
                 16.0,
                 if self.right_pinned {
-                    tk().accent
+                    tk().text
                 } else {
                     tk().text_muted
                 },
@@ -3523,7 +3532,7 @@ impl AppState {
                     ))
                     .style(row_click)
                     .on_press(Message::PlayNow(t.id.clone()))
-                    .padding(3)
+                    .padding(4)
                     .width(Fill),
                     text(fmt_len(self.track_secs(t)))
                         .size(11)
@@ -3577,7 +3586,9 @@ impl AppState {
         let forgotten_n = self.home_shelves.forgotten.len();
         column![
             row![
-                text(self.language.made_for_you()).size(19).width(Fill),
+                text(self.language.made_for_you())
+                    .size(SECTION_TITLE)
+                    .width(Fill),
                 button(
                     row![
                         btn_text(self.language.discovery_link(), 12),
@@ -3743,7 +3754,9 @@ impl AppState {
                     };
                     column![
                         row![
-                            text(self.language.quick_picks()).size(19).width(Fill),
+                            text(self.language.quick_picks())
+                                .size(SECTION_TITLE)
+                                .width(Fill),
                             self.play_pill(Message::PlayQuickPicks),
                         ]
                         .align_y(iced::alignment::Vertical::Center),
@@ -3784,7 +3797,7 @@ impl AppState {
                     text("").size(1).into()
                 } else {
                     column![
-                        text(self.language.from_library()).size(19),
+                        text(self.language.from_library()).size(SECTION_TITLE),
                         scrollable(row(lib_cards).spacing(10))
                             .direction(scrollable::Direction::Horizontal(slim_bar()))
                             .style(move |t, s| slim_scroll_alpha(t, s, self.scroll_opacity("home")))
@@ -3825,7 +3838,7 @@ impl AppState {
                     text("").size(1).into()
                 } else {
                     column![
-                        text(self.language.recommended_albums()).size(19),
+                        text(self.language.recommended_albums()).size(SECTION_TITLE),
                         scrollable(row(album_cards).spacing(10))
                             .direction(scrollable::Direction::Horizontal(slim_bar()))
                             .style(move |t, s| slim_scroll_alpha(t, s, self.scroll_opacity("home")))
@@ -3848,7 +3861,7 @@ impl AppState {
                                     .map(|t| self.home_song_row("more", t))
                                     .collect();
                                 column![
-                                    text(self.language.more_from(&artist)).size(19),
+                                    text(self.language.more_from(&artist)).size(SECTION_TITLE),
                                     column(rows).spacing(2),
                                 ]
                                 .spacing(10)
@@ -3858,12 +3871,14 @@ impl AppState {
                         None => text("").size(1).into(),
                     };
                 column![
-                    text(self.language.greeting(local_hour())).size(24),
+                    text(self.language.nav_home())
+                        .size(PAGE_TITLE)
+                        .font(bold_font()),
                     quick_section,
                     library_section,
                     albums_section,
                     more_section,
-                    text(self.language.jump_back_in()).size(19),
+                    text(self.language.jump_back_in()).size(SECTION_TITLE),
                     grid,
                     self.made_for_you_section(),
                 ]
@@ -4039,15 +4054,21 @@ impl AppState {
                     column(forgotten).spacing(2).into()
                 };
                 column![
-                    text(self.language.made_for_you()).size(22),
+                    text(self.language.made_for_you())
+                        .size(PAGE_TITLE)
+                        .font(bold_font()),
                     row![
-                        text(self.language.weekly_mix()).size(17).width(Fill),
+                        text(self.language.weekly_mix())
+                            .size(SECTION_TITLE)
+                            .width(Fill),
                         self.play_pill(Message::PlayWeeklyMix),
                     ]
                     .align_y(iced::alignment::Vertical::Center),
                     weekly_section,
                     row![
-                        text(self.language.forgotten()).size(17).width(Fill),
+                        text(self.language.forgotten())
+                            .size(SECTION_TITLE)
+                            .width(Fill),
                         self.play_pill(Message::PlayForgotten),
                     ]
                     .align_y(iced::alignment::Vertical::Center),
@@ -4567,7 +4588,7 @@ impl AppState {
                 let stepper = self.lyrics_provider_stepper(id, false);
                 let content = self.lyrics_content(id, self.content_width());
                 column![
-                    text(title).size(22),
+                    text(title).size(PAGE_TITLE).font(bold_font()),
                     row![
                         self.play_pill(Message::PlayNow(id.clone())),
                         self.mix_pill(
@@ -4719,7 +4740,7 @@ impl AppState {
                 Some(
                     text(self.language.searching_short())
                         .size(11)
-                        .color(tk().accent)
+                        .color(tk().text_muted)
                         .into(),
                 )
             } else if has_query_rows
@@ -5068,7 +5089,7 @@ impl AppState {
                     .spacing(8),
                 )
                 .style(card_bg)
-                .padding(14)
+                .padding(16)
                 .width(menu_w);
                 // Dismiss layer: left-click outside closes. No right-press
                 // handler, so right-clicks pass through: right-clicking
@@ -5204,7 +5225,7 @@ impl AppState {
                     .spacing(8),
                 )
                 .style(card_bg)
-                .padding(14)
+                .padding(16)
                 .width(menu_w);
                 let pl_scrim: iced::Element<'_, Message> =
                     mouse_area(container(text("").size(1)).width(Fill).height(Fill))
@@ -5544,7 +5565,7 @@ impl AppState {
                     .spacing(8),
                 )
                 .style(card_bg)
-                .padding(14)
+                .padding(16)
                 .width(menu_w);
                 let coll_scrim: iced::Element<'_, Message> =
                     mouse_area(container(text("").size(1)).width(Fill).height(Fill))

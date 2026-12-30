@@ -390,16 +390,6 @@ impl Language {
         self.tr("account-not-signed-in")
     }
 
-    // Home greeting for a 24h local hour (same 5/12/18 bounds as before).
-    pub fn greeting(self, hour: u8) -> String {
-        match hour {
-            5..12 => self.tr("greeting-morning"),
-            12..18 => self.tr("greeting-day"),
-            18..23 => self.tr("greeting-evening"),
-            _ => self.tr("greeting-night"),
-        }
-    }
-
     /// Release status filter: only failures surface. Each catalog
     /// lists its own failure words (`failure-markers`, comma separated,
     /// lowercase): every failure message contains one, no info line

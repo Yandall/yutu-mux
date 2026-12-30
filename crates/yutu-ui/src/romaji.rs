@@ -439,7 +439,7 @@ impl AppState {
                 RomajiSetup::Idle => self.language.lyrics_romaji_hint(),
             };
             let note_color = if self.romaji_setup == RomajiSetup::Failed {
-                tk().accent_hover
+                warn_color()
             } else {
                 tk().text_muted
             };
@@ -463,6 +463,7 @@ impl AppState {
                     toggler(self.lyrics_romaji)
                         .label(self.language.lyrics_romaji())
                         .on_toggle(Message::SetLyricsRomaji)
+                        .text_size(13)
                         .style(red_toggle),
                     info,
                 ]
