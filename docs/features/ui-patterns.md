@@ -15,7 +15,7 @@ Design rules for new UI: `ui-design.md`.
   all-caps labels: YouTube Music's own go through `sentence_case`.
 - One selected look: chips use `search_chip`, segmented choices
   `segment` in a `segment_group` (text-colored fill, window-colored
-  label), with the same size and corners in every picker. The Song /
+  label), pill-shaped and the same size in every picker. The Song /
   Video switch has the same shape on dark glass, over the art.
   The accent is for playback, the live song, switches and the main
   button of a dialog, never for status text, pins or plain icons.

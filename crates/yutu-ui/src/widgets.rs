@@ -796,13 +796,16 @@ pub(crate) fn subscribe_button(
     }
 }
 
-/// Padding of one segment, its corner radius and the group's (the
-/// group's 4px padding apart, so the corners nest).
+/// Padding of one segment, the group's around them and the gap between.
 pub(crate) const SEG_PAD: [f32; 2] = [6.0, 10.0];
-pub(crate) const SEG_R: f32 = 10.0;
-pub(crate) const SEG_GROUP_R: f32 = 14.0;
 pub(crate) const SEG_GROUP_PAD: f32 = 4.0;
 pub(crate) const SEG_GAP: f32 = 2.0;
+
+/// Corners of a segment: fully round inside the pill-shaped group, and
+/// nested in it when a theme squares its buttons off.
+pub(crate) fn seg_r() -> f32 {
+    (pill_r() - SEG_GROUP_PAD).max(pill_r().min(4.0))
+}
 
 /// One choice of a segmented picker. Every picker uses it with a
 /// [`pill_label`], inside a [`segment_group`].
@@ -832,7 +835,7 @@ pub(crate) fn seg_group(_: &iced::Theme) -> iced::widget::container::Style {
         border: iced::Border {
             color: tk().outline,
             width: 1.0,
-            radius: card_r(SEG_GROUP_R).into(),
+            radius: pill_r().into(),
         },
         ..Default::default()
     }
@@ -857,7 +860,7 @@ pub(crate) fn seg_button(
                 None
             },
             text_color: if active { tk().window } else { tk().text },
-            border: iced::Border::default().rounded(card_r(SEG_R)),
+            border: iced::Border::default().rounded(seg_r()),
             ..Default::default()
         }
     }

@@ -1191,7 +1191,7 @@ impl AppState {
                 background: Some(iced::Background::Color(crate::np_tabs::faded(
                     VIDEO_CHIP, alpha,
                 ))),
-                border: iced::Border::default().rounded(card_r(SEG_GROUP_R)),
+                border: iced::Border::default().rounded(pill_r()),
                 ..Default::default()
             })
             .into(),
@@ -1782,7 +1782,7 @@ fn switch_segment(
         } else {
             iced::Color { a: 0.8, ..ART_FG }
         },
-        border: iced::Border::default().rounded(card_r(SEG_R)),
+        border: iced::Border::default().rounded(seg_r()),
         ..Default::default()
     }
 }
