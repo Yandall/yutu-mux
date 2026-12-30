@@ -2,7 +2,7 @@
 //! page plus one continuation, 3 items per shelf) and an ignored live
 //! check.
 
-use crate::models::ShelfItemKind;
+use crate::models::{ExploreMore, ExploreTarget, ShelfItemKind};
 use crate::raw_home::parse_home_json;
 
 const FIRST: &str = include_str!("../fixtures/home_feed.json");
@@ -68,6 +68,7 @@ fn signed_in_headers_keep_strapline_art_and_card_artists() {
         "header":{"musicCarouselShelfBasicHeaderRenderer":{
           "title":{"runs":[{"text":"Listen again"}]},
           "strapline":{"runs":[{"text":"Ana"}]},
+          "moreContentButton":{"buttonRenderer":{"text":{"runs":[{"text":"More"}]},"navigationEndpoint":{"browseEndpoint":{"browseId":"FEmusic_listen_again"}}}},
           "thumbnail":{"musicThumbnailRenderer":{"thumbnail":{"thumbnails":[{"url":"https://a/s","width":40},{"url":"https://a/l","width":88}]}}}}},
         "contents":[{"musicTwoRowItemRenderer":{
           "title":{"runs":[{"text":"Song A"}]},
@@ -80,10 +81,21 @@ fn signed_in_headers_keep_strapline_art_and_card_artists() {
     let shelf = &page.shelves[0];
     assert_eq!(shelf.strapline.as_deref(), Some("Ana"));
     assert_eq!(shelf.thumbnail_url.as_deref(), Some("https://a/l"));
+    let more = ExploreTarget::new("FEmusic_listen_again", None).map(ExploreMore::Page);
+    assert!(more.is_some());
+    assert_eq!(shelf.more, more);
     let card = &shelf.cards[0];
     assert_eq!(card.kind, ShelfItemKind::Video);
     assert_eq!(card.id, "vid1");
     assert_eq!(card.artist.as_deref(), Some("Band"));
+}
+
+#[test]
+fn feeds_saved_before_more_still_load() {
+    let old =
+        r#"{"title":"T","strapline":null,"thumbnail_url":null,"cards":[],"songs":[],"rows":4}"#;
+    let shelf: crate::models::HomeShelf = serde_json::from_str(old).expect("old cache");
+    assert_eq!(shelf.more, None);
 }
 
 #[test]

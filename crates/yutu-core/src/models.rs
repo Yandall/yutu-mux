@@ -444,6 +444,10 @@ pub struct HomeShelf {
     pub songs: Vec<Track>,
     /// Song rows per column of a song grid (the server's own count).
     pub rows: u8,
+    /// The full page behind the shelf's "More" button, when YouTube
+    /// Music shows one. `None` on old caches.
+    #[serde(default)]
+    pub more: Option<ExploreMore>,
 }
 
 /// One page of the home feed. The first page carries the chips; each
@@ -458,8 +462,9 @@ pub struct HomePage {
 }
 
 /// Where an Explore button leads: Explore itself, New releases, Charts,
-/// Moods & genres, or one mood (told apart by `params`).
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+/// Moods & genres, or one mood (told apart by `params`). Also the full
+/// page of a home shelf ("Listen again"), which has the same shape.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct ExploreTarget {
     pub browse_id: String,
     pub params: Option<String>,
@@ -475,6 +480,14 @@ impl Default for ExploreTarget {
 }
 
 impl ExploreTarget {
+    /// Full pages of home shelves (signed-in sessions only).
+    const HOME_PAGES: [&'static str; 2] = ["FEmusic_listen_again", "FEmusic_mixed_for_you"];
+
+    /// The full page of a home shelf, not part of Explore.
+    pub fn is_home_page(&self) -> bool {
+        Self::HOME_PAGES.contains(&self.browse_id.as_str())
+    }
+
     /// `None` when `browse_id` is not one of the Explore pages.
     pub fn new(browse_id: &str, params: Option<String>) -> Option<Self> {
         const PAGES: [&str; 4] = [
@@ -485,6 +498,7 @@ impl ExploreTarget {
         ];
         PAGES
             .iter()
+            .chain(&Self::HOME_PAGES)
             .any(|p| browse_id.starts_with(p))
             .then(|| Self {
                 browse_id: browse_id.to_string(),
@@ -504,7 +518,7 @@ pub struct ExploreLink {
 }
 
 /// What a section's "More" opens.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ExploreMore {
     Page(ExploreTarget),
     /// The full list as a playlist (charts), id without `VL`.

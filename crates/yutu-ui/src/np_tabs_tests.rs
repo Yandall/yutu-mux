@@ -243,6 +243,7 @@ fn related_songs_land_in_the_catalog_and_play() {
             cards: Vec::new(),
             songs: vec![track("kickBack001", "KICK BACK")],
             rows: 4,
+            more: None,
         }]),
     }));
     assert!(s.catalog.contains_key("kickBack001"));

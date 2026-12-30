@@ -50,7 +50,12 @@ impl AppState {
     }
 
     pub(crate) fn is_nav(&self, route: &Route) -> bool {
-        std::mem::discriminant(&self.route) == std::mem::discriminant(route)
+        // The full page of a home shelf belongs to Home.
+        let open = match &self.route {
+            Route::Explore(t) if t.is_home_page() => &Route::Home,
+            open => open,
+        };
+        std::mem::discriminant(open) == std::mem::discriminant(route)
     }
 
     /// One compact track row: green play, title/artist, heart. All other

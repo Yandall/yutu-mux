@@ -1293,6 +1293,18 @@ pub enum Message {
     /// size: records its geometry for the drag edge auto-scroll, then
     /// handles the offset like [`Message::Scrolled`].
     ScrolledView(&'static str, ScrollView),
+    /// A sideways strip moved or changed size; `fade` is its scrollbar
+    /// fade key.
+    StripScrolled {
+        id: String,
+        fade: &'static str,
+        pos: crate::strips::StripPos,
+    },
+    /// Arrow button of a strip: one page along.
+    StripPage {
+        id: String,
+        next: bool,
+    },
     DragEnd,
     /// Right-panel row hover: highlight + drag-target tracking.
     PanelHover(usize),

@@ -1328,6 +1328,7 @@ impl AppState {
             || self.pl_search_expand != self.pl_search_expand_target()
             || self.drag_gap != self.drag_gap_target()
             || self.scroll_fading()
+            || !self.strip_glides.is_empty()
             || self.spinner_running()
             || self.pending.is_some()
             || self.lyrics_gliding()

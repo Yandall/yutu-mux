@@ -15,6 +15,7 @@
 #[allow(unused_imports)]
 use super::*;
 use crate::home_feed::{HOME_FEED_RETRY, HOME_FEED_TTL};
+use crate::strips::{Strip, STRIP_HEAD_H};
 use std::collections::HashMap;
 use std::time::Instant;
 use yutu_core::{
@@ -224,18 +225,39 @@ impl AppState {
                 }
                 ExploreItems::Links(_) => {}
             }
-            if let Some(ExploreMore::Playlist(id)) = &section.more {
-                self.remote_playlist_meta
-                    .entry(id.clone())
-                    .or_insert_with(|| yutu_core::PlaylistHit {
-                        id: id.clone(),
-                        title: section.title.clone(),
-                        author: String::new(),
-                        detail: String::new(),
-                        thumbnail_url: None,
-                    });
-            }
+            self.register_more(section.more.as_ref(), &section.title);
         }
+    }
+
+    /// A playlist behind a shelf's "More" opens under the shelf's title.
+    pub(crate) fn register_more(&mut self, more: Option<&ExploreMore>, title: &str) {
+        if let Some(ExploreMore::Playlist(id)) = more {
+            self.remote_playlist_meta
+                .entry(id.clone())
+                .or_insert_with(|| yutu_core::PlaylistHit {
+                    id: id.clone(),
+                    title: title.to_string(),
+                    author: String::new(),
+                    detail: String::new(),
+                    thumbnail_url: None,
+                });
+        }
+    }
+
+    pub(crate) fn explore_strip_id(target: &ExploreTarget, index: usize) -> String {
+        let params = target.params.as_deref().unwrap_or("");
+        format!("{}-{params}-{index}", target.browse_id)
+    }
+
+    /// Title of a page the server left unnamed: the home shelf that
+    /// leads there, else Explore itself.
+    fn explore_fallback_title(&self, target: &ExploreTarget) -> String {
+        self.home_feed
+            .page
+            .shelves
+            .iter()
+            .find(|s| matches!(&s.more, Some(ExploreMore::Page(t)) if t == target))
+            .map_or_else(|| self.language.nav_explore(), |s| s.title.clone())
     }
 
     /// Songs of the page in screen order (ctl `state`).
@@ -263,7 +285,7 @@ impl AppState {
                 .is_some_and(|(t, _)| t == target)
     }
 
-    fn explore_more_message(more: &ExploreMore) -> Message {
+    pub(crate) fn explore_more_message(more: &ExploreMore) -> Message {
         match more {
             ExploreMore::Page(t) => Message::Navigate(Route::Explore(t.clone())),
             ExploreMore::Playlist(id) => Message::OpenSearchPlaylist(id.clone()),
@@ -283,44 +305,54 @@ impl AppState {
                 .into();
         };
         let title = if page.title.is_empty() {
-            self.language.nav_explore()
+            self.explore_fallback_title(target)
         } else {
             page.title.clone()
         };
         let mut sections: Vec<iced::Element<'_, Message>> =
             vec![text(title).size(PAGE_TITLE).font(bold_font()).into()];
         for (i, section) in page.sections.iter().enumerate() {
-            let body = self.explore_section(section, i);
+            let (strip, body) = self.explore_section(section, Self::explore_strip_id(target, i), i);
             sections.push(if section.title.is_empty() {
                 body
             } else {
                 let more = section.more.as_ref().map(Self::explore_more_message);
-                column![self.shelf_header(&section.title, more), body]
-                    .spacing(TITLE_GAP)
-                    .into()
+                column![
+                    self.shelf_header(&section.title, more, strip.as_ref()),
+                    body
+                ]
+                .spacing(TITLE_GAP)
+                .into()
             });
         }
         column(sections).spacing(SECTION_GAP).into()
     }
 
+    /// A section's items, and the strip they make unless they wrap.
     fn explore_section<'a>(
         &'a self,
         section: &'a ExploreSection,
+        id: String,
         index: usize,
-    ) -> iced::Element<'a, Message> {
+    ) -> (Option<Strip>, iced::Element<'a, Message>) {
         let rows = usize::from(section.rows.max(1));
         match &section.items {
-            ExploreItems::Links(links) if Self::links_are_tiles(links) => self.explore_tiles(links),
+            ExploreItems::Links(links) if Self::links_are_tiles(links) => {
+                (None, self.explore_tiles(links))
+            }
             ExploreItems::Links(links) if section.grid => {
                 let (_, w) = self.explore_link_grid();
-                iced::widget::Row::with_children(links.iter().map(|l| Self::explore_link(l, w)))
-                    .spacing(LINK_GAP)
-                    .width(iced::Fill)
-                    .wrap()
-                    .vertical_spacing(LINK_GAP)
-                    .into()
+                let grid = iced::widget::Row::with_children(
+                    links.iter().map(|l| Self::explore_link(l, w)),
+                )
+                .spacing(LINK_GAP)
+                .width(iced::Fill)
+                .wrap()
+                .vertical_spacing(LINK_GAP);
+                (None, grid.into())
             }
             ExploreItems::Links(links) => self.explore_columns(
+                id,
                 links
                     .iter()
                     .map(|l| Self::explore_link(l, LINK_W))
@@ -333,14 +365,15 @@ impl AppState {
             ExploreItems::Cards(cards) => {
                 let cards: Vec<_> = cards.iter().map(|c| self.shelf_card(c, "")).collect();
                 if section.grid {
-                    Self::card_strip(cards)
+                    (None, Self::card_strip(cards))
                 } else {
-                    self.explore_columns(cards, 1, HOME_CARD_W, 10.0, HOME_CARD_H)
+                    self.explore_columns(id, cards, 1, HOME_CARD_W, 10.0, HOME_CARD_H)
                 }
             }
             ExploreItems::Songs(songs) => {
                 let scope = format!("explore-{index}");
                 self.explore_ranked(
+                    id,
                     songs
                         .iter()
                         .filter(|s| !self.hides_track(&s.item))
@@ -350,6 +383,7 @@ impl AppState {
                 )
             }
             ExploreItems::Artists(artists) => self.explore_ranked(
+                id,
                 artists
                     .iter()
                     .map(|a| Self::with_rank(a, self.explore_artist_row(&a.item)))
@@ -372,22 +406,24 @@ impl AppState {
 
     fn explore_ranked<'a>(
         &'a self,
+        id: String,
         items: Vec<iced::Element<'a, Message>>,
         rows: usize,
-    ) -> iced::Element<'a, Message> {
-        self.explore_columns(items, rows, self.explore_row_col_w(), 2.0, TRACK_ROW_H)
+    ) -> (Option<Strip>, iced::Element<'a, Message>) {
+        self.explore_columns(id, items, rows, self.explore_row_col_w(), 2.0, TRACK_ROW_H)
     }
 
     /// Items in columns of `rows`, scrolling sideways.
     fn explore_columns<'a>(
         &'a self,
+        id: String,
         items: Vec<iced::Element<'a, Message>>,
         rows: usize,
         col_w: f32,
         gap: f32,
         item_h: f32,
-    ) -> iced::Element<'a, Message> {
-        use iced::widget::{column, row, scrollable};
+    ) -> (Option<Strip>, iced::Element<'a, Message>) {
+        use iced::widget::column;
         let height = Self::strip_h(items.len(), rows, gap, item_h);
         let mut cols = Vec::new();
         let mut items = items.into_iter().peekable();
@@ -399,13 +435,17 @@ impl AppState {
                     .into(),
             );
         }
-        scrollable(row(cols).spacing(gap.max(LINK_GAP)))
-            .direction(scrollable::Direction::Horizontal(slim_bar()))
-            .style(move |t, s| slim_scroll_alpha(t, s, self.scroll_opacity(STRIP_KEY)))
-            .on_scroll(|v| Message::Scrolled(STRIP_KEY, v.absolute_offset().x))
-            .width(iced::Fill)
-            .height(iced::Length::Fixed(height))
-            .into()
+        let strip = Strip {
+            id,
+            fade: STRIP_KEY,
+            count: cols.len(),
+            item_w: col_w,
+            gap: gap.max(LINK_GAP),
+            height,
+            view_w: self.content_width(),
+        };
+        let view = self.strip_view(&strip, cols);
+        (Some(strip), view)
     }
 
     fn strip_h(items: usize, rows: usize, gap: f32, item_h: f32) -> f32 {
@@ -567,7 +607,7 @@ impl AppState {
         let mut slots = Vec::new();
         for section in &page.sections {
             if !section.title.is_empty() {
-                y += Self::text_h(19.0) + TITLE_GAP;
+                y += STRIP_HEAD_H + TITLE_GAP;
             }
             let rows = usize::from(section.rows.max(1));
             let mut rows_h = |urls: Vec<Option<String>>| {

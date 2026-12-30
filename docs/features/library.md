@@ -71,6 +71,11 @@ History, imports, search, home feed, playlist sync, explicit songs, info dialogs
   and paints at boot. The local shelves stay as the fallback (offline
   builds, never fetched); the feed has no local rows (Made for you,
   and its Discovery link, live only in the local Home).
+  A shelf's "More" (`HomeShelf::more`, only when the server sends the
+  button) opens a playlist or an Explore-shaped page: "Listen again"
+  and "Mixed for you" (`ExploreTarget::is_home_page`, signed in only)
+  render as Explore pages but light Home in the sidebar. Unknown
+  targets show no button.
   A fresh sign-in reloads it once the session is saved (the first
   import stage; a fetch between the window closing and then is still
   the signed-out feed), at once on Home, else on the next visit.

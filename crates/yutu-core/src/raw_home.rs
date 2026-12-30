@@ -162,6 +162,9 @@ pub(crate) fn parse_section(section: &Value) -> Option<HomeShelf> {
     let thumbnail_url = header
         .pointer("/thumbnail/musicThumbnailRenderer/thumbnail/thumbnails")
         .and_then(largest_thumb);
+    let more = header
+        .pointer("/moreContentButton/buttonRenderer/navigationEndpoint/browseEndpoint")
+        .and_then(crate::raw_explore::parse_more);
     let items = shelf.get("contents").and_then(Value::as_array)?;
     let cards: Vec<_> = items
         .iter()
@@ -191,6 +194,7 @@ pub(crate) fn parse_section(section: &Value) -> Option<HomeShelf> {
         cards,
         songs,
         rows,
+        more,
     })
 }
 

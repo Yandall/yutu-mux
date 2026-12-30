@@ -37,6 +37,14 @@ App-wide visual rules and the Iced gaps we work around. Read before changing thi
   (`banner_crop`, source size from the URL), name over a bottom fade,
   actions below it.
 
+- Sideways strips (`strips.rs`): every one goes through `strip_view`,
+  its title row through `strip_controls` (or `shelf_header`), fed the
+  same `Strip`. Round arrows show only when the items overflow, go
+  muted at the end they point to, and move one page, landing on a
+  whole item (a slide of the animation length, a jump with animations
+  off). The strip id names page and shelf: iced keeps scroll offsets by
+  position, so `Keyed` drops them when the id changes.
+
 ## Iced 0.14 notes
 
 - Right-click: `mouse_area.on_right_press` + cursor tracking + frozen menu

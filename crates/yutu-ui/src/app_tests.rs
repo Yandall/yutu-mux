@@ -11130,6 +11130,7 @@ fn layout_snapshots() {
                         cards,
                         songs,
                         rows: 4,
+                        more: None,
                     };
                     let albums = (0..8)
                         .map(|i| {
@@ -11168,21 +11169,25 @@ fn layout_snapshots() {
                             ),
                             // Song cards: the live song (t2) shows the
                             // visualizer on its art.
-                            shelf(
-                                "Listen again",
-                                None,
-                                (0..6)
-                                    .map(|i| {
-                                        card(
-                                            ShelfItemKind::Video,
-                                            &format!("t{i}"),
-                                            &format!("Song title number {i}"),
-                                            "Song \u{b7} Queen",
-                                        )
-                                    })
-                                    .collect(),
-                                Vec::new(),
-                            ),
+                            HomeShelf {
+                                more: yutu_core::ExploreTarget::new("FEmusic_listen_again", None)
+                                    .map(yutu_core::ExploreMore::Page),
+                                ..shelf(
+                                    "Listen again",
+                                    None,
+                                    (0..6)
+                                        .map(|i| {
+                                            card(
+                                                ShelfItemKind::Video,
+                                                &format!("t{i}"),
+                                                &format!("Song title number {i}"),
+                                                "Song \u{b7} Queen",
+                                            )
+                                        })
+                                        .collect(),
+                                    Vec::new(),
+                                )
+                            },
                             HomeShelf {
                                 thumbnail_url: Some("https://example.invalid/queen.jpg".into()),
                                 ..shelf("Queen", Some("SIMILAR TO"), albums, Vec::new())
@@ -11869,6 +11874,7 @@ fn layout_snapshots() {
                             cards: Vec::new(),
                             songs: tracks.clone(),
                             rows: 4,
+                            more: None,
                         }]));
                 }
                 "favorites" => {

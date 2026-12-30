@@ -18,6 +18,7 @@
 
 #[allow(unused_imports)]
 use super::*;
+use crate::strips::{strip_title, Strip, HOME_STRIP_KEY, STRIP_HEAD_H};
 use std::time::{Duration, Instant};
 use yutu_core::{HomePage, HomeShelf, LibraryStore, Track};
 
@@ -31,8 +32,6 @@ pub(crate) const HOME_FEED_MAX_PAGES: u8 = 8;
 pub(crate) const HOME_FEED_PREF: &str = "home_feed";
 /// Width of one song column in a song shelf.
 const SONG_COL_W: f32 = 340.0;
-/// Scroll key of the horizontal strips (fade only).
-const STRIP_KEY: &str = "home-strip";
 /// Gap between shelves.
 const SHELF_GAP: f32 = 18.0;
 /// Header art (the artist of "Similar to") beside a shelf title.
@@ -235,7 +234,12 @@ impl AppState {
         }
         for shelf in shelves {
             self.register_shelf_items(&shelf.cards, "");
+            self.register_more(shelf.more.as_ref(), &shelf.title);
         }
+    }
+
+    pub(crate) fn home_strip_id(index: usize) -> String {
+        format!("home-feed-{index}")
     }
 
     /// Pick a mood chip (picking the selected one goes back to the
@@ -346,12 +350,13 @@ impl AppState {
         )
     }
 
-    /// Shelf header: optional art, the strapline over the title, and a
-    /// play pill for song shelves.
+    /// Shelf header: optional art, the strapline over the title, a play
+    /// pill for song shelves, "More" and the arrows.
     fn home_shelf_header<'a>(
         &'a self,
         shelf: &'a HomeShelf,
         index: usize,
+        strip: &Strip,
     ) -> iced::Element<'a, Message> {
         use iced::widget::{column, row, text};
         use iced::Fill;
@@ -366,9 +371,13 @@ impl AppState {
         if let Some(url) = &shelf.thumbnail_url {
             line = line.push(self.artist_art(Some(url.as_str()), HEADER_ART));
         }
-        line = line.push(titles);
+        line = line.push(strip_title(titles));
         if !shelf.songs.is_empty() {
             line = line.push(self.play_pill(Message::PlayHomeShelf(index)));
+        }
+        let more = shelf.more.as_ref().map(Self::explore_more_message);
+        if let Some(controls) = self.strip_controls(Some(strip), more) {
+            line = line.push(controls);
         }
         line.into()
     }
@@ -384,7 +393,7 @@ impl AppState {
             text_h.max(if shelf.thumbnail_url.is_some() {
                 HEADER_ART
             } else {
-                0.0
+                STRIP_HEAD_H
             })
         } else {
             text_h.max(PILL_H)
@@ -397,14 +406,14 @@ impl AppState {
         SONG_COL_W.min(self.content_width().max(200.0))
     }
 
-    /// One song shelf: columns of `rows` rows scrolling sideways.
+    /// One song shelf: columns of `rows` rows scrolling sideways, and
+    /// the strip they make.
     fn home_song_grid<'a>(
         &'a self,
         shelf: &'a HomeShelf,
         index: usize,
-    ) -> iced::Element<'a, Message> {
-        use iced::widget::{column, row, scrollable};
-        use iced::Fill;
+    ) -> (Strip, iced::Element<'a, Message>) {
+        use iced::widget::column;
         let rows = usize::from(shelf.rows.max(1));
         let scope = format!("home-feed-{index}");
         let col_w = self.home_song_col_w();
@@ -423,21 +432,23 @@ impl AppState {
                     .into()
             })
             .collect();
-        let height = rows.min(shown.len()) as f32 * ROW_PITCH + HOME_STRIP_GAP;
-        scrollable(row(cols).spacing(8))
-            .direction(scrollable::Direction::Horizontal(slim_bar()))
-            .style(move |t, s| slim_scroll_alpha(t, s, self.scroll_opacity(STRIP_KEY)))
-            .on_scroll(|v| Message::Scrolled(STRIP_KEY, v.absolute_offset().x))
-            .width(Fill)
-            .height(iced::Length::Fixed(height))
-            .into()
+        let strip = Strip {
+            id: Self::home_strip_id(index),
+            fade: HOME_STRIP_KEY,
+            count: cols.len(),
+            item_w: col_w,
+            gap: 8.0,
+            height: rows.min(shown.len()) as f32 * ROW_PITCH + HOME_STRIP_GAP,
+            view_w: self.content_width(),
+        };
+        let view = self.strip_view(&strip, cols);
+        (strip, view)
     }
 
     /// The YouTube Music home: chips, then every shelf in server order.
     /// `None` while there is no feed, so Home keeps its local view.
     pub(crate) fn home_feed_view(&self) -> Option<iced::Element<'_, Message>> {
-        use iced::widget::{column, row, scrollable};
-        use iced::Fill;
+        use iced::widget::column;
         if !self.home_feed_showing() {
             return None;
         }
@@ -450,24 +461,20 @@ impl AppState {
             return Some(column(sections).spacing(SHELF_GAP).into());
         }
         for (i, shelf) in self.home_feed.page.shelves.iter().enumerate() {
-            let body: iced::Element<'_, Message> = if shelf.songs.is_empty() {
+            let (strip, body) = if shelf.songs.is_empty() {
                 let cards: Vec<iced::Element<'_, Message>> = shelf
                     .cards
                     .iter()
                     .map(|item| self.shelf_card(item, ""))
                     .collect();
-                scrollable(row(cards).spacing(10))
-                    .direction(scrollable::Direction::Horizontal(slim_bar()))
-                    .style(move |t, s| slim_scroll_alpha(t, s, self.scroll_opacity(STRIP_KEY)))
-                    .on_scroll(|v| Message::Scrolled(STRIP_KEY, v.absolute_offset().x))
-                    .width(Fill)
-                    .height(iced::Length::Fixed(HOME_CARD_H + HOME_STRIP_GAP))
-                    .into()
+                let strip = self.card_strip_of(Self::home_strip_id(i), HOME_STRIP_KEY, cards.len());
+                let view = self.strip_view(&strip, cards);
+                (strip, view)
             } else {
                 self.home_song_grid(shelf, i)
             };
             sections.push(
-                column![self.home_shelf_header(shelf, i), body]
+                column![self.home_shelf_header(shelf, i, &strip), body]
                     .spacing(10)
                     .into(),
             );

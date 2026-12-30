@@ -55,6 +55,7 @@ fn song_shelf(title: &str, ids: &[&str]) -> HomeShelf {
         cards: Vec::new(),
         songs: ids.iter().map(|id| song(id)).collect(),
         rows: 4,
+        more: None,
     }
 }
 
@@ -66,6 +67,7 @@ fn card_shelf(title: &str, cards: Vec<ShelfItem>) -> HomeShelf {
         cards,
         songs: Vec::new(),
         rows: 4,
+        more: None,
     }
 }
 

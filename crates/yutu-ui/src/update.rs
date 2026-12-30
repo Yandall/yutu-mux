@@ -2367,6 +2367,10 @@ impl AppState {
                 // Drag edge auto-scroll runs whatever the animation
                 // setting (an accessibility aid, not decoration).
                 let edge = self.drag_edge_scroll_task();
+                let edge = match (edge, self.step_strips(std::time::Instant::now())) {
+                    (Some(a), Some(b)) => Some(iced::Task::batch([a, b])),
+                    (a, b) => a.or(b),
+                };
                 self.tick_pending(std::time::Instant::now());
                 self.step_download_hold();
                 if self.accent_glide.is_some() {
@@ -2587,6 +2591,11 @@ impl AppState {
                 self.scroll_views.insert(key, view);
                 return self.update(Message::Scrolled(key, view.offset_y));
             }
+            Message::StripScrolled { id, fade, pos } => {
+                self.strips.insert(id, pos);
+                return self.update(Message::Scrolled(fade, pos.x));
+            }
+            Message::StripPage { id, next } => return self.page_strip(id, next),
             Message::Scrolled(key, y) => {
                 self.lit_scroll(key);
                 self.scroll_offsets.insert(key, y.max(0.0));

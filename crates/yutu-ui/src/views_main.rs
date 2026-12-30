@@ -3642,6 +3642,14 @@ impl AppState {
                 .unwrap_or_else(|| text("").size(1).into()),
             Route::Home => {
                 let picks: Vec<Track> = self.home_pick_tracks();
+                let home_strip = |index, count| {
+                    self.card_strip_of(
+                        Self::local_home_strip_id(index),
+                        crate::strips::HOME_STRIP_KEY,
+                        count,
+                    )
+                };
+                let grid_strip = home_strip(2, picks.len());
                 let grid: iced::Element<'_, Message> = if picks.is_empty() {
                     column![
                         text(self.language.home_empty_hint()).color(tk().text_muted),
@@ -3695,13 +3703,7 @@ impl AppState {
                             .into()
                         })
                         .collect();
-                    scrollable(row(cards).spacing(10))
-                        .direction(scrollable::Direction::Horizontal(slim_bar()))
-                        .style(move |t, s| slim_scroll_alpha(t, s, self.scroll_opacity("home")))
-                        .on_scroll(|v| Message::Scrolled("home", v.absolute_offset().y))
-                        .width(Fill)
-                        .height(iced::Length::Fixed(HOME_CARD_H + HOME_STRIP_GAP))
-                        .into()
+                    self.strip_view(&grid_strip, cards)
                 };
                 // Bottom breathing room: the floating scrollbar sits on
                 // the strip's bottom edge, clear of the next section.
@@ -3783,14 +3785,10 @@ impl AppState {
                 let library_section: iced::Element<'_, Message> = if lib_cards.is_empty() {
                     text("").size(1).into()
                 } else {
+                    let strip = home_strip(0, lib_cards.len());
                     column![
-                        text(self.language.from_library()).size(19),
-                        scrollable(row(lib_cards).spacing(10))
-                            .direction(scrollable::Direction::Horizontal(slim_bar()))
-                            .style(move |t, s| slim_scroll_alpha(t, s, self.scroll_opacity("home")))
-                            .on_scroll(|v| Message::Scrolled("home", v.absolute_offset().y))
-                            .width(Fill)
-                            .height(iced::Length::Fixed(HOME_CARD_H + HOME_STRIP_GAP)),
+                        self.shelf_header(&self.language.from_library(), None, Some(&strip)),
+                        self.strip_view(&strip, lib_cards),
                     ]
                     .spacing(10)
                     .into()
@@ -3824,14 +3822,10 @@ impl AppState {
                 let albums_section: iced::Element<'_, Message> = if album_cards.is_empty() {
                     text("").size(1).into()
                 } else {
+                    let strip = home_strip(1, album_cards.len());
                     column![
-                        text(self.language.recommended_albums()).size(19),
-                        scrollable(row(album_cards).spacing(10))
-                            .direction(scrollable::Direction::Horizontal(slim_bar()))
-                            .style(move |t, s| slim_scroll_alpha(t, s, self.scroll_opacity("home")))
-                            .on_scroll(|v| Message::Scrolled("home", v.absolute_offset().y))
-                            .width(Fill)
-                            .height(iced::Length::Fixed(HOME_CARD_H + HOME_STRIP_GAP)),
+                        self.shelf_header(&self.language.recommended_albums(), None, Some(&strip)),
+                        self.strip_view(&strip, album_cards),
                     ]
                     .spacing(10)
                     .into()
@@ -3863,7 +3857,7 @@ impl AppState {
                     library_section,
                     albums_section,
                     more_section,
-                    text(self.language.jump_back_in()).size(19),
+                    self.shelf_header(&self.language.jump_back_in(), None, Some(&grid_strip)),
                     grid,
                     self.made_for_you_section(),
                 ]

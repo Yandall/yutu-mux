@@ -5,6 +5,7 @@
 
 #[allow(unused_imports)]
 use super::*;
+use crate::strips::{strip_title, Strip, STRIP_HEAD_H};
 use yutu_core::{ShelfItem, ShelfItemKind};
 
 /// Scroll key of the horizontal strips (fade only: the body scroll
@@ -204,28 +205,27 @@ impl AppState {
     }
 
     /// Shelf title row: the title, plus the "More" pill when the shelf
-    /// has a full page the app can open.
+    /// has a full page the app can open and the arrows of its `strip`
+    /// (`None`: a grid). `STRIP_HEAD_H` tall with or without them.
     pub(crate) fn shelf_header<'a>(
         &self,
         title: &str,
         more: Option<Message>,
+        strip: Option<&Strip>,
     ) -> iced::Element<'a, Message> {
-        use iced::widget::{button, row, text};
-        use iced::Fill;
-        let title = text(title.to_string()).size(19).width(Fill);
-        match more {
-            Some(msg) => row![
-                title,
-                button(btn_text(self.language.shelf_more(), 12))
-                    .style(ghost_button)
-                    .on_press(msg)
-                    .padding([6, 14]),
-            ]
+        use iced::widget::{row, text};
+        let title = text(title.to_string()).size(19).width(iced::Fill);
+        let mut line = row![strip_title(title)]
             .spacing(8)
-            .align_y(iced::alignment::Vertical::Center)
-            .into(),
-            None => title.into(),
+            .align_y(iced::alignment::Vertical::Center);
+        if let Some(controls) = self.strip_controls(strip, more) {
+            line = line.push(controls);
         }
+        line.into()
+    }
+
+    pub(crate) fn artist_strip_id(channel: &str, shelf: usize) -> String {
+        format!("artist-{channel}-{shelf}")
     }
 
     /// Artist page Popular section: the heading row carries "Show all"
@@ -265,8 +265,7 @@ impl AppState {
     /// horizontal card strip (like Home). `None` until the page lands,
     /// so the caller keeps its local fallback.
     pub(crate) fn artist_shelves_view(&self, route_id: &str) -> Option<iced::Element<'_, Message>> {
-        use iced::widget::{column, row, scrollable};
-        use iced::Fill;
+        use iced::widget::column;
         let channel = self.artist_channel_id(route_id)?;
         let page = self.artist_pages.get(&channel)?;
         let sections: Vec<iced::Element<'_, Message>> = page
@@ -283,14 +282,11 @@ impl AppState {
                     channel: channel.clone(),
                     shelf: i,
                 });
+                let strip =
+                    self.card_strip_of(Self::artist_strip_id(&channel, i), STRIP_KEY, cards.len());
                 column![
-                    self.shelf_header(&shelf.title, more),
-                    scrollable(row(cards).spacing(10))
-                        .direction(scrollable::Direction::Horizontal(slim_bar()))
-                        .style(move |t, s| slim_scroll_alpha(t, s, self.scroll_opacity(STRIP_KEY)))
-                        .on_scroll(|v| Message::Scrolled(STRIP_KEY, v.absolute_offset().x))
-                        .width(Fill)
-                        .height(iced::Length::Fixed(HOME_CARD_H + HOME_STRIP_GAP)),
+                    self.shelf_header(&shelf.title, more, Some(&strip)),
+                    self.strip_view(&strip, cards),
                 ]
                 .spacing(10)
                 .into()
@@ -445,7 +441,7 @@ impl AppState {
         let mut y = y0;
         let mut slots = Vec::new();
         for shelf in &page.shelves {
-            y += Self::text_h(19.0) + 10.0;
+            y += STRIP_HEAD_H + 10.0;
             slots.extend(shelf.items.iter().filter_map(|i| {
                 i.thumbnail_url
                     .as_deref()
