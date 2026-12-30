@@ -503,36 +503,30 @@ impl AppState {
 
     /// "Continue from your other device?": scrim/Esc is Not now.
     pub(crate) fn queue_offer_dialog(&self) -> Option<iced::Element<'_, Message>> {
-        use iced::widget::{button, column, container, text};
+        use iced::widget::{column, container, text};
         let queue = self.cloud.link.offer.as_ref()?;
         let song = queue.tracks.get(queue.index)?;
         let answer = |go| Message::CloudQueue(CloudQueueMsg::Answer(go));
         let card: iced::Element<'_, Message> = container(
             column![
-                text(self.language.queue_offer_title()).size(SECTION_TITLE),
-                text(format!("{} · {}", song.title, song.artist))
-                    .size(12)
-                    .color(tk().text_muted),
-                iced::widget::row![
-                    button(pill_label(self.language.queue_offer_continue()))
-                        .style(accent_button)
-                        .on_press(answer(true))
-                        .padding([12, 16])
-                        .height(iced::Length::Fixed(PILL_H)),
-                    button(pill_label(self.language.queue_offer_dismiss()))
-                        .style(ghost_button)
-                        .on_press(answer(false))
-                        .padding([12, 16])
-                        .height(iced::Length::Fixed(PILL_H)),
+                column![
+                    text(self.language.queue_offer_title()).size(SECTION_TITLE),
+                    text(format!("{} · {}", song.title, song.artist))
+                        .size(12)
+                        .color(tk().text_muted),
                 ]
-                .spacing(8)
-                .wrap()
-                .vertical_spacing(8),
+                .spacing(8),
+                dialog_actions(vec![
+                    dialog_button(self.language.queue_offer_dismiss(), ghost_button)
+                        .on_press(answer(false)),
+                    dialog_button(self.language.queue_offer_continue(), accent_button)
+                        .on_press(answer(true)),
+                ]),
             ]
-            .spacing(8),
+            .spacing(16),
         )
         .style(card_bg)
-        .padding(16)
+        .padding(20)
         .width(400)
         .into();
         Some(self.modal_frame(card, answer(false)))
