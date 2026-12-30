@@ -132,13 +132,7 @@ playlist-imported-swapped = Импортирован плейлист { $title }
 
 ## Home
 
-quick-picks = Быстрый выбор
-from-library = Из вашей библиотеки
-recommended-albums = Рекомендуемые альбомы
-more-from = Ещё от исполнителя { $artist }
-jump-back-in = Слушать снова
 made-for-you = Для вас
-discovery-link = Открытия
 weekly-mix = Микс недели
 forgotten = Забытые любимые треки
 track-count =
@@ -155,20 +149,10 @@ playlist-sub =
         [many] Плейлист · { $n } песен
        *[other] Плейлист · { $n } песни
     }
-home-empty-hint = Здесь появятся недавно прослушанные треки
-home-empty-hint2 = Начните вводить запрос в строке поиска выше: результаты появляются по мере ввода
-home-album-sub =
-    { $n ->
-        [one] Альбом · { $artist } · { $n } трек
-        [few] Альбом · { $artist } · { $n } трека
-        [many] Альбом · { $artist } · { $n } треков
-       *[other] Альбом · { $artist } · { $n } трека
-    }
 discovery-hint-play = Сначала послушайте музыку и отметьте понравившиеся треки
 discovery-hint-like = Отметьте понравившуюся музыку, чтобы заполнить этот раздел
 weekly-empty = Микс недели: нечего добавить в очередь
 forgotten-empty = Забытые любимые треки: нечего добавить в очередь
-quick-empty = Быстрый выбор: пока нечего добавить в очередь
 
 ## Search page
 
@@ -257,8 +241,6 @@ album-song-meta-year =
     }
 playlist-not-found = Плейлист не найден: { $id }
 playlist-not-found-plain = Плейлист не найден
-album-not-cached = Альбома { $album } больше нет в кеше
-album-gone = Этого альбома больше нет в кеше
 section-empty = Здесь пока ничего нет
 
 ## Lyrics & radio pages
@@ -392,7 +374,7 @@ playlist-sync-stopped = Плейлист { $title } теперь хранитс�
 upload-needs-signin = Ошибка загрузки: сначала войдите в аккаунт
 uploading-playlist = Загрузка плейлиста { $title } в YouTube Music…
 enable-scrobbling = Включить скробблинг
-scrobble-lb-placeholder = Токен ListenBrainz
+scrobble-lb-token = Токен ListenBrainz
 
 ## Settings
 

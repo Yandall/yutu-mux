@@ -1714,44 +1714,6 @@ impl AppState {
                     return task;
                 }
             }
-            Message::PlayQuickPicks => {
-                let tracks = self.quick_pick_tracks(8);
-                if tracks.is_empty() {
-                    self.status = self.language.quick_empty();
-                } else {
-                    let task = self.queue_many(tracks, self.language.quick_picks());
-                    self.publish_mpris();
-                    return task;
-                }
-            }
-            Message::PlayHomeAlbum { album, artist } => {
-                return self.home_album_action(album, artist, AlbumIntent::Play);
-            }
-            Message::OpenHomeAlbumMenu { album, artist } => {
-                self.open_coll_for(CollectionMenu::HomeAlbum {
-                    album: album.clone(),
-                    artist: artist.clone(),
-                });
-                if self.coll_menu.is_none() {
-                    return iced::Task::none();
-                }
-                // Fetch the real tracklist now (the card knows only the
-                // cached songs), so the actions usually run at once.
-                let mut tasks = self.album_fetch_tasks(&Self::album_route(&album, &artist));
-                // Same hero-header contract as playlist menus: warm
-                // the first track's hero so the menu never
-                // placeholders for its lifetime.
-                tasks.extend(
-                    self.home_album_tracks(&album, &artist)
-                        .first()
-                        .and_then(|t| self.find_track(&t.id))
-                        .and_then(|t| self.large_art_task(&t)),
-                );
-                return iced::Task::batch(tasks);
-            }
-            Message::QueueHomeAlbum { album, artist } => {
-                return self.home_album_action(album, artist, AlbumIntent::Queue);
-            }
             Message::QueueAlbum(id) => {
                 self.close_menu();
                 self.show_suggest = false;
@@ -1763,9 +1725,6 @@ impl AppState {
                     return iced::Task::none();
                 }
                 return self.append_tracks(tracks, &label);
-            }
-            Message::ShuffleHomeAlbum { album, artist } => {
-                return self.home_album_action(album, artist, AlbumIntent::Shuffle);
             }
             Message::PlayNow(id) => {
                 self.close_menu();
@@ -3563,9 +3522,6 @@ impl AppState {
                         }
                     }
                 }
-                // A home album action waiting on this list runs now
-                // (the cached songs stand in when the fetch failed).
-                tasks.extend(self.settle_pending_album(&key));
                 tasks.extend(self.settle_pending_album_menu(&key));
                 if !tasks.is_empty() {
                     return iced::Task::batch(tasks);
@@ -3667,10 +3623,9 @@ impl AppState {
                         }
                     }
                 }
-                // Failed (or already cached) lists settle a waiting home
-                // album action; a launched fetch settles on arrival.
+                // Failed (or already cached) lists settle a waiting album
+                // menu action; a launched fetch settles on arrival.
                 let mut tasks: Vec<iced::Task<Message>> = Vec::new();
-                tasks.extend(self.settle_pending_album(&key));
                 tasks.extend(self.settle_pending_album_menu(&key));
                 if !tasks.is_empty() {
                     return iced::Task::batch(tasks);
@@ -4593,12 +4548,12 @@ impl AppState {
                     self.duration_scan_at = Some(now);
                     tasks.push(self.duration_tasks());
                 }
-                // Home/Discovery shelves rank the whole catalog on every
+                // Discovery shelves rank the whole catalog on every
                 // view build otherwise; the tick re-ranks the memo only
                 // when its inputs changed (or it aged out), so frames and
                 // keystrokes stay cheap while data stays fresh.
-                if matches!(self.route, Route::Home | Route::Discovery) {
-                    self.refresh_home_shelves_if_stale(now);
+                if self.route == Route::Discovery {
+                    self.refresh_discovery_shelves_if_stale(now);
                 }
                 // YouTube Music home feed: first sight, aged out, or
                 // another session (see `home_feed.rs`).

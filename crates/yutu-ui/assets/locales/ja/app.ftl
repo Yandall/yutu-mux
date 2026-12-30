@@ -120,25 +120,15 @@ playlist-imported-swapped = { $title } をインポートしました（{ $n } �
 
 ## Home
 
-quick-picks = クイック選曲
-from-library = ライブラリから
-recommended-albums = おすすめのアルバム
-more-from = { $artist } の他の曲
-jump-back-in = もう一度聴く
 made-for-you = あなたへのおすすめ
-discovery-link = ディスカバリー
 weekly-mix = ウィークリー ミックス
 forgotten = 懐かしのお気に入り
 track-count = { $n } 曲
 playlist-sub = プレイリスト · { $n } 曲
-home-empty-hint = 最近再生した曲がここに表示されます
-home-empty-hint2 = 上の検索バーに入力してください。入力するとすぐに結果が表示されます。
-home-album-sub = アルバム · { $artist } · { $n } 曲
 discovery-hint-play = まず音楽を再生して、高く評価してください
 discovery-hint-like = 音楽を高く評価すると、ここに表示されます
 weekly-empty = ウィークリー ミックス：キューに追加する曲がありません
 forgotten-empty = 懐かしのお気に入り：キューに追加する曲がありません
-quick-empty = クイック選曲：キューに追加する曲はまだありません
 
 ## Search page
 
@@ -197,8 +187,6 @@ album-song-meta = { $artist } · { $n } 曲 · { $time }
 album-song-meta-year = { $artist } · { $year } · { $n } 曲 · { $time }
 playlist-not-found = プレイリストが見つかりません：{ $id }
 playlist-not-found-plain = プレイリストが見つかりません
-album-not-cached = アルバム { $album } はキャッシュに残っていません
-album-gone = このアルバムはキャッシュに残っていません
 section-empty = まだ何もありません
 
 ## Lyrics & radio pages
@@ -302,7 +290,7 @@ playlist-sync-stopped = { $title } はこのデバイスにのみ保存される
 upload-needs-signin = アップロードに失敗しました。先にログインしてください。
 uploading-playlist = { $title } を YouTube Music にアップロードしています…
 enable-scrobbling = Scrobble を有効にする
-scrobble-lb-placeholder = ListenBrainz トークン
+scrobble-lb-token = ListenBrainz トークン
 
 ## Settings
 

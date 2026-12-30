@@ -49,11 +49,15 @@
   button on the Library page (#266).
 - A calmer, more consistent look: matching title sizes, chips and
   spacing, red kept for playback and selection, and errors in amber (#272).
-- Home's title is now "Home" instead of a greeting, and "Clear queue"
-  is a quieter button (#272).
+- "Clear queue" is a quieter button (#272).
+- Settings: Sign out sits beside your profile and Sync now beside its
+  title, the ListenBrainz token field has a label, and karaoke's CPU
+  switch is with the other Playback switches (#272).
 
 ### Fixed
 
+- Settings: searching for one shortcut shows only the shortcuts that
+  match, not the whole list (#272).
 - Music videos open again when YouTube asks to confirm you're not a bot
   (signed in) and at 360p, and the Song / Video switch stays if a
   video fails (#270).
@@ -65,6 +69,11 @@
   the system had (#272).
 - Long song titles in Home, Explore, Related and Autoplay end in "…"
   instead of being cut mid-letter (#272).
+
+### Removed
+
+- The old local Home (Jump back in, Made for you): Home is always
+  YouTube Music's own, also without a connection once it loaded (#272).
 
 ## 0.4.3 - 2026-12-27
 

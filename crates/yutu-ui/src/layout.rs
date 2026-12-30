@@ -519,8 +519,6 @@ pub(crate) const ROW_ALBUM_MIN_CONTENT: f32 = 760.0;
 /// Title and album shares of a playlist row's free width.
 pub(crate) const ROW_TITLE_PORTION: u16 = 3;
 pub(crate) const ROW_ALBUM_PORTION: u16 = 2;
-/// Content width from which quick picks use two columns.
-pub(crate) const QUICK_TWO_COL_MIN_CONTENT: f32 = 600.0;
 /// Fixed chrome beside a song row's title (art, paddings, gaps,
 /// duration, ellipsis and heart buttons), for the title budget.
 pub(crate) const ROW_TITLE_CHROME: f32 = 200.0;
@@ -775,15 +773,6 @@ impl AppState {
     /// Artist page banner height for the current content width.
     pub(crate) fn artist_banner_h(&self) -> f32 {
         (self.content_width() * ARTIST_BANNER_RATIO).clamp(ARTIST_BANNER_MIN_H, ARTIST_BANNER_MAX_H)
-    }
-
-    /// Single-column quick picks on narrow content.
-    pub(crate) fn quick_picks_cols(&self) -> usize {
-        if self.content_width() < QUICK_TWO_COL_MIN_CONTENT {
-            1
-        } else {
-            2
-        }
     }
 
     /// Now Playing lyrics column: the center minus breathing room,

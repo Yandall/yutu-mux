@@ -113,7 +113,7 @@ impl AppState {
             }
         }
         self.import_keep_local = keep;
-        self.refresh_home_shelves();
+        self.refresh_discovery_shelves();
     }
 
     /// Turn a synced list into a device-only copy under a fresh local

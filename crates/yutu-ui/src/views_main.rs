@@ -3577,314 +3577,11 @@ impl AppState {
         }
     }
 
-    /// Local "Made for you" row of the local Home: the Discovery link
-    /// plus the Weekly mix and Forgotten favorites cards.
-    pub(crate) fn made_for_you_section(&self) -> iced::Element<'_, Message> {
-        use iced::widget::{button, column, container, row, text};
-        use iced::Fill;
-        let weekly_n = self.home_shelves.weekly.len();
-        let forgotten_n = self.home_shelves.forgotten.len();
-        column![
-            row![
-                text(self.language.made_for_you())
-                    .size(SECTION_TITLE)
-                    .width(Fill),
-                button(
-                    row![
-                        btn_text(self.language.discovery_link(), 12),
-                        container(btn_icon("chevron-right", 12.0, tk().text,)).padding(
-                            iced::Padding {
-                                bottom: 2.0,
-                                ..Default::default()
-                            }
-                        ),
-                    ]
-                    .spacing(4)
-                    .align_y(iced::alignment::Vertical::Center),
-                )
-                .style(ghost_button)
-                .on_press(Message::Navigate(Route::Discovery))
-                .padding([12, 16])
-                .height(iced::Length::Fixed(PILL_H)),
-            ]
-            .align_y(iced::alignment::Vertical::Center),
-            row![
-                row_button(
-                    column![
-                        btn_text(self.language.weekly_mix(), 15),
-                        btn_text(self.language.track_count(weekly_n), 12).color(tk().text_muted),
-                    ]
-                    .spacing(2)
-                    .padding(12)
-                    .width(Fill),
-                )
-                .style(card_button)
-                .on_press(Message::PlayWeeklyMix)
-                .padding(0),
-                row_button(
-                    column![
-                        btn_text(self.language.forgotten(), 15),
-                        btn_text(self.language.track_count(forgotten_n), 12).color(tk().text_muted),
-                    ]
-                    .spacing(2)
-                    .padding(12)
-                    .width(Fill),
-                )
-                .style(card_button)
-                .on_press(Message::PlayForgotten)
-                .padding(0),
-            ]
-            .spacing(8),
-        ]
-        .spacing(12)
-        .into()
-    }
-
     pub(crate) fn center_view(&self) -> iced::Element<'_, Message> {
-        use iced::widget::text::Wrapping;
         use iced::widget::{button, column, container, mouse_area, row, scrollable, text};
         use iced::Fill;
         let body: iced::Element<'_, Message> = match &self.route {
-            Route::Home if self.page_reloading() && !self.home_feed_showing() => {
-                self.skeleton_shelves(3, 5)
-            }
-            Route::Home if self.home_feed_showing() => self
-                .home_feed_view()
-                .unwrap_or_else(|| text("").size(1).into()),
-            Route::Home => {
-                let picks: Vec<Track> = self.home_pick_tracks();
-                let grid: iced::Element<'_, Message> = if picks.is_empty() {
-                    column![
-                        text(self.language.home_empty_hint()).color(tk().text_muted),
-                        text(self.language.home_empty_hint2())
-                            .size(12)
-                            .color(tk().text_muted),
-                    ]
-                    .spacing(8)
-                    .into()
-                } else {
-                    // Horizontal pick strip: big square cover on top with
-                    // single-line title + artist below. Fixed card size so
-                    // long names truncate instead of stretching.
-                    let cards: Vec<iced::Element<'_, Message>> = picks
-                        .iter()
-                        .map(|t| {
-                            let menu_id = t.id.clone();
-                            mouse_area(
-                                row_button(
-                                    column![
-                                        self.live_art(
-                                            self.thumb_hero(t, HOME_PICK_ART),
-                                            &t.id,
-                                            HOME_PICK_ART,
-                                        ),
-                                        column![
-                                            btn_text(
-                                                truncate_title(&t.title, CARD_TITLE_CHARS),
-                                                13
-                                            )
-                                            .width(Fill)
-                                            .wrapping(Wrapping::None),
-                                            card_sub(&t.artist, Some(&t.artist)),
-                                        ]
-                                        .spacing(2)
-                                        .width(Fill)
-                                        .clip(true),
-                                    ]
-                                    .spacing(8)
-                                    .padding(8)
-                                    .width(Fill),
-                                )
-                                .style(card_button)
-                                .on_press(Message::PlayNow(t.id.clone()))
-                                .padding(0)
-                                .width(iced::Length::Fixed(HOME_CARD_W))
-                                .height(iced::Length::Fixed(HOME_CARD_H))
-                                .clip(true),
-                            )
-                            .on_right_press(Message::OpenContext(menu_id))
-                            .into()
-                        })
-                        .collect();
-                    scrollable(row(cards).spacing(10))
-                        .direction(scrollable::Direction::Horizontal(slim_bar()))
-                        .style(move |t, s| slim_scroll_alpha(t, s, self.scroll_opacity("home")))
-                        .on_scroll(|v| Message::Scrolled("home", v.absolute_offset().y))
-                        .width(Fill)
-                        .height(iced::Length::Fixed(HOME_CARD_H + HOME_STRIP_GAP))
-                        .into()
-                };
-                // Bottom breathing room: the floating scrollbar sits on
-                // the strip's bottom edge, clear of the next section.
-                let grid: iced::Element<'_, Message> = container(grid)
-                    .width(Fill)
-                    .padding(iced::Padding {
-                        bottom: 10.0,
-                        ..iced::Padding::ZERO
-                    })
-                    .into();
-                // Home never shows search results: typing filters the
-                // suggest popup, and results live on the Search page.
-                // YouTube-style shelves, all local: heavy rotation, the
-                // user's own playlists, catalog albums by plays, and the
-                // top artist's other songs. Empty shelves hide (a fresh
-                // install shows the hint plus Made-for-you instead).
-                // Shelves read the Tick/nav-refreshed memo (ranking scans
-                // the whole catalog, so views must not recompute it).
-                let quick = &self.home_shelves.quick;
-                let quick_section: iced::Element<'_, Message> = if quick.is_empty() {
-                    text("").size(1).into()
-                } else {
-                    // Two interleaved columns, or one on narrow content.
-                    let cols = self.quick_picks_cols();
-                    let left: Vec<iced::Element<'_, Message>> = quick
-                        .iter()
-                        .step_by(cols)
-                        .map(|t| self.home_song_row("quick", t))
-                        .collect();
-                    let right: Vec<iced::Element<'_, Message>> = if cols == 2 {
-                        quick
-                            .iter()
-                            .skip(1)
-                            .step_by(2)
-                            .map(|t| self.home_song_row("quick", t))
-                            .collect()
-                    } else {
-                        Vec::new()
-                    };
-                    column![
-                        row![
-                            text(self.language.quick_picks())
-                                .size(SECTION_TITLE)
-                                .width(Fill),
-                            self.play_pill(Message::PlayQuickPicks),
-                        ]
-                        .align_y(iced::alignment::Vertical::Center),
-                        if right.is_empty() {
-                            row![column(left).spacing(2).width(Fill)]
-                        } else {
-                            row![
-                                column(left).spacing(2).width(Fill),
-                                column(right).spacing(2).width(Fill),
-                            ]
-                        }
-                        .spacing(8),
-                    ]
-                    .spacing(10)
-                    .into()
-                };
-                let lib_cards: Vec<iced::Element<'_, Message>> = self
-                    .home_strip_playlists()
-                    .into_iter()
-                    .map(|p| {
-                        let art = if p.id == Self::FAVORITES_ID {
-                            self.favorites_art(HOME_PICK_ART)
-                        } else {
-                            self.mosaic_cover(&p.tracks, HOME_PICK_ART)
-                        };
-                        let sub = self.language.playlist_sub(p.tracks.len());
-                        self.home_card(
-                            art,
-                            p.title.clone(),
-                            sub,
-                            None,
-                            Message::OpenPlaylist(p.id.clone()),
-                            Message::OpenPlaylistMenu(p.id.clone()),
-                        )
-                    })
-                    .collect();
-                let library_section: iced::Element<'_, Message> = if lib_cards.is_empty() {
-                    text("").size(1).into()
-                } else {
-                    column![
-                        text(self.language.from_library()).size(SECTION_TITLE),
-                        scrollable(row(lib_cards).spacing(10))
-                            .direction(scrollable::Direction::Horizontal(slim_bar()))
-                            .style(move |t, s| slim_scroll_alpha(t, s, self.scroll_opacity("home")))
-                            .on_scroll(|v| Message::Scrolled("home", v.absolute_offset().y))
-                            .width(Fill)
-                            .height(iced::Length::Fixed(HOME_CARD_H + HOME_STRIP_GAP)),
-                    ]
-                    .spacing(10)
-                    .into()
-                };
-                // Memoized shelf (refresh_home_shelves): re-ranking the
-                // catalog here ran on every frame.
-                let album_cards: Vec<iced::Element<'_, Message>> = self
-                    .home_shelves
-                    .albums
-                    .iter()
-                    .map(|g| {
-                        let route = Self::album_route(&g.title, &g.artist);
-                        self.home_card(
-                            self.pending_art(
-                                self.thumb_hero(&g.tracks[0], HOME_PICK_ART),
-                                self.pending_look(PendingKind::Album, &route),
-                                HOME_PICK_ART,
-                                24.0,
-                            ),
-                            g.title.clone(),
-                            g.artist.clone(),
-                            Some(&g.artist),
-                            Message::OpenAlbum(route),
-                            Message::OpenHomeAlbumMenu {
-                                album: g.title.clone(),
-                                artist: g.artist.clone(),
-                            },
-                        )
-                    })
-                    .collect();
-                let albums_section: iced::Element<'_, Message> = if album_cards.is_empty() {
-                    text("").size(1).into()
-                } else {
-                    column![
-                        text(self.language.recommended_albums()).size(SECTION_TITLE),
-                        scrollable(row(album_cards).spacing(10))
-                            .direction(scrollable::Direction::Horizontal(slim_bar()))
-                            .style(move |t, s| slim_scroll_alpha(t, s, self.scroll_opacity("home")))
-                            .on_scroll(|v| Message::Scrolled("home", v.absolute_offset().y))
-                            .width(Fill)
-                            .height(iced::Length::Fixed(HOME_CARD_H + HOME_STRIP_GAP)),
-                    ]
-                    .spacing(10)
-                    .into()
-                };
-                let more_section: iced::Element<'_, Message> =
-                    match self.home_shelves.more_artist.clone() {
-                        Some(artist) => {
-                            let tracks = &self.home_shelves.more;
-                            if tracks.is_empty() {
-                                text("").size(1).into()
-                            } else {
-                                let rows: Vec<iced::Element<'_, Message>> = tracks
-                                    .iter()
-                                    .map(|t| self.home_song_row("more", t))
-                                    .collect();
-                                column![
-                                    text(self.language.more_from(&artist)).size(SECTION_TITLE),
-                                    column(rows).spacing(2),
-                                ]
-                                .spacing(10)
-                                .into()
-                            }
-                        }
-                        None => text("").size(1).into(),
-                    };
-                column![
-                    text(self.language.nav_home())
-                        .size(PAGE_TITLE)
-                        .font(bold_font()),
-                    quick_section,
-                    library_section,
-                    albums_section,
-                    more_section,
-                    text(self.language.jump_back_in()).size(SECTION_TITLE),
-                    grid,
-                    self.made_for_you_section(),
-                ]
-                .spacing(12)
-                .into()
-            }
+            Route::Home => self.home_feed_view(),
             Route::Search => {
                 let query = self.search_query.trim().to_string();
                 // Empty query with nothing searched yet: a hint to use
@@ -4028,13 +3725,13 @@ impl AppState {
             Route::Explore(target) => self.explore_view(target),
             Route::Discovery => {
                 let weekly: Vec<iced::Element<'_, Message>> = self
-                    .home_shelves
+                    .discovery_shelves
                     .weekly
                     .iter()
                     .map(|t| self.track_row("weekly", t))
                     .collect();
                 let forgotten: Vec<iced::Element<'_, Message>> = self
-                    .home_shelves
+                    .discovery_shelves
                     .forgotten
                     .iter()
                     .map(|t| self.track_row("forgotten", t))
@@ -5288,31 +4985,6 @@ impl AppState {
                         self.language.playlist_sub_full(&p.author, &p.detail),
                     )
                 }),
-                CollectionMenu::HomeAlbum { album, artist } => self
-                    .catalog
-                    .values()
-                    .find(|t| t.album.as_deref() == Some(album.as_str()) && &t.artist == artist)
-                    .map(|t| {
-                        // The full tracklist once fetched (menu open
-                        // warms it), else the cached songs.
-                        let n = self
-                            .album_live_tracks(&Self::album_route(album, artist))
-                            .map(|v| v.len())
-                            .unwrap_or_else(|| {
-                                self.catalog
-                                    .values()
-                                    .filter(|x| {
-                                        x.album.as_deref() == Some(album.as_str())
-                                            && &x.artist == artist
-                                    })
-                                    .count()
-                            });
-                        (
-                            self.thumb_hero(t, 56.0),
-                            album.clone(),
-                            self.language.home_album_sub(artist, n),
-                        )
-                    }),
             };
             if let Some((art, title, sub)) = hit {
                 // Groups: play, library/share, go to + info.
@@ -5438,68 +5110,6 @@ impl AppState {
                             },
                         ));
                     }
-                    CollectionMenu::HomeAlbum { album, artist } => {
-                        play.push(menu_item(
-                            "play",
-                            self.language.play_label(),
-                            Message::PlayHomeAlbum {
-                                album: album.clone(),
-                                artist: artist.clone(),
-                            },
-                        ));
-                        play.push(menu_item(
-                            "shuffle",
-                            self.language.shuffle_play(),
-                            Message::ShuffleHomeAlbum {
-                                album: album.clone(),
-                                artist: artist.clone(),
-                            },
-                        ));
-                        play.push(menu_item(
-                            "plus",
-                            self.language.add_to_queue(),
-                            Message::QueueHomeAlbum {
-                                album: album.clone(),
-                                artist: artist.clone(),
-                            },
-                        ));
-                        if let Some(seed) = self
-                            .catalog
-                            .values()
-                            .find(|t| {
-                                t.album.as_deref() == Some(album.as_str()) && t.artist == *artist
-                            })
-                            .map(|t| t.id.clone())
-                        {
-                            play.push(menu_item(
-                                "radio",
-                                self.language.start_mix(),
-                                Message::StartRadio(seed),
-                            ));
-                        }
-                        let route = Self::album_route(&album, &artist);
-                        library.push(self.download_collection_item(
-                            &self.album_download_id(&route),
-                            Message::AlbumMenu {
-                                album_id: route,
-                                action: AlbumMenuAction::Download,
-                            },
-                        ));
-                        if !artist.is_empty() {
-                            go.push(menu_item(
-                                "user-round",
-                                self.language.go_to_artist(),
-                                Message::OpenArtist(artist.clone()),
-                            ));
-                        }
-                        go.push(menu_item(
-                            "info",
-                            self.language.album_info(),
-                            Message::Info(InfoMsg::Open(InfoTarget::Album(Self::album_route(
-                                &album, &artist,
-                            )))),
-                        ));
-                    }
                 }
                 // Albums always offer it: a route without a known
                 // browse id resolves on press (`menu_actions.rs`).
@@ -5507,9 +5117,6 @@ impl AppState {
                     CollectionMenu::Album(id) => (!id.is_empty()).then(String::new),
                     CollectionMenu::Artist(id) => self.artist_share_link(id),
                     CollectionMenu::Playlist(id) => yutu_core::share::playlist_link(id),
-                    CollectionMenu::HomeAlbum { album, artist } => {
-                        self.album_share_link(&Self::album_route(album, artist))
-                    }
                 };
                 if let Some(url) = link {
                     let msg = match &menu {

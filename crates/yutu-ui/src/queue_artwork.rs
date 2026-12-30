@@ -468,265 +468,14 @@ impl AppState {
         urls
     }
 
-    /// Home "Jump back in" picks (single source for the grid view and
-    /// the art visibility slots): recent history, else liked tracks.
-    pub(crate) fn home_pick_tracks(&self) -> Vec<Track> {
-        let mut seen = std::collections::HashSet::new();
-        let mut recent: Vec<Track> = Vec::new();
-        for id in self.history.iter().rev() {
-            if recent.len() >= 8 {
-                break;
-            }
-            if seen.insert(id.clone()) {
-                if let Some(t) = self.find_track(id).filter(|t| !self.hides_track(t)) {
-                    recent.push(t);
-                }
-            }
-        }
-        // Liked tracks fill an empty history so the grid is alive
-        // (add order, deterministic even past 8).
-        if recent.is_empty() {
-            recent = self
-                .favorite_tracks()
-                .into_iter()
-                .filter(|t| !self.hides_track(t))
-                .take(8)
-                .collect();
-        }
-        recent
-    }
-
-    /// Play counts per track id from the timestamped log (newest
-    /// first). Drives the Home shelves; History stays in charge of
-    /// the raw log itself.
-    pub(crate) fn play_counts(&self) -> std::collections::HashMap<&str, usize> {
-        let mut counts = std::collections::HashMap::new();
-        for e in &self.history_full {
-            *counts.entry(e.track_id.as_str()).or_insert(0) += 1;
-        }
-        counts
-    }
-
-    /// Quick picks: the heavy-rotation head (most plays first,
-    /// ties broken by recency), skipping disliked tracks. Falls back
-    /// to the Jump-back-in order when nothing has played yet.
-    pub(crate) fn quick_pick_tracks(&self, n: usize) -> Vec<Track> {
-        let counts = self.play_counts();
-        if counts.is_empty() {
-            return self.home_pick_tracks().into_iter().take(n).collect();
-        }
-        let mut ranked: Vec<(&str, usize, usize)> = Vec::new();
-        let mut first_seen: std::collections::HashMap<&str, usize> =
-            std::collections::HashMap::new();
-        // Newest occurrence wins ties (history_full is newest-first,
-        // so the first insert per id is its most recent play).
-        for (i, e) in self.history_full.iter().enumerate() {
-            first_seen.entry(e.track_id.as_str()).or_insert(i);
-        }
-        for (id, c) in &counts {
-            if self.disliked.contains(*id) {
-                continue;
-            }
-            let recency = first_seen.get(id).copied().unwrap_or(usize::MAX);
-            ranked.push((*id, *c, recency));
-        }
-        // Most plays first; a muted track never outranks a heard one,
-        // and newer first-plays win ties (deterministic).
-        ranked.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.2.cmp(&b.2)));
-        ranked
-            .into_iter()
-            .filter_map(|(id, _, _)| self.find_track(id))
-            .filter(|t| !self.hides_track(t))
-            .take(n)
-            .collect()
-    }
-
-    /// Most-played artist name, if anything has played (drives the
-    /// "More from" shelf; ties break toward the most recent play).
-    pub(crate) fn top_artist(&self) -> Option<String> {
-        // (plays, most-recent log index): newest-first log, so the
-        // smallest index is the most recent play.
-        let mut by_artist: std::collections::HashMap<String, (usize, usize)> =
-            std::collections::HashMap::new();
-        for (i, e) in self.history_full.iter().enumerate() {
-            if let Some(t) = self.find_track(&e.track_id) {
-                let slot = by_artist.entry(t.artist.clone()).or_insert((0, usize::MAX));
-                slot.0 += 1;
-                slot.1 = slot.1.min(i);
-            }
-        }
-        by_artist
-            .into_iter()
-            .max_by(|a, b| {
-                let (ap, ar) = a.1;
-                let (bp, br) = b.1;
-                ap.cmp(&bp).then_with(|| br.cmp(&ar))
-            })
-            .map(|(a, _)| a)
-    }
-
-    /// Catalog tracks by one artist, most-played first (ties keep
-    /// catalog order, so the shelf is deterministic).
-    pub(crate) fn more_from_artist(&self, artist: &str, n: usize) -> Vec<Track> {
-        let counts = self.play_counts();
-        // Title order first (stable sort keeps it among equal counts).
-        let mut tracks: Vec<(&Track, usize)> = self
-            .catalog
-            .values()
-            .filter(|t| t.artist == artist && !self.hides_track(t))
-            .map(|t| (t, counts.get(t.id.as_str()).copied().unwrap_or(0)))
-            .collect();
-        tracks.sort_by(|a, b| a.0.title.cmp(&b.0.title));
-        tracks.sort_by_key(|a| std::cmp::Reverse(a.1));
-        tracks.into_iter().take(n).map(|(t, _)| t.clone()).collect()
-    }
-
-    /// Recommended albums: catalog tracks grouped by (album, artist),
-    /// scored by summed plays, most-played group first. Only groups
-    /// with artwork render as cards (the art is the draw).
-    pub(crate) fn recommended_albums(&self, n: usize) -> Vec<AlbumGroup> {
-        // Borrowed grouping: only the n kept groups clone their tracks
-        // (this ran per frame once and cloned the whole catalog).
-        let counts = self.play_counts();
-        let mut groups: std::collections::HashMap<(&str, &str), Vec<&Track>> =
-            std::collections::HashMap::new();
-        for t in self.catalog.values() {
-            let Some(album) = t.album.as_deref() else {
-                continue;
-            };
-            if t.thumbnail_url.is_none() && t.thumbnail_large_url.is_none() {
-                continue;
-            }
-            groups
-                .entry((album, t.artist.as_str()))
-                .or_default()
-                .push(t);
-        }
-        let mut scored: Vec<(&str, &str, usize, Vec<&Track>)> = groups
-            .into_iter()
-            .map(|((album, artist), mut tracks)| {
-                let plays: usize = tracks
-                    .iter()
-                    .map(|t| counts.get(t.id.as_str()).copied().unwrap_or(0))
-                    .sum();
-                tracks.sort_by(|a, b| a.id.cmp(&b.id));
-                (album, artist, plays, tracks)
-            })
-            .collect();
-        // Most-played group first; bigger groups then titles break
-        // ties so the shelf order never shuffles between frames.
-        scored.sort_by(|a, b| {
-            b.2.cmp(&a.2)
-                .then_with(|| b.3.len().cmp(&a.3.len()))
-                .then_with(|| a.0.cmp(b.0))
-        });
-        scored
-            .into_iter()
-            .take(n)
-            .map(|(album, artist, plays, tracks)| AlbumGroup {
-                title: album.to_string(),
-                artist: artist.to_string(),
-                plays,
-                tracks: tracks.into_iter().cloned().collect(),
-            })
-            .collect()
-    }
-
-    /// Home album card action (menu Play / Shuffle / Add to queue).
-    /// The card is built from cached songs, which may be one song of
-    /// a 13-track album, so the real tracklist is fetched first and
-    /// the action runs once it lands (see [`Self::settle_pending_album`]).
-    pub(crate) fn home_album_action(
-        &mut self,
-        album: String,
-        artist: String,
-        intent: AlbumIntent,
-    ) -> iced::Task<Message> {
-        self.close_menu();
-        self.show_suggest = false;
-        // No card songs left: the card is gone, never fetch for air.
-        if self.home_album_tracks(&album, &artist).is_empty() {
-            self.status = self.language.album_not_cached(&album);
-            return iced::Task::none();
-        }
-        let route = Self::album_route(&album, &artist);
-        if self.album_live_tracks(&route).is_none() {
-            let tasks = self.album_fetch_tasks(&route);
-            if self.album_list_pending(&route) {
-                self.begin_pending(PendingKind::Album, &route, intent != AlbumIntent::Queue);
-                self.pending_album = Some(PendingAlbum {
-                    route,
-                    album,
-                    artist,
-                    intent,
-                });
-                self.status = self.language.loading_album_songs();
-                self.publish_mpris();
-                return iced::Task::batch(tasks);
-            }
-        }
-        self.run_home_album(album, artist, intent)
-    }
-
-    /// Run a home album action on the best list known: the live
-    /// tracklist (`track_no` order), else the cached card songs.
-    pub(crate) fn run_home_album(
-        &mut self,
-        album: String,
-        artist: String,
-        intent: AlbumIntent,
-    ) -> iced::Task<Message> {
-        let route = Self::album_route(&album, &artist);
-        let tracks = self
-            .album_live_tracks(&route)
-            .unwrap_or_else(|| self.home_album_tracks(&album, &artist));
-        if tracks.is_empty() {
-            self.status = self.language.album_not_cached(&album);
-            return iced::Task::none();
-        }
-        let label = self.language.album_queue_label(&album);
-        match intent {
-            AlbumIntent::Play | AlbumIntent::Shuffle => {
-                self.cancel_drag();
-                self.play_fresh(tracks, &label, intent == AlbumIntent::Shuffle)
-            }
-            AlbumIntent::Queue => self.append_tracks(tracks, &label),
-        }
-    }
-
-    /// Run the deferred home album action once its fetch for `key`
-    /// (album route or browse id) is over, landed or failed.
-    pub(crate) fn settle_pending_album(&mut self, key: &str) -> Option<iced::Task<Message>> {
-        let p = self.pending_album.as_ref()?;
-        let ours = p.route == key || self.album_browse_id(&p.route).as_deref() == Some(key);
-        if !ours || self.album_list_pending(&p.route) {
-            return None;
-        }
-        let p = self.pending_album.take()?;
-        self.finish_pending(PendingKind::Album, &p.route, true);
-        Some(self.run_home_album(p.album, p.artist, p.intent))
-    }
-
-    /// Tracks for one recommended-album group, in card order (id
-    /// order, same as the shelf). Shared by the card play action and
-    /// the card right-click menu so both queue the same list.
-    pub(crate) fn home_album_tracks(&self, album: &str, artist: &str) -> Vec<Track> {
-        self.recommended_albums(usize::MAX)
-            .into_iter()
-            .find(|g| g.title == album && g.artist == artist)
-            .map(|g| g.tracks)
-            .unwrap_or_default()
-    }
-
-    /// Recompute the memoized Home/Discovery shelves (quick picks,
-    /// albums, more-from, weekly mix, forgotten). Ranking scans the
-    /// whole catalog plus a history query, so views read the cache
-    /// instead of paying that on every frame. Called on navigation
-    /// and on Tick while the shelves are visible.
+    /// Recompute the memoized Discovery shelves (weekly mix, forgotten).
+    /// Ranking scans the whole catalog plus a history query, so views
+    /// read the cache instead of paying that on every frame. Called on
+    /// navigation and on Tick while Discovery shows.
     /// Cheap fingerprint of the shelf inputs (sizes and newest
     /// entries): changes whenever a play, like, dislike, playlist
     /// edit, catalog growth, or language switch could move a shelf.
-    pub(crate) fn home_shelves_fingerprint(&self) -> u64 {
+    pub(crate) fn discovery_shelves_fingerprint(&self) -> u64 {
         use std::hash::{Hash, Hasher};
         let mut h = std::collections::hash_map::DefaultHasher::new();
         self.catalog.len().hash(&mut h);
@@ -755,44 +504,26 @@ impl AppState {
     /// catalog edits the fingerprint cannot see. Every-tick ranking
     /// opened SQLite three times per tick on the GUI thread, which
     /// stalled typing (and waited on any concurrent writer's lock).
-    pub(crate) fn refresh_home_shelves_if_stale(&mut self, now: std::time::Instant) {
+    pub(crate) fn refresh_discovery_shelves_if_stale(&mut self, now: std::time::Instant) {
         const HOME_SHELVES_MAX_AGE: std::time::Duration = std::time::Duration::from_secs(10);
-        let key = self.home_shelves_fingerprint();
+        let key = self.discovery_shelves_fingerprint();
         let fresh = self
-            .home_shelves_key
+            .discovery_shelves_key
             .is_some_and(|(k, at)| k == key && now.duration_since(at) < HOME_SHELVES_MAX_AGE);
         if !fresh {
-            self.refresh_home_shelves();
+            self.refresh_discovery_shelves();
         }
     }
 
-    pub(crate) fn refresh_home_shelves(&mut self) {
-        self.home_shelves_key = Some((self.home_shelves_fingerprint(), std::time::Instant::now()));
-        let more_artist = self.top_artist();
-        let more = more_artist
-            .as_deref()
-            .map(|a| self.more_from_artist(a, 8))
-            .unwrap_or_default();
-        self.home_shelves = HomeShelves {
-            quick: self.quick_pick_tracks(8),
-            albums: self.recommended_albums(10),
-            more_artist,
-            more,
+    pub(crate) fn refresh_discovery_shelves(&mut self) {
+        self.discovery_shelves_key = Some((
+            self.discovery_shelves_fingerprint(),
+            std::time::Instant::now(),
+        ));
+        self.discovery_shelves = DiscoveryShelves {
             weekly: self.weekly_mix_tracks(),
             forgotten: self.forgotten_tracks(),
         };
-    }
-
-    /// User playlists for the Home library strip, in creation order,
-    /// capped: every card renders a 544px hero, so an unbounded strip
-    /// would pin one big texture per playlist.
-    pub(crate) fn home_strip_playlists(&self) -> Vec<&Playlist> {
-        const STRIP_CAP: usize = 12;
-        self.user_playlists
-            .iter()
-            .filter(|p| !p.tracks.is_empty())
-            .take(STRIP_CAP)
-            .collect()
     }
 
     /// Uniform rows of tracks as art slots (`pitch` includes spacing
@@ -869,58 +600,9 @@ impl AppState {
         const CHIPS_H: f32 = 34.0;
         const SECTION_H: f32 = 32.0;
         match &self.route {
-            Route::Home if self.home_feed_showing() => self.home_feed_art_slots(BODY_PAD),
+            Route::Home => self.home_feed_art_slots(BODY_PAD),
             Route::Library => self.library_art_slots(BODY_PAD),
             Route::Explore(target) => self.explore_art_slots(target, BODY_PAD),
-            Route::Home => {
-                // Vertical page scrolls under the "body" key (the "home"
-                // key belongs to the horizontal strip, which needs no
-                // sweep: its cards warm on nav).
-                let mut y = BODY_PAD + Self::text_h(PAGE_TITLE) + 12.0;
-                let mut slots = Vec::new();
-                // Picks grid (same order as the view): the cards render
-                // the hero key (`thumb_hero`), so only it is warmed.
-                // New shelves above: quick-pick + more-from rows use
-                // exact pitches; both card strips warm on nav (same
-                // 544px key), so the y-flow just steps past them.
-                let quick = &self.home_shelves.quick;
-                if !quick.is_empty() {
-                    y += Self::text_h(SECTION_TITLE) + 10.0;
-                    for (k, pair) in quick.chunks(2).enumerate() {
-                        for t in pair {
-                            if let Some(url) = t.thumbnail_url.as_deref().map(Self::row_art_url) {
-                                slots.push((url, y + k as f32 * ROW_PITCH));
-                            }
-                        }
-                    }
-                    y += quick.len().div_ceil(2) as f32 * ROW_PITCH + 12.0;
-                }
-                let lib_shown = self.user_playlists.iter().any(|p| !p.tracks.is_empty());
-                if lib_shown {
-                    y += Self::text_h(SECTION_TITLE) + 10.0 + HOME_CARD_H + HOME_STRIP_GAP + 12.0;
-                }
-                let albums = &self.home_shelves.albums;
-                if !albums.is_empty() {
-                    y += Self::text_h(SECTION_TITLE) + 10.0 + HOME_CARD_H + HOME_STRIP_GAP + 12.0;
-                }
-                let more = &self.home_shelves.more;
-                if !more.is_empty() {
-                    y += Self::text_h(SECTION_TITLE) + 10.0;
-                    slots.extend(Self::track_row_slots(more, y, ROW_PITCH));
-                    y += more.len() as f32 * ROW_PITCH + 12.0;
-                }
-                y += Self::text_h(SECTION_TITLE) + 12.0;
-                y += Self::text_h(SECTION_TITLE) + 12.0;
-                let picks = self.home_pick_tracks();
-                let cols = self.grid_cols();
-                for (i, t) in picks.iter().enumerate() {
-                    let gy = y + (i / cols) as f32 * GRID_PITCH;
-                    if let Some(url) = Self::hero_art_url(t) {
-                        slots.push((url, gy));
-                    }
-                }
-                slots
-            }
             Route::Search => {
                 let mut slots = Vec::new();
                 let y0 = BODY_PAD + CHIPS_H + SEARCH_CHIPS_GAP;
@@ -1066,8 +748,8 @@ impl AppState {
                 Self::track_row_slots(&rows, BODY_PAD + 180.0 + 12.0, ROW_PITCH)
             }
             Route::Discovery => {
-                let weekly = &self.home_shelves.weekly;
-                let forgotten = &self.home_shelves.forgotten;
+                let weekly = &self.discovery_shelves.weekly;
+                let forgotten = &self.discovery_shelves.forgotten;
                 let mut slots = Self::track_row_slots(
                     weekly,
                     BODY_PAD + Self::text_h(PAGE_TITLE) + 10.0 + 32.0 + 10.0,

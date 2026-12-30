@@ -120,25 +120,15 @@ playlist-imported-swapped = Imported { $title } ({ $n } songs, { $swapped } vide
 
 ## Home
 
-quick-picks = Quick picks
-from-library = From your library
-recommended-albums = Recommended albums
-more-from = More from { $artist }
-jump-back-in = Jump back in
 made-for-you = Made for you
-discovery-link = Discovery
 weekly-mix = Weekly Mix
 forgotten = Forgotten Favorites
 track-count = { $n } tracks
 playlist-sub = Playlist · { $n } songs
-home-empty-hint = Your recent plays will appear here
-home-empty-hint2 = Type in the search bar above: results land as you type
-home-album-sub = Album · { $artist } · { $n } tracks
 discovery-hint-play = Play and like some music first
 discovery-hint-like = Like some music to fill this
 weekly-empty = Weekly Mix: nothing to queue
 forgotten-empty = Forgotten Favorites: nothing to queue
-quick-empty = Quick picks: nothing to queue yet
 
 ## Search page
 
@@ -201,8 +191,6 @@ album-song-meta = { $artist } · { $n } songs · { $time }
 album-song-meta-year = { $artist } · { $year } · { $n } songs · { $time }
 playlist-not-found = Playlist not found: { $id }
 playlist-not-found-plain = Playlist not found
-album-not-cached = Album { $album } is not cached anymore
-album-gone = That album is not cached anymore
 section-empty = Nothing here yet
 
 ## Lyrics & radio pages
@@ -306,7 +294,7 @@ playlist-sync-stopped = { $title } now lives only on this device. The YouTube Mu
 upload-needs-signin = Upload failed: sign in first
 uploading-playlist = Uploading { $title } to YouTube Music…
 enable-scrobbling = Enable scrobbling
-scrobble-lb-placeholder = ListenBrainz token
+scrobble-lb-token = ListenBrainz token
 
 ## Settings
 

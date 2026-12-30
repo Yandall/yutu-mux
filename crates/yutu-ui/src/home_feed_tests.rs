@@ -105,7 +105,7 @@ fn start_fetch(s: &mut AppState) -> u64 {
 #[test]
 fn first_page_shows_the_feed_and_fills_the_catalog() {
     let mut s = test_state();
-    assert!(!s.home_feed_showing(), "local Home until a feed lands");
+    assert!(!s.home_feed_showing(), "nothing until a feed lands");
     let gen = start_fetch(&mut s);
     let _ = s.update(Message::HomeFeedLoaded {
         gen,
@@ -378,4 +378,32 @@ fn feed_renders_at_every_width_with_art_slots() {
     assert_eq!(row_y("s1"), row_y("s5"));
     assert!(row_y("s2") > row_y("s1"));
     assert!(row_y("MPREa") > row_y("s4"));
+}
+
+/// Home is only the feed: placeholders while the first one loads, a
+/// short message when it cannot (failed fetch, no connection).
+#[cfg(feature = "innertube")]
+#[test]
+fn home_without_a_feed_loads_or_says_it_could_not() {
+    let failed = |s: &AppState| {
+        iced_test::simulator(s.home_feed_view())
+            .find(s.language.explore_failed())
+            .is_ok()
+    };
+    let mut s = test_state();
+    assert!(!failed(&s), "nothing tried yet: placeholders");
+    let gen = start_fetch(&mut s);
+    assert!(s.skeleton_showing() && !failed(&s));
+    let _ = s.update(Message::HomeFeedLoaded {
+        gen,
+        more: false,
+        result: Err("boom".into()),
+    });
+    assert!(!s.skeleton_showing() && failed(&s));
+    // A retry goes back to the placeholders, offline to the message.
+    let _ = start_fetch(&mut s);
+    assert!(s.skeleton_showing() && !failed(&s));
+    let mut s = test_state();
+    s.connection.offline = true;
+    assert!(failed(&s));
 }

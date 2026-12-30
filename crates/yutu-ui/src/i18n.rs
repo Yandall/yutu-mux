@@ -829,35 +829,11 @@ impl Language {
         self.tr("nothing-playing")
     }
     // Home shelves.
-    pub fn quick_picks(self) -> String {
-        self.tr("quick-picks")
-    }
     pub fn play_all(self) -> String {
         self.tr("play-all")
     }
-    pub fn from_library(self) -> String {
-        self.tr("from-library")
-    }
-    pub fn recommended_albums(self) -> String {
-        self.tr("recommended-albums")
-    }
-    pub fn more_from(self, artist: &str) -> String {
-        self.tr_args("more-from", &[("artist", artist)])
-    }
-    pub fn jump_back_in(self) -> String {
-        self.tr("jump-back-in")
-    }
-    pub fn home_empty_hint(self) -> String {
-        self.tr("home-empty-hint")
-    }
-    pub fn home_empty_hint2(self) -> String {
-        self.tr("home-empty-hint2")
-    }
     pub fn made_for_you(self) -> String {
         self.tr("made-for-you")
-    }
-    pub fn discovery_link(self) -> String {
-        self.tr("discovery-link")
     }
     pub fn weekly_mix(self) -> String {
         self.tr("weekly-mix")
@@ -1527,8 +1503,8 @@ impl Language {
     pub fn enable_scrobbling(self) -> String {
         self.tr("enable-scrobbling")
     }
-    pub fn scrobble_lb_placeholder(self) -> String {
-        self.tr("scrobble-lb-placeholder")
+    pub fn scrobble_lb_token_label(self) -> String {
+        self.tr("scrobble-lb-token")
     }
     pub fn done_button(self) -> String {
         self.tr("done-button")
@@ -1954,12 +1930,6 @@ impl Language {
     pub fn no_track_at(self, i: usize) -> String {
         self.tr_args("no-track-at", &[("i", &i.to_string())])
     }
-    pub fn album_not_cached(self, album: &str) -> String {
-        self.tr_args("album-not-cached", &[("album", album)])
-    }
-    pub fn album_gone(self) -> String {
-        self.tr("album-gone")
-    }
     pub fn result_gone(self) -> String {
         self.tr("result-gone")
     }
@@ -2148,9 +2118,6 @@ impl Language {
     pub fn forgotten_empty(self) -> String {
         self.tr("forgotten-empty")
     }
-    pub fn quick_empty(self) -> String {
-        self.tr("quick-empty")
-    }
     pub fn queue_next(self, title: &str, artist: &str) -> String {
         self.tr_args("queue-next", &[("title", title), ("artist", artist)])
     }
@@ -2261,12 +2228,6 @@ impl Language {
     }
     pub fn ready_status(self) -> String {
         self.tr("ready-status")
-    }
-    pub fn home_album_sub(self, artist: &str, n: usize) -> String {
-        self.tr_args(
-            "home-album-sub",
-            &[("artist", artist), ("n", &n.to_string())],
-        )
     }
     pub fn sync_needs_signin(self) -> String {
         self.tr("sync-needs-signin")

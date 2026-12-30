@@ -120,13 +120,7 @@ playlist-imported-swapped = { $title } importada ({ $n } músicas, { $swapped } 
 
 ## Home
 
-quick-picks = Escolhas rápidas
-from-library = Da sua biblioteca
-recommended-albums = Álbuns recomendados
-more-from = Mais de { $artist }
-jump-back-in = Ouvir de novo
 made-for-you = Feito para você
-discovery-link = Descobertas
 weekly-mix = Mix semanal
 forgotten = Favoritos esquecidos
 track-count =
@@ -139,18 +133,10 @@ playlist-sub =
         [one] Playlist · { $n } música
        *[other] Playlist · { $n } músicas
     }
-home-empty-hint = Suas músicas tocadas recentemente vão aparecer aqui
-home-empty-hint2 = Digite na barra de pesquisa acima: os resultados aparecem enquanto você digita
-home-album-sub =
-    { $n ->
-        [one] Álbum · { $artist } · { $n } faixa
-       *[other] Álbum · { $artist } · { $n } faixas
-    }
 discovery-hint-play = Toque e curta algumas músicas primeiro
 discovery-hint-like = Curta algumas músicas para preencher isto
 weekly-empty = Mix semanal: nada para adicionar à fila
 forgotten-empty = Favoritos esquecidos: nada para adicionar à fila
-quick-empty = Escolhas rápidas: nada para adicionar à fila ainda
 
 ## Search page
 
@@ -225,8 +211,6 @@ album-song-meta-year =
     }
 playlist-not-found = Playlist não encontrada: { $id }
 playlist-not-found-plain = Playlist não encontrada
-album-not-cached = O álbum { $album } não está mais no cache
-album-gone = Esse álbum não está mais no cache
 section-empty = Nada aqui ainda
 
 ## Lyrics & radio pages
@@ -346,7 +330,7 @@ playlist-sync-stopped = { $title } agora fica só neste dispositivo. A cópia no
 upload-needs-signin = Falha no envio: faça login primeiro
 uploading-playlist = Enviando { $title } para o YouTube Music…
 enable-scrobbling = Ativar scrobbling
-scrobble-lb-placeholder = Token do ListenBrainz
+scrobble-lb-token = Token do ListenBrainz
 
 ## Settings
 

@@ -664,12 +664,10 @@ impl AppState {
     }
 
     /// The part of [`Self::clear_queue`] that is not the rows: "Playing
-    /// from", deferred album actions and in-flight mixes.
+    /// from" and in-flight mixes.
     fn clear_queue_context(&mut self) {
         self.playing_from = None;
         self.playing_from_playlist = false;
-        // A newer fresh play wins over a deferred album action.
-        self.pending_album = None;
         self.mix_gen = self.mix_gen.wrapping_add(1);
         self.cancel_pending(&[PendingKind::Mix, PendingKind::Album]);
     }

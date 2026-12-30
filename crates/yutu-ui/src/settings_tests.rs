@@ -858,6 +858,27 @@ fn search_finds_the_shortcuts() {
 }
 
 #[test]
+fn a_shortcut_search_shows_only_the_rows_it_names() {
+    use crate::keybinds::KeyAction;
+    let mut s = test_state();
+    open_settings(&mut s, None);
+    assert_eq!(s.keybinds_shown(), KeyAction::ALL, "no search: all");
+    let _ = s.update(Message::Settings(SettingsMsg::Query("next song".into())));
+    assert_eq!(s.keybinds_shown(), [KeyAction::Next]);
+    {
+        let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), SIZE, s.view());
+        assert!(sim.find(KeyAction::Next.label(s.language)).is_ok());
+        assert!(sim.find(KeyAction::Prev.label(s.language)).is_err());
+    }
+    // The section's own name keeps the whole list.
+    let _ = s.update(Message::Settings(SettingsMsg::Query("keyboard".into())));
+    assert_eq!(s.keybinds_shown(), KeyAction::ALL);
+    let _ = s.update(Message::Settings(SettingsMsg::Query("zzz".into())));
+    assert!(s.keybinds_shown().is_empty());
+    assert!(!s.settings_visible().contains(&SettingItem::Shortcuts));
+}
+
+#[test]
 fn control_keys_list_set_reset_and_press() {
     use crate::control::ReplySlot;
     use crate::keybinds::{Chord, KeyAction};

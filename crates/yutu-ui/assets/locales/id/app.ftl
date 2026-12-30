@@ -120,25 +120,15 @@ playlist-imported-swapped = { $title } diimpor ({ $n } lagu, { $swapped } video 
 
 ## Home
 
-quick-picks = Pilihan cepat
-from-library = Dari koleksi Anda
-recommended-albums = Album rekomendasi
-more-from = Lainnya dari { $artist }
-jump-back-in = Putar lagi
 made-for-you = Dibuat untuk Anda
-discovery-link = Penemuan
 weekly-mix = Mix Mingguan
 forgotten = Favorit yang Terlupakan
 track-count = { $n } lagu
 playlist-sub = Playlist · { $n } lagu
-home-empty-hint = Lagu yang baru Anda putar akan muncul di sini
-home-empty-hint2 = Ketik di kotak penelusuran di atas: hasil muncul saat Anda mengetik
-home-album-sub = Album · { $artist } · { $n } lagu
 discovery-hint-play = Putar dan sukai beberapa musik terlebih dahulu
 discovery-hint-like = Sukai beberapa musik untuk mengisi ini
 weekly-empty = Mix Mingguan: tidak ada yang bisa diantrekan
 forgotten-empty = Favorit yang Terlupakan: tidak ada yang bisa diantrekan
-quick-empty = Pilihan cepat: belum ada yang bisa diantrekan
 
 ## Search page
 
@@ -197,8 +187,6 @@ album-song-meta = { $artist } · { $n } lagu · { $time }
 album-song-meta-year = { $artist } · { $year } · { $n } lagu · { $time }
 playlist-not-found = Playlist tidak ditemukan: { $id }
 playlist-not-found-plain = Playlist tidak ditemukan
-album-not-cached = Album { $album } tidak lagi tersimpan di cache
-album-gone = Album itu tidak lagi tersimpan di cache
 section-empty = Belum ada apa-apa di sini
 
 ## Lyrics & radio pages
@@ -302,7 +290,7 @@ playlist-sync-stopped = { $title } sekarang hanya ada di perangkat ini. Salinan 
 upload-needs-signin = Upload gagal: login terlebih dahulu
 uploading-playlist = Mengupload { $title } ke YouTube Music…
 enable-scrobbling = Aktifkan scrobbling
-scrobble-lb-placeholder = Token ListenBrainz
+scrobble-lb-token = Token ListenBrainz
 
 ## Settings
 

@@ -120,25 +120,15 @@ playlist-imported-swapped = { $title } içe aktarıldı ({ $n } şarkı, { $swap
 
 ## Home
 
-quick-picks = Hızlı seçimler
-from-library = Kitaplığınızdan
-recommended-albums = Önerilen albümler
-more-from = Daha fazlası: { $artist }
-jump-back-in = Kaldığınız yerden devam edin
 made-for-you = Size özel
-discovery-link = Keşif
 weekly-mix = Haftalık Mix
 forgotten = Unutulan Favoriler
 track-count = { $n } parça
 playlist-sub = Oynatma listesi · { $n } şarkı
-home-empty-hint = Son dinledikleriniz burada görünecek
-home-empty-hint2 = Yukarıdaki arama çubuğuna yazın: sonuçlar siz yazarken gelir
-home-album-sub = Albüm · { $artist } · { $n } parça
 discovery-hint-play = Önce biraz müzik çalın ve beğenin
 discovery-hint-like = Burayı doldurmak için biraz müzik beğenin
 weekly-empty = Haftalık Mix: sıraya eklenecek bir şey yok
 forgotten-empty = Unutulan Favoriler: sıraya eklenecek bir şey yok
-quick-empty = Hızlı seçimler: henüz sıraya eklenecek bir şey yok
 
 ## Search page
 
@@ -197,8 +187,6 @@ album-song-meta = { $artist } · { $n } şarkı · { $time }
 album-song-meta-year = { $artist } · { $year } · { $n } şarkı · { $time }
 playlist-not-found = Oynatma listesi bulunamadı: { $id }
 playlist-not-found-plain = Oynatma listesi bulunamadı
-album-not-cached = { $album } albümü artık önbellekte değil
-album-gone = Bu albüm artık önbellekte değil
 section-empty = Burada henüz bir şey yok
 
 ## Lyrics & radio pages
@@ -302,7 +290,7 @@ playlist-sync-stopped = { $title } artık yalnızca bu cihazda. YouTube Music'te
 upload-needs-signin = Yükleme başarısız oldu: önce oturum açın
 uploading-playlist = YouTube Music'e yükleniyor: { $title }…
 enable-scrobbling = Scrobbling'i etkinleştir
-scrobble-lb-placeholder = ListenBrainz jetonu
+scrobble-lb-token = ListenBrainz jetonu
 
 ## Settings
 

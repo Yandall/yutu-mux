@@ -162,8 +162,8 @@ impl SettingItem {
         SettingItem::Leveling,
         SettingItem::LogVolume,
         SettingItem::HideExplicit,
-        SettingItem::Equalizer,
         SettingItem::KaraokeCpu,
+        SettingItem::Equalizer,
         SettingItem::DownloadFolder,
         SettingItem::DownloadedPlaylist,
         SettingItem::DownloadVideos,
@@ -746,7 +746,7 @@ impl AppState {
             }
             SettingItem::Scrobbling => words.extend([
                 l.enable_scrobbling().to_string(),
-                l.scrobble_lb_placeholder().to_string(),
+                l.scrobble_lb_token_label().to_string(),
                 l.connections_section(),
                 "ListenBrainz scrobble scrobbling".into(),
             ]),
@@ -764,7 +764,8 @@ impl AppState {
                 l.about_backend(),
                 "GitHub".into(),
             ]),
-            SettingItem::Shortcuts => words.extend(self.keybind_keywords()),
+            // Matched row by row (`keybinds_shown`).
+            SettingItem::Shortcuts => {}
             SettingItem::Debug => {
                 words.extend([l.error_section_title(), l.cache_section_title()]);
             }
@@ -777,7 +778,10 @@ impl AppState {
         let query = fold(&self.settings.query);
         self.settings_items()
             .into_iter()
-            .filter(|item| query.is_empty() || matches(&self.setting_keywords(*item), &query))
+            .filter(|item| match item {
+                SettingItem::Shortcuts => !self.keybinds_shown().is_empty(),
+                _ => query.is_empty() || matches(&self.setting_keywords(*item), &query),
+            })
             .collect()
     }
 
@@ -1044,31 +1048,23 @@ impl AppState {
 
     /// One setting's controls.
     pub(crate) fn setting_view(&self, item: SettingItem) -> iced::Element<'_, Message> {
-        use iced::widget::{button, column, row, text, toggler};
+        use iced::widget::{button, column, text, toggler};
         use iced::Fill;
         let l = self.language;
         match item {
             SettingItem::SignIn => {
-                let mut block = column![].spacing(INNER_GAP + 4.0);
-                if let Some(p) = self.account.profile.as_ref().filter(|_| self.signed_in()) {
-                    let mut who =
-                        column![text(p.name.clone()).size(15).font(bold_font())].spacing(2);
-                    if let Some(h) = &p.handle {
-                        who = who.push(text(h.clone()).size(12).color(tk().text_muted));
-                    }
-                    block = block.push(
-                        row![self.account_avatar(48.0), who]
-                            .spacing(12)
-                            .align_y(iced::alignment::Vertical::Center),
-                    );
+                // Signed in, the account row is the section's own.
+                #[cfg(feature = "innertube")]
+                if self.cookie_logged_in {
+                    return self.cookie_section();
                 }
-                block.push(self.cookie_section()).into()
-            }
-            SettingItem::Sync => {
-                column![text(l.sync_section_title()).size(13), self.sync_section(),]
-                    .spacing(INNER_GAP)
+                column![]
+                    .push(self.account_who())
+                    .push(self.cookie_section())
+                    .spacing(INNER_GAP + 4.0)
                     .into()
             }
+            SettingItem::Sync => self.sync_section(),
             SettingItem::Leveling => column![
                 toggler(self.volume_leveling)
                     .label(l.volume_leveling())

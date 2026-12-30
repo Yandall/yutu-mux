@@ -120,25 +120,15 @@ playlist-imported-swapped = 已导入 { $title }（{ $n } 首歌曲，其中 { $
 
 ## Home
 
-quick-picks = 快速精选
-from-library = 来自你的媒体库
-recommended-albums = 推荐专辑
-more-from = { $artist } 的更多作品
-jump-back-in = 继续收听
 made-for-you = 为你打造
-discovery-link = 发现
 weekly-mix = 每周合辑
 forgotten = 遗忘的收藏
 track-count = { $n } 首曲目
 playlist-sub = 播放列表 · { $n } 首歌曲
-home-empty-hint = 你最近播放的内容会显示在这里
-home-empty-hint2 = 在上方的搜索栏中输入：结果会随输入即时显示
-home-album-sub = 专辑 · { $artist } · { $n } 首曲目
 discovery-hint-play = 请先播放并赞一些音乐
 discovery-hint-like = 赞一些音乐即可填充此处
 weekly-empty = 每周合辑：没有可加入待播列表的内容
 forgotten-empty = 遗忘的收藏：没有可加入待播列表的内容
-quick-empty = 快速精选：暂时没有可加入待播列表的内容
 
 ## Search page
 
@@ -197,8 +187,6 @@ album-song-meta = { $artist } · { $n } 首歌曲 · { $time }
 album-song-meta-year = { $artist } · { $year } · { $n } 首歌曲 · { $time }
 playlist-not-found = 找不到播放列表：{ $id }
 playlist-not-found-plain = 找不到播放列表
-album-not-cached = 专辑 { $album } 已不在缓存中
-album-gone = 该专辑已不在缓存中
 section-empty = 这里还没有内容
 
 ## Lyrics & radio pages
@@ -302,7 +290,7 @@ playlist-sync-stopped = { $title } 现在只保存在此设备上。YouTube Musi
 upload-needs-signin = 上传失败：请先登录
 uploading-playlist = 正在将 { $title } 上传到 YouTube Music…
 enable-scrobbling = 启用 Scrobble
-scrobble-lb-placeholder = ListenBrainz 令牌
+scrobble-lb-token = ListenBrainz 令牌
 
 ## Settings
 

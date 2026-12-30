@@ -120,25 +120,15 @@ playlist-imported-swapped = { $title } 가져옴 ({ $n }곡, 동영상 { $swappe
 
 ## Home
 
-quick-picks = 빠른 선곡
-from-library = 보관함에서
-recommended-albums = 추천 앨범
-more-from = { $artist }의 다른 음악
-jump-back-in = 다시 듣기
 made-for-you = 맞춤 추천
-discovery-link = 발견
 weekly-mix = 주간 믹스
 forgotten = 잊고 있던 즐겨찾기
 track-count = { $n }곡
 playlist-sub = 재생목록 · { $n }곡
-home-empty-hint = 최근 재생한 음악이 여기에 표시됩니다
-home-empty-hint2 = 위 검색창에 입력하세요. 입력하는 동안 결과가 표시됩니다.
-home-album-sub = 앨범 · { $artist } · { $n }곡
 discovery-hint-play = 먼저 음악을 재생하고 좋아요를 표시해 보세요
 discovery-hint-like = 음악에 좋아요를 표시하면 여기가 채워집니다
 weekly-empty = 주간 믹스: 추가할 항목이 없습니다
 forgotten-empty = 잊고 있던 즐겨찾기: 추가할 항목이 없습니다
-quick-empty = 빠른 선곡: 아직 추가할 항목이 없습니다
 
 ## Search page
 
@@ -197,8 +187,6 @@ album-song-meta = { $artist } · { $n }곡 · { $time }
 album-song-meta-year = { $artist } · { $year } · { $n }곡 · { $time }
 playlist-not-found = 재생목록을 찾을 수 없음: { $id }
 playlist-not-found-plain = 재생목록을 찾을 수 없습니다
-album-not-cached = 앨범 { $album }이(가) 더 이상 캐시에 없습니다
-album-gone = 해당 앨범이 더 이상 캐시에 없습니다
 section-empty = 아직 아무것도 없습니다
 
 ## Lyrics & radio pages
@@ -302,7 +290,7 @@ playlist-sync-stopped = 이제 { $title }은(는) 이 기기에만 있습니다.
 upload-needs-signin = 업로드 실패: 먼저 로그인하세요
 uploading-playlist = YouTube Music에 { $title } 업로드 중…
 enable-scrobbling = 스크로블링 사용
-scrobble-lb-placeholder = ListenBrainz 토큰
+scrobble-lb-token = ListenBrainz 토큰
 
 ## Settings
 

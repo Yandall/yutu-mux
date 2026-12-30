@@ -90,6 +90,7 @@ impl AppState {
             Route::RemotePlaylist(id) => self.remote_playlist_pending(id),
             Route::History => self.history_server_pending(),
             Route::Library => self.library_pending(),
+            Route::Home => self.home_feed.loading && !self.home_feed_showing(),
             Route::Explore(target) => self.explore_pending(target),
             _ => false,
         }

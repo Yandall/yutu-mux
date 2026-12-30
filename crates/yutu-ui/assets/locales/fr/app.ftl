@@ -136,13 +136,7 @@ playlist-imported-swapped = { $title } importée ({ $n } titres, { $swapped } vi
 
 ## Home
 
-quick-picks = Sélection rapide
-from-library = De votre bibliothèque
-recommended-albums = Albums recommandés
-more-from = Plus de { $artist }
-jump-back-in = Réécouter
 made-for-you = Conçu pour vous
-discovery-link = Découverte
 weekly-mix = Mix de la semaine
 forgotten = Favoris oubliés
 track-count =
@@ -155,18 +149,10 @@ playlist-sub =
         [one] Playlist · { $n } titre
        *[other] Playlist · { $n } titres
     }
-home-empty-hint = Vos écoutes récentes apparaîtront ici
-home-empty-hint2 = Saisissez votre recherche dans la barre ci-dessus : les résultats s’affichent au fil de la saisie
-home-album-sub =
-    { $n ->
-        [one] Album · { $artist } · { $n } titre
-       *[other] Album · { $artist } · { $n } titres
-    }
 discovery-hint-play = Commencez par écouter et aimer quelques titres
 discovery-hint-like = Aimez quelques titres pour remplir cette section
 weekly-empty = Mix de la semaine : rien à ajouter à la file
 forgotten-empty = Favoris oubliés : rien à ajouter à la file
-quick-empty = Sélection rapide : rien à ajouter à la file pour l’instant
 
 ## Search page
 
@@ -241,8 +227,6 @@ album-song-meta-year =
     }
 playlist-not-found = Playlist introuvable : { $id }
 playlist-not-found-plain = Playlist introuvable
-album-not-cached = L’album { $album } n’est plus en cache
-album-gone = Cet album n’est plus en cache
 section-empty = Rien ici pour l’instant
 
 ## Lyrics & radio pages
@@ -362,7 +346,7 @@ playlist-sync-stopped = { $title } n’existe plus que sur cet appareil. La copi
 upload-needs-signin = Échec de l’envoi : connectez-vous d’abord
 uploading-playlist = Envoi de { $title } vers YouTube Music…
 enable-scrobbling = Activer le scrobbling
-scrobble-lb-placeholder = Jeton ListenBrainz
+scrobble-lb-token = Jeton ListenBrainz
 
 ## Settings
 

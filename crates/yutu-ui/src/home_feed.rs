@@ -13,8 +13,8 @@
 //!   Failures retry after `HOME_FEED_RETRY`.
 //! - Continuation pages follow the first one by themselves, up to
 //!   `HOME_FEED_MAX_PAGES`; a newer request (`gen`) drops them.
-//! - With no feed (offline build, never fetched, failure on a fresh
-//!   install) Home keeps its local shelves.
+//! - With no feed yet Home shows placeholder shelves; a first fetch
+//!   that fails (or no connection) shows a short message instead.
 
 #[allow(unused_imports)]
 use super::*;
@@ -140,8 +140,8 @@ impl AppState {
     }
 
     /// Fetch the first page of the feed (selected chip included),
-    /// dropping whatever is still in flight. Offline builds keep the
-    /// local Home.
+    /// dropping whatever is still in flight. Offline builds
+    /// have no feed.
     pub(crate) fn home_feed_reload(&mut self) -> iced::Task<Message> {
         #[cfg(feature = "innertube")]
         {
@@ -439,12 +439,22 @@ impl AppState {
     }
 
     /// The YouTube Music home: chips, then every shelf in server order.
-    /// `None` while there is no feed, so Home keeps its local view.
-    pub(crate) fn home_feed_view(&self) -> Option<iced::Element<'_, Message>> {
+    /// Placeholder shelves until the first feed lands, a short message
+    /// when it cannot.
+    pub(crate) fn home_feed_view(&self) -> iced::Element<'_, Message> {
         use iced::widget::{column, row, scrollable};
         use iced::Fill;
         if !self.home_feed_showing() {
-            return None;
+            let stuck = self.connection.offline
+                || self.home_feed.failed_at.is_some()
+                || cfg!(not(feature = "innertube"));
+            if stuck && !self.home_feed.loading {
+                return iced::widget::text(self.language.explore_failed())
+                    .size(13)
+                    .color(tk().text_muted)
+                    .into();
+            }
+            return self.skeleton_shelves(3, 5);
         }
         let mut sections: Vec<iced::Element<'_, Message>> = Vec::new();
         sections.extend(self.home_chips());
@@ -452,7 +462,7 @@ impl AppState {
         // in for the old ones.
         if self.page_reloading() {
             sections.push(self.skeleton_shelves(3, 5));
-            return Some(column(sections).spacing(SHELF_GAP).into());
+            return column(sections).spacing(SHELF_GAP).into();
         }
         for (i, shelf) in self.home_feed.page.shelves.iter().enumerate() {
             let body: iced::Element<'_, Message> = if shelf.songs.is_empty() {
@@ -477,7 +487,7 @@ impl AppState {
                     .into(),
             );
         }
-        Some(column(sections).spacing(SHELF_GAP).into())
+        column(sections).spacing(SHELF_GAP).into()
     }
 
     /// Art slots of the feed for artwork warming, from the body top

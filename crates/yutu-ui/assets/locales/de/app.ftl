@@ -120,25 +120,15 @@ playlist-imported-swapped = { $title } importiert ({ $n } Titel, { $swapped } Vi
 
 ## Home
 
-quick-picks = Schnellauswahl
-from-library = Aus deiner Mediathek
-recommended-albums = Empfohlene Alben
-more-from = Mehr von { $artist }
-jump-back-in = Weiterhören
 made-for-you = Für dich
-discovery-link = Entdecken
 weekly-mix = Wochenmix
 forgotten = Vergessene Favoriten
 track-count = { $n } Titel
 playlist-sub = Playlist · { $n } Titel
-home-empty-hint = Hier erscheint, was du zuletzt gehört hast
-home-empty-hint2 = Tippe oben in die Suchleiste: Ergebnisse erscheinen beim Tippen
-home-album-sub = Album · { $artist } · { $n } Titel
 discovery-hint-play = Spiele zuerst etwas Musik ab und markiere sie mit „Mag ich“
 discovery-hint-like = Markiere etwas Musik mit „Mag ich“, um das hier zu füllen
 weekly-empty = Wochenmix: nichts zum Einreihen
 forgotten-empty = Vergessene Favoriten: nichts zum Einreihen
-quick-empty = Schnellauswahl: noch nichts zum Einreihen
 
 ## Search page
 
@@ -201,8 +191,6 @@ album-song-meta = { $artist } · { $n } Titel · { $time }
 album-song-meta-year = { $artist } · { $year } · { $n } Titel · { $time }
 playlist-not-found = Playlist nicht gefunden: { $id }
 playlist-not-found-plain = Playlist nicht gefunden
-album-not-cached = Album { $album } ist nicht mehr im Cache
-album-gone = Dieses Album ist nicht mehr im Cache
 section-empty = Hier ist noch nichts
 
 ## Lyrics & radio pages
@@ -314,7 +302,7 @@ playlist-sync-stopped = { $title } ist jetzt nur auf diesem Gerät. Die Kopie au
 upload-needs-signin = Hochladen fehlgeschlagen: Melde dich zuerst an
 uploading-playlist = { $title } wird auf YouTube Music hochgeladen…
 enable-scrobbling = Scrobbling aktivieren
-scrobble-lb-placeholder = ListenBrainz-Token
+scrobble-lb-token = ListenBrainz-Token
 
 ## Settings
 

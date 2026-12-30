@@ -79,7 +79,7 @@ impl AppState {
                 .filter(|t| !self.hides_track(t))
                 .collect();
         }
-        self.refresh_home_shelves();
+        self.refresh_discovery_shelves();
     }
 
     /// Playback section row: the switch plus what it does.

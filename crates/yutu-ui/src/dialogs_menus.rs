@@ -60,20 +60,27 @@ impl AppState {
     /// in: the Sync section below holds the action.
     #[cfg(feature = "innertube")]
     pub(crate) fn cookie_section(&self) -> iced::Element<'_, Message> {
-        use iced::widget::{button, column, text};
+        use iced::widget::{button, column, container, row, text};
         if self.cookie_logged_in {
-            return column![
-                text(self.language.signed_in_cookies())
-                    .size(13)
-                    .color(tk().text_muted),
-                // No separate import action: Sync now (below) is the one
-                // refresh, so the two buttons never coexist.
-                button(pill_label(self.language.sign_out()))
-                    .style(ghost_button)
-                    .on_press(Message::RequestSignOut)
-                    .padding([12, 16])
-                    .height(iced::Length::Fixed(PILL_H)),
-            ]
+            // No separate import action: Sync now (below) is the one
+            // refresh, so the two buttons never coexist.
+            let sign_out = button(pill_label(self.language.sign_out()))
+                .style(ghost_button)
+                .on_press(Message::RequestSignOut)
+                .padding([12, 16])
+                .height(iced::Length::Fixed(PILL_H));
+            let status = text(self.language.signed_in_cookies())
+                .size(13)
+                .color(tk().text_muted);
+            // Until the profile lands the status line leads the row.
+            let (lead, below) = match self.account_who() {
+                Some(who) => (who, Some(status)),
+                None => (status.into(), None),
+            };
+            return column![row![container(lead).width(iced::Fill), sign_out]
+                .spacing(12)
+                .align_y(iced::alignment::Vertical::Center)]
+            .push(below)
             .spacing(12)
             .into();
         }
@@ -898,26 +905,31 @@ impl AppState {
     /// Scrobbling (Settings, Connections): the enable toggle plus the
     /// ListenBrainz token, saved when the Settings dialog closes.
     pub(crate) fn scrobble_fields(&self) -> iced::Element<'_, Message> {
-        use iced::widget::{column, text_input, toggler};
+        use iced::widget::{column, text, text_input, toggler};
+        // A label, not a placeholder: it stays once a token is typed.
+        let token = column![
+            text(self.language.scrobble_lb_token_label())
+                .size(12)
+                .color(tk().text_muted),
+            self.edit_menu(
+                text_input("", &self.scrobble_lb_token)
+                    .style(rounded_input)
+                    .on_input(Message::ScrobbleLbTokenChanged)
+                    .secure(true)
+                    .padding(10),
+                &self.scrobble_lb_token,
+                Some(Message::ScrobbleLbTokenChanged),
+                true,
+            ),
+        ]
+        .spacing(4);
         column![
             toggler(self.scrobble_enabled)
                 .label(self.language.enable_scrobbling())
                 .on_toggle(Message::ScrobbleToggled)
                 .text_size(13)
                 .style(red_toggle),
-            self.edit_menu(
-                text_input(
-                    &self.language.scrobble_lb_placeholder(),
-                    &self.scrobble_lb_token
-                )
-                .style(rounded_input)
-                .on_input(Message::ScrobbleLbTokenChanged)
-                .secure(true)
-                .padding(10),
-                &self.scrobble_lb_token,
-                Some(Message::ScrobbleLbTokenChanged),
-                true,
-            ),
+            token,
         ]
         .spacing(8)
         .into()
@@ -929,22 +941,31 @@ impl AppState {
     /// never dropped by the pull.
     #[cfg(feature = "innertube")]
     pub(crate) fn sync_section(&self) -> iced::Element<'_, Message> {
-        use iced::widget::{button, column, text, toggler};
+        use iced::widget::{button, column, row, text, toggler};
         if !self.logged_in && !self.cookie_logged_in {
             return text("").size(1).into();
         }
         column![
-            text(
-                self.language
-                    .last_sync(&self.language.sync_ago(self.last_sync_unix, now_unix())),
-            )
-            .size(12)
-            .color(tk().text_muted),
-            button(self.busy_content(self.language.sync_now(), 12.0))
-                .style(accent_button)
-                .on_press(Message::SyncNow)
-                .padding([12, 16])
-                .height(iced::Length::Fixed(PILL_H)),
+            row![
+                column![
+                    text(self.language.sync_section_title()).size(13),
+                    text(
+                        self.language
+                            .last_sync(&self.language.sync_ago(self.last_sync_unix, now_unix())),
+                    )
+                    .size(12)
+                    .color(tk().text_muted),
+                ]
+                .spacing(4)
+                .width(iced::Fill),
+                button(self.busy_content(self.language.sync_now(), 12.0))
+                    .style(accent_button)
+                    .on_press(Message::SyncNow)
+                    .padding([12, 16])
+                    .height(iced::Length::Fixed(PILL_H)),
+            ]
+            .spacing(12)
+            .align_y(iced::alignment::Vertical::Center),
             toggler(self.auto_sync)
                 .label(self.language.auto_sync_label())
                 .on_toggle(Message::AutoSyncToggled)
@@ -959,11 +980,15 @@ impl AppState {
     /// Offline builds: sync needs the innertube feature.
     #[cfg(not(feature = "innertube"))]
     pub(crate) fn sync_section(&self) -> iced::Element<'_, Message> {
-        use iced::widget::text;
-        text(self.language.needs_innertube_sync())
-            .size(12)
-            .color(tk().text_muted)
-            .into()
+        use iced::widget::{column, text};
+        column![
+            text(self.language.sync_section_title()).size(13),
+            text(self.language.needs_innertube_sync())
+                .size(12)
+                .color(tk().text_muted),
+        ]
+        .spacing(4)
+        .into()
     }
 
     /// True while a background sync pull runs (shared pipeline, quiet
@@ -1765,10 +1790,6 @@ impl AppState {
                         if r == id || self.artist_channel_id(r).as_deref() == Some(id.as_str()))
             }
             CollectionMenu::Playlist(id) => self.remote_playlist_hit(id).is_some(),
-            CollectionMenu::HomeAlbum { album, artist } => self
-                .catalog
-                .values()
-                .any(|t| t.album.as_deref() == Some(album.as_str()) && &t.artist == artist),
         }
     }
 
@@ -1777,8 +1798,6 @@ impl AppState {
         if self.coll_hit_present(&menu) {
             self.show_suggest = false;
             self.open_coll_menu(menu);
-        } else if matches!(menu, CollectionMenu::HomeAlbum { .. }) {
-            self.status = self.language.album_gone();
         } else {
             self.status = self.language.result_gone();
         }
