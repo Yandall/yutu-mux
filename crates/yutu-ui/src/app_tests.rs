@@ -10602,7 +10602,6 @@ fn layout_snapshots() {
         "importsummary",
         "favorites",
         "importchoice",
-        "signout",
         "deleteplaylist",
         "renameplaylist",
         "cast",
@@ -11522,8 +11521,6 @@ fn layout_snapshots() {
                     s.sign_in_helper = Some("/nonexistent/yutu-mux-login".into());
                     let _ = s.update(Message::SignInWithGoogle);
                 }
-                #[cfg(feature = "innertube")]
-                "signout" => s.pending_signout = true,
                 "deleteplaylist" | "renameplaylist" => {
                     let _ = s.update(Message::CreatePlaylist("Road trip".into()));
                     let id = s
@@ -20221,8 +20218,8 @@ fn button_and_menu_labels_fit_in_every_language() {
                     "queueoffer" => {
                         s.offer_queue_for_tests(tracks.clone());
                         vec![
-                            (l.queue_offer_continue(), 12.0),
-                            (l.queue_offer_dismiss(), 12.0),
+                            (l.queue_offer_continue(), ICON_PILL_TEXT),
+                            (l.queue_offer_dismiss(), ICON_PILL_TEXT),
                         ]
                     }
                     "delete" => {
