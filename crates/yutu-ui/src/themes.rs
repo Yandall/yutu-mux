@@ -502,28 +502,19 @@ impl AppState {
         let mut actions = row![].spacing(8);
         #[cfg(feature = "file-picker")]
         {
-            actions = actions.push(icon_pill_button(
-                "file-up",
-                self.language.theme_import(),
-                Message::ImportThemeBrowse,
-            ));
+            actions = actions.push(
+                dialog_icon_button("file-up", self.language.theme_import())
+                    .on_press(Message::ImportThemeBrowse),
+            );
         }
         actions = actions
-            .push(icon_pill_button(
-                "folder",
-                self.language.theme_open_folder(),
-                Message::OpenThemesFolder,
-            ))
             .push(
-                button(
-                    iced::widget::container(btn_text(self.language.theme_reload(), ICON_PILL_TEXT))
-                        .height(Fill)
-                        .align_y(iced::alignment::Vertical::Center),
-                )
-                .style(ghost_button)
-                .on_press(Message::ReloadThemes)
-                .padding([0.0, ICON_PILL_PAD_X])
-                .height(iced::Length::Fixed(PILL_H)),
+                dialog_icon_button("folder", self.language.theme_open_folder())
+                    .on_press(Message::OpenThemesFolder),
+            )
+            .push(
+                dialog_button(self.language.theme_reload(), ghost_button)
+                    .on_press(Message::ReloadThemes),
             );
         block = block
             .push(iced::widget::Space::new().height(2))

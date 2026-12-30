@@ -823,10 +823,7 @@ impl AppState {
         let (card_w, card_h) = self.settings_card_size();
         let side = self.settings_side_nav();
         let searching = !fold(&self.settings.query).is_empty();
-        let close = button(btn_icon("x", 16.0, tk().text))
-            .style(icon_hover)
-            .on_press(Message::Settings(SettingsMsg::Close))
-            .padding(8);
+        let close = dialog_close(Message::Settings(SettingsMsg::Close));
         let search = self.edit_menu(
             text_input(
                 &self.language.settings_search_placeholder(),
@@ -1049,7 +1046,7 @@ impl AppState {
 
     /// One setting's controls.
     pub(crate) fn setting_view(&self, item: SettingItem) -> iced::Element<'_, Message> {
-        use iced::widget::{button, column, text, toggler};
+        use iced::widget::{column, text, toggler};
         use iced::Fill;
         let l = self.language;
         match item {
@@ -1111,11 +1108,8 @@ impl AppState {
                 // fresh start (the queue restores paused, like Font).
                 if self.backdrop_needs_relaunch() {
                     block = block.push(
-                        button(pill_label(l.relaunch_to_apply()))
-                            .style(ghost_button)
-                            .on_press(Message::RelaunchNow)
-                            .padding([12, 16])
-                            .height(iced::Length::Fixed(PILL_H)),
+                        dialog_button(l.relaunch_to_apply(), ghost_button)
+                            .on_press(Message::RelaunchNow),
                     );
                 }
                 if self.backdrop_unsupported() {
@@ -1141,11 +1135,8 @@ impl AppState {
                 // manual quit would keep is lost).
                 if font_pending(self.font_family, effective_font()) {
                     block = block.push(
-                        button(pill_label(l.relaunch_to_apply()))
-                            .style(ghost_button)
-                            .on_press(Message::RelaunchNow)
-                            .padding([12, 16])
-                            .height(iced::Length::Fixed(PILL_H)),
+                        dialog_button(l.relaunch_to_apply(), ghost_button)
+                            .on_press(Message::RelaunchNow),
                     );
                 }
                 // Uninstalled pick: the stored custom family is gone, so
@@ -1202,11 +1193,8 @@ impl AppState {
                 text(l.about_version()).size(13),
                 self.update_section(),
                 text(l.about_license()).size(12).color(tk().text_muted),
-                button(pill_label(l.about_source()))
-                    .style(ghost_button)
-                    .on_press(Message::OpenUrl(GITHUB_URL.to_string()))
-                    .padding([12, 16])
-                    .height(iced::Length::Fixed(PILL_H)),
+                dialog_button(l.about_source(), ghost_button)
+                    .on_press(Message::OpenUrl(GITHUB_URL.to_string())),
                 text(l.about_notices()).size(12).color(tk().text_muted),
                 text(l.about_backend()).size(12).color(tk().text_muted),
             ]
@@ -1222,7 +1210,7 @@ impl AppState {
     /// EQ presets (segmented, flex-wrapped), the rodio note, and the
     /// graphic EQ with its bypass toggle and preamp.
     fn equalizer_setting(&self) -> iced::Element<'_, Message> {
-        use iced::widget::{button, column, container, row, text, toggler};
+        use iced::widget::{column, container, row, text, toggler};
         use iced::Fill;
         let eq_names: Vec<String> = EqPreset::builtin_presets()
             .into_iter()
@@ -1232,7 +1220,7 @@ impl AppState {
         // filled even while bypassed (the toggle owns on/off). Rows flow
         // like flex-wrap: greedy fill per row.
         let eq_body_w = self.settings_body_w().min(SETTINGS_INPUT_W);
-        let eq_group: iced::Element<'_, Message> = container(
+        let eq_group: iced::Element<'_, Message> = segment_group(
             iced::widget::Column::with_children(
                 eq_flow_rows(&eq_names, eq_body_w)
                     .into_iter()
@@ -1242,23 +1230,19 @@ impl AppState {
                                 .iter()
                                 .map(|n| {
                                     let active = *n == self.eq_preset;
-                                    button(btn_text(n.clone(), 12))
-                                        .style(seg_button(active))
+                                    segment(pill_label(n.clone()), active)
                                         .on_press(Message::SelectEqPreset(n.clone()))
-                                        .padding(8)
                                         .into()
                                 })
                                 .collect::<Vec<iced::Element<'_, Message>>>(),
                         )
-                        .spacing(2)
+                        .spacing(SEG_GAP)
                         .into()
                     })
                     .collect::<Vec<iced::Element<'_, Message>>>(),
             )
-            .spacing(2),
+            .spacing(SEG_GAP),
         )
-        .style(seg_group)
-        .padding(4)
         .into();
         let mut block = column![settings_input(eq_group)].spacing(10);
         // Rodio/no-device honesty note only (mpv shows nothing).

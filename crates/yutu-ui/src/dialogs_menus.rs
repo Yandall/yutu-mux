@@ -60,15 +60,12 @@ impl AppState {
     /// in: the Sync section below holds the action.
     #[cfg(feature = "innertube")]
     pub(crate) fn cookie_section(&self) -> iced::Element<'_, Message> {
-        use iced::widget::{button, column, container, row, text};
+        use iced::widget::{column, container, row, text};
         if self.cookie_logged_in {
             // No separate import action: Sync now (below) is the one
             // refresh, so the two buttons never coexist.
-            let sign_out = button(pill_label(self.language.sign_out()))
-                .style(ghost_button)
-                .on_press(Message::RequestSignOut)
-                .padding([12, 16])
-                .height(iced::Length::Fixed(PILL_H));
+            let sign_out = dialog_button(self.language.sign_out(), ghost_button)
+                .on_press(Message::RequestSignOut);
             let status = text(self.language.signed_in_cookies())
                 .size(13)
                 .color(tk().text_muted);
@@ -94,11 +91,11 @@ impl AppState {
         }
         let busy = self.pipeline_busy();
         column![
-            button(self.busy_content(self.language.sign_in_google(), 12.0))
-                .style(accent_button)
-                .on_press_maybe((!busy).then_some(Message::SignInWithGoogle))
-                .padding([12, 16])
-                .height(iced::Length::Fixed(PILL_H)),
+            dialog_button_with(
+                self.busy_content(self.language.sign_in_google(), ICON_PILL_TEXT),
+                accent_button
+            )
+            .on_press_maybe((!busy).then_some(Message::SignInWithGoogle)),
             text(self.language.sign_in_explainer())
                 .size(11)
                 .color(tk().text_muted),
@@ -172,36 +169,30 @@ impl AppState {
     /// CTA; scrim/Esc stays signed in (safe default).
     #[cfg(feature = "innertube")]
     pub(crate) fn signout_dialog(&self) -> Option<iced::Element<'_, Message>> {
-        use iced::widget::{button, column, container, text};
+        use iced::widget::{column, container, text};
         if !self.pending_signout {
             return None;
         }
         let card: iced::Element<'_, Message> = container(
             column![
-                text(self.language.signout_title()).size(18),
-                text(self.language.signout_body())
-                    .size(12)
-                    .color(tk().text_muted),
-                iced::widget::row![
-                    button(pill_label(self.language.sign_out()))
-                        .style(accent_button)
-                        .on_press(Message::CookieLogout)
-                        .padding([12, 16])
-                        .height(iced::Length::Fixed(PILL_H)),
-                    button(pill_label(self.language.stay_signed_in()))
-                        .style(ghost_button)
-                        .on_press(Message::CancelSignOut)
-                        .padding([12, 16])
-                        .height(iced::Length::Fixed(PILL_H)),
+                column![
+                    text(self.language.signout_title()).size(18),
+                    text(self.language.signout_body())
+                        .size(12)
+                        .color(tk().text_muted),
                 ]
-                .spacing(8)
-                .wrap()
-                .vertical_spacing(8),
+                .spacing(8),
+                dialog_actions(vec![
+                    dialog_button(self.language.stay_signed_in(), ghost_button)
+                        .on_press(Message::CancelSignOut),
+                    dialog_button(self.language.sign_out(), accent_button)
+                        .on_press(Message::CookieLogout),
+                ]),
             ]
-            .spacing(8),
+            .spacing(16),
         )
         .style(card_bg)
-        .padding(16)
+        .padding(20)
         .width(400)
         .into();
         Some(self.modal_frame(card, Message::CancelSignOut))
@@ -213,52 +204,39 @@ impl AppState {
     /// Scrim/Esc/Cancel opens no window and clears nothing.
     #[cfg(feature = "innertube")]
     pub(crate) fn import_choice_dialog(&self) -> Option<iced::Element<'_, Message>> {
-        use iced::widget::{button, column, container, text};
+        use iced::widget::{column, container, text};
         let prompt = self.pending_import_choice.as_ref()?;
         let card: iced::Element<'_, Message> = container(
             column![
-                text(self.language.import_choice_title()).size(18),
-                text(
-                    self.language
-                        .import_choice_body(prompt.favorites, prompt.playlists)
-                )
-                .size(12)
-                .color(tk().text_muted),
-                text(self.language.import_choice_keep_hint())
+                column![
+                    text(self.language.import_choice_title()).size(18),
+                    text(
+                        self.language
+                            .import_choice_body(prompt.favorites, prompt.playlists)
+                    )
                     .size(12)
                     .color(tk().text_muted),
-                text(self.language.import_choice_fresh_hint())
-                    .size(12)
-                    .color(tk().text_muted),
-                // Wraps on narrow windows instead of clipping a button.
-                iced::widget::Row::with_children(vec![
-                    button(pill_label(self.language.import_choice_keep()))
-                        .style(accent_button)
-                        .on_press(Message::ImportChoice(ImportChoice::KeepPlaylists))
-                        .padding([12, 16])
-                        .height(iced::Length::Fixed(PILL_H))
-                        .into(),
-                    button(pill_label(self.language.import_choice_fresh()))
-                        .style(ghost_button)
-                        .on_press(Message::ImportChoice(ImportChoice::StartFresh))
-                        .padding([12, 16])
-                        .height(iced::Length::Fixed(PILL_H))
-                        .into(),
-                    button(pill_label(self.language.import_choice_cancel()))
-                        .style(ghost_button)
-                        .on_press(Message::CancelImportChoice)
-                        .padding([12, 16])
-                        .height(iced::Length::Fixed(PILL_H))
-                        .into(),
-                ])
-                .spacing(8)
-                .wrap()
-                .vertical_spacing(8),
+                    text(self.language.import_choice_keep_hint())
+                        .size(12)
+                        .color(tk().text_muted),
+                    text(self.language.import_choice_fresh_hint())
+                        .size(12)
+                        .color(tk().text_muted),
+                ]
+                .spacing(8),
+                dialog_actions(vec![
+                    dialog_button(self.language.import_choice_cancel(), ghost_button)
+                        .on_press(Message::CancelImportChoice),
+                    dialog_button(self.language.import_choice_fresh(), ghost_button)
+                        .on_press(Message::ImportChoice(ImportChoice::StartFresh)),
+                    dialog_button(self.language.import_choice_keep(), accent_button)
+                        .on_press(Message::ImportChoice(ImportChoice::KeepPlaylists)),
+                ]),
             ]
-            .spacing(8),
+            .spacing(16),
         )
         .style(card_bg)
-        .padding(16)
+        .padding(20)
         .width(iced::Length::Fixed(
             440.0_f32.min((self.center_width() - 32.0).max(280.0)),
         ))
@@ -271,7 +249,7 @@ impl AppState {
     /// destructive step gets an explicit dialog. Delete is the CTA;
     /// scrim/Esc keeps the playlist (safe default).
     pub(crate) fn playlist_delete_dialog(&self) -> Option<iced::Element<'_, Message>> {
-        use iced::widget::{button, column, container, text};
+        use iced::widget::{column, container, text};
         let id = self.pending_playlist_delete.clone()?;
         let (title, n) = self
             .find_playlist(&id)
@@ -279,30 +257,24 @@ impl AppState {
             .unwrap_or((id.clone(), 0));
         let card: iced::Element<'_, Message> = container(
             column![
-                text(self.language.delete_playlist_title()).size(18),
-                text(self.language.delete_playlist_body(&title, n))
-                    .size(12)
-                    .color(tk().text_muted),
-                iced::widget::row![
-                    button(pill_label(self.language.delete_playlist()))
-                        .style(accent_button)
-                        .on_press(Message::DeletePlaylist(id))
-                        .padding([12, 16])
-                        .height(iced::Length::Fixed(PILL_H)),
-                    button(pill_label(self.language.keep_playlist()))
-                        .style(ghost_button)
-                        .on_press(Message::CancelDeletePlaylist)
-                        .padding([12, 16])
-                        .height(iced::Length::Fixed(PILL_H)),
+                column![
+                    text(self.language.delete_playlist_title()).size(18),
+                    text(self.language.delete_playlist_body(&title, n))
+                        .size(12)
+                        .color(tk().text_muted),
                 ]
-                .spacing(8)
-                .wrap()
-                .vertical_spacing(8),
+                .spacing(8),
+                dialog_actions(vec![
+                    dialog_button(self.language.keep_playlist(), ghost_button)
+                        .on_press(Message::CancelDeletePlaylist),
+                    dialog_button(self.language.delete_playlist(), accent_button)
+                        .on_press(Message::DeletePlaylist(id)),
+                ]),
             ]
-            .spacing(8),
+            .spacing(16),
         )
         .style(card_bg)
-        .padding(16)
+        .padding(20)
         .width(400)
         .into();
         Some(self.modal_frame(card, Message::CancelDeletePlaylist))
@@ -312,48 +284,44 @@ impl AppState {
     /// title prefilled (mirrored to YouTube Music while signed in).
     /// Save is the CTA; scrim/Esc keeps the old name (safe default).
     pub(crate) fn playlist_rename_dialog(&self) -> Option<iced::Element<'_, Message>> {
-        use iced::widget::{button, column, container, text, text_input};
+        use iced::widget::{column, container, text, text_input};
         use iced::Fill;
         let id = self.pending_playlist_rename.clone()?;
         let name = self.rename_playlist_name.clone();
         let card: iced::Element<'_, Message> = container(
             column![
-                text(self.language.rename_playlist_title()).size(18),
-                self.edit_menu(
-                    text_input(
-                        &self.language.rename_playlist_placeholder(),
-                        &self.rename_playlist_name
-                    )
-                    .style(rounded_input)
-                    .on_input(Message::RenamePlaylistNameChanged)
-                    .width(Fill)
-                    .padding(10),
-                    &self.rename_playlist_name,
-                    Some(Message::RenamePlaylistNameChanged),
-                    false,
-                ),
-                iced::widget::row![
-                    button(btn_text(self.language.rename_playlist_save(), 12))
-                        .style(accent_button)
-                        .on_press(Message::RenamePlaylist {
+                column![
+                    text(self.language.rename_playlist_title()).size(18),
+                    self.edit_menu(
+                        text_input(
+                            &self.language.rename_playlist_placeholder(),
+                            &self.rename_playlist_name
+                        )
+                        .style(rounded_input)
+                        .on_input(Message::RenamePlaylistNameChanged)
+                        .width(Fill)
+                        .padding(10),
+                        &self.rename_playlist_name,
+                        Some(Message::RenamePlaylistNameChanged),
+                        false,
+                    ),
+                ]
+                .spacing(8),
+                dialog_actions(vec![
+                    dialog_button(self.language.rename_playlist_cancel(), ghost_button)
+                        .on_press(Message::CancelRenamePlaylist),
+                    dialog_button(self.language.rename_playlist_save(), accent_button).on_press(
+                        Message::RenamePlaylist {
                             playlist_id: id,
                             title: name,
-                        })
-                        .padding(8),
-                    button(pill_label(self.language.rename_playlist_cancel()))
-                        .style(ghost_button)
-                        .on_press(Message::CancelRenamePlaylist)
-                        .padding([12, 16])
-                        .height(iced::Length::Fixed(PILL_H)),
-                ]
-                .spacing(8)
-                .wrap()
-                .vertical_spacing(8),
+                        }
+                    ),
+                ]),
             ]
-            .spacing(8),
+            .spacing(16),
         )
         .style(card_bg)
-        .padding(16)
+        .padding(20)
         .width(400)
         .into();
         Some(self.modal_frame(card, Message::CancelRenamePlaylist))
@@ -436,10 +404,7 @@ impl AppState {
             })
             .size(18)
             .width(Fill),
-            button(btn_icon("x", 16.0, tk().text_muted))
-                .style(icon_hover)
-                .on_press(Message::CloseNewPlaylist)
-                .padding(6),
+            dialog_close(Message::CloseNewPlaylist),
         ]
         .align_y(iced::alignment::Vertical::Center);
         let tabs = column![
@@ -497,18 +462,9 @@ impl AppState {
             // import at all, so they get no picker.
             #[cfg(feature = "innertube")]
             let csv: Option<iced::Element<'_, Message>> = Some(
-                button(
-                    row![
-                        btn_icon("file-up", 14.0, tk().text),
-                        btn_text(self.language.new_playlist_choose_file(), 12),
-                    ]
-                    .spacing(6)
-                    .align_y(iced::alignment::Vertical::Center),
-                )
-                .style(ghost_button)
-                .on_press_maybe((!form.busy).then_some(Message::PickImportFile))
-                .padding([6, 12])
-                .into(),
+                dialog_icon_button("file-up", self.language.new_playlist_choose_file())
+                    .on_press_maybe((!form.busy).then_some(Message::PickImportFile))
+                    .into(),
             );
             #[cfg(not(feature = "innertube"))]
             let csv: Option<iced::Element<'_, Message>> = None;
@@ -554,15 +510,13 @@ impl AppState {
         if self.signed_in() {
             let segments = PlaylistPrivacy::ALL.iter().map(|&p| {
                 let active = form.privacy == p;
-                button(
-                    text(self.language.privacy_label(p))
-                        .size(12)
+                segment(
+                    pill_label(self.language.privacy_label(p))
                         .width(Fill)
                         .align_x(iced::alignment::Horizontal::Center),
+                    active,
                 )
-                .style(seg_button(active))
                 .on_press(Message::NewPlaylistPrivacyChanged(p))
-                .padding(8)
                 .width(Fill)
                 .into()
             });
@@ -587,10 +541,7 @@ impl AppState {
                 .push(
                     column![
                         label(self.language.new_playlist_visibility()),
-                        container(row(segments).spacing(2).width(Fill))
-                            .style(seg_group)
-                            .padding(4)
-                            .width(Fill),
+                        segment_group(row(segments).spacing(SEG_GAP).width(Fill)).width(Fill),
                     ]
                     .spacing(6),
                 );
@@ -611,19 +562,12 @@ impl AppState {
         } else {
             self.language.new_playlist_create()
         };
-        let mut footer = row![
-            Space::new().width(Fill),
-            button(btn_text(self.language.new_playlist_cancel(), 13))
-                .style(ghost_button)
-                .on_press(Message::CloseNewPlaylist)
-                .padding([8, 16]),
-            button(btn_text(cta, 13))
-                .style(accent_button)
-                .on_press_maybe((!form.busy).then_some(Message::SubmitNewPlaylist))
-                .padding([8, 18]),
-        ]
-        .spacing(8)
-        .align_y(iced::alignment::Vertical::Center);
+        let mut footer = dialog_actions(vec![
+            dialog_button(self.language.new_playlist_cancel(), ghost_button)
+                .on_press(Message::CloseNewPlaylist),
+            dialog_button(cta, accent_button)
+                .on_press_maybe((!form.busy).then_some(Message::SubmitNewPlaylist)),
+        ]);
         let mut content = if saving_queue {
             column![fields].spacing(16)
         } else {
@@ -662,13 +606,11 @@ impl AppState {
                 notes = notes.push(label(self.language.import_summary_limit(limit)));
             }
             content = notes;
-            footer = row![
-                Space::new().width(Fill),
-                button(btn_text(self.language.done_button(), 13))
-                    .style(accent_button)
-                    .on_press(Message::CloseNewPlaylist)
-                    .padding([8, 18]),
-            ];
+            footer = dialog_actions(vec![dialog_button(
+                self.language.done_button(),
+                accent_button,
+            )
+            .on_press(Message::CloseNewPlaylist)]);
         }
         // Short windows: the card pins to the window height and only
         // the form scrolls between the fixed header and footer, so the
@@ -676,7 +618,9 @@ impl AppState {
         let wh = self.window.map(|s| s.height).unwrap_or(800.0);
         let short = wh < 560.0;
         let middle = iced::widget::scrollable(content.padding(iced::Padding {
-            right: 6.0,
+            // Room for the bar only when the form scrolls, so the
+            // fields end where the buttons do.
+            right: if short { 6.0 } else { 0.0 },
             ..iced::Padding::ZERO
         }))
         .direction(iced::widget::scrollable::Direction::Vertical(slim_bar()))
@@ -696,9 +640,9 @@ impl AppState {
             })
             .style(card_bg)
             .padding(iced::Padding {
-                top: 14.0,
-                right: 18.0,
-                bottom: 18.0,
+                top: 16.0,
+                right: 20.0,
+                bottom: 20.0,
                 left: 20.0,
             })
             .width((ww - 32.0).clamp(280.0, 420.0))
@@ -712,14 +656,11 @@ impl AppState {
     /// action).
     #[cfg(feature = "update")]
     pub(crate) fn update_section(&self) -> iced::Element<'_, Message> {
-        use iced::widget::{button, row, text};
+        use iced::widget::{row, text};
         if let Some(info) = &self.update_available {
             row![
-                button(pill_label(self.language.update_and_restart()))
-                    .style(accent_button)
-                    .on_press(Message::UpdateAndRestart)
-                    .padding([12, 16])
-                    .height(iced::Length::Fixed(PILL_H)),
+                dialog_button(self.language.update_and_restart(), accent_button)
+                    .on_press(Message::UpdateAndRestart),
                 link_row(
                     self.language.update_available(&info.latest_tag),
                     12.0,
@@ -731,12 +672,11 @@ impl AppState {
             .into()
         } else {
             let mut items: Vec<iced::Element<'_, Message>> =
-                vec![button(pill_label(self.language.check_for_updates()))
-                    .style(ghost_button)
-                    .on_press(Message::CheckForUpdates)
-                    .padding([12, 16])
-                    .height(iced::Length::Fixed(PILL_H))
-                    .into()];
+                vec![
+                    dialog_button(self.language.check_for_updates(), ghost_button)
+                        .on_press(Message::CheckForUpdates)
+                        .into(),
+                ];
             if self.update_checking {
                 items.push(Self::spinner_frame(self.spin_frame, 12.0, tk().text_muted));
                 items.push(
@@ -777,7 +717,7 @@ impl AppState {
     /// session). While downloading/installing the actions give way to
     /// progress; scrim/Esc cancels like "later".
     pub(crate) fn update_dialog(&self) -> Option<iced::Element<'_, Message>> {
-        use iced::widget::{button, column, container, row, scrollable, text};
+        use iced::widget::{column, container, row, scrollable, text};
         use iced::Fill;
         /// Card width on windows with room for it.
         const UPDATE_W: f32 = 680.0;
@@ -863,29 +803,14 @@ impl AppState {
             };
             body.push(progress);
         } else {
-            body.push(
-                row![
-                    button(pill_label(self.language.update_and_restart()))
-                        .style(accent_button)
-                        .on_press(Message::UpdateAndRestart)
-                        .padding([12, 16])
-                        .height(iced::Length::Fixed(PILL_H)),
-                    button(pill_label(self.language.omit_version()))
-                        .style(ghost_button)
-                        .on_press(Message::UpdateOmitVersion)
-                        .padding([12, 16])
-                        .height(iced::Length::Fixed(PILL_H)),
-                    button(pill_label(self.language.update_later()))
-                        .style(ghost_button)
-                        .on_press(Message::UpdateLater)
-                        .padding([12, 16])
-                        .height(iced::Length::Fixed(PILL_H)),
-                ]
-                .spacing(8)
-                .wrap()
-                .vertical_spacing(8)
-                .into(),
-            );
+            body.push(dialog_actions(vec![
+                dialog_button(self.language.update_later(), ghost_button)
+                    .on_press(Message::UpdateLater),
+                dialog_button(self.language.omit_version(), ghost_button)
+                    .on_press(Message::UpdateOmitVersion),
+                dialog_button(self.language.update_and_restart(), accent_button)
+                    .on_press(Message::UpdateAndRestart),
+            ]));
         }
         let card: iced::Element<'_, Message> = container(column(body).spacing(12))
             .style(card_bg)
@@ -957,7 +882,7 @@ impl AppState {
     /// never dropped by the pull.
     #[cfg(feature = "innertube")]
     pub(crate) fn sync_section(&self) -> iced::Element<'_, Message> {
-        use iced::widget::{button, column, row, text, toggler};
+        use iced::widget::{column, row, text, toggler};
         if !self.logged_in && !self.cookie_logged_in {
             return text("").size(1).into();
         }
@@ -974,11 +899,11 @@ impl AppState {
                 ]
                 .spacing(4)
                 .width(iced::Fill),
-                button(self.busy_content(self.language.sync_now(), 12.0))
-                    .style(accent_button)
-                    .on_press(Message::SyncNow)
-                    .padding([12, 16])
-                    .height(iced::Length::Fixed(PILL_H)),
+                dialog_button_with(
+                    self.busy_content(self.language.sync_now(), ICON_PILL_TEXT),
+                    ghost_button
+                )
+                .on_press(Message::SyncNow),
             ]
             .spacing(12)
             .align_y(iced::alignment::Vertical::Center),

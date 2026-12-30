@@ -14,7 +14,9 @@ Design rules for new UI: `ui-design.md`.
   dialog titles `SECTION_TITLE` (18), switch labels 13, hints 12. No
   all-caps labels: YouTube Music's own go through `sentence_case`.
 - One selected look: chips use `search_chip`, segmented choices
-  `seg_group` + `seg_button` (text-colored fill, window-colored label).
+  `segment` in a `segment_group` (text-colored fill, window-colored
+  label), pill-shaped and the same size in every picker. The Song /
+  Video switch has the same shape on dark glass, over the art.
   The accent is for playback, the live song, switches and the main
   button of a dialog, never for status text, pins or plain icons.
   Errors and warnings use `warn_color()` (amber), so they never read as
@@ -76,7 +78,8 @@ Design rules for new UI: `ui-design.md`.
 - Context menu placement: cursor-anchored, clamped on screen, frozen on
   open. Menu and dialog cards go through `click_shield` so blank card
   areas never reach the dismiss scrim; song menus never offer Play now
-  for the song already playing.
+  for the song already playing. Their header is `menu_header`: the
+  title takes two lines at most, then "…".
 - Add to playlist (`save_to_playlist.rs`, `ctl save-to`): song and
   album menus open a modal dialog (search field, whole-row toggles with
   a round check: hollow ring off, filled accent disc + `check` on) that
@@ -166,6 +169,14 @@ Design rules for new UI: `ui-design.md`.
   menu button on Medium windows). The playlist action row never wraps
   from Medium up; Narrow gives the "…" menu its own line on purpose
   (`pl_menu_own_line`), so the search keeps its width.
+- Text buttons come from shared helpers, never a hand-set size or
+  padding: `pill_button` and `icon_pill_button` on pages (`PILL_H`
+  tall), `dialog_button` and `dialog_icon_button` in dialogs, Settings
+  included (`DIALOG_BUTTON_H`), and `heading_button` (quiet, beside a
+  heading). Labels are 13px in all of them.
+- A dialog ends with `dialog_actions`: right-aligned, 16px below the
+  content, secondary buttons first and the main one (`accent_button`)
+  last. Its X is `dialog_close`.
 - Translations never break a label: pill buttons use `pill_label`
   (one line, never wraps) and rows of side by side pills `.wrap()`
   so a long label moves its whole pill down. Context menus share

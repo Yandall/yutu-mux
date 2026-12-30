@@ -20,11 +20,8 @@ fn hint(label: String) -> iced::Element<'static, Message> {
 }
 
 fn pill(label: String, on_press: Option<Message>) -> iced::Element<'static, Message> {
-    iced::widget::button(pill_label(label))
-        .style(ghost_button)
+    dialog_button(label, ghost_button)
         .on_press_maybe(on_press)
-        .padding([12, 16])
-        .height(iced::Length::Fixed(PILL_H))
         .into()
 }
 
@@ -272,7 +269,7 @@ impl AppState {
             let busy = d.busy();
             let face = container(pill_label(label))
                 .padding([0, 16])
-                .center_y(PILL_H)
+                .center_y(DIALOG_BUTTON_H)
                 .style(move |_| danger_hold(filled, busy));
             if busy {
                 return face.into();
@@ -291,7 +288,11 @@ impl AppState {
         }
         items.push(hold(l.remove_all_downloads(), DownloadGroup::Everything));
         if d.hold_hint {
-            items.push(container(hint(l.hold_to_confirm())).center_y(PILL_H).into());
+            items.push(
+                container(hint(l.hold_to_confirm()))
+                    .center_y(DIALOG_BUTTON_H)
+                    .into(),
+            );
         }
         pills(items)
     }

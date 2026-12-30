@@ -68,7 +68,7 @@ impl AppState {
     /// Rows render newest-first inside a render window ("Show more"
     /// pages in older plays); the header counts every match.
     pub(crate) fn history_view(&self) -> iced::Element<'_, Message> {
-        use iced::widget::{button, column, text};
+        use iced::widget::{column, text};
         let (groups, total) = self.history_groups(now_unix(), self.history_limit);
         let shown: usize = groups.iter().map(|(_, rows)| rows.len()).sum();
         // Signed in, first fetch in flight: placeholders only (showing
@@ -136,11 +136,8 @@ impl AppState {
         }
         if total > shown {
             body = body.push(
-                button(pill_label(self.language.show_more_older(total - shown)))
-                    .style(ghost_button)
-                    .on_press(Message::HistoryMore)
-                    .padding([12, 16])
-                    .height(iced::Length::Fixed(PILL_H)),
+                pill_button(self.language.show_more_older(total - shown), ghost_button)
+                    .on_press(Message::HistoryMore),
             );
         }
         body.into()
@@ -988,13 +985,11 @@ impl AppState {
                         .color(tk().text_muted)
                         .width(Fill),
                     self.queue_saveable().then(|| self.save_queue_button()),
-                    button(pill_label(
-                        self.language.clear_queue(self.clearable_queue_len())
-                    ))
-                    .style(quiet_button)
-                    .on_press(Message::QueueClear)
-                    .padding([12, 16])
-                    .height(iced::Length::Fixed(PILL_H)),
+                    pill_button(
+                        self.language.clear_queue(self.clearable_queue_len()),
+                        quiet_button
+                    )
+                    .on_press(Message::QueueClear),
                 ]
                 .spacing(8)
                 .align_y(iced::alignment::Vertical::Center)
@@ -2701,7 +2696,7 @@ impl AppState {
             .align_y(iced::alignment::Vertical::Center),
         )
         .style(accent_button)
-        .padding([8.0, 14.0])
+        .padding([8.0, ICON_PILL_PAD_X])
         .on_press(Message::LyricsResumeFollow);
         let overlay = container(pill)
             .width(iced::Fill)
@@ -3808,11 +3803,10 @@ impl AppState {
                     // the full page could hold more: more than 5 known
                     // songs, or a full shelf not fetched yet.
                     let more = (songs.len() > 5 || !full).then(|| {
-                        button(btn_text(self.language.show_all(), 12))
-                            .style(quiet_button)
-                            .on_press(Message::OpenArtistSongs(id.clone()))
-                            .padding([6, 14])
-                            .into()
+                        heading_button(
+                            self.language.show_all(),
+                            Message::OpenArtistSongs(id.clone()),
+                        )
                     });
                     let rows: Vec<iced::Element<'_, Message>> = songs
                         .iter()
@@ -4728,7 +4722,7 @@ impl AppState {
     }
 
     pub(crate) fn view_inner(&self) -> iced::Element<'_, Message> {
-        use iced::widget::{column, container, mouse_area, row, text, Stack};
+        use iced::widget::{column, container, mouse_area, text, Stack};
         use iced::Fill;
         set_row_title_chars(row_title_budget(self.content_width()));
         let (base, window_popup) = self.main_base();
@@ -4769,18 +4763,12 @@ impl AppState {
                 let groups = self.song_menu_groups(&t, true);
                 let menu = container(
                     column![
-                        row![
+                        menu_header(
                             self.thumb_hero(&t, 56.0),
-                            column![
-                                text(t.title.clone()).size(16),
-                                text(t.artist.clone()).size(12).color(tk().text_muted),
-                            ]
-                            .spacing(2)
-                            .width(Fill),
-                        ]
-                        .spacing(10)
-                        .align_y(iced::alignment::Vertical::Center)
-                        .width(Fill),
+                            &t.title,
+                            t.artist.clone(),
+                            menu_w
+                        ),
                         menu_groups(groups),
                     ]
                     .spacing(8),
@@ -4903,20 +4891,12 @@ impl AppState {
                 let pl_art: iced::Element<'_, Message> = self.playlist_cover(&p, 56.0);
                 let pl_menu = container(
                     column![
-                        row![
+                        menu_header(
                             pl_art,
-                            column![
-                                text(p.title.clone()).size(16),
-                                text(self.language.playlist_sub(p.tracks.len()))
-                                    .size(12)
-                                    .color(tk().text_muted),
-                            ]
-                            .spacing(2)
-                            .width(Fill),
-                        ]
-                        .spacing(10)
-                        .align_y(iced::alignment::Vertical::Center)
-                        .width(Fill),
+                            &p.title,
+                            self.language.playlist_sub(p.tracks.len()),
+                            menu_w
+                        ),
                         menu_groups(pl_groups),
                     ]
                     .spacing(8),
@@ -5155,18 +5135,7 @@ impl AppState {
                 let coll_groups = vec![play, library, go];
                 let coll_menu = container(
                     column![
-                        row![
-                            art,
-                            column![
-                                text(title).size(16),
-                                text(sub).size(12).color(tk().text_muted),
-                            ]
-                            .spacing(2)
-                            .width(Fill),
-                        ]
-                        .spacing(10)
-                        .align_y(iced::alignment::Vertical::Center)
-                        .width(Fill),
+                        menu_header(art, &title, sub, menu_w),
                         menu_groups(coll_groups),
                     ]
                     .spacing(8),

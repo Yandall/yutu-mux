@@ -365,7 +365,7 @@ impl AppState {
 
     /// Device picker dialog (None while closed).
     pub(crate) fn cast_dialog(&self) -> Option<iced::Element<'_, Message>> {
-        use iced::widget::{button, column, container, row, scrollable, text};
+        use iced::widget::{column, container, row, scrollable, text};
         if !self.cast.open {
             return None;
         }
@@ -417,13 +417,12 @@ impl AppState {
                         .color(tk().text_muted),
                 );
             }
-            col.push(
-                button(btn_text(self.language.cast_search_again(), 12))
-                    .style(ghost_button)
-                    .on_press(Message::Cast(CastMsg::Scan))
-                    .padding([10, 14]),
+            col.push(dialog_actions(vec![dialog_button(
+                self.language.cast_search_again(),
+                ghost_button,
             )
-            .into()
+            .on_press(Message::Cast(CastMsg::Scan))]))
+                .into()
         };
         // Experimental notice: quiet, the device list leads.
         let notice: iced::Element<'_, Message> = container(

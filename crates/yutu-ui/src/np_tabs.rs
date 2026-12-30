@@ -855,7 +855,7 @@ impl AppState {
     }
 
     fn np_comments(&self) -> iced::Element<'_, Message> {
-        use iced::widget::{button, column, container, text};
+        use iced::widget::{column, container, text};
         use iced::Fill;
         if !self.np_tabs.comments_available() {
             return self.np_notice(self.language.comments_none());
@@ -886,10 +886,8 @@ impl AppState {
         } else if page.more.is_some() {
             rows.push(
                 container(
-                    button(btn_text(self.language.comments_more(), 12))
-                        .style(ghost_button)
-                        .on_press(Message::NpTabs(NpTabsMsg::MoreComments))
-                        .padding([8, 16]),
+                    pill_button(self.language.comments_more(), ghost_button)
+                        .on_press(Message::NpTabs(NpTabsMsg::MoreComments)),
                 )
                 .width(Fill)
                 .align_x(iced::alignment::Horizontal::Center)

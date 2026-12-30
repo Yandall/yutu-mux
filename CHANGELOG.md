@@ -13,6 +13,9 @@
 
 - The update dialog is bigger and shows the release notes formatted, and
   in full instead of cut short.
+- Long titles in right-click menus are trimmed to two lines (#278).
+- Buttons and pickers share one size and spacing, and every dialog
+  ends with its buttons on the right, the main one last (#278).
 
 ## 0.4.4 - 2026-12-30
 

@@ -134,19 +134,14 @@ impl AppState {
         strip: Option<&Strip>,
         more: Option<Message>,
     ) -> Option<Element<'static, Message>> {
-        use iced::widget::{button, row};
+        use iced::widget::row;
         let strip = strip.filter(|s| s.overflows());
         if strip.is_none() && more.is_none() {
             return None;
         }
         let mut line = row![].spacing(4).align_y(iced::alignment::Vertical::Center);
         if let Some(msg) = more {
-            line = line.push(
-                button(pill_label(self.language.shelf_more()))
-                    .style(quiet_button)
-                    .on_press(msg)
-                    .padding([6, 14]),
-            );
+            line = line.push(heading_button(self.language.shelf_more(), msg));
         }
         if let Some(strip) = strip {
             let (back, forward) = self.strip_ends(&strip.id);

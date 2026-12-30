@@ -5106,7 +5106,7 @@ fn eq_flow_rows_fill_first_row_like_flex_wrap() {
     assert_eq!(wide[0].len(), 8);
     // Tight body: greedy fill beats fixed halves ([5, 3], not [4, 4]),
     // order preserved, every row non-empty.
-    let narrow = eq_flow_rows(&names, 350.0);
+    let narrow = eq_flow_rows(&names, 380.0);
     assert_eq!(narrow.iter().map(Vec::len).collect::<Vec<_>>(), vec![5, 3]);
     let flat: Vec<&String> = narrow.iter().flatten().collect();
     assert_eq!(flat, names.iter().collect::<Vec<_>>());
@@ -7626,6 +7626,21 @@ fn context_menu_opens_navigates_and_closes() {
     // Unknown track: fetch kicked off.
     let _ = s.update(Message::OpenTrackAlbum("ghost".into()));
     assert!(s.status.contains("Fetching info"));
+}
+
+#[test]
+fn context_menu_header_trims_long_titles() {
+    let height = |title: &str| {
+        let art = iced::widget::Space::new().width(56.0).height(1.0).into();
+        let header = menu_header(art, title, "Eagles".into(), MENU_MIN_W);
+        let mut ui = iced_test::simulator(iced::widget::container(header).width(MENU_MIN_W - 32.0));
+        ui.find("Eagles").expect("subtitle").bounds().y
+    };
+    let long = "Hotel California (Live at the Millennium Concert, Staples Center, \
+                Los Angeles, CA, 12/31/1999; 2013 Remaster)";
+    // The subtitle sits right under the second title line, never lower.
+    assert_eq!(height(long), height("Hotel\nCalifornia"));
+    assert!(height("Hotel California") < height(long));
 }
 
 #[test]
@@ -10548,6 +10563,7 @@ fn layout_snapshots() {
         "settings",
         "settingssearch",
         "settingskaraoke",
+        "settingsequalizer",
         "settingsconnections",
         "settingsdownloads",
         "settingskeys",
@@ -10576,6 +10592,7 @@ fn layout_snapshots() {
         "library",
         "queue",
         "newplaylist",
+        "newplaylistsignedin",
         "update",
         "signout",
         "queueoffer",
@@ -10585,6 +10602,9 @@ fn layout_snapshots() {
         "importsummary",
         "favorites",
         "importchoice",
+        "signout",
+        "deleteplaylist",
+        "renameplaylist",
         "cast",
         "recognize",
         "searchpopup",
@@ -10673,8 +10693,15 @@ fn layout_snapshots() {
                 "songmenu" => {
                     // Opened from the player bar's menu button: the
                     // menu grows up from the cursor, fully on screen.
+                    // A long title: the header trims it to two lines.
+                    let mut long = tracks[0].clone();
+                    long.id = "longtitle".into();
+                    long.title = "Hotel California (Live at the Millennium Concert, \
+                                  Staples Center, Los Angeles, CA, 12/31/1999)"
+                        .into();
+                    let id = long.id.clone();
                     s.merge_live_tracks(tracks.clone());
-                    let id = s.queue.current().map(|t| t.id.clone()).unwrap_or_default();
+                    s.merge_live_tracks(vec![long]);
                     s.cursor = Some(iced::Point::new(w * 0.25, h - 40.0));
                     let _ = s.update(Message::OpenContext(id));
                 }
@@ -11092,6 +11119,17 @@ fn layout_snapshots() {
                         "listenbrainz".into(),
                     )));
                 }
+                "settingsequalizer" => {
+                    let _ = s.update(Message::Settings(crate::settings::SettingsMsg::Open(None)));
+                    let _ = s.update(Message::Settings(crate::settings::SettingsMsg::Query(
+                        "bass boost".into(),
+                    )));
+                }
+                #[cfg(feature = "innertube")]
+                "newplaylistsignedin" => {
+                    s.cookie_logged_in = true;
+                    let _ = s.update(Message::OpenNewPlaylist);
+                }
                 "settingssearch" => {
                     let _ = s.update(Message::Settings(crate::settings::SettingsMsg::Open(None)));
                     let _ = s.update(Message::Settings(crate::settings::SettingsMsg::Query(
@@ -11153,6 +11191,8 @@ fn layout_snapshots() {
                     let plain = matches!(name, "nowplaying" | "npkaraoke" | "npvocals");
                     // Fullscreen, or halfway there (chrome sliding off).
                     s.np_fullscreen = !plain;
+                    // The cursor is over the cover: the switch shows.
+                    s.np_tabs.near_face = name == "npswitch";
                     s.np_fs_anim = match name {
                         "npfullscreen" => 1.0,
                         "npfsmid" => 0.5,
@@ -11481,6 +11521,22 @@ fn layout_snapshots() {
                     s.cookie_logged_in = false;
                     s.sign_in_helper = Some("/nonexistent/yutu-mux-login".into());
                     let _ = s.update(Message::SignInWithGoogle);
+                }
+                #[cfg(feature = "innertube")]
+                "signout" => s.pending_signout = true,
+                "deleteplaylist" | "renameplaylist" => {
+                    let _ = s.update(Message::CreatePlaylist("Road trip".into()));
+                    let id = s
+                        .user_playlists
+                        .iter()
+                        .find(|p| p.title == "Road trip")
+                        .map(|p| p.id.clone())
+                        .unwrap();
+                    let _ = s.update(if name == "deleteplaylist" {
+                        Message::RequestDeletePlaylist(id)
+                    } else {
+                        Message::RequestRenamePlaylist(id)
+                    });
                 }
                 // Cast picker: casting to one fake speaker, another listed.
                 #[cfg(feature = "cast")]
@@ -20150,13 +20206,16 @@ fn button_and_menu_labels_fit_in_every_language() {
                         });
                         vec![l.update_and_restart(), l.omit_version(), l.update_later()]
                             .into_iter()
-                            .map(|x| (x, 12.0))
+                            .map(|x| (x, ICON_PILL_TEXT))
                             .collect()
                     }
                     #[cfg(feature = "innertube")]
                     "signout" => {
                         s.pending_signout = true;
-                        vec![(l.sign_out(), 12.0), (l.stay_signed_in(), 12.0)]
+                        vec![
+                            (l.sign_out(), ICON_PILL_TEXT),
+                            (l.stay_signed_in(), ICON_PILL_TEXT),
+                        ]
                     }
                     #[cfg(feature = "innertube")]
                     "queueoffer" => {
@@ -20168,11 +20227,14 @@ fn button_and_menu_labels_fit_in_every_language() {
                     }
                     "delete" => {
                         s.pending_playlist_delete = Some(pid.clone());
-                        vec![(l.delete_playlist(), 12.0), (l.keep_playlist(), 12.0)]
+                        vec![
+                            (l.delete_playlist(), ICON_PILL_TEXT),
+                            (l.keep_playlist(), ICON_PILL_TEXT),
+                        ]
                     }
                     "rename" => {
                         s.pending_playlist_rename = Some(pid.clone());
-                        vec![(l.rename_playlist_cancel(), 12.0)]
+                        vec![(l.rename_playlist_cancel(), ICON_PILL_TEXT)]
                     }
                     "savedialog" | "savenew" => {
                         use crate::save_to_playlist::{SaveMsg, SaveTarget};
@@ -20183,8 +20245,8 @@ fn button_and_menu_labels_fit_in_every_language() {
                             let _ = s.update(Message::Save(SaveMsg::NewStart));
                             let _ = s.update(Message::Save(SaveMsg::NewTitle("Gym".into())));
                             vec![
-                                (l.new_playlist_cancel(), 12.0),
-                                (l.new_playlist_create(), 12.0),
+                                (l.new_playlist_cancel(), ICON_PILL_TEXT),
+                                (l.new_playlist_create(), ICON_PILL_TEXT),
                             ]
                         } else {
                             vec![(l.new_playlist(), ICON_PILL_TEXT)]

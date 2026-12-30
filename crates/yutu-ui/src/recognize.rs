@@ -463,24 +463,20 @@ impl AppState {
     }
 
     fn recognize_source_tab(&self, source: CaptureSource) -> iced::Element<'_, Message> {
-        use iced::widget::{button, row};
+        use iced::widget::row;
         let active = self.recognize.source == source;
         let (glyph, label) = match source {
             CaptureSource::System => ("laptop", self.language.recognize_this_computer()),
             CaptureSource::Microphone => ("mic", self.language.recognize_microphone()),
         };
         let color = if active { tk().window } else { tk().text };
-        button(
-            row![
-                btn_icon(glyph, 14.0, color),
-                btn_text(label, 12).color(color)
-            ]
-            .spacing(6)
-            .align_y(iced::alignment::Vertical::Center),
+        segment(
+            row![btn_icon(glyph, 14.0, color), pill_label(label).color(color)]
+                .spacing(6)
+                .align_y(iced::alignment::Vertical::Center),
+            active,
         )
-        .style(seg_button(active))
         .on_press_maybe((!active).then_some(Message::Recognize(RecognizeMsg::SetSource(source))))
-        .padding([8, 14])
         .into()
     }
 
@@ -530,7 +526,7 @@ impl AppState {
 
     /// The dialog (None while closed).
     pub(crate) fn recognize_dialog(&self) -> Option<iced::Element<'_, Message>> {
-        use iced::widget::{button, column, container, row, text};
+        use iced::widget::{column, container, row, text};
         use iced::Fill;
         if !self.recognize.open {
             return None;
@@ -538,39 +534,31 @@ impl AppState {
         let r = &self.recognize;
         let header = row![
             text(self.language.recognize_song()).size(18).width(Fill),
-            button(btn_icon("x", 16.0, tk().text_muted))
-                .style(icon_hover)
-                .on_press(Message::Recognize(RecognizeMsg::Close))
-                .padding(6),
+            dialog_close(Message::Recognize(RecognizeMsg::Close)),
         ]
         .align_y(iced::alignment::Vertical::Center);
-        let sources = container(
+        let sources = segment_group(
             row![
                 self.recognize_source_tab(CaptureSource::System),
                 self.recognize_source_tab(CaptureSource::Microphone),
             ]
-            .spacing(2),
-        )
-        .style(seg_group)
-        .padding(4);
+            .spacing(SEG_GAP),
+        );
         let muted = |s: String| text(s).size(12).color(tk().text_muted);
-        let again = |label: String, primary: bool| {
-            button(pill_label(label))
-                .style(if primary { accent_button } else { ghost_button })
-                .on_press(Message::Recognize(RecognizeMsg::Start))
-                .padding([12, 16])
-                .height(iced::Length::Fixed(PILL_H))
+        let listen = |label: String| {
+            dialog_button(label, accent_button).on_press(Message::Recognize(RecognizeMsg::Start))
         };
-        let body: iced::Element<'_, Message> = match &r.phase {
-            Phase::Idle => column![
-                muted(
-                    self.language
-                        .recognize_hint(r.source == CaptureSource::Microphone)
+        let (body, action): (Option<iced::Element<'_, Message>>, _) = match &r.phase {
+            Phase::Idle => (
+                Some(
+                    muted(
+                        self.language
+                            .recognize_hint(r.source == CaptureSource::Microphone),
+                    )
+                    .into(),
                 ),
-                again(self.language.recognize_listen(), true),
-            ]
-            .spacing(12)
-            .into(),
+                listen(self.language.recognize_listen()),
+            ),
             Phase::Listening => {
                 let mut col = column![
                     self.recognize_meter(),
@@ -584,45 +572,47 @@ impl AppState {
                 if r.paused_playback {
                     col = col.push(muted(self.language.recognize_paused_note()));
                 }
-                col.push(
-                    button(pill_label(self.language.recognize_stop()))
-                        .style(ghost_button)
-                        .on_press(Message::Recognize(RecognizeMsg::Stop))
-                        .padding([12, 16])
-                        .height(iced::Length::Fixed(PILL_H)),
+                (
+                    Some(col.into()),
+                    dialog_button(self.language.recognize_stop(), ghost_button)
+                        .on_press(Message::Recognize(RecognizeMsg::Stop)),
                 )
-                .into()
             }
-            Phase::Done(Outcome::NoMatch) => column![
-                text(self.language.recognize_no_match()).size(14),
-                muted(self.language.recognize_no_match_hint()),
-                again(self.language.recognize_listen_again(), true),
-            ]
-            .spacing(8)
-            .into(),
-            Phase::Done(Outcome::Failed(p)) => column![
-                text(self.recognize_problem_text(p))
-                    .size(13)
-                    .color(tk().text),
-                again(self.language.recognize_listen_again(), true),
-            ]
-            .spacing(10)
-            .into(),
+            Phase::Done(Outcome::NoMatch) => (
+                Some(
+                    column![
+                        text(self.language.recognize_no_match()).size(14),
+                        muted(self.language.recognize_no_match_hint()),
+                    ]
+                    .spacing(8)
+                    .into(),
+                ),
+                listen(self.language.recognize_listen_again()),
+            ),
+            Phase::Done(Outcome::Failed(p)) => (
+                Some(
+                    text(self.recognize_problem_text(p))
+                        .size(13)
+                        .color(tk().text)
+                        .into(),
+                ),
+                listen(self.language.recognize_listen_again()),
+            ),
             // Found closes into a search; Cancelled lands on Idle.
             Phase::Done(Outcome::Found(_) | Outcome::Cancelled) => {
-                again(self.language.recognize_listen(), true).into()
+                (None, listen(self.language.recognize_listen()))
             }
         };
         let card: iced::Element<'_, Message> = container(
-            column![
-                header,
-                sources,
-                body,
-                text(self.language.recognize_privacy())
-                    .size(11)
-                    .color(tk().text_muted),
-            ]
-            .spacing(16),
+            column![header, sources]
+                .push(body)
+                .push(
+                    text(self.language.recognize_privacy())
+                        .size(11)
+                        .color(tk().text_muted),
+                )
+                .push(dialog_actions(vec![action]))
+                .spacing(16),
         )
         .style(card_bg)
         .padding(16)

@@ -1154,13 +1154,13 @@ impl AppState {
     /// Song / Video buttons above the Now Playing art (only for songs
     /// with a video version).
     pub(crate) fn np_face_switch(&self) -> Option<iced::Element<'_, Message>> {
-        use iced::widget::{button, container, row, text};
+        use iced::widget::{button, container, row};
         self.current_video()?;
         let video = self.showing_video_face();
         // Fullscreen fades it until the cursor nears the cover's top.
         let alpha = self.np_fs_face;
         let seg = |label: String, active: bool, show: bool| {
-            button(text(label).size(13))
+            button(pill_label(label))
                 .style(move |_: &iced::Theme, status| {
                     let s = switch_segment(active, status);
                     iced::widget::button::Style {
@@ -1174,7 +1174,7 @@ impl AppState {
                         ..s
                     }
                 })
-                .padding([5, 16])
+                .padding(SEG_PAD)
                 .on_press(Message::Video(VideoMsg::Show(show)))
         };
         Some(
@@ -1183,15 +1183,15 @@ impl AppState {
                     seg(self.language.np_song(), !video, false),
                     seg(self.language.np_video(), video, true),
                 ]
-                .spacing(2),
+                .spacing(SEG_GAP),
             )
-            .padding(3)
+            .padding(SEG_GROUP_PAD)
             // Floats over the cover / video: a dark glass chip.
             .style(move |_: &iced::Theme| iced::widget::container::Style {
                 background: Some(iced::Background::Color(crate::np_tabs::faded(
                     VIDEO_CHIP, alpha,
                 ))),
-                border: iced::Border::default().rounded(button_r()),
+                border: iced::Border::default().rounded(pill_r()),
                 ..Default::default()
             })
             .into(),
@@ -1252,10 +1252,8 @@ impl AppState {
     /// Now Playing's video box while the PiP window shows the video:
     /// a note and a button that brings the picture back here.
     fn np_in_pip_box(&self, w: f32, h: f32) -> iced::Element<'_, Message> {
-        use iced::widget::{button, column, container, text};
-        let back = button(text(self.language.video_play_here()).size(13))
-            .style(|_: &iced::Theme, status| face_segment(true, status))
-            .padding([6, 14])
+        use iced::widget::{column, container, text};
+        let back = dialog_button(self.language.video_play_here(), accent_button)
             .on_press(Message::Video(VideoMsg::Pip(false)));
         container(
             column![
@@ -1546,13 +1544,11 @@ impl AppState {
 
     /// The full screen quality list, the picked one inverted.
     fn quality_list(&self) -> iced::Element<'_, Message> {
-        use iced::widget::{button, column, container, text};
+        use iced::widget::{column, container, text};
         let picked = self.video.quality();
         let items = yutu_core::ytdlp::VIDEO_HEIGHTS.iter().map(|&h| {
-            button(text(quality_label(h)).size(13))
-                .style(seg_button(h == picked))
+            segment(pill_label(quality_label(h)), h == picked)
                 .width(iced::Length::Fill)
-                .padding([6, 14])
                 .on_press(Message::Video(VideoMsg::Quality(h)))
                 .into()
         });
@@ -1786,34 +1782,7 @@ fn switch_segment(
         } else {
             iced::Color { a: 0.8, ..ART_FG }
         },
-        border: iced::Border::default().rounded(button_r()),
-        ..Default::default()
-    }
-}
-
-/// A pill button on the app's surfaces (quality list rows, the "Play
-/// here" chip): the accent pill when active.
-fn face_segment(active: bool, status: iced::widget::button::Status) -> iced::widget::button::Style {
-    let hovered = matches!(
-        status,
-        iced::widget::button::Status::Hovered | iced::widget::button::Status::Pressed
-    );
-    iced::widget::button::Style {
-        background: if active {
-            Some(iced::Background::Color(tk().accent))
-        } else if hovered {
-            Some(iced::Background::Color(tk().surface_hover))
-        } else {
-            None
-        },
-        text_color: if active {
-            tk().on_accent
-        } else if hovered {
-            tk().text
-        } else {
-            tk().text_muted
-        },
-        border: iced::Border::default().rounded(button_r()),
+        border: iced::Border::default().rounded(seg_r()),
         ..Default::default()
     }
 }
