@@ -10,9 +10,24 @@ use std::path::{Path, PathBuf};
 pub const RELEASES_API_URL: &str = "https://api.github.com/repos/Yandall/yutu-mux/releases/latest";
 /// Human landing page when a newer release exists.
 pub const RELEASES_PAGE_URL: &str = "https://github.com/Yandall/yutu-mux/releases";
-/// Cap on release-note characters kept for the update modal (bodies can
-/// run long; the dialog scrolls, but never pins megabytes).
-pub const NOTES_CAP: usize = 3000;
+/// Cap on release-note bytes kept for the update modal (bodies can run
+/// long; the dialog scrolls, but never pins megabytes).
+pub const NOTES_CAP: usize = 20_000;
+
+/// Release notes within [`NOTES_CAP`]: longer ones end at the last
+/// whole line that fits, so the Markdown never stops mid-word.
+#[cfg(any(test, feature = "update"))]
+pub(crate) fn cap_notes(notes: &str) -> &str {
+    if notes.len() <= NOTES_CAP {
+        return notes;
+    }
+    let mut end = NOTES_CAP;
+    while !notes.is_char_boundary(end) {
+        end -= 1;
+    }
+    let cut = &notes[..end];
+    cut.rfind('\n').map_or(cut, |i| &cut[..i])
+}
 
 /// Latest release verdict for one check: the tag, where to get it, an
 /// excerpt of its notes, and whether it is newer than this build.
@@ -213,14 +228,7 @@ pub async fn fetch_update_info(current: &str) -> Result<UpdateInfo, String> {
         .get("html_url")
         .and_then(|v| v.as_str())
         .unwrap_or(RELEASES_PAGE_URL);
-    let mut notes = value
-        .get("body")
-        .and_then(|v| v.as_str())
-        .unwrap_or("")
-        .to_string();
-    if notes.len() > NOTES_CAP {
-        notes.truncate(NOTES_CAP);
-    }
+    let notes = cap_notes(value.get("body").and_then(|v| v.as_str()).unwrap_or("")).to_string();
     Ok(UpdateInfo {
         latest_tag: latest_tag.to_string(),
         html_url: html_url.to_string(),

@@ -16,7 +16,7 @@ yutu-cast = { path = "../yutu-cast", optional = true }
 open = "5"
 # advanced-shaping: iced's basic path (its default for ASCII text) spaces
 # every weight of a variable font like Regular, so bold text sets too tight.
-iced = { version = "0.14", features = ["tokio", "image", "svg", "advanced", "canvas", "advanced-shaping"] }
+iced = { version = "0.14", features = ["tokio", "image", "svg", "advanced", "canvas", "advanced-shaping", "markdown"] }
 # iced's own renderer (patched in `vendor/iced_wgpu`): only for its
 # Windows backdrop surface switch (`backdrop.rs`). Same version iced
 # pulls in, no features of its own.
