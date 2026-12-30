@@ -59,6 +59,7 @@ yutu-mux ctl lyrics translate-lang ja    # translate into Japanese (this run; `d
 yutu-mux ctl lyrics follow               # back to autoscroll after a manual scroll
 yutu-mux ctl lyrics size bigger          # lyrics text size (bigger|smaller|reset)
 yutu-mux ctl np-tab related              # Now Playing tab (up-next|lyrics|comments|related)
+yutu-mux ctl strip next 2                # scroll the third shelf on screen by a page (next|prev)
 yutu-mux ctl report-plays on             # add plays to the YouTube Music history
 yutu-mux ctl scrobble on                 # scrobble to ListenBrainz
 yutu-mux ctl home reload                 # fetch the YouTube Music home again

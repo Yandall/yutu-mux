@@ -147,7 +147,7 @@ fn parse_target(browse: &Value) -> Option<ExploreTarget> {
     ExploreTarget::new(id, params)
 }
 
-fn parse_more(browse: &Value) -> Option<ExploreMore> {
+pub(crate) fn parse_more(browse: &Value) -> Option<ExploreMore> {
     if let Some(list) = browse.get("browseId")?.as_str()?.strip_prefix("VL") {
         return Some(ExploreMore::Playlist(list.to_string()));
     }

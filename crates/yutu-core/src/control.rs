@@ -152,6 +152,9 @@ pub enum Command {
     LyricsSize(i8),
     /// Now Playing tab: `up-next`, `lyrics`, `comments` or `related`.
     NpTab(String),
+    /// Page a shelf's strip like its arrow buttons: forward or back,
+    /// and which shelf on screen (0-based).
+    Strip(bool, usize),
     /// Report plays to YouTube Music (`None` toggles).
     ReportPlays(Option<bool>),
     /// Hide explicit songs (`None` toggles).
@@ -480,6 +483,7 @@ UI:
   lyrics follow                      back to autoscroll after a manual scroll
   lyrics size <bigger|smaller|reset> lyrics text size
   np-tab <up-next|lyrics|comments|related>  Now Playing tab
+  strip <next|prev> [n]              scroll shelf n (from 0) on screen by a page
   report-plays [on|off]              add plays to the YouTube Music history
   home reload                        fetch the YouTube Music home again
   home chip <name|off>               pick a home mood chip (off: plain feed)
@@ -759,6 +763,18 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
                 ));
             }
             Command::NpTab(tab)
+        }
+        "strip" => {
+            let next = match need(args, 1, "direction (next|prev)")? {
+                "next" => true,
+                "prev" => false,
+                other => return Err(format!("unknown direction `{other}` (next|prev)")),
+            };
+            let index = match args.get(2) {
+                Some(n) => n.parse().map_err(|_| format!("bad shelf number `{n}`"))?,
+                None => 0,
+            };
+            Command::Strip(next, index)
         }
         "playlist-sync" => {
             let id = need(args, 1, "playlist id")?.to_string();
@@ -1562,6 +1578,16 @@ mod tests {
         );
         assert!(parse_command(&words("np-tab video")).is_err());
         assert_eq!(
+            parse_command(&words("strip next 2")),
+            Ok(Command::Strip(true, 2))
+        );
+        assert_eq!(
+            parse_command(&words("strip prev")),
+            Ok(Command::Strip(false, 0))
+        );
+        assert!(parse_command(&words("strip")).is_err());
+        assert!(parse_command(&words("strip next x")).is_err());
+        assert_eq!(
             parse_command(&words("lyrics follow")),
             Ok(Command::LyricsFollow)
         );
@@ -1781,6 +1807,7 @@ mod tests {
             "lyrics follow",
             "lyrics size",
             "np-tab",
+            "strip",
             "report-plays",
             "home reload",
             "home chip",

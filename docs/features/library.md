@@ -72,6 +72,11 @@ History, imports, search, home feed, playlist sync, explicit songs, info dialogs
   first feed lands it shows placeholder shelves, or a short message
   when the fetch fails or there is no connection. The Discovery page
   (Weekly Mix, Forgotten Favorites) opens with `ctl nav discovery`.
+  A shelf's "More" (`HomeShelf::more`, only when the server sends the
+  button) opens a playlist or an Explore-shaped page: "Listen again"
+  and "Mixed for you" (`ExploreTarget::is_home_page`, signed in only)
+  render as Explore pages but light Home in the sidebar. Unknown
+  targets show no button.
   A fresh sign-in reloads it once the session is saved (the first
   import stage; a fetch between the window closing and then is still
   the signed-out feed), at once on Home, else on the next visit.

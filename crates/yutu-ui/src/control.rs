@@ -1114,6 +1114,16 @@ impl AppState {
                     return iced::Task::none();
                 }
             },
+            Command::Strip(next, index) => {
+                let id = self.page_strip_id(index);
+                match id.filter(|id| self.strips.contains_key(id)) {
+                    Some(id) => vec![Message::StripPage { id, next }],
+                    None => {
+                        reply.err(format!("no scrolling shelf {index} on screen"));
+                        return iced::Task::none();
+                    }
+                }
+            }
             Command::SaveTo(arg) => {
                 use crate::save_to_playlist::{SaveMsg, SaveTarget};
                 let add = matches!(arg, SaveToArg::Add(_));

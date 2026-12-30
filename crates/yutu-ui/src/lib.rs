@@ -149,6 +149,9 @@ mod playlist_mosaic;
 mod queue_artwork;
 mod seek_status;
 mod skeleton;
+mod strips;
+#[cfg(test)]
+mod strips_tests;
 mod tasks;
 mod update;
 mod views_main;

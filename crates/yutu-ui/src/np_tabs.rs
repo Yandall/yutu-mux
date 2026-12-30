@@ -18,12 +18,12 @@ use crate::dropdown::dropdown;
 use crate::info::Fetch;
 use crate::pointing_slider::pointing_slider;
 use crate::row_button::row_button;
+use crate::strips::Strip;
 use yutu_core::{Comment, CommentsPage, HomeShelf, LibraryStore, Track, WatchTabs};
 
 /// Scroll key and id of the non-lyrics tab bodies.
 pub(crate) const NP_TAB_SCROLL: &str = "np-tab";
 /// Scroll key of the Related tab's sideways strips.
-const NP_STRIP_KEY: &str = "np-strip";
 /// Lyrics size steps (10% each) around the default size.
 pub(crate) const LYRICS_SIZE_MIN: i8 = -3;
 pub(crate) const LYRICS_SIZE_MAX: i8 = 6;
@@ -61,6 +61,9 @@ const NP_UP_NEXT_PAD: f32 = 8.0;
 const NP_AUTOPLAY_HEAD_TOP: f32 = 14.0;
 /// Widest column of a Related song shelf.
 const RELATED_COL_W: f32 = 380.0;
+/// Room right of a Related title row's buttons when the tab runs to the
+/// sheet's edge (the items themselves slide all the way).
+const RELATED_HEAD_EDGE: f32 = 16.0;
 /// Room on each side of a tab label.
 const NP_TAB_PAD_X: f32 = 18.0;
 
@@ -944,8 +947,12 @@ impl AppState {
         .into()
     }
 
+    pub(crate) fn related_strip_id(index: usize) -> String {
+        format!("np-strip-{index}")
+    }
+
     fn np_related(&self, col_w: f32) -> iced::Element<'_, Message> {
-        use iced::widget::{column, row, scrollable, text};
+        use iced::widget::{column, row, text};
         use iced::Fill;
         let shelves = match &self.np_tabs.related {
             None | Some(Fetch::Loading) => return self.np_notice(self.language.related_loading()),
@@ -967,7 +974,7 @@ impl AppState {
                 );
             }
             title_col.push(text(shelf.title.clone()).size(SECTION_TITLE).into());
-            let header: iced::Element<'_, Message> = match &shelf.thumbnail_url {
+            let title: iced::Element<'_, Message> = match &shelf.thumbnail_url {
                 Some(url) => row![
                     self.artist_art(Some(url.as_str()), 40.0),
                     column(title_col).spacing(2).width(Fill),
@@ -977,19 +984,19 @@ impl AppState {
                 .into(),
                 None => column(title_col).spacing(2).width(Fill).into(),
             };
-            let body: iced::Element<'_, Message> = if shelf.songs.is_empty() {
+            let id = Self::related_strip_id(si);
+            let (strip, body) = if shelf.songs.is_empty() {
                 let cards: Vec<iced::Element<'_, Message>> = shelf
                     .cards
                     .iter()
                     .map(|item| self.shelf_card_styled(item, "", glass_card_button))
                     .collect();
-                scrollable(row(cards).spacing(10))
-                    .direction(scrollable::Direction::Horizontal(slim_bar()))
-                    .style(move |t, s| slim_scroll_alpha(t, s, self.scroll_opacity(NP_STRIP_KEY)))
-                    .on_scroll(|v| Message::Scrolled(NP_STRIP_KEY, v.absolute_offset().x))
-                    .width(Fill)
-                    .height(iced::Length::Fixed(HOME_CARD_H + HOME_STRIP_GAP))
-                    .into()
+                let strip = Strip {
+                    view_w: col_w,
+                    ..self.card_strip_of(id, cards.len())
+                };
+                let view = self.strip_view(&strip, cards);
+                (strip, view)
             } else {
                 // Columns of the server's row count sliding sideways,
                 // each a little narrower than the tab so the next one
@@ -1025,15 +1032,27 @@ impl AppState {
                         .into()
                     })
                     .collect();
-                let height = per_col.min(shown.len()) as f32 * ROW_PITCH + HOME_STRIP_GAP;
-                scrollable(row(cols).spacing(8))
-                    .direction(scrollable::Direction::Horizontal(slim_bar()))
-                    .style(move |t, s| slim_scroll_alpha(t, s, self.scroll_opacity(NP_STRIP_KEY)))
-                    .on_scroll(|v| Message::Scrolled(NP_STRIP_KEY, v.absolute_offset().x))
-                    .width(Fill)
-                    .height(iced::Length::Fixed(height))
-                    .into()
+                let strip = Strip {
+                    id,
+                    count: cols.len(),
+                    item_w: width,
+                    gap: 8.0,
+                    height: per_col.min(shown.len()) as f32 * ROW_PITCH + HOME_STRIP_GAP,
+                    view_w: col_w,
+                };
+                let view = self.strip_view(&strip, cols);
+                (strip, view)
             };
+            let more = shelf.more.as_ref().map(Self::explore_more_message);
+            let header = row![title]
+                .push(self.strip_controls(Some(&strip), more))
+                .spacing(10)
+                .padding(iced::Padding::ZERO.right(if self.np_tab_wide() {
+                    RELATED_HEAD_EDGE
+                } else {
+                    0.0
+                }))
+                .align_y(iced::alignment::Vertical::Center);
             sections.push(column![header, body].spacing(10).into());
         }
         column(sections)

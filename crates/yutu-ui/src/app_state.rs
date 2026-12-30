@@ -582,7 +582,7 @@ pub struct AppState {
     /// Scrollbar fade per scrollable key (last motion + opacity 0..1):
     /// scroll motion lights the bar, the ticker fades it after idle.
     /// Never persisted; missing keys read as invisible.
-    pub(crate) scroll_hint: HashMap<&'static str, (std::time::Instant, f32)>,
+    pub(crate) scroll_hint: HashMap<String, (std::time::Instant, f32)>,
     /// Scroll y offset per scrollable key: drives lazy art visibility
     /// (the component fetches only what the viewport covers).
     pub(crate) scroll_offsets: HashMap<&'static str, f32>,
@@ -591,6 +591,10 @@ pub struct AppState {
     /// by the widget on every redraw that changes them. Drives the edge
     /// auto-scroll while a row drag is live.
     pub(crate) scroll_views: HashMap<&'static str, ScrollView>,
+    /// Position of every sideways strip seen, by strip id, and the ones
+    /// an arrow press is sliding (`strips.rs`).
+    pub(crate) strips: HashMap<String, crate::strips::StripPos>,
+    pub(crate) strip_glides: HashMap<String, crate::strips::StripGlide>,
     /// The expanded queue list was on screen after the last update.
     /// The collapsed rail is a different widget tree, so the list's
     /// scrollable is rebuilt (at the top) each time the panel expands:

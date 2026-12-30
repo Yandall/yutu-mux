@@ -3809,7 +3809,7 @@ impl AppState {
                     // songs, or a full shelf not fetched yet.
                     let more = (songs.len() > 5 || !full).then(|| {
                         button(btn_text(self.language.show_all(), 12))
-                            .style(ghost_button)
+                            .style(quiet_button)
                             .on_press(Message::OpenArtistSongs(id.clone()))
                             .padding([6, 14])
                             .into()
