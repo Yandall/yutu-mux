@@ -17,7 +17,8 @@ Window layout modes, Now Playing fullscreen, tabs, live visualizer. Read before 
   headers stack < 560, quick picks single column < 600, Now Playing
   two-column once art + lyrics fit (`NP_TWO_COL_MIN_CONTENT`, body
   height `NP_TWO_COL_MIN_BODY_H`) (hero and provider stepper fixed, only
-  the lyrics scroll; grows with `np_scale`), Wide caps the body at 1400. Row
+  the lyrics scroll; grows with `np_scale`), Wide caps the body at seven whole strip
+  cards (`CENTER_MAX_W_WIDE`). Row
   titles ellipsize to a per-frame char budget (`row_title_chars`).
   Player bar: title and artist one line each, cut to the measured room
   (`fit_lines`, never wrapped); the right group never shrinks below its

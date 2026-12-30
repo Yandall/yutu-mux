@@ -34,6 +34,8 @@ pub(crate) const GITHUB_URL: &str = "https://github.com/Yandall/yutu-mux";
 /// it, two label lines below).
 pub(crate) const HOME_PICK_ART: f32 = 180.0;
 pub(crate) const HOME_CARD_W: f32 = HOME_PICK_ART + 16.0;
+/// Gap between the cards of a strip.
+pub(crate) const HOME_CARD_GAP: f32 = 10.0;
 pub(crate) const HOME_CARD_H: f32 = HOME_PICK_ART + 60.0;
 /// Card label budgets (chars) for the title (13px) and subtitle (11px)
 /// lines at [`HOME_CARD_W`].
@@ -426,8 +428,10 @@ pub(crate) fn panel_gap() -> f32 {
 }
 /// Center width below which the header drops its back/forward arrows.
 pub(crate) const HEADER_ARROWS_MIN_CENTER: f32 = 480.0;
-/// Wide-mode body cap (Normal keeps `CENTER_MAX_W`).
-pub(crate) const CENTER_MAX_W_WIDE: f32 = 1400.0;
+/// Wide-mode body cap (Normal keeps `CENTER_MAX_W`): exactly seven
+/// whole cards of a strip, none cut off at the edge.
+pub(crate) const CENTER_MAX_W_WIDE: f32 =
+    7.0 * HOME_CARD_W + 6.0 * HOME_CARD_GAP + 2.0 * BODY_PAD_X;
 /// Now Playing two-column layout: hero column width (300px art plus
 /// breathing room), the gap to the lyrics, the narrowest lyrics column
 /// worth putting beside the art, and the body height the fixed hero

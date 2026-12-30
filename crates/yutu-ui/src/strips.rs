@@ -244,7 +244,7 @@ impl AppState {
             fade,
             count,
             item_w: HOME_CARD_W,
-            gap: 10.0,
+            gap: HOME_CARD_GAP,
             height: HOME_CARD_H + HOME_STRIP_GAP,
             view_w: self.content_width(),
         }

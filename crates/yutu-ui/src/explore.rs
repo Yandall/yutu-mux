@@ -367,7 +367,7 @@ impl AppState {
                 if section.grid {
                     (None, Self::card_strip(cards))
                 } else {
-                    self.explore_columns(id, cards, 1, HOME_CARD_W, 10.0, HOME_CARD_H)
+                    self.explore_columns(id, cards, 1, HOME_CARD_W, HOME_CARD_GAP, HOME_CARD_H)
                 }
             }
             ExploreItems::Songs(songs) => {

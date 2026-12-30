@@ -62,6 +62,9 @@ const NP_UP_NEXT_PAD: f32 = 8.0;
 const NP_AUTOPLAY_HEAD_TOP: f32 = 14.0;
 /// Widest column of a Related song shelf.
 const RELATED_COL_W: f32 = 380.0;
+/// Room right of a Related title row's buttons when the tab runs to the
+/// sheet's edge (the items themselves slide all the way).
+const RELATED_HEAD_EDGE: f32 = 16.0;
 /// Room on each side of a tab label.
 const NP_TAB_PAD_X: f32 = 18.0;
 
@@ -1033,6 +1036,11 @@ impl AppState {
             let header = row![title]
                 .push(self.strip_controls(Some(&strip), more))
                 .spacing(10)
+                .padding(iced::Padding::ZERO.right(if self.np_tab_wide() {
+                    RELATED_HEAD_EDGE
+                } else {
+                    0.0
+                }))
                 .align_y(iced::alignment::Vertical::Center);
             sections.push(column![header, body].spacing(10).into());
         }

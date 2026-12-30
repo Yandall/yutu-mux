@@ -37,6 +37,8 @@
 
 ### Changed
 
+- Pages are a little wider on large windows, so rows show seven whole
+  cards (#273).
 - Click a music video to pause or play it, in Now Playing and full
   screen (#270).
 - Music videos show a loading spinner while they catch up after you jump

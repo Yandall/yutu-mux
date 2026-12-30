@@ -219,3 +219,16 @@ fn home_more_opens_its_page_under_home() {
         assert!(sim.find("Card 1").is_ok());
     });
 }
+
+#[test]
+fn wide_pages_fit_seven_whole_cards() {
+    let mut s = home(vec![shelf("Long", 20, None)]);
+    let _ = s.update(Message::WindowResized(iced::Size::new(2560.0, 1440.0)));
+    for _ in 0..200 {
+        let _ = s.update(Message::Animate);
+    }
+    let strip = |n| s.card_strip_of("home-feed-0".into(), "home-strip", n);
+    assert!(s.strip_controls(Some(&strip(7)), None).is_none());
+    assert!(s.strip_controls(Some(&strip(8)), None).is_some());
+    assert_eq!(s.content_width(), 7.0 * 196.0 + 6.0 * 10.0);
+}
