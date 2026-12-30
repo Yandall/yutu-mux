@@ -509,7 +509,7 @@ impl AppState {
         let answer = |go| Message::CloudQueue(CloudQueueMsg::Answer(go));
         let card: iced::Element<'_, Message> = container(
             column![
-                text(self.language.queue_offer_title()).size(18),
+                text(self.language.queue_offer_title()).size(SECTION_TITLE),
                 text(format!("{} · {}", song.title, song.artist))
                     .size(12)
                     .color(tk().text_muted),

@@ -10577,6 +10577,8 @@ fn layout_snapshots() {
         "queue",
         "newplaylist",
         "update",
+        "signout",
+        "queueoffer",
         "savetoplaylist",
         "savenewplaylist",
         "importplaylist",
@@ -11537,6 +11539,18 @@ fn layout_snapshots() {
                         notes: notes.trim().into(),
                         newer: true,
                     });
+                    s.modal_anim = 1.0;
+                }
+                #[cfg(feature = "innertube")]
+                "signout" => {
+                    s.navigate(Route::Home);
+                    s.pending_signout = true;
+                    s.modal_anim = 1.0;
+                }
+                #[cfg(feature = "innertube")]
+                "queueoffer" => {
+                    s.navigate(Route::Home);
+                    s.offer_queue_for_tests(tracks.clone());
                     s.modal_anim = 1.0;
                 }
                 "newplaylist" => {
