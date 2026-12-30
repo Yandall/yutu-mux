@@ -148,6 +148,7 @@ pub(crate) use playlist_sync::PlaylistSyncState;
 mod player_cards;
 mod playlist_mosaic;
 mod queue_artwork;
+mod release_notes;
 mod seek_status;
 mod skeleton;
 mod strips;

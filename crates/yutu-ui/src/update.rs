@@ -119,10 +119,7 @@ impl AppState {
                         if info.newer && (manual || !omitted) {
                             self.update_available = Some(info.clone());
                             if !manual {
-                                self.pending_update = Some(info.clone());
-                                if self.modal_target() == 0.0 {
-                                    self.modal_anim = 0.0;
-                                }
+                                self.open_update_modal(info.clone());
                                 self.clear_hovers();
                                 self.status = self.language.update_available(&info.latest_tag);
                                 self.publish_mpris();
@@ -180,10 +177,7 @@ impl AppState {
                     // Progress lives in the modal: make sure it is open
                     // (settings starts it closed).
                     if self.pending_update.is_none() {
-                        self.pending_update = Some(info.clone());
-                        if self.modal_target() == 0.0 {
-                            self.modal_anim = 0.0;
-                        }
+                        self.open_update_modal(info.clone());
                     }
                     self.publish_mpris();
                     return Self::update_download_task(info.latest_tag, gen);

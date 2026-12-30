@@ -770,8 +770,8 @@ impl AppState {
             .into()
     }
 
-    /// Self-update modal: a newer release exists. Shows the tag, an
-    /// excerpt of its notes, and a changelog link, with three actions:
+    /// Self-update modal: a newer release exists. Shows the tag, its
+    /// notes (rendered Markdown), and a changelog link, with three actions:
     /// update and restart (downloads, verifies, installs), omit this
     /// version (never prompts again), or later (dismisses for this
     /// session). While downloading/installing the actions give way to
@@ -779,32 +779,48 @@ impl AppState {
     pub(crate) fn update_dialog(&self) -> Option<iced::Element<'_, Message>> {
         use iced::widget::{button, column, container, row, scrollable, text};
         use iced::Fill;
-        let info = self.pending_update.clone()?;
+        /// Card width on windows with room for it.
+        const UPDATE_W: f32 = 680.0;
+        /// Card height around the notes: title, link, actions, margins.
+        const UPDATE_CHROME_H: f32 = 200.0;
+        /// The same on narrow windows, where the link takes two lines
+        /// and the actions up to three rows.
+        const UPDATE_CHROME_NARROW_H: f32 = 312.0;
+        let info = self.pending_update.as_ref()?;
         let busy = self.update_phase != UpdatePhase::Idle;
-        let notes_h = ((info.notes.lines().count() as f32) * 15.0 + 12.0).clamp(48.0, 220.0);
+        let window = self.window.unwrap_or(iced::Size::new(1280.0, 800.0));
+        let chrome = if window.width < UPDATE_W + 32.0 {
+            UPDATE_CHROME_NARROW_H
+        } else {
+            UPDATE_CHROME_H
+        };
+        let notes_max = (window.height - chrome).clamp(96.0, 560.0);
         let mut body: Vec<iced::Element<'_, Message>> = vec![
-            text(self.language.update_title()).size(18).into(),
+            text(self.language.update_title())
+                .size(SECTION_TITLE)
+                .into(),
             link_row(
                 self.language.update_available(&info.latest_tag),
                 13.0,
                 info.html_url.clone(),
             ),
         ];
-        if !info.notes.trim().is_empty() {
+        if !self.update_notes.is_empty() {
             body.push(
                 container(
                     scrollable(
-                        text(info.notes.clone())
-                            .size(12)
-                            .color(tk().text_muted)
-                            .width(Fill),
+                        container(crate::release_notes::view(&self.update_notes))
+                            .width(Fill)
+                            // Clear of the scrollbar.
+                            .padding(iced::Padding::ZERO.right(14.0)),
                     )
                     .direction(iced::widget::scrollable::Direction::Vertical(slim_bar()))
                     .style(move |t, s| slim_scroll_alpha(t, s, self.scroll_opacity("update-notes")))
                     .on_scroll(|v| Message::Scrolled("update-notes", v.absolute_offset().y))
-                    .height(iced::Length::Fixed(notes_h))
+                    .height(iced::Length::Shrink)
                     .width(Fill),
                 )
+                .max_height(notes_max)
                 .width(Fill)
                 .into(),
             );
@@ -871,10 +887,10 @@ impl AppState {
                 .into(),
             );
         }
-        let card: iced::Element<'_, Message> = container(column(body).spacing(8))
+        let card: iced::Element<'_, Message> = container(column(body).spacing(12))
             .style(card_bg)
-            .padding(16)
-            .width(440)
+            .padding(20)
+            .width((window.width - 32.0).clamp(280.0, UPDATE_W))
             .into();
         // Non-dismissing scrim (see modal_frame): clicks outside are
         // eaten with NoOp, Esc is a no-op for this modal; leaving goes
@@ -1543,6 +1559,15 @@ impl AppState {
         self.account.menu_open = false;
     }
 
+    /// Open the update modal for `info`, its notes parsed for the view.
+    pub(crate) fn open_update_modal(&mut self, info: yutu_core::UpdateInfo) {
+        self.update_notes = iced::widget::markdown::parse(&info.notes).collect();
+        self.pending_update = Some(info);
+        if self.modal_target() == 0.0 {
+            self.modal_anim = 0.0;
+        }
+    }
+
     /// Dismiss the update modal and cancel in-flight download/install
     /// work (the generation bump quarantines stale progress and
     /// arrivals, like the import generation). "Later", scrim, and Esc
@@ -1550,6 +1575,7 @@ impl AppState {
     /// offering the update.
     pub(crate) fn dismiss_update_modal(&mut self) {
         self.pending_update = None;
+        self.update_notes = Vec::new();
         self.update_phase = UpdatePhase::Idle;
         self.update_progress = None;
         self.update_gen += 1;

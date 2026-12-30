@@ -101,3 +101,17 @@ fn parent_app_walk_finds_bundles_only() {
     assert_eq!(find_parent_app(&fake), None);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn long_notes_end_on_a_whole_line() {
+    use crate::update::{cap_notes, NOTES_CAP};
+    assert_eq!(cap_notes("- One\n- Two"), "- One\n- Two");
+    // Multi-byte text across the cap never splits a character.
+    let line = "- The \u{22ee} button\n";
+    let long = line.repeat(NOTES_CAP / line.len() + 5);
+    let capped = cap_notes(&long);
+    assert!(capped.len() <= NOTES_CAP);
+    assert!(capped.ends_with("button"));
+    let unbroken = "\u{22ee}".repeat(NOTES_CAP);
+    assert!(cap_notes(&unbroken).len() <= NOTES_CAP);
+}

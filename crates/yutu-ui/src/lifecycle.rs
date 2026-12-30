@@ -342,6 +342,7 @@ impl AppState {
             update_checked: false,
             update_available: None,
             pending_update: None,
+            update_notes: Vec::new(),
             update_phase: UpdatePhase::Idle,
             update_progress: None,
             update_gen: 0,
