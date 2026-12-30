@@ -921,7 +921,7 @@ impl AppState {
                 .into()
             });
         }
-        let mut reset_all = pill_button(l.shortcut_reset_all(), ghost_button);
+        let mut reset_all = dialog_button(l.shortcut_reset_all(), ghost_button);
         if !self.keymap.all_default() {
             reset_all = reset_all.on_press(Message::Keybinds(KeybindMsg::ResetAll));
         }

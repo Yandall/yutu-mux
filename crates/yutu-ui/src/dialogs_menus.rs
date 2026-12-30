@@ -64,7 +64,7 @@ impl AppState {
         if self.cookie_logged_in {
             // No separate import action: Sync now (below) is the one
             // refresh, so the two buttons never coexist.
-            let sign_out = pill_button(self.language.sign_out(), ghost_button)
+            let sign_out = dialog_button(self.language.sign_out(), ghost_button)
                 .on_press(Message::RequestSignOut);
             let status = text(self.language.signed_in_cookies())
                 .size(13)
@@ -91,7 +91,7 @@ impl AppState {
         }
         let busy = self.pipeline_busy();
         column![
-            pill_button_with(
+            dialog_button_with(
                 self.busy_content(self.language.sign_in_google(), ICON_PILL_TEXT),
                 accent_button
             )
@@ -462,18 +462,9 @@ impl AppState {
             // import at all, so they get no picker.
             #[cfg(feature = "innertube")]
             let csv: Option<iced::Element<'_, Message>> = Some(
-                button(
-                    row![
-                        btn_icon("file-up", 14.0, tk().text),
-                        pill_label(self.language.new_playlist_choose_file()),
-                    ]
-                    .spacing(ICON_PILL_GAP)
-                    .align_y(iced::alignment::Vertical::Center),
-                )
-                .style(ghost_button)
-                .on_press_maybe((!form.busy).then_some(Message::PickImportFile))
-                .padding([8.0, ICON_PILL_PAD_X])
-                .into(),
+                dialog_icon_button("file-up", self.language.new_playlist_choose_file())
+                    .on_press_maybe((!form.busy).then_some(Message::PickImportFile))
+                    .into(),
             );
             #[cfg(not(feature = "innertube"))]
             let csv: Option<iced::Element<'_, Message>> = None;
@@ -519,15 +510,13 @@ impl AppState {
         if self.signed_in() {
             let segments = PlaylistPrivacy::ALL.iter().map(|&p| {
                 let active = form.privacy == p;
-                button(
-                    text(self.language.privacy_label(p))
-                        .size(12)
+                segment(
+                    pill_label(self.language.privacy_label(p))
                         .width(Fill)
                         .align_x(iced::alignment::Horizontal::Center),
+                    active,
                 )
-                .style(seg_button(active))
                 .on_press(Message::NewPlaylistPrivacyChanged(p))
-                .padding(8)
                 .width(Fill)
                 .into()
             });
@@ -552,10 +541,7 @@ impl AppState {
                 .push(
                     column![
                         label(self.language.new_playlist_visibility()),
-                        container(row(segments).spacing(2).width(Fill))
-                            .style(seg_group)
-                            .padding(4)
-                            .width(Fill),
+                        segment_group(row(segments).spacing(SEG_GAP).width(Fill)).width(Fill),
                     ]
                     .spacing(6),
                 );
@@ -673,7 +659,7 @@ impl AppState {
         use iced::widget::{row, text};
         if let Some(info) = &self.update_available {
             row![
-                pill_button(self.language.update_and_restart(), accent_button)
+                dialog_button(self.language.update_and_restart(), accent_button)
                     .on_press(Message::UpdateAndRestart),
                 link_row(
                     self.language.update_available(&info.latest_tag),
@@ -686,9 +672,11 @@ impl AppState {
             .into()
         } else {
             let mut items: Vec<iced::Element<'_, Message>> =
-                vec![pill_button(self.language.check_for_updates(), ghost_button)
-                    .on_press(Message::CheckForUpdates)
-                    .into()];
+                vec![
+                    dialog_button(self.language.check_for_updates(), ghost_button)
+                        .on_press(Message::CheckForUpdates)
+                        .into(),
+                ];
             if self.update_checking {
                 items.push(Self::spinner_frame(self.spin_frame, 12.0, tk().text_muted));
                 items.push(
@@ -911,9 +899,9 @@ impl AppState {
                 ]
                 .spacing(4)
                 .width(iced::Fill),
-                pill_button_with(
+                dialog_button_with(
                     self.busy_content(self.language.sync_now(), ICON_PILL_TEXT),
-                    accent_button
+                    ghost_button
                 )
                 .on_press(Message::SyncNow),
             ]

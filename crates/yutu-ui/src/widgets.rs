@@ -41,19 +41,54 @@ pub(crate) fn pill_label<'a>(
     btn_text(label, ICON_PILL_TEXT).wrapping(iced::widget::text::Wrapping::None)
 }
 
-/// Text pill on a page or in Settings: `PILL_H` tall, the same look as
+type ButtonLook = fn(&iced::Theme, iced::widget::button::Status) -> iced::widget::button::Style;
+
+/// Text pill on a page: `PILL_H` tall, the same look as
 /// [`icon_pill_button`] without the icon. Add `on_press` after it.
 pub(crate) fn pill_button<'a>(
     label: impl iced::widget::text::IntoFragment<'a>,
-    style: fn(&iced::Theme, iced::widget::button::Status) -> iced::widget::button::Style,
+    style: ButtonLook,
 ) -> iced::widget::Button<'a, Message> {
-    pill_button_with(pill_label(label), style)
+    button_sized(pill_label(label), style, PILL_H)
 }
 
-/// [`pill_button`] around any label (one with a spinner beside it).
-pub(crate) fn pill_button_with<'a>(
+/// Height of the buttons inside dialogs, Settings included.
+pub(crate) const DIALOG_BUTTON_H: f32 = 33.0;
+
+/// Button anywhere in a dialog, Settings included: `accent_button` for
+/// the dialog's main action, `ghost_button` for the others.
+pub(crate) fn dialog_button<'a>(
+    label: impl iced::widget::text::IntoFragment<'a>,
+    style: ButtonLook,
+) -> iced::widget::Button<'a, Message> {
+    dialog_button_with(pill_label(label), style)
+}
+
+/// [`dialog_button`] around any label (one with a spinner beside it).
+pub(crate) fn dialog_button_with<'a>(
     label: impl Into<iced::Element<'a, Message>>,
-    style: fn(&iced::Theme, iced::widget::button::Status) -> iced::widget::button::Style,
+    style: ButtonLook,
+) -> iced::widget::Button<'a, Message> {
+    button_sized(label, style, DIALOG_BUTTON_H)
+}
+
+/// Secondary [`dialog_button`] with a leading icon.
+pub(crate) fn dialog_icon_button<'a>(
+    icon: &str,
+    label: String,
+) -> iced::widget::Button<'a, Message> {
+    dialog_button_with(
+        iced::widget::row![btn_icon(icon, ICON_PILL_ICON, tk().text), pill_label(label)]
+            .spacing(ICON_PILL_GAP)
+            .align_y(iced::alignment::Vertical::Center),
+        ghost_button,
+    )
+}
+
+fn button_sized<'a>(
+    label: impl Into<iced::Element<'a, Message>>,
+    style: ButtonLook,
+    height: f32,
 ) -> iced::widget::Button<'a, Message> {
     iced::widget::button(
         iced::widget::container(label)
@@ -62,18 +97,7 @@ pub(crate) fn pill_button_with<'a>(
     )
     .style(style)
     .padding([0.0, ICON_PILL_PAD_X])
-    .height(iced::Length::Fixed(PILL_H))
-}
-
-/// Button in a dialog's [`dialog_actions`] row: `accent_button` for the
-/// main action, `ghost_button` for the others.
-pub(crate) fn dialog_button<'a>(
-    label: impl iced::widget::text::IntoFragment<'a>,
-    style: fn(&iced::Theme, iced::widget::button::Status) -> iced::widget::button::Style,
-) -> iced::widget::Button<'a, Message> {
-    iced::widget::button(pill_label(label))
-        .style(style)
-        .padding([8.0, ICON_PILL_PAD_X])
+    .height(iced::Length::Fixed(height))
 }
 
 /// The buttons that end a dialog: right-aligned, the main action last.
@@ -572,22 +596,17 @@ pub(crate) fn repeat_button<'a>(
 /// empty input yields no rows. The page scrolls vertically only, so a
 /// strip must never clip.
 pub(crate) fn eq_flow_rows(names: &[String], body_w: f32) -> Vec<Vec<String>> {
-    pub(crate) const SEG_PAD: f32 = 16.0;
-    pub(crate) const GAP: f32 = 2.0;
-    pub(crate) const GROUP_PAD: f32 = 8.0;
-    pub(crate) const PX_PER_CHAR: f32 = 7.0;
-    let inner = (body_w - GROUP_PAD).max(0.0);
+    let inner = (body_w - 2.0 * SEG_GROUP_PAD).max(0.0);
     let mut rows: Vec<Vec<String>> = vec![Vec::new()];
     let mut used = 0.0;
     for n in names {
-        let w = n.chars().count() as f32 * PX_PER_CHAR + SEG_PAD;
+        let w = crate::fonts::button_text_width(n, ICON_PILL_TEXT).ceil() + 2.0 * SEG_PAD[1];
         let cur_empty = rows.last().is_none_or(|r| r.is_empty());
-        if !cur_empty && used + GAP + w > inner {
+        if !cur_empty && used + w > inner {
             rows.push(Vec::new());
             used = 0.0;
         }
-        // Trailing gap overcounts by 2px: conservative, breaks earlier.
-        used += w + GAP;
+        used += w + SEG_GAP;
         rows.last_mut().expect("at least one row").push(n.clone());
     }
     rows.into_iter().filter(|r| !r.is_empty()).collect()
@@ -777,6 +796,34 @@ pub(crate) fn subscribe_button(
     }
 }
 
+/// Padding of one segment, its corner radius and the group's (the
+/// group's 4px padding apart, so the corners nest).
+pub(crate) const SEG_PAD: [f32; 2] = [6.0, 10.0];
+pub(crate) const SEG_R: f32 = 10.0;
+pub(crate) const SEG_GROUP_R: f32 = 14.0;
+pub(crate) const SEG_GROUP_PAD: f32 = 4.0;
+pub(crate) const SEG_GAP: f32 = 2.0;
+
+/// One choice of a segmented picker. Every picker uses it with a
+/// [`pill_label`], inside a [`segment_group`].
+pub(crate) fn segment<'a>(
+    label: impl Into<iced::Element<'a, Message>>,
+    active: bool,
+) -> iced::widget::Button<'a, Message> {
+    iced::widget::button(label)
+        .style(seg_button(active))
+        .padding(SEG_PAD)
+}
+
+/// The box around the [`segment`]s of a picker (`SEG_GAP` apart).
+pub(crate) fn segment_group<'a>(
+    segments: impl Into<iced::Element<'a, Message>>,
+) -> iced::widget::Container<'a, Message> {
+    iced::widget::container(segments)
+        .style(seg_group)
+        .padding(SEG_GROUP_PAD)
+}
+
 /// Segmented group box: one bordered shell holding the EQ preset
 /// segments, so the presets read as a single picker.
 pub(crate) fn seg_group(_: &iced::Theme) -> iced::widget::container::Style {
@@ -785,7 +832,7 @@ pub(crate) fn seg_group(_: &iced::Theme) -> iced::widget::container::Style {
         border: iced::Border {
             color: tk().outline,
             width: 1.0,
-            radius: card_r(14.0).into(),
+            radius: card_r(SEG_GROUP_R).into(),
         },
         ..Default::default()
     }
@@ -810,7 +857,7 @@ pub(crate) fn seg_button(
                 None
             },
             text_color: if active { tk().window } else { tk().text },
-            border: iced::Border::default().rounded(card_r(10.0)),
+            border: iced::Border::default().rounded(card_r(SEG_R)),
             ..Default::default()
         }
     }

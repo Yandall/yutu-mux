@@ -463,24 +463,20 @@ impl AppState {
     }
 
     fn recognize_source_tab(&self, source: CaptureSource) -> iced::Element<'_, Message> {
-        use iced::widget::{button, row};
+        use iced::widget::row;
         let active = self.recognize.source == source;
         let (glyph, label) = match source {
             CaptureSource::System => ("laptop", self.language.recognize_this_computer()),
             CaptureSource::Microphone => ("mic", self.language.recognize_microphone()),
         };
         let color = if active { tk().window } else { tk().text };
-        button(
-            row![
-                btn_icon(glyph, 14.0, color),
-                btn_text(label, 12).color(color)
-            ]
-            .spacing(6)
-            .align_y(iced::alignment::Vertical::Center),
+        segment(
+            row![btn_icon(glyph, 14.0, color), pill_label(label).color(color)]
+                .spacing(6)
+                .align_y(iced::alignment::Vertical::Center),
+            active,
         )
-        .style(seg_button(active))
         .on_press_maybe((!active).then_some(Message::Recognize(RecognizeMsg::SetSource(source))))
-        .padding([8, 14])
         .into()
     }
 
@@ -541,15 +537,13 @@ impl AppState {
             dialog_close(Message::Recognize(RecognizeMsg::Close)),
         ]
         .align_y(iced::alignment::Vertical::Center);
-        let sources = container(
+        let sources = segment_group(
             row![
                 self.recognize_source_tab(CaptureSource::System),
                 self.recognize_source_tab(CaptureSource::Microphone),
             ]
-            .spacing(2),
-        )
-        .style(seg_group)
-        .padding(4);
+            .spacing(SEG_GAP),
+        );
         let muted = |s: String| text(s).size(12).color(tk().text_muted);
         let listen = |label: String| {
             dialog_button(label, accent_button).on_press(Message::Recognize(RecognizeMsg::Start))

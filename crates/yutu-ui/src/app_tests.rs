@@ -5106,7 +5106,7 @@ fn eq_flow_rows_fill_first_row_like_flex_wrap() {
     assert_eq!(wide[0].len(), 8);
     // Tight body: greedy fill beats fixed halves ([5, 3], not [4, 4]),
     // order preserved, every row non-empty.
-    let narrow = eq_flow_rows(&names, 350.0);
+    let narrow = eq_flow_rows(&names, 380.0);
     assert_eq!(narrow.iter().map(Vec::len).collect::<Vec<_>>(), vec![5, 3]);
     let flat: Vec<&String> = narrow.iter().flatten().collect();
     assert_eq!(flat, names.iter().collect::<Vec<_>>());
@@ -10563,6 +10563,7 @@ fn layout_snapshots() {
         "settings",
         "settingssearch",
         "settingskaraoke",
+        "settingsequalizer",
         "settingsconnections",
         "settingsdownloads",
         "settingskeys",
@@ -10591,6 +10592,7 @@ fn layout_snapshots() {
         "library",
         "queue",
         "newplaylist",
+        "newplaylistsignedin",
         "update",
         "savetoplaylist",
         "savenewplaylist",
@@ -11115,6 +11117,17 @@ fn layout_snapshots() {
                         "listenbrainz".into(),
                     )));
                 }
+                "settingsequalizer" => {
+                    let _ = s.update(Message::Settings(crate::settings::SettingsMsg::Open(None)));
+                    let _ = s.update(Message::Settings(crate::settings::SettingsMsg::Query(
+                        "bass boost".into(),
+                    )));
+                }
+                #[cfg(feature = "innertube")]
+                "newplaylistsignedin" => {
+                    s.cookie_logged_in = true;
+                    let _ = s.update(Message::OpenNewPlaylist);
+                }
                 "settingssearch" => {
                     let _ = s.update(Message::Settings(crate::settings::SettingsMsg::Open(None)));
                     let _ = s.update(Message::Settings(crate::settings::SettingsMsg::Query(
@@ -11176,6 +11189,8 @@ fn layout_snapshots() {
                     let plain = matches!(name, "nowplaying" | "npkaraoke" | "npvocals");
                     // Fullscreen, or halfway there (chrome sliding off).
                     s.np_fullscreen = !plain;
+                    // The cursor is over the cover: the switch shows.
+                    s.np_tabs.near_face = name == "npswitch";
                     s.np_fs_anim = match name {
                         "npfullscreen" => 1.0,
                         "npfsmid" => 0.5,

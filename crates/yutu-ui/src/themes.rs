@@ -502,20 +502,18 @@ impl AppState {
         let mut actions = row![].spacing(8);
         #[cfg(feature = "file-picker")]
         {
-            actions = actions.push(icon_pill_button(
-                "file-up",
-                self.language.theme_import(),
-                Message::ImportThemeBrowse,
-            ));
+            actions = actions.push(
+                dialog_icon_button("file-up", self.language.theme_import())
+                    .on_press(Message::ImportThemeBrowse),
+            );
         }
         actions = actions
-            .push(icon_pill_button(
-                "folder",
-                self.language.theme_open_folder(),
-                Message::OpenThemesFolder,
-            ))
             .push(
-                pill_button(self.language.theme_reload(), ghost_button)
+                dialog_icon_button("folder", self.language.theme_open_folder())
+                    .on_press(Message::OpenThemesFolder),
+            )
+            .push(
+                dialog_button(self.language.theme_reload(), ghost_button)
                     .on_press(Message::ReloadThemes),
             );
         block = block

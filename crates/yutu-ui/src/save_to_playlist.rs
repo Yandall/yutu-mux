@@ -528,11 +528,8 @@ impl AppState {
                 .spacing(16)
                 .into()
             }
-            None => row![icon_pill_button(
-                "plus",
-                self.language.new_playlist(),
-                Message::Save(SaveMsg::NewStart),
-            ),]
+            None => row![dialog_icon_button("plus", self.language.new_playlist())
+                .on_press(Message::Save(SaveMsg::NewStart)),]
             .spacing(8)
             .align_y(iced::alignment::Vertical::Center)
             .into(),
