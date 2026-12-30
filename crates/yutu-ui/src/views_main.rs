@@ -4769,18 +4769,12 @@ impl AppState {
                 let groups = self.song_menu_groups(&t, true);
                 let menu = container(
                     column![
-                        row![
+                        menu_header(
                             self.thumb_hero(&t, 56.0),
-                            column![
-                                text(t.title.clone()).size(16),
-                                text(t.artist.clone()).size(12).color(tk().text_muted),
-                            ]
-                            .spacing(2)
-                            .width(Fill),
-                        ]
-                        .spacing(10)
-                        .align_y(iced::alignment::Vertical::Center)
-                        .width(Fill),
+                            &t.title,
+                            t.artist.clone(),
+                            menu_w
+                        ),
                         menu_groups(groups),
                     ]
                     .spacing(8),
@@ -4903,20 +4897,12 @@ impl AppState {
                 let pl_art: iced::Element<'_, Message> = self.playlist_cover(&p, 56.0);
                 let pl_menu = container(
                     column![
-                        row![
+                        menu_header(
                             pl_art,
-                            column![
-                                text(p.title.clone()).size(16),
-                                text(self.language.playlist_sub(p.tracks.len()))
-                                    .size(12)
-                                    .color(tk().text_muted),
-                            ]
-                            .spacing(2)
-                            .width(Fill),
-                        ]
-                        .spacing(10)
-                        .align_y(iced::alignment::Vertical::Center)
-                        .width(Fill),
+                            &p.title,
+                            self.language.playlist_sub(p.tracks.len()),
+                            menu_w
+                        ),
                         menu_groups(pl_groups),
                     ]
                     .spacing(8),
@@ -5155,18 +5141,7 @@ impl AppState {
                 let coll_groups = vec![play, library, go];
                 let coll_menu = container(
                     column![
-                        row![
-                            art,
-                            column![
-                                text(title).size(16),
-                                text(sub).size(12).color(tk().text_muted),
-                            ]
-                            .spacing(2)
-                            .width(Fill),
-                        ]
-                        .spacing(10)
-                        .align_y(iced::alignment::Vertical::Center)
-                        .width(Fill),
+                        menu_header(art, &title, sub, menu_w),
                         menu_groups(coll_groups),
                     ]
                     .spacing(8),

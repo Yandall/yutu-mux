@@ -7629,6 +7629,21 @@ fn context_menu_opens_navigates_and_closes() {
 }
 
 #[test]
+fn context_menu_header_trims_long_titles() {
+    let height = |title: &str| {
+        let art = iced::widget::Space::new().width(56.0).height(1.0).into();
+        let header = menu_header(art, title, "Eagles".into(), MENU_MIN_W);
+        let mut ui = iced_test::simulator(iced::widget::container(header).width(MENU_MIN_W - 32.0));
+        ui.find("Eagles").expect("subtitle").bounds().y
+    };
+    let long = "Hotel California (Live at the Millennium Concert, Staples Center, \
+                Los Angeles, CA, 12/31/1999; 2013 Remaster)";
+    // The subtitle sits right under the second title line, never lower.
+    assert_eq!(height(long), height("Hotel\nCalifornia"));
+    assert!(height("Hotel California") < height(long));
+}
+
+#[test]
 fn search_popup_rows_hover_and_survive_their_menu() {
     let mut s = test_state();
     let _ = s.update(Message::HomeSearchChanged("bon".into()));
@@ -10671,8 +10686,15 @@ fn layout_snapshots() {
                 "songmenu" => {
                     // Opened from the player bar's menu button: the
                     // menu grows up from the cursor, fully on screen.
+                    // A long title: the header trims it to two lines.
+                    let mut long = tracks[0].clone();
+                    long.id = "longtitle".into();
+                    long.title = "Hotel California (Live at the Millennium Concert, \
+                                  Staples Center, Los Angeles, CA, 12/31/1999)"
+                        .into();
+                    let id = long.id.clone();
                     s.merge_live_tracks(tracks.clone());
-                    let id = s.queue.current().map(|t| t.id.clone()).unwrap_or_default();
+                    s.merge_live_tracks(vec![long]);
                     s.cursor = Some(iced::Point::new(w * 0.25, h - 40.0));
                     let _ = s.update(Message::OpenContext(id));
                 }

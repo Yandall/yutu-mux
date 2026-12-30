@@ -63,6 +63,33 @@ pub(crate) fn menu_width<S: AsRef<str>>(labels: &[S], window_w: Option<f32>) -> 
     }
 }
 
+/// Context-menu header: 56px art beside the title (two lines at most,
+/// then "…") and a muted subtitle. `menu_w` is the menu card's width.
+pub(crate) fn menu_header<'a>(
+    art: iced::Element<'a, Message>,
+    title: &str,
+    sub: String,
+    menu_w: f32,
+) -> iced::Element<'a, Message> {
+    use iced::widget::{column, row, text};
+    use iced::Length::Fill;
+    // Card padding on both sides, the art and the gap beside it.
+    let title_w = menu_w - 2.0 * 16.0 - 56.0 - 10.0;
+    row![
+        art,
+        column![
+            text(fit_lines(title, title_w, 16.0, 2)).size(16),
+            text(sub).size(12).color(tk().text_muted),
+        ]
+        .spacing(2)
+        .width(Fill),
+    ]
+    .spacing(10)
+    .align_y(iced::alignment::Vertical::Center)
+    .width(Fill)
+    .into()
+}
+
 /// Underlined release link: accent text plus a 1px accent rule
 /// pinned to the text width (Iced 0.14 text has no underline style,
 /// so the rule draws it). Shrinks to the label, so it reads as a

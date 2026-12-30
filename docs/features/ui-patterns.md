@@ -76,7 +76,8 @@ Design rules for new UI: `ui-design.md`.
 - Context menu placement: cursor-anchored, clamped on screen, frozen on
   open. Menu and dialog cards go through `click_shield` so blank card
   areas never reach the dismiss scrim; song menus never offer Play now
-  for the song already playing.
+  for the song already playing. Their header is `menu_header`: the
+  title takes two lines at most, then "…".
 - Add to playlist (`save_to_playlist.rs`, `ctl save-to`): song and
   album menus open a modal dialog (search field, whole-row toggles with
   a round check: hollow ring off, filled accent disc + `check` on) that
