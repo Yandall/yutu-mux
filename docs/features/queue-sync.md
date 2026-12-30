@@ -35,7 +35,7 @@ Premium session (Dec 2026).
 
 ## What the app does
 
-- **Switch**: `sync_queue` pref, on by default, Settings, Sync and
+- **Switch**: `sync_queue` pref, on by default, Settings, Account and
   `ctl sync-queue`. Needs a signed-in session and `report_plays`.
 - **Sending** starts when a play counts (30 s, `should_report`), so
   skipped songs reach neither the history nor the queue. Then every
