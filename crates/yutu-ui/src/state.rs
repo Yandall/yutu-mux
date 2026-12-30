@@ -181,30 +181,13 @@ pub(crate) fn release_is_click_at(
     }
 }
 
-/// Home shelf contents, recomputed on navigation and on Tick while
+/// Discovery shelf contents, recomputed on navigation and on Tick while
 /// the shelves are visible (never per frame: the ranking scans the
 /// whole catalog plus a history query, ~ms in debug builds).
 #[derive(Debug, Clone, Default)]
-pub(crate) struct HomeShelves {
-    pub(crate) quick: Vec<Track>,
-    pub(crate) albums: Vec<AlbumGroup>,
-    pub(crate) more_artist: Option<String>,
-    pub(crate) more: Vec<Track>,
+pub(crate) struct DiscoveryShelves {
     pub(crate) weekly: Vec<Track>,
     pub(crate) forgotten: Vec<Track>,
-}
-
-/// One recommended-album shelf group: catalog tracks sharing an
-/// (album, artist) name, scored by summed plays. Art comes from the
-/// first track; playback queues every track in id order.
-#[derive(Debug, Clone, Default)]
-pub(crate) struct AlbumGroup {
-    pub(crate) title: String,
-    pub(crate) artist: String,
-    /// Summed plays (the shelf rank; the scoring tests read it).
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub(crate) plays: usize,
-    pub(crate) tracks: Vec<Track>,
 }
 
 /// Borrowed summary of one playlist (built-in Favorites first), for
@@ -260,7 +243,7 @@ impl RowPlay {
 }
 
 /// Hover key for one track-row instance: `scope:id`. The same track id
-/// renders in several lists at once (Quick picks + More-from,
+/// renders in several lists at once (Home and
 /// Discovery shelves, search + detail), so a bare id would light
 /// them all up; joining the list scope keeps the highlight (plus the
 /// reveal-on-hover actions) on the row under the cursor only.
@@ -649,26 +632,6 @@ impl NewPlaylistForm {
     }
 }
 
-/// What a home album card action does once the album's real
-/// tracklist is known (Play replaces the queue, Queue appends).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AlbumIntent {
-    Play,
-    Shuffle,
-    Queue,
-}
-
-/// A home album action waiting on its live tracklist fetch: runs on
-/// arrival (or with the cached songs when the fetch fails).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct PendingAlbum {
-    /// Synthetic album route (`album_route(album, artist)`).
-    pub(crate) route: String,
-    pub(crate) album: String,
-    pub(crate) artist: String,
-    pub(crate) intent: AlbumIntent,
-}
-
 /// Album menu action. Every entry shows the moment the menu opens;
 /// one pressed before the tracklist (or the album's browse id, for
 /// Copy link) is known waits for it (see [`PendingMenu`]).
@@ -732,7 +695,7 @@ pub(crate) enum PendingMenu {
 }
 
 /// Collection menu target: which search album/artist hit,
-/// community playlist, or home recommended-album group the open menu
+/// or community playlist the open menu
 /// belongs to (track menus and user playlist menus keep their own
 /// id-keyed state).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -740,7 +703,6 @@ pub enum CollectionMenu {
     Album(String),
     Artist(String),
     Playlist(String),
-    HomeAlbum { album: String, artist: String },
 }
 
 #[derive(Debug, Clone)]
@@ -1031,28 +993,6 @@ pub enum Message {
     },
     PlayWeeklyMix,
     PlayForgotten,
-    /// Quick picks shelf: queue the heavy-rotation head.
-    PlayQuickPicks,
-    /// Recommended-album card: queue that album's tracks in order.
-    PlayHomeAlbum {
-        album: String,
-        artist: String,
-    },
-    /// Recommended-album card right-click menu.
-    OpenHomeAlbumMenu {
-        album: String,
-        artist: String,
-    },
-    /// Recommended-album menu: append that album's tracks to the queue.
-    QueueHomeAlbum {
-        album: String,
-        artist: String,
-    },
-    /// Recommended-album menu: shuffle-play that album's tracks.
-    ShuffleHomeAlbum {
-        album: String,
-        artist: String,
-    },
     SearchCompleted {
         query: String,
         result: Result<Box<SearchBundle>, String>,
@@ -1169,8 +1109,8 @@ pub enum Message {
     HistoryExit(usize),
     /// Scope-keyed row hover (full-row highlight on non-index lists):
     /// the payload is [`AppState::track_hover_key`] (`scope:id`), so
-    /// the same track id in two visible lists (Quick picks +
-    /// More-from, Discovery shelves, search + detail) highlights only
+    /// the same track id in two visible lists (Home and
+    /// Discovery shelves, search + detail) highlights only
     /// under the cursor.
     TrackHover(Option<String>),
     /// Track row-leave (same enter-before-exit ordering as

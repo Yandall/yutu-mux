@@ -32,6 +32,7 @@ impl AppState {
             toggler(self.discord_presence)
                 .label(self.language.discord_presence_label())
                 .on_toggle(Message::SetDiscordPresence)
+                .text_size(13)
                 .style(red_toggle),
             text(self.language.discord_presence_hint())
                 .size(12)

@@ -376,12 +376,12 @@ impl AppState {
             .height(iced::Length::Fixed(INFO_ART))
             .align_y(iced::alignment::Vertical::Top),
         ]
-        .spacing(14)
+        .spacing(16)
         .align_y(iced::alignment::Vertical::Center);
         let window_h = self.window.map(|s| s.height).unwrap_or(800.0);
         let body_max = (window_h - 240.0).clamp(120.0, 520.0);
         let body = container(
-            scrollable(column(body).spacing(14).width(Fill).padding(iced::Padding {
+            scrollable(column(body).spacing(16).width(Fill).padding(iced::Padding {
                 right: 12.0,
                 ..Default::default()
             }))
@@ -393,9 +393,9 @@ impl AppState {
         )
         .max_height(body_max);
         let card: iced::Element<'_, Message> =
-            container(column![header, body].spacing(14).width(Fill))
+            container(column![header, body].spacing(16).width(Fill))
                 .style(card_bg)
-                .padding(18)
+                .padding(16)
                 .width(iced::Length::Fixed(
                     INFO_W.min((self.center_width() - 32.0).max(280.0)),
                 ))

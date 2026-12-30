@@ -557,13 +557,13 @@ impl AppState {
         use iced::widget::{column, text};
         let head = self.library_head();
         if self.library_pending() {
-            return column![head, self.skeleton_grid(12)].spacing(14).into();
+            return column![head, self.skeleton_grid(12)].spacing(16).into();
         }
         let limit = self.library_limit();
         let cards = self.library_cards();
         let songs = self.library_page_tracks();
         let hidden = cards.len().saturating_sub(limit) + songs.len().saturating_sub(limit);
-        let mut body = column![head].spacing(14);
+        let mut body = column![head].spacing(16);
         if cards.is_empty() && songs.is_empty() {
             let note = match self.library_page.tab {
                 LibraryTab::Library => self.language.library_empty(),
@@ -589,7 +589,7 @@ impl AppState {
             // Under the cards they get a heading, like Home's shelves.
             body = body.push((!cards.is_empty()).then(|| {
                 text(self.language.filter_songs())
-                    .size(19)
+                    .size(SECTION_TITLE)
                     .width(iced::Fill)
             }));
             body = body.push(column(rows).spacing(2));
@@ -643,7 +643,7 @@ impl AppState {
             button(btn_text(label, 13))
                 .style(search_chip(page.filter == Some(f)))
                 .on_press(Message::Library(LibraryMsg::Filter(f)))
-                .padding([7, 14])
+                .padding([8, 14])
                 .into()
         });
         let chips = iced::widget::Row::with_children(chips)
@@ -662,7 +662,7 @@ impl AppState {
                 chips,
             ]
         }
-        .spacing(14)
+        .spacing(16)
         .into()
     }
 

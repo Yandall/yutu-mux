@@ -3914,26 +3914,6 @@ fn history_hover_is_per_row_not_per_track() {
 }
 
 #[test]
-fn home_song_rows_hover_by_track_and_render() {
-    // Home rows follow the app-wide row pattern: art and title
-    // both play (no separate play button), hovered via TrackHover.
-    let mut s = test_state();
-    for (id, title) in [("q1", "One"), ("q2", "Two")] {
-        let mut t = mk_track(id, title, "A");
-        t.thumbnail_url = Some("http://art".into());
-        s.catalog.insert(id.into(), t);
-    }
-    s.history_full = vec![hist_entry("q1", HIST_NOW), hist_entry("q2", HIST_NOW - 1)];
-    s.refresh_home_shelves();
-    s.route = Route::Home;
-    let _ = s.view();
-    let _ = s.update(Message::TrackHover(Some("q1".into())));
-    assert_eq!(s.hovered_track.as_deref(), Some("q1"));
-    let _ = s.update(Message::TrackHover(None));
-    assert_eq!(s.hovered_track, None);
-}
-
-#[test]
 fn history_search_narrows_to_matching_rows() {
     let mut s = test_state();
     for (id, title) in [("h1", "Today One"), ("h2", "Week Two")] {
@@ -3958,53 +3938,6 @@ fn history_search_narrows_to_matching_rows() {
     assert_eq!(s.history_groups(HIST_NOW, usize::MAX).0.len(), 2);
 }
 
-#[test]
-fn home_shelves_come_from_the_memo_not_live_scans() {
-    let mut s = test_state();
-    for (id, title, artist) in [("q1", "One", "A"), ("q2", "Two", "A")] {
-        let mut t = mk_track(id, title, artist);
-        t.thumbnail_url = Some("http://art".into());
-        t.album = Some("Alpha".into());
-        s.catalog.insert(id.into(), t);
-        s.history_full.push(hist_entry(id, HIST_NOW));
-    }
-    // Stale until refreshed: views never scan the catalog.
-    let (groups, _) = s.history_groups(HIST_NOW, usize::MAX);
-    assert!(!groups.is_empty());
-    assert!(s.home_shelves.quick.is_empty());
-    s.refresh_home_shelves();
-    assert_eq!(s.home_shelves.quick.len(), 2);
-    assert_eq!(s.home_shelves.albums.len(), 1);
-    assert_eq!(s.home_shelves.more_artist.as_deref(), Some("A"));
-    assert_eq!(s.home_shelves.more.len(), 2);
-    // Fresh plays invalidate through the next refresh, not the view.
-    s.history_full.insert(0, hist_entry("q2", HIST_NOW + 10));
-    assert_eq!(s.home_shelves.quick[0].id, "q1");
-    s.refresh_home_shelves();
-    assert_eq!(s.home_shelves.quick[0].id, "q2");
-    s.route = Route::Home;
-    let _ = s.view();
-}
-
-#[test]
-fn home_library_strip_caps_at_twelve_cards() {
-    let mut s = test_state();
-    for i in 0..30 {
-        s.user_playlists.push(yutu_core::Playlist {
-            id: format!("u{i}"),
-            title: format!("List {i}"),
-            tracks: vec![mk_track(&format!("t{i}"), "Title", "A")],
-        });
-    }
-    // Empty playlists never make cards, and the strip stops at the
-    // cap no matter how large the library grows.
-    s.user_playlists.push(yutu_core::Playlist {
-        id: "empty".into(),
-        title: "Empty".into(),
-        tracks: Vec::new(),
-    });
-    assert_eq!(s.home_strip_playlists().len(), 12);
-}
 #[test]
 fn history_page_renders_with_entries_and_filter() {
     let mut s = test_state();
@@ -4070,325 +4003,6 @@ fn frame_messages_feed_the_meter() {
     assert_eq!(s.last_frame, Some(t0));
     let _ = s.update(Message::Frame(t0 + Duration::from_millis(16)));
     assert!((s.fps - 62.5).abs() < 1.0, "got {}", s.fps);
-}
-
-/// Shelf track with album + art (recommended-album groups need
-/// both; unresolvable rows are skipped by the shelves).
-fn shelf_track(id: &str, title: &str, artist: &str, album: Option<&str>) -> Track {
-    Track {
-        id: id.into(),
-        title: title.into(),
-        artist: artist.into(),
-        album: album.map(str::to_string),
-        album_id: None,
-        duration_secs: 200,
-        thumbnail_url: Some(format!("https://example.invalid/{id}.jpg")),
-        thumbnail_large_url: None,
-        plays: None,
-        is_video: false,
-        explicit: false,
-    }
-}
-
-#[test]
-fn quick_picks_rank_repeats_then_recency() {
-    let mut s = test_state();
-    for (id, title) in [("q1", "One"), ("q2", "Two"), ("q3", "Three")] {
-        s.catalog.insert(id.into(), mk_track(id, title, "A"));
-    }
-    // q1 x2, q2 x1 (newer), q3 x1 (older): repeats first, then
-    // the most recent single play wins the tie.
-    s.history_full = vec![
-        hist_entry("q2", HIST_NOW),
-        hist_entry("q1", HIST_NOW - 1),
-        hist_entry("q1", HIST_NOW - 2),
-        hist_entry("q3", HIST_NOW - 3),
-    ];
-    let ids: Vec<String> = s
-        .quick_pick_tracks(8)
-        .iter()
-        .map(|t| t.id.clone())
-        .collect();
-    assert_eq!(ids, vec!["q1", "q2", "q3"]);
-    // Disliked tracks never headline, even on repeats.
-    s.disliked.insert("q1".into());
-    let ids: Vec<String> = s
-        .quick_pick_tracks(8)
-        .iter()
-        .map(|t| t.id.clone())
-        .collect();
-    assert_eq!(ids, vec!["q2", "q3"]);
-}
-
-#[test]
-fn top_artist_and_more_from_track_plays() {
-    let mut s = test_state();
-    for (id, title, artist) in [
-        ("x1", "X One", "X"),
-        ("x2", "X Two", "X"),
-        ("y1", "Y One", "Y"),
-    ] {
-        s.catalog.insert(id.into(), mk_track(id, title, artist));
-    }
-    s.history_full = vec![
-        hist_entry("x1", HIST_NOW),
-        hist_entry("y1", HIST_NOW - 1),
-        hist_entry("x2", HIST_NOW - 2),
-        hist_entry("x1", HIST_NOW - 3),
-    ];
-    assert_eq!(s.top_artist().as_deref(), Some("X"));
-    // Most-played first; catalog order breaks the rest.
-    let ids: Vec<String> = s
-        .more_from_artist("X", 8)
-        .iter()
-        .map(|t| t.id.clone())
-        .collect();
-    assert_eq!(ids, vec!["x1", "x2"]);
-    assert!(s.more_from_artist("Nobody", 8).is_empty());
-}
-
-#[test]
-fn recommended_albums_group_and_score_by_plays() {
-    let mut s = test_state();
-    for (id, title, artist, album) in [
-        ("a1", "A One", "X", Some("Alpha")),
-        ("a2", "A Two", "X", Some("Alpha")),
-        ("b1", "B One", "Y", Some("Beta")),
-        ("c1", "C One", "Z", None),
-    ] {
-        let mut t = shelf_track(id, title, artist, album);
-        // One artless row: groups need artwork to render.
-        if id == "b1" {
-            t.thumbnail_url = None;
-        }
-        s.catalog.insert(id.into(), t);
-    }
-    s.history_full = vec![
-        hist_entry("a1", HIST_NOW),
-        hist_entry("a1", HIST_NOW - 1),
-        hist_entry("b1", HIST_NOW - 2),
-    ];
-    let groups = s.recommended_albums(10);
-    // Alpha (2 plays) first; the artless Beta and the album-less
-    // row never make a card shelf.
-    assert_eq!(groups.len(), 1);
-    assert_eq!(groups[0].title, "Alpha");
-    assert_eq!(groups[0].artist, "X");
-    assert_eq!(groups[0].plays, 2);
-    let ids: Vec<&str> = groups[0].tracks.iter().map(|t| t.id.as_str()).collect();
-    assert_eq!(ids, vec!["a1", "a2"]);
-}
-
-#[test]
-fn home_shelf_actions_queue_and_log() {
-    let mut s = test_state();
-    for (id, title, artist, album) in [
-        ("q1", "One", "A", Some("Alpha")),
-        ("q2", "Two", "A", Some("Alpha")),
-        ("q3", "Three", "B", None),
-    ] {
-        s.catalog
-            .insert(id.into(), shelf_track(id, title, artist, album));
-    }
-    s.history_full = vec![
-        hist_entry("q1", HIST_NOW),
-        hist_entry("q1", HIST_NOW - 1),
-        hist_entry("q2", HIST_NOW - 2),
-        hist_entry("q3", HIST_NOW - 3),
-    ];
-    // Quick picks play the head in rank order and log it.
-    let _ = s.update(Message::PlayQuickPicks);
-    assert_eq!(s.queue.current().map(|t| t.id.as_str()), Some("q1"));
-    assert!(s.history.contains(&"q1".to_string()));
-    // Album card Play replaces the queue with that album (cached
-    // songs in id order when the live tracklist cannot be fetched).
-    let _ = s.update(Message::PlayHomeAlbum {
-        album: "Alpha".into(),
-        artist: "A".into(),
-    });
-    settle_home_album(&mut s, None);
-    assert_eq!(s.queue.len(), 2);
-    assert_eq!(s.queue.current().map(|t| t.id.as_str()), Some("q1"));
-    // Unknown albums report honestly instead of queueing air.
-    let _ = s.update(Message::PlayHomeAlbum {
-        album: "Ghost".into(),
-        artist: "Nobody".into(),
-    });
-    assert!(s.status.contains("not cached"));
-}
-
-#[test]
-fn home_shelves_render_with_data() {
-    let mut s = test_state();
-    s.user_playlists.push(yutu_core::Playlist {
-        id: "u1".into(),
-        title: "Gym".into(),
-        tracks: vec![mk_track("q1", "One", "A")],
-    });
-    for (id, title, artist, album) in [
-        ("q1", "One", "A", Some("Alpha")),
-        ("q2", "Two", "A", Some("Alpha")),
-    ] {
-        s.catalog
-            .insert(id.into(), shelf_track(id, title, artist, album));
-    }
-    s.history_full = vec![hist_entry("q1", HIST_NOW), hist_entry("q2", HIST_NOW - 1)];
-    s.route = Route::Home;
-    let _ = s.view();
-}
-
-/// Finish a deferred home album action: `Some` lands that live
-/// tracklist, `None` fails the album lookup (cached songs play).
-/// Offline builds never defer, so this is a no-op there.
-fn settle_home_album(s: &mut AppState, live: Option<Vec<Track>>) {
-    let Some(p) = s.pending_album.clone() else {
-        return;
-    };
-    match live {
-        Some(tracks) => {
-            let _ = s.update(Message::AlbumBrowseResolved {
-                route_id: p.route.clone(),
-                title: p.album.clone(),
-                result: Ok("MPREhome".into()),
-            });
-            assert!(s.pending_album.is_some(), "waits for the tracklist");
-            let _ = s.update(Message::AlbumLiveLoaded {
-                album_id: "MPREhome".into(),
-                result: Ok(tracks),
-            });
-        }
-        None => {
-            let _ = s.update(Message::AlbumBrowseResolved {
-                route_id: p.route.clone(),
-                title: p.album.clone(),
-                result: Err("offline".into()),
-            });
-        }
-    }
-    assert!(s.pending_album.is_none());
-}
-
-#[cfg(feature = "innertube")]
-#[test]
-fn home_album_actions_use_the_full_tracklist() {
-    let mut s = test_state();
-    // Only one song of a 3-track album is cached; something else plays.
-    s.catalog
-        .insert("h2".into(), shelf_track("h2", "Two", "A", Some("Alpha")));
-    s.catalog
-        .insert("x1".into(), shelf_track("x1", "Other", "B", None));
-    let _ = s.update(Message::PlayNow("x1".into()));
-    assert_eq!(s.queue.len(), 1);
-    let live: Vec<Track> = [("h1", "One"), ("h2", "Two"), ("h3", "Three")]
-        .into_iter()
-        .map(|(id, title)| shelf_track(id, title, "A", Some("Alpha")))
-        .collect();
-    // Opening the menu starts the tracklist fetch right away.
-    let route = AppState::album_route("Alpha", "A");
-    let _ = s.update(Message::OpenHomeAlbumMenu {
-        album: "Alpha".into(),
-        artist: "A".into(),
-    });
-    assert_eq!(s.album_resolving.as_deref(), Some(route.as_str()));
-    // Play waits for the full list, then replaces the queue with it.
-    let _ = s.update(Message::PlayHomeAlbum {
-        album: "Alpha".into(),
-        artist: "A".into(),
-    });
-    assert_eq!(s.queue.len(), 1, "nothing changes before the list lands");
-    assert_eq!(
-        s.pending_album.as_ref().map(|p| p.intent),
-        Some(AlbumIntent::Play)
-    );
-    settle_home_album(&mut s, Some(live));
-    let ids: Vec<&str> = s.queue.items().iter().map(|t| t.id.as_str()).collect();
-    assert_eq!(ids, vec!["h1", "h2", "h3"]);
-    assert_eq!(s.queue.current().map(|t| t.id.as_str()), Some("h1"));
-    // Known list: Add to queue appends the whole album at once.
-    let _ = s.update(Message::QueueHomeAlbum {
-        album: "Alpha".into(),
-        artist: "A".into(),
-    });
-    assert!(s.pending_album.is_none());
-    assert_eq!(s.queue.len(), 6);
-    assert_eq!(s.queue.current().map(|t| t.id.as_str()), Some("h1"));
-    // A newer fresh play cancels a deferred album action.
-    s.catalog
-        .insert("b1".into(), shelf_track("b1", "Solo", "C", Some("Beta")));
-    let _ = s.update(Message::PlayHomeAlbum {
-        album: "Beta".into(),
-        artist: "C".into(),
-    });
-    assert!(s.pending_album.is_some());
-    let _ = s.update(Message::PlayNow("x1".into()));
-    assert!(s.pending_album.is_none());
-}
-
-#[test]
-fn home_cards_right_click_menus() {
-    let mut s = test_state();
-    for (id, title, artist, album) in [
-        ("h1", "One", "A", Some("Alpha")),
-        ("h2", "Two", "A", Some("Alpha")),
-    ] {
-        s.catalog
-            .insert(id.into(), shelf_track(id, title, artist, album));
-    }
-    s.user_playlists.push(yutu_core::Playlist {
-        id: "u1".into(),
-        title: "Gym".into(),
-        tracks: vec![mk_track("h1", "One", "A"), mk_track("h2", "Two", "A")],
-    });
-    s.route = Route::Home;
-    let _ = s.view();
-    // Library card right-click opens the user playlist menu.
-    let _ = s.update(Message::OpenPlaylistMenu("u1".into()));
-    assert_eq!(s.pl_menu.as_deref(), Some("u1"));
-    assert!(s.context_menu.is_none() && s.coll_menu.is_none());
-    let _ = s.view();
-    let _ = s.update(Message::CloseContext);
-    assert!(s.pl_menu.is_none());
-    // Recommended-album card right-click opens the home album menu.
-    let _ = s.update(Message::OpenHomeAlbumMenu {
-        album: "Alpha".into(),
-        artist: "A".into(),
-    });
-    assert_eq!(
-        s.coll_menu,
-        Some(CollectionMenu::HomeAlbum {
-            album: "Alpha".into(),
-            artist: "A".into(),
-        })
-    );
-    let _ = s.view();
-    // Queue appends the album without hijacking playback.
-    let _ = s.update(Message::QueueHomeAlbum {
-        album: "Alpha".into(),
-        artist: "A".into(),
-    });
-    assert!(s.coll_menu.is_none());
-    settle_home_album(&mut s, None);
-    assert_eq!(s.queue.len(), 2);
-    // Shuffle plays the album fresh and shuffled.
-    let _ = s.update(Message::ShuffleHomeAlbum {
-        album: "Alpha".into(),
-        artist: "A".into(),
-    });
-    settle_home_album(&mut s, None);
-    assert_eq!(s.queue.len(), 2);
-    assert!(s.queue.shuffle);
-    // Unknown albums never open a scrim-less modal.
-    let _ = s.update(Message::OpenHomeAlbumMenu {
-        album: "Ghost".into(),
-        artist: "Nobody".into(),
-    });
-    assert!(s.coll_menu.is_none());
-    assert!(s.status.contains("not cached"));
-    let _ = s.update(Message::QueueHomeAlbum {
-        album: "Ghost".into(),
-        artist: "Nobody".into(),
-    });
-    assert!(s.status.contains("not cached"));
 }
 
 #[test]
@@ -4493,7 +4107,6 @@ fn failure_filter_matches_in_both_languages() {
             true,
         ),
         // Honest non-failures stay silent in both.
-        (en.album_not_cached("A"), es.album_not_cached("A"), false),
         (en.result_gone(), es.result_gone(), false),
         (en.favorites_locked(), es.favorites_locked(), false),
         (en.playlist_locked("u1"), es.playlist_locked("u1"), false),
@@ -4694,7 +4307,7 @@ fn queue_restore_drops_unknown_ids() {
     let (s, _) = AppState::with_library_path(path);
     assert!(s.queue.is_empty());
     assert!(!s.restored_pending);
-    assert_eq!(s.status, "Ready: search for music.");
+    assert_eq!(s.status, "Ready: search for music");
 }
 
 #[test]
@@ -5368,7 +4981,7 @@ fn scrobble_fields_live_in_settings() {
             s.view(),
         );
         // The ListenBrainz field sits right in the dialog.
-        assert!(sim.find(s.language.scrobble_lb_placeholder()).is_ok());
+        assert!(sim.find(s.language.scrobble_lb_token_label()).is_ok());
     }
     // Edits stick around the dialog close.
     let _ = s.update(Message::ScrobbleLbTokenChanged("tok".into()));
@@ -5415,48 +5028,61 @@ fn seg_button_marks_active_preset() {
     let theme = iced::Theme::Dark;
     let on = seg_button(true)(&theme, Status::Hovered);
     let off = seg_button(false)(&theme, Status::Hovered);
-    assert_eq!(
-        on.background,
-        Some(iced::Background::Color(tk().accent_hover))
-    );
+    assert_eq!(on.background, Some(iced::Background::Color(tk().text)));
     assert_eq!(
         off.background,
         Some(iced::Background::Color(tk().surface_hover))
     );
     let idle_on = seg_button(true)(&theme, Status::Active);
     let idle_off = seg_button(false)(&theme, Status::Active);
-    assert_eq!(
-        idle_on.background,
-        Some(iced::Background::Color(tk().accent))
-    );
+    assert_eq!(idle_on.background, Some(iced::Background::Color(tk().text)));
     assert_eq!(idle_off.background, None);
-    // Pressed counts as hovered; disabled falls back to idle.
+    // A pressed pick keeps its fill; disabled falls back to idle.
     let pressed_on = seg_button(true)(&theme, Status::Pressed);
     let disabled_off = seg_button(false)(&theme, Status::Disabled);
     assert_eq!(
         pressed_on.background,
-        Some(iced::Background::Color(tk().accent_hover))
+        Some(iced::Background::Color(tk().text))
     );
     assert_eq!(disabled_off.background, None);
 }
 
 #[test]
-fn home_greeting_follows_local_hour() {
-    let en = Language::English;
-    assert_eq!(en.greeting(4), "Good night");
-    assert_eq!(en.greeting(5), "Good morning");
-    assert_eq!(en.greeting(11), "Good morning");
-    assert_eq!(en.greeting(12), "Good afternoon");
-    assert_eq!(en.greeting(17), "Good afternoon");
-    assert_eq!(en.greeting(18), "Good evening");
-    assert_eq!(en.greeting(22), "Good evening");
-    assert_eq!(en.greeting(23), "Good night");
-    // Same bounds, Spanish words.
-    let es = Language::Spanish;
-    assert_eq!(es.greeting(4), "Buenas noches");
-    assert_eq!(es.greeting(5), "Buenos días");
-    assert_eq!(es.greeting(12), "Buenas tardes");
-    assert_eq!(es.greeting(22), "Buenas noches");
+fn all_caps_labels_read_in_sentence_case() {
+    assert_eq!(
+        sentence_case("START RADIO FROM A SONG"),
+        "Start radio from a song"
+    );
+    assert_eq!(sentence_case("SIMILAR TO"), "Similar to");
+    assert_eq!(sentence_case("PARECIDO A ÉL"), "Parecido a él");
+    // Mixed case is someone's choice, one word may be a name.
+    assert_eq!(sentence_case("Similar to ABBA"), "Similar to ABBA");
+    assert_eq!(sentence_case("ABBA"), "ABBA");
+    assert_eq!(sentence_case(""), "");
+}
+
+/// Every weight the app asks for has a bundled face that declares it:
+/// the text engine takes no near match and would use a system font.
+#[test]
+fn bundled_font_has_a_face_per_weight() {
+    let mut db = fontdb::Database::new();
+    for face in crate::fonts::bundled_fonts() {
+        db.load_font_data(face.into_owned());
+    }
+    let mut weights: Vec<u16> = db.faces().map(|f| f.weight.0).collect();
+    weights.sort_unstable();
+    assert_eq!(weights, [400, 500, 600, 700]);
+    assert_eq!(family_names_of(&db), vec!["Adwaita Sans".to_string()]);
+}
+
+#[test]
+fn warnings_never_share_the_accent() {
+    for theme in ["dark", "light"] {
+        let mut s = test_state();
+        let _ = s.update(Message::ThemeSelected(theme.into()));
+        assert_ne!(warn_color(), tk().accent, "{theme}");
+    }
+    set_tokens(Tokens::DARK);
 }
 
 #[test]
@@ -5956,21 +5582,24 @@ fn startup_does_zero_network_work() {
     assert!(s.hydrating.is_empty());
     assert!(s.artwork_loading.is_empty());
     assert!(!s.lazy_init_done);
-    // First Tick after the window shows: only the Home screenful.
+    // First Tick after the window shows: Home (the feed) lists no
+    // library songs, so none is looked up.
     let _ = s.update(Message::Tick(std::time::Instant::now()));
     assert!(s.lazy_init_done);
+    assert!(s.hydrating.is_empty());
+    // A page that lists it does.
+    let _ = s.update(Message::Navigate(Route::Discovery));
     assert!(s.hydrating.contains("bare-like"));
-    assert!(s.hydrating.len() <= 8);
 }
 
 #[test]
-fn first_tick_hydrates_only_home_screenful() {
+fn local_pages_hydrate_only_a_screenful() {
     let mut s = test_state();
-    // 20 bare liked ids: Home shows at most 8 (fallback grid).
+    // 20 bare liked ids, a page that lists liked songs.
     for i in 0..20 {
         s.like_id(&format!("bare-{i}"));
     }
-    assert_eq!(s.route, Route::Home);
+    s.route = Route::Discovery;
     let _ = s.ensure_visible_tasks();
     // Capped small batch, deduped in flight.
     assert!(!s.hydrating.is_empty());
@@ -6021,8 +5650,8 @@ fn visible_ids_capped_per_route() {
     s.route = Route::Discovery;
     assert!(s.visible_ids().len() <= 12);
     s.route = Route::Home;
-    // Home fallback grid shows at most 8 favorites.
-    assert!(s.visible_ids().len() <= 8);
+    // Home is the feed: its songs bring their own metadata.
+    assert!(s.visible_ids().is_empty());
 }
 
 #[test]
@@ -6100,39 +5729,6 @@ fn failed_hero_cools_down_like_failed_thumbs() {
 }
 
 #[test]
-fn lazy_warmer_covers_hero_keys_for_home_cards() {
-    // Regression: Home "Jump back in" cards read the 544px hero key
-    // (thumb_hero), but the lazy warmer only queued the row raster, so
-    // covers stayed placeholder until a play warmed the hero.
-    let mut s = test_state();
-    let t = Track {
-        id: "hero-card".into(),
-        title: "Hero Card".into(),
-        artist: "Someone".into(),
-        album: None,
-        album_id: None,
-        duration_secs: 200,
-        thumbnail_url: Some("https://example.invalid/s=w60-h60-l90-rj".into()),
-        thumbnail_large_url: Some("https://example.invalid/l=w120-h120-l90-rj".into()),
-        plays: None,
-        is_video: false,
-        explicit: false,
-    };
-    let hero = yutu_core::hires_thumb_url(t.thumbnail_large_url.as_deref().unwrap(), 544);
-    s.catalog.insert(t.id.clone(), t);
-    s.history.push("hero-card".into());
-    s.route = Route::Home;
-    let _ = s.ensure_visible_tasks();
-    assert!(s
-        .artwork_loading
-        .contains("https://example.invalid/s=w120-h120-l90-rj"));
-    assert!(
-        s.artwork_loading.contains(&hero),
-        "hero key must warm or Home cards never leave placeholder"
-    );
-}
-
-#[test]
 fn failed_artwork_cools_down_against_chained_rescans() {
     let mut s = test_state();
     let url = "https://example.invalid/dead.jpg".to_string();
@@ -6151,7 +5747,7 @@ fn failed_artwork_cools_down_against_chained_rescans() {
     };
     s.catalog.insert(t.id.clone(), t);
     s.history.push("dead-art".into());
-    s.route = Route::Home;
+    s.route = Route::Discovery;
     let _ = s.ensure_visible_tasks();
     assert!(s.artwork_loading.contains(&url));
     // The fetch fails: completion chaining must not requeue at once.
@@ -6193,7 +5789,7 @@ fn artwork_ready_chains_the_capped_remainder() {
         );
         s.history.push(id);
     }
-    s.route = Route::Home;
+    s.route = Route::Discovery;
     let _ = s.ensure_visible_tasks();
     let first_batch = s.artwork_loading.len();
     assert!(first_batch > 0);
@@ -7315,20 +6911,6 @@ fn track_change_resets_open_drawer_to_top() {
     let _ = s.update(Message::PlayNow("m2".into()));
     assert_eq!(s.drawer_scroll, 500.0);
     assert!(!s.lyrics_follow);
-}
-
-#[test]
-fn home_slots_live_under_body_not_the_strip() {
-    redirect_art_cache();
-    let mut s = test_state();
-    let _ = s.update(Message::WindowResized(iced::Size::new(1280.0, 800.0)));
-    s.route = Route::Home;
-    // The horizontal strip key sweeps nothing (warmed on nav).
-    assert!(s.art_slots("home").is_empty());
-    // The vertical page slots live under the body key.
-    s.catalog.insert("home-1".into(), art_track("home-1"));
-    s.history.push("home-1".into());
-    assert!(!s.art_slots("body").is_empty());
 }
 
 #[test]
@@ -10431,11 +10013,10 @@ fn narrow_header_swaps_gear_for_drawer_buttons() {
 #[test]
 fn content_adapts_to_width() {
     let mut s = test_state();
-    // Narrow phone-sized window: one quick-picks column, no row
+    // Narrow phone-sized window: no row
     // heart, stacked headers, short titles, stacked Now Playing.
     let _ = s.update(Message::WindowResized(iced::Size::new(360.0, 720.0)));
     settle(&mut s);
-    assert_eq!(s.quick_picks_cols(), 1);
     assert!(!s.rows_show_heart());
     assert!(s.hero_stacked());
     assert!(!s.np_two_col());
@@ -10443,7 +10024,6 @@ fn content_adapts_to_width() {
     // Normal window with both panels pinned: today's layout.
     let _ = s.update(Message::WindowResized(iced::Size::new(1280.0, 800.0)));
     settle(&mut s);
-    assert_eq!(s.quick_picks_cols(), 2);
     assert!(s.rows_show_heart());
     assert!(!s.hero_stacked());
     // Art and lyrics already fit side by side here.
@@ -10968,6 +10548,7 @@ fn layout_snapshots() {
         "settings",
         "settingssearch",
         "settingskaraoke",
+        "settingsconnections",
         "settingsdownloads",
         "settingskeys",
         "keyhints",
@@ -11492,9 +11073,15 @@ fn layout_snapshots() {
                     // with its alert.
                     s.karaoke_gpu_alert = true;
                     s.karaoke_cpu = true;
+                    let _ = s.update(Message::Settings(crate::settings::SettingsMsg::Open(Some(
+                        crate::settings::SettingsSection::Playback,
+                    ))));
+                }
+                "settingsconnections" => {
+                    s.scrobble_lb_token = "token".into();
                     let _ = s.update(Message::Settings(crate::settings::SettingsMsg::Open(None)));
                     let _ = s.update(Message::Settings(crate::settings::SettingsMsg::Query(
-                        "gpu".into(),
+                        "listenbrainz".into(),
                     )));
                 }
                 "settingssearch" => {
@@ -11995,9 +11582,7 @@ fn layout_snapshots() {
                 s.downloads.holding = Some((crate::DownloadGroup::Everything, 0.5));
             }
             let settings = iced::Settings {
-                fonts: vec![include_bytes!("../assets/fonts/AdwaitaSans-Regular.ttf")
-                    .as_slice()
-                    .into()],
+                fonts: crate::fonts::bundled_fonts(),
                 default_font: iced::Font::with_name("Adwaita Sans"),
                 ..iced::Settings::default()
             };
@@ -13636,21 +13221,23 @@ async fn live_ui_search_returns_tracks() {
 }
 
 #[test]
-fn tick_skips_home_shelf_ranking_until_inputs_change() {
+fn tick_skips_discovery_ranking_until_inputs_change() {
     let mut s = test_state();
-    s.route = Route::Home;
+    s.route = Route::Discovery;
     let t0 = std::time::Instant::now();
     let _ = s.update(Message::Tick(t0));
-    let key = s.home_shelves_key.expect("first tick ranks the shelves");
+    let key = s
+        .discovery_shelves_key
+        .expect("first tick ranks the shelves");
     // Nothing changed: the next tick keeps the memo (same stamp).
     let _ = s.update(Message::Tick(t0 + std::time::Duration::from_millis(500)));
-    assert_eq!(s.home_shelves_key.map(|(_, at)| at), Some(key.1));
+    assert_eq!(s.discovery_shelves_key.map(|(_, at)| at), Some(key.1));
     // A new play moves the fingerprint: the next tick re-ranks.
     s.history.push("fresh-play".into());
     let _ = s.update(Message::Tick(t0 + std::time::Duration::from_millis(1000)));
-    let (k2, _) = s.home_shelves_key.unwrap();
+    let (k2, _) = s.discovery_shelves_key.unwrap();
     assert_ne!(k2, key.0);
-    assert_eq!(k2, s.home_shelves_fingerprint());
+    assert_eq!(k2, s.discovery_shelves_fingerprint());
 }
 
 #[test]
@@ -13804,9 +13391,7 @@ fn lyric_probe_measures_live_layout_in_short_window() {
     let _ = s.lyric_follow_task();
     let estimate = s.lyrics_target;
     let settings = iced::Settings {
-        fonts: vec![include_bytes!("../assets/fonts/AdwaitaSans-Regular.ttf")
-            .as_slice()
-            .into()],
+        fonts: crate::fonts::bundled_fonts(),
         default_font: iced::Font::with_name("Adwaita Sans"),
         ..iced::Settings::default()
     };
@@ -13880,9 +13465,7 @@ fn never_bounces_at(w: f32, h: f32, text: &str, from: u64) {
         .unwrap()
         .synced = synced;
     let settings = iced::Settings {
-        fonts: vec![include_bytes!("../assets/fonts/AdwaitaSans-Regular.ttf")
-            .as_slice()
-            .into()],
+        fonts: crate::fonts::bundled_fonts(),
         default_font: iced::Font::with_name("Adwaita Sans"),
         ..iced::Settings::default()
     };
@@ -14365,7 +13948,7 @@ fn import_shows_song_search_progress_and_reports_swaps() {
     assert!(s.new_playlist.is_none());
     assert_eq!(
         s.status,
-        "Imported Mixed (2 songs, 2 videos swapped for their song version)."
+        "Imported Mixed (2 songs, 2 videos swapped for their song version)"
     );
 }
 
@@ -15844,9 +15427,7 @@ fn mini_player_snapshots() {
             });
         }
         let settings = iced::Settings {
-            fonts: vec![include_bytes!("../assets/fonts/AdwaitaSans-Regular.ttf")
-                .as_slice()
-                .into()],
+            fonts: crate::fonts::bundled_fonts(),
             default_font: iced::Font::with_name("Adwaita Sans"),
             ..iced::Settings::default()
         };
@@ -20618,9 +20199,7 @@ fn button_and_menu_labels_fit_in_every_language() {
                     let _ = s.update(Message::Animate);
                 }
                 let settings = iced::Settings {
-                    fonts: vec![include_bytes!("../assets/fonts/AdwaitaSans-Regular.ttf")
-                        .as_slice()
-                        .into()],
+                    fonts: crate::fonts::bundled_fonts(),
                     default_font: iced::Font::with_name("Adwaita Sans"),
                     ..iced::Settings::default()
                 };
@@ -20643,7 +20222,13 @@ fn button_and_menu_labels_fit_in_every_language() {
                                 return None;
                             }
                             seen += 1;
-                            let full = crate::fonts::button_text_width(content, *px);
+                            // Now Playing's options are body text; every
+                            // other label here is a Medium button.
+                            let full = if scene.starts_with("np") {
+                                crate::fonts::body_text_width(content, *px)
+                            } else {
+                                crate::fonts::button_text_width(content, *px)
+                            };
                             if lines > 1.0 || bounds.width + 1.0 < full {
                                 cut.push(format!(
                                     "{content:?} {:.0}px of {full:.0}px",

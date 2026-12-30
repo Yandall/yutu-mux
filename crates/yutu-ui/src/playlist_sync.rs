@@ -113,7 +113,7 @@ impl AppState {
             }
         }
         self.import_keep_local = keep;
-        self.refresh_home_shelves();
+        self.refresh_discovery_shelves();
     }
 
     /// Turn a synced list into a device-only copy under a fresh local
@@ -217,14 +217,14 @@ impl AppState {
 
 impl AppState {
     /// Header line under a playlist's count: where the list stands with
-    /// YouTube Music. Synced is the active state (filled cloud, accent);
+    /// YouTube Music. Synced is the active state (filled cloud);
     /// a synced list while signed out says edits wait for sign-in.
     pub(crate) fn playlist_sync_line(&self, id: &str) -> Option<iced::Element<'_, Message>> {
         use iced::widget::{row, text};
         let state = self.playlist_sync_state(id)?;
         let (glyph, label, color): (iced::Element<'_, Message>, String, iced::Color) = match state {
             PlaylistSyncState::Synced if self.signed_in() => (
-                cloud_icon(true, 13.0, tk().accent),
+                cloud_icon(true, 13.0, tk().text),
                 self.language.playlist_synced(),
                 tk().text,
             ),

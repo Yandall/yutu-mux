@@ -271,6 +271,26 @@ impl AppState {
         }
     }
 
+    /// Settings: the signed-in account's picture, name and handle
+    /// (`None` until the profile is known).
+    pub(crate) fn account_who(&self) -> Option<iced::Element<'_, Message>> {
+        use iced::widget::{column, row, text};
+        let p = self.account.profile.as_ref().filter(|_| self.signed_in())?;
+        let name = column![text(p.name.clone()).size(15).font(bold_font())]
+            .push(
+                p.handle
+                    .clone()
+                    .map(|h| text(h).size(12).color(tk().text_muted)),
+            )
+            .spacing(2);
+        Some(
+            row![self.account_avatar(48.0), name]
+                .spacing(12)
+                .align_y(iced::alignment::Vertical::Center)
+                .into(),
+        )
+    }
+
     /// Header button (where the settings gear was) with its menu.
     pub(crate) fn account_button(&self) -> iced::Element<'_, Message> {
         use iced::widget::{button, container};
@@ -325,7 +345,7 @@ impl AppState {
         items.push(self.account_session_item());
         container(column![header, column(items).spacing(0)].spacing(8))
             .style(card_bg)
-            .padding(14)
+            .padding(16)
             .width(iced::Length::Fixed(ACCOUNT_MENU_W))
             .into()
     }

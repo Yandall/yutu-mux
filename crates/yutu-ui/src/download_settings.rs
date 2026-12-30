@@ -167,6 +167,7 @@ impl AppState {
             toggler(self.downloads.show_playlist)
                 .label(self.language.downloaded_playlist_label())
                 .on_toggle(|on| Message::Downloads(DownloadMsg::ShowPlaylist(on)))
+                .text_size(13)
                 .style(red_toggle),
             hint(self.language.downloaded_playlist_hint()),
         ]
@@ -180,6 +181,7 @@ impl AppState {
             toggler(self.downloads.videos_on)
                 .label(self.language.download_videos())
                 .on_toggle(|on| Message::Downloads(DownloadMsg::Videos(on)))
+                .text_size(13)
                 .style(red_toggle),
             hint(self.language.download_videos_hint()),
         ]

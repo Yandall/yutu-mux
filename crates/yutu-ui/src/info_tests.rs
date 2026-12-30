@@ -152,7 +152,7 @@ fn song_without_credits_says_so() {
     }));
     let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), SIZE, s.view());
     assert!(sim
-        .find("YouTube Music lists no credits for this song.")
+        .find("YouTube Music lists no credits for this song")
         .is_ok());
 }
 

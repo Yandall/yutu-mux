@@ -90,6 +90,7 @@ impl AppState {
             Route::RemotePlaylist(id) => self.remote_playlist_pending(id),
             Route::History => self.history_server_pending(),
             Route::Library => self.library_pending(),
+            Route::Home => self.home_feed.loading && !self.home_feed_showing(),
             Route::Explore(target) => self.explore_pending(target),
             _ => false,
         }
@@ -176,7 +177,7 @@ impl AppState {
                 if kind.art {
                     cells.push(self.skel_block(iced::Length::Fixed(ROW_ART), ROW_ART, i));
                 }
-                let mut lines = column![self.skel_line(w, 11.0, i)].spacing(7).width(Fill);
+                let mut lines = column![self.skel_line(w, 11.0, i)].spacing(8).width(Fill);
                 if kind.sub {
                     lines = lines.push(self.skel_line((w / 2).max(2), 9.0, i));
                 }
@@ -240,7 +241,7 @@ impl AppState {
                     self.skel_line(w + 2, 11.0, i),
                     self.skel_line(w - 1, 9.0, i)
                 ]
-                .spacing(7),
+                .spacing(8),
             ]
             .spacing(10)
             .padding(8),
@@ -326,7 +327,7 @@ impl AppState {
                 .spacing(12)
                 .width(Fill),
             ]
-            .spacing(18)
+            .spacing(16)
             .align_y(iced::alignment::Vertical::Center),
         )
         .style(card_bg)

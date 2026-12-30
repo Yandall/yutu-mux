@@ -21,7 +21,8 @@ Account button and the Settings dialog. Read before changing this area.
   others dim (`settings.dim` veils, eased on Animate). One
   `SettingItem` per setting with its section and search words (UI
   language labels + section title, accents folded); a search shows
-  only the matches, grouped, nothing dimmed. No volume (player bar
+  only the matches, grouped, nothing dimmed (shortcuts match row by
+  row, `keybinds_shown`). No volume (player bar
   only); karaoke's CPU switch is in Playback (alert icon when the GPU
   failed, `playback.md`); scrobbling fields (Connections section) are inline, the
   token saved on close. Other

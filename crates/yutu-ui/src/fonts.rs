@@ -218,6 +218,7 @@ fn measure_line(s: &str, size: f32, medium: bool) -> f32 {
     if let Some(w) = memo.get(&key) {
         return *w;
     }
+    ensure_bundled_fonts();
     let paragraph = <iced::Renderer as iced::advanced::text::Renderer>::Paragraph::with_text(
         iced::advanced::Text {
             content: s,
@@ -298,6 +299,59 @@ pub(crate) fn boosted_weight(weight: iced::font::Weight, boost: bool) -> iced::f
         (true, Weight::Medium) => Weight::Semibold,
         (_, w) => w,
     }
+}
+
+/// The bundled Adwaita Sans, registered once per weight the app uses.
+///
+/// The file is a variable font that declares Regular only, and the text
+/// engine picks a face by its declared weight: Medium and Bold labels
+/// would fall through to whatever system font has them. Each copy
+/// declares its own weight instead; the engine then draws the matching
+/// instance of the variable font.
+pub(crate) fn bundled_fonts() -> Vec<std::borrow::Cow<'static, [u8]>> {
+    const REGULAR: &[u8] = include_bytes!("../assets/fonts/AdwaitaSans-Regular.ttf");
+    static HEAVIER: std::sync::OnceLock<Vec<Vec<u8>>> = std::sync::OnceLock::new();
+    let heavier = HEAVIER.get_or_init(|| {
+        [500, 600, 700]
+            .into_iter()
+            .filter_map(|w| with_declared_weight(REGULAR, w))
+            .collect()
+    });
+    // Borrowed: iced loads the same bytes only once.
+    std::iter::once(REGULAR)
+        .chain(heavier.iter().map(Vec::as_slice))
+        .map(Into::into)
+        .collect()
+}
+
+/// Load the bundled faces before the first text is measured. iced loads
+/// its fonts with the first window; a width measured (and memoized)
+/// before that would be the fallback font's.
+pub(crate) fn ensure_bundled_fonts() {
+    static LOADED: std::sync::Once = std::sync::Once::new();
+    LOADED.call_once(|| {
+        let mut system = iced::advanced::graphics::text::font_system()
+            .write()
+            .unwrap_or_else(|e| e.into_inner());
+        for face in bundled_fonts() {
+            system.load_font(face);
+        }
+    });
+}
+
+/// A copy of a TrueType file that declares `weight` (`usWeightClass` in
+/// its `OS/2` table). `None` when the file has no such table.
+fn with_declared_weight(font: &[u8], weight: u16) -> Option<Vec<u8>> {
+    let u16_at = |at: usize| Some(u16::from_be_bytes(font.get(at..at + 2)?.try_into().ok()?));
+    let tables = usize::from(u16_at(4)?);
+    let record = (0..tables)
+        .map(|i| 12 + i * 16)
+        .find(|at| font.get(*at..at + 4) == Some(b"OS/2".as_slice()))?;
+    let table = u32::from_be_bytes(font.get(record + 8..record + 12)?.try_into().ok()?) as usize;
+    let mut out = font.to_vec();
+    out.get_mut(table + 4..table + 6)?
+        .copy_from_slice(&weight.to_be_bytes());
+    Some(out)
 }
 
 /// Body text font: the effective family at body weight (boosted on

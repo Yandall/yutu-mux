@@ -209,6 +209,23 @@ pub(crate) fn search_cache_key(query: &str) -> String {
         .to_lowercase()
 }
 
+/// An all-capitals label ("SIMILAR TO") in sentence case. Anything with
+/// a lowercase letter, or a single word (it may be a name), stays.
+pub(crate) fn sentence_case(label: &str) -> String {
+    let shouts = label.trim().contains(' ')
+        && label.chars().any(char::is_uppercase)
+        && !label.chars().any(char::is_lowercase);
+    if !shouts {
+        return label.to_owned();
+    }
+    let lower = label.to_lowercase();
+    let mut chars = lower.chars();
+    chars
+        .next()
+        .map(|c| c.to_uppercase().chain(chars).collect())
+        .unwrap_or_default()
+}
+
 /// Truncate a title to `max` chars with an ellipsis (menu rows).
 pub(crate) fn truncate_title(title: &str, max: usize) -> String {
     if title.chars().count() <= max {
@@ -245,6 +262,7 @@ pub(crate) fn wrapped_height(s: &str, width: f32, size: f32, font: iced::Font) -
     {
         return hit;
     }
+    crate::fonts::ensure_bundled_fonts();
     let p = iced::advanced::graphics::text::Paragraph::with_text(iced::advanced::Text {
         content: s,
         bounds: iced::Size::new(width.max(1.0), f32::INFINITY),
@@ -304,6 +322,7 @@ pub(crate) fn fit_lines_font(
         .to_absolute(iced::Pixels(size))
         .0;
     let fits = |content: &str| -> bool {
+        crate::fonts::ensure_bundled_fonts();
         let p = iced::advanced::graphics::text::Paragraph::with_text(iced::advanced::Text {
             content,
             bounds: iced::Size::new(width, f32::INFINITY),
@@ -373,6 +392,7 @@ pub(crate) fn verse_breaks(s: &str, width: f32, size: f32, font: iced::Font) -> 
     if let Some(hit) = CACHE.with(|c| c.borrow().get(&key).cloned()) {
         return hit;
     }
+    crate::fonts::ensure_bundled_fonts();
     let p = iced::advanced::graphics::text::Paragraph::with_text(iced::advanced::Text {
         content: s,
         bounds: iced::Size::new(width, f32::INFINITY),

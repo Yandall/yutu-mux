@@ -1505,9 +1505,9 @@ impl AppState {
                 (false, self.language.downloads_progress(done, total))
             }
         };
-        let color = if saved { tk().accent } else { tk().text_muted };
+        let color = if saved { tk().text } else { tk().text_muted };
         let mut mark = row![saved_icon(saved, 14.0, color)]
-            .spacing(5)
+            .spacing(4)
             .align_y(iced::alignment::Vertical::Center);
         if let SavedState::Saving { done, total } = self.downloads.state(collection) {
             mark = mark.push(
@@ -1580,7 +1580,7 @@ impl AppState {
 
     /// Cover of the Downloads playlist: the download glyph on a tile.
     pub(crate) fn downloaded_art(&self, size: f32) -> iced::Element<'static, Message> {
-        iced::widget::container(icon("download", size * 0.42, tk().accent))
+        iced::widget::container(icon("download", size * 0.42, tk().text))
             .style(art_bg)
             .padding(0)
             .center_x(iced::Length::Fixed(size))
