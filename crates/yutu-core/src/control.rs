@@ -157,6 +157,10 @@ pub enum Command {
     Strip(bool, usize),
     /// Report plays to YouTube Music (`None` toggles).
     ReportPlays(Option<bool>),
+    /// Queue sync with the account (`None` = toggle).
+    SyncQueue(Option<bool>),
+    /// Answer "Continue from your other device?".
+    QueueOffer(bool),
     /// Hide explicit songs (`None` toggles).
     HideExplicit(Option<bool>),
     /// Save on this device: a song id (the current track when omitted),
@@ -485,6 +489,8 @@ UI:
   np-tab <up-next|lyrics|comments|related>  Now Playing tab
   strip <next|prev> [n]              scroll shelf n (from 0) on screen by a page
   report-plays [on|off]              add plays to the YouTube Music history
+  sync-queue [on|off]                keep the queue in sync with YouTube Music
+  sync-queue <continue|dismiss>      answer the other device's queue dialog
   home reload                        fetch the YouTube Music home again
   home chip <name|off>               pick a home mood chip (off: plain feed)
   hide-explicit [on|off]             hide songs marked explicit (E)
@@ -793,6 +799,11 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
             Command::PlaylistSync(id, action)
         }
         "report-plays" => Command::ReportPlays(on_off(args.get(1))?),
+        "sync-queue" => match args.get(1).map(|s| s.to_ascii_lowercase()).as_deref() {
+            Some("continue") => Command::QueueOffer(true),
+            Some("dismiss") => Command::QueueOffer(false),
+            _ => Command::SyncQueue(on_off(args.get(1))?),
+        },
         "home" => Command::Home(
             match args.get(1).map(|s| s.to_ascii_lowercase()).as_deref() {
                 Some("reload") => HomeArg::Reload,
@@ -1614,6 +1625,14 @@ mod tests {
             Ok(Command::ReportPlays(None))
         );
         assert_eq!(
+            parse_command(&words("sync-queue on")),
+            Ok(Command::SyncQueue(Some(true)))
+        );
+        assert_eq!(
+            parse_command(&words("sync-queue continue")),
+            Ok(Command::QueueOffer(true))
+        );
+        assert_eq!(
             parse_command(&words("scrobble on")),
             Ok(Command::Scrobble(Some(true)))
         );
@@ -1809,6 +1828,7 @@ mod tests {
             "np-tab",
             "strip",
             "report-plays",
+            "sync-queue",
             "home reload",
             "home chip",
             "hide-explicit",

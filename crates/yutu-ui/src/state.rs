@@ -818,6 +818,12 @@ pub enum Message {
     /// Report plays to YouTube Music on/off (Sync toggle,
     /// `ctl report-plays`).
     SetReportPlays(bool),
+    /// Queue sync with the account on/off (Sync toggle,
+    /// `ctl sync-queue`).
+    SetSyncQueue(bool),
+    /// Queue sync results (`cloud_queue.rs`).
+    #[cfg(feature = "innertube")]
+    CloudQueue(crate::cloud_queue::CloudQueueMsg),
     /// Hide explicit songs on/off (Settings toggle, `ctl hide-explicit`).
     SetHideExplicit(bool),
     /// Songs saved on this device (`downloads.rs`).

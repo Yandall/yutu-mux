@@ -8,6 +8,8 @@ pub mod backdrop;
 pub mod backend;
 pub mod better_lyrics;
 pub mod better_lyrics_api;
+#[cfg(feature = "innertube")]
+pub mod cloud_queue;
 pub mod control;
 mod cookie_jar;
 #[cfg(feature = "innertube")]
@@ -168,6 +170,10 @@ pub use backend::MockBackend;
 pub use backend::MusicBackend;
 #[cfg(feature = "lyrics")]
 pub use better_lyrics::fetch_better_lyrics;
+#[cfg(feature = "innertube")]
+pub use cloud_queue::{
+    append_cloud_queue, fetch_cloud_queue, push_cloud_queue, CloudQueue, PushedQueue,
+};
 pub use discovery::{forgotten_favorites, weekly_mix};
 pub use downloads::{OfflineCollection, OfflineKind, OfflineTrack, OfflineVideo};
 pub use history::{
@@ -211,9 +217,9 @@ pub use models::{
     SearchAll, SearchChipKind, SearchResults, ShelfItem, ShelfItemKind, ShelfMore, SongCredits,
     Suggestion, TopHit, TopKind, Track, WatchTabs,
 };
-#[cfg(feature = "innertube")]
-pub use play_report::report_play;
 pub use play_report::{is_video_id, should_report};
+#[cfg(feature = "innertube")]
+pub use play_report::{report_play, start_play, PlaySession};
 pub use pot::{fetch_po_token, find_botguard_bin, parse_po_output, PoToken};
 #[cfg(feature = "innertube")]
 pub use raw_account::{fetch_account_info, AccountInfo};

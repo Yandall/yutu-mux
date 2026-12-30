@@ -11,6 +11,8 @@
 //! - Once `yutu_core::should_report` passes, one report goes out for
 //!   that load (`report_sent`), for YouTube ids only (local files stay
 //!   local). Casting counts like local playback.
+//! - With queue sync on, the play is reported from the account's queue
+//!   (`cloud_queue.rs`).
 //! - Best-effort: results only reach the log, never the status line.
 
 #[allow(unused_imports)]
@@ -23,6 +25,8 @@ impl AppState {
     pub(crate) fn reset_play_report(&mut self) {
         self.report_listened = 0.0;
         self.report_sent = false;
+        #[cfg(feature = "innertube")]
+        self.cloud_new_load();
     }
 
     /// Tick: add `dt` of real playback and fire the report once due.
@@ -52,9 +56,12 @@ impl AppState {
     }
 
     #[cfg(feature = "innertube")]
-    fn report_task(&self, id: String, heard: f64, length: f64) -> iced::Task<Message> {
+    fn report_task(&mut self, id: String, heard: f64, length: f64) -> iced::Task<Message> {
         if !(self.logged_in || self.cookie_logged_in) {
             return iced::Task::none();
+        }
+        if self.queue_syncs() {
+            return self.cloud_play_task(id, length);
         }
         iced::Task::perform(
             async move {
@@ -67,7 +74,7 @@ impl AppState {
     }
 
     #[cfg(not(feature = "innertube"))]
-    fn report_task(&self, _id: String, _heard: f64, _length: f64) -> iced::Task<Message> {
+    fn report_task(&mut self, _id: String, _heard: f64, _length: f64) -> iced::Task<Message> {
         iced::Task::none()
     }
 
