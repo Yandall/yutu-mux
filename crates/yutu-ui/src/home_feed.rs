@@ -18,7 +18,7 @@
 
 #[allow(unused_imports)]
 use super::*;
-use crate::strips::{strip_title, Strip, HOME_STRIP_KEY, STRIP_HEAD_H};
+use crate::strips::{strip_title, Strip, STRIP_HEAD_H};
 use std::time::{Duration, Instant};
 use yutu_core::{HomePage, HomeShelf, LibraryStore, Track};
 
@@ -434,7 +434,6 @@ impl AppState {
             .collect();
         let strip = Strip {
             id: Self::home_strip_id(index),
-            fade: HOME_STRIP_KEY,
             count: cols.len(),
             item_w: col_w,
             gap: 8.0,
@@ -467,7 +466,7 @@ impl AppState {
                     .iter()
                     .map(|item| self.shelf_card(item, ""))
                     .collect();
-                let strip = self.card_strip_of(Self::home_strip_id(i), HOME_STRIP_KEY, cards.len());
+                let strip = self.card_strip_of(Self::home_strip_id(i), cards.len());
                 let view = self.strip_view(&strip, cards);
                 (strip, view)
             } else {

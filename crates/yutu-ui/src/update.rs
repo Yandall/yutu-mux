@@ -2591,10 +2591,7 @@ impl AppState {
                 self.scroll_views.insert(key, view);
                 return self.update(Message::Scrolled(key, view.offset_y));
             }
-            Message::StripScrolled { id, fade, pos } => {
-                self.strips.insert(id, pos);
-                return self.update(Message::Scrolled(fade, pos.x));
-            }
+            Message::StripScrolled { id, pos } => self.on_strip_scrolled(id, pos),
             Message::StripPage { id, next } => return self.page_strip(id, next),
             Message::Scrolled(key, y) => {
                 self.lit_scroll(key);

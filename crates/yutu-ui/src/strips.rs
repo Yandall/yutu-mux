@@ -20,15 +20,14 @@ use std::time::Instant;
 
 /// Height of a strip's title row (its arrows, never less).
 pub(crate) const STRIP_HEAD_H: f32 = 32.0;
-/// Fade key of the Home strips.
-pub(crate) const HOME_STRIP_KEY: &str = "home-strip";
+/// Share of the animation speed set in Settings a page slide runs at
+/// (it travels much further than a panel).
+const SLIDE_SPEED: f32 = 0.7;
 
 /// One strip: `count` items (cards or columns) of `item_w`, `gap` apart.
 #[derive(Debug, Clone)]
 pub(crate) struct Strip {
     pub(crate) id: String,
-    /// Scrollbar fade key, shared by the strips of a page.
-    pub(crate) fade: &'static str,
     pub(crate) count: usize,
     pub(crate) item_w: f32,
     pub(crate) gap: f32,
@@ -56,27 +55,24 @@ pub struct StripPos {
 }
 
 impl StripPos {
-    /// Offset one page away from `from`: forward, the first item not
-    /// fully shown leads; back, the last one hidden ends the page.
+    /// Offset one page away from `from`. Pages start every whole
+    /// screenful of items, counted from the first, so back retraces
+    /// forward; the last page is the end of the strip.
     pub(crate) fn page(&self, from: f32, next: bool) -> f32 {
         let pitch = (self.item_w + self.gap).max(1.0);
+        let max = self.max.max(0.0);
         // Half a pixel of slack against rounding.
+        let page = ((self.view_w + self.gap + 0.5) / pitch).floor().max(1.0) * pitch;
+        // Scrolled by hand to about a page start: move on from there
+        // instead of a sliver (never at the end, whose last step back
+        // can be a short one).
+        let near = if from >= max - 1.0 { 1.0 } else { pitch / 2.0 };
         let to = if next {
-            let to = ((from + self.view_w + self.gap + 0.5) / pitch).floor() * pitch;
-            if to > from + 1.0 {
-                to
-            } else {
-                from + pitch
-            }
+            (((from + near) / page).floor() + 1.0) * page
         } else {
-            let to = ((from - self.view_w - 0.5) / pitch).ceil() * pitch;
-            if to < from - 1.0 {
-                to
-            } else {
-                from - pitch
-            }
+            (((from - near) / page).ceil() - 1.0) * page
         };
-        to.clamp(0.0, self.max.max(0.0))
+        to.clamp(0.0, max)
     }
 }
 
@@ -106,15 +102,14 @@ impl AppState {
         items: Vec<Element<'a, Message>>,
     ) -> Element<'a, Message> {
         use iced::widget::{row, scrollable};
-        let fade = strip.fade;
         let id = strip.id.clone();
+        let opacity = self.scroll_opacity(&strip.id);
         let (item_w, gap) = (strip.item_w, strip.gap);
         let content = scrollable(row(items).spacing(gap))
             .direction(scrollable::Direction::Horizontal(slim_bar()))
-            .style(move |t, s| slim_scroll_alpha(t, s, self.scroll_opacity(fade)))
+            .style(move |t, s| slim_scroll_alpha(t, s, opacity))
             .on_scroll(move |v| Message::StripScrolled {
                 id: id.clone(),
-                fade,
                 pos: StripPos {
                     x: v.absolute_offset().x,
                     max: (v.content_bounds().width - v.bounds().width).max(0.0),
@@ -170,6 +165,16 @@ impl AppState {
             .map_or((false, true), |p| (p.x > 1.0, p.x < p.max - 1.0))
     }
 
+    /// A strip reported where it is; its scrollbar lights only when it
+    /// moved (not when it first shows or changes size).
+    pub(crate) fn on_strip_scrolled(&mut self, id: String, pos: StripPos) {
+        let was = self.strips.get(&id).map_or(0.0, |p| p.x);
+        if (pos.x - was).abs() > 0.5 {
+            self.lit_scroll(&id);
+        }
+        self.strips.insert(id, pos);
+    }
+
     /// An arrow press: one page along, from where a slide still running
     /// ends (quick presses add up).
     pub(crate) fn page_strip(&mut self, id: String, next: bool) -> iced::Task<Message> {
@@ -180,6 +185,7 @@ impl AppState {
         let to = pos.page(base, next);
         if !self.animations_enabled {
             pos.x = to;
+            self.lit_scroll(&id);
             return scroll_strip(&id, to);
         }
         let glide = StripGlide {
@@ -196,9 +202,13 @@ impl AppState {
         if self.strip_glides.is_empty() {
             return None;
         }
-        let ms = self.anim_ms.max(1) as f32;
+        let ms = self.anim_ms.max(1) as f32 / SLIDE_SPEED;
         let animated = self.animations_enabled;
         let mut tasks = Vec::new();
+        let sliding: Vec<String> = self.strip_glides.keys().cloned().collect();
+        for id in &sliding {
+            self.lit_scroll(id);
+        }
         let strips = &mut self.strips;
         self.strip_glides.retain(|id, g| {
             let t = if animated {
@@ -238,10 +248,9 @@ impl AppState {
     }
 
     /// A strip of Home-sized cards across the page.
-    pub(crate) fn card_strip_of(&self, id: String, fade: &'static str, count: usize) -> Strip {
+    pub(crate) fn card_strip_of(&self, id: String, count: usize) -> Strip {
         Strip {
             id,
-            fade,
             count,
             item_w: HOME_CARD_W,
             gap: HOME_CARD_GAP,

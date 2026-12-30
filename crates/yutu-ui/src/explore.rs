@@ -25,8 +25,6 @@ use yutu_core::{
 
 /// Pages kept in memory (oldest fetch dropped first).
 const EXPLORE_KEEP: usize = 24;
-/// Scroll key of the horizontal strips (fade only).
-const STRIP_KEY: &str = "explore-strip";
 /// Gap between sections, and between a section title and its items.
 const SECTION_GAP: f32 = 18.0;
 const TITLE_GAP: f32 = 10.0;
@@ -437,7 +435,6 @@ impl AppState {
         }
         let strip = Strip {
             id,
-            fade: STRIP_KEY,
             count: cols.len(),
             item_w: col_w,
             gap: gap.max(LINK_GAP),

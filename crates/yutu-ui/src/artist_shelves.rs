@@ -8,10 +8,6 @@ use super::*;
 use crate::strips::{strip_title, Strip, STRIP_HEAD_H};
 use yutu_core::{ShelfItem, ShelfItemKind};
 
-/// Scroll key of the horizontal strips (fade only: the body scroll
-/// keeps its own key).
-const STRIP_KEY: &str = "artist-strip";
-
 /// Height of the artist Popular heading row (title + "Show all").
 const POPULAR_HEAD_H: f32 = 32.0;
 
@@ -282,8 +278,7 @@ impl AppState {
                     channel: channel.clone(),
                     shelf: i,
                 });
-                let strip =
-                    self.card_strip_of(Self::artist_strip_id(&channel, i), STRIP_KEY, cards.len());
+                let strip = self.card_strip_of(Self::artist_strip_id(&channel, i), cards.len());
                 column![
                     self.shelf_header(&shelf.title, more, Some(&strip)),
                     self.strip_view(&strip, cards),

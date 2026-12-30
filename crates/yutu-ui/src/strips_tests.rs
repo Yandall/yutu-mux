@@ -93,20 +93,57 @@ fn pos(x: f32, max: f32, view_w: f32) -> StripPos {
 }
 
 #[test]
-fn a_page_lands_on_whole_items_and_stops_at_the_ends() {
-    // 1000px show four whole cards (206 apart) and part of the fifth.
-    let p = pos(0.0, 2000.0, 1000.0);
-    assert_eq!(p.page(0.0, true), 824.0);
-    assert_eq!(p.page(824.0, false), 0.0);
-    assert_eq!(p.page(1648.0, true), 2000.0);
-    assert_eq!(p.page(2000.0, true), 2000.0);
-    assert_eq!(p.page(0.0, false), 0.0);
-    // Exactly four cards: the fifth leads the next page.
-    assert_eq!(pos(0.0, 2000.0, 814.0).page(0.0, true), 824.0);
-    // Narrower than one card: still moves.
-    let thin = pos(0.0, 2000.0, 150.0);
-    assert_eq!(thin.page(0.0, true), 206.0);
-    assert_eq!(thin.page(206.0, false), 0.0);
+fn back_retraces_forward() {
+    // Seven whole cards of twenty; 1000px with part of a fifth card;
+    // an end just past a page start; narrower than one card.
+    for (max, view_w, first) in [
+        (2678.0, 1432.0, 1442.0),
+        (2000.0, 1000.0, 824.0),
+        (880.0, 1000.0, 824.0),
+        (500.0, 150.0, 206.0),
+    ] {
+        let p = pos(0.0, max, view_w);
+        let mut stops = vec![0.0];
+        while *stops.last().unwrap() < max {
+            let to = p.page(*stops.last().unwrap(), true);
+            assert!(to > *stops.last().unwrap(), "stuck at {stops:?}");
+            stops.push(to);
+        }
+        assert_eq!(stops[1], first);
+        for w in stops.windows(2).rev() {
+            assert_eq!(p.page(w[1], false), w[0], "{stops:?}");
+        }
+        assert_eq!(p.page(max, true), max);
+        assert_eq!(p.page(0.0, false), 0.0);
+    }
+}
+
+#[test]
+fn paging_from_a_hand_scrolled_spot_goes_to_page_starts() {
+    let p = pos(0.0, 5000.0, 1000.0);
+    assert_eq!(p.page(500.0, true), 824.0);
+    assert_eq!(p.page(500.0, false), 0.0);
+    // A sliver off a page start counts as that page.
+    assert_eq!(p.page(800.0, true), 1648.0);
+    assert_eq!(p.page(850.0, false), 0.0);
+    assert_eq!(p.page(20.0, false), 0.0);
+}
+
+#[test]
+fn only_the_strip_that_moved_lights_its_scrollbar() {
+    let mut s = home(vec![shelf("One", 20, None), shelf("Two", 20, None)]);
+    frame(&mut s);
+    assert_eq!(s.scroll_opacity("home-feed-0"), 0.0, "showing is no motion");
+    let pos = StripPos {
+        x: 300.0,
+        ..s.strips["home-feed-0"]
+    };
+    let _ = s.update(Message::StripScrolled {
+        id: "home-feed-0".into(),
+        pos,
+    });
+    assert_eq!(s.scroll_opacity("home-feed-0"), 1.0);
+    assert_eq!(s.scroll_opacity("home-feed-1"), 0.0);
 }
 
 #[test]
@@ -135,6 +172,9 @@ fn presses_slide_add_up_and_settle() {
     let _ = s.update(press());
     let _ = s.update(press());
     assert!(s.animating());
+    // Slower than the panels: still going when they are done.
+    let _ = s.step_strips(Instant::now() + Duration::from_millis(s.anim_ms));
+    assert!(!s.strip_glides.is_empty());
     let _ = s.step_strips(Instant::now() + Duration::from_secs(5));
     assert_eq!(s.strips["x"].x, 1648.0, "two pages");
     assert!(s.strip_glides.is_empty());
@@ -159,7 +199,7 @@ fn only_strips_that_overflow_get_arrows() {
         long.view_w,
         s.content_width()
     );
-    let strip = |n| s.card_strip_of("home-feed-1".into(), "home-strip", n);
+    let strip = |n| s.card_strip_of("home-feed-1".into(), n);
     assert!(s.strip_controls(Some(&strip(2)), None).is_none());
     assert!(s.strip_controls(Some(&strip(20)), None).is_some());
 }
@@ -227,7 +267,7 @@ fn wide_pages_fit_seven_whole_cards() {
     for _ in 0..200 {
         let _ = s.update(Message::Animate);
     }
-    let strip = |n| s.card_strip_of("home-feed-0".into(), "home-strip", n);
+    let strip = |n| s.card_strip_of("home-feed-0".into(), n);
     assert!(s.strip_controls(Some(&strip(7)), None).is_none());
     assert!(s.strip_controls(Some(&strip(8)), None).is_some());
     assert_eq!(s.content_width(), 7.0 * 196.0 + 6.0 * 10.0);

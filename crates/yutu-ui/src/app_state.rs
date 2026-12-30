@@ -586,7 +586,7 @@ pub struct AppState {
     /// Scrollbar fade per scrollable key (last motion + opacity 0..1):
     /// scroll motion lights the bar, the ticker fades it after idle.
     /// Never persisted; missing keys read as invisible.
-    pub(crate) scroll_hint: HashMap<&'static str, (std::time::Instant, f32)>,
+    pub(crate) scroll_hint: HashMap<String, (std::time::Instant, f32)>,
     /// Scroll y offset per scrollable key: drives lazy art visibility
     /// (the component fetches only what the viewport covers).
     pub(crate) scroll_offsets: HashMap<&'static str, f32>,

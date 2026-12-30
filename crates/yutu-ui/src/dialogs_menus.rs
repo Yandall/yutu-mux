@@ -1414,15 +1414,15 @@ impl AppState {
     }
 
     /// Scrollbar opacity for a scrollable key (0 when never scrolled).
-    pub(crate) fn scroll_opacity(&self, key: &'static str) -> f32 {
+    pub(crate) fn scroll_opacity(&self, key: &str) -> f32 {
         self.scroll_hint.get(key).map(|(_, o)| *o).unwrap_or(0.0)
     }
 
     /// Record scroll motion: the bar shows at full strength, then the
     /// ticker fades it once idle (see `Message::Animate`).
-    pub(crate) fn lit_scroll(&mut self, key: &'static str) {
+    pub(crate) fn lit_scroll(&mut self, key: &str) {
         self.scroll_hint
-            .insert(key, (std::time::Instant::now(), 1.0));
+            .insert(key.to_string(), (std::time::Instant::now(), 1.0));
     }
 
     /// True while any scrollbar fade still needs ticker frames: lit but

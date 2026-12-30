@@ -3642,13 +3642,8 @@ impl AppState {
                 .unwrap_or_else(|| text("").size(1).into()),
             Route::Home => {
                 let picks: Vec<Track> = self.home_pick_tracks();
-                let home_strip = |index, count| {
-                    self.card_strip_of(
-                        Self::local_home_strip_id(index),
-                        crate::strips::HOME_STRIP_KEY,
-                        count,
-                    )
-                };
+                let home_strip =
+                    |index, count| self.card_strip_of(Self::local_home_strip_id(index), count);
                 let grid_strip = home_strip(2, picks.len());
                 let grid: iced::Element<'_, Message> = if picks.is_empty() {
                     column![

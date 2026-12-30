@@ -24,7 +24,6 @@ use yutu_core::{Comment, CommentsPage, HomeShelf, LibraryStore, Track, WatchTabs
 /// Scroll key and id of the non-lyrics tab bodies.
 pub(crate) const NP_TAB_SCROLL: &str = "np-tab";
 /// Scroll key of the Related tab's sideways strips.
-const NP_STRIP_KEY: &str = "np-strip";
 /// Lyrics size steps (10% each) around the default size.
 pub(crate) const LYRICS_SIZE_MIN: i8 = -3;
 pub(crate) const LYRICS_SIZE_MAX: i8 = 6;
@@ -948,7 +947,7 @@ impl AppState {
     }
 
     pub(crate) fn related_strip_id(index: usize) -> String {
-        format!("{NP_STRIP_KEY}-{index}")
+        format!("np-strip-{index}")
     }
 
     fn np_related(&self, col_w: f32) -> iced::Element<'_, Message> {
@@ -988,7 +987,7 @@ impl AppState {
                     .collect();
                 let strip = Strip {
                     view_w: col_w,
-                    ..self.card_strip_of(id, NP_STRIP_KEY, cards.len())
+                    ..self.card_strip_of(id, cards.len())
                 };
                 let view = self.strip_view(&strip, cards);
                 (strip, view)
@@ -1022,7 +1021,6 @@ impl AppState {
                     .collect();
                 let strip = Strip {
                     id,
-                    fade: NP_STRIP_KEY,
                     count: cols.len(),
                     item_w: width,
                     gap: 8.0,
