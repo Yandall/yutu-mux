@@ -311,6 +311,10 @@ impl AppState {
         });
         state["offline"] = json!(self.connection.offline);
         state["sync_queue"] = json!(self.cloud.on);
+        #[cfg(feature = "innertube")]
+        {
+            state["queue_offer"] = json!(self.queue_offer_open());
+        }
         state["keys"] = self.control_keys();
         state["video"] = json!({
             "available": self.current_video().is_some(),
@@ -1221,6 +1225,12 @@ impl AppState {
                     vec![Message::HomeChip(Some(chip.params.clone()))]
                 }
             }
+            #[cfg(feature = "innertube")]
+            Command::QueueOffer(go) => vec![Message::CloudQueue(
+                crate::cloud_queue::CloudQueueMsg::Answer(go),
+            )],
+            #[cfg(not(feature = "innertube"))]
+            Command::QueueOffer(_) => Vec::new(),
             Command::SyncQueue(want) => {
                 vec![Message::SetSyncQueue(want.unwrap_or(!self.cloud.on))]
             }

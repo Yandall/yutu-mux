@@ -20080,6 +20080,8 @@ fn button_and_menu_labels_fit_in_every_language() {
         "update",
         #[cfg(feature = "innertube")]
         "signout",
+        #[cfg(feature = "innertube")]
+        "queueoffer",
         "delete",
         "rename",
         "songmenu",
@@ -20141,6 +20143,14 @@ fn button_and_menu_labels_fit_in_every_language() {
                     "signout" => {
                         s.pending_signout = true;
                         vec![(l.sign_out(), 12.0), (l.stay_signed_in(), 12.0)]
+                    }
+                    #[cfg(feature = "innertube")]
+                    "queueoffer" => {
+                        s.offer_queue_for_tests(tracks.clone());
+                        vec![
+                            (l.queue_offer_continue(), 12.0),
+                            (l.queue_offer_dismiss(), 12.0),
+                        ]
                     }
                     "delete" => {
                         s.pending_playlist_delete = Some(pid.clone());

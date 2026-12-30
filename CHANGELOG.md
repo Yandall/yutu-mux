@@ -6,8 +6,8 @@
 
 - Your queue follows your account: continue on YouTube Music (app or
   web) or on another device with this app, and the other way round when
-  the app opens. Switch it off in Settings, Account (`ctl sync-queue`,
-  #276).
+  the app opens, or from a dialog when it was already open and silent.
+  Switch it off in Settings, Account (`ctl sync-queue`, #276).
 
 ### Changed
 

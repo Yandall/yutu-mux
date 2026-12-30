@@ -5242,6 +5242,11 @@ impl AppState {
         if let Some(dialog) = self.signout_dialog() {
             layers.push(dialog);
         }
+        // Another device's queue: scrim/Esc is Not now.
+        #[cfg(feature = "innertube")]
+        if let Some(dialog) = self.queue_offer_dialog() {
+            layers.push(dialog);
+        }
         // Add to playlist dialog: scrim/Esc/Done closes it.
         if let Some(dialog) = self.save_dialog() {
             layers.push(dialog);

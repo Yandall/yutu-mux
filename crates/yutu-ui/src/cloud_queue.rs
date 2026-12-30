@@ -16,6 +16,10 @@
 //! - Receiving: once per launch, and only while nothing was touched. The
 //!   account's queue replaces the restored one when it was played after
 //!   this device last played; it waits paused at its position.
+//! - Asking: while the app stays open and nothing has played for
+//!   `ASK_AFTER`, a focused window looks at the account every
+//!   `ASK_EVERY` and a dialog offers the newer queue. Continue plays it;
+//!   Not now stops the questions until this device plays again.
 //! - Best-effort: failures reach the log only.
 
 use super::*;
@@ -30,6 +34,14 @@ const HEARD_EVERY_SECS: f64 = 15.0;
 /// A launch pull this late would swap the queue under the user.
 #[cfg(feature = "innertube")]
 const PULL_WITHIN: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// Silence before another device's queue is offered.
+#[cfg(feature = "innertube")]
+const ASK_AFTER: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// Between two looks at the account while silent.
+#[cfg(feature = "innertube")]
+const ASK_EVERY: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// Songs written per queue, and how many of them came before the
 /// current one: a longer queue is sent as the part around it.
@@ -73,6 +85,10 @@ enum Plan {
 pub enum CloudQueueMsg {
     /// The account's queue at launch.
     Pulled(Result<Option<yutu_core::CloudQueue>, String>),
+    /// The account's queue while this device is silent.
+    Checked(Result<Option<yutu_core::CloudQueue>, String>),
+    /// The dialog's answer: continue it, or not now.
+    Answer(bool),
     /// A play was reported (from `linked`, when there is one).
     Played {
         load: u64,
@@ -117,6 +133,17 @@ struct Link {
     pulling: bool,
     /// When this device last played (unix secs, 0 = never told).
     played_at: i64,
+    /// `played_at` of the account's queue last taken or turned down.
+    seen_at: i64,
+    /// Nothing has played here since.
+    silent_since: Option<std::time::Instant>,
+    /// Last look at the account while silent.
+    asked_at: Option<std::time::Instant>,
+    checking: bool,
+    /// Not now: no more questions until this device plays.
+    declined: bool,
+    /// The queue the dialog offers.
+    offer: Option<yutu_core::CloudQueue>,
     linked: Option<Linked>,
     /// Counts loads: a late answer for an earlier song is dropped.
     load: u64,
@@ -204,6 +231,7 @@ impl AppState {
             self.cloud.link.linked = None;
             self.cloud.link.play = None;
             self.cloud.link.boot = None;
+            self.cloud.link.offer = None;
         }
         if let Ok(store) = LibraryStore::open(&self.library_path) {
             let _ = store.set_pref("sync_queue", if on { "1" } else { "0" });
@@ -321,16 +349,20 @@ impl AppState {
                 return iced::Task::perform(
                     async {
                         let auth = Self::session_search_auth();
-                        yutu_core::fetch_cloud_queue(&auth).await
+                        yutu_core::fetch_cloud_queue(0, &auth).await
                     },
                     |r| Message::CloudQueue(CloudQueueMsg::Pulled(r)),
                 );
             }
         }
+        if let Some(task) = self.cloud_ask() {
+            return task;
+        }
         if self.loading_track.is_some() || !self.heard_audio || self.seek_drag.is_some() {
             return iced::Task::none();
         }
-        if !self.paused {
+        // The queue ran out: not paused, but nothing plays either.
+        if !self.paused && !self.ran_out() {
             self.cloud.link.heard += dt;
             let heard = self.cloud.link.heard;
             if heard > 0.0
@@ -345,7 +377,7 @@ impl AppState {
         }
         let link = &self.cloud.link;
         let fresh = link.heard - link.tried;
-        let due = fresh >= HEARD_EVERY_SECS || (self.paused && fresh >= 1.0);
+        let due = fresh >= HEARD_EVERY_SECS || ((self.paused || self.ran_out()) && fresh >= 1.0);
         if !due || link.updating || !self.queue_syncs() || self.connection.offline {
             return iced::Task::none();
         }
@@ -384,6 +416,126 @@ impl AppState {
                 })
             },
         )
+    }
+
+    /// The backend finished with nothing left to play.
+    fn ran_out(&self) -> bool {
+        self.end_advanced || self.audio.as_ref().is_some_and(|a| a.is_idle())
+    }
+
+    /// No music here: paused, stopped, run out or nothing queued.
+    fn silent(&self) -> bool {
+        self.paused
+            || self.queue.is_empty()
+            || (self.loading_track.is_none() && (!self.heard_audio || self.ran_out()))
+    }
+
+    /// The user is here, silent for a while, and nothing else is open.
+    fn may_ask(&self) -> bool {
+        let link = &self.cloud.link;
+        self.main_focused
+            && self.main_window.is_some()
+            && self.queue_syncs()
+            && !self.connection.offline
+            && !self.casting()
+            && !link.declined
+            && link
+                .silent_since
+                .is_some_and(|since| since.elapsed() >= ASK_AFTER)
+            && !self.modal_freeze()
+    }
+
+    /// Tick: follow the silence, and look at the account when due.
+    fn cloud_ask(&mut self) -> Option<iced::Task<Message>> {
+        if !self.silent() {
+            let link = &mut self.cloud.link;
+            link.silent_since = None;
+            link.asked_at = None;
+            link.declined = false;
+            link.offer = None;
+            return None;
+        }
+        self.cloud
+            .link
+            .silent_since
+            .get_or_insert_with(std::time::Instant::now);
+        if self.cloud.link.offer.is_some() && !self.queue_syncs() {
+            self.cloud.link.offer = None;
+        }
+        let link = &self.cloud.link;
+        let due = link.asked_at.is_none_or(|at| at.elapsed() >= ASK_EVERY);
+        if !due
+            || link.checking
+            || link.pulling
+            || !self.may_ask()
+            || !crate::storage::session_unlocked()
+        {
+            return None;
+        }
+        let since = link.played_at.max(link.seen_at);
+        self.cloud.link.checking = true;
+        self.cloud.link.asked_at = Some(std::time::Instant::now());
+        Some(iced::Task::perform(
+            async move {
+                let auth = Self::session_search_auth();
+                yutu_core::fetch_cloud_queue(since, &auth).await
+            },
+            |r| Message::CloudQueue(CloudQueueMsg::Checked(r)),
+        ))
+    }
+
+    /// Worth asking about: played later, and not what is loaded here.
+    fn cloud_differs(&self, queue: &yutu_core::CloudQueue) -> bool {
+        let link = &self.cloud.link;
+        let same = self.queue.position() == Some(queue.index)
+            && self
+                .queue
+                .items()
+                .iter()
+                .map(|t| &t.id)
+                .eq(queue.tracks.iter().map(|t| &t.id));
+        queue.played_at > link.played_at.max(link.seen_at) && !same
+    }
+
+    pub(crate) fn queue_offer_open(&self) -> bool {
+        self.cloud.link.offer.is_some()
+    }
+
+    /// "Continue from your other device?": scrim/Esc is Not now.
+    pub(crate) fn queue_offer_dialog(&self) -> Option<iced::Element<'_, Message>> {
+        use iced::widget::{button, column, container, text};
+        let queue = self.cloud.link.offer.as_ref()?;
+        let song = queue.tracks.get(queue.index)?;
+        let answer = |go| Message::CloudQueue(CloudQueueMsg::Answer(go));
+        let card: iced::Element<'_, Message> = container(
+            column![
+                text(self.language.queue_offer_title()).size(18),
+                text(format!("{} · {}", song.title, song.artist))
+                    .size(12)
+                    .color(tk().text_muted),
+                iced::widget::row![
+                    button(pill_label(self.language.queue_offer_continue()))
+                        .style(accent_button)
+                        .on_press(answer(true))
+                        .padding([12, 16])
+                        .height(iced::Length::Fixed(PILL_H)),
+                    button(pill_label(self.language.queue_offer_dismiss()))
+                        .style(ghost_button)
+                        .on_press(answer(false))
+                        .padding([12, 16])
+                        .height(iced::Length::Fixed(PILL_H)),
+                ]
+                .spacing(8)
+                .wrap()
+                .vertical_spacing(8),
+            ]
+            .spacing(8),
+        )
+        .style(card_bg)
+        .padding(16)
+        .width(400)
+        .into();
+        Some(self.modal_frame(card, answer(false)))
     }
 
     /// Report a play of the current song from the account's queue.
@@ -429,7 +581,15 @@ impl AppState {
                 self.cloud.link.boot = None;
                 match result {
                     Ok(Some(queue)) if wanted && self.cloud_newer(&queue) => {
-                        return self.adopt_cloud_queue(queue);
+                        self.adopt_cloud_queue(queue);
+                        // Buffered paused, like the restored queue.
+                        let task = if self.audio.is_some() {
+                            self.autoload_current_task()
+                        } else {
+                            iced::Task::none()
+                        };
+                        self.publish_mpris();
+                        return task;
                     }
                     Ok(_) => {}
                     Err(e) => yutu_core::app_log::warn(
@@ -437,6 +597,34 @@ impl AppState {
                         format!("could not read the account's queue: {e}"),
                     ),
                 }
+            }
+            CloudQueueMsg::Checked(result) => {
+                self.cloud.link.checking = false;
+                match result {
+                    // Something may have started, or the user left.
+                    Ok(Some(queue)) if self.may_ask() && self.cloud_differs(&queue) => {
+                        self.cloud.link.offer = Some(queue);
+                    }
+                    Ok(_) => {}
+                    Err(e) => yutu_core::app_log::warn(
+                        "yutu-queue",
+                        format!("could not read the account's queue: {e}"),
+                    ),
+                }
+            }
+            CloudQueueMsg::Answer(go) => {
+                let Some(queue) = self.cloud.link.offer.take() else {
+                    return iced::Task::none();
+                };
+                if !go {
+                    self.cloud.link.seen_at = queue.played_at;
+                    self.cloud.link.declined = true;
+                    return iced::Task::none();
+                }
+                self.adopt_cloud_queue(queue);
+                let task = self.take_restored_play().unwrap_or_else(iced::Task::none);
+                self.publish_mpris();
+                return task;
             }
             CloudQueueMsg::Played {
                 load,
@@ -496,7 +684,8 @@ impl AppState {
     }
 
     /// Take the account's queue over: paused at its song and position.
-    fn adopt_cloud_queue(&mut self, queue: yutu_core::CloudQueue) -> iced::Task<Message> {
+    fn adopt_cloud_queue(&mut self, queue: yutu_core::CloudQueue) {
+        self.cloud.link.seen_at = queue.played_at;
         yutu_core::app_log::info(
             "yutu-queue",
             format_args!(
@@ -518,13 +707,6 @@ impl AppState {
         self.position_secs = if over { 0.0 } else { queue.position_secs };
         self.paused = true;
         self.restored_pending = true;
-        let task = if self.audio.is_some() {
-            self.autoload_current_task()
-        } else {
-            iced::Task::none()
-        };
-        self.publish_mpris();
-        task
     }
 }
 

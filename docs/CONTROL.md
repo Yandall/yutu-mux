@@ -62,6 +62,7 @@ yutu-mux ctl np-tab related              # Now Playing tab (up-next|lyrics|comme
 yutu-mux ctl strip next 2                # scroll the third shelf on screen by a page (next|prev)
 yutu-mux ctl report-plays on             # add plays to the YouTube Music history
 yutu-mux ctl sync-queue on               # keep the queue in sync with YouTube Music
+yutu-mux ctl sync-queue continue         # continue the other device's queue when asked (dismiss: not now)
 yutu-mux ctl scrobble on                 # scrobble to ListenBrainz
 yutu-mux ctl home reload                 # fetch the YouTube Music home again
 yutu-mux ctl nav explore                 # YouTube Music's Explore page

@@ -70,8 +70,13 @@ impl PushedQueue {
     }
 }
 
-/// The queue the account played last, or `None` when it has none.
-pub async fn fetch_cloud_queue(auth: &SearchAuth) -> Result<Option<CloudQueue>, String> {
+/// The queue the account played last, or `None` when it has none or it
+/// was last played at `since` (unix secs) or before: nothing new costs
+/// one request, however long the queue.
+pub async fn fetch_cloud_queue(
+    since: i64,
+    auth: &SearchAuth,
+) -> Result<Option<CloudQueue>, String> {
     if !auth.authed() {
         return Err("not signed in".into());
     }
@@ -80,7 +85,7 @@ pub async fn fetch_cloud_queue(auth: &SearchAuth) -> Result<Option<CloudQueue>, 
         "watchNextType": "WATCH_NEXT_TYPE_GET_QUEUE",
     });
     let page = post(NEXT_URL, &body, auth).await?;
-    let Some(mut queue) = parse_cloud_queue(&page) else {
+    let Some(mut queue) = parse_cloud_queue(&page).filter(|q| q.played_at > since) else {
         return Ok(None);
     };
     let mut token = panel(&page).and_then(continuation);
@@ -453,7 +458,7 @@ mod tests {
     #[tokio::test]
     async fn anonymous_sessions_send_nothing() {
         let auth = SearchAuth::anonymous();
-        assert!(fetch_cloud_queue(&auth).await.is_err());
+        assert!(fetch_cloud_queue(0, &auth).await.is_err());
         assert!(push_cloud_queue(&["dQw4w9WgXcQ".into()], &auth)
             .await
             .is_err());

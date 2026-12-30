@@ -184,3 +184,111 @@ fn the_switch_persists_and_needs_reported_plays() {
     let (reloaded, _) = AppState::with_library_path(s.library_path.clone());
     assert!(!reloaded.cloud.on);
 }
+
+impl AppState {
+    /// The dialog with `tracks` from another device.
+    pub(crate) fn offer_queue_for_tests(&mut self, tracks: Vec<Track>) {
+        self.cloud.link.offer = Some(yutu_core::CloudQueue {
+            tracks,
+            index: 0,
+            position_secs: 0.0,
+            played_at: 2000,
+            source: None,
+        });
+    }
+}
+
+/// Launched, then silent for `secs` in a focused window.
+fn silent_for(secs: u64) -> AppState {
+    let mut s = launched();
+    s.cloud.link.boot = None;
+    s.main_focused = true;
+    s.main_window = Some(iced::window::Id::unique());
+    s.cloud.link.silent_since =
+        std::time::Instant::now().checked_sub(std::time::Duration::from_secs(secs));
+    assert!(s.cloud.link.silent_since.is_some());
+    s
+}
+
+fn checked(s: &mut AppState, q: yutu_core::CloudQueue) {
+    let _ = s.update(Message::CloudQueue(CloudQueueMsg::Checked(Ok(Some(q)))));
+}
+
+#[test]
+fn a_newer_queue_is_offered_after_a_silent_minute_in_focus() {
+    let mut s = silent_for(61);
+    checked(&mut s, cloud(5, 3, 2000));
+    assert!(s.queue_offer_open() && s.modal_open());
+    assert!(s.queue_offer_dialog().is_some());
+    let _ = s.view();
+    assert_eq!(s.queue.len(), 1, "nothing changes before the answer");
+
+    let mut s = silent_for(30);
+    checked(&mut s, cloud(5, 3, 2000));
+    assert!(!s.queue_offer_open(), "stopped only just now");
+    let mut s = silent_for(61);
+    s.main_focused = false;
+    checked(&mut s, cloud(5, 3, 2000));
+    assert!(!s.queue_offer_open(), "the user is elsewhere");
+    let mut s = silent_for(61);
+    checked(&mut s, cloud(5, 3, 900));
+    assert!(!s.queue_offer_open(), "this device played later");
+    let mut s = silent_for(61);
+    s.pending_signout = true;
+    checked(&mut s, cloud(5, 3, 2000));
+    assert!(!s.queue_offer_open(), "never over another dialog");
+    let mut s = silent_for(61);
+    let mut own = cloud(1, 0, 2000);
+    own.tracks[0].id = "localsong01".into();
+    checked(&mut s, own);
+    assert!(!s.queue_offer_open(), "already loaded here");
+}
+
+#[test]
+fn continue_plays_the_offered_queue_from_its_position() {
+    let mut s = silent_for(61);
+    checked(&mut s, cloud(5, 3, 2000));
+    let _ = s.update(Message::CloudQueue(CloudQueueMsg::Answer(true)));
+    assert!(!s.queue_offer_open());
+    assert_eq!((s.queue.len(), s.queue.position()), (5, Some(3)));
+    assert!(!s.paused);
+    assert_eq!(s.position_secs, 42.0);
+}
+
+#[test]
+fn not_now_stays_quiet_until_music_plays_here() {
+    let mut s = silent_for(61);
+    checked(&mut s, cloud(5, 3, 2000));
+    // Esc is Not now.
+    let _ = s.update(Message::CloseContext);
+    assert!(!s.queue_offer_open());
+    assert_eq!(s.queue.len(), 1);
+    checked(&mut s, cloud(5, 4, 3000));
+    assert!(!s.queue_offer_open(), "asked once");
+    // Playing here ends the silence and the refusal.
+    s.paused = false;
+    s.heard_audio = true;
+    let _ = s.cloud_tick(1.0);
+    assert!(!s.cloud.link.declined && s.cloud.link.silent_since.is_none());
+}
+
+#[test]
+fn starting_music_here_closes_the_dialog() {
+    let mut s = silent_for(61);
+    checked(&mut s, cloud(5, 3, 2000));
+    s.paused = false;
+    s.heard_audio = true;
+    let _ = s.cloud_tick(1.0);
+    assert!(!s.queue_offer_open());
+}
+
+#[test]
+fn a_finished_queue_is_silent_and_counts_no_listening() {
+    let mut s = launched();
+    s.paused = false;
+    s.heard_audio = true;
+    s.end_advanced = true;
+    let _ = s.cloud_tick(2.0);
+    assert_eq!(s.cloud.link.heard, 0.0);
+    assert!(s.cloud.link.silent_since.is_some());
+}

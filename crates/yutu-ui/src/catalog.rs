@@ -914,7 +914,7 @@ impl AppState {
     /// [`Self::modal_freeze`]).
     pub(crate) fn modal_open(&self) -> bool {
         #[cfg(feature = "innertube")]
-        if self.pending_signout || self.pending_import_choice.is_some() {
+        if self.pending_signout || self.pending_import_choice.is_some() || self.queue_offer_open() {
             return true;
         }
         if self.pending_playlist_delete.is_some() {

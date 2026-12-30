@@ -2967,6 +2967,10 @@ impl AppState {
                     return iced::Task::none();
                 }
                 #[cfg(feature = "innertube")]
+                if self.queue_offer_open() {
+                    return self.on_cloud_queue(crate::cloud_queue::CloudQueueMsg::Answer(false));
+                }
+                #[cfg(feature = "innertube")]
                 if self.pending_signout {
                     self.pending_signout = false;
                     return iced::Task::none();

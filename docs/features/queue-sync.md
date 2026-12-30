@@ -50,3 +50,11 @@ Premium session (Dec 2026).
   (when this device last played); a device that never kept that time
   only fills an empty queue. It loads paused at its position, unlike
   this device's own restored queue, which starts at 0:00.
+- **Asking** (app already open): nothing played here for a minute
+  (paused, stopped, run out), the main window focused and no other
+  dialog or menu open: the account is checked once a minute (one
+  request when nothing is new) and a newer, different queue opens
+  `queue_offer_dialog`. Continue plays it at its position. Not now
+  (also scrim and Esc) asks no more until this device plays again.
+  Music starting here closes the dialog. YouTube Music does not say
+  whether the other device is still playing.
