@@ -1,13 +1,13 @@
 {
-  "version": "0.4.4",
+  "version": "0.4.5",
   "description": "Native YouTube Music desktop client",
   "homepage": "https://github.com/Yandall/yutu-mux",
   "license": "MIT",
   "_note": "The release workflow rewrites version, url and hash on every tag (update-manifest.sh beside this file). The zip is self-contained: yutu-mux.exe plus mpv DLLs and yt-dlp.exe beside it, so the manifest declares no depends.",
   "architecture": {
     "64bit": {
-      "url": "https://github.com/Yandall/yutu-mux/releases/download/v0.4.4/yutu-mux-0.4.4-windows-x86_64.zip",
-      "hash": "6855d85cda0a474c5587d9f869fe790ec4920c2f9b49eef1cf1cd052ab2a7196"
+      "url": "https://github.com/Yandall/yutu-mux/releases/download/v0.4.5/yutu-mux-0.4.5-windows-x86_64.zip",
+      "hash": "a1505f76f55de3dc746ba8f77241b199461f0ec05d5e3c9b950dbc3551d60a02"
     }
   },
   "bin": "yutu-mux.exe",
