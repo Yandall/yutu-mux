@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.5 - 2026-12-31
+
 ### Added
 
 - Your queue follows your account: continue on YouTube Music (app or
