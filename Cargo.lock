@@ -8787,7 +8787,7 @@ dependencies = [
 
 [[package]]
 name = "yutu-cast"
-version = "0.4.4"
+version = "0.4.5"
 dependencies = [
  "getrandom 0.3.4",
  "mdns-sd",
@@ -8801,7 +8801,7 @@ dependencies = [
 
 [[package]]
 name = "yutu-core"
-version = "0.4.4"
+version = "0.4.5"
 dependencies = [
  "base64 0.22.1",
  "flate2",
@@ -8828,7 +8828,7 @@ dependencies = [
 
 [[package]]
 name = "yutu-desktop"
-version = "0.4.4"
+version = "0.4.5"
 dependencies = [
  "block2 0.6.2",
  "objc2 0.6.5",
@@ -8846,7 +8846,7 @@ dependencies = [
 
 [[package]]
 name = "yutu-mux"
-version = "0.4.4"
+version = "0.4.5"
 dependencies = [
  "iced",
  "libc",
@@ -8865,7 +8865,7 @@ dependencies = [
 
 [[package]]
 name = "yutu-player"
-version = "0.4.4"
+version = "0.4.5"
 dependencies = [
  "bytes",
  "libc",
@@ -8884,7 +8884,7 @@ dependencies = [
 
 [[package]]
 name = "yutu-ui"
-version = "0.4.4"
+version = "0.4.5"
 dependencies = [
  "chrono",
  "fluent-bundle",
