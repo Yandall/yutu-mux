@@ -10571,7 +10571,10 @@ fn layout_snapshots() {
         "accountmenu",
         "offline",
         "fontmenu",
-        "themestoremenu",
+        "themegrid",
+        "themegridstore",
+        "themegridskins",
+        "themegridsystem",
         "nowplaying",
         "nprelated",
         "npkaraoke",
@@ -11171,16 +11174,39 @@ fn layout_snapshots() {
                     s.font_rows = (0..30).map(|i| format!("Font family {i}")).collect();
                     s.sort_menu = Some(SelectMenu::FontFamily);
                 }
-                // The Better Lyrics theme list, open from its button.
-                "themestoremenu" => {
+                // The theme cards: each list, and the system pair.
+                "themegrid" | "themegridstore" | "themegridskins" | "themegridsystem" => {
+                    use crate::ThemeGridMsg as G;
                     let _ = s.update(Message::Settings(crate::settings::SettingsMsg::Open(None)));
+                    let words = s.language.theme_reload();
                     let _ = s.update(Message::Settings(crate::settings::SettingsMsg::Query(
-                        "better lyrics".into(),
+                        words,
                     )));
-                    let _ = s.update(Message::StoreTheme(crate::StoreThemeMsg::Listed(Ok(
-                        store_themes(30),
-                    ))));
-                    let _ = s.update(Message::StoreTheme(crate::StoreThemeMsg::OpenMenu));
+                    match name {
+                        "themegridstore" => {
+                            let _ = s.update(Message::ThemeGrid(G::List(
+                                crate::ThemeList::BetterLyrics,
+                            )));
+                            let _ = s.update(Message::StoreTheme(crate::StoreThemeMsg::Listed(
+                                Ok(store_themes(30)),
+                            )));
+                        }
+                        "themegridskins" => {
+                            let _ = s.update(Message::ThemeGrid(G::List(crate::ThemeList::Winamp)));
+                            let seq = s.museum_seq();
+                            let _ = s.update(Message::ThemeGrid(G::Skins(
+                                seq,
+                                Ok(museum_page(0, 24, false)),
+                            )));
+                        }
+                        "themegridsystem" => {
+                            let _ = s.update(Message::ThemeGrid(G::FollowSystem(true)));
+                        }
+                        _ => {
+                            let _ = s.update(Message::ThemeGrid(G::More));
+                            s.load_theme_pictures_now();
+                        }
+                    }
                 }
                 "history" => s.navigate(Route::History),
                 "settingsdownloads" => {
@@ -16717,31 +16743,194 @@ fn store_themes(n: usize) -> Vec<yutu_core::better_lyrics_theme::StoreTheme> {
         .collect()
 }
 
-#[test]
-fn better_lyrics_store_menu_lists_loads_and_retries() {
-    use crate::StoreThemeMsg as M;
+/// [`theme_test_state`] with Settings open on a list of the theme grid.
+fn theme_grid_state(list: crate::ThemeList) -> (AppState, std::path::PathBuf) {
     let (mut s, dir) = theme_test_state();
-    // Opening asks for the list once, and says so meanwhile.
-    let _ = s.update(Message::StoreTheme(M::OpenMenu));
-    assert_eq!(s.sort_menu, Some(SelectMenu::ThemeStore));
+    let _ = s.update(Message::Settings(crate::settings::SettingsMsg::Open(None)));
+    let _ = s.update(Message::ThemeGrid(crate::ThemeGridMsg::List(list)));
+    (s, dir)
+}
+
+/// `n` museum skins, numbered from `from`.
+fn museum_page(from: usize, n: usize, end: bool) -> yutu_core::skin_museum::MuseumPage {
+    yutu_core::skin_museum::MuseumPage {
+        skins: (from..from + n)
+            .map(|i| yutu_core::skin_museum::MuseumSkin {
+                md5: format!("{i:032x}"),
+                name: format!("Skin {i}"),
+            })
+            .collect(),
+        taken: n,
+        end,
+    }
+}
+
+#[test]
+fn better_lyrics_list_loads_searches_and_retries() {
+    use crate::{StoreThemeMsg as M, ThemeGridMsg as G};
+    // Opening the list asks for it, and says so meanwhile.
+    let (mut s, dir) = theme_grid_state(crate::ThemeList::BetterLyrics);
     assert!(s.theme_store.loading);
-    assert_eq!(s.theme_store_rows()[0].0, s.language.theme_store_loading());
-    // A failure is one row that tries again.
-    let _ = s.update(Message::StoreTheme(M::Listed(Err("down".into()))));
-    let rows = s.theme_store_rows();
-    assert_eq!(
-        (rows.len(), rows[0].0.clone()),
-        (1, s.language.theme_store_failed())
-    );
-    assert!(matches!(rows[0].2, Message::StoreTheme(M::Fetch)));
-    let _ = s.update(Message::StoreTheme(M::Fetch));
-    assert!(s.theme_store.loading && !s.theme_store.failed);
-    let _ = s.update(Message::StoreTheme(M::Listed(Ok(store_themes(3)))));
-    assert_eq!(s.theme_store_rows().len(), 3);
-    // The list stays for the session.
-    let _ = s.update(Message::StoreTheme(M::OpenMenu));
-    assert!(!s.theme_store.loading);
     let _ = s.theme_settings();
+    // A failure waits for the button.
+    let _ = s.update(Message::StoreTheme(M::Listed(Err("down".into()))));
+    assert!(s.theme_store.failed && !s.theme_store.loading);
+    let _ = s.theme_settings();
+    let _ = s.update(Message::ThemeGrid(G::Retry));
+    assert!(s.theme_store.loading && !s.theme_store.failed);
+    let _ = s.update(Message::StoreTheme(M::Listed(Ok(store_themes(30)))));
+    let (names, more) = s.theme_card_names();
+    assert!(names.len() < 30 && more);
+    let _ = s.update(Message::ThemeGrid(G::More));
+    assert!(s.theme_card_names().0.len() > names.len());
+    // Titles and authors are searched here.
+    let _ = s.update(Message::ThemeGrid(G::Query("theme 29 author".into())));
+    assert_eq!(
+        s.theme_card_names(),
+        (vec!["Lyrics theme 29".to_string()], false)
+    );
+    let _ = s.update(Message::ThemeGrid(G::Query("nothing like it".into())));
+    assert!(s.theme_card_names().0.is_empty());
+    let _ = s.theme_settings();
+    // The list stays for the session, the rest starts over.
+    let _ = s.update(Message::Settings(crate::settings::SettingsMsg::Close));
+    assert_eq!(s.theme_grid.list, crate::ThemeList::Installed);
+    assert!(s.theme_grid.query.is_empty());
+    assert_eq!(s.theme_store.themes.len(), 30);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn installed_themes_are_searched_and_picked() {
+    use crate::ThemeGridMsg as G;
+    let (mut s, dir) = theme_grid_state(crate::ThemeList::Installed);
+    let all = s.themes.len();
+    let (names, more) = s.theme_card_names();
+    assert!(names.len() <= all);
+    assert_eq!(more, names.len() < all);
+    let _ = s.update(Message::ThemeGrid(G::Query("NOR".into())));
+    assert_eq!(s.theme_card_names(), (vec!["Nord".to_string()], false));
+    assert_eq!(s.theme_card_marked(), None);
+    let _ = s.update(Message::ThemeSelected("nord".into()));
+    assert_eq!(s.theme_card_marked().as_deref(), Some("Nord"));
+    // No request ever leaves for this list.
+    assert!(!s.theme_store.loading);
+    set_tokens(Tokens::DARK);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn winamp_skins_page_search_and_drop_stale_answers() {
+    use crate::ThemeGridMsg as G;
+    let (mut s, dir) = theme_grid_state(crate::ThemeList::Winamp);
+    let first = s.museum_seq();
+    let _ = s.update(Message::ThemeGrid(G::Skins(
+        first,
+        Ok(museum_page(0, 24, false)),
+    )));
+    let (names, more) = s.theme_card_names();
+    assert!(names.len() < 24 && more);
+    // "Show more" reveals what is there, then asks for the next page.
+    for _ in 0..3 {
+        let _ = s.update(Message::ThemeGrid(G::More));
+    }
+    assert!(!s.theme_card_names().1, "loading: no second button press");
+    // A new search makes the page on its way worthless.
+    let _ = s.update(Message::ThemeGrid(G::Query("zelda".into())));
+    assert_ne!(s.museum_seq(), first);
+    let _ = s.update(Message::ThemeGrid(G::Skins(
+        first,
+        Ok(museum_page(24, 24, false)),
+    )));
+    assert!(s.theme_card_names().0.is_empty());
+    let _ = s.update(Message::ThemeGrid(G::SearchDue(first)));
+    let now = s.museum_seq();
+    let _ = s.update(Message::ThemeGrid(G::Skins(
+        now,
+        Ok(museum_page(50, 2, true)),
+    )));
+    assert_eq!(
+        s.theme_card_names(),
+        (vec!["Skin 50".to_string(), "Skin 51".to_string()], false)
+    );
+    let _ = s.theme_settings();
+    // A failure keeps what came and offers another try.
+    let _ = s.update(Message::ThemeGrid(G::Query("".into())));
+    let now = s.museum_seq();
+    let _ = s.update(Message::ThemeGrid(G::Skins(now, Err("down".into()))));
+    let _ = s.theme_settings();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_museum_skin_is_saved_with_its_picture_and_selected() {
+    use crate::theme_grid::{skin_id, SkinFile};
+    use crate::ThemeGridMsg as G;
+    let (mut s, dir) = theme_grid_state(crate::ThemeList::Winamp);
+    let skin = museum_page(7, 1, true).skins.remove(0);
+    let file = SkinFile {
+        skin: skin.clone(),
+        wsz: yutu_core::winamp::fixture_wsz(),
+        preview: Some(vec![1, 2, 3]),
+    };
+    let _ = s.update(Message::ThemeGrid(G::ImportSkin(skin.clone())));
+    let _ = s.update(Message::ThemeGrid(G::SkinReady(1, Ok(file))));
+    let id = skin_id(&skin);
+    assert_eq!(s.theme_pick, id);
+    let theme = s.active_theme();
+    assert!(theme.warnings.is_empty(), "{:?}", theme.warnings);
+    assert_eq!(theme.name, "Skin 7");
+    let folder = themes_dir(&s.library_path);
+    for name in [theme.skin.as_ref(), theme.preview.as_ref()] {
+        assert!(folder.join(name.expect("named in the file")).exists());
+    }
+    // A broken download says why where the cards are.
+    let other = museum_page(8, 1, true).skins.remove(0);
+    let _ = s.update(Message::ThemeGrid(G::ImportSkin(other.clone())));
+    let _ = s.update(Message::ThemeGrid(G::SkinReady(
+        2,
+        Ok(SkinFile {
+            skin: other,
+            wsz: vec![0; 9],
+            preview: None,
+        }),
+    )));
+    assert!(s.theme_grid.error.is_some());
+    assert_eq!(s.theme_pick, id);
+    // Picking it again downloads nothing.
+    let _ = s.update(Message::ThemeSelected("dark".into()));
+    let _ = s.update(Message::ThemeGrid(G::ImportSkin(skin)));
+    assert!(s.theme_store.importing.is_none());
+    assert_eq!(s.theme_pick, id);
+    set_tokens(Tokens::DARK);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn follow_system_keeps_the_theme_and_cards_set_one_half() {
+    use crate::ThemeGridMsg as G;
+    let (mut s, dir) = theme_grid_state(crate::ThemeList::Installed);
+    let _ = s.update(Message::ThemeSelected("nord".into()));
+    let _ = s.update(Message::ThemeGrid(G::FollowSystem(true)));
+    assert_eq!(
+        (s.theme_pick.as_str(), s.theme_dark.as_str()),
+        (THEME_SYSTEM, "nord")
+    );
+    assert_eq!(s.active_theme().id, "nord");
+    assert_eq!(s.theme_chosen(), "nord");
+    assert!(!s.theme_card_names().0.contains(&"Light".to_string()));
+    let _ = s.update(Message::ThemeGrid(G::Slot(true)));
+    assert_eq!(s.theme_card_marked().as_deref(), Some("Light"));
+    let _ = s.theme_settings();
+    // An import lands in the half it is made for.
+    let _ = s.use_theme("tokyo-night".into());
+    assert_eq!(
+        (s.theme_pick.as_str(), s.theme_dark.as_str()),
+        (THEME_SYSTEM, "tokyo-night")
+    );
+    let _ = s.update(Message::ThemeGrid(G::FollowSystem(false)));
+    assert_eq!(s.theme_pick, "tokyo-night");
+    set_tokens(Tokens::DARK);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -16752,13 +16941,20 @@ fn better_lyrics_import_is_saved_and_selected() {
     let theme = |accent: &str, file: &str| Imported {
         id: "better-lyrics-theme-1".into(),
         toml: format!("name = \"One\"\n[colors]\naccent = \"{accent}\"\n"),
-        files: vec![AssetFile {
-            folder: None,
-            name: file.into(),
-            bytes: vec![1, 2, 3],
-        }],
+        files: vec![
+            AssetFile {
+                folder: Some("better-lyrics-theme-1-icons".into()),
+                name: "play.svg".into(),
+                bytes: vec![4],
+            },
+            AssetFile {
+                folder: None,
+                name: file.into(),
+                bytes: vec![1, 2, 3],
+            },
+        ],
     };
-    let (mut s, dir) = theme_test_state();
+    let (mut s, dir) = theme_grid_state(crate::ThemeList::BetterLyrics);
     let themes = themes_dir(&s.library_path);
     let before = s.theme_pick.clone();
     // Two picks: the first one's answer comes too late.
@@ -16768,19 +16964,19 @@ fn better_lyrics_import_is_saved_and_selected() {
         1,
         Ok(theme("#1ED760", "a.ttf")),
     )));
-    assert!(s.theme_store.importing);
+    assert!(s.theme_store.importing.is_some());
     assert_eq!(s.theme_pick, before);
     let _ = s.update(Message::StoreTheme(M::Ready(
         2,
         Ok(theme("#1ED760", "a.ttf")),
     )));
-    assert!(!s.theme_store.importing);
+    assert!(s.theme_store.importing.is_none());
     assert_eq!(s.active_theme().id, "better-lyrics-theme-1");
     assert_eq!(std::fs::read(themes.join("a.ttf")).unwrap(), [1, 2, 3]);
-    // Its row is the marked one.
+    assert!(themes.join("better-lyrics-theme-1-icons/play.svg").exists());
+    // Its card is the marked one.
     let _ = s.update(Message::StoreTheme(M::Listed(Ok(store_themes(3)))));
-    let marked: Vec<bool> = s.theme_store_rows().iter().map(|r| r.1).collect();
-    assert_eq!(marked, [false, true, false]);
+    assert_eq!(s.theme_card_marked().as_deref(), Some("Lyrics theme 1"));
     // A file name that leaves the folder writes nothing.
     let _ = s.update(Message::StoreTheme(M::Import("theme-1".into())));
     let _ = s.update(Message::StoreTheme(M::Ready(
@@ -16807,9 +17003,9 @@ fn better_lyrics_import_is_saved_and_selected() {
 fn a_css_file_goes_through_the_better_lyrics_import() {
     let (mut s, dir) = theme_test_state();
     let _ = s.update(Message::ThemeImportPicked(Some(dir.join("Mine.css"))));
-    assert!(s.theme_store.importing);
+    assert!(s.theme_store.importing.is_some());
     let _ = s.update(Message::ThemeImportPicked(Some(dir.join("Mine.RICS"))));
-    assert!(s.theme_store.importing);
+    assert!(s.theme_store.importing.is_some());
     #[cfg(feature = "file-picker")]
     for ext in ["css", "rics"] {
         assert!(THEME_PICKER_EXTENSIONS.contains(&ext));
@@ -16910,11 +17106,6 @@ fn follow_system_tracks_the_os_mode() {
     let _ = s.update(Message::SystemThemeChanged(iced::theme::Mode::Dark));
     assert_eq!(s.active_theme().id, "tokyo-night");
     assert!(!tk().light);
-    // The pair pickers only list matching bases.
-    assert!(s
-        .themes_for_mode(true)
-        .all(|t| t.base == yutu_core::theme::Base::Light));
-    assert!(s.themes_for_mode(false).any(|t| t.id == "nord"));
     set_tokens(Tokens::DARK);
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -17041,26 +17232,6 @@ fn art_accent_glides_then_settles() {
     let _ = s.update(Message::Animate);
     assert!(s.accent_glide.is_none());
     assert_eq!(tk().accent, tok(green));
-    set_tokens(Tokens::DARK);
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn theme_menus_list_every_theme_with_system_first() {
-    let (mut s, dir) = theme_test_state();
-    s.sort_menu = Some(SelectMenu::Theme);
-    // Builds without panicking for every picker kind.
-    for kind in [
-        SelectMenu::Theme,
-        SelectMenu::ThemeLight,
-        SelectMenu::ThemeDark,
-        SelectMenu::ThemeStore,
-    ] {
-        let _ = s.select_menu_card(&kind, 280.0);
-    }
-    let _ = s.theme_settings();
-    let _ = s.update(Message::ThemeSelected(THEME_SYSTEM.into()));
-    let _ = s.theme_settings();
     set_tokens(Tokens::DARK);
     let _ = std::fs::remove_dir_all(&dir);
 }

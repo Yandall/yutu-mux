@@ -462,11 +462,19 @@ impl AppState {
                 let focus =
                     iced::widget::operation::focus(SETTINGS_SEARCH_ID).chain(Self::focus_probe());
                 let jump = section.or((!was_open).then_some(self.settings.section));
-                return iced::Task::batch([focus, Self::settings_probe(jump)]);
+                if !was_open {
+                    self.theme_grid_open();
+                }
+                return iced::Task::batch([
+                    focus,
+                    Self::settings_probe(jump),
+                    self.theme_grid_task(),
+                ]);
             }
             SettingsMsg::Close => {
                 self.close_menu();
                 self.settings.open = false;
+                self.close_theme_grid();
                 self.settings.recording = None;
                 self.settings.query.clear();
                 self.settings.pinned_at = None;
@@ -718,7 +726,8 @@ impl AppState {
                     l.theme_light_pick(),
                     l.theme_dark_pick(),
                     l.theme_import(),
-                    l.theme_store(),
+                    l.theme_skins(),
+                    "Better Lyrics".into(),
                     l.theme_open_folder(),
                     l.theme_reload(),
                     l.accent_from_art(),

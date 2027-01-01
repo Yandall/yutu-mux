@@ -432,12 +432,6 @@ pub enum SelectMenu {
     FontFamily,
     /// Settings Windows backdrop pick.
     WindowBackdrop,
-    /// Settings theme pick, and the Follow system light/dark pair.
-    Theme,
-    ThemeLight,
-    ThemeDark,
-    /// Better Lyrics themes to import.
-    ThemeStore,
     /// Now Playing options (lyrics provider, romaji, translation,
     /// lyrics size).
     NowPlaying,
@@ -1415,6 +1409,8 @@ pub enum Message {
     ThemeImportPicked(Option<std::path::PathBuf>),
     /// Better Lyrics theme store and import.
     StoreTheme(crate::StoreThemeMsg),
+    /// The theme cards in Settings (`theme_grid.rs`).
+    ThemeGrid(crate::ThemeGridMsg),
     /// A classic (Winamp skin) mini player button, released over itself.
     ClassicButton(crate::classic::ClassicButton),
     /// Step the classic window's title marquee.

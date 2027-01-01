@@ -5,7 +5,6 @@
 //! theme and pushes it into the live tokens (`set_tokens`).
 
 use super::*;
-use dropdown::dropdown;
 use yutu_core::theme::{self as core_theme, Base, Format, Rgba, Theme};
 use yutu_core::LibraryStore;
 
@@ -366,17 +365,41 @@ impl AppState {
     pub(crate) fn import_skin_file(&mut self, src: &std::path::Path) -> Result<String, String> {
         let skin = yutu_core::winamp::ClassicSkin::open(src).map_err(|e| e.to_string())?;
         let stem = src.file_stem().and_then(|s| s.to_str()).unwrap_or("skin");
-        let id = core_theme::sanitize_id(stem);
+        let bytes = std::fs::read(src).map_err(|e| e.to_string())?;
+        self.save_skin(
+            &skin,
+            &core_theme::sanitize_id(stem),
+            &yutu_core::winamp::skin_name(stem),
+            &bytes,
+            None,
+        )
+    }
+
+    /// Write a skin, its theme file and its picture (a JPEG) into the
+    /// themes folder.
+    pub(crate) fn save_skin(
+        &mut self,
+        skin: &yutu_core::winamp::ClassicSkin,
+        id: &str,
+        name: &str,
+        wsz: &[u8],
+        preview: Option<&[u8]>,
+    ) -> Result<String, String> {
+        use yutu_core::better_lyrics_theme::{preview_name, with_preview};
         let dir = themes_dir(&self.library_path);
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         let file = format!("{id}.wsz");
-        std::fs::copy(src, dir.join(&file)).map_err(|e| e.to_string())?;
-        let toml =
-            yutu_core::winamp::skin_theme_toml(&skin, &yutu_core::winamp::skin_name(stem), &file);
+        std::fs::write(dir.join(&file), wsz).map_err(|e| e.to_string())?;
+        let mut toml = yutu_core::winamp::skin_theme_toml(skin, name, &file);
+        if let Some(bytes) = preview {
+            let picture = preview_name(id);
+            std::fs::write(dir.join(&picture), bytes).map_err(|e| e.to_string())?;
+            toml = with_preview(&toml, &picture);
+        }
         let _ = std::fs::remove_file(dir.join(format!("{id}.json")));
         std::fs::write(dir.join(format!("{id}.toml")), toml).map_err(|e| e.to_string())?;
         self.reload_themes();
-        Ok(id)
+        Ok(id.to_string())
     }
 
     /// System file picker for a theme file (`.toml` / `.json`).
@@ -394,116 +417,54 @@ impl AppState {
     }
 }
 
-/// The color swatch strip a theme row shows (window, surface, accent,
-/// text).
-pub(crate) fn theme_swatches(theme: &Theme) -> [iced::Color; 4] {
-    let p = &theme.palette;
-    [p.window, p.surface, p.accent, p.text].map(to_color)
-}
-
-/// Four touching color chips in one rounded, outlined pill: a theme's
-/// look at a glance in its picker row.
-pub(crate) fn swatch_strip(colors: [iced::Color; 4]) -> iced::Element<'static, Message> {
-    use iced::widget::{container, row, Space};
-    let chips = colors.map(|c| {
-        container(Space::new())
-            .width(iced::Length::Fixed(9.0))
-            .height(iced::Length::Fixed(16.0))
-            .style(move |_: &iced::Theme| iced::widget::container::Style {
-                background: Some(iced::Background::Color(c)),
-                ..Default::default()
-            })
-            .into()
-    });
-    container(row(chips))
-        .padding(1)
-        .style(|_: &iced::Theme| iced::widget::container::Style {
-            border: iced::Border {
-                color: tk().outline,
-                width: 1.0,
-                radius: 4.0.into(),
-            },
-            ..Default::default()
-        })
-        .clip(true)
-        .into()
-}
-
 impl AppState {
-    /// Themes for one half of the Follow system pair (light-base
-    /// themes for light mode, dark-base for dark).
-    pub(crate) fn themes_for_mode(&self, light: bool) -> impl Iterator<Item = &Theme> {
-        self.themes
-            .iter()
-            .filter(move |t| (t.base == Base::Light) == light)
-    }
-}
-
-impl AppState {
-    /// Settings > Appearance theme block: the picker (swatch on its
-    /// face), the Follow system pair while that pick is on, the folder
-    /// actions, any unreadable files, and the art accent toggle.
+    /// Settings > Appearance theme block: Follow system and which of its
+    /// halves is being set, the theme cards, the folder actions, any unreadable files, and the art accent toggle.
     pub(crate) fn theme_settings(&self) -> iced::Element<'_, Message> {
         use iced::widget::{button, column, row, text, toggler};
-        use iced::Fill;
-        let picker = |kind: SelectMenu, label: String, swatch: Option<[iced::Color; 4]>| {
-            let mut face_row = row![].spacing(8).align_y(iced::alignment::Vertical::Center);
-            if let Some(colors) = swatch {
-                face_row = face_row.push(swatch_strip(colors));
-            }
-            let face: iced::Element<'_, Message> = button(
-                face_row
-                    .push(btn_text(label, 13).width(Fill))
-                    .push(btn_icon("chevron-down", 13.0, tk().text_muted))
-                    .width(Fill),
-            )
-            .style(select_face)
-            .on_press(Message::OpenSelectMenu(kind.clone()))
-            .padding(8)
-            .width(Fill)
-            .into();
-            let menu = (self.sort_menu.as_ref() == Some(&kind))
-                .then(|| self.select_menu_card(&kind, 280.0));
-            settings_input(dropdown(face, menu).into())
-        };
         let following = self.theme_pick == THEME_SYSTEM;
-        let main_label = if following {
-            self.language.theme_system()
-        } else {
-            self.active_theme().name.clone()
+        let switch = |on: bool, label: String, msg: fn(bool) -> Message| {
+            toggler(on)
+                .label(label)
+                .on_toggle(msg)
+                .text_size(13)
+                .style(red_toggle)
         };
         let mut block = column![
-            text(self.language.theme_label()).size(13),
-            picker(
-                SelectMenu::Theme,
-                main_label,
-                (!following).then(|| theme_swatches(self.active_theme())),
-            ),
+            row![
+                text(self.language.theme_label()).size(13),
+                text(&self.active_theme().name)
+                    .size(13)
+                    .color(tk().text_muted),
+            ]
+            .spacing(8),
+            switch(following, self.language.theme_system(), |on| {
+                Message::ThemeGrid(ThemeGridMsg::FollowSystem(on))
+            }),
         ]
-        .spacing(6);
-        if following {
-            for (kind, label, id) in [
-                (
-                    SelectMenu::ThemeLight,
-                    self.language.theme_light_pick(),
-                    &self.theme_light,
-                ),
-                (
-                    SelectMenu::ThemeDark,
-                    self.language.theme_dark_pick(),
-                    &self.theme_dark,
-                ),
-            ] {
-                let theme = self.themes.iter().find(|t| &t.id == id);
-                block = block
-                    .push(text(label).size(12).color(tk().text_muted))
-                    .push(picker(
-                        kind,
-                        theme.map_or_else(|| id.clone(), |t| t.name.clone()),
-                        theme.map(theme_swatches),
-                    ));
-            }
+        .spacing(12);
+        if following && self.theme_grid.list == ThemeList::Installed {
+            let light = self.theme_slot_light();
+            block = block.push(
+                iced::widget::Row::with_children(
+                    [
+                        (true, self.language.theme_light_pick()),
+                        (false, self.language.theme_dark_pick()),
+                    ]
+                    .map(|(slot, label)| {
+                        button(btn_text(label, 13))
+                            .style(search_chip(slot == light))
+                            .on_press(Message::ThemeGrid(ThemeGridMsg::Slot(slot)))
+                            .padding([8, 12])
+                            .into()
+                    }),
+                )
+                .spacing(8)
+                .wrap()
+                .vertical_spacing(8),
+            );
         }
+        block = block.push(self.theme_grid());
         let mut actions = row![].spacing(8);
         #[cfg(feature = "file-picker")]
         {
@@ -513,7 +474,6 @@ impl AppState {
             );
         }
         actions = actions
-            .push(self.theme_store_button())
             .push(
                 dialog_icon_button("folder", self.language.theme_open_folder())
                     .on_press(Message::OpenThemesFolder),
@@ -545,13 +505,13 @@ impl AppState {
             block = block.push(lines);
         }
         // Its own group, apart from the theme buttons' hint.
-        block = block.push(iced::widget::Space::new().height(4)).push(
-            toggler(self.accent_from_art_on())
-                .label(self.language.accent_from_art())
-                .on_toggle(Message::AccentFromArtToggled)
-                .text_size(13)
-                .style(red_toggle),
-        );
+        block = block
+            .push(iced::widget::Space::new().height(4))
+            .push(switch(
+                self.accent_from_art_on(),
+                self.language.accent_from_art(),
+                Message::AccentFromArtToggled,
+            ));
         // Winamp skin themes: how to size the classic mini player, or
         // why it is missing (the skin file is gone or unreadable).
         if self.active_theme().skin.is_some() {
@@ -564,11 +524,16 @@ impl AppState {
         }
         // The theme picks a font: iced fixes the font at startup.
         if self.theme_font_needs_restart() {
-            block = block.push(
-                text(self.language.theme_font_restart())
-                    .size(12)
-                    .color(tk().text_muted),
-            );
+            block = block
+                .push(
+                    text(self.language.theme_font_restart())
+                        .size(12)
+                        .color(tk().text_muted),
+                )
+                .push(
+                    dialog_button(self.language.relaunch_to_apply(), ghost_button)
+                        .on_press(Message::RelaunchNow),
+                );
         }
         // Skipped values in the active theme's file (for theme authors).
         let warnings = &self.active_theme().warnings;

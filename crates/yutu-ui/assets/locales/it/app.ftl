@@ -20,6 +20,7 @@ show-more-older =
         [one] Mostra altro ({ $n } meno recente)
        *[other] Mostra altro ({ $n } meno recenti)
     }
+show-more = Mostra altro
 show-more-count = Mostra altro ({ $n })
 go-to-album = Vai all'album
 go-to-artist = Vai all'artista
@@ -367,7 +368,10 @@ theme-system = Segui il sistema
 theme-light-pick = Tema in modalità chiara
 theme-dark-pick = Tema in modalità scura
 theme-import = Importa tema
-theme-store = Temi Better Lyrics
+theme-installed = Installati
+theme-skins = Skin di Winamp
+theme-search = Cerca temi
+theme-none = Nessun tema corrispondente
 theme-store-importing = Importazione del tema...
 theme-store-loading = Caricamento dei temi...
 theme-store-failed = Impossibile caricare i temi. Riprova

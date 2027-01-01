@@ -3186,7 +3186,7 @@ impl AppState {
             Message::ImageSweep => self.image_sweep.sweep(),
             Message::ReloadThemes => {
                 self.reload_themes();
-                return self.sync_mini_style(false);
+                return iced::Task::batch([self.sync_mini_style(false), self.theme_grid_task()]);
             }
             Message::ClassicButton(b) => return self.classic_button(b),
             Message::ClassicVisTick => self.classic_vis_tick(),
@@ -3220,17 +3220,15 @@ impl AppState {
                 return Self::theme_browse_task();
             }
             Message::StoreTheme(msg) => return self.store_theme_update(msg),
+            Message::ThemeGrid(msg) => return self.theme_grid_update(msg),
             Message::ThemeImportPicked(path) => {
                 if let Some(path) = path {
                     if yutu_core::better_lyrics_theme::is_style_path(&path) {
                         return self.import_style_file(path);
                     }
                     match self.import_theme_file(&path) {
-                        Ok(id) => return self.update(Message::ThemeSelected(id)),
-                        Err(e) => {
-                            yutu_core::app_log::warn("theme", format_args!("import: {e}"));
-                            self.status = self.language.theme_import_failed(&e);
-                        }
+                        Ok(id) => return self.theme_imported(id),
+                        Err(e) => self.theme_import_error(&e),
                     }
                 }
             }

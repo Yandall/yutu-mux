@@ -4,10 +4,12 @@
 
 ### Added
 
-- Import Better Lyrics themes: pick one from the list in Settings,
-  Appearance, or import its `.css` / `.rics` file (`ctl theme store`, #282).
-- Themes can change the lyrics' size, colors, font, spacing, side and
-  scroll speed (`[lyrics]`, `docs/THEMES.md`, #282).
+- Themes show as cards with a picture in Settings, Appearance, with a
+  search over installed themes, Better Lyrics themes and Winamp skins (#282).
+- Import Better Lyrics themes and Winamp Skin Museum skins with a click
+  (`ctl theme store`, `ctl theme skins`), or a `.css` / `.rics` file (#282).
+- Themes can change the lyrics, Now Playing, title sizes and more of the
+  player bar (`docs/THEMES.md`, #282).
 
 ## 0.4.5 - 2026-12-31
 

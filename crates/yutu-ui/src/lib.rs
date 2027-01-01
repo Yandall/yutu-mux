@@ -104,8 +104,10 @@ mod app_tests;
 mod artist_shelves;
 mod backdrop;
 mod better_lyrics_themes;
+mod theme_grid;
 pub(crate) use backdrop::*;
 pub use better_lyrics_themes::StoreThemeMsg;
+pub use theme_grid::{ThemeGridMsg, ThemeList};
 #[cfg(test)]
 mod artist_shelves_tests;
 mod autoplay;

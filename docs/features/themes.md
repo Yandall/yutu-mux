@@ -45,7 +45,14 @@ Theme data, tokens, style sections, classic skins. Read before changing this are
   `left_slot_w` all mirror. `[player_bar]` places `BarItem`s (existing
   messages only, `play` always kept); themed groups drop their last
   items to fit (`fit`), the default bar keeps its tuned squeeze;
-  `seek = top` moves the seek row above the groups. Palette keys
+  `seek = top` moves the seek row above the groups, `edge` is a thin
+  line on the bar's edge (`edge_bar`) whose height leaves
+  `player_zone_h`. `[now_playing]` lands in `Tokens.now_playing`: read
+  it through `np_shows_info`, `np_tabs_below` and `np_art_size`. Titles
+  go through `section_title_size()` / `page_title_size()` and
+  `heading_font`. Theme font files hold few weights and the text engine
+  falls back to another family for a missing one: every weight passes
+  `held_weight`. Palette keys
   `player_bar` / `play_button` / `on_play_button` default to panel /
   accent / on_accent (a play button equal to the accent follows the
   art accent too). `density = flush` is zero gaps. User guide:
@@ -58,8 +65,32 @@ Theme data, tokens, style sections, classic skins. Read before changing this are
   line) and loaded by `run` at the next start (restart note in
   Settings). `[lyrics]` lands in `Tokens.lyrics` (`LyricsLook`): read
   it only through `verse_style`, `lyric_color`, `lyric_rest_color`,
-  `lyric_font`, `lyric_row_spacing` and `lyrics_align`. `YUTU_SNAPSHOT_THEME_DIR` renders a themes
+  `lyric_font`, `lyric_row_spacing` and `lyrics_align`. `blur` draws a
+  line as several faint copies (`blur_text.rs`, iced cannot blur text);
+  blur and hidden sung lines pause while scrolled by hand.
+  `YUTU_SNAPSHOT_THEME_DIR` renders a themes
   folder in the layout snapshots.
+
+## Theme cards
+
+- **Settings, Appearance** (`theme_grid.rs`, `ThemeGridMsg`): one grid
+  over three lists (`ThemeList`): installed themes, the Better Lyrics
+  store, the Winamp Skin Museum (`yutu_core::skin_museum`). Two rows,
+  then Show more. The search filters the first two here; the museum is
+  searched by its server after `SEARCH_PAUSE`, pages by offset, and a
+  stale answer is dropped by number.
+- `theme_grid_task` asks for what the cards on show miss (list, next
+  page, pictures) and is the only place that does: nothing while
+  Settings is closed, nothing online while Installed is picked. Closing
+  Settings resets the grid and drops the pictures.
+- Pictures: the theme's `preview` file, a skin's own windows, else
+  `theme_sketch` from its colors. Online ones are cut to 16:10, kept as
+  a small JPEG in the artwork cache (one day) and saved beside the
+  theme on import.
+- Follow system is a switch; while it is on the cards set one half of
+  the pair (`slot_light`) and an import goes to the half its base fits
+  (`use_theme`). Turning it on or off keeps the theme in use.
+- `live_pictures_load` (ignored, network) loads every store picture.
 
 ## Better Lyrics themes
 
@@ -68,16 +99,19 @@ Theme data, tokens, style sections, classic skins. Read before changing this are
   (`convert` -> `Draft` -> `to_toml`), so nothing at runtime knows
   about Better Lyrics. Values that cannot be worked out are left out,
   never guessed; a stylesheet with nothing usable is refused. A font
-  set only on the lyrics stays a lyrics font.
+  set only on the lyrics stays a lyrics font. Every result starts from
+  YouTube Music's own arrangement (bar groups, edge seek line, title
+  sizes), because that is the page those themes restyle.
 - The extension is GPLv3: only its format is read. Never copy its code
   or ship its themes; tests use synthetic CSS.
 - Everything downloaded is untrusted: size caps, no redirects, assets
   only from the host allowlist, file names checked again before
   writing (`save_imported_theme`).
 - **UI** (`yutu-ui/src/better_lyrics_themes.rs`, `StoreThemeMsg`): the
-  list is fetched when its menu opens or `ctl theme store` asks, kept
-  for the session; a newer import makes an older answer stale.
-  `.css` / `.rics` in Import theme take the same path.
+  list is fetched when its cards are picked or `ctl theme store` asks,
+  kept for the session; a newer import (museum skins share the counter)
+  makes an older answer stale. `.css` / `.rics` in Import theme take
+  the same path.
 - `live_store_themes_convert` (ignored, network) converts the whole
   store: run it after touching the reader.
 

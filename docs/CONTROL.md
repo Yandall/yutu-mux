@@ -94,6 +94,8 @@ yutu-mux ctl theme reload                # re-read the themes folder
 yutu-mux ctl theme import ~/skin.css     # import a theme file (.toml .json .wsz .css .rics)
 yutu-mux ctl theme store                 # Better Lyrics themes (the first call loads the list)
 yutu-mux ctl theme store <id>            # import and apply one of them
+yutu-mux ctl theme skins zelda           # search the Winamp Skin Museum (call again for the answer)
+yutu-mux ctl theme skin <id>             # import and apply one of them
 yutu-mux ctl theme art on                # accent color from album art
 yutu-mux ctl theme size 2                # Winamp skin mini player scale (1 to 4)
 yutu-mux ctl theme backdrop mica         # Windows 11 backdrop (off|mica|mica-alt|acrylic)

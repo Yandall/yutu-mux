@@ -1,11 +1,11 @@
-//! Importing Better Lyrics themes: the store list (Settings,
-//! Appearance), a `.css` / `.rics` file, and `ctl theme store`.
+//! Importing Better Lyrics themes: the store list (a list of the theme
+//! grid, `theme_grid.rs`), a `.css` / `.rics` file, and `ctl theme store`.
 //! Conversion and downloads live in
 //! `yutu_core::better_lyrics_theme`; this module keeps the list,
 //! writes what comes back into the themes folder and selects it.
 //!
 //! Rules:
-//! - The list is asked for when its menu opens (or `ctl` asks), never
+//! - The list is asked for when the grid shows it (or `ctl` asks), never
 //!   on its own, and kept for the session once it arrived.
 //! - One import at a time: a newer pick makes an older answer stale.
 
@@ -16,8 +16,6 @@ use yutu_core::theme_style::is_bare_name;
 /// Messages of the Better Lyrics theme import.
 #[derive(Debug, Clone)]
 pub enum StoreThemeMsg {
-    /// Open the store menu (fetches the list when there is none).
-    OpenMenu,
     /// Fetch the list (again, after a failure).
     Fetch,
     Listed(Result<Vec<StoreTheme>, String>),
@@ -33,17 +31,26 @@ pub(crate) struct ThemeStore {
     pub(crate) themes: Vec<StoreTheme>,
     pub(crate) loading: bool,
     pub(crate) failed: bool,
-    /// An import is running.
-    pub(crate) importing: bool,
+    /// Card of the import that is running (museum skins share it).
+    pub(crate) importing: Option<String>,
     /// Number of the latest import.
     seq: u64,
 }
 
 impl ThemeStore {
-    fn start(&mut self) -> u64 {
+    pub(crate) fn start(&mut self, card: String) -> u64 {
         self.seq += 1;
-        self.importing = true;
+        self.importing = Some(card);
         self.seq
+    }
+
+    /// Import `seq` is over; false when a newer one took its place.
+    pub(crate) fn finish(&mut self, seq: u64) -> bool {
+        let live = seq == self.seq;
+        if live {
+            self.importing = None;
+        }
+        live
     }
 }
 
@@ -51,15 +58,32 @@ fn wrap(msg: StoreThemeMsg) -> Message {
     Message::StoreTheme(msg)
 }
 
+/// The store's screenshot, made small (dropped when it is no picture:
+/// the card then shows the theme's colors).
+async fn small_preview(mut theme: Imported) -> Result<Imported, String> {
+    let name = bl::preview_name(&theme.id);
+    tokio::task::spawn_blocking(move || {
+        theme.files.retain_mut(|f| {
+            if f.name != name {
+                return true;
+            }
+            match crate::theme_grid::small_jpeg(&f.bytes) {
+                Some(small) => {
+                    f.bytes = small;
+                    true
+                }
+                None => false,
+            }
+        });
+        theme
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
 impl AppState {
     pub(crate) fn store_theme_update(&mut self, msg: StoreThemeMsg) -> iced::Task<Message> {
         match msg {
-            StoreThemeMsg::OpenMenu => {
-                self.open_select_menu(SelectMenu::ThemeStore);
-                if self.theme_store.themes.is_empty() {
-                    return self.store_theme_update(StoreThemeMsg::Fetch);
-                }
-            }
             StoreThemeMsg::Fetch => {
                 if !self.theme_store.loading {
                     self.theme_store.loading = true;
@@ -78,26 +102,24 @@ impl AppState {
                         self.theme_store.failed = true;
                     }
                 }
+                return self.theme_grid_task();
             }
             StoreThemeMsg::Import(id) => {
-                self.sort_menu = None;
-                let seq = self.theme_store.start();
+                self.theme_grid.error = None;
+                let seq = self.theme_store.start(format!("store:{id}"));
                 let installed = self.system_font_rows.clone();
-                return iced::Task::perform(bl::import_store(id, installed), move |r| {
-                    wrap(StoreThemeMsg::Ready(seq, r))
-                });
+                return iced::Task::perform(
+                    async move { small_preview(bl::import_store(id, installed).await?).await },
+                    move |r| wrap(StoreThemeMsg::Ready(seq, r)),
+                );
             }
             StoreThemeMsg::Ready(seq, result) => {
-                if seq != self.theme_store.seq {
+                if !self.theme_store.finish(seq) {
                     return iced::Task::none();
                 }
-                self.theme_store.importing = false;
                 match result.and_then(|t| self.save_imported_theme(&t)) {
-                    Ok(id) => return self.update(Message::ThemeSelected(id)),
-                    Err(e) => {
-                        yutu_core::app_log::warn("theme", format_args!("import: {e}"));
-                        self.status = self.language.theme_import_failed(&e);
-                    }
+                    Ok(id) => return self.theme_imported(id),
+                    Err(e) => self.theme_import_error(&e),
                 }
             }
         }
@@ -106,7 +128,8 @@ impl AppState {
 
     /// Import a Better Lyrics stylesheet from disk.
     pub(crate) fn import_style_file(&mut self, path: std::path::PathBuf) -> iced::Task<Message> {
-        let seq = self.theme_store.start();
+        self.theme_grid.error = None;
+        let seq = self.theme_store.start(String::new());
         let installed = self.system_font_rows.clone();
         iced::Task::perform(
             async move {
@@ -137,7 +160,15 @@ impl AppState {
             if !is_bare_name(&file.name, &[]) {
                 return Err(format!("unexpected file name {}", file.name));
             }
-            std::fs::write(dir.join(&file.name), &file.bytes).map_err(|e| e.to_string())?;
+            let mut at = dir.clone();
+            if let Some(folder) = &file.folder {
+                if !is_bare_name(folder, &[]) {
+                    return Err(format!("unexpected folder name {folder}"));
+                }
+                at.push(folder);
+                std::fs::create_dir_all(&at).map_err(|e| e.to_string())?;
+            }
+            std::fs::write(at.join(&file.name), &file.bytes).map_err(|e| e.to_string())?;
         }
         let _ = std::fs::remove_file(dir.join(format!("{id}.json")));
         std::fs::write(dir.join(format!("{id}.toml")), &theme.toml).map_err(|e| e.to_string())?;
@@ -145,51 +176,12 @@ impl AppState {
         Ok(id)
     }
 
-    /// Rows of the store menu: the themes, or the one line that says
-    /// why there are none (a click on a failure tries again).
-    pub(crate) fn theme_store_rows(&self) -> Vec<(String, bool, Message)> {
-        let store = &self.theme_store;
-        if store.themes.is_empty() {
-            let line = if store.failed {
-                self.language.theme_store_failed()
-            } else {
-                self.language.theme_store_loading()
-            };
-            return vec![(line, false, wrap(StoreThemeMsg::Fetch))];
-        }
-        store
-            .themes
-            .iter()
-            .map(|t| {
-                (
-                    t.title.clone(),
-                    self.theme_pick == t.local_id(),
-                    wrap(StoreThemeMsg::Import(t.id.clone())),
-                )
-            })
-            .collect()
-    }
-
-    /// Settings: the button that opens the store menu.
-    pub(crate) fn theme_store_button(&self) -> iced::Element<'_, Message> {
-        let label = if self.theme_store.importing {
-            self.language.theme_store_importing()
-        } else {
-            self.language.theme_store()
-        };
-        let button = dialog_button(label, ghost_button)
-            .on_press_maybe((!self.theme_store.importing).then(|| wrap(StoreThemeMsg::OpenMenu)));
-        let menu = (self.sort_menu == Some(SelectMenu::ThemeStore))
-            .then(|| self.select_menu_card(&SelectMenu::ThemeStore, 280.0));
-        dropdown::dropdown(button, menu).into()
-    }
-
     /// `ctl theme store`.
     pub(crate) fn control_theme_store(&self) -> serde_json::Value {
         serde_json::json!({
             "loading": self.theme_store.loading,
             "failed": self.theme_store.failed,
-            "importing": self.theme_store.importing,
+            "importing": self.theme_store.importing.is_some(),
             "themes": self.theme_store.themes.iter().map(|t| serde_json::json!({
                 "id": t.id,
                 "title": t.title,

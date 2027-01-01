@@ -236,7 +236,8 @@ impl Reader {
 
     /// The SVG a theme draws in place of a player bar button's icon.
     fn bar_icon(&self, class: &str) -> Option<String> {
-        let (mut svg, mut turned) = (None, false);
+        // How the drawing is turned, around its middle.
+        let (mut svg, mut turn) = (None, None);
         for (k, v) in self.decls_where(|s| {
             s.contains("ytmusic-player-bar") && s.contains(class) && !s.contains(":hover")
         }) {
@@ -245,19 +246,31 @@ impl Reader {
                 | "-webkit-mask-image" => {
                     svg = css::urls(&v).iter().find_map(|u| data_svg(u)).or(svg);
                 }
-                "transform" | "rotate" => turned = v.contains("180deg"),
+                "transform" | "rotate" | "scale" => {
+                    let v: String = v.chars().filter(|c| !c.is_whitespace()).collect();
+                    turn = if v.contains("180deg") && !v.contains("rotateY") {
+                        Some("rotate(180)")
+                    } else if v.contains("scaleX(-1)")
+                        || v.contains("scale(-1,1)")
+                        || v.contains("rotateY(180deg)")
+                        || (k == "scale" && v == "-11")
+                    {
+                        Some("scale(-1 1)")
+                    } else {
+                        None
+                    };
+                }
                 _ => {}
             }
         }
         let svg = svg?;
-        if !turned {
+        let Some(turn) = turn else {
             return Some(svg);
-        }
+        };
         let (w, h) = svg_size(&svg)?;
+        let (x, y) = (w / 2.0, h / 2.0);
         Some(format!(
-            "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {w} {h}\"><g transform=\"rotate(180 {} {})\">{svg}</g></svg>",
-            w / 2.0,
-            h / 2.0
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {w} {h}\"><g transform=\"translate({x} {y}) {turn} translate(-{x} -{y})\">{svg}</g></svg>"
         ))
     }
 
@@ -1338,7 +1351,7 @@ pub(crate) mod http {
     }
 
     /// Largest store screenshot fetched.
-    const MAX_PREVIEW_BYTES: usize = 10 * 1024 * 1024;
+    const MAX_PREVIEW_BYTES: usize = 25 * 1024 * 1024;
 
     /// A store theme's screenshot (`image` is its entry's file name).
     pub async fn store_preview(id: &str, image: &str) -> Result<Vec<u8>, String> {
@@ -1722,7 +1735,10 @@ mod tests {
         assert_eq!(d.page_families, ["Mine"]);
         let icon = |n: &str| &d.icons.iter().find(|(k, _)| *k == n).unwrap().1;
         assert_eq!(icon("skip-forward"), r#"<svg viewBox="0 0 32 28"/>"#);
-        assert!(icon("skip-back").contains("rotate(180 16 14)"));
+        assert!(icon("skip-back").contains("translate(16 14) rotate(180)"));
+        let d = convert(&style.replace("rotate(-180deg)", "scaleX(-1)")).unwrap();
+        let back = d.icons.iter().find(|(k, _)| *k == "skip-back").unwrap();
+        assert!(back.1.contains("translate(16 14) scale(-1 1)"));
         let t = load(style);
         let s = &t.style;
         assert_eq!(s.now_playing.backdrop, 0.3);

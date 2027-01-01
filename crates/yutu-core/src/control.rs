@@ -311,6 +311,10 @@ pub enum ThemeArg {
     Import(String),
     /// Better Lyrics themes: the list, or import one by id.
     Store(Option<String>),
+    /// Winamp Skin Museum: list or search.
+    Skins(String),
+    /// Import a museum skin by id.
+    Skin(String),
     /// Accent from album art; `None` toggles.
     AccentFromArt(Option<bool>),
     /// Classic (Winamp skin) mini player scale (1 to 4).
@@ -513,6 +517,8 @@ UI:
   theme reload                       re-read the user themes folder
   theme import <path>                import a theme file (.toml .json .wsz .css .rics)
   theme store [id]                   Better Lyrics themes: list them, or import one
+  theme skins [words]                Winamp Skin Museum: list or search skins
+  theme skin <id>                    import one of them
   theme art [on|off]                 accent color from album art
   theme size <1..4>                  Winamp skin mini player scale
   theme backdrop <name>              Windows 11 backdrop (off|mica|mica-alt|acrylic)
@@ -904,6 +910,13 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
                         .map(|s| s.trim().to_string())
                         .filter(|s| !s.is_empty()),
                 ),
+                Some("skins") => ThemeArg::Skins(args[2..].join(" ").trim().to_string()),
+                Some("skin") => ThemeArg::Skin(
+                    args.get(2)
+                        .map(|s| s.trim().to_lowercase())
+                        .filter(|s| crate::skin_museum::valid_md5(s))
+                        .ok_or("missing skin id (see `theme skins`)")?,
+                ),
                 Some("art") => ThemeArg::AccentFromArt(on_off(args.get(2))?),
                 Some("size") => ThemeArg::SkinSize(
                     args.get(2)
@@ -919,7 +932,7 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
                 ),
                 Some(other) => {
                     return Err(format!(
-                        "unknown theme action `{other}` (list|set|reload|import|store|art|size|backdrop)"
+                        "unknown theme action `{other}` (list|set|reload|import|store|skins|skin|art|size|backdrop)"
                     ))
                 }
             },
@@ -1729,6 +1742,16 @@ mod tests {
             parse_command(&words("theme store spotlight")),
             Ok(Command::Theme(ThemeArg::Store(Some("spotlight".into()))))
         );
+        assert_eq!(
+            parse_command(&words("theme skins green dragon")),
+            Ok(Command::Theme(ThemeArg::Skins("green dragon".into())))
+        );
+        let md5 = "5e4f10275dcb1fb211d4a8b4f1bda236";
+        assert_eq!(
+            parse_command(&words(&format!("theme skin {md5}"))),
+            Ok(Command::Theme(ThemeArg::Skin(md5.into())))
+        );
+        assert!(parse_command(&words("theme skin ../x")).is_err());
         assert_eq!(
             parse_command(&words("theme art off")),
             Ok(Command::Theme(ThemeArg::AccentFromArt(Some(false))))

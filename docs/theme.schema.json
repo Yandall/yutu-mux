@@ -281,6 +281,18 @@
               }
             }
           ]
+        },
+        "heading_size": {
+          "type": "number",
+          "minimum": 0.8,
+          "maximum": 1.8,
+          "description": "Page and section titles, times the app's size."
+        },
+        "heading_weight": {
+          "type": "number",
+          "minimum": 100,
+          "maximum": 900,
+          "description": "Font weight of page and section titles."
         }
       }
     },
@@ -332,6 +344,12 @@
             "roomy"
           ],
           "description": "Space around the window's main parts."
+        },
+        "glow": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Strength of the colors glowing behind pages."
         }
       }
     },
@@ -347,6 +365,7 @@
             "enum": [
               "art",
               "title",
+              "time",
               "like",
               "shuffle",
               "prev",
@@ -355,6 +374,7 @@
               "repeat",
               "stop",
               "volume",
+              "cast",
               "mini_player",
               "lyrics",
               "queue",
@@ -369,6 +389,7 @@
             "enum": [
               "art",
               "title",
+              "time",
               "like",
               "shuffle",
               "prev",
@@ -377,6 +398,7 @@
               "repeat",
               "stop",
               "volume",
+              "cast",
               "mini_player",
               "lyrics",
               "queue",
@@ -391,6 +413,7 @@
             "enum": [
               "art",
               "title",
+              "time",
               "like",
               "shuffle",
               "prev",
@@ -399,6 +422,7 @@
               "repeat",
               "stop",
               "volume",
+              "cast",
               "mini_player",
               "lyrics",
               "queue",
@@ -409,9 +433,24 @@
         "seek": {
           "enum": [
             "center",
-            "top"
+            "top",
+            "edge"
           ],
-          "description": "Seek bar under the center group, or across the bar above the groups."
+          "description": "Seek bar under the center group, across the bar above the groups, or a thin line along the bar's top edge."
+        },
+        "play": {
+          "enum": [
+            "filled",
+            "plain"
+          ],
+          "description": "Play button: a filled circle or a bare symbol."
+        },
+        "song": {
+          "enum": [
+            "plain",
+            "card"
+          ],
+          "description": "A tinted card behind the song."
         }
       }
     },
@@ -468,7 +507,7 @@
         },
         "sung_opacity": {
           "type": "number",
-          "minimum": 0.15,
+          "minimum": 0,
           "maximum": 1,
           "description": "Lines already sung."
         },
@@ -520,6 +559,47 @@
               }
             }
           ]
+        },
+        "blur": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 6,
+          "description": "Blur of the lines around the current one, in pixels."
+        }
+      }
+    },
+    "preview": {
+      "type": "string",
+      "pattern": "^[^/\\\\:.][^/\\\\:]*\\.([pP][nN][gG]|[jJ][pP][eE]?[gG]|[wW][eE][bB][pP])$",
+      "description": "Picture of the theme for its card in Settings, in the themes folder."
+    },
+    "now_playing": {
+      "type": "object",
+      "description": "The Now Playing page with the cover beside the lyrics.",
+      "additionalProperties": false,
+      "properties": {
+        "cover": {
+          "type": "number",
+          "minimum": 160,
+          "maximum": 1200,
+          "description": "Largest cover, in pixels."
+        },
+        "info": {
+          "type": "boolean",
+          "description": "Title and artist under the cover."
+        },
+        "tabs": {
+          "enum": [
+            "top",
+            "bottom"
+          ],
+          "description": "Where the lyrics, comments and related tabs sit."
+        },
+        "backdrop": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Strength of the cover's colors behind the page."
         }
       }
     }
