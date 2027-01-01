@@ -5,9 +5,9 @@
 ### Added
 
 - Import Better Lyrics themes: pick one from the list in Settings,
-  Appearance, or import its `.css` / `.rics` file (`ctl theme store`).
+  Appearance, or import its `.css` / `.rics` file (`ctl theme store`, #282).
 - Themes can change the lyrics' size, colors, font, spacing, side and
-  scroll speed (`[lyrics]`, `docs/THEMES.md`).
+  scroll speed (`[lyrics]`, `docs/THEMES.md`, #282).
 
 ## 0.4.5 - 2026-12-31
 
