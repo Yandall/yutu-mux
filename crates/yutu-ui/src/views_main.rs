@@ -656,9 +656,14 @@ impl AppState {
             );
         }
         let float = |panel: iced::Element<'a, Message>| -> iced::Element<'a, Message> {
-            mouse_area(container(panel).style(floating_panel_bg).height(Fill))
-                .interaction(iced::mouse::Interaction::Idle)
-                .into()
+            mouse_area(
+                container(panel)
+                    .id(crate::select_text::COVER)
+                    .style(floating_panel_bg)
+                    .height(Fill),
+            )
+            .interaction(iced::mouse::Interaction::Idle)
+            .into()
         };
         let swapped = self.library_right();
         let at_side = |panel: iced::Element<'a, Message>, on_right: bool| {
@@ -4464,6 +4469,7 @@ impl AppState {
             }
             Some(
                 container(column(parts).spacing(6))
+                    .id(crate::select_text::COVER)
                     .style(card_bg)
                     .padding(10)
                     .into(),
@@ -4701,12 +4707,14 @@ impl AppState {
             return Space::new().into();
         }
         let (side, _, _) = density_pads();
-        let bar = container(self.player_view()).padding(iced::Padding {
-            top: 0.0,
-            left: side,
-            right: side,
-            bottom: side,
-        });
+        let bar = container(self.player_view())
+            .id(crate::select_text::COVER)
+            .padding(iced::Padding {
+                top: 0.0,
+                left: side,
+                right: side,
+                bottom: side,
+            });
         column![
             Space::new().height(Fill),
             reveal(

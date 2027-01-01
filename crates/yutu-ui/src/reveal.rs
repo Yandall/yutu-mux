@@ -183,9 +183,16 @@ where
         operation: &mut dyn widget::Operation,
     ) {
         if let Some(child) = layout.children().next() {
-            self.content
-                .as_widget_mut()
-                .operate(&mut tree.children[0], child, renderer, operation);
+            // A container: what slid out of it is hidden.
+            operation.container(None, layout.bounds());
+            operation.traverse(&mut |operation| {
+                self.content.as_widget_mut().operate(
+                    &mut tree.children[0],
+                    child,
+                    renderer,
+                    operation,
+                );
+            });
         }
     }
 

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Added
+
+- Hold Alt and drag over any text to select it, then press Ctrl+C
+  (Cmd+C on macOS) to copy it.
+
 ## 0.4.5 - 2026-12-31
 
 ### Added

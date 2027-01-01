@@ -266,7 +266,6 @@ impl AppState {
     /// Alt alone shows the hints; any other modifier with it (a chord
     /// in the making, AltGr typing) hides them.
     pub(crate) fn set_key_hints(&mut self, modifiers: iced::keyboard::Modifiers) {
-        self.key_hints =
-            modifiers.alt() && !modifiers.control() && !modifiers.logo() && !modifiers.shift();
+        self.key_hints = crate::select_text::alt_alone(modifiers);
     }
 }
