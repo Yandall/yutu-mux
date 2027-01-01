@@ -657,11 +657,19 @@ pub(crate) fn red_toggle(
         | Status::Hovered { is_toggled }
         | Status::Disabled { is_toggled } => is_toggled,
     };
+    // A knob in the accent's own color (a white accent) would vanish on
+    // it: it takes the accent's glyph color.
+    let t = tk();
+    let near = |a: f32, b: f32| (a - b).abs() < 0.1;
+    let lost = near(t.handle.r, t.accent.r)
+        && near(t.handle.g, t.accent.g)
+        && near(t.handle.b, t.accent.b);
+    let knob = if on && lost { t.on_accent } else { t.handle };
     iced::widget::toggler::Style {
         background: iced::Background::Color(if on { tk().accent } else { tk().outline }),
         background_border_width: 0.0,
         background_border_color: iced::Color::TRANSPARENT,
-        foreground: iced::Background::Color(tk().handle),
+        foreground: iced::Background::Color(knob),
         foreground_border_width: knob_edge_width(),
         foreground_border_color: tk().handle_edge,
         text_color: None,

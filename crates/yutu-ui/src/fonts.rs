@@ -358,9 +358,71 @@ fn with_declared_weight(font: &[u8], weight: u16) -> Option<Vec<u8>> {
 /// low-DPI macOS). The renderer default and every measurement of
 /// default-font text use it, so measured and drawn widths agree.
 pub(crate) fn body_font() -> iced::Font {
+    app_font(boosted_weight(iced::font::Weight::Normal, text_boost()))
+}
+
+/// Weights the theme's font files hold, app font and lyrics font
+/// (empty: not a theme file, every weight may be asked for).
+///
+/// The text engine only takes a family's face when its weight is the
+/// one asked for and falls back to another font otherwise, so a theme
+/// with one Bold file would only show it in bold text.
+pub(crate) static THEME_FONT_WEIGHTS: std::sync::OnceLock<[Vec<u16>; 2]> =
+    std::sync::OnceLock::new();
+
+/// The weight nearest to `weight` that `held` has.
+pub(crate) fn held_weight(weight: iced::font::Weight, held: &[u16]) -> iced::font::Weight {
+    let want = weight_number(weight);
+    held.iter()
+        .min_by_key(|w| w.abs_diff(want))
+        .map_or(weight, |w| weight_of(*w))
+}
+
+fn weight_number(w: iced::font::Weight) -> u16 {
+    use iced::font::Weight;
+    match w {
+        Weight::Thin => 100,
+        Weight::ExtraLight => 200,
+        Weight::Light => 300,
+        Weight::Normal => 400,
+        Weight::Medium => 500,
+        Weight::Semibold => 600,
+        Weight::Bold => 700,
+        Weight::ExtraBold => 800,
+        Weight::Black => 900,
+    }
+}
+
+fn weight_of(n: u16) -> iced::font::Weight {
+    use iced::font::Weight;
+    match n {
+        0..=149 => Weight::Thin,
+        150..=249 => Weight::ExtraLight,
+        250..=349 => Weight::Light,
+        350..=449 => Weight::Normal,
+        450..=549 => Weight::Medium,
+        550..=649 => Weight::Semibold,
+        650..=749 => Weight::Bold,
+        750..=849 => Weight::ExtraBold,
+        _ => Weight::Black,
+    }
+}
+
+/// The app's family at `weight`.
+fn app_font(weight: iced::font::Weight) -> iced::Font {
+    let held = THEME_FONT_WEIGHTS.get().map_or(&[][..], |w| &w[0]);
     iced::Font {
-        weight: boosted_weight(iced::font::Weight::Normal, text_boost()),
+        weight: held_weight(weight, held),
         ..effective_font().to_iced_font()
+    }
+}
+
+/// A title's font: `own`, at the theme's heading weight when it sets
+/// one.
+pub(crate) fn heading_font(own: iced::Font) -> iced::Font {
+    match tk().headings.weight {
+        Some(w) => app_font(weight_of(w)),
+        None => own,
     }
 }
 
@@ -409,19 +471,13 @@ pub(crate) fn clamp_scale(raw: f32) -> f32 {
 /// labels and button rows so the weight cannot drift per site.
 /// Family follows the startup-effective pick (see [`EFFECTIVE_FONT`]).
 pub(crate) fn medium_font() -> iced::Font {
-    iced::Font {
-        weight: boosted_weight(iced::font::Weight::Medium, text_boost()),
-        ..effective_font().to_iced_font()
-    }
+    app_font(boosted_weight(iced::font::Weight::Medium, text_boost()))
 }
 
 /// Bold-weight font: same family rule as [`medium_font`] (play and
 /// shuffle pills plus the live lyric line used to pin SansSerif).
 pub(crate) fn bold_font() -> iced::Font {
-    iced::Font {
-        weight: iced::font::Weight::Bold,
-        ..effective_font().to_iced_font()
-    }
+    app_font(iced::font::Weight::Bold)
 }
 
 /// The theme's own lyrics font, fixed at startup like
@@ -432,31 +488,18 @@ pub(crate) static LYRICS_FONT: std::sync::OnceLock<FontFamily> = std::sync::Once
 /// the theme's weights. The app's own look is [`bold_font`] and
 /// [`medium_font`].
 pub(crate) fn lyric_font(active: bool) -> iced::Font {
-    use iced::font::Weight;
     let look = tk().lyrics;
-    let n = if active {
-        look.active_weight
+    let weight = if active {
+        weight_of(look.active_weight)
     } else {
-        look.weight
+        boosted_weight(weight_of(look.weight), text_boost())
     };
-    let weight = match n {
-        0..=149 => Weight::Thin,
-        150..=249 => Weight::ExtraLight,
-        250..=349 => Weight::Light,
-        350..=449 => Weight::Normal,
-        450..=549 => Weight::Medium,
-        550..=649 => Weight::Semibold,
-        650..=749 => Weight::Bold,
-        750..=849 => Weight::ExtraBold,
-        _ => Weight::Black,
+    let Some(family) = LYRICS_FONT.get() else {
+        return app_font(weight);
     };
-    let family = LYRICS_FONT.get().copied().unwrap_or_else(effective_font);
+    let held = THEME_FONT_WEIGHTS.get().map_or(&[][..], |w| &w[1]);
     iced::Font {
-        weight: if active {
-            weight
-        } else {
-            boosted_weight(weight, text_boost())
-        },
+        weight: held_weight(weight, held),
         ..family.to_iced_font()
     }
 }

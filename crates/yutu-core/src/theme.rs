@@ -401,6 +401,9 @@ pub struct Theme {
     /// Classic Winamp skin (`.wsz` file name in the themes folder) the
     /// mini player draws when this theme is active.
     pub skin: Option<String>,
+    /// Picture of the theme for its card in Settings (a file name in
+    /// the themes folder).
+    pub preview: Option<String>,
     /// Shapes, font, images, layout and player bar controls
     /// (`crate::theme_style`; defaults are the app's own look).
     pub style: crate::theme_style::ThemeStyle,
@@ -412,6 +415,7 @@ struct ThemeFile {
     base: Option<String>,
     accent_from_art: Option<bool>,
     skin: Option<String>,
+    preview: Option<String>,
     #[serde(default)]
     colors: BTreeMap<String, String>,
     shape: Option<crate::theme_style::Section>,
@@ -419,6 +423,7 @@ struct ThemeFile {
     images: Option<crate::theme_style::Section>,
     layout: Option<crate::theme_style::Section>,
     player_bar: Option<crate::theme_style::Section>,
+    now_playing: Option<crate::theme_style::Section>,
     lyrics: Option<crate::theme_style::Section>,
 }
 
@@ -674,6 +679,18 @@ pub fn parse(id: &str, text: &str, format: Format) -> Result<Theme, ThemeError> 
         }
         _ => None,
     };
+    let preview = match file.preview.map(|s| s.trim().to_string()) {
+        Some(s) if crate::theme_style::is_bare_name(&s, &crate::theme_style::IMAGE_EXTENSIONS) => {
+            Some(s)
+        }
+        Some(s) if !s.is_empty() => {
+            warnings.push(format!(
+                "preview \"{s}\" ignored (use a .png/.jpg/.webp file name in the themes folder)"
+            ));
+            None
+        }
+        _ => None,
+    };
     let mut style = crate::theme_style::parse_style(
         file.shape.as_ref(),
         file.font.as_ref(),
@@ -682,6 +699,8 @@ pub fn parse(id: &str, text: &str, format: Format) -> Result<Theme, ThemeError> 
         file.player_bar.as_ref(),
         &mut warnings,
     );
+    style.now_playing =
+        crate::theme_style::parse_now_playing(file.now_playing.as_ref(), &mut warnings);
     // Lyric colors read on the surfaces lyrics sit on, like text.
     (style.lyrics, style.lyrics_font) =
         crate::theme_style::parse_lyrics(file.lyrics.as_ref(), &mut warnings);
@@ -714,6 +733,7 @@ pub fn parse(id: &str, text: &str, format: Format) -> Result<Theme, ThemeError> 
         accent_from_art: file.accent_from_art.unwrap_or(false),
         warnings,
         skin,
+        preview,
         style,
     })
 }

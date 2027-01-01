@@ -91,8 +91,8 @@ impl AppState {
         };
         let mut body = column![
             text(self.language.nav_history())
-                .size(PAGE_TITLE)
-                .font(bold_font()),
+                .size(page_title_size())
+                .font(heading_font(bold_font())),
             head,
             // Same rules as the playlist search: compact pill at rest,
             // grows while focused.
@@ -131,7 +131,13 @@ impl AppState {
                 items.push(row);
             }
             body = body.push(
-                column![text(header).size(SECTION_TITLE), column(items).spacing(2),].spacing(6),
+                column![
+                    text(header)
+                        .size(section_title_size())
+                        .font(heading_font(body_font())),
+                    column(items).spacing(2),
+                ]
+                .spacing(6),
             );
         }
         if total > shown {
@@ -1303,7 +1309,17 @@ impl AppState {
         let title_size: f32 = if tight { 13.0 } else { 14.0 };
         // Tight bars give the title a bit more than the transport (whose
         // buttons still fit), and the right group only its buttons.
-        let (left_part, center_part) = if tight { (5, 4) } else { (2, 3) };
+        use yutu_core::theme_style::{BarItem, SeekPos};
+        let bar = &self.active_theme().style.player_bar;
+        // The song in the middle: equal sides, so it sits centered.
+        let song_centered = bar.center.contains(&BarItem::Title);
+        let (left_part, center_part, right_part) = if song_centered {
+            (4, 5, 4)
+        } else if tight {
+            (5, 4, 2)
+        } else {
+            (2, 3, 2)
+        };
         let transport_gap = if tight { 4.0 } else { 6.0 };
         let pad_side = if tight { 6 } else { 8 };
         let pad_play = if tight { 8 } else { 10 };
@@ -1393,8 +1409,6 @@ impl AppState {
             let budget = (((ww - MINI_INFO_CHROME) / 7.0) as usize).clamp(12, 80);
             // The theme's player bar picks which controls show here too
             // (this stacked bar keeps its own order).
-            use yutu_core::theme_style::BarItem;
-            let bar = &self.active_theme().style.player_bar;
             fn keep_if<'a>(on: bool, el: iced::Element<'a, Message>) -> iced::Element<'a, Message> {
                 if on {
                     el
@@ -1458,10 +1472,7 @@ impl AppState {
                     )
                 ),
                 self.key_hint(
-                    button(ctrl_box(self.play_glyph(18.0, tk().on_play_button)))
-                        .style(play_button_style)
-                        .on_press(Message::TogglePause)
-                        .padding(8),
+                    self.bar_play_button(bar.plain_play, 8),
                     KeyAction::PlayPause,
                 ),
                 keep(
@@ -1528,16 +1539,25 @@ impl AppState {
         // The theme's three groups (`[player_bar]`; the default is the
         // classic art + title + like / transport / volume + mini +
         // lyrics). Every control is one the app already has.
-        use yutu_core::theme_style::BarItem;
-        let bar = &self.active_theme().style.player_bar;
         // A theme's groups fit their share of the bar: past it, the
         // last controls drop (never play, the art or the title), so a
         // busy bar never clips on a small window. The default bar keeps
         // its own tuned squeeze instead.
-        let portions = (left_part + center_part + 2) as f32;
+        let portions = (left_part + center_part + right_part) as f32;
         let inner = (ww - window_pad_x() - 20.0 - 2.0 * main_gap).max(0.0);
         let button_w = 44.0;
+        let time_label = format!("{} / {}", fmt_time(shown_pos), fmt_time(duration));
+        // Steady while the position counts up.
+        let time_w = body_text_width(
+            &format!("{0} / {0}", fmt_time(duration.max(shown_pos))),
+            TIME_ITEM_SIZE,
+        ) + 4.0;
+        let item_w = |i: BarItem| match i {
+            BarItem::Time => time_w,
+            i => bar_item_width(i, art_size),
+        };
         let est = |i: BarItem| match i {
+            BarItem::Time => time_w + 8.0,
             BarItem::Art => art_size + 8.0,
             BarItem::Title => 90.0,
             _ => button_w,
@@ -1562,16 +1582,13 @@ impl AppState {
         };
         let kept_left = fit(&bar.left, left_part as f32);
         let kept_center = fit(&bar.center, center_part as f32);
-        let kept_right = fit(&bar.right, 2.0);
+        let kept_right = fit(&bar.right, right_part as f32);
         // The right group never shrinks below its buttons: past its share
         // it takes its natural width and the other two split the rest.
-        let right_natural = kept_right
-            .iter()
-            .map(|i| bar_item_width(*i, art_size))
-            .sum::<f32>()
+        let right_natural = kept_right.iter().map(|i| item_w(*i)).sum::<f32>()
             + 8.0 * kept_right.len().saturating_sub(1) as f32;
-        let right_share = inner * 2.0 / portions;
-        let right_fixed = tight || right_natural > right_share;
+        let right_share = inner * right_part as f32 / portions;
+        let right_fixed = (tight && !song_centered) || right_natural > right_share;
         let left_w = if right_fixed {
             (inner - right_natural).max(0.0) * left_part as f32 / (left_part + center_part) as f32
         } else {
@@ -1579,19 +1596,44 @@ impl AppState {
         };
         // The title and artist get one line each, cut with "…" to the
         // room the other left items leave (never wrapped into a tower).
-        let left_others: Vec<BarItem> = kept_left
+        // In another group it takes its text's own width, so the group
+        // stays together.
+        let (title_group, title_room) = if kept_center.contains(&BarItem::Title) {
+            (&kept_center, left_w * center_part as f32 / left_part as f32)
+        } else if kept_right.contains(&BarItem::Title) {
+            (&kept_right, right_share)
+        } else {
+            (&kept_left, left_w)
+        };
+        let title_others: Vec<BarItem> = title_group
             .iter()
             .copied()
             .filter(|i| *i != BarItem::Title)
             .collect();
-        let title_w = (left_w
-            - left_others
-                .iter()
-                .map(|i| bar_item_width(*i, art_size))
-                .sum::<f32>()
-            - 8.0 * left_others.len() as f32
+        let card_pad = if bar.song_card {
+            2.0 * SONG_CARD_PAD
+        } else {
+            0.0
+        };
+        let title_w = (title_room
+            - title_others.iter().map(|i| item_w(*i)).sum::<f32>()
+            - 8.0 * title_others.len() as f32
+            - card_pad
             - 4.0)
             .max(24.0);
+        let title_fills = kept_left.contains(&BarItem::Title) && !bar.song_card;
+        let title_len = if title_fills {
+            Fill
+        } else {
+            let own =
+                body_text_width(&title, title_size).max(button_text_width(&artist, 12.0)) + 4.0;
+            iced::Length::Fixed(own.min(title_w))
+        };
+        let title_align = if bar.song_card {
+            iced::alignment::Horizontal::Center
+        } else {
+            iced::alignment::Horizontal::Left
+        };
         let mut like_slot = Some(like_button);
         let mut shuffle_slot = Some(shuffle_button);
         let mut item = |it: BarItem| -> Option<iced::Element<'_, Message>> {
@@ -1626,13 +1668,21 @@ impl AppState {
                         text(fit_lines(&title, title_w, title_size, 1))
                             .size(title_size)
                             .width(Fill)
+                            .align_x(title_align)
                             .wrapping(Wrapping::None),
                         artist_el,
                     ]
                     .spacing(1)
-                    .width(Fill)
+                    .align_x(title_align)
+                    .width(title_len)
                     .into()
                 }
+                BarItem::Time => text(time_label.clone())
+                    .size(TIME_ITEM_SIZE)
+                    .color(tk().text_muted)
+                    .wrapping(Wrapping::None)
+                    .width(iced::Length::Fixed(time_w))
+                    .into(),
                 BarItem::Like => like_slot.take()?,
                 BarItem::Shuffle => shuffle_slot.take()?,
                 BarItem::Prev => button(ctrl_box(btn_icon("skip-back", 18.0, tk().text)))
@@ -1640,11 +1690,7 @@ impl AppState {
                     .on_press(Message::Prev)
                     .padding(pad_side)
                     .into(),
-                BarItem::Play => button(ctrl_box(self.play_glyph(18.0, tk().on_play_button)))
-                    .style(play_button_style)
-                    .on_press(Message::TogglePause)
-                    .padding(pad_play)
-                    .into(),
+                BarItem::Play => self.bar_play_button(bar.plain_play, pad_play).into(),
                 BarItem::Next => button(ctrl_box(btn_icon("skip-forward", 18.0, tk().text)))
                     .style(icon_hover)
                     .on_press(Message::Next)
@@ -1730,7 +1776,45 @@ impl AppState {
             })
         };
         let mut group = |items: &[BarItem]| -> Vec<iced::Element<'_, Message>> {
-            items.iter().filter_map(|i| item(*i)).collect()
+            let of_song = |i: &BarItem| matches!(i, BarItem::Art | BarItem::Title | BarItem::Like);
+            // `song = "card"`: the song's own items, side by side on
+            // one tinted card.
+            let card = bar.song_card && items.contains(&BarItem::Title);
+            let mut out: Vec<iced::Element<'_, Message>> = Vec::new();
+            let mut song: Vec<iced::Element<'_, Message>> = Vec::new();
+            let mut at = None;
+            for i in items {
+                let Some(el) = item(*i) else { continue };
+                if card && of_song(i) {
+                    at.get_or_insert(out.len());
+                    song.push(el);
+                } else {
+                    out.push(el);
+                }
+            }
+            if let Some(at) = at {
+                // The cover meets the card's edge.
+                let left = if items.iter().find(|i| of_song(i)) == Some(&BarItem::Art) {
+                    0.0
+                } else {
+                    SONG_CARD_PAD
+                };
+                let row = iced::widget::Row::with_children(song)
+                    .spacing(8)
+                    .align_y(iced::alignment::Vertical::Center);
+                out.insert(
+                    at,
+                    container(row)
+                        .style(song_card_bg)
+                        .padding(iced::Padding {
+                            left,
+                            right: SONG_CARD_PAD,
+                            ..iced::Padding::ZERO
+                        })
+                        .into(),
+                );
+            }
+            out
         };
         let left_items = group(&kept_left);
         let center_items = group(&kept_center);
@@ -1746,8 +1830,7 @@ impl AppState {
         };
         // `seek = "top"`: one bar across the whole player, above the
         // groups (the center group then holds only its controls).
-        let seek_on_top = bar.seek == yutu_core::theme_style::SeekPos::Top;
-        if seek_on_top {
+        if bar.seek == SeekPos::Top {
             bar_col = bar_col.push(seek_row());
         }
         let mut center_col = column![iced::widget::Row::with_children(center_items)
@@ -1756,25 +1839,32 @@ impl AppState {
         .spacing(2)
         .align_x(iced::alignment::Horizontal::Center)
         .width(iced::Length::FillPortion(center_part));
-        if !seek_on_top {
+        if bar.seek == SeekPos::Center {
             center_col = center_col.push(seek_row());
         }
         let left_row = iced::widget::Row::with_children(left_items)
             .spacing(8)
             .align_y(iced::alignment::Vertical::Center);
         // Right-click on the song side opens the song menu.
-        let song_side = bar.left.contains(&BarItem::Title) || bar.left.contains(&BarItem::Art);
+        let holds_song = |g: &[BarItem]| g.contains(&BarItem::Title) || g.contains(&BarItem::Art);
+        let center_boxed: iced::Element<'_, Message> = match &current {
+            Some(t) if holds_song(&bar.center) => mouse_area(center_col)
+                .on_right_press(Message::OpenContext(t.id.clone()))
+                .into(),
+            _ => center_col.into(),
+        };
+        let song_side = holds_song(&bar.left);
         let left_boxed: iced::Element<'_, Message> = match &current {
             Some(t) if song_side => mouse_area(left_row)
                 .on_right_press(Message::OpenContext(t.id.clone()))
                 .into(),
             _ => left_row.into(),
         };
-        container(
+        let content = container(
             bar_col.push(
                 row![
                     container(left_boxed).width(iced::Length::FillPortion(left_part)),
-                    center_col,
+                    center_boxed,
                     // Right-aligned group: its share of the bar, or its
                     // buttons' own width once the share is too small.
                     container(
@@ -1786,16 +1876,45 @@ impl AppState {
                     .width(if right_fixed {
                         iced::Length::Fixed(right_natural)
                     } else {
-                        iced::Length::FillPortion(2)
+                        iced::Length::FillPortion(right_part)
                     }),
                 ]
                 .spacing(main_gap)
                 .align_y(iced::alignment::Vertical::Center),
             ),
         )
+        .padding(10);
+        if bar.seek != SeekPos::Edge {
+            return content.style(player_bg).into();
+        }
+        // `seek = "edge"`: the line replaces the bar's top padding.
+        container(column![
+            seek_bar::edge_bar(shown_pos as f32, slider_max as f32),
+            content.padding(iced::Padding {
+                top: 0.0,
+                ..iced::Padding::new(10.0)
+            }),
+        ])
         .style(player_bg)
-        .padding(10)
         .into()
+    }
+
+    /// The bar's play button: the theme's filled circle, or a bare
+    /// larger glyph in the same box (`play = "plain"`).
+    fn bar_play_button(&self, plain: bool, pad: u16) -> iced::widget::Button<'static, Message> {
+        use iced::widget::{button, container};
+        let button = if plain {
+            let glyph =
+                container(self.play_glyph(24.0, tk().text)).center(iced::Length::Fixed(24.0));
+            button(glyph)
+                .style(icon_hover)
+                .padding(pad.saturating_sub(3))
+        } else {
+            button(ctrl_box(self.play_glyph(18.0, tk().on_play_button)))
+                .style(play_button_style)
+                .padding(pad)
+        };
+        button.on_press(Message::TogglePause)
     }
 
     /// Highlighted verse index into the VISIBLE (non-empty) synced
@@ -2394,6 +2513,13 @@ impl AppState {
                 // follow geometry can never disagree with it.
                 let at = self.lyric_cursor_at(id);
                 let focus = self.verse_focus(id, at);
+                // Sung lines a theme hides, and its blur, are for a page
+                // that follows the song: read freely, all lines show.
+                let following = fade_top.is_some() && self.lyrics_follow;
+                let hides_sung = tk()
+                    .lyrics
+                    .sung_opacity
+                    .is_some_and(|o| o < yutu_core::theme_style::LyricsLook::MIN_OPACITY);
                 let mut rows: Vec<iced::Element<'_, Message>> = Vec::new();
                 let mut vi = 0usize;
                 // Modeled row top (same sums as `lyric_center_y`).
@@ -2442,7 +2568,12 @@ impl AppState {
                         continue;
                     }
                     let distance = vi as f32 - focus;
-                    let (size, alpha, bold) = crate::mini_player::verse_style(distance);
+                    let (size, alpha, bold) =
+                        crate::mini_player::verse_style(if hides_sung && !following {
+                            distance.abs()
+                        } else {
+                            distance
+                        });
                     let size = size * self.lyric_text_scale();
                     let row_h = self.lyric_row_h_at(
                         &l.text,
@@ -2463,6 +2594,12 @@ impl AppState {
                     // keeps its words per row while it grows or shrinks.
                     let broken = self.lyric_verse_lines(&l.text, col_w);
                     let color = lyric_color(distance).scale_alpha(alpha);
+                    let blur = if following && !is_current {
+                        crate::blur_text::line_blur(distance)
+                    } else {
+                        0.0
+                    };
+                    let color = crate::blur_text::copy_color(color, blur);
                     // Heavier than body text in this bigger view: the
                     // current line bold, the rest medium.
                     let font = lyric_font(bold);
@@ -2510,6 +2647,7 @@ impl AppState {
                         romaji_levels,
                         align,
                     );
+                    let verse = crate::blur_text::blurred(verse, blur);
                     // Id'd wrapper: the drawer follow measures the live
                     // row through it (exact wrap, no estimate).
                     let row_el: iced::Element<'_, Message> = container(
@@ -2876,10 +3014,11 @@ impl AppState {
         ]
         .spacing(8)
         .align_x(iced::alignment::Horizontal::Center);
-        let hero: iced::Element<'_, Message> = column![face, titles]
-            .spacing(8)
-            .align_x(iced::alignment::Horizontal::Center)
-            .into();
+        let hero: iced::Element<'_, Message> =
+            column![face, self.np_shows_info().then_some(titles)]
+                .spacing(8)
+                .align_x(iced::alignment::Horizontal::Center)
+                .into();
         // Sticky compact header once the lyrics scroll past 200px.
         // Sticky reuses the already-fetched 300px hero key on purpose
         // (zero marginal fetch), even though other 40px rows use raw.
@@ -2982,6 +3121,13 @@ impl AppState {
                         })
                         .into(),
                 )
+            };
+            let tab_body: iced::Element<'_, Message> = if self.np_tabs_below() {
+                column![container(tab_body).height(Fill), self.np_tab_strip()]
+                    .spacing(12)
+                    .into()
+            } else {
+                tab_body
             };
             let lyrics_col = container(tab_body)
                 .width(iced::Length::Fixed(if lyrics_tab {
@@ -3758,11 +3904,12 @@ impl AppState {
                 };
                 column![
                     text(self.language.made_for_you())
-                        .size(PAGE_TITLE)
-                        .font(bold_font()),
+                        .size(page_title_size())
+                        .font(heading_font(bold_font())),
                     row![
                         text(self.language.weekly_mix())
-                            .size(SECTION_TITLE)
+                            .size(section_title_size())
+                            .font(heading_font(body_font()))
                             .width(Fill),
                         self.play_pill(Message::PlayWeeklyMix),
                     ]
@@ -3770,7 +3917,8 @@ impl AppState {
                     weekly_section,
                     row![
                         text(self.language.forgotten())
-                            .size(SECTION_TITLE)
+                            .size(section_title_size())
+                            .font(heading_font(body_font()))
                             .width(Fill),
                         self.play_pill(Message::PlayForgotten),
                     ]
@@ -4290,7 +4438,9 @@ impl AppState {
                 let stepper = self.lyrics_provider_stepper(id, false);
                 let content = self.lyrics_content(id, self.content_width());
                 column![
-                    text(title).size(PAGE_TITLE).font(bold_font()),
+                    text(title)
+                        .size(page_title_size())
+                        .font(heading_font(bold_font())),
                     row![
                         self.play_pill(Message::PlayNow(id.clone())),
                         self.mix_pill(
@@ -5270,6 +5420,10 @@ impl AppState {
         if live_backdrop().is_some() {
             return None;
         }
+        let opacity = PAGE_BACKDROP_OPACITY * tk().glow;
+        if opacity <= 0.0 {
+            return None;
+        }
         let handle = self.page_backdrop_handle()?;
         let scroll = self.scroll_offsets.get("body").copied().unwrap_or(0.0);
         if scroll >= PAGE_BACKDROP_H {
@@ -5278,29 +5432,19 @@ impl AppState {
         let mut layers: Vec<iced::Element<'_, Message>> = vec![image(handle)
             .content_fit(iced::ContentFit::Cover)
             .filter_method(image::FilterMethod::Linear)
-            .opacity(PAGE_BACKDROP_OPACITY)
+            .opacity(opacity)
             .width(Fill)
             .height(Fill)
             .into()];
         // The lava lamp blobs drift over the glow (`lava.rs`).
         if let Some(lava) = self.page_lava() {
-            layers.extend(lava.layers(
-                self.lava_t,
-                self.window_w(),
-                PAGE_BACKDROP_H,
-                PAGE_BACKDROP_OPACITY,
-            ));
+            layers.extend(lava.layers(self.lava_t, self.window_w(), PAGE_BACKDROP_H, opacity));
         }
         layers.push(
             container(Space::new())
                 .style(page_backdrop_veil({
                     let p = &self.active_theme().palette;
-                    backdrop_veil_floor(
-                        self.page_backdrop_tone(),
-                        p.text,
-                        p.window,
-                        PAGE_BACKDROP_OPACITY,
-                    )
+                    backdrop_veil_floor(self.page_backdrop_tone(), p.text, p.window, opacity)
                 }))
                 .width(Fill)
                 .height(Fill)
@@ -5331,11 +5475,12 @@ impl AppState {
         // menu always show).
         // Two columns: the tabs sit at the top right, before the
         // buttons (stacked, they stay between the hero and the body).
-        let header_tabs: iced::Element<'_, Message> = if self.drawer_open && self.np_two_col() {
-            container(self.np_tab_bar()).padding([0, 8]).into()
-        } else {
-            Space::new().into()
-        };
+        let header_tabs: iced::Element<'_, Message> =
+            if self.drawer_open && self.np_two_col() && !self.np_tabs_below() {
+                container(self.np_tab_bar()).padding([0, 8]).into()
+            } else {
+                Space::new().into()
+            };
         let right_pad = |right: f32| iced::Padding {
             right,
             ..iced::Padding::ZERO
@@ -5388,6 +5533,8 @@ impl AppState {
         .width(Fill)
         .height(Fill);
         let blur = self.queue.current().and_then(|t| self.track_blur(t));
+        // The app's own strength, or the theme's.
+        let backdrop = tk().now_playing.backdrop;
         let has_glow = blur.is_some();
         // Fixed five slots (surface, glow, blobs, veil, content): a
         // changing layer count would rebuild the content and reset the
@@ -5397,7 +5544,7 @@ impl AppState {
                 image(handle)
                     .content_fit(iced::ContentFit::Cover)
                     .filter_method(image::FilterMethod::Linear)
-                    .opacity(NP_BACKDROP_OPACITY)
+                    .opacity(backdrop)
                     .border_radius(self.np_sheet_r())
                     .width(Fill)
                     .height(Fill)
@@ -5406,7 +5553,7 @@ impl AppState {
                     .style(np_backdrop_veil(self.np_sheet_r(), {
                         let p = &self.active_theme().palette;
                         let tones = self.queue.current().and_then(|t| self.track_blur_tone(t));
-                        backdrop_veil_floor(tones, p.text, p.surface, NP_BACKDROP_OPACITY)
+                        backdrop_veil_floor(tones, p.text, p.surface, backdrop)
                     }))
                     .width(Fill)
                     .height(Fill)
@@ -5421,15 +5568,10 @@ impl AppState {
                 let t = self.lava_t;
                 let inset = 0.3 * tk().shape.card;
                 container(iced::widget::responsive(move |size| {
-                    Stack::with_children(lava.layers(
-                        t,
-                        size.width,
-                        size.height,
-                        NP_BACKDROP_OPACITY,
-                    ))
-                    .width(Fill)
-                    .height(Fill)
-                    .into()
+                    Stack::with_children(lava.layers(t, size.width, size.height, backdrop))
+                        .width(Fill)
+                        .height(Fill)
+                        .into()
                 }))
                 .padding(inset)
                 .clip(true)
@@ -5648,6 +5790,11 @@ pub(crate) fn volume_card_width() -> f32 {
     (widest.max(VOLUME_CARD_MIN_CONTENT_W) + 2.0 * 6.0).ceil()
 }
 
+/// Text size of the bar's `time` item.
+const TIME_ITEM_SIZE: f32 = 12.0;
+/// Side padding of the song card in the player bar.
+const SONG_CARD_PAD: f32 = 8.0;
+
 /// Laid-out width of one player bar item beside the title (the title
 /// fills the rest): art, the heart + menu pair, or one icon button.
 fn bar_item_width(item: yutu_core::theme_style::BarItem, art_size: f32) -> f32 {
@@ -5656,7 +5803,7 @@ fn bar_item_width(item: yutu_core::theme_style::BarItem, art_size: f32) -> f32 {
         BarItem::Art => art_size,
         // Heart and menu: two 30px buttons, 2px apart.
         BarItem::Like => 62.0,
-        BarItem::Title => 0.0,
+        BarItem::Title | BarItem::Time => 0.0,
         BarItem::Play => 38.0,
         // `ctrl_box` (18px) plus 7px padding per side.
         _ => 32.0,

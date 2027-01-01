@@ -55,6 +55,8 @@ const AVATAR: f32 = 32.0;
 const COMMENT_PITCH: f32 = 96.0;
 /// Tab bar height (label row plus the selection line).
 pub(crate) const NP_TAB_BAR_H: f32 = 36.0;
+/// Height of the tab strip under the lyrics column.
+const NP_TAB_STRIP_H: f32 = 30.0;
 /// Up next list padding (top and bottom).
 const NP_UP_NEXT_PAD: f32 = 8.0;
 /// Room above the Autoplay switch heading the autoplay tail.
@@ -472,12 +474,7 @@ impl AppState {
             .np_tabs_shown()
             .into_iter()
             .map(|tab| {
-                let label = match tab {
-                    NpTab::UpNext => self.language.np_tab_up_next(),
-                    NpTab::Lyrics => self.language.np_tab_lyrics(),
-                    NpTab::Comments => self.language.np_tab_comments(),
-                    NpTab::Related => self.language.np_tab_related(),
-                };
+                let label = self.np_tab_label(tab);
                 let selected = self.np_tabs.tab == tab && !self.np_tabs.hidden;
                 let enabled = tab != NpTab::Comments || self.np_tabs.comments_available();
                 let color = faded(
@@ -530,6 +527,68 @@ impl AppState {
         container(row(tabs).spacing(8).height(Fill))
             .height(iced::Length::Fixed(NP_TAB_BAR_H))
             .into()
+    }
+
+    /// The tabs as one strip of equal segments under the lyrics column
+    /// (`now_playing.tabs = "bottom"`).
+    pub(crate) fn np_tab_strip(&self) -> iced::Element<'_, Message> {
+        use iced::widget::{button, container, row, text};
+        use iced::Fill;
+        let radius = tk().shape.menu.min(8.0);
+        let tabs: Vec<iced::Element<'_, Message>> = self
+            .np_tabs_shown()
+            .into_iter()
+            .map(|tab| {
+                let selected = self.np_tabs.tab == tab;
+                let enabled = tab != NpTab::Comments || self.np_tabs.comments_available();
+                let color = if !enabled {
+                    tk().text_disabled
+                } else if selected {
+                    tk().text
+                } else {
+                    tk().text_muted
+                };
+                button(
+                    container(
+                        text(self.np_tab_label(tab))
+                            .size(13)
+                            .font(medium_font())
+                            .color(color)
+                            .wrapping(iced::widget::text::Wrapping::None),
+                    )
+                    .center(Fill)
+                    .clip(true),
+                )
+                .style(move |_, _| iced::widget::button::Style {
+                    background: selected.then(|| tk().text.scale_alpha(0.18).into()),
+                    border: iced::Border::default().rounded(radius),
+                    ..Default::default()
+                })
+                .padding(0)
+                .width(Fill)
+                .height(Fill)
+                .on_press_maybe(enabled.then_some(Message::NpTabs(NpTabsMsg::Click(tab))))
+                .into()
+            })
+            .collect();
+        container(row(tabs).height(Fill))
+            .style(move |_: &iced::Theme| iced::widget::container::Style {
+                background: Some(tk().text.scale_alpha(0.1).into()),
+                border: iced::Border::default().rounded(radius),
+                ..Default::default()
+            })
+            .width(Fill)
+            .height(iced::Length::Fixed(NP_TAB_STRIP_H))
+            .into()
+    }
+
+    fn np_tab_label(&self, tab: NpTab) -> String {
+        match tab {
+            NpTab::UpNext => self.language.np_tab_up_next(),
+            NpTab::Lyrics => self.language.np_tab_lyrics(),
+            NpTab::Comments => self.language.np_tab_comments(),
+            NpTab::Related => self.language.np_tab_related(),
+        }
     }
 
     /// Body of the open tab when it is not Lyrics, `col_w` wide.
@@ -971,7 +1030,12 @@ impl AppState {
                         .into(),
                 );
             }
-            title_col.push(text(shelf.title.clone()).size(SECTION_TITLE).into());
+            title_col.push(
+                text(shelf.title.clone())
+                    .size(section_title_size())
+                    .font(heading_font(body_font()))
+                    .into(),
+            );
             let title: iced::Element<'_, Message> = match &shelf.thumbnail_url {
                 Some(url) => row![
                     self.artist_art(Some(url.as_str()), 40.0),

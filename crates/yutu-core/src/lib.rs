@@ -89,6 +89,7 @@ pub mod server_library;
 pub use server_library::{fetch_server_library, ServerLibrary};
 pub mod share;
 pub mod sign_in_window;
+pub mod skin_museum;
 pub mod song_match;
 pub mod stream;
 #[cfg(all(test, unix))]

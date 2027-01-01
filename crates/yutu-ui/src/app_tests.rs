@@ -10653,6 +10653,24 @@ fn layout_snapshots() {
             // Theme under test (`YUTU_SNAPSHOT_THEME=light`, any id).
             if let Ok(theme) = std::env::var("YUTU_SNAPSHOT_THEME") {
                 let _ = s.update(Message::ThemeSelected(theme));
+                // Its fonts, as the next launch would load them (one
+                // theme per run: fonts are fixed for the process).
+                if crate::fonts::THEME_FONT_WEIGHTS.get().is_none() {
+                    let prefs = crate::theme_assets::font_prefs(
+                        &s.active_theme().style,
+                        &themes_dir(&s.library_path),
+                    );
+                    let (family, files) = crate::theme_assets::use_startup_fonts(prefs);
+                    if let Some(family) = family {
+                        let _ = crate::fonts::EFFECTIVE_FONT.set(family);
+                    }
+                    let mut system = iced::advanced::graphics::text::font_system()
+                        .write()
+                        .unwrap();
+                    for file in files {
+                        system.load_font(std::borrow::Cow::Borrowed(file));
+                    }
+                }
             }
             // UI language under test (`YUTU_SNAPSHOT_LANG=de`, any code).
             if let Ok(lang) = std::env::var("YUTU_SNAPSHOT_LANG") {
@@ -11683,7 +11701,7 @@ fn layout_snapshots() {
             }
             let settings = iced::Settings {
                 fonts: crate::fonts::bundled_fonts(),
-                default_font: iced::Font::with_name("Adwaita Sans"),
+                default_font: crate::fonts::body_font(),
                 ..iced::Settings::default()
             };
             let theme = s.theme();
@@ -13492,7 +13510,7 @@ fn lyric_probe_measures_live_layout_in_short_window() {
     let estimate = s.lyrics_target;
     let settings = iced::Settings {
         fonts: crate::fonts::bundled_fonts(),
-        default_font: iced::Font::with_name("Adwaita Sans"),
+        default_font: crate::fonts::body_font(),
         ..iced::Settings::default()
     };
     let mut sim = iced_test::Simulator::with_size(settings, iced::Size::new(w, h), s.view());
@@ -13566,7 +13584,7 @@ fn never_bounces_at(w: f32, h: f32, text: &str, from: u64) {
         .synced = synced;
     let settings = iced::Settings {
         fonts: crate::fonts::bundled_fonts(),
-        default_font: iced::Font::with_name("Adwaita Sans"),
+        default_font: crate::fonts::body_font(),
         ..iced::Settings::default()
     };
     let measure = |s: &AppState| -> Option<LyricRowGeom> {
@@ -15528,7 +15546,7 @@ fn mini_player_snapshots() {
         }
         let settings = iced::Settings {
             fonts: crate::fonts::bundled_fonts(),
-            default_font: iced::Font::with_name("Adwaita Sans"),
+            default_font: crate::fonts::body_font(),
             ..iced::Settings::default()
         };
         let theme = s.theme_for(id);
@@ -16694,6 +16712,7 @@ fn store_themes(n: usize) -> Vec<yutu_core::better_lyrics_theme::StoreTheme> {
             id: format!("theme-{i}"),
             title: format!("Lyrics theme {i}"),
             creators: "Author".into(),
+            image: None,
         })
         .collect()
 }
@@ -16734,6 +16753,7 @@ fn better_lyrics_import_is_saved_and_selected() {
         id: "better-lyrics-theme-1".into(),
         toml: format!("name = \"One\"\n[colors]\naccent = \"{accent}\"\n"),
         files: vec![AssetFile {
+            folder: None,
             name: file.into(),
             bytes: vec![1, 2, 3],
         }],
@@ -17092,20 +17112,37 @@ fn backdrop_veil_thickens_over_bright_art_only() {
         .unwrap()
         .palette;
     let pale = Some((Rgba::rgb(0xEE, 0xEA, 0xF2), Rgba::rgb(0xD0, 0xCC, 0xD8)));
-    let floor = backdrop_veil_floor(pale, mocha.text, mocha.surface, NP_BACKDROP_OPACITY);
+    let floor = backdrop_veil_floor(
+        pale,
+        mocha.text,
+        mocha.surface,
+        Tokens::DARK.now_playing.backdrop,
+    );
     assert!(
         floor > 0.25,
         "pale cover needs more veil than the design's top: {floor}"
     );
     let dim = Some((Rgba::rgb(0x40, 0x20, 0x30), Rgba::rgb(0x10, 0x08, 0x10)));
     assert_eq!(
-        backdrop_veil_floor(dim, mocha.text, mocha.surface, NP_BACKDROP_OPACITY),
+        backdrop_veil_floor(
+            dim,
+            mocha.text,
+            mocha.surface,
+            Tokens::DARK.now_playing.backdrop
+        ),
         0.0
     );
     // Light themes guard against the dark areas instead.
     let p = Palette::LIGHT;
     let dark_art = Some((Rgba::rgb(0x60, 0x50, 0x50), Rgba::rgb(0x10, 0x10, 0x10)));
-    assert!(backdrop_veil_floor(dark_art, p.text, p.surface, NP_BACKDROP_OPACITY) > 0.25);
+    assert!(
+        backdrop_veil_floor(
+            dark_art,
+            p.text,
+            p.surface,
+            Tokens::DARK.now_playing.backdrop
+        ) > 0.25
+    );
     assert_eq!(backdrop_veil_floor(None, p.text, p.surface, 0.7), 0.0);
 }
 
@@ -20486,7 +20523,7 @@ fn button_and_menu_labels_fit_in_every_language() {
                 }
                 let settings = iced::Settings {
                     fonts: crate::fonts::bundled_fonts(),
-                    default_font: iced::Font::with_name("Adwaita Sans"),
+                    default_font: crate::fonts::body_font(),
                     ..iced::Settings::default()
                 };
                 let mut sim = iced_test::Simulator::with_size(settings, size, s.view());

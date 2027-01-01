@@ -461,6 +461,8 @@ pub(crate) const NP_TAB_EDGE: f32 = 8.0;
 /// heart at scale 1 (grows with the scale): the cover never pushes
 /// them out of a short body.
 pub(crate) const NP_HERO_TEXT_H: f32 = 200.0;
+/// The same without the song text (`now_playing.info = false`).
+pub(crate) const NP_HERO_BARE_H: f32 = 72.0;
 /// Two-column Now Playing grows past this content size (hero + gap +
 /// full 640px lyrics column wide, art + titles + room tall) ...
 pub(crate) const NP_SCALE_BASE_W: f32 = 1000.0;
@@ -477,8 +479,6 @@ pub(crate) const BLUR_PREFETCH_PER_TICK: usize = 4;
 /// Collection page backdrop band height and cover strength.
 pub(crate) const PAGE_BACKDROP_H: f32 = 460.0;
 pub(crate) const PAGE_BACKDROP_OPACITY: f32 = 0.65;
-/// How strongly the stretched cover shows through the sheet.
-pub(crate) const NP_BACKDROP_OPACITY: f32 = 0.7;
 /// Stacked player: horizontal chrome beside the title (art, padding,
 /// heart, menu, cast, mini player and Now Playing buttons).
 pub(crate) const MINI_INFO_CHROME: f32 = 272.0;
@@ -574,6 +574,17 @@ pub(crate) fn with_row_title_budget<T>(width: f32, build: impl FnOnce() -> T) ->
 pub(crate) const PAGE_TITLE: f32 = 28.0;
 /// Title of a section or shelf inside a page.
 pub(crate) const SECTION_TITLE: f32 = 18.0;
+
+/// [`SECTION_TITLE`] at the theme's heading size.
+pub(crate) fn section_title_size() -> f32 {
+    SECTION_TITLE * tk().headings.scale
+}
+
+/// [`PAGE_TITLE`] at the theme's heading size: already big, so it
+/// follows at half the rate.
+pub(crate) fn page_title_size() -> f32 {
+    PAGE_TITLE * (1.0 + (tk().headings.scale - 1.0) * 0.5)
+}
 
 /// Center body padding (each side), see `center_view`.
 pub(crate) const BODY_PAD_X: f32 = 20.0;
@@ -844,7 +855,11 @@ impl AppState {
     /// ([`Self::np_art_cover_size`]) on `np_panel`.
     pub(crate) fn np_art_size(&self) -> f32 {
         let t = self.np_cover_t();
-        let open = self.np_art_open_size();
+        // The theme's cover size; its column stays as wide.
+        let open = match tk().now_playing.cover {
+            Some(most) if self.np_two_col() => self.np_art_open_size().min(most),
+            _ => self.np_art_open_size(),
+        };
         if t <= 0.0 {
             return open;
         }
@@ -854,6 +869,31 @@ impl AppState {
     /// 0 with the tab panel open, 1 cover only, eased in between.
     pub(crate) fn np_cover_t(&self) -> f32 {
         ease_in_out(1.0 - self.np_panel.clamp(0.0, 1.0))
+    }
+
+    /// Song text under the two-column cover: always in fullscreen, where
+    /// no player bar names the song.
+    pub(crate) fn np_shows_info(&self) -> bool {
+        tk().now_playing.info || !self.np_two_col() || self.np_fullscreen
+    }
+
+    /// Room the two-column cover leaves below it: the song text, or
+    /// just a margin where the theme hides it (glides with fullscreen).
+    fn np_hero_text_h(&self) -> f32 {
+        if tk().now_playing.info {
+            return NP_HERO_TEXT_H;
+        }
+        NP_HERO_TEXT_H + (NP_HERO_BARE_H - NP_HERO_TEXT_H) * self.np_chrome()
+    }
+
+    /// The tabs sit under the lyrics column. Fullscreen keeps them on
+    /// top (its player bar slides up over the bottom edge), and so does
+    /// a closed panel, which takes the strip along.
+    pub(crate) fn np_tabs_below(&self) -> bool {
+        tk().now_playing.tabs == yutu_core::theme_style::TabsPos::Bottom
+            && self.np_two_col()
+            && !self.np_fullscreen
+            && !self.np_tabs.hidden
     }
 
     /// Cover edge with the tab panel open: two-column fills its share
@@ -866,7 +906,7 @@ impl AppState {
         let k = self.np_scale();
         let (l, r) = self.np_art_margins();
         let by_w = self.np_width() * NP_HERO_SHARE - l - r;
-        let by_h = self.np_body_h() - NP_HERO_TEXT_H * k;
+        let by_h = self.np_body_h() - self.np_hero_text_h() * k;
         by_w.min(by_h).max(0.0)
     }
 
@@ -879,8 +919,9 @@ impl AppState {
             let by_w = self.np_width() - l - r;
             // Fullscreen also keeps the titles above the hover player
             // bar's reveal band (it would cover them).
-            let by_h =
-                self.np_body_h() - NP_HERO_TEXT_H * self.np_scale() - self.np_fs_bar_reserve();
+            let by_h = self.np_body_h()
+                - self.np_hero_text_h() * self.np_scale()
+                - self.np_fs_bar_reserve();
             return by_w.min(by_h).max(0.0);
         }
         let by_w = self.content_width() - 2.0 * HERO_ART_SHADOW_PAD;
@@ -1017,7 +1058,7 @@ impl AppState {
     /// Tab bar opacity: it fades with the top controls where it sits
     /// in the sheet header (two columns); under the cover it stays.
     pub(crate) fn np_tab_bar_alpha(&self) -> f32 {
-        if self.np_two_col() {
+        if self.np_two_col() && !self.np_tabs_below() {
             self.np_fs_top
         } else {
             1.0
@@ -1107,7 +1148,15 @@ impl AppState {
         if player_layout_mode(ww) == PlayerLayout::Minimal {
             PLAYER_ZONE_MINIMAL_H
         } else {
+            // A seek line on the bar's edge takes no row of its own.
+            let edge =
+                self.active_theme().style.player_bar.seek == yutu_core::theme_style::SeekPos::Edge;
             PLAYER_ZONE_H
+                - if edge {
+                    crate::seek_bar::SEEK_HEIGHT
+                } else {
+                    0.0
+                }
         }
     }
 

@@ -589,7 +589,8 @@ impl AppState {
             // Under the cards they get a heading, like Home's shelves.
             body = body.push((!cards.is_empty()).then(|| {
                 text(self.language.filter_songs())
-                    .size(SECTION_TITLE)
+                    .size(section_title_size())
+                    .font(heading_font(body_font()))
                     .width(iced::Fill)
             }));
             body = body.push(column(rows).spacing(2));

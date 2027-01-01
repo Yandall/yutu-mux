@@ -4,10 +4,12 @@
 //! Their themes are stylesheets for the YouTube Music web page, so an
 //! import is a conversion, like a Winamp skin's: the parts with a
 //! counterpart here (page colors, corner radii, font, background
-//! picture, player bar position, and the lyrics' size, weight, colors,
-//! opacity, side and glide) become an editable theme file. Page layout,
-//! shaders, blur, glow and per-letter animations have none and are left
-//! out.
+//! picture, player bar, Now Playing, and the lyrics' size, weight,
+//! colors, opacity, blur, side and glide) become an editable theme
+//! file. Shaders, glow and per-letter animations have none and are left
+//! out. What a stylesheet leaves alone is YouTube Music's own look, so
+//! the file starts from that: its player bar arrangement, its big bold
+//! section titles, no song text under the Now Playing cover.
 //!
 //! Rules:
 //! - [`convert`] only reads text. Requests happen in the `http` half:
@@ -35,8 +37,16 @@ const ASSET_HOSTS: [&str; 4] = [
 
 /// The lyric size their stylesheets start from (`3rem`).
 const THEIR_LYRIC_PX: f32 = 48.0;
+/// The weight of every lyric line there.
+const THEIR_LYRIC_WEIGHT: f32 = 700.0;
 /// The line gap their stylesheets start from (em).
 const THEIR_LINE_GAP_EM: f32 = 0.35;
+/// Their lyrics are about this much bigger than the app's: a blur
+/// shrinks along.
+const BLUR_SCALE: f32 = 0.6;
+
+/// YouTube Music's own covers.
+const THEIR_ART_RADIUS: f32 = 4.0;
 /// The page color behind see-through surfaces when a theme sets none.
 const PAGE: Rgba = Rgba::rgb(0x03, 0x03, 0x03);
 
@@ -74,7 +84,17 @@ pub struct Draft {
     shape: BTreeMap<&'static str, f32>,
     /// `[lyrics]` keys with their TOML values.
     lyrics: BTreeMap<&'static str, String>,
+    /// Weights of the lyrics, theirs when the theme sets none.
+    lyric_weights: BTreeMap<&'static str, u16>,
+    /// `[now_playing]` keys with their TOML values.
+    now_playing: BTreeMap<&'static str, String>,
     player_on_top: bool,
+    /// The play button has a fill of its own.
+    filled_play: bool,
+    /// The song sits on a card in the player bar.
+    song_card: bool,
+    /// Player bar glyphs the theme draws itself: icon name, SVG.
+    icons: Vec<(&'static str, String)>,
     /// Font families of the page and of its lyrics, in order of
     /// preference, no generic names.
     page_families: Vec<String>,
@@ -147,6 +167,100 @@ impl Reader {
             .or(rule)
     }
 
+    /// Declarations of every rule whose whole selector passes `keep`
+    /// (lowercase), values resolved, in file order.
+    fn decls_where<'a>(
+        &'a self,
+        keep: impl Fn(&str) -> bool + 'a,
+    ) -> impl Iterator<Item = (&'a str, String)> + 'a {
+        self.sheet
+            .rules
+            .iter()
+            .filter(move |r| r.selectors.iter().any(|s| keep(&s.to_ascii_lowercase())))
+            .flat_map(|r| &r.decls)
+            .filter_map(|(k, v)| Some((k.as_str(), self.sheet.resolve(v)?)))
+    }
+
+    /// Opacity of lines already sung: the ones with a current line
+    /// somewhere after them.
+    fn sung_line_opacity(&self) -> Option<f32> {
+        self.decls_where(|s| {
+            s.contains(".blyrics--line") && s.contains(":has(~") && s.contains("blyrics--active")
+        })
+        .filter(|(k, _)| *k == "opacity")
+        .filter_map(|(_, v)| v.trim().parse::<f32>().ok())
+        .last()
+    }
+
+    /// Blur of the line next to the current one: the smallest a theme
+    /// gives its lines (further ones blur more).
+    fn line_blur(&self) -> Option<f32> {
+        let native = self
+            .lyric("line focus after", "blur")
+            .or_else(|| self.lyric("line focus", "blur"))
+            .and_then(|v| {
+                v.split_whitespace()
+                    .filter_map(css::length)
+                    .find(|px| *px > 0.0)
+            });
+        let least = |px: Option<f32>, new: f32| Some(px.map_or(new, |p| p.min(new)));
+        native.or_else(|| {
+            self.rules(&[".blyrics--line"])
+                .flat_map(|r| &r.decls)
+                .filter(|(k, _)| k == "filter")
+                .filter_map(|(_, v)| {
+                    let v = self.sheet.resolve(v)?;
+                    let inner = v.split("blur(").nth(1)?.split(')').next()?.to_string();
+                    css::length(&inner).filter(|px| *px > 0.0)
+                })
+                .fold(None, least)
+        })
+    }
+
+    /// Opacity of the cover blurred over the whole player page.
+    fn backdrop_opacity(&self) -> Option<f32> {
+        self.decls_where(|s| {
+            let box_ = s
+                .trim_end_matches(":before")
+                .trim_end_matches(":after")
+                .trim_end_matches(':');
+            box_ != s
+                && css::subject(box_).first().map(String::as_str) == Some("ytmusic-player-page")
+                && !css::is_state(box_)
+        })
+        .filter(|(k, _)| *k == "opacity")
+        .filter_map(|(_, v)| v.trim().parse::<f32>().ok())
+        .filter(|v| *v > 0.0)
+        .last()
+    }
+
+    /// The SVG a theme draws in place of a player bar button's icon.
+    fn bar_icon(&self, class: &str) -> Option<String> {
+        let (mut svg, mut turned) = (None, false);
+        for (k, v) in self.decls_where(|s| {
+            s.contains("ytmusic-player-bar") && s.contains(class) && !s.contains(":hover")
+        }) {
+            match k {
+                "background" | "background-image" | "content" | "mask" | "mask-image"
+                | "-webkit-mask-image" => {
+                    svg = css::urls(&v).iter().find_map(|u| data_svg(u)).or(svg);
+                }
+                "transform" | "rotate" => turned = v.contains("180deg"),
+                _ => {}
+            }
+        }
+        let svg = svg?;
+        if !turned {
+            return Some(svg);
+        }
+        let (w, h) = svg_size(&svg)?;
+        Some(format!(
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {w} {h}\"><g transform=\"rotate(180 {} {})\">{svg}</g></svg>",
+            w / 2.0,
+            h / 2.0
+        ))
+    }
+
     /// The last value of a native `@lyrics` property.
     fn lyric(&self, section: &str, prop: &str) -> Option<String> {
         self.sheet
@@ -155,6 +269,76 @@ impl Reader {
             .rev()
             .filter(|(s, k, _)| s == section && k == prop)
             .find_map(|(_, _, v)| self.sheet.resolve(v))
+    }
+}
+
+/// The picture of a `data:image/svg+xml` address, when it is a plain
+/// drawing (no scripts, no pictures from elsewhere).
+fn data_svg(url: &str) -> Option<String> {
+    let body = url.strip_prefix("data:image/svg+xml")?;
+    let (kind, data) = body.split_once(',')?;
+    let text = if kind.to_ascii_lowercase().contains("base64") {
+        decode_base64(data.trim())?
+    } else {
+        let bytes = data.as_bytes();
+        let mut out = Vec::with_capacity(bytes.len());
+        let mut i = 0;
+        while i < bytes.len() {
+            let hex = (bytes[i] == b'%')
+                .then(|| data.get(i + 1..i + 3))
+                .flatten()
+                .and_then(|h| u8::from_str_radix(h, 16).ok());
+            out.push(hex.unwrap_or(bytes[i]));
+            i += if hex.is_some() { 3 } else { 1 };
+        }
+        String::from_utf8(out).ok()?
+    };
+    let text = text.trim();
+    let low = text.to_ascii_lowercase();
+    let plain = low.starts_with("<svg")
+        && text.len() as u64 <= crate::theme_style::MAX_ICON_BYTES / 2
+        && [
+            "<script",
+            "<image",
+            "<foreignobject",
+            "<!",
+            "<?",
+            "<use",
+            "<style",
+        ]
+        .iter()
+        .all(|t| !low.contains(t));
+    plain.then(|| text.to_string())
+}
+
+#[cfg(feature = "http")]
+fn decode_base64(data: &str) -> Option<String> {
+    use base64::Engine as _;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(data)
+        .ok()?;
+    String::from_utf8(bytes).ok()
+}
+
+/// Imports need the `http` half, which brings the decoder.
+#[cfg(not(feature = "http"))]
+fn decode_base64(_: &str) -> Option<String> {
+    None
+}
+
+/// Width and height of an SVG: its `viewBox`.
+fn svg_size(svg: &str) -> Option<(f32, f32)> {
+    let quoted = svg.split("viewBox=").nth(1)?;
+    let mark = quoted.chars().next().filter(|c| matches!(c, '"' | '\''))?;
+    let nums: Vec<f32> = quoted[1..]
+        .split(mark)
+        .next()?
+        .split([' ', ','])
+        .filter_map(|n| n.parse().ok())
+        .collect();
+    match nums[..] {
+        [_, _, w, h] if w > 0.0 && h > 0.0 => Some((w, h)),
+        _ => None,
     }
 }
 
@@ -263,11 +447,23 @@ pub fn convert(style: &str) -> Result<Draft, ConvertError> {
     convert_colors(&r, &mut d);
     convert_shape(&r, &mut d);
     convert_lyrics(&r, &mut d);
+    convert_now_playing(&r, &mut d);
+    convert_player_bar(&r, &mut d);
 
     const FONT: [&str; 1] = ["font-family"];
     let family = |v: &str| Some(families(v)).filter(|f| !f.is_empty());
-    d.page_families = r
-        .var(&["--ytmusic-standard-text-font-family"], family)
+    // A font on `*` reaches every element, whatever else is set.
+    let everywhere = r
+        .sheet
+        .rules
+        .iter()
+        .filter(|r| r.selectors.iter().any(|s| s.trim() == "*"))
+        .flat_map(|r| &r.decls)
+        .filter(|(k, _)| k == "font-family")
+        .filter_map(|(_, v)| r.sheet.resolve(v).and_then(|v| family(&v)))
+        .next_back();
+    d.page_families = everywhere
+        .or_else(|| r.var(&["--ytmusic-standard-text-font-family"], family))
         .or_else(|| r.last(&["body", "html", "ytmusic-app", ":root"], &FONT, family))
         .unwrap_or_default();
     d.lyric_families = r
@@ -301,6 +497,9 @@ pub fn convert(style: &str) -> Result<Draft, ConvertError> {
     if d.colors.is_empty()
         && d.shape.is_empty()
         && d.lyrics.is_empty()
+        && d.now_playing.is_empty()
+        && !d.song_card
+        && d.icons.is_empty()
         && d.page_families.is_empty()
         && d.lyric_families.is_empty()
         && d.background.is_none()
@@ -495,7 +694,11 @@ fn convert_shape(r: &Reader, d: &mut Draft) {
             &["ytmusic-player-bar", "#side-panel", "#guide-wrapper"],
             Shape::MAX_RADIUS,
         ),
-        ("field", &["ytmusic-search-box"], Shape::DEFAULT.field),
+        (
+            "field",
+            &["ytmusic-search-box", ".search-box"],
+            Shape::DEFAULT.field,
+        ),
         (
             "menu",
             &["ytmusic-menu-popup-renderer", "tp-yt-paper-listbox"],
@@ -507,12 +710,57 @@ fn convert_shape(r: &Reader, d: &mut Draft) {
                 "ytmusic-play-button-renderer",
                 "#play-pause-button",
                 "ytmusic-chip-cloud-chip-renderer",
+                ".ytmusic-chip-cloud-chip-renderer",
             ],
             Shape::DEFAULT.button,
         ),
     ] {
         if let Some(px) = r.last(names, &["border-radius"], css::length) {
             d.shape.insert(key, px.clamp(0.0, max).round());
+        }
+    }
+}
+
+fn convert_now_playing(r: &Reader, d: &mut Draft) {
+    let num = |v: f32| format!("{:?}", (v * 100.0).round() / 100.0);
+    // A cover held to a fixed size.
+    let cover = r.last(&["#player"], &["max-width", "max-height", "width"], |v| {
+        css::length(v).filter(|px| (200.0..=1200.0).contains(px))
+    });
+    if let Some(px) = cover {
+        d.now_playing.insert("cover", num(px));
+    }
+    if let Some(v) = r.backdrop_opacity() {
+        d.now_playing.insert("backdrop", num(v.clamp(0.0, 1.0)));
+    }
+    let bottom = |names: &[&str]| {
+        r.last(names, &["bottom"], css::length).is_some()
+            && r.last(names, &["position"], |v| {
+                Some(matches!(v.trim(), "absolute" | "fixed"))
+            }) == Some(true)
+    };
+    if bottom(&["tp-yt-paper-tabs", ".tabs-content", ".tab-header-container"]) {
+        d.now_playing.insert("tabs", quoted("bottom"));
+    }
+}
+
+fn convert_player_bar(r: &Reader, d: &mut Draft) {
+    let painted = |names: &[&str]| {
+        r.last(
+            names,
+            &["background", "background-color"],
+            css::background_color,
+        )
+        .is_some_and(|c| c.a > 0)
+    };
+    d.filled_play = painted(&["#play-pause-button"]);
+    d.song_card = painted(&[".middle-controls"]);
+    for (class, icon) in [
+        (".previous-button", "skip-back"),
+        (".next-button", "skip-forward"),
+    ] {
+        if let Some(svg) = r.bar_icon(class) {
+            d.icons.push((icon, svg));
         }
     }
 }
@@ -554,9 +802,8 @@ fn convert_lyrics(r: &Reader, d: &mut Draft) {
         .and_then(|v| weight(&v))
         .or(w);
     for (key, w) in [("weight", w), ("active_weight", active_w)] {
-        if let Some(w) = w {
-            lyrics.insert(key, format!("{}", w.clamp(100.0, 900.0) as u16));
-        }
+        let w = w.unwrap_or(THEIR_LYRIC_WEIGHT).clamp(100.0, 900.0);
+        d.lyric_weights.insert(key, w as u16);
     }
 
     // Their unsung color is the sung one faded, or another color.
@@ -613,7 +860,15 @@ fn convert_lyrics(r: &Reader, d: &mut Draft) {
         lyrics.insert("far_opacity", num((far * f).clamp(0.25, 1.0)));
     }
     if let Some(v) = past.as_ref().and_then(|l| l.last()) {
-        lyrics.insert("sung_opacity", num((v * f).clamp(0.2, 1.0)));
+        lyrics.insert("sung_opacity", num((v * f).clamp(0.0, 1.0)));
+    } else if let Some(v) = r.sung_line_opacity() {
+        lyrics.insert("sung_opacity", num((v * f).clamp(0.0, 1.0)));
+    }
+    if let Some(px) = r.line_blur() {
+        lyrics.insert(
+            "blur",
+            num((px * BLUR_SCALE).clamp(0.3, LyricsLook::MAX_BLUR)),
+        );
     }
     if let Some(f) = fade.filter(|f| *f < 1.0) {
         lyrics.insert("rest_opacity", num(f.clamp(0.25, 1.0)));
@@ -679,6 +934,7 @@ impl Draft {
             if self.accent_from_art {
                 out.push_str("accent_from_art = true\n");
             }
+
             let mut section = |name: &str, lines: Vec<String>| {
                 if !lines.is_empty() {
                     out.push_str(&format!("\n[{name}]\n{}\n", lines.join("\n")));
@@ -691,34 +947,56 @@ impl Draft {
                     .map(|(k, v)| format!("{k} = \"{}\"", v.to_hex()))
                     .collect(),
             );
+            let mut shape = self.shape.clone();
+            shape.entry("art").or_insert(THEIR_ART_RADIUS);
             section(
                 "shape",
-                self.shape
-                    .iter()
-                    .map(|(k, v)| format!("{k} = {v}"))
-                    .collect(),
+                shape.iter().map(|(k, v)| format!("{k} = {v}")).collect(),
             );
-            section("font", font_lines(&found.font, ""));
+            let mut font = font_lines(&found.font, "");
+            font.push("heading_size = 1.6".into());
+            font.push("heading_weight = 700".into());
+            section("font", font);
+            let image = |key: &str, name: &Option<String>| {
+                name.as_ref().map(|n| format!("{key} = {}", quoted(n)))
+            };
             section(
                 "images",
-                found
-                    .background
-                    .iter()
-                    .map(|b| format!("background = {}", quoted(b)))
+                image("background", &found.background)
+                    .into_iter()
+                    .chain(image("icons", &found.icons))
                     .collect(),
             );
+            let mut layout = vec!["glow = 0.3".to_string()];
+            if self.player_on_top {
+                layout.push("player = \"top\"".into());
+            }
+            section("layout", layout);
+            let mut bar = vec![
+                "left = [\"prev\", \"play\", \"next\", \"time\"]".to_string(),
+                "center = [\"art\", \"title\", \"like\"]".into(),
+                "right = [\"volume\", \"repeat\", \"shuffle\", \"lyrics\"]".into(),
+                "seek = \"edge\"".into(),
+            ];
+            if !self.filled_play {
+                bar.push("play = \"plain\"".into());
+            }
+            if self.song_card {
+                bar.push("song = \"card\"".into());
+            }
+            section("player_bar", bar);
+            let mut np = self.now_playing.clone();
+            np.insert("info", "false".into());
             section(
-                "layout",
-                self.player_on_top
-                    .then(|| "player = \"top\"".to_string())
-                    .into_iter()
-                    .collect(),
+                "now_playing",
+                np.iter().map(|(k, v)| format!("{k} = {v}")).collect(),
             );
             section(
                 "lyrics",
                 lyrics
                     .iter()
                     .map(|(k, v)| format!("{k} = {v}"))
+                    .chain(self.lyric_weights.iter().map(|(k, v)| format!("{k} = {v}")))
                     .chain(font_lines(&found.lyrics_font, "font_"))
                     .collect(),
             );
@@ -748,12 +1026,31 @@ impl Draft {
     }
 }
 
+/// File name of an imported theme's card picture.
+#[must_use]
+pub fn preview_name(id: &str) -> String {
+    format!("{id}-preview.jpg")
+}
+
+/// A theme file with its `preview` line added (before the first
+/// section, where top-level keys go).
+#[must_use]
+pub fn with_preview(toml: &str, file: &str) -> String {
+    let line = format!("preview = {}\n", quoted(file));
+    match toml.find("\n[") {
+        Some(at) => format!("{}{line}{}", &toml[..at], &toml[at..]),
+        None => format!("{toml}{line}"),
+    }
+}
+
 /// What could be had of the files a theme asks for.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Found {
     pub font: FontChoice,
     pub lyrics_font: FontChoice,
     pub background: Option<String>,
+    /// Folder of the theme's own icons.
+    pub icons: Option<String>,
 }
 
 /// The `family` / `file` line of a font, its key prefixed.
@@ -771,6 +1068,8 @@ fn font_lines(font: &FontChoice, prefix: &str) -> Vec<String> {
 /// A file to place beside the theme.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AssetFile {
+    /// Folder it goes in (the theme's icons), else the themes folder.
+    pub folder: Option<String>,
     pub name: String,
     pub bytes: Vec<u8>,
 }
@@ -791,6 +1090,8 @@ pub struct StoreTheme {
     pub title: String,
     /// Author names, comma separated (may be empty).
     pub creators: String,
+    /// File name of its first screenshot in the store.
+    pub image: Option<String>,
 }
 
 impl StoreTheme {
@@ -889,11 +1190,25 @@ fn store_theme(id: &str, metadata: Option<&str>) -> StoreTheme {
                     .join(", ")
             })
             .unwrap_or_default(),
+        image: v.get("images").and_then(|i| i.as_array()).and_then(|i| {
+            i.iter()
+                .filter_map(|n| n.as_str())
+                .find(|n| {
+                    is_bare_name(n, &PREVIEW_EXTENSIONS)
+                        && n.chars()
+                            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+                })
+                .map(str::to_string)
+        }),
     }
 }
 
+/// Screenshot types of the store the app can show.
+#[cfg_attr(not(feature = "http"), allow(dead_code))]
+const PREVIEW_EXTENSIONS: [&str; 4] = IMAGE_EXTENSIONS;
+
 #[cfg(feature = "http")]
-mod http {
+pub(crate) mod http {
     use super::*;
     use crate::theme_style::{FONT_EXTENSIONS, MAX_FONT_BYTES, MAX_IMAGE_BYTES};
     use std::time::Duration;
@@ -905,7 +1220,7 @@ mod http {
     /// Font weights fetched: body, medium and bold text.
     const WEIGHTS: [u16; 3] = [400, 500, 700];
 
-    fn client() -> Result<reqwest::Client, String> {
+    pub(crate) fn client() -> Result<reqwest::Client, String> {
         crate::net::client_builder()
             .timeout(TIMEOUT)
             // An allowed host must not hand the request to another.
@@ -916,7 +1231,7 @@ mod http {
 
     /// A GET of at most `cap` bytes; `Ok(None)` when there is no such
     /// file.
-    async fn get(
+    pub(crate) async fn get(
         client: &reqwest::Client,
         url: &str,
         cap: usize,
@@ -1005,7 +1320,35 @@ mod http {
         }
         let style = utf8(style.ok_or("there is no such theme")?);
         let theme = fetch_entry(&client, &id).await;
-        import_style(style, theme, installed).await
+        let image = theme.image.clone();
+        let (got, picture) = tokio::join!(import_style(style, theme, installed), async {
+            store_preview(&id, image.as_deref()?).await.ok()
+        });
+        let mut got = got?;
+        if let Some(bytes) = picture {
+            let name = preview_name(&got.id);
+            got.toml = with_preview(&got.toml, &name);
+            got.files.push(AssetFile {
+                folder: None,
+                name,
+                bytes,
+            });
+        }
+        Ok(got)
+    }
+
+    /// Largest store screenshot fetched.
+    const MAX_PREVIEW_BYTES: usize = 10 * 1024 * 1024;
+
+    /// A store theme's screenshot (`image` is its entry's file name).
+    pub async fn store_preview(id: &str, image: &str) -> Result<Vec<u8>, String> {
+        if !valid_store_id(id) || !is_bare_name(image, &PREVIEW_EXTENSIONS) {
+            return Err("unknown picture".into());
+        }
+        let url = format!("{STORE}/themes/{id}/images/{image}");
+        get(&client()?, &url, MAX_PREVIEW_BYTES)
+            .await?
+            .ok_or_else(|| "the picture is missing".into())
     }
 
     /// Convert a stylesheet and fetch the font and picture it names.
@@ -1025,11 +1368,19 @@ mod http {
         let mut files;
         let faces = fetch_faces(&client, &draft).await;
         let mut found = Found::default();
-        (found.font, files) =
+        let page_family;
+        (page_family, found.font, files) =
             fetch_font(&client, &faces, &draft.page_families, &id, &installed).await;
         // Lyrics in the page's font need no font of their own.
-        if draft.lyric_families != draft.page_families {
-            let (font, more) = fetch_font(
+        let same = |f: &String| {
+            page_family
+                .as_deref()
+                .is_some_and(|p| p.eq_ignore_ascii_case(f))
+        };
+        if !draft.lyric_families.first().is_some_and(same)
+            && draft.lyric_families != draft.page_families
+        {
+            let (_, font, more) = fetch_font(
                 &client,
                 &faces,
                 &draft.lyric_families,
@@ -1045,8 +1396,21 @@ mod http {
             if let Ok(Some(bytes)) = get(&client, url, MAX_IMAGE_BYTES as usize).await {
                 let name = format!("{id}.{ext}");
                 found.background = Some(name.clone());
-                files.push(AssetFile { name, bytes });
+                files.push(AssetFile {
+                    folder: None,
+                    name,
+                    bytes,
+                });
             }
+        }
+        if !draft.icons.is_empty() {
+            let folder = format!("{id}-icons");
+            files.extend(draft.icons.iter().map(|(name, svg)| AssetFile {
+                folder: Some(folder.clone()),
+                name: format!("{name}.svg"),
+                bytes: svg.clone().into_bytes(),
+            }));
+            found.icons = Some(folder);
         }
         Ok(Imported {
             toml: draft.to_toml(&theme.title, &theme.credit(), &found),
@@ -1072,17 +1436,21 @@ mod http {
     }
 
     /// The first of `families` that can be had: its files (named after
-    /// `stem`), or the installed font.
+    /// `stem`), or the installed font. Names the family first.
     async fn fetch_font(
         client: &reqwest::Client,
         faces: &[Face],
         families: &[String],
         stem: &str,
         installed: &[String],
-    ) -> (FontChoice, Vec<AssetFile>) {
+    ) -> (Option<String>, FontChoice, Vec<AssetFile>) {
         for family in families {
             if installed.iter().any(|i| i.eq_ignore_ascii_case(family)) {
-                return (FontChoice::Family(family.clone()), Vec::new());
+                return (
+                    Some(family.clone()),
+                    FontChoice::Family(family.clone()),
+                    Vec::new(),
+                );
             }
             let mut files: Vec<AssetFile> = Vec::new();
             for face in pick_faces(faces, family) {
@@ -1096,16 +1464,17 @@ mod http {
                     _ => continue,
                 };
                 files.push(AssetFile {
+                    folder: None,
                     name: format!("{stem}-{}.{ext}", face.weight),
                     bytes,
                 });
             }
             if !files.is_empty() {
                 let names = files.iter().map(|f| f.name.clone()).collect();
-                return (FontChoice::Files(names), files);
+                return (Some(family.clone()), FontChoice::Files(names), files);
             }
         }
-        (FontChoice::App, Vec::new())
+        (None, FontChoice::App, Vec::new())
     }
 
     /// The face nearest to each of [`WEIGHTS`], each once.
@@ -1177,7 +1546,9 @@ mod http {
                             std::fs::write(out.join(format!("{}.toml", got.id)), &got.toml)
                                 .unwrap();
                             for f in &got.files {
-                                std::fs::write(out.join(&f.name), &f.bytes).unwrap();
+                                let at = out.join(f.folder.as_deref().unwrap_or_default());
+                                std::fs::create_dir_all(&at).unwrap();
+                                std::fs::write(at.join(&f.name), &f.bytes).unwrap();
                             }
                         }
                     }
@@ -1189,7 +1560,7 @@ mod http {
 }
 
 #[cfg(feature = "http")]
-pub use http::{fetch_store, import_store, import_style};
+pub use http::{fetch_store, import_store, import_style, store_preview};
 
 #[cfg(test)]
 mod tests {
@@ -1299,12 +1670,82 @@ mod tests {
             font: FontChoice::Family("Inter".into()),
             lyrics_font: FontChoice::Files(vec!["x-700.otf".into()]),
             background: Some("x.png".into()),
+            icons: Some("x-icons".into()),
         };
         let t = theme::parse("x", &d.to_toml("X", "X", &found), Format::Toml).unwrap();
         assert!(t.warnings.is_empty(), "{:?}", t.warnings);
         assert_eq!(t.style.font, found.font);
         assert_eq!(t.style.lyrics_font, found.lyrics_font);
         assert_eq!(t.style.images.background, found.background);
+    }
+
+    #[test]
+    fn untouched_parts_follow_the_page() {
+        use crate::theme_style::{BarItem::*, FontChoice, SeekPos, TabsPos};
+        let t = load(":root { --blyrics-font-size: 3rem; }");
+        let s = &t.style;
+        assert_eq!(s.player_bar.left, [Prev, Play, Next, Time]);
+        assert_eq!(s.player_bar.center, [Art, Title, Like]);
+        assert_eq!(s.player_bar.seek, SeekPos::Edge);
+        assert!(s.player_bar.plain_play && !s.player_bar.song_card);
+        assert_eq!(s.headings.weight, Some(700));
+        assert!(!s.now_playing.info);
+        assert_eq!(s.now_playing.tabs, TabsPos::Top);
+        assert_eq!(s.font, FontChoice::App);
+        // The page's file with a card picture still loads.
+        let toml = with_preview(
+            &convert(":root { --blyrics-font-size: 3rem; }")
+                .unwrap()
+                .to_toml("T", "T", &Found::default()),
+            &preview_name("t"),
+        );
+        let t = theme::parse("t", &toml, Format::Toml).unwrap();
+        assert_eq!(t.preview.as_deref(), Some("t-preview.jpg"));
+        assert!(t.warnings.is_empty());
+    }
+
+    #[test]
+    fn player_page_and_bar() {
+        let style = r#"* { font-family: "Mine", sans-serif !important; }
+             ytmusic-player-page:before { opacity: 0.3; }
+             ytmusic-player-page:not([video-mode]) #player.ytmusic-player-page { max-height: 400px; }
+             .tabs-content.tp-yt-paper-tabs { position: absolute; bottom: 2rem; }
+             .middle-controls.ytmusic-player-bar { background: rgba(255, 255, 255, 0.1); }
+             #play-pause-button.ytmusic-player-bar { background: #fff; }
+             .blyrics-container:not(.blyrics-user-scrolling)>.blyrics--line { filter: blur(9.5px); }
+             .blyrics-container:not(.blyrics-user-scrolling)>.blyrics--active+.blyrics--line { filter: blur(2px); }
+             .blyrics-container>.blyrics--line:has(~ .blyrics--active) { opacity: 0; }
+             .next-button.ytmusic-player-bar div::before { background: url('data:image/svg+xml,%3Csvg viewBox="0 0 32 28"/%3E'); }
+             .previous-button.ytmusic-player-bar div::before { transform: rotate(-180deg);
+               background: url('data:image/svg+xml,%3Csvg viewBox="0 0 32 28"/%3E'); }"#;
+        let d = convert(style).unwrap();
+        assert_eq!(d.page_families, ["Mine"]);
+        let icon = |n: &str| &d.icons.iter().find(|(k, _)| *k == n).unwrap().1;
+        assert_eq!(icon("skip-forward"), r#"<svg viewBox="0 0 32 28"/>"#);
+        assert!(icon("skip-back").contains("rotate(180 16 14)"));
+        let t = load(style);
+        let s = &t.style;
+        assert_eq!(s.now_playing.backdrop, 0.3);
+        assert_eq!(s.now_playing.tabs, crate::theme_style::TabsPos::Bottom);
+        assert_eq!(s.now_playing.cover, Some(400.0));
+        assert!(s.player_bar.song_card && !s.player_bar.plain_play);
+        assert_eq!(s.lyrics.sung_opacity, Some(0.0));
+        assert_eq!(s.lyrics.blur, 1.2);
+    }
+
+    #[test]
+    fn only_plain_drawings_become_icons() {
+        let ok = "data:image/svg+xml;utf8,<svg viewBox='0 0 1 1'></svg>";
+        assert!(data_svg(ok).is_some());
+        for bad in [
+            "data:image/png;base64,AAAA",
+            "data:image/svg+xml,<svg><script/></svg>",
+            "data:image/svg+xml,<svg><image href='/etc/x.png'/></svg>",
+            "data:image/svg+xml,<html></html>",
+            "https://x/y.svg",
+        ] {
+            assert!(data_svg(bad).is_none(), "{bad}");
+        }
     }
 
     #[test]
@@ -1331,9 +1772,15 @@ mod tests {
         let ids = store_ids(r#"{"themes":[{"id":"ok-1"},{"id":"../x"},{"id":""},{}]}"#).unwrap();
         assert_eq!(ids, ["ok-1"]);
         assert!(store_ids("nope").is_none());
-        let t = store_theme("nord", Some(r#"{"title":"Nord\n","creators":["a","b"]}"#));
+        let t = store_theme(
+            "nord",
+            Some(
+                r#"{"title":"Nord\n","creators":["a","b"],"images":["../x.png","a.css","1.webp"]}"#,
+            ),
+        );
         assert_eq!((t.title.as_str(), t.creators.as_str()), ("Nord", "a, b"));
         assert_eq!(t.local_id(), "better-lyrics-nord");
+        assert_eq!(t.image.as_deref(), Some("1.webp"));
         assert_eq!(store_theme("dark-hour", None).title, "Dark Hour");
         // A file on disk: its own name, or its theme folder's.
         let dir = std::env::temp_dir().join(format!("yutu-bl-{}", std::process::id()));

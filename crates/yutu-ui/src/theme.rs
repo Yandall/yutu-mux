@@ -60,6 +60,12 @@ pub(crate) struct Tokens {
     pub density: yutu_core::theme_style::Density,
     /// Lyrics look (`[lyrics]`).
     pub lyrics: yutu_core::theme_style::LyricsLook,
+    /// Page and section titles (`[font] heading_*`).
+    pub headings: yutu_core::theme_style::Headings,
+    /// Now Playing page (`[now_playing]`).
+    pub now_playing: yutu_core::theme_style::NowPlaying,
+    /// Strength of the glow behind pages (`layout.glow`).
+    pub glow: f32,
 }
 
 /// Theme color to iced color (const so the default tokens stay a const).
@@ -114,6 +120,12 @@ impl Tokens {
             shape: yutu_core::theme_style::Shape::DEFAULT,
             density: yutu_core::theme_style::Density::Normal,
             lyrics: yutu_core::theme_style::LyricsLook::DEFAULT,
+            headings: yutu_core::theme_style::Headings {
+                scale: 1.0,
+                weight: None,
+            },
+            now_playing: yutu_core::theme_style::NowPlaying::DEFAULT,
+            glow: 1.0,
         }
     }
 
@@ -163,6 +175,16 @@ pub(crate) fn card_r(default: f32) -> f32 {
         default
     } else {
         default * card / base
+    }
+}
+
+/// The tinted card behind the song in the player bar.
+pub(crate) fn song_card_bg(_: &iced::Theme) -> iced::widget::container::Style {
+    let t = tk();
+    iced::widget::container::Style {
+        background: Some(iced::Background::Color(blend(t.player_bar, t.text, 0.1))),
+        border: iced::Border::default().rounded(t.shape.card.min(4.0)),
+        ..Default::default()
     }
 }
 

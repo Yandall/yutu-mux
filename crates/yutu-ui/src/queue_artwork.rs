@@ -726,7 +726,8 @@ impl AppState {
                 slots
             }
             Route::ArtistShelf { channel, shelf } => {
-                let y0 = BODY_PAD + Self::text_h(13.0) + 10.0 + Self::text_h(PAGE_TITLE) + 10.0;
+                let y0 =
+                    BODY_PAD + Self::text_h(13.0) + 10.0 + Self::text_h(page_title_size()) + 10.0;
                 self.grid_art_slots(
                     y0,
                     self.artist_shelf_cards(channel, *shelf)
@@ -752,11 +753,11 @@ impl AppState {
                 let forgotten = &self.discovery_shelves.forgotten;
                 let mut slots = Self::track_row_slots(
                     weekly,
-                    BODY_PAD + Self::text_h(PAGE_TITLE) + 10.0 + 32.0 + 10.0,
+                    BODY_PAD + Self::text_h(page_title_size()) + 10.0 + 32.0 + 10.0,
                     ROW_PITCH,
                 );
                 let fy0 = BODY_PAD
-                    + Self::text_h(PAGE_TITLE)
+                    + Self::text_h(page_title_size())
                     + 10.0
                     + 32.0
                     + 10.0
@@ -773,7 +774,7 @@ impl AppState {
                 // rows). Overscan absorbs the input-height estimate.
                 const FILTER_H: f32 = 42.0;
                 let mut y = BODY_PAD
-                    + Self::text_h(PAGE_TITLE)
+                    + Self::text_h(page_title_size())
                     + 10.0
                     + Self::text_h(12.0)
                     + 10.0
@@ -782,7 +783,7 @@ impl AppState {
                 let mut slots = Vec::new();
                 let (groups, _) = self.history_groups(now_unix(), self.history_limit);
                 for (_, rows) in &groups {
-                    y += Self::text_h(SECTION_TITLE) + 6.0;
+                    y += Self::text_h(section_title_size()) + 6.0;
                     slots.extend(Self::track_row_slots(rows, y, ROW_PITCH));
                     y += rows.len() as f32 * ROW_PITCH + 10.0;
                 }

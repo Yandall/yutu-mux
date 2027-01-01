@@ -1,6 +1,7 @@
 //! Theme style beyond colors: shapes, font, images, layout, the
-//! player bar's controls and the lyrics look (`[shape]`, `[font]`,
-//! `[images]`, `[layout]`, `[player_bar]`, `[lyrics]` in a theme file).
+//! player bar's controls, Now Playing and the lyrics look (`[shape]`,
+//! `[font]`, `[images]`, `[layout]`, `[player_bar]`, `[now_playing]`,
+//! `[lyrics]` in a theme file).
 //!
 //! Rules:
 //! - Every section and key is optional; [`ThemeStyle::default`] is
@@ -129,11 +130,81 @@ pub enum Density {
     Roomy,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Layout {
     pub player: PlayerPos,
     pub library: LibrarySide,
     pub density: Density,
+    /// Strength of the colors glowing behind pages (0: none, 1: the
+    /// app's own).
+    pub glow: f32,
+}
+
+impl Default for Layout {
+    fn default() -> Self {
+        Layout {
+            player: PlayerPos::default(),
+            library: LibrarySide::default(),
+            density: Density::default(),
+            glow: 1.0,
+        }
+    }
+}
+
+/// Page and section titles.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Headings {
+    /// Size over the app's own.
+    pub scale: f32,
+    /// Font weight (`None`: the app's own).
+    pub weight: Option<u16>,
+}
+
+impl Default for Headings {
+    fn default() -> Self {
+        Headings {
+            scale: 1.0,
+            weight: None,
+        }
+    }
+}
+
+/// Where Now Playing's tabs sit in its two-column layout.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TabsPos {
+    /// In the sheet's header.
+    #[default]
+    Top,
+    /// A strip of icons under the lyrics column.
+    Bottom,
+}
+
+/// The Now Playing page.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct NowPlaying {
+    /// Largest cover in the two-column layout, in pixels (`None`: as
+    /// large as fits).
+    pub cover: Option<f32>,
+    /// Title, artist and album under the cover.
+    pub info: bool,
+    pub tabs: TabsPos,
+    /// How strongly the cover's colors show behind the page.
+    pub backdrop: f32,
+}
+
+impl NowPlaying {
+    pub const DEFAULT: NowPlaying = NowPlaying {
+        cover: None,
+        info: true,
+        tabs: TabsPos::Top,
+        backdrop: 0.7,
+    };
+}
+
+impl Default for NowPlaying {
+    fn default() -> Self {
+        Self::DEFAULT
+    }
 }
 
 /// A control the player bar can hold.
@@ -163,10 +234,12 @@ pub enum BarItem {
     Queue,
     /// Song radio from the playing song.
     Radio,
+    /// Position and length ("1:07 / 6:31").
+    Time,
 }
 
 impl BarItem {
-    pub const ALL: [BarItem; 15] = [
+    pub const ALL: [BarItem; 16] = [
         BarItem::Art,
         BarItem::Title,
         BarItem::Like,
@@ -182,6 +255,7 @@ impl BarItem {
         BarItem::Lyrics,
         BarItem::Queue,
         BarItem::Radio,
+        BarItem::Time,
     ];
 
     /// The name a theme file uses.
@@ -203,6 +277,7 @@ impl BarItem {
             BarItem::Lyrics => "lyrics",
             BarItem::Queue => "queue",
             BarItem::Radio => "radio",
+            BarItem::Time => "time",
         }
     }
 
@@ -229,6 +304,8 @@ pub enum SeekPos {
     Center,
     /// Across the bar's whole width, above the groups.
     Top,
+    /// A thin line along the bar's top edge, without times.
+    Edge,
 }
 
 /// The player bar's three groups, left to right, and its seek bar.
@@ -238,6 +315,10 @@ pub struct PlayerBar {
     pub center: Vec<BarItem>,
     pub right: Vec<BarItem>,
     pub seek: SeekPos,
+    /// Play is a bare glyph like the others, not a filled circle.
+    pub plain_play: bool,
+    /// The song (cover, title, like) sits on a tinted card.
+    pub song_card: bool,
 }
 
 impl Default for PlayerBar {
@@ -248,6 +329,8 @@ impl Default for PlayerBar {
             center: vec![Shuffle, Prev, Play, Next, Repeat],
             right: vec![Volume, Cast, MiniPlayer, Lyrics],
             seek: SeekPos::Center,
+            plain_play: false,
+            song_card: false,
         }
     }
 }
@@ -316,6 +399,9 @@ pub struct LyricsLook {
     pub align: Option<LyricsAlign>,
     /// How long a line change glides.
     pub glide_ms: f32,
+    /// Blur of the line beside the current one, in pixels; further
+    /// lines blur more. None while scrolled by hand.
+    pub blur: f32,
 }
 
 impl LyricsLook {
@@ -333,9 +419,11 @@ impl LyricsLook {
         spacing: 40.0,
         align: None,
         glide_ms: 450.0,
+        blur: 0.0,
     };
     /// Faintest a line may get: lyrics stay there to read and click.
     pub const MIN_OPACITY: f32 = 0.15;
+    pub const MAX_BLUR: f32 = 6.0;
 }
 
 impl Default for LyricsLook {
@@ -373,7 +461,9 @@ pub(crate) fn parse_lyrics(
             }
             "opacity" => look.opacity = num(min, 1.0).unwrap_or(look.opacity),
             "far_opacity" => look.far_opacity = num(min, 1.0).unwrap_or(look.far_opacity),
-            "sung_opacity" => look.sung_opacity = num(min, 1.0),
+            // Sung lines may go: they come back when scrolled by hand.
+            "sung_opacity" => look.sung_opacity = num(0.0, 1.0),
+            "blur" => look.blur = num(0.0, LyricsLook::MAX_BLUR).unwrap_or(look.blur),
             "rest_opacity" => look.rest_opacity = num(min, 1.0).unwrap_or(look.rest_opacity),
             "spacing" => look.spacing = num(4.0, 96.0).unwrap_or(look.spacing),
             "glide_ms" => look.glide_ms = num(100.0, 2000.0).unwrap_or(look.glide_ms),
@@ -399,6 +489,37 @@ pub(crate) fn parse_lyrics(
         }
     }
     (look, font)
+}
+
+/// Read the `[now_playing]` section (same rules as [`parse_style`]).
+pub(crate) fn parse_now_playing(
+    section: Option<&Section>,
+    warnings: &mut Vec<String>,
+) -> NowPlaying {
+    let mut np = NowPlaying::DEFAULT;
+    for (key, v) in section.into_iter().flatten() {
+        match key.as_str() {
+            "cover" => match number(v) {
+                Some(n) => np.cover = Some(n.clamp(160.0, 1200.0)),
+                None => warnings.push("now_playing.cover must be a number".into()),
+            },
+            "backdrop" => match number(v) {
+                Some(n) => np.backdrop = n.clamp(0.0, 1.0),
+                None => warnings.push("now_playing.backdrop must be a number from 0 to 1".into()),
+            },
+            "info" => match v.as_bool() {
+                Some(b) => np.info = b,
+                None => warnings.push("now_playing.info must be true or false".into()),
+            },
+            "tabs" => match text(v).map(str::to_ascii_lowercase).as_deref() {
+                Some("top") => np.tabs = TabsPos::Top,
+                Some("bottom") => np.tabs = TabsPos::Bottom,
+                _ => warnings.push("now_playing.tabs must be \"top\" or \"bottom\"".into()),
+            },
+            other => warnings.push(format!("unknown now_playing key \"{other}\" ignored")),
+        }
+    }
+    np
 }
 
 /// One font key (`family`, or `file`: a name or a list of them) into
@@ -447,6 +568,8 @@ pub struct ThemeStyle {
     pub images: Images,
     pub layout: Layout,
     pub player_bar: PlayerBar,
+    pub headings: Headings,
+    pub now_playing: NowPlaying,
     pub lyrics: LyricsLook,
     /// Font of the lyrics only (`App`: the app's font).
     pub lyrics_font: FontChoice,
@@ -553,7 +676,17 @@ pub(crate) fn parse_style(
         }
     }
     for (key, v) in font.into_iter().flatten() {
-        read_font(key, v, "font.", &mut style.font, warnings);
+        match key.as_str() {
+            "heading_size" => match number(v) {
+                Some(n) => style.headings.scale = n.clamp(0.8, 1.8),
+                None => warnings.push("font.heading_size must be a number".into()),
+            },
+            "heading_weight" => match number(v) {
+                Some(n) => style.headings.weight = Some(n.clamp(100.0, 900.0) as u16),
+                None => warnings.push("font.heading_weight must be a number".into()),
+            },
+            _ => read_font(key, v, "font.", &mut style.font, warnings),
+        }
     }
     for (key, v) in images.into_iter().flatten() {
         match (key.as_str(), text(v)) {
@@ -578,6 +711,13 @@ pub(crate) fn parse_style(
         }
     }
     for (key, v) in layout.into_iter().flatten() {
+        if key == "glow" {
+            match number(v) {
+                Some(n) => style.layout.glow = n.clamp(0.0, 1.0),
+                None => warnings.push("layout.glow must be a number from 0 to 1".into()),
+            }
+            continue;
+        }
         let word = text(v).map(str::to_ascii_lowercase);
         match (key.as_str(), word.as_deref()) {
             ("player", Some("bottom")) => style.layout.player = PlayerPos::Bottom,
@@ -631,13 +771,25 @@ pub(crate) fn parse_style(
             None => SeekPos::Center,
             Some(Some(w)) if w == "center" => SeekPos::Center,
             Some(Some(w)) if w == "top" => SeekPos::Top,
+            Some(Some(w)) if w == "edge" => SeekPos::Edge,
             Some(_) => {
-                warnings.push("player_bar.seek must be \"center\" or \"top\"".into());
+                warnings.push("player_bar.seek must be \"center\", \"top\" or \"edge\"".into());
                 SeekPos::Center
             }
         };
+        let mut word = |key: &str, on: &str, off: &str| match bar.get(key).map(text) {
+            None => false,
+            Some(Some(w)) if w.eq_ignore_ascii_case(on) => true,
+            Some(Some(w)) if w.eq_ignore_ascii_case(off) => false,
+            Some(_) => {
+                warnings.push(format!("player_bar.{key} must be \"{off}\" or \"{on}\""));
+                false
+            }
+        };
+        let plain_play = word("play", "plain", "filled");
+        let song_card = word("song", "card", "plain");
         for key in bar.keys() {
-            if !["left", "center", "right", "seek"].contains(&key.as_str()) {
+            if !["left", "center", "right", "seek", "play", "song"].contains(&key.as_str()) {
                 warnings.push(format!("unknown player_bar key \"{key}\" ignored"));
             }
         }
@@ -652,6 +804,8 @@ pub(crate) fn parse_style(
             center: rest(center, default.center),
             right: rest(right, default.right),
             seek,
+            plain_play,
+            song_card,
         };
         // Play/pause always stays reachable on the bar.
         if !style.player_bar.has(BarItem::Play) {
@@ -776,17 +930,36 @@ mod tests {
         );
         let l = section(
             r##"{"size": 9, "sung_opacity": 0, "align": "Right", "color": "#FFFFFF33",
-                "font_file": "L.otf", "weight": 600, "spacing": "x", "wobble": 1, "active_color": "red"}"##,
+                "font_file": "L.otf", "weight": 600, "spacing": "x", "wobble": 1, "blur": 40, "active_color": "red"}"##,
         );
         let (look, font) = parse_lyrics(Some(&l), &mut w);
         assert_eq!(font, FontChoice::Files(vec!["L.otf".into()]));
         assert_eq!((look.size, look.weight), (2.0, 600));
-        assert_eq!(look.sung_opacity, Some(LyricsLook::MIN_OPACITY));
+        assert_eq!(look.sung_opacity, Some(0.0));
+        assert_eq!(look.blur, LyricsLook::MAX_BLUR);
         assert_eq!(look.align, Some(LyricsAlign::Right));
         assert_eq!(look.color, Some(Rgba::WHITE));
         assert_eq!(look.active_color, None);
         assert_eq!(look.spacing, LyricsLook::DEFAULT.spacing);
         assert_eq!(w.len(), 3, "{w:?}");
+    }
+
+    #[test]
+    fn headings_glow_and_now_playing() {
+        let mut w = Vec::new();
+        let f = section(r#"{"heading_size": 9, "heading_weight": 700}"#);
+        let l = section(r#"{"glow": 0.2}"#);
+        let s = parse_style(None, Some(&f), None, Some(&l), None, &mut w);
+        assert_eq!((s.headings.scale, s.headings.weight), (1.8, Some(700)));
+        assert_eq!((s.layout.glow, s.font), (0.2, FontChoice::App));
+        let n = section(r#"{"cover": 10, "info": false, "tabs": "Bottom", "backdrop": 0.3}"#);
+        let np = parse_now_playing(Some(&n), &mut w);
+        assert_eq!((np.cover, np.backdrop, np.info), (Some(160.0), 0.3, false));
+        assert_eq!(np.tabs, TabsPos::Bottom);
+        assert!(w.is_empty(), "{w:?}");
+        let n = section(r#"{"cover": "x", "info": 1, "tabs": "left", "wobble": 1}"#);
+        assert_eq!(parse_now_playing(Some(&n), &mut w), NowPlaying::DEFAULT);
+        assert_eq!(w.len(), 4, "{w:?}");
     }
 
     #[test]
@@ -799,7 +972,8 @@ mod tests {
             Layout {
                 player: PlayerPos::Top,
                 library: LibrarySide::Right,
-                density: Density::Compact
+                density: Density::Compact,
+                glow: 1.0,
             }
         );
         let l = section(r#"{"density": "flush"}"#);
@@ -838,6 +1012,16 @@ mod tests {
         let s = parse_style(None, None, None, None, Some(&b), &mut w);
         assert_eq!(s.player_bar.seek, SeekPos::Top);
         assert_eq!(s.player_bar.center, PlayerBar::default().center);
+        let b = section(r#"{"seek": "edge", "play": "Plain", "song": "card", "left": ["time"]}"#);
+        let s = parse_style(None, None, None, None, Some(&b), &mut w);
+        assert_eq!(s.player_bar.seek, SeekPos::Edge);
+        assert!(s.player_bar.plain_play && s.player_bar.song_card);
+        assert_eq!(s.player_bar.left, vec![Time]);
+        let b = section(r#"{"play": "loud"}"#);
+        let before = w.len();
+        let s = parse_style(None, None, None, None, Some(&b), &mut w);
+        assert!(!s.player_bar.plain_play);
+        assert_eq!(w.len(), before + 1);
         // Play cannot be dropped.
         let b = section(r#"{"center": ["prev", "next"]}"#);
         let s = parse_style(None, None, None, None, Some(&b), &mut w);

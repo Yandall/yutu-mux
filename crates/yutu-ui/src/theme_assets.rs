@@ -152,6 +152,40 @@ pub(crate) fn startup_theme_font(raw: &str) -> Option<(FontFamily, Vec<&'static 
     Some((FontFamily::Custom(intern_font_name(&family?)), files))
 }
 
+/// Fix this run's theme fonts from the saved prefs (app, lyrics): the
+/// app family to use, if the theme has one, and every file to register.
+pub(crate) fn use_startup_fonts(prefs: [String; 2]) -> (Option<FontFamily>, Vec<&'static [u8]>) {
+    let [app, lyrics] = [&prefs[0], &prefs[1]].map(|raw| startup_theme_font(raw));
+    let held = [&app, &lyrics].map(|f| {
+        f.as_ref()
+            .map(|(_, files)| font_weights_of(files))
+            .unwrap_or_default()
+    });
+    let _ = crate::fonts::THEME_FONT_WEIGHTS.set(held);
+    if let Some((family, _)) = &lyrics {
+        let _ = crate::fonts::LYRICS_FONT.set(*family);
+    }
+    let _ = STARTUP_THEME_FONTS.set(prefs);
+    let files = [&app, &lyrics]
+        .into_iter()
+        .flatten()
+        .flat_map(|(_, files)| files.clone())
+        .collect();
+    (app.map(|(family, _)| family), files)
+}
+
+/// The weights these font files declare.
+pub(crate) fn font_weights_of(files: &[&'static [u8]]) -> Vec<u16> {
+    let mut db = fontdb::Database::new();
+    for file in files {
+        db.load_font_source(fontdb::Source::Binary(std::sync::Arc::new(*file)));
+    }
+    let mut weights: Vec<u16> = db.faces().map(|f| f.weight.0).collect();
+    weights.sort_unstable();
+    weights.dedup();
+    weights
+}
+
 /// The first family name a font file declares.
 pub(crate) fn font_family_of(bytes: &[u8]) -> Option<String> {
     let mut db = fontdb::Database::new();
@@ -165,7 +199,10 @@ pub(crate) static STARTUP_THEME_FONTS: std::sync::OnceLock<[String; 2]> =
     std::sync::OnceLock::new();
 
 /// Both font prefs of a theme: app, lyrics.
-fn font_prefs(style: &yutu_core::theme_style::ThemeStyle, dir: &std::path::Path) -> [String; 2] {
+pub(crate) fn font_prefs(
+    style: &yutu_core::theme_style::ThemeStyle,
+    dir: &std::path::Path,
+) -> [String; 2] {
     [&style.font, &style.lyrics_font].map(|f| font_pref(f, dir))
 }
 

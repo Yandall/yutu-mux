@@ -130,16 +130,11 @@ pub fn run(mpris: Option<yutu_desktop::SharedPlayer>, control: bool) -> iced::Re
     // over the Font setting; a font file registers with the renderer.
     let theme_font_raw = pref(THEME_FONT_PREF).unwrap_or_default();
     let lyrics_font_raw = pref(THEME_LYRICS_FONT_PREF).unwrap_or_default();
-    let mut theme_font_bytes: Vec<&'static [u8]> = Vec::new();
-    if let Some((family, files)) = startup_theme_font(&theme_font_raw) {
+    let (theme_family, theme_font_bytes) =
+        crate::theme_assets::use_startup_fonts([theme_font_raw, lyrics_font_raw]);
+    if let Some(family) = theme_family {
         startup_family = family;
-        theme_font_bytes.extend(files);
     }
-    if let Some((family, files)) = startup_theme_font(&lyrics_font_raw) {
-        let _ = crate::fonts::LYRICS_FONT.set(family);
-        theme_font_bytes.extend(files);
-    }
-    let _ = STARTUP_THEME_FONTS.set([theme_font_raw, lyrics_font_raw]);
     let _ = EFFECTIVE_FONT.set(startup_family);
     let _ = TEXT_BOOST.set(detect_text_boost());
     // A daemon instead of a single-window application: the mini player

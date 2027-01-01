@@ -26,6 +26,7 @@ mod catalog;
 mod control;
 mod discord_presence;
 pub use control::{ControlCall, ControlReply, ReplySlot};
+mod blur_text;
 #[cfg(feature = "cast")]
 mod cast;
 mod classic;

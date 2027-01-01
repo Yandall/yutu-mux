@@ -175,6 +175,38 @@ pub fn shapes(value: f32, max: f32, size: Size) -> Vec<Shape> {
     out
 }
 
+/// Height of the [`edge_bar`]'s press area, under the line.
+pub const EDGE_HEIGHT: f32 = 10.0;
+const EDGE_LINE: f32 = 3.0;
+
+/// A thin progress line at the top of its box, no knob: it runs along
+/// the player bar's edge. Same gestures as [`seek_bar`].
+#[must_use]
+pub fn edge_bar<'a>(value: f32, max: f32) -> iced::Element<'a, Message> {
+    painted(
+        canvas::Canvas::new(SeekBar { value, max })
+            .width(Length::Fill)
+            .height(Length::Fixed(EDGE_HEIGHT)),
+        move |size| edge_shapes(value, max, size),
+    )
+    .into()
+}
+
+fn edge_shapes(value: f32, max: f32, size: Size) -> Vec<Shape> {
+    let line = |to: f32, color| {
+        let rect = Rectangle::new(
+            Point::new(KNOB_R, 0.0),
+            Size::new((to - KNOB_R).max(0.0), EDGE_LINE),
+        );
+        Shape::rounded(rect, EDGE_LINE / 2.0, color)
+    };
+    let mut out = vec![line(size.width - KNOB_R, tk().outline)];
+    if max > 0.0 {
+        out.push(line(value_to_x(value, max, size.width), tk().accent));
+    }
+    out
+}
+
 /// Widget constructor: fixed height, full width, fresh value per view.
 #[must_use]
 pub fn seek_bar<'a>(value: f32, max: f32) -> iced::Element<'a, Message> {
