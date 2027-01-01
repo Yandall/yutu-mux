@@ -179,6 +179,24 @@ family = "Inter"          # a font installed on your computer
 
 The font only changes after you restart yutu-mux; Settings reminds you.
 
+## 11. Change the lyrics
+
+```toml
+[lyrics]
+size = 1.2                # bigger text (1 is the app's size)
+active_color = "#FFD166"  # the line being sung
+color = "#C8C8D0"         # the other lines
+align = "left"            # or "center", "right"
+```
+
+All the keys are in the [reference](THEMES.md#lyrics).
+
+## Start from a Better Lyrics theme
+
+**Settings > Appearance > Better Lyrics themes** imports themes made
+for that browser extension as normal theme files, ready to edit. See
+[what is converted](THEMES.md#better-lyrics-themes).
+
 ## Something did not work?
 
 - **The theme is not in the list.** Press **Reload themes**. If it

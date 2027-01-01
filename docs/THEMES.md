@@ -172,6 +172,7 @@ shadows = false     # drop shadows under floating panels and menus
 [font]
 family = "Inter"    # an installed font
 # file = "MyFont.ttf"  # or a .ttf / .otf file in the themes folder
+                       # (a list of up to 4: one file per weight)
 
 [images]
 background = "wallpaper.jpg"  # .png / .jpg / .webp in the themes folder
@@ -188,6 +189,13 @@ seek = "center"     # seek bar under the center group, or "top": across the bar
 left = ["art", "title", "like"]
 center = ["shuffle", "prev", "play", "stop", "next", "repeat"]
 right = ["queue", "volume", "mini_player", "lyrics"]
+
+[lyrics]
+size = 1.2             # all lyrics text, 1 is the app's size (0.5 to 2)
+active_scale = 1.15    # the current line next to the others (1 to 1.6)
+active_color = "#FFFFFF"
+color = "#C8C8D0"      # the other lines
+align = "left"         # "left", "center" or "right"
 ```
 
 ### Shapes
@@ -201,7 +209,9 @@ square by default; `art = 6` rounds it.
 The font applies the next time yutu-mux starts (Settings says so):
 the window's font is fixed at startup. A theme font wins over the
 Font setting while that theme is active. `file` names a font file
-next to the theme; the family inside it is used.
+next to the theme; the family inside it is used. A list
+(`file = ["Mine-Regular.ttf", "Mine-Bold.ttf"]`) gives one file per
+weight.
 
 ### Background picture and icons
 
@@ -255,6 +265,50 @@ A group you leave out keeps its usual controls (minus any you placed
 elsewhere). On a small window a busy group drops its last controls
 until it fits (never play, the art or the title), and the narrowest
 stacked bar shows only the default controls you kept.
+
+### Lyrics
+
+`[lyrics]` changes the synced lyrics in Now Playing and the Lyrics
+page (the mini player only follows `glide_ms`):
+
+| Key | What | Default |
+|---|---|---|
+| `size` | Text size, times the app's (0.5 to 2) | 1 |
+| `active_scale` | Current line's size next to the others (1 to 1.6) | about 1.18 |
+| `weight`, `active_weight` | Font weight, 100 to 900 | 500, 700 |
+| `color`, `active_color` | Other lines, current line | the theme's `text` |
+| `opacity`, `far_opacity` | Lines next to the current one, lines further away (0.15 to 1) | 0.72, 0.5 |
+| `sung_opacity` | Lines already sung | like the others |
+| `rest_opacity` | Words of the current line not sung yet | 0.45 |
+| `spacing` | Pixels between lines (4 to 96) | 40 |
+| `align` | `left`, `center` or `right` | by page |
+| `glide_ms` | Scroll time between lines (100 to 2000) | 450 |
+| `font_family`, `font_file` | A font for the lyrics only, like `[font]` | the app's font |
+
+## Better Lyrics themes
+
+Themes made for the [Better Lyrics](https://github.com/better-lyrics/better-lyrics)
+browser extension can be imported:
+
+- **Settings > Appearance > Better Lyrics themes** lists the themes of
+  its store; a click downloads and applies one.
+- **Import theme** also takes a theme's `.css` or `.rics` file.
+- `yutu-mux ctl theme store` and `yutu-mux ctl theme import <file>`.
+
+The result is a normal theme file (`better-lyrics-<name>.toml`, plus
+its picture and fonts) in the themes folder, yours to edit. Importing
+it again replaces it.
+
+Those themes are stylesheets for a web page, so only what has a
+counterpart here is converted: colors, corner radii, fonts, the
+background picture, the player bar's position and the lyrics look
+(size, weight, colors, opacity, spacing, side, scroll time). Page
+layout, blur, glow, gradients, shaders, per-letter animation and
+per-singer colors are left out. A theme made only of those is refused.
+
+Pictures and fonts are downloaded only from Google Fonts, jsDelivr and
+GitHub; an import without them still works. Fonts apply at the next
+start.
 
 ## JSON themes
 

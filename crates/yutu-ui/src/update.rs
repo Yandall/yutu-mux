@@ -3219,8 +3219,12 @@ impl AppState {
                 #[cfg(feature = "file-picker")]
                 return Self::theme_browse_task();
             }
+            Message::StoreTheme(msg) => return self.store_theme_update(msg),
             Message::ThemeImportPicked(path) => {
                 if let Some(path) = path {
+                    if yutu_core::better_lyrics_theme::is_style_path(&path) {
+                        return self.import_style_file(path);
+                    }
                     match self.import_theme_file(&path) {
                         Ok(id) => return self.update(Message::ThemeSelected(id)),
                         Err(e) => {

@@ -1622,6 +1622,7 @@ impl AppState {
                     (t.name.clone(), t.id == *current, msg)
                 })
                 .collect(),
+            SelectMenu::ThemeStore => self.theme_store_rows(),
             // Its own card (`np_menu_card`), never a pick list.
             SelectMenu::NowPlaying => Vec::new(),
             SelectMenu::TranslateLanguage => self.translate_default_rows(),

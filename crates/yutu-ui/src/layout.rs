@@ -246,9 +246,7 @@ pub(crate) const LYRIC_HERO_H: f32 = 428.0 + HERO_ART_SHADOW_PAD;
 pub(crate) const HERO_ART_SHADOW_PAD: f32 = 16.0;
 /// Hero-to-lyrics column spacing.
 pub(crate) const LYRIC_LIST_GAP: f32 = 16.0;
-/// Spacing between synced lyric rows (and around stanza gaps): wide,
-/// so each verse reads on its own.
-pub(crate) const LYRIC_ROW_SPACING: f32 = 40.0;
+
 /// Where the followed verse settles in the lyrics viewport, as a
 /// fraction of its height from the top (upper third, so more of the
 /// verses to come show below it).

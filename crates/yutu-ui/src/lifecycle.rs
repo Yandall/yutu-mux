@@ -215,6 +215,7 @@ impl AppState {
             accent_glide: None,
             classic: None,
             theme_assets: Default::default(),
+            theme_store: Default::default(),
             skin_scale: SKIN_SCALE_DEFAULT,
             skin_eq: true,
             skin_pl: true,

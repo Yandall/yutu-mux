@@ -423,6 +423,8 @@ pub struct AppState {
     /// The active theme's background picture, icons and font pref
     /// (`theme_assets.rs`).
     pub(crate) theme_assets: crate::theme_assets::ThemeAssets,
+    /// Better Lyrics theme list and import.
+    pub(crate) theme_store: crate::better_lyrics_themes::ThemeStore,
     /// Decoded classic skin of the active theme (path + modification
     /// time as the cache key), drawn by the mini player.
     pub(crate) classic: Option<(

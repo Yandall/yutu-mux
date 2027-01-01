@@ -653,27 +653,38 @@ pub(crate) fn ticker_lines(
 }
 
 /// Synced lyric line look by its (continuous) distance from the
-/// current line: text size, white opacity, bold. One scale for every
-/// lyrics view (mini player wheel, Now Playing, Lyrics page): the
+/// current line (negative: already sung): text size, opacity, bold.
+/// The theme's `[lyrics]` section may change it; by default, one scale
+/// for every lyrics view (Now Playing, Lyrics page): the
 /// current line 16.5px bold, every other line 14px (its neighbors at
 /// 72%, the rest at 50%), blended in between while a glide runs. Sizes
 /// stay close on purpose: weight and opacity mark the current line, so
 /// a line change reads as a subtle shift, not a jump.
 pub(crate) fn verse_style(distance: f32) -> (f32, f32, bool) {
+    use yutu_core::theme_style::LyricsLook;
+    let look = tk().lyrics;
     let x = distance.abs();
     let mix = |a: f32, b: f32, t: f32| a + (b - a) * t;
-    let (size, alpha) = if x <= 1.0 {
-        (mix(16.5, 14.0, x), mix(1.0, 0.72, x))
-    } else if x <= 2.0 {
-        (14.0, mix(0.72, 0.5, x - 1.0))
+    let other = 14.0 * look.size;
+    let active = if look.active_scale == LyricsLook::DEFAULT.active_scale {
+        16.5 * look.size
     } else {
-        (14.0, 0.5)
+        other * look.active_scale
+    };
+    // Lines above the current one may have an opacity of their own.
+    let (near, far) = match look.sung_opacity {
+        Some(sung) if distance < 0.0 => (sung, sung),
+        _ => (look.opacity, look.far_opacity),
+    };
+    let (size, alpha) = if x <= 1.0 {
+        (mix(active, other, x), mix(1.0, near, x))
+    } else if x <= 2.0 {
+        (other, mix(near, far, x - 1.0))
+    } else {
+        (other, far)
     };
     (size, alpha, x < 0.5)
 }
-
-/// How long the synced ticker glides from one line to the next.
-pub(crate) const MINI_WHEEL_MS: u128 = 450;
 
 /// iOS-picker-like deceleration: fast start, soft landing.
 pub(crate) fn ease_out_cubic(t: f32) -> f32 {
@@ -692,11 +703,11 @@ pub(crate) struct TickerGlide {
 impl TickerGlide {
     /// Eased progress 0..=1 (1 once finished).
     pub(crate) fn progress(&self) -> f32 {
-        ease_out_cubic(self.started.elapsed().as_millis() as f32 / MINI_WHEEL_MS as f32)
+        ease_out_cubic(self.started.elapsed().as_millis() as f32 / tk().lyrics.glide_ms)
     }
 
     pub(crate) fn running(&self) -> bool {
-        self.started.elapsed().as_millis() < MINI_WHEEL_MS
+        (self.started.elapsed().as_millis() as f32) < tk().lyrics.glide_ms
     }
 }
 
@@ -1561,6 +1572,7 @@ impl AppState {
                     row.size,
                     font,
                     color,
+                    color.scale_alpha(KARAOKE_REST_ALPHA),
                     Wrapping::None,
                     iced::alignment::Horizontal::Center,
                 ),
@@ -2294,7 +2306,7 @@ impl AppState {
                             .width(Fill),
                         l,
                         13.0,
-                        0.72,
+                        tk().text.scale_alpha(0.72),
                         iced::alignment::Horizontal::Center,
                     )
                 }

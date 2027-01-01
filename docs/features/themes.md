@@ -53,10 +53,33 @@ Theme data, tokens, style sections, classic skins. Read before changing this are
   `creating_a_theme_guide_examples_parse_cleanly`).
   Files (`theme_assets.rs`) are bare names in the themes folder,
   read capped, once per path + mtime: background (`window_background`),
-  icon folder (`icon_override`, thread-local), font saved as the
-  `theme_font` pref and loaded by `run` at the next start (restart
-  note in Settings). `YUTU_SNAPSHOT_THEME_DIR` renders a themes
+  icon folder (`icon_override`, thread-local), fonts saved as the
+  `theme_font` / `theme_lyrics_font` prefs (`file:` paths, one per
+  line) and loaded by `run` at the next start (restart note in
+  Settings). `[lyrics]` lands in `Tokens.lyrics` (`LyricsLook`): read
+  it only through `verse_style`, `lyric_color`, `lyric_rest_color`,
+  `lyric_font`, `lyric_row_spacing` and `lyrics_align`. `YUTU_SNAPSHOT_THEME_DIR` renders a themes
   folder in the layout snapshots.
+
+## Better Lyrics themes
+
+- **Conversion** (`yutu_core::better_lyrics_theme`, stylesheet reader
+  in `theme_css.rs`): CSS or RICS in, an ordinary theme `.toml` out
+  (`convert` -> `Draft` -> `to_toml`), so nothing at runtime knows
+  about Better Lyrics. Values that cannot be worked out are left out,
+  never guessed; a stylesheet with nothing usable is refused. A font
+  set only on the lyrics stays a lyrics font.
+- The extension is GPLv3: only its format is read. Never copy its code
+  or ship its themes; tests use synthetic CSS.
+- Everything downloaded is untrusted: size caps, no redirects, assets
+  only from the host allowlist, file names checked again before
+  writing (`save_imported_theme`).
+- **UI** (`yutu-ui/src/better_lyrics_themes.rs`, `StoreThemeMsg`): the
+  list is fetched when its menu opens or `ctl theme store` asks, kept
+  for the session; a newer import makes an older answer stale.
+  `.css` / `.rics` in Import theme take the same path.
+- `live_store_themes_convert` (ignored, network) converts the whole
+  store: run it after touching the reader.
 
 ## Windows backdrop
 

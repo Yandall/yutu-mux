@@ -389,6 +389,8 @@ fn search_finds_settings_across_sections() {
             SettingItem::Romaji,
             #[cfg(feature = "lyrics")]
             SettingItem::Translate,
+            // Its Better Lyrics themes button.
+            SettingItem::Theme,
         ]
     );
     assert!(search(&mut s, "full catalog").is_empty());

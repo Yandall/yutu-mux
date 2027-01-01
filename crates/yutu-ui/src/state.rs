@@ -436,6 +436,8 @@ pub enum SelectMenu {
     Theme,
     ThemeLight,
     ThemeDark,
+    /// Better Lyrics themes to import.
+    ThemeStore,
     /// Now Playing options (lyrics provider, romaji, translation,
     /// lyrics size).
     NowPlaying,
@@ -1411,6 +1413,8 @@ pub enum Message {
     ImportThemeBrowse,
     /// The picked theme file (`None` when cancelled).
     ThemeImportPicked(Option<std::path::PathBuf>),
+    /// Better Lyrics theme store and import.
+    StoreTheme(crate::StoreThemeMsg),
     /// A classic (Winamp skin) mini player button, released over itself.
     ClassicButton(crate::classic::ClassicButton),
     /// Step the classic window's title marquee.

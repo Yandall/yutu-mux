@@ -58,6 +58,8 @@ pub(crate) struct Tokens {
     pub shape: yutu_core::theme_style::Shape,
     /// Spacing around the window's main parts (`layout.density`).
     pub density: yutu_core::theme_style::Density,
+    /// Lyrics look (`[lyrics]`).
+    pub lyrics: yutu_core::theme_style::LyricsLook,
 }
 
 /// Theme color to iced color (const so the default tokens stay a const).
@@ -111,6 +113,7 @@ impl Tokens {
             light,
             shape: yutu_core::theme_style::Shape::DEFAULT,
             density: yutu_core::theme_style::Density::Normal,
+            lyrics: yutu_core::theme_style::LyricsLook::DEFAULT,
         }
     }
 
@@ -160,6 +163,46 @@ pub(crate) fn card_r(default: f32) -> f32 {
         default
     } else {
         default * card / base
+    }
+}
+
+/// Space between lyric lines.
+pub(crate) fn lyric_row_spacing() -> f32 {
+    tk().lyrics.spacing
+}
+
+/// Color of a lyric line `distance` lines from the current one, full
+/// opacity (`verse_style` fades it): the theme's two lyric colors,
+/// blended while a line change glides.
+pub(crate) fn lyric_color(distance: f32) -> iced::Color {
+    let t = tk();
+    let active = t.lyrics.active_color.map_or(t.text, to_color);
+    let Some(other) = t.lyrics.color.map(to_color) else {
+        return active;
+    };
+    blend(active, other, distance.abs().min(1.0))
+}
+
+/// Color of the current line's words that are not sung yet, for a line
+/// drawn in `color`.
+pub(crate) fn lyric_rest_color(color: iced::Color) -> iced::Color {
+    let look = tk().lyrics;
+    look.color
+        .map_or(color, |c| iced::Color {
+            a: color.a,
+            ..to_color(c)
+        })
+        .scale_alpha(look.rest_opacity)
+}
+
+/// `a` to `b` by `t` (0 to 1), opacity included.
+pub(crate) fn blend(a: iced::Color, b: iced::Color, t: f32) -> iced::Color {
+    let mix = |x: f32, y: f32| x + (y - x) * t;
+    iced::Color {
+        r: mix(a.r, b.r),
+        g: mix(a.g, b.g),
+        b: mix(a.b, b.b),
+        a: mix(a.a, b.a),
     }
 }
 

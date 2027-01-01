@@ -265,9 +265,22 @@
           "description": "An installed font family."
         },
         "file": {
-          "type": "string",
-          "pattern": "^[^/\\\\:.][^/\\\\:]*\\.([tT][tT][fF]|[oO][tT][fF])$",
-          "description": "A .ttf / .otf file name in the themes folder."
+          "description": "A .ttf / .otf file name in the themes folder, or up to 4 (one per weight).",
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[^/\\\\:.][^/\\\\:]*\\.([tT][tT][fF]|[oO][tT][fF])$"
+            },
+            {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 4,
+              "items": {
+                "type": "string",
+                "pattern": "^[^/\\\\:.][^/\\\\:]*\\.([tT][tT][fF]|[oO][tT][fF])$"
+              }
+            }
+          ]
         }
       }
     },
@@ -399,6 +412,114 @@
             "top"
           ],
           "description": "Seek bar under the center group, or across the bar above the groups."
+        }
+      }
+    },
+    "lyrics": {
+      "type": "object",
+      "description": "Look of the synced lyrics.",
+      "additionalProperties": false,
+      "properties": {
+        "size": {
+          "type": "number",
+          "minimum": 0.5,
+          "maximum": 2,
+          "description": "Text size, times the app's."
+        },
+        "active_scale": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 1.6,
+          "description": "Current line's size next to the others."
+        },
+        "weight": {
+          "type": "number",
+          "minimum": 100,
+          "maximum": 900,
+          "description": "Font weight of the other lines."
+        },
+        "active_weight": {
+          "type": "number",
+          "minimum": 100,
+          "maximum": 900,
+          "description": "Font weight of the current line."
+        },
+        "color": {
+          "type": "string",
+          "pattern": "^#?([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$",
+          "description": "Color of the other lines."
+        },
+        "active_color": {
+          "type": "string",
+          "pattern": "^#?([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$",
+          "description": "Color of the current line."
+        },
+        "opacity": {
+          "type": "number",
+          "minimum": 0.15,
+          "maximum": 1,
+          "description": "Lines next to the current one."
+        },
+        "far_opacity": {
+          "type": "number",
+          "minimum": 0.15,
+          "maximum": 1,
+          "description": "Lines further away."
+        },
+        "sung_opacity": {
+          "type": "number",
+          "minimum": 0.15,
+          "maximum": 1,
+          "description": "Lines already sung."
+        },
+        "rest_opacity": {
+          "type": "number",
+          "minimum": 0.15,
+          "maximum": 1,
+          "description": "Words of the current line not sung yet."
+        },
+        "spacing": {
+          "type": "number",
+          "minimum": 4,
+          "maximum": 96,
+          "description": "Pixels between lines."
+        },
+        "align": {
+          "type": "string",
+          "enum": [
+            "left",
+            "center",
+            "right"
+          ],
+          "description": "Side the lines sit on."
+        },
+        "glide_ms": {
+          "type": "number",
+          "minimum": 100,
+          "maximum": 2000,
+          "description": "Scroll time between lines, in milliseconds."
+        },
+        "font_family": {
+          "type": "string",
+          "description": "An installed font family for the lyrics only."
+        },
+        "font_file": {
+          "description": "Font files in the themes folder for the lyrics only.",
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[^/\\\\:.][^/\\\\:]*\\.([tT][tT][fF]|[oO][tT][fF])$"
+            },
+            {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 4,
+              "items": {
+                "type": "string",
+                "pattern": "^[^/\\\\:.][^/\\\\:]*\\.([tT][tT][fF]|[oO][tT][fF])$"
+              }
+            }
+          ]
         }
       }
     }

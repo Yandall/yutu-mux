@@ -10571,6 +10571,7 @@ fn layout_snapshots() {
         "accountmenu",
         "offline",
         "fontmenu",
+        "themestoremenu",
         "nowplaying",
         "nprelated",
         "npkaraoke",
@@ -11151,6 +11152,17 @@ fn layout_snapshots() {
                     ))));
                     s.font_rows = (0..30).map(|i| format!("Font family {i}")).collect();
                     s.sort_menu = Some(SelectMenu::FontFamily);
+                }
+                // The Better Lyrics theme list, open from its button.
+                "themestoremenu" => {
+                    let _ = s.update(Message::Settings(crate::settings::SettingsMsg::Open(None)));
+                    let _ = s.update(Message::Settings(crate::settings::SettingsMsg::Query(
+                        "better lyrics".into(),
+                    )));
+                    let _ = s.update(Message::StoreTheme(crate::StoreThemeMsg::Listed(Ok(
+                        store_themes(30),
+                    ))));
+                    let _ = s.update(Message::StoreTheme(crate::StoreThemeMsg::OpenMenu));
                 }
                 "history" => s.navigate(Route::History),
                 "settingsdownloads" => {
@@ -16675,6 +16687,163 @@ fn theme_test_state() -> (AppState, std::path::PathBuf) {
     (s, dir)
 }
 
+/// A Better Lyrics store list of `n` themes.
+fn store_themes(n: usize) -> Vec<yutu_core::better_lyrics_theme::StoreTheme> {
+    (0..n)
+        .map(|i| yutu_core::better_lyrics_theme::StoreTheme {
+            id: format!("theme-{i}"),
+            title: format!("Lyrics theme {i}"),
+            creators: "Author".into(),
+        })
+        .collect()
+}
+
+#[test]
+fn better_lyrics_store_menu_lists_loads_and_retries() {
+    use crate::StoreThemeMsg as M;
+    let (mut s, dir) = theme_test_state();
+    // Opening asks for the list once, and says so meanwhile.
+    let _ = s.update(Message::StoreTheme(M::OpenMenu));
+    assert_eq!(s.sort_menu, Some(SelectMenu::ThemeStore));
+    assert!(s.theme_store.loading);
+    assert_eq!(s.theme_store_rows()[0].0, s.language.theme_store_loading());
+    // A failure is one row that tries again.
+    let _ = s.update(Message::StoreTheme(M::Listed(Err("down".into()))));
+    let rows = s.theme_store_rows();
+    assert_eq!(
+        (rows.len(), rows[0].0.clone()),
+        (1, s.language.theme_store_failed())
+    );
+    assert!(matches!(rows[0].2, Message::StoreTheme(M::Fetch)));
+    let _ = s.update(Message::StoreTheme(M::Fetch));
+    assert!(s.theme_store.loading && !s.theme_store.failed);
+    let _ = s.update(Message::StoreTheme(M::Listed(Ok(store_themes(3)))));
+    assert_eq!(s.theme_store_rows().len(), 3);
+    // The list stays for the session.
+    let _ = s.update(Message::StoreTheme(M::OpenMenu));
+    assert!(!s.theme_store.loading);
+    let _ = s.theme_settings();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn better_lyrics_import_is_saved_and_selected() {
+    use crate::StoreThemeMsg as M;
+    use yutu_core::better_lyrics_theme::{AssetFile, Imported};
+    let theme = |accent: &str, file: &str| Imported {
+        id: "better-lyrics-theme-1".into(),
+        toml: format!("name = \"One\"\n[colors]\naccent = \"{accent}\"\n"),
+        files: vec![AssetFile {
+            name: file.into(),
+            bytes: vec![1, 2, 3],
+        }],
+    };
+    let (mut s, dir) = theme_test_state();
+    let themes = themes_dir(&s.library_path);
+    let before = s.theme_pick.clone();
+    // Two picks: the first one's answer comes too late.
+    let _ = s.update(Message::StoreTheme(M::Import("theme-0".into())));
+    let _ = s.update(Message::StoreTheme(M::Import("theme-1".into())));
+    let _ = s.update(Message::StoreTheme(M::Ready(
+        1,
+        Ok(theme("#1ED760", "a.ttf")),
+    )));
+    assert!(s.theme_store.importing);
+    assert_eq!(s.theme_pick, before);
+    let _ = s.update(Message::StoreTheme(M::Ready(
+        2,
+        Ok(theme("#1ED760", "a.ttf")),
+    )));
+    assert!(!s.theme_store.importing);
+    assert_eq!(s.active_theme().id, "better-lyrics-theme-1");
+    assert_eq!(std::fs::read(themes.join("a.ttf")).unwrap(), [1, 2, 3]);
+    // Its row is the marked one.
+    let _ = s.update(Message::StoreTheme(M::Listed(Ok(store_themes(3)))));
+    let marked: Vec<bool> = s.theme_store_rows().iter().map(|r| r.1).collect();
+    assert_eq!(marked, [false, true, false]);
+    // A file name that leaves the folder writes nothing.
+    let _ = s.update(Message::StoreTheme(M::Import("theme-1".into())));
+    let _ = s.update(Message::StoreTheme(M::Ready(
+        3,
+        Ok(theme("#FFFFFF", "../b.ttf")),
+    )));
+    assert!(!dir.join("b.ttf").exists());
+    assert!(s.status.contains("../b.ttf"), "{}", s.status);
+    assert!(
+        std::fs::read_to_string(themes.join("better-lyrics-theme-1.toml"))
+            .unwrap()
+            .contains("#1ED760")
+    );
+    // A failed import says why and keeps the theme.
+    let _ = s.update(Message::StoreTheme(M::Import("theme-1".into())));
+    let _ = s.update(Message::StoreTheme(M::Ready(4, Err("nope".into()))));
+    assert!(s.status.contains("nope"));
+    assert_eq!(s.active_theme().id, "better-lyrics-theme-1");
+    set_tokens(Tokens::DARK);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_css_file_goes_through_the_better_lyrics_import() {
+    let (mut s, dir) = theme_test_state();
+    let _ = s.update(Message::ThemeImportPicked(Some(dir.join("Mine.css"))));
+    assert!(s.theme_store.importing);
+    let _ = s.update(Message::ThemeImportPicked(Some(dir.join("Mine.RICS"))));
+    assert!(s.theme_store.importing);
+    #[cfg(feature = "file-picker")]
+    for ext in ["css", "rics"] {
+        assert!(THEME_PICKER_EXTENSIONS.contains(&ext));
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn theme_lyrics_section_changes_the_lyrics_look() {
+    use crate::mini_player::verse_style;
+    // The app's own look when the theme says nothing.
+    set_tokens(Tokens::DARK);
+    assert_eq!(lyric_font(true), bold_font());
+    assert_eq!(lyric_font(false), medium_font());
+    assert_eq!(lyric_row_spacing(), 40.0);
+    let white = tk().text;
+    assert_eq!(lyric_color(0.0), white);
+    assert_eq!(lyric_color(3.0), white);
+    assert_eq!(
+        lyric_rest_color(white),
+        white.scale_alpha(crate::karaoke::KARAOKE_REST_ALPHA)
+    );
+    let (s, dir) = styled_state(
+        "[lyrics]\nsize = 1.5\nactive_scale = 1.2\nsung_opacity = 0.3\nspacing = 20\n\
+         align = \"right\"\nactive_weight = 800\nglide_ms = 900\n\
+         active_color = \"#FFEE00\"\ncolor = \"#CCCCCC\"\n",
+        &[],
+    );
+    assert!(
+        s.active_theme().warnings.is_empty(),
+        "{:?}",
+        s.active_theme().warnings
+    );
+    let (size, alpha, bold) = verse_style(0.0);
+    assert!((size - 25.2).abs() < 0.01 && alpha == 1.0 && bold);
+    assert_eq!(verse_style(1.0), (21.0, 0.72, false));
+    assert_eq!(verse_style(-1.0), (21.0, 0.3, false));
+    assert_eq!(verse_style(-4.0), (21.0, 0.3, false));
+    assert_eq!(lyric_row_spacing(), 20.0);
+    assert_eq!(s.lyrics_align(None), iced::alignment::Horizontal::Right);
+    assert_eq!(lyric_font(true).weight, iced::font::Weight::ExtraBold);
+    assert_eq!(lyric_color(0.0), iced::Color::from_rgb8(0xFF, 0xEE, 0x00));
+    assert_eq!(lyric_color(2.0), iced::Color::from_rgb8(0xCC, 0xCC, 0xCC));
+    let glide = crate::mini_player::TickerGlide {
+        from: Some(0),
+        to: Some(1),
+        started: std::time::Instant::now() - std::time::Duration::from_millis(600),
+    };
+    assert!(glide.running());
+    set_tokens(Tokens::DARK);
+    assert!(!glide.running());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 fn tok(c: yutu_core::theme::Rgba) -> iced::Color {
     to_color(c)
 }
@@ -16865,6 +17034,7 @@ fn theme_menus_list_every_theme_with_system_first() {
         SelectMenu::Theme,
         SelectMenu::ThemeLight,
         SelectMenu::ThemeDark,
+        SelectMenu::ThemeStore,
     ] {
         let _ = s.select_menu_card(&kind, 280.0);
     }
@@ -17772,7 +17942,7 @@ fn theme_files_load_from_the_themes_folder() {
 fn startup_reads_the_saved_theme_font() {
     assert_eq!(startup_theme_font(""), None);
     assert_eq!(
-        startup_theme_font("name:Fira Sans").map(|(f, b)| (f, b.is_none())),
+        startup_theme_font("name:Fira Sans").map(|(f, b)| (f, b.is_empty())),
         Some((FontFamily::Custom(intern_font_name("Fira Sans")), true))
     );
     // A font file: the family comes from inside the file.
@@ -17783,7 +17953,19 @@ fn startup_reads_the_saved_theme_font() {
     std::fs::write(&path, bundled).unwrap();
     let (family, bytes) = startup_theme_font(&format!("file:{}", path.display())).unwrap();
     assert_eq!(family, FontFamily::Custom(intern_font_name("Adwaita Sans")));
-    assert_eq!(bytes.map(<[u8]>::len), Some(bundled.len()));
+    assert_eq!(
+        bytes.iter().map(|b| b.len()).collect::<Vec<_>>(),
+        vec![bundled.len()]
+    );
+    // One file per weight: every readable one, one family.
+    let many = format!(
+        "file:{p}\n{}\n{p}",
+        dir.join("gone.ttf").display(),
+        p = path.display()
+    );
+    let (family, files) = startup_theme_font(&many).unwrap();
+    assert_eq!(family, FontFamily::Custom(intern_font_name("Adwaita Sans")));
+    assert_eq!(files.len(), 2);
     // Wrong type or missing: the user's own font.
     std::fs::write(dir.join("Mine.txt"), bundled).unwrap();
     assert!(startup_theme_font(&format!("file:{}", dir.join("Mine.txt").display())).is_none());

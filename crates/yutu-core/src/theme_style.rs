@@ -1,6 +1,6 @@
-//! Theme style beyond colors: shapes, font, images, layout and the
-//! player bar's controls (`[shape]`, `[font]`, `[images]`, `[layout]`,
-//! `[player_bar]` in a theme file).
+//! Theme style beyond colors: shapes, font, images, layout, the
+//! player bar's controls and the lyrics look (`[shape]`, `[font]`,
+//! `[images]`, `[layout]`, `[player_bar]`, `[lyrics]` in a theme file).
 //!
 //! Rules:
 //! - Every section and key is optional; [`ThemeStyle::default`] is
@@ -15,6 +15,7 @@
 
 use std::collections::BTreeMap;
 
+use crate::theme::Rgba;
 use serde_json::Value;
 
 /// One section as read from the file (any value type, checked here).
@@ -72,8 +73,9 @@ pub enum FontChoice {
     App,
     /// An installed family by name.
     Family(String),
-    /// A `.ttf` / `.otf` file name in the themes folder.
-    File(String),
+    /// `.ttf` / `.otf` file names in the themes folder: one family,
+    /// one file per weight (the first names the family).
+    Files(Vec<String>),
 }
 
 /// Pictures from the themes folder.
@@ -266,6 +268,177 @@ impl PlayerBar {
     }
 }
 
+/// Which side lyric lines sit on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LyricsAlign {
+    Left,
+    Center,
+    Right,
+}
+
+impl LyricsAlign {
+    #[must_use]
+    pub fn key(self) -> &'static str {
+        match self {
+            LyricsAlign::Left => "left",
+            LyricsAlign::Center => "center",
+            LyricsAlign::Right => "right",
+        }
+    }
+}
+
+/// How the Now Playing lyrics and the Lyrics page look. The current
+/// line is the "active" one.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LyricsLook {
+    /// Size of every line, 1 being the app's own.
+    pub size: f32,
+    /// Current line size over the other lines' size.
+    pub active_scale: f32,
+    /// Font weights (100 to 900).
+    pub weight: u16,
+    pub active_weight: u16,
+    /// Color of the other lines, and of words not sung yet (`None`:
+    /// the current line's).
+    pub color: Option<Rgba>,
+    /// Color of the current line (`None`: the text color).
+    pub active_color: Option<Rgba>,
+    /// Opacity of the lines beside the current one, and of the rest.
+    pub opacity: f32,
+    pub far_opacity: f32,
+    /// Opacity of lines already sung (`None`: same as upcoming ones).
+    pub sung_opacity: Option<f32>,
+    /// Opacity of the current line's words that are not sung yet.
+    pub rest_opacity: f32,
+    /// Space between lines, in pixels.
+    pub spacing: f32,
+    /// `None`: left beside the cover, centered elsewhere.
+    pub align: Option<LyricsAlign>,
+    /// How long a line change glides.
+    pub glide_ms: f32,
+}
+
+impl LyricsLook {
+    pub const DEFAULT: LyricsLook = LyricsLook {
+        size: 1.0,
+        active_scale: 16.5 / 14.0,
+        weight: 500,
+        active_weight: 700,
+        color: None,
+        active_color: None,
+        opacity: 0.72,
+        far_opacity: 0.5,
+        sung_opacity: None,
+        rest_opacity: 0.45,
+        spacing: 40.0,
+        align: None,
+        glide_ms: 450.0,
+    };
+    /// Faintest a line may get: lyrics stay there to read and click.
+    pub const MIN_OPACITY: f32 = 0.15;
+}
+
+impl Default for LyricsLook {
+    fn default() -> Self {
+        Self::DEFAULT
+    }
+}
+
+/// Read the `[lyrics]` section (same rules as [`parse_style`]).
+pub(crate) fn parse_lyrics(
+    section: Option<&Section>,
+    warnings: &mut Vec<String>,
+) -> (LyricsLook, FontChoice) {
+    let mut look = LyricsLook::DEFAULT;
+    let mut font = FontChoice::App;
+    for (key, v) in section.into_iter().flatten() {
+        if let Some(part) = key.strip_prefix("font_") {
+            read_font(part, v, "lyrics.font_", &mut font, warnings);
+            continue;
+        }
+        let mut num = |lo: f32, hi: f32| match number(v) {
+            Some(n) => Some(n.clamp(lo, hi)),
+            None => {
+                warnings.push(format!("lyrics.{key} must be a number"));
+                None
+            }
+        };
+        let min = LyricsLook::MIN_OPACITY;
+        match key.as_str() {
+            "size" => look.size = num(0.5, 2.0).unwrap_or(look.size),
+            "active_scale" => look.active_scale = num(1.0, 1.6).unwrap_or(look.active_scale),
+            "weight" => look.weight = num(100.0, 900.0).map_or(look.weight, |n| n as u16),
+            "active_weight" => {
+                look.active_weight = num(100.0, 900.0).map_or(look.active_weight, |n| n as u16);
+            }
+            "opacity" => look.opacity = num(min, 1.0).unwrap_or(look.opacity),
+            "far_opacity" => look.far_opacity = num(min, 1.0).unwrap_or(look.far_opacity),
+            "sung_opacity" => look.sung_opacity = num(min, 1.0),
+            "rest_opacity" => look.rest_opacity = num(min, 1.0).unwrap_or(look.rest_opacity),
+            "spacing" => look.spacing = num(4.0, 96.0).unwrap_or(look.spacing),
+            "glide_ms" => look.glide_ms = num(100.0, 2000.0).unwrap_or(look.glide_ms),
+            "color" | "active_color" => match text(v).and_then(Rgba::parse) {
+                // Fading is what the opacity keys are for.
+                Some(c) => {
+                    let c = Some(Rgba { a: 0xFF, ..c });
+                    if key == "color" {
+                        look.color = c;
+                    } else {
+                        look.active_color = c;
+                    }
+                }
+                None => warnings.push(format!("lyrics.{key} is not a hex color")),
+            },
+            "align" => match text(v).map(str::to_ascii_lowercase).as_deref() {
+                Some("left") => look.align = Some(LyricsAlign::Left),
+                Some("center") => look.align = Some(LyricsAlign::Center),
+                Some("right") => look.align = Some(LyricsAlign::Right),
+                _ => warnings.push("lyrics.align must be \"left\", \"center\" or \"right\"".into()),
+            },
+            other => warnings.push(format!("unknown lyrics key \"{other}\" ignored")),
+        }
+    }
+    (look, font)
+}
+
+/// One font key (`family`, or `file`: a name or a list of them) into
+/// `font`. A file wins over a family.
+fn read_font(key: &str, v: &Value, at: &str, font: &mut FontChoice, warnings: &mut Vec<String>) {
+    let bad = || {
+        format!(
+            "{at}{key} ignored (a family name, or up to {MAX_FONT_FILES} .ttf/.otf file names in the themes folder)"
+        )
+    };
+    match key {
+        "family" => match text(v) {
+            Some(name) if !name.is_empty() && name.len() <= 256 => {
+                if *font == FontChoice::App {
+                    *font = FontChoice::Family(name.to_string());
+                }
+            }
+            _ => warnings.push(bad()),
+        },
+        "file" => {
+            // One file, or one per weight.
+            let list = v.as_array().map_or(std::slice::from_ref(v), Vec::as_slice);
+            let names: Vec<String> = list
+                .iter()
+                .filter_map(text)
+                .filter(|n| is_bare_name(n, &FONT_EXTENSIONS))
+                .take(MAX_FONT_FILES)
+                .map(str::to_string)
+                .collect();
+            if names.len() < list.len() || names.is_empty() {
+                warnings.push(bad());
+            }
+            if !names.is_empty() {
+                *font = FontChoice::Files(names);
+            }
+        }
+        other => warnings.push(format!("unknown key \"{at}{other}\" ignored")),
+    }
+}
+
 /// Everything a theme sets besides colors.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ThemeStyle {
@@ -274,12 +447,17 @@ pub struct ThemeStyle {
     pub images: Images,
     pub layout: Layout,
     pub player_bar: PlayerBar,
+    pub lyrics: LyricsLook,
+    /// Font of the lyrics only (`App`: the app's font).
+    pub lyrics_font: FontChoice,
 }
 
 /// Image types a background may be.
 pub const IMAGE_EXTENSIONS: [&str; 4] = ["png", "jpg", "jpeg", "webp"];
 /// Font types a font file may be.
 pub const FONT_EXTENSIONS: [&str; 2] = ["ttf", "otf"];
+/// Most font files (weights) one theme loads.
+pub const MAX_FONT_FILES: usize = 4;
 /// Largest background picture read.
 pub const MAX_IMAGE_BYTES: u64 = 16 * 1024 * 1024;
 /// Largest font file read.
@@ -375,22 +553,7 @@ pub(crate) fn parse_style(
         }
     }
     for (key, v) in font.into_iter().flatten() {
-        match (key.as_str(), text(v)) {
-            ("family", Some(name)) if !name.is_empty() && name.len() <= 256 => {
-                if style.font == FontChoice::App {
-                    style.font = FontChoice::Family(name.to_string());
-                }
-            }
-            ("file", Some(name)) if is_bare_name(name, &FONT_EXTENSIONS) => {
-                // A file wins over a family (the family is the fallback
-                // name when the file is missing).
-                style.font = FontChoice::File(name.to_string());
-            }
-            ("family" | "file", _) => warnings.push(format!(
-                "font.{key} ignored (a family name, or a .ttf/.otf file name in the themes folder)"
-            )),
-            (other, _) => warnings.push(format!("unknown font key \"{other}\" ignored")),
-        }
+        read_font(key, v, "font.", &mut style.font, warnings);
     }
     for (key, v) in images.into_iter().flatten() {
         match (key.as_str(), text(v)) {
@@ -586,7 +749,15 @@ mod tests {
         }
         let f = section(r#"{"family": "Fira Sans", "file": "Fira.otf"}"#);
         let s = parse_style(None, Some(&f), None, None, None, &mut w);
-        assert_eq!(s.font, FontChoice::File("Fira.otf".into()));
+        assert_eq!(s.font, FontChoice::Files(vec!["Fira.otf".into()]));
+        let f = section(r#"{"file": ["A.ttf", "../B.ttf", "C.otf"]}"#);
+        let mut fw = Vec::new();
+        let s = parse_style(None, Some(&f), None, None, None, &mut fw);
+        assert_eq!(
+            s.font,
+            FontChoice::Files(vec!["A.ttf".into(), "C.otf".into()])
+        );
+        assert_eq!(fw.len(), 1);
         let f = section(r#"{"file": "../Fira.otf"}"#);
         let before = w.len();
         assert_eq!(
@@ -594,6 +765,28 @@ mod tests {
             FontChoice::App
         );
         assert_eq!(w.len(), before + 1);
+    }
+
+    #[test]
+    fn lyrics_clamp_and_warn() {
+        let mut w = Vec::new();
+        assert_eq!(
+            parse_lyrics(None, &mut w),
+            (LyricsLook::DEFAULT, FontChoice::App)
+        );
+        let l = section(
+            r##"{"size": 9, "sung_opacity": 0, "align": "Right", "color": "#FFFFFF33",
+                "font_file": "L.otf", "weight": 600, "spacing": "x", "wobble": 1, "active_color": "red"}"##,
+        );
+        let (look, font) = parse_lyrics(Some(&l), &mut w);
+        assert_eq!(font, FontChoice::Files(vec!["L.otf".into()]));
+        assert_eq!((look.size, look.weight), (2.0, 600));
+        assert_eq!(look.sung_opacity, Some(LyricsLook::MIN_OPACITY));
+        assert_eq!(look.align, Some(LyricsAlign::Right));
+        assert_eq!(look.color, Some(Rgba::WHITE));
+        assert_eq!(look.active_color, None);
+        assert_eq!(look.spacing, LyricsLook::DEFAULT.spacing);
+        assert_eq!(w.len(), 3, "{w:?}");
     }
 
     #[test]

@@ -718,6 +718,7 @@ impl AppState {
                     l.theme_light_pick(),
                     l.theme_dark_pick(),
                     l.theme_import(),
+                    l.theme_store(),
                     l.theme_open_folder(),
                     l.theme_reload(),
                     l.accent_from_art(),

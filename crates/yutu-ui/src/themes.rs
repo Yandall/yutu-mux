@@ -28,7 +28,8 @@ fn theme_picker_dialog() -> rfd::AsyncFileDialog {
 /// File picker filter for Import theme (both cases, see the picker).
 #[cfg(feature = "file-picker")]
 pub(crate) const THEME_PICKER_EXTENSIONS: &[&str] = &[
-    "toml", "json", "wsz", "TOML", "JSON", "WSZ", "Wsz", "Toml", "Json",
+    "toml", "json", "wsz", "css", "rics", "TOML", "JSON", "WSZ", "CSS", "RICS", "Wsz", "Toml",
+    "Json",
 ];
 
 /// Pref value for "follow the system light/dark setting".
@@ -136,6 +137,7 @@ pub(crate) fn theme_tokens(theme: &Theme, art_accent: Option<Rgba>) -> Tokens {
     Tokens {
         shape: theme.style.shape,
         density: theme.style.layout.density,
+        lyrics: theme.style.lyrics,
         ..Tokens::from_palette(&palette, theme.base == Base::Light)
     }
 }
@@ -508,6 +510,7 @@ impl AppState {
             );
         }
         actions = actions
+            .push(self.theme_store_button())
             .push(
                 dialog_icon_button("folder", self.language.theme_open_folder())
                     .on_press(Message::OpenThemesFolder),

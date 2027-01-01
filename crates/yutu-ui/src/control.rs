@@ -1411,6 +1411,22 @@ impl AppState {
                     vec![Message::ThemeSelected(id)]
                 }
                 ThemeArg::Reload => vec![Message::ReloadThemes],
+                ThemeArg::Import(path) => {
+                    vec![Message::ThemeImportPicked(Some(path.into()))]
+                }
+                ThemeArg::Store(None) => {
+                    // The first call asks for the list; call again.
+                    let task = if self.theme_store.themes.is_empty() {
+                        self.store_theme_update(crate::StoreThemeMsg::Fetch)
+                    } else {
+                        iced::Task::none()
+                    };
+                    reply.ok(self.control_theme_store());
+                    return task;
+                }
+                ThemeArg::Store(Some(id)) => {
+                    vec![Message::StoreTheme(crate::StoreThemeMsg::Import(id))]
+                }
                 ThemeArg::AccentFromArt(want) => vec![Message::AccentFromArtToggled(
                     want.unwrap_or(!self.accent_from_art_on()),
                 )],

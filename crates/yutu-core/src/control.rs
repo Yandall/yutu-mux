@@ -307,6 +307,10 @@ pub enum ThemeArg {
     Set(String),
     /// Re-read the user themes folder.
     Reload,
+    /// Import a theme file (`.toml`, `.json`, `.wsz`, `.css`, `.rics`).
+    Import(String),
+    /// Better Lyrics themes: the list, or import one by id.
+    Store(Option<String>),
     /// Accent from album art; `None` toggles.
     AccentFromArt(Option<bool>),
     /// Classic (Winamp skin) mini player scale (1 to 4).
@@ -507,6 +511,8 @@ UI:
   theme [list]                       themes and the current pick
   theme set <id|system>              pick a theme (system: follow the OS)
   theme reload                       re-read the user themes folder
+  theme import <path>                import a theme file (.toml .json .wsz .css .rics)
+  theme store [id]                   Better Lyrics themes: list them, or import one
   theme art [on|off]                 accent color from album art
   theme size <1..4>                  Winamp skin mini player scale
   theme backdrop <name>              Windows 11 backdrop (off|mica|mica-alt|acrylic)
@@ -888,6 +894,16 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
                         .ok_or("missing theme id (see `theme list`)")?,
                 ),
                 Some("reload") => ThemeArg::Reload,
+                Some("import") => ThemeArg::Import(
+                    Some(args[2..].join(" ").trim().to_string())
+                        .filter(|s| !s.is_empty())
+                        .ok_or("missing theme file path")?,
+                ),
+                Some("store") => ThemeArg::Store(
+                    args.get(2)
+                        .map(|s| s.trim().to_string())
+                        .filter(|s| !s.is_empty()),
+                ),
                 Some("art") => ThemeArg::AccentFromArt(on_off(args.get(2))?),
                 Some("size") => ThemeArg::SkinSize(
                     args.get(2)
@@ -903,7 +919,7 @@ pub fn parse_command(args: &[String]) -> Result<Command, String> {
                 ),
                 Some(other) => {
                     return Err(format!(
-                        "unknown theme action `{other}` (list|set|reload|art|size|backdrop)"
+                        "unknown theme action `{other}` (list|set|reload|import|store|art|size|backdrop)"
                     ))
                 }
             },
@@ -1699,6 +1715,21 @@ mod tests {
             Ok(Command::Theme(ThemeArg::Reload))
         );
         assert_eq!(
+            parse_command(&words("theme import /tmp/my theme.rics")),
+            Ok(Command::Theme(ThemeArg::Import(
+                "/tmp/my theme.rics".into()
+            )))
+        );
+        assert!(parse_command(&words("theme import")).is_err());
+        assert_eq!(
+            parse_command(&words("theme store")),
+            Ok(Command::Theme(ThemeArg::Store(None)))
+        );
+        assert_eq!(
+            parse_command(&words("theme store spotlight")),
+            Ok(Command::Theme(ThemeArg::Store(Some("spotlight".into()))))
+        );
+        assert_eq!(
             parse_command(&words("theme art off")),
             Ok(Command::Theme(ThemeArg::AccentFromArt(Some(false))))
         );
@@ -1843,6 +1874,8 @@ mod tests {
             "karaoke cpu",
             "karaoke lead",
             "theme backdrop",
+            "theme import",
+            "theme store",
             "autoplay",
             "search-filter",
             "recognize",

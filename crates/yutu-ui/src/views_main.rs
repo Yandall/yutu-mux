@@ -1899,7 +1899,7 @@ impl AppState {
             text,
             Self::lyric_text_w(col_w),
             self.lyric_top_size(),
-            bold_font(),
+            lyric_font(true),
         )
     }
 
@@ -1985,7 +1985,7 @@ impl AppState {
         let mut target = None;
         for l in &cached.synced {
             if l.text.trim().is_empty() {
-                y += LYRIC_GAP_H + LYRIC_ROW_SPACING;
+                y += LYRIC_GAP_H + lyric_row_spacing();
                 continue;
             }
             let current = vi == at;
@@ -1994,7 +1994,7 @@ impl AppState {
             if current {
                 target = Some(y + h / 2.0 - viewport * LYRIC_ANCHOR_FRAC);
             }
-            y += h + LYRIC_ROW_SPACING;
+            y += h + lyric_row_spacing();
             vi += 1;
         }
         target
@@ -2338,8 +2338,17 @@ impl AppState {
 
     /// Lyric line alignment: left in the two-column Now Playing (each
     /// line starts a fixed gap from the cover), centered elsewhere (the
-    /// stacked page and the Lyrics page pass no `fade_top`).
+    /// stacked page and the Lyrics page pass no `fade_top`). A theme
+    /// may pick one side for all.
     pub(crate) fn lyrics_align(&self, fade_top: Option<f32>) -> iced::alignment::Horizontal {
+        use yutu_core::theme_style::LyricsAlign;
+        if let Some(align) = tk().lyrics.align {
+            return match align {
+                LyricsAlign::Left => iced::alignment::Horizontal::Left,
+                LyricsAlign::Center => iced::alignment::Horizontal::Center,
+                LyricsAlign::Right => iced::alignment::Horizontal::Right,
+            };
+        }
         if fade_top.is_some() && self.np_two_col() {
             iced::alignment::Horizontal::Left
         } else {
@@ -2398,7 +2407,7 @@ impl AppState {
                         let mut ci = 0usize;
                         for l in &cached.synced {
                             if l.text.trim().is_empty() {
-                                cy += LYRIC_GAP_H + LYRIC_ROW_SPACING;
+                                cy += LYRIC_GAP_H + lyric_row_spacing();
                                 continue;
                             }
                             let h = self.lyric_row_h_at(
@@ -2408,7 +2417,7 @@ impl AppState {
                                 col_w,
                             );
                             centers.push(cy + h / 2.0);
-                            cy += h + LYRIC_ROW_SPACING;
+                            cy += h + lyric_row_spacing();
                             ci += 1;
                         }
                         let lo = (focus.floor() as usize).min(centers.len().saturating_sub(1));
@@ -2423,7 +2432,7 @@ impl AppState {
                 };
                 for l in &cached.synced {
                     if l.text.trim().is_empty() {
-                        y += LYRIC_GAP_H + LYRIC_ROW_SPACING;
+                        y += LYRIC_GAP_H + lyric_row_spacing();
                         rows.push(
                             iced::widget::Space::new()
                                 .height(iced::Length::Fixed(10.0))
@@ -2432,7 +2441,8 @@ impl AppState {
                         );
                         continue;
                     }
-                    let (size, alpha, bold) = crate::mini_player::verse_style(vi as f32 - focus);
+                    let distance = vi as f32 - focus;
+                    let (size, alpha, bold) = crate::mini_player::verse_style(distance);
                     let size = size * self.lyric_text_scale();
                     let row_h = self.lyric_row_h_at(
                         &l.text,
@@ -2444,7 +2454,7 @@ impl AppState {
                         Some(_) => alpha * self.lyric_edge_fade(y + row_h / 2.0, anchor),
                         None => alpha,
                     };
-                    y += row_h + LYRIC_ROW_SPACING;
+                    y += row_h + lyric_row_spacing();
                     let row_id = lyric_row_id(vi);
                     let is_current = at == Some(vi);
                     vi += 1;
@@ -2452,10 +2462,10 @@ impl AppState {
                     // Broken once at the highlighted style: the line
                     // keeps its words per row while it grows or shrinks.
                     let broken = self.lyric_verse_lines(&l.text, col_w);
-                    let color = tk().text.scale_alpha(alpha);
+                    let color = lyric_color(distance).scale_alpha(alpha);
                     // Heavier than body text in this bigger view: the
                     // current line bold, the rest medium.
-                    let font = if bold { bold_font() } else { medium_font() };
+                    let font = lyric_font(bold);
                     let levels = if is_current {
                         l.sung_levels(
                             self.karaoke_pos_ms(),
@@ -2479,6 +2489,7 @@ impl AppState {
                             size,
                             Some(font),
                             color,
+                            lyric_rest_color(color),
                             iced::widget::text::Wrapping::default(),
                             align,
                         ),
@@ -2494,7 +2505,7 @@ impl AppState {
                         line,
                         &l.text,
                         size,
-                        alpha,
+                        color,
                         col_w,
                         romaji_levels,
                         align,
@@ -2517,7 +2528,7 @@ impl AppState {
                     .into();
                     rows.push(row_el);
                 }
-                column(rows).spacing(LYRIC_ROW_SPACING).into()
+                column(rows).spacing(lyric_row_spacing()).into()
             }
             // Unsynced: the synced look (sizes, spacing, stanza gaps)
             // with no line current: no highlight, no fade, no seek.
@@ -2552,7 +2563,7 @@ impl AppState {
         use iced::Fill;
         let (size, _, _) = crate::mini_player::verse_style(1.0);
         let size = size * self.lyric_text_scale();
-        let alpha = STATIC_LYRIC_ALPHA;
+        let color = lyric_color(1.0).scale_alpha(STATIC_LYRIC_ALPHA);
         let mut rows: Vec<iced::Element<'a, Message>> = Vec::new();
         let mut gap = false;
         for raw in lines {
@@ -2571,15 +2582,15 @@ impl AppState {
             }
             let main = text(self.lyric_verse_lines(line, col_w))
                 .size(size)
-                .font(medium_font())
-                .color(tk().text.scale_alpha(alpha))
+                .font(lyric_font(false))
+                .color(color)
                 .align_x(align)
                 .width(Fill);
             let verse =
-                self.verse_with_romaji_sweeping(main, line, size, alpha, col_w, None, align);
+                self.verse_with_romaji_sweeping(main, line, size, color, col_w, None, align);
             rows.push(container(verse).padding(4).width(Fill).into());
         }
-        column(rows).spacing(LYRIC_ROW_SPACING).into()
+        column(rows).spacing(lyric_row_spacing()).into()
     }
 
     /// Lyrics provider `< >` stepper (drawer + lyrics page): switches

@@ -16,13 +16,16 @@
 use super::*;
 use std::collections::HashMap;
 use yutu_core::theme_style::{
-    is_bare_name, FontChoice, FONT_EXTENSIONS, MAX_FONT_BYTES, MAX_ICON_BYTES, MAX_ICON_FILES,
-    MAX_IMAGE_BYTES,
+    is_bare_name, FontChoice, FONT_EXTENSIONS, MAX_FONT_BYTES, MAX_FONT_FILES, MAX_ICON_BYTES,
+    MAX_ICON_FILES, MAX_IMAGE_BYTES,
 };
 
 /// Pref holding the active theme's font for the next launch:
-/// empty (the user's Font setting), `name:<family>` or `file:<path>`.
+/// empty (the user's Font setting), `name:<family>` or `file:<path>`,
+/// one path per line (a file per weight).
 pub(crate) const THEME_FONT_PREF: &str = "theme_font";
+/// The same for the theme's lyrics font (empty: the app's font).
+pub(crate) const THEME_LYRICS_FONT_PREF: &str = "theme_lyrics_font";
 
 /// A file's cache key: its path and modification time (ms).
 type FileKey = (std::path::PathBuf, u128);
@@ -53,8 +56,9 @@ pub(crate) struct ThemeAssets {
     pub(crate) synced: Option<String>,
     pub(crate) background: Option<(FileKey, iced::widget::image::Handle)>,
     pub(crate) icons: Option<FileKey>,
-    /// Last `theme_font` value written (writes only on change).
-    pub(crate) font_saved: Option<String>,
+    /// Last font prefs written, app and lyrics (writes only on
+    /// change).
+    pub(crate) fonts_saved: Option<[String; 2]>,
 }
 
 std::thread_local! {
@@ -108,31 +112,44 @@ pub(crate) fn font_pref(choice: &FontChoice, dir: &std::path::Path) -> String {
     match choice {
         FontChoice::App => String::new(),
         FontChoice::Family(name) => format!("name:{name}"),
-        FontChoice::File(file) => format!("file:{}", dir.join(file).display()),
+        FontChoice::Files(files) => {
+            let paths: Vec<String> = files
+                .iter()
+                .map(|f| dir.join(f).display().to_string())
+                .collect();
+            format!("file:{}", paths.join("\n"))
+        }
     }
 }
 
 /// Startup: the theme font to register and use, from the saved pref.
-/// A file yields its bytes (leaked once: iced keeps fonts for the
-/// process) and the family name inside it.
-pub(crate) fn startup_theme_font(raw: &str) -> Option<(FontFamily, Option<&'static [u8]>)> {
+/// Files yield their bytes (leaked once: iced keeps fonts for the
+/// process) and the family name inside the first one that reads.
+pub(crate) fn startup_theme_font(raw: &str) -> Option<(FontFamily, Vec<&'static [u8]>)> {
     let raw = raw.trim();
     if let Some(name) = raw.strip_prefix("name:") {
         let name = name.trim();
-        return (!name.is_empty()).then(|| (FontFamily::Custom(intern_font_name(name)), None));
+        return (!name.is_empty())
+            .then(|| (FontFamily::Custom(intern_font_name(name)), Vec::new()));
     }
-    let path = std::path::Path::new(raw.strip_prefix("file:")?.trim());
-    let ext_ok = path
-        .extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| FONT_EXTENSIONS.iter().any(|f| f.eq_ignore_ascii_case(e)));
-    if !ext_ok {
-        return None;
+    let mut family = None;
+    let mut files: Vec<&'static [u8]> = Vec::new();
+    for path in raw.strip_prefix("file:")?.lines().take(MAX_FONT_FILES) {
+        let path = std::path::Path::new(path.trim());
+        let ext_ok = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| FONT_EXTENSIONS.iter().any(|f| f.eq_ignore_ascii_case(e)));
+        let Some(bytes) = ext_ok.then(|| read_capped(path, MAX_FONT_BYTES)).flatten() else {
+            continue;
+        };
+        let Some(name) = font_family_of(&bytes) else {
+            continue;
+        };
+        family.get_or_insert(name);
+        files.push(Box::leak(bytes.into_boxed_slice()));
     }
-    let bytes = read_capped(path, MAX_FONT_BYTES)?;
-    let family = font_family_of(&bytes)?;
-    let leaked: &'static [u8] = Box::leak(bytes.into_boxed_slice());
-    Some((FontFamily::Custom(intern_font_name(&family)), Some(leaked)))
+    Some((FontFamily::Custom(intern_font_name(&family?)), files))
 }
 
 /// The first family name a font file declares.
@@ -142,9 +159,15 @@ pub(crate) fn font_family_of(bytes: &[u8]) -> Option<String> {
     family_names_of(&db).into_iter().next()
 }
 
-/// The `theme_font` value this run started with (Settings compares it
-/// with the active theme's to say a restart is needed).
-pub(crate) static STARTUP_THEME_FONT: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+/// The font prefs (app, lyrics) this run started with (Settings
+/// compares them with the active theme's to say a restart is needed).
+pub(crate) static STARTUP_THEME_FONTS: std::sync::OnceLock<[String; 2]> =
+    std::sync::OnceLock::new();
+
+/// Both font prefs of a theme: app, lyrics.
+fn font_prefs(style: &yutu_core::theme_style::ThemeStyle, dir: &std::path::Path) -> [String; 2] {
+    [&style.font, &style.lyrics_font].map(|f| font_pref(f, dir))
+}
 
 impl AppState {
     /// Keep the theme's files in step with the active theme. `recheck`
@@ -187,23 +210,24 @@ impl AppState {
             );
             self.theme_assets.icons = icons_key;
         }
-        // Font for the next launch.
-        let pref = font_pref(&style.font, &dir);
-        if self.theme_assets.font_saved.as_deref() != Some(pref.as_str()) {
-            self.save_theme_pref(THEME_FONT_PREF, &pref);
-            self.theme_assets.font_saved = Some(pref);
+        // Fonts for the next launch.
+        let prefs = font_prefs(&style, &dir);
+        if self.theme_assets.fonts_saved.as_ref() != Some(&prefs) {
+            self.save_theme_pref(THEME_FONT_PREF, &prefs[0]);
+            self.save_theme_pref(THEME_LYRICS_FONT_PREF, &prefs[1]);
+            self.theme_assets.fonts_saved = Some(prefs);
         }
         self.theme_assets.synced = Some(id);
     }
 
-    /// The active theme's font differs from the one this run started
+    /// The active theme's fonts differ from the ones this run started
     /// with (Settings says to restart).
     pub(crate) fn theme_font_needs_restart(&self) -> bool {
-        let wanted = font_pref(
-            &self.active_theme().style.font,
-            &themes_dir(&self.library_path),
-        );
-        STARTUP_THEME_FONT.get().map_or("", String::as_str) != wanted
+        let wanted = font_prefs(&self.active_theme().style, &themes_dir(&self.library_path));
+        match STARTUP_THEME_FONTS.get() {
+            Some(now) => *now != wanted,
+            None => wanted.iter().any(|w| !w.is_empty()),
+        }
     }
 
     /// The window background: the theme color, or the theme's picture

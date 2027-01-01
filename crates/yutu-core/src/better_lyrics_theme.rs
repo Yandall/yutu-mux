@@ -1,0 +1,1354 @@
+//! Better Lyrics themes (github.com/better-lyrics/themes) as yutu-mux
+//! themes.
+//!
+//! Their themes are stylesheets for the YouTube Music web page, so an
+//! import is a conversion, like a Winamp skin's: the parts with a
+//! counterpart here (page colors, corner radii, font, background
+//! picture, player bar position, and the lyrics' size, weight, colors,
+//! opacity, side and glide) become an editable theme file. Page layout,
+//! shaders, blur, glow and per-letter animations have none and are left
+//! out.
+//!
+//! Rules:
+//! - [`convert`] only reads text. Requests happen in the `http` half:
+//!   the store list, one stylesheet, and the font and picture files it
+//!   names, from [`ASSET_HOSTS`] only, size capped, no redirects.
+//! - Values the app cannot show as they are get pulled into range here,
+//!   so the written file loads without warnings.
+
+use crate::theme::{self, Base, Format, Palette, Rgba};
+use crate::theme_css::{self as css, Rule, Sheet};
+use crate::theme_style::{is_bare_name, FontChoice, LyricsLook, Shape, IMAGE_EXTENSIONS};
+use std::collections::BTreeMap;
+
+/// Largest stylesheet accepted.
+pub const MAX_STYLE_BYTES: usize = css::MAX_CSS_BYTES;
+
+/// Hosts fonts and pictures may come from.
+#[cfg_attr(not(feature = "http"), allow(dead_code))]
+const ASSET_HOSTS: [&str; 4] = [
+    "fonts.googleapis.com",
+    "fonts.gstatic.com",
+    "cdn.jsdelivr.net",
+    "raw.githubusercontent.com",
+];
+
+/// The lyric size their stylesheets start from (`3rem`).
+const THEIR_LYRIC_PX: f32 = 48.0;
+/// The line gap their stylesheets start from (em).
+const THEIR_LINE_GAP_EM: f32 = 0.35;
+/// The page color behind see-through surfaces when a theme sets none.
+const PAGE: Rgba = Rgba::rgb(0x03, 0x03, 0x03);
+
+/// Whether a path is a Better Lyrics stylesheet (`.css`, `.rics`).
+#[must_use]
+pub fn is_style_path(path: &std::path::Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("css") || e.eq_ignore_ascii_case("rics"))
+}
+
+/// Why a stylesheet could not become a theme (shown to users).
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum ConvertError {
+    #[error("the theme file is too large")]
+    TooLarge,
+    #[error("nothing in this theme applies to this app")]
+    Nothing,
+}
+
+/// One `@font-face`: family, weight, file address.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Face {
+    family: String,
+    weight: u16,
+    url: String,
+}
+
+/// A converted theme, before its files are fetched.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Draft {
+    light: bool,
+    accent_from_art: bool,
+    colors: BTreeMap<&'static str, Rgba>,
+    shape: BTreeMap<&'static str, f32>,
+    /// `[lyrics]` keys with their TOML values.
+    lyrics: BTreeMap<&'static str, String>,
+    player_on_top: bool,
+    /// Font families of the page and of its lyrics, in order of
+    /// preference, no generic names.
+    page_families: Vec<String>,
+    lyric_families: Vec<String>,
+    faces: Vec<Face>,
+    /// Font stylesheets the theme imports.
+    font_sheets: Vec<String>,
+    background: Option<String>,
+}
+
+/// A sheet plus the lookups the conversion needs.
+struct Reader {
+    sheet: Sheet,
+}
+
+impl Reader {
+    /// Rules styling an element with one of these names, in its normal
+    /// state, in file order.
+    fn rules<'a>(&'a self, names: &'a [&'a str]) -> impl Iterator<Item = &'a Rule> + 'a {
+        self.sheet.rules.iter().filter(move |r| {
+            r.selectors.iter().any(|s| {
+                !css::is_state(s)
+                    && css::subject(s)
+                        .first()
+                        .is_some_and(|n| names.contains(&n.as_str()))
+            })
+        })
+    }
+
+    /// The last usable value of any of `props` on these elements.
+    fn last<T>(
+        &self,
+        names: &[&str],
+        props: &[&str],
+        read: impl Fn(&str) -> Option<T>,
+    ) -> Option<T> {
+        let mut found = None;
+        for rule in self.rules(names) {
+            for (k, v) in &rule.decls {
+                if props.contains(&k.as_str()) {
+                    if let Some(v) = self.sheet.resolve(v).and_then(|v| read(&v)) {
+                        found = Some(v);
+                    }
+                }
+            }
+        }
+        found
+    }
+
+    /// The first of these variables with a usable value.
+    fn var<T>(&self, names: &[&str], read: impl Fn(&str) -> Option<T>) -> Option<T> {
+        names
+            .iter()
+            .find_map(|n| self.sheet.var(n).and_then(|v| read(&v)))
+    }
+
+    /// A surface color: a variable, else the element's background. A
+    /// fully clear answer only counts when nothing paints it.
+    fn surface(&self, vars: &[&str], names: &[&str]) -> Option<Rgba> {
+        let painted = |c: &Rgba| c.a > 0;
+        let var = self.var(vars, css::background_color);
+        let rule = self.last(
+            names,
+            &["background", "background-color"],
+            css::background_color,
+        );
+        var.filter(painted)
+            .or(rule.filter(painted))
+            .or(var)
+            .or(rule)
+    }
+
+    /// The last value of a native `@lyrics` property.
+    fn lyric(&self, section: &str, prop: &str) -> Option<String> {
+        self.sheet
+            .lyrics
+            .iter()
+            .rev()
+            .filter(|(s, k, _)| s == section && k == prop)
+            .find_map(|(_, _, v)| self.sheet.resolve(v))
+    }
+}
+
+/// `top` painted over an opaque `under`.
+fn over(top: Rgba, under: Rgba) -> Rgba {
+    under.mix(top, f32::from(top.a) / 255.0)
+}
+
+/// A font weight (`450`, `bold`, `200 900` ranges take their start).
+fn weight(v: &str) -> Option<f32> {
+    match v.trim() {
+        "normal" => Some(400.0),
+        "bold" => Some(700.0),
+        other => other
+            .split_whitespace()
+            .next()?
+            .parse::<f32>()
+            .ok()
+            .filter(|w| (1.0..=1000.0).contains(w)),
+    }
+}
+
+/// The numbers of a focus list (`1 0.8 0.5`).
+fn stops(v: &str) -> Option<Vec<f32>> {
+    let all: Option<Vec<f32>> = v.split_whitespace().map(|n| n.parse().ok()).collect();
+    all.filter(|l| !l.is_empty() && l.iter().all(|n: &f32| n.is_finite()))
+}
+
+/// Family names of a `font-family` value, generic ones left out.
+fn families(v: &str) -> Vec<String> {
+    const GENERIC: [&str; 16] = [
+        "serif",
+        "sans-serif",
+        "monospace",
+        "cursive",
+        "fantasy",
+        "system-ui",
+        "ui-sans-serif",
+        "ui-rounded",
+        "ui-monospace",
+        "-apple-system",
+        "blinkmacsystemfont",
+        "inherit",
+        "initial",
+        "unset",
+        "emoji",
+        "math",
+    ];
+    css::split_top(v, |c| c == ',')
+        .into_iter()
+        .map(|f| f.trim_matches(['"', '\'']).trim().to_string())
+        .filter(|f| {
+            !f.is_empty()
+                && f.len() <= 100
+                && !f.contains(['(', '$', '"', '\\'])
+                && !f.chars().any(char::is_control)
+                && !GENERIC.contains(&f.to_ascii_lowercase().as_str())
+        })
+        .take(12)
+        .collect()
+}
+
+/// The upright `@font-face` files of a sheet the app can load.
+fn faces(sheet: &Sheet) -> Vec<Face> {
+    let mut out = Vec::new();
+    for face in &sheet.font_faces {
+        let get = |key: &str| {
+            face.iter()
+                .rev()
+                .find(|(k, _)| k == key)
+                .and_then(|(_, v)| sheet.resolve(v))
+        };
+        if get("font-style").is_some_and(|s| s != "normal") {
+            continue;
+        }
+        let Some(family) = get("font-family").and_then(|f| families(&f).into_iter().next()) else {
+            continue;
+        };
+        let url = get("src").and_then(|src| {
+            css::urls(&src).into_iter().find(|u| {
+                let path = u.split(['?', '#']).next().unwrap_or_default();
+                is_bare_name(
+                    path.rsplit('/').next().unwrap_or_default(),
+                    &crate::theme_style::FONT_EXTENSIONS,
+                )
+            })
+        });
+        if let Some(url) = url {
+            out.push(Face {
+                family,
+                weight: get("font-weight")
+                    .and_then(|w| weight(&w))
+                    .map_or(400, |w| w as u16),
+                url,
+            });
+        }
+    }
+    out
+}
+
+/// Read a Better Lyrics stylesheet into a theme draft.
+pub fn convert(style: &str) -> Result<Draft, ConvertError> {
+    let sheet = css::parse(style).ok_or(ConvertError::TooLarge)?;
+    let r = Reader { sheet };
+    let mut d = Draft::default();
+    convert_colors(&r, &mut d);
+    convert_shape(&r, &mut d);
+    convert_lyrics(&r, &mut d);
+
+    const FONT: [&str; 1] = ["font-family"];
+    let family = |v: &str| Some(families(v)).filter(|f| !f.is_empty());
+    d.page_families = r
+        .var(&["--ytmusic-standard-text-font-family"], family)
+        .or_else(|| r.last(&["body", "html", "ytmusic-app", ":root"], &FONT, family))
+        .unwrap_or_default();
+    d.lyric_families = r
+        .lyric("line", "font-family")
+        .and_then(|v| family(&v))
+        .or_else(|| r.var(&["--blyrics-font-family"], family))
+        .or_else(|| r.last(&[".blyrics-container", ".blyrics--line"], &FONT, family))
+        .unwrap_or_default();
+    d.faces = faces(&r.sheet);
+    d.font_sheets = r.sheet.imports.clone();
+
+    d.background = r.last(
+        &["body", "html", "ytmusic-app", "ytmusic-app-layout"],
+        &["background", "background-image"],
+        |v| {
+            css::urls(v).into_iter().find(|u| {
+                u.starts_with("https://")
+                    && IMAGE_EXTENSIONS
+                        .iter()
+                        .any(|e| u.to_ascii_lowercase().ends_with(&format!(".{e}")))
+            })
+        },
+    );
+    // Pinned to the top edge and let go of the bottom one.
+    const BAR: [&str; 1] = ["ytmusic-player-bar"];
+    d.player_on_top = r.last(&BAR, &["top"], css::length) == Some(0.0)
+        && r.last(&BAR, &["bottom"], |v| {
+            Some(matches!(v, "auto" | "unset" | "initial"))
+        }) == Some(true);
+
+    if d.colors.is_empty()
+        && d.shape.is_empty()
+        && d.lyrics.is_empty()
+        && d.page_families.is_empty()
+        && d.lyric_families.is_empty()
+        && d.background.is_none()
+        && !d.player_on_top
+        && !d.accent_from_art
+    {
+        return Err(ConvertError::Nothing);
+    }
+    Ok(d)
+}
+
+fn convert_colors(r: &Reader, d: &mut Draft) {
+    let window = r
+        .surface(
+            &[
+                "--yt-spec-base-background",
+                "--yt-spec-general-background-a",
+                "--ytmusic-general-background-c",
+                "--ytmusic-background",
+            ],
+            &[
+                "body",
+                "html",
+                "ytmusic-app",
+                "ytmusic-app-layout",
+                "#layout",
+            ],
+        )
+        .filter(|c| c.a > 0)
+        .map(|c| over(c, PAGE));
+    d.light = window.is_some_and(|w| w.luminance() > 0.4);
+    let base = if d.light {
+        Palette::LIGHT
+    } else {
+        Palette::DARK
+    };
+    let under = window.unwrap_or(base.window);
+    if let Some(w) = window {
+        d.colors.insert("window", w);
+    }
+    for (key, vars, names) in [
+        (
+            "panel",
+            &["--yt-spec-brand-background-primary"][..],
+            &["#guide-wrapper", "ytmusic-guide-renderer", "#side-panel"][..],
+        ),
+        (
+            "player_bar",
+            &["--ytmusic-player-bar-background"],
+            &["ytmusic-player-bar", "#player-bar-background"],
+        ),
+        (
+            "surface",
+            &[
+                "--yt-spec-general-background-b",
+                "--yt-spec-raised-background",
+                "--ytmusic-player-page-background",
+            ],
+            &["ytmusic-player-page"],
+        ),
+        (
+            "menu",
+            &[
+                "--yt-spec-menu-background",
+                "--ytmusic-menu-popup-background",
+            ],
+            &["ytmusic-menu-popup-renderer"],
+        ),
+        (
+            "field",
+            &["--ytmusic-search-background"],
+            &["ytmusic-search-box"],
+        ),
+    ] {
+        let Some(c) = r.surface(vars, names) else {
+            continue;
+        };
+        // See-through parts show the page under them. With no page
+        // color to show, the app's own surface says more.
+        if c.a == 0 && window.is_none() {
+            continue;
+        }
+        let c = over(c, under);
+        // A stray light part on a dark page (or the reverse) is one
+        // special case of the page, never a whole panel here.
+        if (c.luminance() > 0.4) == d.light {
+            d.colors.insert(key, c);
+        }
+    }
+    let opaque = |v: &str| css::color(v).filter(|c| c.a > 0);
+    for (key, vars) in [
+        (
+            "text",
+            &[
+                "--ytmusic-text-primary",
+                "--yt-spec-text-primary",
+                "--ytmusic-primary-text",
+            ][..],
+        ),
+        (
+            "text_muted",
+            &[
+                "--ytmusic-text-secondary",
+                "--yt-spec-text-secondary",
+                "--ytmusic-secondary-text",
+            ],
+        ),
+    ] {
+        if let Some(c) = r.var(vars, opaque).map(|c| over(c, under)) {
+            // Text on the wrong side of the page would only come back
+            // as plain white or black from the contrast rules.
+            if c.contrast(under) >= 2.0 {
+                d.colors.insert(key, c);
+            }
+        }
+    }
+    let accent = r
+        .var(
+            &[
+                "--yt-spec-call-to-action",
+                "--ytmusic-playback-progress-color",
+                "--paper-slider-active-color",
+            ],
+            opaque,
+        )
+        .or_else(|| {
+            r.last(
+                &["#primaryprogress", "#progresscontainer"],
+                &["background", "background-color"],
+                css::background_color,
+            )
+            .filter(|c| c.a > 0)
+        })
+        .or_else(|| {
+            r.var(
+                &[
+                    "--accent",
+                    "--accent-color",
+                    "--md-primary",
+                    "--m3c-primary",
+                    "--m3v-source",
+                    "--seed",
+                ],
+                opaque,
+            )
+        })
+        .map(|c| over(c, under));
+    if let Some(c) = accent {
+        d.colors.insert("accent", c);
+    }
+    for (key, name) in [
+        ("play_button", "--ytmusic-play-button-background-color"),
+        ("on_play_button", "--ytmusic-play-button-icon-color"),
+    ] {
+        if let Some(c) = r.var(&[name], opaque) {
+            d.colors.insert(key, over(c, under));
+        }
+    }
+    // A glyph color means nothing without its button.
+    if !d.colors.contains_key("play_button") {
+        d.colors.remove("on_play_button");
+    }
+    // Lyrics or accents colored from the cover.
+    d.accent_from_art = accent.is_none()
+        && r.sheet
+            .lyrics
+            .iter()
+            .map(|(_, _, v)| v)
+            .chain(r.sheet.rules.iter().flat_map(|r| &r.decls).map(|(_, v)| v))
+            .any(|v| v.contains("album.") || v.contains("--blyrics-album-"));
+}
+
+fn convert_shape(r: &Reader, d: &mut Draft) {
+    for (key, names, max) in [
+        (
+            "card",
+            &[
+                "ytmusic-two-row-item-renderer",
+                "ytmusic-responsive-list-item-renderer",
+                "ytmusic-player-queue-item",
+            ][..],
+            24.0,
+        ),
+        // Covers of every size share it, the small ones too.
+        (
+            "art",
+            &["#player", "ytmusic-player", "#song-image", "#thumbnail"],
+            16.0,
+        ),
+        (
+            "panel",
+            &["ytmusic-player-bar", "#side-panel", "#guide-wrapper"],
+            Shape::MAX_RADIUS,
+        ),
+        ("field", &["ytmusic-search-box"], Shape::DEFAULT.field),
+        (
+            "menu",
+            &["ytmusic-menu-popup-renderer", "tp-yt-paper-listbox"],
+            24.0,
+        ),
+        (
+            "button",
+            &[
+                "ytmusic-play-button-renderer",
+                "#play-pause-button",
+                "ytmusic-chip-cloud-chip-renderer",
+            ],
+            Shape::DEFAULT.button,
+        ),
+    ] {
+        if let Some(px) = r.last(names, &["border-radius"], css::length) {
+            d.shape.insert(key, px.clamp(0.0, max).round());
+        }
+    }
+}
+
+fn convert_lyrics(r: &Reader, d: &mut Draft) {
+    const LINE: [&str; 3] = [".blyrics-container", ".blyrics--line", ".blyrics--word"];
+    let num = |v: f32| format!("{:?}", (v * 100.0).round() / 100.0);
+    let lyrics = &mut d.lyrics;
+
+    let size = r
+        .lyric("line", "font-size")
+        .and_then(|v| css::length(&v))
+        .or_else(|| r.var(&["--blyrics-font-size"], css::length));
+    if let Some(px) = size.filter(|px| *px > 0.0) {
+        lyrics.insert("size", num((px / THEIR_LYRIC_PX).clamp(0.6, 1.6)));
+    }
+
+    let plain = |v: &str| v.trim().parse::<f32>().ok().filter(|n| *n > 0.0);
+    let rest = r
+        .lyric("line", "scale")
+        .and_then(|v| plain(&v))
+        .or_else(|| r.var(&["--blyrics-scale"], plain));
+    let active = r
+        .lyric("line:active", "scale")
+        .and_then(|v| plain(&v))
+        .or_else(|| r.var(&["--blyrics-active-scale"], plain));
+    if rest.is_some() || active.is_some() {
+        let scale = active.unwrap_or(1.0) / rest.unwrap_or(1.0);
+        lyrics.insert("active_scale", num(scale.clamp(1.0, 1.4)));
+    }
+
+    // One weight for every line unless the current one has its own.
+    let w = r
+        .lyric("line", "font-weight")
+        .and_then(|v| weight(&v))
+        .or_else(|| r.var(&["--blyrics-font-weight"], weight));
+    let active_w = r
+        .lyric("line:active", "font-weight")
+        .and_then(|v| weight(&v))
+        .or(w);
+    for (key, w) in [("weight", w), ("active_weight", active_w)] {
+        if let Some(w) = w {
+            lyrics.insert(key, format!("{}", w.clamp(100.0, 900.0) as u16));
+        }
+    }
+
+    // Their unsung color is the sung one faded, or another color.
+    let visible = |v: &str| css::color(v).filter(|c| c.a > 0);
+    let sung = r
+        .lyric("line:active", "color")
+        .or_else(|| r.lyric("word", "active-color"))
+        .or_else(|| r.lyric("word", "fill"))
+        .and_then(|v| visible(&v))
+        .or_else(|| r.var(&["--blyrics-lyric-active-color"], visible));
+    let unsung = r
+        .lyric("line", "color")
+        .and_then(|v| visible(&v))
+        .or_else(|| r.var(&["--blyrics-lyric-inactive-color"], visible));
+    let rgb = |c: Rgba| (c.r, c.g, c.b);
+    // White lyrics on a dark page are the app's own text color.
+    let own = |c: Rgba| !d.light && rgb(c) == (255, 255, 255);
+    if let Some(c) = sung.filter(|c| !own(*c)) {
+        lyrics.insert("active_color", quoted(&Rgba { a: 255, ..c }.to_hex()));
+    }
+    if let Some(c) = unsung {
+        if sung.map_or(!own(c), |s| rgb(s) != rgb(c)) {
+            lyrics.insert("color", quoted(&Rgba { a: 255, ..c }.to_hex()));
+        }
+    }
+    let fade = unsung.map(|c| f32::from(c.a) / 255.0);
+
+    // Opacity by distance, sung and upcoming lines apart.
+    let list = |side: &str| {
+        r.lyric(side, "opacity")
+            .or_else(|| r.lyric("line focus", "opacity"))
+            .and_then(|v| stops(&v))
+    };
+    let upcoming = list("line focus after").or_else(|| {
+        let v = r.var(&["--next-lyrics-visibility"], plain)?;
+        Some(vec![1.0, v])
+    });
+    let past = list("line focus before").or_else(|| {
+        let v = r.var(&["--previous-lyrics-visibility"], plain)?;
+        Some(vec![1.0, v])
+    });
+    let f = fade.unwrap_or(1.0);
+    if fade.is_some_and(|f| f < 1.0) || upcoming.is_some() {
+        let stop = |i: usize| {
+            upcoming
+                .as_ref()
+                .and_then(|l| l.get(i).or(l.last()))
+                .copied()
+                .unwrap_or(1.0)
+        };
+        let far = upcoming.as_ref().map_or(1.0, |l| stop(l.len() - 1));
+        // Theirs are big letters over a dark page: keep a floor.
+        lyrics.insert("opacity", num((stop(1) * f).clamp(0.35, 1.0)));
+        lyrics.insert("far_opacity", num((far * f).clamp(0.25, 1.0)));
+    }
+    if let Some(v) = past.as_ref().and_then(|l| l.last()) {
+        lyrics.insert("sung_opacity", num((v * f).clamp(0.2, 1.0)));
+    }
+    if let Some(f) = fade.filter(|f| *f < 1.0) {
+        lyrics.insert("rest_opacity", num(f.clamp(0.25, 1.0)));
+    }
+
+    let gap = r.lyric("line", "gap").and_then(|v| css::length(&v));
+    if let Some(px) = gap {
+        let spacing = LyricsLook::DEFAULT.spacing * px / (THEIR_LINE_GAP_EM * 16.0);
+        lyrics.insert("spacing", num(spacing.clamp(12.0, 80.0).round()));
+    }
+    let side = |v: &str| match v.trim() {
+        "left" | "start" => Some("left"),
+        "center" => Some("center"),
+        "right" | "end" => Some("right"),
+        _ => None,
+    };
+    if let Some(a) = r
+        .lyric("line", "align")
+        .and_then(|v| side(&v))
+        .or_else(|| r.last(&LINE, &["text-align"], side))
+    {
+        lyrics.insert("align", quoted(a));
+    }
+    let glide = r
+        .lyric("scroll active", "duration")
+        .or_else(|| r.lyric("scroll", "duration"))
+        .and_then(|v| css::time_ms(&v))
+        .or_else(|| r.var(&["--blyrics-lyric-scroll-duration"], css::time_ms));
+    if let Some(ms) = glide.filter(|ms| *ms > 0.0) {
+        lyrics.insert("glide_ms", num(ms.clamp(150.0, 1200.0).round()));
+    }
+}
+
+/// A TOML string (names come from strangers: no quotes, no escapes, no
+/// line breaks).
+fn quoted(s: &str) -> String {
+    let clean: String = s
+        .chars()
+        .filter(|c| !c.is_control())
+        .map(|c| match c {
+            '"' => '\'',
+            '\\' => '/',
+            c => c,
+        })
+        .take(200)
+        .collect();
+    format!("\"{}\"", clean.trim())
+}
+
+impl Draft {
+    /// The theme file: `source` names the original in a comment,
+    /// `found` is what could be had for it.
+    #[must_use]
+    pub fn to_toml(&self, name: &str, source: &str, found: &Found) -> String {
+        let write = |colors: &BTreeMap<&'static str, Rgba>, lyrics: &BTreeMap<_, String>| {
+            let source = quoted(source);
+            let mut out = format!(
+                "# Converted from the Better Lyrics theme {}: edit freely.\nname = {}\nbase = \"{}\"\n",
+                source.trim_matches('"'),
+                quoted(name),
+                if self.light { Base::Light } else { Base::Dark }.key(),
+            );
+            if self.accent_from_art {
+                out.push_str("accent_from_art = true\n");
+            }
+            let mut section = |name: &str, lines: Vec<String>| {
+                if !lines.is_empty() {
+                    out.push_str(&format!("\n[{name}]\n{}\n", lines.join("\n")));
+                }
+            };
+            section(
+                "colors",
+                colors
+                    .iter()
+                    .map(|(k, v)| format!("{k} = \"{}\"", v.to_hex()))
+                    .collect(),
+            );
+            section(
+                "shape",
+                self.shape
+                    .iter()
+                    .map(|(k, v)| format!("{k} = {v}"))
+                    .collect(),
+            );
+            section("font", font_lines(&found.font, ""));
+            section(
+                "images",
+                found
+                    .background
+                    .iter()
+                    .map(|b| format!("background = {}", quoted(b)))
+                    .collect(),
+            );
+            section(
+                "layout",
+                self.player_on_top
+                    .then(|| "player = \"top\"".to_string())
+                    .into_iter()
+                    .collect(),
+            );
+            section(
+                "lyrics",
+                lyrics
+                    .iter()
+                    .map(|(k, v)| format!("{k} = {v}"))
+                    .chain(font_lines(&found.lyrics_font, "font_"))
+                    .collect(),
+            );
+            out
+        };
+        // Resolve once, then write the values the readability rules
+        // settled on, so the file loads without warnings.
+        let first = write(&self.colors, &self.lyrics);
+        let Ok(t) = theme::parse("draft", &first, Format::Toml) else {
+            return first;
+        };
+        let colors = self
+            .colors
+            .iter()
+            .map(|(k, v)| (*k, t.palette.get(k).unwrap_or(*v)))
+            .collect();
+        let mut lyrics = self.lyrics.clone();
+        for (key, c) in [
+            ("color", t.style.lyrics.color),
+            ("active_color", t.style.lyrics.active_color),
+        ] {
+            if let (Some(slot), Some(c)) = (lyrics.get_mut(key), c) {
+                *slot = quoted(&c.to_hex());
+            }
+        }
+        write(&colors, &lyrics)
+    }
+}
+
+/// What could be had of the files a theme asks for.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Found {
+    pub font: FontChoice,
+    pub lyrics_font: FontChoice,
+    pub background: Option<String>,
+}
+
+/// The `family` / `file` line of a font, its key prefixed.
+fn font_lines(font: &FontChoice, prefix: &str) -> Vec<String> {
+    match font {
+        FontChoice::App => Vec::new(),
+        FontChoice::Family(f) => vec![format!("{prefix}family = {}", quoted(f))],
+        FontChoice::Files(files) => {
+            let names: Vec<String> = files.iter().map(|f| quoted(f)).collect();
+            vec![format!("{prefix}file = [{}]", names.join(", "))]
+        }
+    }
+}
+
+/// A file to place beside the theme.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AssetFile {
+    pub name: String,
+    pub bytes: Vec<u8>,
+}
+
+/// A theme ready to be written into the themes folder.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Imported {
+    /// File stem of the theme.
+    pub id: String,
+    pub toml: String,
+    pub files: Vec<AssetFile>,
+}
+
+/// One theme of the Better Lyrics store.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoreTheme {
+    pub id: String,
+    pub title: String,
+    /// Author names, comma separated (may be empty).
+    pub creators: String,
+}
+
+impl StoreTheme {
+    /// Theme id in the themes folder: never one of the app's own.
+    #[must_use]
+    pub fn local_id(&self) -> String {
+        theme::sanitize_id(&format!("better-lyrics-{}", self.id))
+    }
+
+    /// Title and authors, for the picker and the file's comment.
+    #[must_use]
+    pub fn credit(&self) -> String {
+        if self.creators.is_empty() {
+            self.title.clone()
+        } else {
+            format!("{} by {}", self.title, self.creators)
+        }
+    }
+
+    /// What a stylesheet on disk is called: from the `metadata.json`
+    /// of its theme folder, else its file name (or the folder's, for a
+    /// bare `style.css`).
+    #[must_use]
+    pub fn of_file(path: &std::path::Path) -> StoreTheme {
+        let name =
+            |p: Option<&std::ffi::OsStr>| p.and_then(|n| n.to_str()).unwrap_or("theme").to_string();
+        let stem = name(path.file_stem());
+        if !stem.eq_ignore_ascii_case("style") {
+            return store_theme(&stem, None);
+        }
+        let folder = path.parent();
+        let meta = folder
+            .map(|d| d.join("metadata.json"))
+            .filter(|m| std::fs::metadata(m).is_ok_and(|m| m.len() <= MAX_METADATA_BYTES as u64))
+            .and_then(|m| std::fs::read_to_string(m).ok());
+        store_theme(&name(folder.and_then(|d| d.file_name())), meta.as_deref())
+    }
+}
+
+/// Largest `metadata.json` read.
+const MAX_METADATA_BYTES: usize = 64 * 1024;
+
+/// Ids are path parts of an address: letters, digits, `-` and `_`.
+fn valid_store_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 128
+        && id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+}
+
+/// Theme ids of the store's `index.lock.json`.
+#[cfg_attr(not(feature = "http"), allow(dead_code))]
+fn store_ids(index: &str) -> Option<Vec<String>> {
+    let v: serde_json::Value = serde_json::from_str(index).ok()?;
+    Some(
+        v.get("themes")?
+            .as_array()?
+            .iter()
+            .filter_map(|t| t.get("id")?.as_str())
+            .filter(|id| valid_store_id(id))
+            .take(500)
+            .map(str::to_string)
+            .collect(),
+    )
+}
+
+/// A store entry from its `metadata.json` (its id as the title when
+/// that is missing or unreadable).
+#[cfg_attr(not(feature = "http"), allow(dead_code))]
+fn store_theme(id: &str, metadata: Option<&str>) -> StoreTheme {
+    let v: serde_json::Value = metadata
+        .and_then(|m| serde_json::from_str(m).ok())
+        .unwrap_or_default();
+    let clean = |s: &str| {
+        let s: String = s.chars().filter(|c| !c.is_control()).take(80).collect();
+        s.trim().to_string()
+    };
+    StoreTheme {
+        id: id.to_string(),
+        title: v
+            .get("title")
+            .and_then(|t| t.as_str())
+            .map(clean)
+            .filter(|t| !t.is_empty())
+            .unwrap_or_else(|| crate::winamp::skin_name(id)),
+        creators: v
+            .get("creators")
+            .and_then(|c| c.as_array())
+            .map(|c| {
+                c.iter()
+                    .filter_map(|n| n.as_str())
+                    .take(3)
+                    .map(clean)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            })
+            .unwrap_or_default(),
+    }
+}
+
+#[cfg(feature = "http")]
+mod http {
+    use super::*;
+    use crate::theme_style::{FONT_EXTENSIONS, MAX_FONT_BYTES, MAX_IMAGE_BYTES};
+    use std::time::Duration;
+
+    const STORE: &str = "https://raw.githubusercontent.com/better-lyrics/themes/master";
+    const TIMEOUT: Duration = Duration::from_secs(30);
+    const MAX_INDEX_BYTES: usize = 4 * 1024 * 1024;
+    const MAX_FONT_SHEET_BYTES: usize = 1024 * 1024;
+    /// Font weights fetched: body, medium and bold text.
+    const WEIGHTS: [u16; 3] = [400, 500, 700];
+
+    fn client() -> Result<reqwest::Client, String> {
+        crate::net::client_builder()
+            .timeout(TIMEOUT)
+            // An allowed host must not hand the request to another.
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .map_err(|e| e.to_string())
+    }
+
+    /// A GET of at most `cap` bytes; `Ok(None)` when there is no such
+    /// file.
+    async fn get(
+        client: &reqwest::Client,
+        url: &str,
+        cap: usize,
+    ) -> Result<Option<Vec<u8>>, String> {
+        crate::net::check()?;
+        let mut res = client
+            .get(url)
+            .send()
+            .await
+            .map_err(|e| e.without_url().to_string())?;
+        if res.status() == reqwest::StatusCode::NOT_FOUND {
+            return Ok(None);
+        }
+        if !res.status().is_success() {
+            return Err(format!("the server answered {}", res.status()));
+        }
+        let mut out = Vec::new();
+        while let Some(chunk) = res.chunk().await.map_err(|e| e.without_url().to_string())? {
+            if out.len() + chunk.len() > cap {
+                return Err("the file is too large".into());
+            }
+            out.extend_from_slice(&chunk);
+        }
+        Ok(Some(out))
+    }
+
+    fn utf8(bytes: Vec<u8>) -> String {
+        String::from_utf8_lossy(&bytes).into_owned()
+    }
+
+    /// A file address on one of the [`ASSET_HOSTS`].
+    pub(super) fn asset_allowed(url: &str) -> bool {
+        reqwest::Url::parse(url).is_ok_and(|u| {
+            u.scheme() == "https"
+                && u.port().is_none()
+                && u.username().is_empty()
+                && u.host_str().is_some_and(|h| ASSET_HOSTS.contains(&h))
+        })
+    }
+
+    async fn fetch_entry(client: &reqwest::Client, id: &str) -> StoreTheme {
+        let url = format!("{STORE}/themes/{id}/metadata.json");
+        let meta = get(client, &url, MAX_METADATA_BYTES).await.ok().flatten();
+        store_theme(id, meta.map(utf8).as_deref())
+    }
+
+    /// Every theme of the store, by title.
+    pub async fn fetch_store() -> Result<Vec<StoreTheme>, String> {
+        let client = client()?;
+        let index = get(
+            &client,
+            &format!("{STORE}/index.lock.json"),
+            MAX_INDEX_BYTES,
+        )
+        .await?
+        .ok_or("the theme list is missing")?;
+        let ids = store_ids(&utf8(index)).ok_or("the theme list could not be read")?;
+        let mut out = Vec::with_capacity(ids.len());
+        for batch in ids.chunks(12) {
+            let mut jobs = tokio::task::JoinSet::new();
+            for id in batch {
+                let (id, client) = (id.clone(), client.clone());
+                jobs.spawn(async move { fetch_entry(&client, &id).await });
+            }
+            while let Some(done) = jobs.join_next().await {
+                out.extend(done.ok());
+            }
+        }
+        out.sort_by_key(|t| t.title.to_lowercase());
+        Ok(out)
+    }
+
+    /// Download a store theme and convert it.
+    pub async fn import_store(id: String, installed: Vec<String>) -> Result<Imported, String> {
+        if !valid_store_id(&id) {
+            return Err("unknown theme".into());
+        }
+        let client = client()?;
+        let base = format!("{STORE}/themes/{id}");
+        let mut style = None;
+        for file in ["style.rics", "style.css"] {
+            style = get(&client, &format!("{base}/{file}"), MAX_STYLE_BYTES).await?;
+            if style.is_some() {
+                break;
+            }
+        }
+        let style = utf8(style.ok_or("there is no such theme")?);
+        let theme = fetch_entry(&client, &id).await;
+        import_style(style, theme, installed).await
+    }
+
+    /// Convert a stylesheet and fetch the font and picture it names.
+    /// One that cannot be had is left out, never a failed import.
+    pub async fn import_style(
+        style: String,
+        theme: StoreTheme,
+        installed: Vec<String>,
+    ) -> Result<Imported, String> {
+        let id = theme.local_id();
+        // Parsing is quick but the file is a stranger's: off the UI.
+        let draft = tokio::task::spawn_blocking(move || convert(&style))
+            .await
+            .map_err(|e| e.to_string())?
+            .map_err(|e| e.to_string())?;
+        let client = client()?;
+        let mut files;
+        let faces = fetch_faces(&client, &draft).await;
+        let mut found = Found::default();
+        (found.font, files) =
+            fetch_font(&client, &faces, &draft.page_families, &id, &installed).await;
+        // Lyrics in the page's font need no font of their own.
+        if draft.lyric_families != draft.page_families {
+            let (font, more) = fetch_font(
+                &client,
+                &faces,
+                &draft.lyric_families,
+                &format!("{id}-lyrics"),
+                &installed,
+            )
+            .await;
+            found.lyrics_font = font;
+            files.extend(more);
+        }
+        if let Some(url) = draft.background.as_deref().filter(|u| asset_allowed(u)) {
+            let ext = url.rsplit('.').next().unwrap_or("png").to_ascii_lowercase();
+            if let Ok(Some(bytes)) = get(&client, url, MAX_IMAGE_BYTES as usize).await {
+                let name = format!("{id}.{ext}");
+                found.background = Some(name.clone());
+                files.push(AssetFile { name, bytes });
+            }
+        }
+        Ok(Imported {
+            toml: draft.to_toml(&theme.title, &theme.credit(), &found),
+            id,
+            files,
+        })
+    }
+
+    /// Every font file the theme names, in its own sheet or in the font
+    /// stylesheets it imports.
+    async fn fetch_faces(client: &reqwest::Client, draft: &Draft) -> Vec<Face> {
+        let mut found = draft.faces.clone();
+        if !(draft.page_families.is_empty() && draft.lyric_families.is_empty()) {
+            let sheets = draft.font_sheets.iter().filter(|u| asset_allowed(u));
+            for url in sheets.take(4) {
+                if let Ok(Some(sheet)) = get(client, url, MAX_FONT_SHEET_BYTES).await {
+                    found.extend(css::parse(&utf8(sheet)).iter().flat_map(faces));
+                }
+            }
+        }
+        found.retain(|f| asset_allowed(&f.url));
+        found
+    }
+
+    /// The first of `families` that can be had: its files (named after
+    /// `stem`), or the installed font.
+    async fn fetch_font(
+        client: &reqwest::Client,
+        faces: &[Face],
+        families: &[String],
+        stem: &str,
+        installed: &[String],
+    ) -> (FontChoice, Vec<AssetFile>) {
+        for family in families {
+            if installed.iter().any(|i| i.eq_ignore_ascii_case(family)) {
+                return (FontChoice::Family(family.clone()), Vec::new());
+            }
+            let mut files: Vec<AssetFile> = Vec::new();
+            for face in pick_faces(faces, family) {
+                let Ok(Some(bytes)) = get(client, &face.url, MAX_FONT_BYTES as usize).await else {
+                    continue;
+                };
+                // TrueType or OpenType, whatever the name says.
+                let ext = match bytes.get(..4) {
+                    Some([0, 1, 0, 0] | b"true") => FONT_EXTENSIONS[0],
+                    Some(b"OTTO") => FONT_EXTENSIONS[1],
+                    _ => continue,
+                };
+                files.push(AssetFile {
+                    name: format!("{stem}-{}.{ext}", face.weight),
+                    bytes,
+                });
+            }
+            if !files.is_empty() {
+                let names = files.iter().map(|f| f.name.clone()).collect();
+                return (FontChoice::Files(names), files);
+            }
+        }
+        (FontChoice::App, Vec::new())
+    }
+
+    /// The face nearest to each of [`WEIGHTS`], each once.
+    fn pick_faces<'a>(faces: &'a [Face], family: &str) -> Vec<&'a Face> {
+        let mut out: Vec<&Face> = Vec::new();
+        for want in WEIGHTS {
+            let best = faces
+                .iter()
+                .filter(|f| f.family.eq_ignore_ascii_case(family))
+                .min_by_key(|f| f.weight.abs_diff(want));
+            if let Some(f) = best {
+                if out.iter().all(|o| o.weight != f.weight) {
+                    out.push(f);
+                }
+            }
+        }
+        out
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn assets_come_from_known_hosts_only() {
+            assert!(asset_allowed("https://fonts.gstatic.com/s/a.ttf"));
+            for bad in [
+                "http://fonts.gstatic.com/a.ttf",
+                "https://evil.example/a.ttf",
+                "https://fonts.gstatic.com.evil.example/a.ttf",
+                "https://fonts.gstatic.com:8443/a.ttf",
+                "https://user@fonts.gstatic.com/a.ttf",
+                "file:///etc/passwd",
+                "x",
+            ] {
+                assert!(!asset_allowed(bad), "{bad}");
+            }
+        }
+
+        #[test]
+        fn one_file_per_weight() {
+            let face = |weight, family: &str| Face {
+                family: family.into(),
+                weight,
+                url: String::new(),
+            };
+            let all = [face(300, "A"), face(600, "A"), face(400, "B")];
+            let got: Vec<u16> = pick_faces(&all, "a").iter().map(|f| f.weight).collect();
+            assert_eq!(got, [300, 600]);
+        }
+
+        /// Every theme of the real store converts and loads cleanly.
+        #[tokio::test]
+        #[ignore = "network"]
+        async fn live_store_themes_convert() {
+            let store = fetch_store().await.unwrap();
+            assert!(store.len() > 20);
+            for theme in store {
+                match import_store(theme.id.clone(), Vec::new()).await {
+                    Ok(got) => {
+                        let t = theme::parse(&got.id, &got.toml, Format::Toml).unwrap();
+                        assert!(t.warnings.is_empty(), "{}: {:?}", theme.id, t.warnings);
+                        let files: Vec<_> = got.files.iter().map(|f| &f.name).collect();
+                        println!("--- {files:?}\n{}", got.toml);
+                        // `YUTU_THEMES_OUT`: keep them, to look at with
+                        // `YUTU_SNAPSHOT_THEME_DIR`.
+                        if let Ok(out) = std::env::var("YUTU_THEMES_OUT") {
+                            let out = std::path::Path::new(&out);
+                            std::fs::write(out.join(format!("{}.toml", got.id)), &got.toml)
+                                .unwrap();
+                            for f in &got.files {
+                                std::fs::write(out.join(&f.name), &f.bytes).unwrap();
+                            }
+                        }
+                    }
+                    Err(e) => println!("--- {}: {e}", theme.id),
+                }
+            }
+        }
+    }
+}
+
+#[cfg(feature = "http")]
+pub use http::{fetch_store, import_store, import_style};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn load(style: &str) -> theme::Theme {
+        let toml = convert(style)
+            .unwrap()
+            .to_toml("T", "T by someone", &Found::default());
+        let t = theme::parse("t", &toml, Format::Toml).unwrap();
+        assert!(t.warnings.is_empty(), "{:?}\n{toml}", t.warnings);
+        t
+    }
+
+    #[test]
+    fn page_colors_and_shapes() {
+        let t = load(
+            ":root { --brand: #7c5cff; --ytmusic-background: #101020;
+                --yt-spec-call-to-action: var(--brand);
+                --ytmusic-text-primary: #eeeeff;
+                --ytmusic-player-bar-background: rgba(255, 255, 255, 0.1); }
+             ytmusic-search-box { border-radius: 4px; }
+             ytmusic-search-box:hover { border-radius: 9px; }
+             #player.ytmusic-player-page { border-radius: 4rem; }
+             ytmusic-menu-popup-renderer { background: #ffffff; }",
+        );
+        let hex = |k: &str| t.palette.get(k).unwrap().to_hex();
+        assert_eq!(t.base, Base::Dark);
+        assert_eq!(hex("window"), "#101020");
+        assert_eq!(hex("accent"), "#7C5CFF");
+        assert_eq!(hex("text"), "#EEEEFF");
+        // See-through: the page shows under it.
+        assert_eq!(hex("player_bar"), "#282837");
+        assert_ne!(hex("menu"), "#FFFFFF", "a light menu on a dark page");
+        assert_eq!(t.style.shape.field, 4.0);
+        assert_eq!(t.style.shape.art, 16.0);
+    }
+
+    #[test]
+    fn lyrics_from_page_variables() {
+        let t = load(
+            ":root { --blyrics-font-size: calc(3rem * 1.1); --blyrics-font-weight: 600;
+                --blyrics-lyric-active-color: #ffcc99;
+                --blyrics-lyric-inactive-color: color(from var(--blyrics-lyric-active-color) display-p3 r g b / 0.3);
+                --blyrics-lyric-scroll-duration: 0.4s; }
+             .blyrics-container { text-align: center; }",
+        );
+        let l = t.style.lyrics;
+        assert_eq!((l.size, l.weight, l.active_weight), (1.1, 600, 600));
+        assert_eq!(l.active_color, Rgba::parse("#FFCC99"));
+        assert_eq!(l.color, None, "the same color, only fainter");
+        assert_eq!((l.opacity, l.rest_opacity), (0.35, 0.3));
+        assert_eq!(l.glide_ms, 400.0);
+        assert_eq!(l.align, Some(crate::theme_style::LyricsAlign::Center));
+    }
+
+    #[test]
+    fn lyrics_from_the_native_block() {
+        let t = load(
+            "$accent: #ffb9a4;
+             @lyrics {
+               line { font-size: responsive(3rem, 1400px 4rem); font-weight: 500; color: #d6bec6;
+                 align: start; scale: 0.96; gap: 0.35em;
+                 focus { opacity: 1 0.8 0.55 0.35; before { opacity: 1 0.6 0.5; } } }
+               line:active { color: $accent; scale: 1; }
+               scroll { duration: 650ms; }
+               when fullscreen { line { font-size: 9rem; } }
+             }",
+        );
+        let l = t.style.lyrics;
+        assert_eq!(l.size, 1.0);
+        assert_eq!(l.active_color, Rgba::parse("#FFB9A4"));
+        assert_eq!(l.color, Rgba::parse("#D6BEC6"));
+        assert_eq!((l.opacity, l.far_opacity), (0.8, 0.35));
+        assert_eq!(l.sung_opacity, Some(0.5));
+        assert_eq!((l.spacing, l.glide_ms), (40.0, 650.0));
+        assert!((l.active_scale - 1.04).abs() < 0.001);
+    }
+
+    #[test]
+    fn unreadable_colors_are_settled_before_writing() {
+        // `load` asserts that no warning is left.
+        let t = load(
+            ":root { --ytmusic-background: #200000; --yt-spec-call-to-action: #300000;
+               --blyrics-lyric-active-color: #400000; }",
+        );
+        assert!(t.palette.accent.contrast(t.palette.window) >= 3.0);
+        let c = t.style.lyrics.active_color.unwrap();
+        assert!(c.contrast(t.palette.surface) >= theme::MIN_LYRIC_CONTRAST - 0.05);
+    }
+
+    #[test]
+    fn fonts_by_preference() {
+        let d = convert(
+            r#"@import url("https://fonts.googleapis.com/css2?family=Inter");
+               @font-face { font-family: "Mine"; font-weight: 700; src: url(https://raw.githubusercontent.com/a/b/c.woff2), url(https://raw.githubusercontent.com/a/b/c.otf); }
+               @font-face { font-family: "Mine"; font-style: italic; src: url(https://raw.githubusercontent.com/a/b/i.otf); }
+               :root { --blyrics-font-family: "Mine", Inter, system-ui, sans-serif; }"#,
+        )
+        .unwrap();
+        assert!(d.page_families.is_empty());
+        assert_eq!(d.lyric_families, ["Mine", "Inter"]);
+        assert_eq!(d.faces.len(), 1);
+        assert_eq!(d.faces[0].weight, 700);
+        assert!(d.faces[0].url.ends_with("c.otf"));
+        let found = Found {
+            font: FontChoice::Family("Inter".into()),
+            lyrics_font: FontChoice::Files(vec!["x-700.otf".into()]),
+            background: Some("x.png".into()),
+        };
+        let t = theme::parse("x", &d.to_toml("X", "X", &found), Format::Toml).unwrap();
+        assert!(t.warnings.is_empty(), "{:?}", t.warnings);
+        assert_eq!(t.style.font, found.font);
+        assert_eq!(t.style.lyrics_font, found.lyrics_font);
+        assert_eq!(t.style.images.background, found.background);
+    }
+
+    #[test]
+    fn names_cannot_break_out_of_the_file() {
+        let d = convert(":root { --blyrics-font-size: 3rem; }").unwrap();
+        let evil = "a\"\nskin = \"x.wsz\"\\";
+        let toml = d.to_toml(evil, evil, &Found::default());
+        let t = theme::parse("t", &toml, Format::Toml).unwrap();
+        assert_eq!(t.skin, None);
+        assert!(t.warnings.is_empty());
+    }
+
+    #[test]
+    fn a_sheet_with_nothing_to_use_is_refused() {
+        assert_eq!(
+            convert(".foo { transform: none; }"),
+            Err(ConvertError::Nothing)
+        );
+        assert_eq!(convert(""), Err(ConvertError::Nothing));
+    }
+
+    #[test]
+    fn store_index_and_entries() {
+        let ids = store_ids(r#"{"themes":[{"id":"ok-1"},{"id":"../x"},{"id":""},{}]}"#).unwrap();
+        assert_eq!(ids, ["ok-1"]);
+        assert!(store_ids("nope").is_none());
+        let t = store_theme("nord", Some(r#"{"title":"Nord\n","creators":["a","b"]}"#));
+        assert_eq!((t.title.as_str(), t.creators.as_str()), ("Nord", "a, b"));
+        assert_eq!(t.local_id(), "better-lyrics-nord");
+        assert_eq!(store_theme("dark-hour", None).title, "Dark Hour");
+        // A file on disk: its own name, or its theme folder's.
+        let dir = std::env::temp_dir().join(format!("yutu-bl-{}", std::process::id()));
+        let folder = dir.join("my-theme");
+        std::fs::create_dir_all(&folder).unwrap();
+        let named = StoreTheme::of_file(&dir.join("Neon_glow.rics"));
+        assert_eq!(named.local_id(), "better-lyrics-neon-glow");
+        let style = folder.join("style.css");
+        assert_eq!(StoreTheme::of_file(&style).title, "My Theme");
+        std::fs::write(
+            folder.join("metadata.json"),
+            r#"{"title":"Mine","creators":["me"]}"#,
+        )
+        .unwrap();
+        assert_eq!(StoreTheme::of_file(&style).credit(), "Mine by me");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

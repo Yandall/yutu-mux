@@ -424,6 +424,43 @@ pub(crate) fn bold_font() -> iced::Font {
     }
 }
 
+/// The theme's own lyrics font, fixed at startup like
+/// [`EFFECTIVE_FONT`] (unset: the app's font).
+pub(crate) static LYRICS_FONT: std::sync::OnceLock<FontFamily> = std::sync::OnceLock::new();
+
+/// Font of a lyric line: the current one (`active`) or any other, in
+/// the theme's weights. The app's own look is [`bold_font`] and
+/// [`medium_font`].
+pub(crate) fn lyric_font(active: bool) -> iced::Font {
+    use iced::font::Weight;
+    let look = tk().lyrics;
+    let n = if active {
+        look.active_weight
+    } else {
+        look.weight
+    };
+    let weight = match n {
+        0..=149 => Weight::Thin,
+        150..=249 => Weight::ExtraLight,
+        250..=349 => Weight::Light,
+        350..=449 => Weight::Normal,
+        450..=549 => Weight::Medium,
+        550..=649 => Weight::Semibold,
+        650..=749 => Weight::Bold,
+        750..=849 => Weight::ExtraBold,
+        _ => Weight::Black,
+    };
+    let family = LYRICS_FONT.get().copied().unwrap_or_else(effective_font);
+    iced::Font {
+        weight: if active {
+            weight
+        } else {
+            boosted_weight(weight, text_boost())
+        },
+        ..family.to_iced_font()
+    }
+}
+
 /// Font fallback for glyphs the UI font lacks (Linux/BSD only, where
 /// cosmic-text's platform list knows no CJK or math family).
 ///

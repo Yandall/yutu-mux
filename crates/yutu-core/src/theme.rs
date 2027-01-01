@@ -26,6 +26,9 @@ pub const MAX_THEME_FILES: usize = 128;
 /// Minimum contrast for glyphs on the accent (WCAG large-text/UI).
 pub const MIN_ON_ACCENT_CONTRAST: f32 = 3.0;
 
+/// Minimum contrast for lyric colors a theme sets (WCAG AA text).
+pub const MIN_LYRIC_CONTRAST: f32 = 4.5;
+
 /// An sRGB color with alpha, 8 bits per channel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Rgba {
@@ -416,6 +419,7 @@ struct ThemeFile {
     images: Option<crate::theme_style::Section>,
     layout: Option<crate::theme_style::Section>,
     player_bar: Option<crate::theme_style::Section>,
+    lyrics: Option<crate::theme_style::Section>,
 }
 
 /// Alternate JSON key names mapped onto ours.
@@ -670,7 +674,7 @@ pub fn parse(id: &str, text: &str, format: Format) -> Result<Theme, ThemeError> 
         }
         _ => None,
     };
-    let style = crate::theme_style::parse_style(
+    let mut style = crate::theme_style::parse_style(
         file.shape.as_ref(),
         file.font.as_ref(),
         file.images.as_ref(),
@@ -678,6 +682,25 @@ pub fn parse(id: &str, text: &str, format: Format) -> Result<Theme, ThemeError> 
         file.player_bar.as_ref(),
         &mut warnings,
     );
+    // Lyric colors read on the surfaces lyrics sit on, like text.
+    (style.lyrics, style.lyrics_font) =
+        crate::theme_style::parse_lyrics(file.lyrics.as_ref(), &mut warnings);
+    let under = [palette.window, palette.panel, palette.surface];
+    for (key, slot) in [
+        ("color", &mut style.lyrics.color),
+        ("active_color", &mut style.lyrics.active_color),
+    ] {
+        let Some(color) = *slot else { continue };
+        let fixed = color.ensure_contrast(&under, MIN_LYRIC_CONTRAST);
+        if fixed != color {
+            warnings.push(format!(
+                "lyrics.{key} {} is hard to read, using {}",
+                color.to_hex(),
+                fixed.to_hex()
+            ));
+            *slot = Some(fixed);
+        }
+    }
     let name = file
         .name
         .map(|n| n.trim().to_string())
@@ -1120,7 +1143,7 @@ mod tests {
         let t = parse("t", toml, Format::Toml).unwrap();
         assert!(t.warnings.is_empty(), "{:?}", t.warnings);
         assert_eq!(t.style.shape.card, 2.0);
-        assert_eq!(t.style.font, FontChoice::File("Mine.otf".into()));
+        assert_eq!(t.style.font, FontChoice::Files(vec!["Mine.otf".into()]));
         assert_eq!(t.style.images.background.as_deref(), Some("bg.webp"));
         assert_eq!(t.style.layout.player, PlayerPos::Top);
         assert_eq!(t.style.player_bar.center.last(), Some(&BarItem::Stop));

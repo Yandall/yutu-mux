@@ -506,10 +506,10 @@ impl AppState {
         main: impl Into<iced::Element<'a, Message>>,
         raw: &str,
         size: f32,
-        alpha: f32,
+        color: iced::Color,
         align: iced::alignment::Horizontal,
     ) -> iced::Element<'a, Message> {
-        self.verse_with_romaji_in(main, raw, size, alpha, None, None, align)
+        self.verse_with_romaji_in(main, raw, size, color, None, None, align)
     }
 
     /// [`Self::verse_with_romaji`] for a synced verse in a lyrics
@@ -523,12 +523,12 @@ impl AppState {
         main: impl Into<iced::Element<'a, Message>>,
         raw: &str,
         size: f32,
-        alpha: f32,
+        color: iced::Color,
         col_w: f32,
         levels: Option<Vec<f32>>,
         align: iced::alignment::Horizontal,
     ) -> iced::Element<'a, Message> {
-        self.verse_with_romaji_in(main, raw, size, alpha, Some(col_w), levels, align)
+        self.verse_with_romaji_in(main, raw, size, color, Some(col_w), levels, align)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -537,7 +537,7 @@ impl AppState {
         main: impl Into<iced::Element<'a, Message>>,
         raw: &str,
         size: f32,
-        alpha: f32,
+        color: iced::Color,
         col_w: Option<f32>,
         levels: Option<Vec<f32>>,
         align: iced::alignment::Horizontal,
@@ -552,7 +552,7 @@ impl AppState {
             Some(w) => self.lyric_romaji_lines(roma, w),
             None => roma.to_string(),
         };
-        let color = tk().text.scale_alpha(alpha * 0.75);
+        let color = color.scale_alpha(0.75);
         let levels = levels.filter(|l| l.len() == roma.chars().count());
         // Debug builds tag each romaji line with its source.
         #[cfg(feature = "debug-panel")]
@@ -584,6 +584,7 @@ impl AppState {
                 romaji_size(size),
                 None,
                 color,
+                lyric_rest_color(color),
                 iced::widget::text::Wrapping::default(),
                 align,
             )

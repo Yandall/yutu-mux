@@ -102,7 +102,9 @@ pub(crate) use widgets::*;
 mod app_tests;
 mod artist_shelves;
 mod backdrop;
+mod better_lyrics_themes;
 pub(crate) use backdrop::*;
+pub use better_lyrics_themes::StoreThemeMsg;
 #[cfg(test)]
 mod artist_shelves_tests;
 mod autoplay;

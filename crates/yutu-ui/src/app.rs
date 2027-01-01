@@ -129,12 +129,17 @@ pub fn run(mpris: Option<yutu_desktop::SharedPlayer>, control: bool) -> iced::Re
     // The active theme's font (saved when the theme was applied) wins
     // over the Font setting; a font file registers with the renderer.
     let theme_font_raw = pref(THEME_FONT_PREF).unwrap_or_default();
-    let mut theme_font_bytes: Option<&'static [u8]> = None;
-    if let Some((family, bytes)) = startup_theme_font(&theme_font_raw) {
+    let lyrics_font_raw = pref(THEME_LYRICS_FONT_PREF).unwrap_or_default();
+    let mut theme_font_bytes: Vec<&'static [u8]> = Vec::new();
+    if let Some((family, files)) = startup_theme_font(&theme_font_raw) {
         startup_family = family;
-        theme_font_bytes = bytes;
+        theme_font_bytes.extend(files);
     }
-    let _ = STARTUP_THEME_FONT.set(theme_font_raw);
+    if let Some((family, files)) = startup_theme_font(&lyrics_font_raw) {
+        let _ = crate::fonts::LYRICS_FONT.set(family);
+        theme_font_bytes.extend(files);
+    }
+    let _ = STARTUP_THEME_FONTS.set([theme_font_raw, lyrics_font_raw]);
     let _ = EFFECTIVE_FONT.set(startup_family);
     let _ = TEXT_BOOST.set(detect_text_boost());
     // A daemon instead of a single-window application: the mini player
@@ -155,11 +160,8 @@ pub fn run(mpris: Option<yutu_desktop::SharedPlayer>, control: bool) -> iced::Re
     .title(AppState::title_for);
     let app = crate::fonts::bundled_fonts()
         .into_iter()
+        .chain(theme_font_bytes.into_iter().map(std::borrow::Cow::Borrowed))
         .fold(app, |app, face| app.font(face));
-    let app = match theme_font_bytes {
-        Some(bytes) => app.font(bytes),
-        None => app,
-    };
     app.default_font(body_font())
         .scale_factor(|state: &AppState, _window| clamp_scale(state.ui_scale))
         .theme(AppState::theme_for)
