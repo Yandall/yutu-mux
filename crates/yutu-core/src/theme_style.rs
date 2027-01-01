@@ -1,7 +1,8 @@
 //! Theme style beyond colors: shapes, font, images, layout, the
-//! player bar's controls, Now Playing and the lyrics look (`[shape]`,
-//! `[font]`, `[images]`, `[layout]`, `[player_bar]`, `[now_playing]`,
-//! `[lyrics]` in a theme file).
+//! player bar's controls, Now Playing, the lyrics look, the blurred
+//! cover and how buttons and rows react (`[shape]`, `[font]`,
+//! `[images]`, `[layout]`, `[player_bar]`, `[now_playing]`, `[lyrics]`,
+//! `[backdrop]`, `[controls]` in a theme file).
 //!
 //! Rules:
 //! - Every section and key is optional; [`ThemeStyle::default`] is
@@ -198,6 +199,10 @@ pub struct NowPlaying {
     pub tabs: TabsPos,
     /// How strongly the cover's colors show behind the page.
     pub backdrop: f32,
+    /// The cover sits right of the lyrics.
+    pub cover_right: bool,
+    /// Corner radius of the big cover (`None`: like other covers).
+    pub cover_radius: Option<f32>,
 }
 
 impl NowPlaying {
@@ -206,12 +211,136 @@ impl NowPlaying {
         info: true,
         tabs: TabsPos::Top,
         backdrop: 0.7,
+        cover_right: false,
+        cover_radius: None,
     };
+    /// Beyond half of any cover: a circle.
+    pub const MAX_COVER_RADIUS: f32 = 600.0;
 }
 
 impl Default for NowPlaying {
     fn default() -> Self {
         Self::DEFAULT
+    }
+}
+
+/// The blurred cover behind the window, Now Playing and pages. The
+/// default is the app's own soft wash of the cover's colors.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Backdrop {
+    /// Blur, in pixels of a full window (`None`: the app's own wash).
+    pub blur: Option<f32>,
+    /// Color strength and brightness, 1 being the cover's.
+    pub saturation: f32,
+    pub brightness: f32,
+    /// How much of the window color covers it (`None`: the app's own
+    /// shade). Text keeps its contrast either way.
+    pub veil: Option<f32>,
+    /// Soft lights drift over it.
+    pub moving: bool,
+}
+
+impl Backdrop {
+    pub const DEFAULT: Backdrop = Backdrop {
+        blur: None,
+        saturation: 1.0,
+        brightness: 1.0,
+        veil: None,
+        moving: true,
+    };
+    pub const MIN_BLUR: f32 = 20.0;
+    pub const MAX_BLUR: f32 = 200.0;
+
+    /// Whether covers go through [`Backdrop::grade`].
+    #[must_use]
+    pub fn grades(&self) -> bool {
+        self.saturation != 1.0 || self.brightness != 1.0
+    }
+
+    /// The same picture treatment (what was drawn with one can be kept
+    /// for the other).
+    #[must_use]
+    pub fn same_picture(&self, other: &Backdrop) -> bool {
+        (self.blur, self.saturation, self.brightness)
+            == (other.blur, other.saturation, other.brightness)
+    }
+
+    /// Apply saturation and brightness to RGBA pixels.
+    pub fn grade(&self, rgba: &mut [u8]) {
+        if !self.grades() {
+            return;
+        }
+        for px in rgba.as_chunks_mut::<4>().0 {
+            let c = [f32::from(px[0]), f32::from(px[1]), f32::from(px[2])];
+            let grey = 0.213 * c[0] + 0.715 * c[1] + 0.072 * c[2];
+            for (out, v) in px.iter_mut().zip(c) {
+                let v = (grey + (v - grey) * self.saturation) * self.brightness;
+                *out = v.round().clamp(0.0, 255.0) as u8;
+            }
+        }
+    }
+}
+
+impl Default for Backdrop {
+    fn default() -> Self {
+        Self::DEFAULT
+    }
+}
+
+/// Fills of buttons, rows and cards, at rest, under the pointer and
+/// picked. `None` is the app's own; a fully clear color is no fill.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Controls {
+    /// Icon buttons and row actions under the pointer.
+    pub button_hover: Option<Rgba>,
+    /// The player bar's filled play button under the pointer.
+    pub play_hover: Option<Rgba>,
+    pub row_hover: Option<Rgba>,
+    pub card: Option<Rgba>,
+    pub card_hover: Option<Rgba>,
+    pub nav_hover: Option<Rgba>,
+    pub nav_selected: Option<Rgba>,
+    pub chip: Option<Rgba>,
+    pub chip_hover: Option<Rgba>,
+    pub chip_selected: Option<Rgba>,
+}
+
+impl Controls {
+    pub const DEFAULT: Controls = Controls {
+        button_hover: None,
+        play_hover: None,
+        row_hover: None,
+        card: None,
+        card_hover: None,
+        nav_hover: None,
+        nav_selected: None,
+        chip: None,
+        chip_hover: None,
+        chip_selected: None,
+    };
+    /// Keys whose label takes whichever color reads on the fill.
+    const OWN_LABEL: [&'static str; 3] = ["nav_selected", "chip_selected", "play_hover"];
+
+    /// The fill a theme set for a file key.
+    #[must_use]
+    pub fn get(mut self, key: &str) -> Option<Rgba> {
+        *self.slot(key)?
+    }
+
+    fn slot(&mut self, key: &str) -> Option<&mut Option<Rgba>> {
+        Some(match key {
+            "button_hover" => &mut self.button_hover,
+            "play_hover" => &mut self.play_hover,
+            "row_hover" => &mut self.row_hover,
+            "card" => &mut self.card,
+            "card_hover" => &mut self.card_hover,
+            "nav_hover" => &mut self.nav_hover,
+            "nav_selected" => &mut self.nav_selected,
+            "chip" => &mut self.chip,
+            "chip_hover" => &mut self.chip_hover,
+            "chip_selected" => &mut self.chip_selected,
+            _ => return None,
+        })
     }
 }
 
@@ -314,10 +443,12 @@ pub enum SeekPos {
     Top,
     /// A thin line along the bar's top edge, without times.
     Edge,
+    /// Short, over the center group, under the time.
+    Above,
 }
 
 /// The player bar's three groups, left to right, and its seek bar.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct PlayerBar {
     pub left: Vec<BarItem>,
     pub center: Vec<BarItem>,
@@ -327,6 +458,20 @@ pub struct PlayerBar {
     pub plain_play: bool,
     /// The song (cover, title, like) sits on a tinted card.
     pub song_card: bool,
+    /// The bar floats over the page, which scrolls under it.
+    pub floating: bool,
+    /// How solid the bar is (`None`: like the side panels).
+    pub opacity: Option<f32>,
+    /// Thickness of the seek line, in pixels (`None`: the app's own).
+    pub seek_height: Option<f32>,
+    /// A round knob on the seek line (`None`: where the app has one).
+    pub seek_knob: Option<bool>,
+}
+
+impl PlayerBar {
+    /// Faintest a bar may get: its text sits over the page.
+    pub const MIN_OPACITY: f32 = 0.2;
+    pub const MAX_SEEK_HEIGHT: f32 = 12.0;
 }
 
 impl Default for PlayerBar {
@@ -339,6 +484,10 @@ impl Default for PlayerBar {
             seek: SeekPos::Center,
             plain_play: false,
             song_card: false,
+            floating: false,
+            opacity: None,
+            seek_height: None,
+            seek_knob: None,
         }
     }
 }
@@ -516,6 +665,15 @@ pub(crate) fn parse_now_playing(
                 Some(n) => np.backdrop = n.clamp(0.0, 1.0),
                 None => warnings.push("now_playing.backdrop must be a number from 0 to 1".into()),
             },
+            "cover_radius" => match number(v) {
+                Some(n) => np.cover_radius = Some(n.clamp(0.0, NowPlaying::MAX_COVER_RADIUS)),
+                None => warnings.push("now_playing.cover_radius must be a number".into()),
+            },
+            "cover_side" => match text(v).map(str::to_ascii_lowercase).as_deref() {
+                Some("left") => np.cover_right = false,
+                Some("right") => np.cover_right = true,
+                _ => warnings.push("now_playing.cover_side must be \"left\" or \"right\"".into()),
+            },
             "info" => match v.as_bool() {
                 Some(b) => np.info = b,
                 None => warnings.push("now_playing.info must be true or false".into()),
@@ -529,6 +687,70 @@ pub(crate) fn parse_now_playing(
         }
     }
     np
+}
+
+/// Read the `[backdrop]` section (same rules as [`parse_style`]).
+pub(crate) fn parse_backdrop(section: Option<&Section>, warnings: &mut Vec<String>) -> Backdrop {
+    let mut b = Backdrop::DEFAULT;
+    for (key, v) in section.into_iter().flatten() {
+        if key == "moving" {
+            match v.as_bool() {
+                Some(on) => b.moving = on,
+                None => warnings.push("backdrop.moving must be true or false".into()),
+            }
+            continue;
+        }
+        if !["blur", "saturation", "brightness", "veil"].contains(&key.as_str()) {
+            warnings.push(format!("unknown backdrop key \"{key}\" ignored"));
+            continue;
+        }
+        let Some(n) = number(v) else {
+            warnings.push(format!("backdrop.{key} must be a number"));
+            continue;
+        };
+        match key.as_str() {
+            "blur" => b.blur = Some(n.clamp(Backdrop::MIN_BLUR, Backdrop::MAX_BLUR)),
+            "saturation" => b.saturation = n.clamp(0.0, 3.0),
+            "brightness" => b.brightness = n.clamp(0.1, 2.0),
+            _ => b.veil = Some(n.clamp(0.0, 1.0)),
+        }
+    }
+    b
+}
+
+/// Read the `[controls]` section: colors, or `"none"` for no fill. A
+/// fill `text` cannot be read on, over `window`, is skipped.
+pub(crate) fn parse_controls(
+    section: Option<&Section>,
+    text_color: Rgba,
+    window: Rgba,
+    warnings: &mut Vec<String>,
+) -> Controls {
+    let mut c = Controls::default();
+    for (key, v) in section.into_iter().flatten() {
+        let Some(slot) = c.slot(key) else {
+            warnings.push(format!("unknown controls key \"{key}\" ignored"));
+            continue;
+        };
+        let color = match text(v) {
+            Some(w) if w.eq_ignore_ascii_case("none") => Some(Rgba { a: 0, ..window }),
+            w => w.and_then(Rgba::parse),
+        };
+        let Some(color) = color else {
+            warnings.push(format!("controls.{key} is not a hex color or \"none\""));
+            continue;
+        };
+        let seen = window.mix(Rgba { a: 255, ..color }, f32::from(color.a) / 255.0);
+        if !Controls::OWN_LABEL.contains(&key.as_str()) && text_color.contrast(seen) < 3.0 {
+            warnings.push(format!(
+                "controls.{key} {} ignored: text is hard to read on it",
+                color.to_hex()
+            ));
+            continue;
+        }
+        *slot = Some(color);
+    }
+    c
 }
 
 /// One font key (`family`, or `file`: a name or a list of them) into
@@ -582,6 +804,11 @@ pub struct ThemeStyle {
     pub lyrics: LyricsLook,
     /// Font of the lyrics only (`App`: the app's font).
     pub lyrics_font: FontChoice,
+    pub backdrop: Backdrop,
+    pub controls: Controls,
+    /// The theme sets the play button's color itself: it stays, even
+    /// where it equals the accent and the accent follows the cover.
+    pub own_play_button: bool,
 }
 
 /// Image types a background may be.
@@ -787,8 +1014,11 @@ pub(crate) fn parse_style(
             Some(Some(w)) if w == "center" => SeekPos::Center,
             Some(Some(w)) if w == "top" => SeekPos::Top,
             Some(Some(w)) if w == "edge" => SeekPos::Edge,
+            Some(Some(w)) if w == "above" => SeekPos::Above,
             Some(_) => {
-                warnings.push("player_bar.seek must be \"center\", \"top\" or \"edge\"".into());
+                warnings.push(
+                    "player_bar.seek must be \"center\", \"top\", \"edge\" or \"above\"".into(),
+                );
                 SeekPos::Center
             }
         };
@@ -803,8 +1033,38 @@ pub(crate) fn parse_style(
         };
         let plain_play = word("play", "plain", "filled");
         let song_card = word("song", "card", "plain");
+        let mut flag = |key: &str| {
+            let on = bar.get(key)?.as_bool();
+            if on.is_none() {
+                warnings.push(format!("player_bar.{key} must be true or false"));
+            }
+            on
+        };
+        let floating = flag("floating").unwrap_or(false);
+        let seek_knob = flag("seek_knob");
+        let mut amount = |key: &str, lo: f32, hi: f32| {
+            let n = number(bar.get(key)?);
+            if n.is_none() {
+                warnings.push(format!("player_bar.{key} must be a number"));
+            }
+            n.map(|n| n.clamp(lo, hi))
+        };
+        let opacity = amount("opacity", PlayerBar::MIN_OPACITY, 1.0);
+        let seek_height = amount("seek_height", 1.0, PlayerBar::MAX_SEEK_HEIGHT);
+        const KEYS: [&str; 10] = [
+            "left",
+            "center",
+            "right",
+            "seek",
+            "play",
+            "song",
+            "floating",
+            "opacity",
+            "seek_height",
+            "seek_knob",
+        ];
         for key in bar.keys() {
-            if !["left", "center", "right", "seek", "play", "song"].contains(&key.as_str()) {
+            if !KEYS.contains(&key.as_str()) {
                 warnings.push(format!("unknown player_bar key \"{key}\" ignored"));
             }
         }
@@ -821,6 +1081,10 @@ pub(crate) fn parse_style(
             seek,
             plain_play,
             song_card,
+            floating,
+            opacity,
+            seek_height,
+            seek_knob,
         };
         // Play/pause always stays reachable on the bar.
         if !style.player_bar.has(BarItem::Play) {
@@ -1050,5 +1314,57 @@ mod tests {
         for item in BarItem::ALL {
             assert_eq!(BarItem::from_key(item.key()), Some(item));
         }
+    }
+
+    #[test]
+    fn backdrop_and_controls() {
+        let mut w = Vec::new();
+        let b = parse_backdrop(
+            Some(&section(
+                r#"{"blur": 5, "saturation": 2, "brightness": 0.5, "veil": 0, "moving": false}"#,
+            )),
+            &mut w,
+        );
+        assert_eq!(b.blur, Some(Backdrop::MIN_BLUR));
+        assert_eq!((b.veil, b.moving), (Some(0.0), false));
+        assert!(!b.same_picture(&Backdrop::DEFAULT));
+        // Grey stays grey and halves; a color moves away from grey.
+        let mut px = [100, 100, 100, 255, 120, 100, 100, 255];
+        b.grade(&mut px);
+        assert_eq!(px[..4], [50, 50, 50, 255]);
+        assert!(px[4] > 60 && px[5] < 50 && px[7] == 255);
+
+        let (text, window) = (Rgba::WHITE, Rgba::BLACK);
+        let c = parse_controls(
+            Some(&section(
+                r##"{"button_hover": "none", "row_hover": "#FFFFFF1A", "card_hover": "#FFFFFF",
+                    "nav_selected": "#FFFFFF"}"##,
+            )),
+            text,
+            window,
+            &mut w,
+        );
+        assert_eq!(c.button_hover.map(|c| c.a), Some(0));
+        assert_eq!(c.row_hover, Rgba::parse("#FFFFFF1A"));
+        assert_eq!(c.nav_selected, Some(Rgba::WHITE), "its label turns dark");
+        // White text on a white card: left out, with a word about it.
+        assert_eq!(c.card_hover, None);
+        assert_eq!(w.len(), 1, "{w:?}");
+        assert!(w[0].contains("card_hover"));
+    }
+
+    #[test]
+    fn floating_bar_and_seek_line() {
+        let mut w = Vec::new();
+        let bar = section(
+            r#"{"floating": true, "opacity": 0.0, "seek": "above", "seek_height": 40, "seek_knob": false}"#,
+        );
+        let b = parse_style(None, None, None, None, Some(&bar), &mut w).player_bar;
+        assert!(w.is_empty(), "{w:?}");
+        assert!(b.floating);
+        assert_eq!(b.opacity, Some(PlayerBar::MIN_OPACITY));
+        assert_eq!(b.seek, SeekPos::Above);
+        assert_eq!(b.seek_height, Some(PlayerBar::MAX_SEEK_HEIGHT));
+        assert_eq!(b.seek_knob, Some(false));
     }
 }

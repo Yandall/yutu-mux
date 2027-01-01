@@ -401,7 +401,6 @@ theme-skins = Скины Winamp
 theme-search = Поиск тем
 theme-none = Подходящих тем нет
 theme-store-importing = Импорт темы...
-theme-store-loading = Загрузка тем...
 theme-store-failed = Не удалось загрузить темы. Повторить
 theme-open-folder = Открыть папку тем
 theme-reload = Перезагрузить темы

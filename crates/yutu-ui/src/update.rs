@@ -814,7 +814,9 @@ impl AppState {
                         self.art_blur_tone.clear();
                         self.art_lava.clear();
                     }
-                    let lava = crate::lava::Lava::from_glow(&rgba, ART_BLUR_PX);
+                    // Square: 8 a side, or more in a theme's own blur.
+                    let side = (rgba.len() / 4).isqrt() as u32;
+                    let lava = crate::lava::Lava::from_glow(&rgba, side);
                     if let Some((light, dark)) = yutu_core::theme::art_tones(&rgba) {
                         // The blobs are the lightest thing over the glow:
                         // the veil guards text against them too.
@@ -829,8 +831,7 @@ impl AppState {
                     if let Some(lava) = lava {
                         self.art_lava.insert(url.clone(), lava);
                     }
-                    let handle =
-                        iced::widget::image::Handle::from_rgba(ART_BLUR_PX, ART_BLUR_PX, rgba);
+                    let handle = iced::widget::image::Handle::from_rgba(side, side, rgba);
                     self.art_blur.insert(url, handle);
                 }
             }

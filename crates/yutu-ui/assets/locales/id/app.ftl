@@ -317,7 +317,6 @@ theme-skins = Skin Winamp
 theme-search = Cari tema
 theme-none = Tidak ada tema yang cocok
 theme-store-importing = Mengimpor tema...
-theme-store-loading = Memuat tema...
 theme-store-failed = Gagal memuat tema. Coba lagi
 theme-open-folder = Buka folder tema
 theme-reload = Muat ulang tema

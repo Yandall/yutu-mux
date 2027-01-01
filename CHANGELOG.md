@@ -8,8 +8,12 @@
   search over installed themes, Better Lyrics themes and Winamp skins (#282).
 - Import Better Lyrics themes and Winamp Skin Museum skins with a click
   (`ctl theme store`, `ctl theme skins`), or a `.css` / `.rics` file (#282).
-- Themes can change the lyrics, Now Playing, title sizes, the player bar
-  and put the song's cover behind the whole window (`docs/THEMES.md`, #282).
+- Themes can change the lyrics, Now Playing, the player bar (floating and
+  see-through too), hover colors and the cover backdrop (`docs/THEMES.md`, #282).
+
+### Changed
+
+- The Settings dialog is bigger (#282).
 
 ## 0.4.5 - 2026-12-31
 

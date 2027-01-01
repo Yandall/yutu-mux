@@ -8,6 +8,10 @@
       "type": "string",
       "description": "Name shown in the picker (default: the file name)."
     },
+    "author": {
+      "type": "string",
+      "description": "Who made it, shown on its card."
+    },
     "base": {
       "enum": [
         "dark",
@@ -446,9 +450,10 @@
           "enum": [
             "center",
             "top",
-            "edge"
+            "edge",
+            "above"
           ],
-          "description": "Seek bar under the center group, across the bar above the groups, or a thin line along the bar's top edge."
+          "description": "Seek bar under the center group, across the bar above the groups, or a thin line along the bar's top edge, or a short one over the center group."
         },
         "play": {
           "enum": [
@@ -463,6 +468,26 @@
             "card"
           ],
           "description": "A tinted card behind the song."
+        },
+        "floating": {
+          "type": "boolean",
+          "description": "Pages scroll under the bar."
+        },
+        "opacity": {
+          "type": "number",
+          "minimum": 0.2,
+          "maximum": 1,
+          "description": "How solid the bar is."
+        },
+        "seek_height": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 12,
+          "description": "Thickness of the seek line, in pixels."
+        },
+        "seek_knob": {
+          "type": "boolean",
+          "description": "The seek line's round handle."
         }
       }
     },
@@ -612,6 +637,111 @@
           "minimum": 0,
           "maximum": 1,
           "description": "Strength of the cover's colors behind the page."
+        },
+        "cover_side": {
+          "enum": [
+            "left",
+            "right"
+          ],
+          "description": "Side of the cover, the lyrics take the other."
+        },
+        "cover_radius": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 600,
+          "description": "Corners of the big cover, in pixels."
+        }
+      }
+    },
+    "backdrop": {
+      "type": "object",
+      "description": "The blurred cover behind Now Playing, album pages and the window.",
+      "additionalProperties": false,
+      "properties": {
+        "blur": {
+          "type": "number",
+          "minimum": 20,
+          "maximum": 200,
+          "description": "Blur, in pixels of a full window."
+        },
+        "saturation": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 3,
+          "description": "Color strength, 1 is the cover's own."
+        },
+        "brightness": {
+          "type": "number",
+          "minimum": 0.1,
+          "maximum": 2,
+          "description": "Brightness, 1 is the cover's own."
+        },
+        "veil": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "How much of the window color covers it."
+        },
+        "moving": {
+          "type": "boolean",
+          "description": "Soft lights drift over it."
+        }
+      }
+    },
+    "controls": {
+      "type": "object",
+      "description": "Fills of buttons, rows and cards: a color or none.",
+      "additionalProperties": false,
+      "properties": {
+        "button_hover": {
+          "type": "string",
+          "pattern": "^(none|#?([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8}))$",
+          "description": "Icon buttons under the pointer."
+        },
+        "play_hover": {
+          "type": "string",
+          "pattern": "^(none|#?([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8}))$",
+          "description": "The player bar's play button under the pointer."
+        },
+        "row_hover": {
+          "type": "string",
+          "pattern": "^(none|#?([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8}))$",
+          "description": "Rows under the pointer."
+        },
+        "card": {
+          "type": "string",
+          "pattern": "^(none|#?([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8}))$",
+          "description": "Cards."
+        },
+        "card_hover": {
+          "type": "string",
+          "pattern": "^(none|#?([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8}))$",
+          "description": "Cards under the pointer."
+        },
+        "nav_hover": {
+          "type": "string",
+          "pattern": "^(none|#?([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8}))$",
+          "description": "Side panel pages under the pointer."
+        },
+        "nav_selected": {
+          "type": "string",
+          "pattern": "^(none|#?([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8}))$",
+          "description": "The open page in the side panel."
+        },
+        "chip": {
+          "type": "string",
+          "pattern": "^(none|#?([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8}))$",
+          "description": "Filter chips."
+        },
+        "chip_hover": {
+          "type": "string",
+          "pattern": "^(none|#?([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8}))$",
+          "description": "Filter chips under the pointer."
+        },
+        "chip_selected": {
+          "type": "string",
+          "pattern": "^(none|#?([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8}))$",
+          "description": "The picked filter chip."
         }
       }
     }

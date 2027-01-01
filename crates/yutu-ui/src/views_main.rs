@@ -251,24 +251,36 @@ impl AppState {
                     header,
                     // 6 + 2 + 2 column spacing = the full panel's 10px gap.
                     iced::widget::Space::new().height(iced::Length::Fixed(6.0)),
-                    button(btn_icon("house", 18.0, tk().text))
+                    button(btn_icon("house", 18.0, nav_fg(self.is_nav(&Route::Home))))
                         .style(nav_style(self.is_nav(&Route::Home)))
                         .on_press(Message::Navigate(Route::Home))
                         .padding(10),
                     cfg!(feature = "innertube").then(|| {
-                        button(btn_icon("compass", 18.0, tk().text))
-                            .style(nav_style(self.is_nav(&Route::Explore(Default::default()))))
-                            .on_press(Message::Navigate(Route::Explore(Default::default())))
-                            .padding(10)
+                        button(btn_icon(
+                            "compass",
+                            18.0,
+                            nav_fg(self.is_nav(&Route::Explore(Default::default()))),
+                        ))
+                        .style(nav_style(self.is_nav(&Route::Explore(Default::default()))))
+                        .on_press(Message::Navigate(Route::Explore(Default::default())))
+                        .padding(10)
                     }),
-                    button(btn_icon("search", 18.0, tk().text))
-                        .style(nav_style(self.is_nav(&Route::Search)))
-                        .on_press(Message::Navigate(Route::Search))
-                        .padding(10),
-                    button(btn_icon("library", 18.0, tk().text))
-                        .style(nav_style(self.is_nav(&Route::Library)))
-                        .on_press(Message::Navigate(Route::Library))
-                        .padding(10),
+                    button(btn_icon(
+                        "search",
+                        18.0,
+                        nav_fg(self.is_nav(&Route::Search))
+                    ))
+                    .style(nav_style(self.is_nav(&Route::Search)))
+                    .on_press(Message::Navigate(Route::Search))
+                    .padding(10),
+                    button(btn_icon(
+                        "library",
+                        18.0,
+                        nav_fg(self.is_nav(&Route::Library))
+                    ))
+                    .style(nav_style(self.is_nav(&Route::Library)))
+                    .on_press(Message::Navigate(Route::Library))
+                    .padding(10),
                 ]
                 .spacing(2),
             )
@@ -397,7 +409,7 @@ impl AppState {
                 column![
                     button(
                         row![
-                            btn_icon("house", 14.0, tk().text),
+                            btn_icon("house", 14.0, nav_fg(self.is_nav(&Route::Home))),
                             btn_text(self.language.nav_home(), 14),
                         ]
                         .spacing(8)
@@ -410,7 +422,11 @@ impl AppState {
                     cfg!(feature = "innertube").then(|| {
                         button(
                             row![
-                                btn_icon("compass", 14.0, tk().text),
+                                btn_icon(
+                                    "compass",
+                                    14.0,
+                                    nav_fg(self.is_nav(&Route::Explore(Default::default())))
+                                ),
                                 btn_text(self.language.nav_explore(), 14),
                             ]
                             .spacing(8)
@@ -423,7 +439,7 @@ impl AppState {
                     }),
                     button(
                         row![
-                            btn_icon("search", 14.0, tk().text),
+                            btn_icon("search", 14.0, nav_fg(self.is_nav(&Route::Search))),
                             btn_text(self.language.nav_search(), 14),
                         ]
                         .spacing(8)
@@ -435,7 +451,7 @@ impl AppState {
                     .width(Fill),
                     button(
                         row![
-                            btn_icon("library", 14.0, tk().text),
+                            btn_icon("library", 14.0, nav_fg(self.is_nav(&Route::Library))),
                             btn_text(self.language.nav_library(), 14),
                         ]
                         .spacing(8)
@@ -453,7 +469,7 @@ impl AppState {
                     (self.layout() == LayoutMode::Narrow).then(|| {
                         button(
                             row![
-                                btn_icon("settings", 14.0, tk().text),
+                                btn_icon("settings", 14.0, nav_fg(self.settings.open)),
                                 btn_text(self.language.settings_title(), 14),
                             ]
                             .spacing(8)
@@ -468,7 +484,7 @@ impl AppState {
                 .push((self.layout() == LayoutMode::Narrow).then(|| {
                     button(
                         row![
-                            btn_icon("history", 14.0, tk().text),
+                            btn_icon("history", 14.0, nav_fg(self.is_nav(&Route::History))),
                             btn_text(self.language.nav_history(), 14),
                         ]
                         .spacing(8)
@@ -662,9 +678,15 @@ impl AppState {
             );
         }
         let float = |panel: iced::Element<'a, Message>| -> iced::Element<'a, Message> {
-            mouse_area(container(panel).style(floating_panel_bg).height(Fill))
-                .interaction(iced::mouse::Interaction::Idle)
-                .into()
+            container(
+                mouse_area(container(panel).style(floating_panel_bg).height(Fill))
+                    .interaction(iced::mouse::Interaction::Idle),
+            )
+            .padding(iced::Padding {
+                bottom: self.floating_bar_h(),
+                ..iced::Padding::ZERO
+            })
+            .into()
         };
         let swapped = self.library_right();
         let at_side = |panel: iced::Element<'a, Message>, on_right: bool| {
@@ -1343,19 +1365,14 @@ impl AppState {
             }
             None => text("").size(1).into(),
         };
-        let shuffle_button: iced::Element<'_, Message> = if self.queue.shuffle {
-            button(ctrl_box(btn_icon("shuffle", 14.0, tk().on_accent)))
-                .style(accent_button)
+        let plain = bar.plain_play;
+        let (shuffle_color, shuffle_style) = bar_toggle(self.queue.shuffle, plain);
+        let shuffle_button: iced::Element<'_, Message> =
+            button(ctrl_box(btn_icon("shuffle", 14.0, shuffle_color)))
+                .style(shuffle_style)
                 .on_press(Message::ToggleShuffle)
                 .padding(pad_side)
-                .into()
-        } else {
-            button(ctrl_box(btn_icon("shuffle", 14.0, tk().text_muted)))
-                .style(icon_hover)
-                .on_press(Message::ToggleShuffle)
-                .padding(pad_side)
-                .into()
-        };
+                .into();
         let repeat_icon = match self.queue.repeat {
             yutu_player::RepeatMode::Off => "repeat",
             yutu_player::RepeatMode::All => "repeat",
@@ -1391,19 +1408,13 @@ impl AppState {
                 }
                 None => text("").size(1).into(),
             };
-            let drawer_btn: iced::Element<'_, Message> = if self.drawer_open {
-                button(ctrl_box(btn_icon("mic-vocal", 14.0, tk().on_accent)))
-                    .style(accent_button)
+            let (color, style) = bar_toggle(self.drawer_open, plain);
+            let drawer_btn: iced::Element<'_, Message> =
+                button(ctrl_box(btn_icon("mic-vocal", 14.0, color)))
+                    .style(style)
                     .on_press(Message::ToggleDrawer)
                     .padding(7)
-                    .into()
-            } else {
-                button(ctrl_box(btn_icon("mic-vocal", 14.0, tk().text_muted)))
-                    .style(icon_hover)
-                    .on_press(Message::ToggleDrawer)
-                    .padding(7)
-                    .into()
-            };
+                    .into();
             // One line each for title and artist (ellipsized to the
             // room beside the art and the two buttons) keeps the bar short.
             let budget = (((ww - MINI_INFO_CHROME) / 7.0) as usize).clamp(12, 80);
@@ -1443,19 +1454,12 @@ impl AppState {
             .align_y(iced::alignment::Vertical::Center);
             let transport = row![
                 {
-                    let shuffle_btn: iced::Element<'_, Message> = if self.queue.shuffle {
-                        button(ctrl_box(btn_icon("shuffle", 14.0, tk().on_accent)))
-                            .style(accent_button)
+                    let shuffle_btn: iced::Element<'_, Message> =
+                        button(ctrl_box(btn_icon("shuffle", 14.0, shuffle_color)))
+                            .style(shuffle_style)
                             .on_press(Message::ToggleShuffle)
                             .padding(6)
-                            .into()
-                    } else {
-                        button(ctrl_box(btn_icon("shuffle", 14.0, tk().text_muted)))
-                            .style(icon_hover)
-                            .on_press(Message::ToggleShuffle)
-                            .padding(6)
-                            .into()
-                    };
+                            .into();
                     keep(
                         BarItem::Shuffle,
                         self.key_hint(shuffle_btn, KeyAction::Shuffle),
@@ -1488,7 +1492,7 @@ impl AppState {
                 keep(
                     BarItem::Repeat,
                     self.key_hint(
-                        repeat_button(repeat_icon, repeat_active, 6),
+                        repeat_button(repeat_icon, repeat_active, plain, 6),
                         KeyAction::Repeat,
                     )
                 ),
@@ -1696,7 +1700,7 @@ impl AppState {
                     .on_press(Message::Next)
                     .padding(pad_side)
                     .into(),
-                BarItem::Repeat => repeat_button(repeat_icon, repeat_active, pad_side),
+                BarItem::Repeat => repeat_button(repeat_icon, repeat_active, plain, pad_side),
                 BarItem::Stop => button(ctrl_box(btn_icon("square", 15.0, tk().text)))
                     .style(icon_hover)
                     .on_press(Message::Stop)
@@ -1710,12 +1714,7 @@ impl AppState {
                 BarItem::Cast => return None,
                 BarItem::MiniPlayer => self.mini_player_button(),
                 BarItem::Lyrics => {
-                    let (color, style): (_, fn(&iced::Theme, button::Status) -> button::Style) =
-                        if self.drawer_open {
-                            (tk().on_accent, accent_button)
-                        } else {
-                            (tk().text_muted, icon_hover)
-                        };
+                    let (color, style) = bar_toggle(self.drawer_open, plain);
                     button(ctrl_box(btn_icon("mic-vocal", 14.0, color)))
                         .style(style)
                         .on_press(Message::ToggleDrawer)
@@ -1730,12 +1729,7 @@ impl AppState {
                     } else {
                         self.right_pinned
                     };
-                    let (color, style): (_, fn(&iced::Theme, button::Status) -> button::Style) =
-                        if open {
-                            (tk().on_accent, accent_button)
-                        } else {
-                            (tk().text_muted, icon_hover)
-                        };
+                    let (color, style) = bar_toggle(open, plain);
                     button(ctrl_box(btn_icon("queue", 14.0, color)))
                         .style(style)
                         .on_press(if self.layout().panels_overlay() {
@@ -1833,9 +1827,24 @@ impl AppState {
         if bar.seek == SeekPos::Top {
             bar_col = bar_col.push(seek_row());
         }
-        let mut center_col = column![iced::widget::Row::with_children(center_items)
-            .spacing(transport_gap)
-            .align_y(iced::alignment::Vertical::Center)]
+        // `seek = "above"`: the time and a short line over the controls.
+        let above = (bar.seek == SeekPos::Above).then(|| {
+            column![
+                text(time_label.clone())
+                    .size(11)
+                    .color(tk().text_muted)
+                    .wrapping(Wrapping::None),
+                container(seek_bar::seek_bar(shown_pos as f32, slider_max as f32))
+                    .max_width(SEEK_ABOVE_MAX_W),
+            ]
+            .align_x(iced::alignment::Horizontal::Center)
+        });
+        let mut center_col = column![
+            above,
+            iced::widget::Row::with_children(center_items)
+                .spacing(transport_gap)
+                .align_y(iced::alignment::Vertical::Center)
+        ]
         .spacing(2)
         .align_x(iced::alignment::Horizontal::Center)
         .width(iced::Length::FillPortion(center_part));
@@ -2500,6 +2509,7 @@ impl AppState {
                 .width(Fill)
                 .into()
         };
+        let mut credits_alpha = 1.0;
         let body = match self.lyrics_display_entry(id) {
             Some((_, cached)) if cached.instrumental => notice(self.language.instrumental()),
             // Not the playing song: static text in the unsynced style
@@ -2666,6 +2676,12 @@ impl AppState {
                     .into();
                     rows.push(row_el);
                 }
+                // Under lines a theme blurs, the credits wait for the
+                // last one: sharp text there would stand out.
+                if following && at.is_some() && tk().lyrics.blur > 0.0 {
+                    let left = vi as f32 - 1.0 - focus;
+                    credits_alpha = (1.0 - left / 2.0).clamp(0.0, 1.0);
+                }
                 column(rows).spacing(lyric_row_spacing()).into()
             }
             // Unsynced: the synced look (sizes, spacing, stanza gaps)
@@ -2679,7 +2695,7 @@ impl AppState {
         };
         // The song's credits close the lyrics like a footnote (after
         // every row, so the follow geometry above never moves).
-        match self.lyrics_credits_footnote(id, align) {
+        match self.lyrics_credits_footnote(id, align, credits_alpha) {
             Some(credits) => column![body, credits].width(Fill).into(),
             None => body,
         }
@@ -2876,6 +2892,11 @@ impl AppState {
         // A song with a music video: Song / Video switch on top, and
         // the video in place of the cover on the Video face.
         let video_face = self.showing_video_face();
+        // The theme's own corners, up to a circle.
+        let cover_r = tk()
+            .now_playing
+            .cover_radius
+            .map_or(tk().shape.art, |r| r.min(self.np_art_size() / 2.0));
         let face: iced::Element<'_, Message> = if video_face {
             // Same top pad as the cover: the switch over it stays put.
             container(self.np_video_box())
@@ -2888,8 +2909,8 @@ impl AppState {
             // Shadowed cover (lifted off the page); the top pad keeps the
             // shadow inside the scroll viewport in the one-column layout.
             container(
-                container(self.art_thumb(art_url.as_deref(), self.np_art_size()))
-                    .style(hero_art_shadow),
+                container(self.lazy_image_r(art_url.as_deref(), self.np_art_size(), cover_r))
+                    .style(hero_art_shadow_r(cover_r)),
             )
             .padding(iced::Padding {
                 top: HERO_ART_SHADOW_PAD,
@@ -3127,9 +3148,30 @@ impl AppState {
                 )
             };
             let tab_body: iced::Element<'_, Message> = if self.np_tabs_below() {
-                column![container(tab_body).height(Fill), self.np_tab_strip()]
-                    .spacing(12)
-                    .into()
+                // Floating over the lyrics; the other tabs' lists end
+                // above it.
+                let bottom = if lyrics_tab {
+                    0.0
+                } else {
+                    crate::np_tabs::NP_TAB_STRIP_H + 2.0 * NP_STRIP_GAP
+                };
+                iced::widget::stack![
+                    container(tab_body).height(Fill).padding(iced::Padding {
+                        bottom,
+                        ..iced::Padding::ZERO
+                    }),
+                    container(self.np_tab_strip())
+                        .width(Fill)
+                        .height(Fill)
+                        .align_x(iced::alignment::Horizontal::Right)
+                        .align_y(iced::alignment::Vertical::Bottom)
+                        .padding(iced::Padding {
+                            right: NP_STRIP_GAP,
+                            bottom: NP_STRIP_GAP,
+                            ..iced::Padding::ZERO
+                        }),
+                ]
+                .into()
             } else {
                 tab_body
             };
@@ -3149,39 +3191,51 @@ impl AppState {
             let cover_t = self.np_cover_t();
             let region_w = self.np_lyrics_region_w();
             let panel_w = self.np_panel_w();
-            let body: iced::Element<'_, Message> = container(
-                row![
-                    // Art and titles centered on the body's height.
-                    container(hero)
-                        .width(iced::Length::Fixed(self.np_hero_w() + region_w * cover_t))
-                        .height(Fill)
-                        .padding(iced::Padding {
-                            left: art_l,
-                            right: art_r,
-                            ..iced::Padding::ZERO
-                        })
-                        .align_x(iced::alignment::Horizontal::Center)
-                        .align_y(iced::alignment::Vertical::Center),
-                    crate::reveal::reveal(
-                        container(lyrics_col)
-                            .width(iced::Length::Fixed(panel_w))
-                            .height(Fill)
-                            .align_x(iced::alignment::Horizontal::Left),
-                        1.0 - cover_t,
-                        crate::reveal::Axis::Horizontal,
-                        crate::reveal::Keep::Start,
-                    ),
-                ]
-                .height(Fill),
-            )
-            .width(Fill)
-            .height(Fill)
-            .padding(iced::Padding {
-                top: 24.0,
-                ..iced::Padding::ZERO
-            })
-            .align_x(iced::alignment::Horizontal::Left)
-            .into();
+            let right = tk().now_playing.cover_right;
+            // Art and titles centered on the body's height.
+            let cover_col = container(hero)
+                .width(iced::Length::Fixed(self.np_hero_w() + region_w * cover_t))
+                .height(Fill)
+                .padding(iced::Padding {
+                    left: if right { art_r } else { art_l },
+                    right: if right { art_l } else { art_r },
+                    ..iced::Padding::ZERO
+                })
+                .align_x(iced::alignment::Horizontal::Center)
+                .align_y(iced::alignment::Vertical::Center);
+            let panel = crate::reveal::reveal(
+                container(lyrics_col)
+                    // `cover_side = "right"`: as far from the sheet's
+                    // left edge as the cover was.
+                    .padding(iced::Padding {
+                        left: if right { art_l } else { 0.0 },
+                        ..iced::Padding::ZERO
+                    })
+                    .width(iced::Length::Fixed(panel_w))
+                    .height(Fill)
+                    .align_x(iced::alignment::Horizontal::Left),
+                1.0 - cover_t,
+                crate::reveal::Axis::Horizontal,
+                if right {
+                    crate::reveal::Keep::End
+                } else {
+                    crate::reveal::Keep::Start
+                },
+            );
+            let columns = if right {
+                row![panel, cover_col]
+            } else {
+                row![cover_col, panel]
+            };
+            let body: iced::Element<'_, Message> = container(columns.height(Fill))
+                .width(Fill)
+                .height(Fill)
+                .padding(iced::Padding {
+                    top: 24.0,
+                    ..iced::Padding::ZERO
+                })
+                .align_x(iced::alignment::Horizontal::Left)
+                .into();
             let track_id = t.id.clone();
             return mouse_area(body)
                 .on_right_press(Message::OpenContext(track_id))
@@ -4469,9 +4523,14 @@ impl AppState {
         // Very wide windows center a capped body so rows stop gluing
         // to the far edges; normal windows stay full bleed.
         let cap = self.content_cap();
+        // The end of a page scrolls clear of a floating player bar.
+        let page_pad = iced::Padding {
+            bottom: 20.0 + self.floating_bar_h(),
+            ..iced::Padding::new(20.0)
+        };
         let scrolled: iced::Element<'_, Message> = if self.center_width() > cap {
             scrollable(
-                container(container(body).padding(20).width(Fill).max_width(cap))
+                container(container(body).padding(page_pad).width(Fill).max_width(cap))
                     .width(Fill)
                     .align_x(iced::alignment::Horizontal::Center),
             )
@@ -4482,7 +4541,7 @@ impl AppState {
             .height(Fill)
             .into()
         } else {
-            scrollable(container(body).padding(20).width(Fill))
+            scrollable(container(body).padding(page_pad).width(Fill))
                 .direction(iced::widget::scrollable::Direction::Vertical(slim_bar()))
                 .style(move |t, s| slim_scroll_alpha(t, s, self.scroll_opacity("body")))
                 .on_scroll(|v| Message::ScrolledView("body", ScrollView::from_viewport(v)))
@@ -4665,15 +4724,26 @@ impl AppState {
         // bar away (`chrome` 1 -> 0) inside this same tree, so nothing
         // rebuilds and the lyrics keep their scroll.
         let chrome = self.np_chrome();
+        // Under a floating player bar only the pages run on: Now Playing
+        // and the side panels end above it.
+        let floats = self.player_floats();
+        let above_bar = iced::Padding {
+            bottom: self.floating_bar_h(),
+            ..iced::Padding::ZERO
+        };
         let center_body: iced::Element<'_, Message> = if self.drawer_anim > 0.98 {
             iced::widget::column![
                 reveal(self.header_view(), chrome, Axis::Vertical, Keep::End),
-                self.drawer_body_layer()
+                container(self.drawer_body_layer()).padding(above_bar)
             ]
             .spacing(4.0 * chrome)
             .into()
         } else if self.drawer_anim > 0.02 {
-            Stack::with_children(vec![self.center_view(), self.drawer_layer()]).into()
+            Stack::with_children(vec![
+                self.center_view(),
+                container(self.drawer_layer()).padding(above_bar).into(),
+            ])
+            .into()
         } else {
             self.center_view()
         };
@@ -4689,13 +4759,11 @@ impl AppState {
         let right_slot = self.right_slot_w();
         // The theme may swap the panels' sides (`layout.library`).
         // Each panel slides out past its own window edge.
-        fn slot(
-            panel: iced::Element<'_, Message>,
-            chrome: f32,
-            keep: Keep,
-        ) -> iced::Element<'_, Message> {
-            reveal(panel, chrome, Axis::Horizontal, keep).into()
-        }
+        let slot = |panel, chrome, keep| -> iced::Element<'_, Message> {
+            container(reveal(panel, chrome, Axis::Horizontal, keep))
+                .padding(above_bar)
+                .into()
+        };
         if swapped && right_slot > 0.0 {
             main_children.push(slot(
                 self.right_panel_view_at(right_slot),
@@ -4816,11 +4884,33 @@ impl AppState {
             base_children.push(banner);
         }
         base_children.push(main);
-        base_children.extend(player.take());
+        if !floats {
+            base_children.extend(player.take());
+        }
+        // Always the same Stack (a theme picked in Settings must not
+        // reset the page's scroll), its top layer empty unless the bar
+        // floats. The shield keeps the page under the bar out of reach.
+        let floating: iced::Element<'_, Message> = match player {
+            Some(bar) => column![
+                iced::widget::Space::new().height(Fill),
+                mouse_area(click_shield(bar)).interaction(iced::mouse::Interaction::Idle),
+            ]
+            .width(Fill)
+            .height(Fill)
+            .into(),
+            None => iced::widget::Space::new().into(),
+        };
         let base: iced::Element<'_, Message> = container(
-            iced::widget::Column::with_children(base_children)
-                .spacing(gap * chrome)
-                .height(Fill),
+            Stack::with_children(vec![
+                iced::widget::Column::with_children(base_children)
+                    .spacing(gap * chrome)
+                    .width(Fill)
+                    .height(Fill)
+                    .into(),
+                floating,
+            ])
+            .width(Fill)
+            .height(Fill),
         )
         // Roomier top padding so the header never hugs the window
         // edge (sides/bottom stay tight).
@@ -5806,6 +5896,11 @@ pub(crate) fn volume_card_width() -> f32 {
 const TIME_ITEM_SIZE: f32 = 12.0;
 /// Side padding of the song card in the player bar.
 const SONG_CARD_PAD: f32 = 8.0;
+
+/// Gap around the Now Playing tab strip (`tabs = "bottom"`).
+const NP_STRIP_GAP: f32 = 12.0;
+/// Longest seek line over the player bar's controls (`seek = "above"`).
+const SEEK_ABOVE_MAX_W: f32 = 380.0;
 
 /// Laid-out width of one player bar item beside the title (the title
 /// fills the rest): art, the heart + menu pair, or one icon button.

@@ -56,7 +56,7 @@ const COMMENT_PITCH: f32 = 96.0;
 /// Tab bar height (label row plus the selection line).
 pub(crate) const NP_TAB_BAR_H: f32 = 36.0;
 /// Height of the tab strip under the lyrics column.
-const NP_TAB_STRIP_H: f32 = 30.0;
+pub(crate) const NP_TAB_STRIP_H: f32 = 30.0;
 /// Up next list padding (top and bottom).
 const NP_UP_NEXT_PAD: f32 = 8.0;
 /// Room above the Autoplay switch heading the autoplay tail.
@@ -529,12 +529,20 @@ impl AppState {
             .into()
     }
 
-    /// The tabs as one strip of equal segments under the lyrics column
+    /// The tabs as one strip of equal segments over the lyrics column's corner
     /// (`now_playing.tabs = "bottom"`).
     pub(crate) fn np_tab_strip(&self) -> iced::Element<'_, Message> {
         use iced::widget::{button, container, row, text};
         use iced::Fill;
         let radius = tk().shape.menu.min(8.0);
+        // As wide as the longest label needs, all the same.
+        let tab_w = self
+            .np_tabs_shown()
+            .into_iter()
+            .map(|tab| button_text_width(&self.np_tab_label(tab), 13.0))
+            .fold(0.0, f32::max)
+            + 2.0 * NP_TAB_PAD_X
+            + 8.0;
         let tabs: Vec<iced::Element<'_, Message>> = self
             .np_tabs_shown()
             .into_iter()
@@ -565,7 +573,7 @@ impl AppState {
                     ..Default::default()
                 })
                 .padding(0)
-                .width(Fill)
+                .width(iced::Length::Fixed(tab_w))
                 .height(Fill)
                 .on_press_maybe(enabled.then_some(Message::NpTabs(NpTabsMsg::Click(tab))))
                 .into()
@@ -573,11 +581,10 @@ impl AppState {
             .collect();
         container(row(tabs).height(Fill))
             .style(move |_: &iced::Theme| iced::widget::container::Style {
-                background: Some(tk().text.scale_alpha(0.1).into()),
+                background: Some(blend(tk().surface, tk().text, 0.1).scale_alpha(0.9).into()),
                 border: iced::Border::default().rounded(radius),
                 ..Default::default()
             })
-            .width(Fill)
             .height(iced::Length::Fixed(NP_TAB_STRIP_H))
             .into()
     }

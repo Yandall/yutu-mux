@@ -128,7 +128,7 @@ pub(crate) fn theme_tokens(theme: &Theme, art_accent: Option<Rgba>) -> Tokens {
         };
         palette.on_accent = accent.readable_glyph();
         // A play button that follows the accent follows the art too.
-        if theme.palette.play_button == theme.palette.accent {
+        if !theme.style.own_play_button {
             palette.play_button = accent;
             palette.on_play_button = palette.on_accent;
         }
@@ -142,6 +142,11 @@ pub(crate) fn theme_tokens(theme: &Theme, art_accent: Option<Rgba>) -> Tokens {
         glow: theme.style.layout.glow,
         cover_backdrop: theme.style.layout.cover_backdrop,
         panel_opacity: theme.style.layout.panel_opacity,
+        backdrop: theme.style.backdrop,
+        controls: theme.style.controls,
+        bar_opacity: theme.style.player_bar.opacity,
+        seek_height: theme.style.player_bar.seek_height,
+        seek_knob: theme.style.player_bar.seek_knob,
         ..Tokens::from_palette(&palette, theme.base == Base::Light)
     }
 }
@@ -178,7 +183,15 @@ impl AppState {
         } else {
             None
         });
+        let before = tk().backdrop;
         set_tokens(theme_tokens(self.active_theme(), art));
+        if !before.same_picture(&tk().backdrop) {
+            // Drawn for the other theme: blurred again as they show.
+            self.art_blur.clear();
+            self.art_blur_tone.clear();
+            self.art_lava.clear();
+            self.art_blur_loading.clear();
+        }
         self.sync_classic_skin(false);
         self.sync_theme_assets(false);
     }
@@ -387,7 +400,7 @@ impl AppState {
         wsz: &[u8],
         preview: Option<&[u8]>,
     ) -> Result<String, String> {
-        use yutu_core::better_lyrics_theme::{preview_name, with_preview};
+        use yutu_core::better_lyrics_theme::{preview_name, with_line};
         let dir = themes_dir(&self.library_path);
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         let file = format!("{id}.wsz");
@@ -396,7 +409,7 @@ impl AppState {
         if let Some(bytes) = preview {
             let picture = preview_name(id);
             std::fs::write(dir.join(&picture), bytes).map_err(|e| e.to_string())?;
-            toml = with_preview(&toml, &picture);
+            toml = with_line(&toml, "preview", &picture);
         }
         let _ = std::fs::remove_file(dir.join(format!("{id}.json")));
         std::fs::write(dir.join(format!("{id}.toml")), toml).map_err(|e| e.to_string())?;

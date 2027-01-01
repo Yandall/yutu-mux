@@ -47,14 +47,22 @@ Theme data, tokens, style sections, classic skins. Read before changing this are
   items to fit (`fit`), the default bar keeps its tuned squeeze;
   `seek = top` moves the seek row above the groups, `edge` is a thin
   line on the bar's edge (`edge_bar`) whose height leaves
-  `player_zone_h`. `[now_playing]` lands in `Tokens.now_playing`: read
+  `player_zone_h`, `above` is the time and a short line over the
+  controls. `player_bar.floating` (`player_floats`): the bar moves to the
+  top layer of `main_base`'s Stack and everything but the pages keeps
+  `floating_bar_h()` free under it, pages in their bottom padding.
+  `[controls]` fills go through `or_fill` in the shared style functions
+  and `nav_fg` / `label_on` pick their labels. `[backdrop].blur` decodes
+  covers at `ART_BLUR_SHARP_PX`; a new picture look clears the decoded
+  ones (`same_picture`), `moving = false` stops the lava, and the
+  contrast floor still wins over `veil`. `[now_playing]` lands in `Tokens.now_playing`: read
   it through `np_shows_info`, `np_tabs_below` and `np_art_size`. Titles
   go through `section_title_size()` / `page_title_size()` and
   `heading_font`. Theme font files hold few weights and the text engine
   falls back to another family for a missing one: every weight passes
   `held_weight`. Palette keys
   `player_bar` / `play_button` / `on_play_button` default to panel /
-  accent / on_accent (a play button equal to the accent follows the
+  accent / on_accent (a play button the theme does not set follows the
   art accent too). `density = flush` is zero gaps. User guide:
   `docs/CREATING_A_THEME.md` (its TOML blocks must parse warning-free,
   `creating_a_theme_guide_examples_parse_cleanly`).
@@ -78,7 +86,9 @@ Theme data, tokens, style sections, classic skins. Read before changing this are
   store, the Winamp Skin Museum (`yutu_core::skin_museum`). Two rows,
   then Show more. The search filters the first two here; the museum is
   searched by its server after `SEARCH_PAUSE`, pages by offset, and a
-  stale answer is dropped by number.
+  stale answer is dropped by number. Cards and pictures on their way are
+  skeletons (`theme_card_skeleton`, `theme_grid_pending` keeps the pulse).
+  Imports write the store's authors as the file's `author`.
 - `theme_grid_task` asks for what the cards on show miss (list, next
   page, pictures) and is the only place that does: nothing while
   Settings is closed, nothing online while Installed is picked. Closing
@@ -104,6 +114,8 @@ Theme data, tokens, style sections, classic skins. Read before changing this are
   sizes), and from the extension's own lyrics (Satoshi, 3rem), because
   that is the page those themes restyle. Window-relative sizes are read
   for a 1920x1080 window.
+- The bar always keeps cast and the mini player, which the web page does
+  not have; shuffle and repeat sit where the page has them.
 - Fonts a theme only names come from Google Fonts or Fontshare
   (`library_faces`, first three families).
 - **Cover behind the whole window** (`layout.cover_backdrop`,

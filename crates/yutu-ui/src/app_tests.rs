@@ -8411,8 +8411,8 @@ fn button_helpers_build() {
     // The repeat button is icon-only (no text badge): Repeat Off
     // renders the muted glyph, All/One render the white glyph on the
     // red CTA, and One uses the repeat-1 asset (the 1 is in the icon).
-    let _ = repeat_button("repeat", false, 6);
-    let _ = repeat_button("repeat-1", true, 6);
+    let _ = repeat_button("repeat", false, false, 6);
+    let _ = repeat_button("repeat-1", true, false, 6);
     assert_eq!(iced::font::Weight::Medium, medium_font().weight);
 }
 
@@ -10600,6 +10600,7 @@ fn layout_snapshots() {
         "themegrid",
         "themegridstore",
         "themegridskins",
+        "themegridloading",
         "themegridsystem",
         "nowplaying",
         "nprelated",
@@ -11206,7 +11207,8 @@ fn layout_snapshots() {
                     s.sort_menu = Some(SelectMenu::FontFamily);
                 }
                 // The theme cards: each list, and the system pair.
-                "themegrid" | "themegridstore" | "themegridskins" | "themegridsystem" => {
+                "themegrid" | "themegridstore" | "themegridskins" | "themegridloading"
+                | "themegridsystem" => {
                     use crate::ThemeGridMsg as G;
                     let _ = s.update(Message::Settings(crate::settings::SettingsMsg::Open(None)));
                     let words = s.language.theme_reload();
@@ -11229,6 +11231,9 @@ fn layout_snapshots() {
                                 seq,
                                 Ok(museum_page(0, 24, false)),
                             )));
+                        }
+                        "themegridloading" => {
+                            let _ = s.update(Message::ThemeGrid(G::List(crate::ThemeList::Winamp)));
                         }
                         "themegridsystem" => {
                             let _ = s.update(Message::ThemeGrid(G::FollowSystem(true)));
@@ -16871,6 +16876,9 @@ fn winamp_skins_page_search_and_drop_stale_answers() {
     use crate::ThemeGridMsg as G;
     let (mut s, dir) = theme_grid_state(crate::ThemeList::Winamp);
     let first = s.museum_seq();
+    // Placeholder cards pulse until the list and its pictures arrive.
+    assert!(s.theme_grid_pending() && s.skeleton_showing());
+    let _ = s.theme_settings();
     let _ = s.update(Message::ThemeGrid(G::Skins(
         first,
         Ok(museum_page(0, 24, false)),
@@ -18285,6 +18293,93 @@ fn play_button_follows_the_accent_unless_the_theme_sets_it() {
         style.background,
         Some(iced::Background::Color(iced::Color::WHITE))
     );
+    set_tokens(Tokens::DARK);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn floating_player_bar_keeps_the_rest_above_it() {
+    let (mut s, dir) = styled_state(
+        "[player_bar]\nfloating = true\nopacity = 0.8\nseek = \"above\"\nseek_knob = false\n",
+        &[],
+    );
+    assert!(s.player_floats());
+    assert!(s.floating_bar_h() > 60.0);
+    assert!((player_bar_fill().a - tk().player_bar.a * 0.8).abs() < 0.001);
+    assert_eq!(tk().seek_knob, Some(false));
+    // The bar answers on top of the page: seeking on its short line
+    // (near the middle only), and nothing of the page through it.
+    let size = iced::Size::new(1280.0, 800.0);
+    let seeks = |s: &AppState, x: f32| {
+        (0..40).any(|i| {
+            let at = iced::Point::new(x, 690.0 + i as f32 * 2.5);
+            click_view(s, size, at)
+                .iter()
+                .any(|m| format!("{m:?}").starts_with("Seek"))
+        })
+    };
+    assert!(seeks(&s, 640.0));
+    assert!(!seeks(&s, 400.0));
+    // The stacked bar of a small window is docked.
+    let _ = s.update(Message::WindowResized(iced::Size::new(420.0, 800.0)));
+    assert!(!s.player_floats());
+    assert_eq!(s.floating_bar_h(), 0.0);
+    set_tokens(Tokens::DARK);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn theme_controls_fill_buttons_and_keep_labels_readable() {
+    use iced::widget::button::Status;
+    let (s, dir) = styled_state(
+        "[controls]\nbutton_hover = \"#FF000033\"\ncard = \"none\"\nnav_selected = \"#FFFFFF\"\n\
+         chip_selected = \"#FFFFFF\"\nplay_hover = \"#FFFFFF\"\n[colors]\nplay_button = \"#EEEEEE\"\n",
+        &[],
+    );
+    let t = iced::Theme::Dark;
+    let fill = |st: iced::widget::button::Style| match st.background {
+        Some(iced::Background::Color(c)) => c,
+        _ => iced::Color::TRANSPARENT,
+    };
+    assert_eq!(
+        fill(icon_hover(&t, Status::Hovered)),
+        iced::Color::from_rgba8(255, 0, 0, 0x33 as f32 / 255.0)
+    );
+    assert_eq!(fill(card_button(&t, Status::Active)).a, 0.0);
+    // White fills under a dark theme's white text: black labels.
+    assert_eq!(nav_fg(true), iced::Color::BLACK);
+    assert_eq!(nav_fg(false), tk().text);
+    assert_eq!(
+        nav_style(true)(&t, Status::Active).text_color,
+        iced::Color::BLACK
+    );
+    assert_eq!(
+        fill(play_button_style(&t, Status::Hovered)),
+        iced::Color::WHITE
+    );
+    assert!(s.active_theme().warnings.is_empty());
+    set_tokens(Tokens::DARK);
+    assert_eq!(nav_fg(true), tk().text);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_new_backdrop_look_redraws_the_covers() {
+    let (mut s, dir) = styled_state("[backdrop]\nblur = 80\nmoving = false\n", &[]);
+    let mut t = mk_track("c1", "First", "A");
+    t.thumbnail_url = Some("https://example.invalid/look.jpg".into());
+    s.queue.restore(vec![t.clone()], Some(0));
+    let url = s.hero_art_for(&t).unwrap();
+    // A theme's own blur comes as a larger square.
+    let px = (ART_BLUR_SHARP_PX * ART_BLUR_SHARP_PX) as usize;
+    let _ = s.update(Message::ArtBlurReady {
+        url: url.clone(),
+        rgba: Some([30u8, 120, 200, 255].repeat(px)),
+    });
+    assert!(s.art_blur.contains_key(&url));
+    assert!(s.np_lava().is_none(), "nothing drifts over it");
+    let _ = s.update(Message::ThemeSelected("dark".into()));
+    assert!(s.art_blur.is_empty() && s.art_blur_tone.is_empty());
     set_tokens(Tokens::DARK);
     let _ = std::fs::remove_dir_all(&dir);
 }

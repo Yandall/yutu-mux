@@ -366,13 +366,32 @@ impl AppState {
     }
 
     pub(crate) fn lazy_image(&self, url: Option<&str>, size: f32) -> iced::Element<'_, Message> {
+        self.lazy_image_r(url, size, tk().shape.art)
+    }
+
+    /// [`Self::lazy_image`] with its own corner radius.
+    pub(crate) fn lazy_image_r(
+        &self,
+        url: Option<&str>,
+        size: f32,
+        radius: f32,
+    ) -> iced::Element<'_, Message> {
+        let art_bg = move |t: &iced::Theme| iced::widget::container::Style {
+            // Square art sits on the usual softly rounded box.
+            border: if radius > 0.0 {
+                iced::Border::default().rounded(radius)
+            } else {
+                art_bg(t).border
+            },
+            ..art_bg(t)
+        };
         use iced::widget::{container, image};
         match url.and_then(|u| self.art_handle(u)) {
             Some(handle) => container(
                 image(handle.clone())
                     .width(size)
                     .height(size)
-                    .border_radius(tk().shape.art),
+                    .border_radius(radius),
             )
             .style(art_bg)
             .padding(0)

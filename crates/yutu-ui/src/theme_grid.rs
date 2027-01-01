@@ -636,11 +636,14 @@ impl AppState {
                         .filter(|t| {
                             !following || (t.base == Base::Light) == self.theme_grid.slot_light
                         })
-                        .filter(|t| matches(&fold(&t.name), &query))
+                        .filter(|t| {
+                            let by = t.author.as_deref().unwrap_or_default();
+                            matches(&fold(&format!("{} {by}", t.name)), &query)
+                        })
                         .map(|t| Card {
                             key: format!("mine:{}", t.id),
                             name: t.name.clone(),
-                            by: None,
+                            by: t.author.as_deref(),
                             selected: t.id == chosen,
                             theme: Some(t),
                             from: match (&t.preview, &t.skin) {
@@ -769,38 +772,50 @@ impl AppState {
             hidden,
             more,
         } = self.theme_cards();
-        let (loading, failed) = match self.theme_grid.list {
-            ThemeList::Installed => (false, false),
-            ThemeList::BetterLyrics => (self.theme_store.loading, self.theme_store.failed),
-            ThemeList::Winamp => (
-                self.theme_grid.museum.loading,
-                self.theme_grid.museum.failed,
-            ),
+        let loading = self.theme_list_loading();
+        let failed = match self.theme_grid.list {
+            ThemeList::Installed => false,
+            ThemeList::BetterLyrics => self.theme_store.failed,
+            ThemeList::Winamp => self.theme_grid.museum.failed,
         };
         if cards.is_empty() && !loading && !failed {
             block = block.push(quiet(l.theme_none()));
         }
-        if !cards.is_empty() {
+        // Placeholders where the cards on their way will land.
+        let coming = if loading {
+            (self.theme_grid.rows * self.theme_columns()).saturating_sub(cards.len())
+        } else {
+            0
+        };
+        if cards.len() + coming > 0 {
             let n = self.theme_columns() as f32;
             let w = ((self.settings_body_w() - CARD_GAP * (n - 1.0)) / n).floor();
+            let held = cards.len();
+            let author = self.theme_grid.list == ThemeList::BetterLyrics;
             block = block.push(
-                Row::with_children(cards.into_iter().map(|c| self.theme_card(c, w)))
-                    .spacing(CARD_GAP)
-                    .wrap()
-                    .vertical_spacing(CARD_GAP),
+                Row::with_children(
+                    cards
+                        .into_iter()
+                        .enumerate()
+                        .map(|(i, c)| self.theme_card(c, i, w))
+                        .chain(
+                            (held..held + coming).map(|i| self.theme_card_skeleton(i, w, author)),
+                        ),
+                )
+                .spacing(CARD_GAP)
+                .wrap()
+                .vertical_spacing(CARD_GAP),
             );
         }
         if let Some(error) = &self.theme_grid.error {
             block = block.push(quiet(error.clone()));
         }
-        if loading {
-            block = block.push(quiet(l.theme_store_loading()));
-        } else if failed {
+        if failed {
             block = block.push(
                 dialog_button(l.theme_store_failed(), ghost_button)
                     .on_press(wrap(ThemeGridMsg::Retry)),
             );
-        } else if more {
+        } else if more && !loading {
             let label = hidden.map_or_else(|| l.show_more(), |n| l.show_more_count(n));
             block =
                 block.push(dialog_button(label, ghost_button).on_press(wrap(ThemeGridMsg::More)));
@@ -808,11 +823,60 @@ impl AppState {
         block.into()
     }
 
-    fn theme_card(&self, card: Card<'_>, w: f32) -> iced::Element<'_, Message> {
-        use iced::widget::{button, column, container, image, text, Space};
+    /// The picked list is on its way.
+    fn theme_list_loading(&self) -> bool {
+        match self.theme_grid.list {
+            ThemeList::Installed => false,
+            ThemeList::BetterLyrics => self.theme_store.loading,
+            ThemeList::Winamp => self.theme_grid.museum.loading,
+        }
+    }
+
+    /// Cards or pictures of the grid are still placeholders.
+    pub(crate) fn theme_grid_pending(&self) -> bool {
+        self.settings.open
+            && (self.theme_list_loading()
+                || self
+                    .theme_grid
+                    .thumbs
+                    .values()
+                    .any(|t| matches!(t, Thumb::Loading)))
+    }
+
+    /// Width and height of a card's picture.
+    fn theme_face_size(w: f32) -> (f32, f32) {
         let inner = w - 2.0 * CARD_PAD;
-        let h = (inner * THUMB_H as f32 / THUMB_W as f32).round();
-        let radius = (card_r(8.0) - CARD_PAD).max(4.0);
+        (inner, (inner * THUMB_H as f32 / THUMB_W as f32).round())
+    }
+
+    /// A card not here yet: picture, name and (in lists that have one)
+    /// author, in the sizes of [`Self::theme_card`].
+    fn theme_card_skeleton(&self, i: usize, w: f32, author: bool) -> iced::Element<'_, Message> {
+        use iced::widget::{column, container};
+        let (inner, h) = Self::theme_face_size(w);
+        let line = |tenths, size: f32| {
+            container(self.skel_line(tenths, size - 3.0, i))
+                .height(Self::text_h(size))
+                .align_y(iced::alignment::Vertical::Center)
+        };
+        let widths = [7, 5, 8, 6];
+        container(
+            column![
+                self.skel_block_r(iced::Length::Fixed(inner), h, i, theme_face_r()),
+                line(widths[i % widths.len()], 13.0),
+                author.then(|| line(4, 11.0)),
+            ]
+            .spacing(6),
+        )
+        .width(w)
+        .padding(CARD_PAD)
+        .into()
+    }
+
+    fn theme_card(&self, card: Card<'_>, i: usize, w: f32) -> iced::Element<'_, Message> {
+        use iced::widget::{button, column, container, image, text, Space};
+        let (inner, h) = Self::theme_face_size(w);
+        let radius = theme_face_r();
         let face: iced::Element<'_, Message> =
             match (self.theme_grid.thumbs.get(&card.key), card.theme) {
                 (Some(Thumb::Ready(handle)), _) => image(handle.clone())
@@ -821,7 +885,10 @@ impl AppState {
                     .content_fit(iced::ContentFit::Cover)
                     .border_radius(radius)
                     .into(),
-                (Some(Thumb::Loading), _) | (_, None) => container(Space::new())
+                (Some(Thumb::Loading), _) => {
+                    self.skel_block_r(iced::Length::Fixed(inner), h, i, radius)
+                }
+                (_, None) => container(Space::new())
                     .width(inner)
                     .height(h)
                     .style(move |_: &iced::Theme| iced::widget::container::Style {
@@ -899,6 +966,11 @@ impl AppState {
             .find(|s| s.md5 == md5)
             .cloned()
     }
+}
+
+/// Corners of a card's picture.
+fn theme_face_r() -> f32 {
+    (card_r(8.0) - CARD_PAD).max(4.0)
 }
 
 /// Card look: a surface step under the pointer, an outline when picked.

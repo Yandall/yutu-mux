@@ -604,6 +604,7 @@ impl AppState {
         &self,
         id: &str,
         align: iced::alignment::Horizontal,
+        alpha: f32,
     ) -> Option<iced::Element<'_, Message>> {
         use iced::widget::{column, text, Space};
         use iced::Fill;
@@ -613,7 +614,7 @@ impl AppState {
             text(self.language.info_credits())
                 .size(12)
                 .font(bold_font())
-                .color(tk().text_muted)
+                .color(tk().text_muted.scale_alpha(alpha))
                 .align_x(align)
                 .width(Fill)
                 .into(),
@@ -623,13 +624,13 @@ impl AppState {
                 column![
                     text(g.role.clone())
                         .size(11)
-                        .color(tk().text_muted)
+                        .color(tk().text_muted.scale_alpha(alpha))
                         .align_x(align)
                         .width(Fill),
                     text(g.names.join(", "))
                         .size(13)
                         .font(medium_font())
-                        .color(tk().text.scale_alpha(0.8))
+                        .color(tk().text.scale_alpha(0.8 * alpha))
                         .align_x(align)
                         .width(Fill),
                 ]

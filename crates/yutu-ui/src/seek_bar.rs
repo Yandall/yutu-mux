@@ -151,13 +151,14 @@ impl Program<Message> for SeekBar {
 #[must_use]
 pub fn shapes(value: f32, max: f32, size: Size) -> Vec<Shape> {
     let mid = size.height / 2.0;
-    let cap = TRACK_W / 2.0;
+    let track = tk().seek_height.unwrap_or(TRACK_W);
+    let cap = track / 2.0;
     let end = (size.width - KNOB_R).max(KNOB_R);
     let span = |to: f32, color| {
         Shape::rounded(
             Rectangle::new(
                 Point::new(KNOB_R - cap, mid - cap),
-                Size::new(to - KNOB_R + TRACK_W, TRACK_W),
+                Size::new(to - KNOB_R + track, track),
             ),
             cap,
             color,
@@ -167,10 +168,12 @@ pub fn shapes(value: f32, max: f32, size: Size) -> Vec<Shape> {
     if max > 0.0 {
         let knob = value_to_x(value, max, size.width);
         out.push(span(knob, tk().accent));
-        out.push(
-            Shape::circle(Point::new(knob, mid), KNOB_R, tk().handle)
-                .with_edge(knob_edge_width(), tk().handle_edge),
-        );
+        if tk().seek_knob != Some(false) {
+            out.push(
+                Shape::circle(Point::new(knob, mid), KNOB_R, tk().handle)
+                    .with_edge(knob_edge_width(), tk().handle_edge),
+            );
+        }
     }
     out
 }
@@ -193,12 +196,13 @@ pub fn edge_bar<'a>(value: f32, max: f32) -> iced::Element<'a, Message> {
 }
 
 fn edge_shapes(value: f32, max: f32, size: Size) -> Vec<Shape> {
+    let thick = tk().seek_height.unwrap_or(EDGE_LINE).min(EDGE_HEIGHT);
     let line = |to: f32, color| {
         let rect = Rectangle::new(
             Point::new(KNOB_R, 0.0),
-            Size::new((to - KNOB_R).max(0.0), EDGE_LINE),
+            Size::new((to - KNOB_R).max(0.0), thick),
         );
-        Shape::rounded(rect, EDGE_LINE / 2.0, color)
+        Shape::rounded(rect, thick / 2.0, color)
     };
     let mut out = vec![line(size.width - KNOB_R, tk().outline)];
     if max > 0.0 {

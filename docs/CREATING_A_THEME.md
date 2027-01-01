@@ -115,9 +115,12 @@ controls you want in each, in order:
 left = ["art", "title", "like"]
 center = ["shuffle", "prev", "play", "stop", "next", "repeat"]
 right = ["queue", "volume", "lyrics"]
-seek = "center"   # or "top": across the whole bar, or "edge": a thin line on its edge
+seek = "center"   # or "top": across the whole bar, or "edge": a thin line on its edge,
+                  # or "above": a short one over the center group
 # play = "plain"  # the play button as a bare symbol
 # song = "card"   # a tinted card behind the song
+# floating = true # pages scroll under the bar
+# opacity = 0.85  # how solid the bar is
 ```
 
 Available controls: `art`, `title`, `time`, `like`, `shuffle`, `prev`, `play`,
@@ -134,6 +137,17 @@ The player bar and its play button can have their own colors:
 player_bar = "#0B0A12"
 play_button = "#FFFFFF"
 on_play_button = "#000000"   # the play / pause symbol
+```
+
+Buttons, rows and cards take their own fills too, as a color or
+`"none"` (all the keys are in the
+[reference](THEMES.md#buttons-rows-and-cards)):
+
+```toml
+[controls]
+button_hover = "#FFFFFF1A"
+nav_selected = "#FFFFFF"
+card = "none"
 ```
 
 ## 8. Add a background picture
@@ -203,6 +217,12 @@ cover = 400        # largest cover, in pixels
 info = false       # no title and artist under the cover
 tabs = "bottom"
 backdrop = 0.3     # the cover's colors behind the page, 0 to 1
+cover_side = "right"  # the lyrics on the left
+
+[backdrop]
+blur = 80          # keep the cover's shapes, this much blurred
+brightness = 0.7
+moving = false     # no lights drifting over it
 ```
 
 ## 12. Give it a picture

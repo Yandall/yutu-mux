@@ -317,7 +317,6 @@ theme-skins = Winamp 皮肤
 theme-search = 搜索主题
 theme-none = 没有匹配的主题
 theme-store-importing = 正在导入主题...
-theme-store-loading = 正在加载主题...
 theme-store-failed = 无法加载主题。重试
 theme-open-folder = 打开主题文件夹
 theme-reload = 重新加载主题

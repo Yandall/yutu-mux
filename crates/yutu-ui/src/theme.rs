@@ -71,6 +71,16 @@ pub(crate) struct Tokens {
     pub cover_backdrop: f32,
     /// How solid docked panels are (`layout.panel_opacity`).
     pub panel_opacity: f32,
+    /// The blurred cover (`[backdrop]`).
+    pub backdrop: yutu_core::theme_style::Backdrop,
+    /// Fills of buttons, rows and cards (`[controls]`).
+    pub controls: yutu_core::theme_style::Controls,
+    /// How solid the player bar is, when unlike the panels
+    /// (`player_bar.opacity`).
+    pub bar_opacity: Option<f32>,
+    /// The seek line (`player_bar.seek_height`, `seek_knob`).
+    pub seek_height: Option<f32>,
+    pub seek_knob: Option<bool>,
 }
 
 /// Theme color to iced color (const so the default tokens stay a const).
@@ -133,6 +143,11 @@ impl Tokens {
             glow: 1.0,
             cover_backdrop: 0.0,
             panel_opacity: 1.0,
+            backdrop: yutu_core::theme_style::Backdrop::DEFAULT,
+            controls: yutu_core::theme_style::Controls::DEFAULT,
+            bar_opacity: None,
+            seek_height: None,
+            seek_knob: None,
         }
     }
 
@@ -399,7 +414,11 @@ pub(crate) fn panel_fill() -> iced::Color {
 
 /// The player bar color, see-through like the docked panels.
 pub(crate) fn player_bar_fill() -> iced::Color {
-    tk().player_bar.scale_alpha(panel_alpha())
+    let alpha = match tk().bar_opacity {
+        Some(a) if live_backdrop().is_none() => a,
+        _ => panel_alpha(),
+    };
+    tk().player_bar.scale_alpha(alpha)
 }
 
 pub(crate) fn app_bg(_: &iced::Theme) -> iced::widget::container::Style {
@@ -515,11 +534,11 @@ pub(crate) fn np_backdrop_veil(
 ) -> impl Fn(&iced::Theme) -> iced::widget::container::Style {
     move |_| {
         let top = iced::Color {
-            a: floor.max(0.25),
+            a: floor.max(tk().backdrop.veil.unwrap_or(0.25)),
             ..tk().surface
         };
         let bottom = iced::Color {
-            a: floor.max(0.85),
+            a: floor.max(tk().backdrop.veil.unwrap_or(0.85)),
             ..tk().surface
         };
         iced::widget::container::Style {
@@ -613,6 +632,16 @@ pub(crate) fn floating_panel_bg(_: &iced::Theme) -> iced::widget::container::Sty
 /// Now Playing hero cover: a deep drop shadow (cast downward) so the
 /// art lifts off the page. Rounded like the art; none when the theme
 /// turns shadows off.
+pub(crate) fn hero_art_shadow_r(
+    radius: f32,
+) -> impl Fn(&iced::Theme) -> iced::widget::container::Style {
+    move |t: &iced::Theme| iced::widget::container::Style {
+        border: iced::Border::default().rounded(radius),
+        ..hero_art_shadow(t)
+    }
+}
+
+/// Shadow under a page's big cover.
 pub(crate) fn hero_art_shadow(_: &iced::Theme) -> iced::widget::container::Style {
     iced::widget::container::Style {
         border: iced::Border::default().rounded(tk().shape.art),
@@ -650,12 +679,16 @@ pub(crate) fn search_chip(
             status,
             iced::widget::button::Status::Hovered | iced::widget::button::Status::Pressed
         );
+        let t = tk();
         let (background, text_color) = if active {
-            (tk().text, tk().window)
+            match t.controls.chip_selected.map(to_color) {
+                Some(c) => (c, label_on(c, t.window)),
+                None => (t.text, t.window),
+            }
         } else if hovered {
-            (tk().surface_hover, tk().text)
+            (or_fill(t.controls.chip_hover, t.surface_hover), t.text)
         } else {
-            (tk().surface, tk().text)
+            (or_fill(t.controls.chip, t.surface), t.text)
         };
         iced::widget::button::Style {
             background: Some(iced::Background::Color(background)),
@@ -909,7 +942,15 @@ pub(crate) fn play_button_style(
     status: iced::widget::button::Status,
 ) -> iced::widget::button::Style {
     let t = tk();
-    let bg = if t.play_button == t.accent {
+    let hovered = matches!(status, iced::widget::button::Status::Hovered);
+    // The theme's own hover fill, unless its glyph would vanish there.
+    let own = t.controls.play_hover.filter(|c| {
+        let [r, g, b, _] = t.on_play_button.into_rgba8();
+        hovered && c.contrast(yutu_core::theme::Rgba::rgb(r, g, b)) >= 3.0
+    });
+    let bg = if let Some(c) = own {
+        to_color(c)
+    } else if t.play_button == t.accent {
         match status {
             iced::widget::button::Status::Hovered => t.accent_hover,
             _ => t.accent,
@@ -937,6 +978,34 @@ pub(crate) fn play_button_style(
     }
 }
 
+/// A theme's own fill (`[controls]`), or the app's.
+pub(crate) fn or_fill(own: Option<yutu_core::theme::Rgba>, app: iced::Color) -> iced::Color {
+    own.map_or(app, to_color)
+}
+
+/// Label color on a fill over `under`: the theme's text, or black or
+/// white where that cannot be read.
+pub(crate) fn label_on(fill: iced::Color, under: iced::Color) -> iced::Color {
+    let rgb = |c: iced::Color| {
+        let [r, g, b, _] = c.into_rgba8();
+        yutu_core::theme::Rgba::rgb(r, g, b)
+    };
+    let seen = rgb(blend(under, iced::Color { a: 1.0, ..fill }, fill.a));
+    if rgb(tk().text).contrast(seen) >= 3.0 {
+        tk().text
+    } else {
+        to_color(seen.readable_glyph())
+    }
+}
+
+/// Icon and label color of a navigation entry ([`nav_style`]).
+pub(crate) fn nav_fg(active: bool) -> iced::Color {
+    match tk().controls.nav_selected {
+        Some(c) if active => label_on(to_color(c), tk().panel),
+        _ => tk().text,
+    }
+}
+
 fn mix_color(a: iced::Color, b: iced::Color, t: f32) -> iced::Color {
     iced::Color {
         r: a.r + (b.r - a.r) * t,
@@ -955,12 +1024,17 @@ pub(crate) fn nav_style(
             status,
             iced::widget::button::Status::Hovered | iced::widget::button::Status::Pressed
         );
-        let background = if active || hovered {
-            Some(iced::Background::Color(tk().surface_active))
+        let own = tk().controls;
+        let background = if active {
+            Some(or_fill(own.nav_selected, tk().surface_active).into())
+        } else if hovered {
+            Some(or_fill(own.nav_hover, tk().surface_active).into())
         } else {
             None
         };
-        let text_color = if active || hovered {
+        let text_color = if active {
+            nav_fg(true)
+        } else if hovered {
             tk().text
         } else {
             tk().text_muted

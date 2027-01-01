@@ -329,7 +329,6 @@ theme-skins = Winamp-Skins
 theme-search = Themen suchen
 theme-none = Keine passenden Themen
 theme-store-importing = Thema wird importiert...
-theme-store-loading = Themen werden geladen...
 theme-store-failed = Themen nicht geladen. Erneut versuchen
 theme-open-folder = Themenordner öffnen
 theme-reload = Themen neu laden

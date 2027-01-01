@@ -473,6 +473,9 @@ pub(crate) const NP_SCALE_MAX: f32 = 1.7;
 pub(crate) const NP_TEXT_GROWTH: f32 = 0.6;
 /// Now Playing backdrop: downscale edge (pixels) and cache size.
 pub(crate) const ART_BLUR_PX: u32 = 8;
+/// Its side where the theme sets the blur itself: enough to tell shapes
+/// apart (36 KB a cover).
+pub(crate) const ART_BLUR_SHARP_PX: u32 = 96;
 pub(crate) const ART_BLUR_CAP: usize = 256;
 /// Library playlist glows decoded ahead per Tick.
 pub(crate) const BLUR_PREFETCH_PER_TICK: usize = 4;
@@ -1149,14 +1152,34 @@ impl AppState {
             PLAYER_ZONE_MINIMAL_H
         } else {
             // A seek line on the bar's edge takes no row of its own.
-            let edge =
-                self.active_theme().style.player_bar.seek == yutu_core::theme_style::SeekPos::Edge;
+            use yutu_core::theme_style::SeekPos;
             PLAYER_ZONE_H
-                - if edge {
-                    crate::seek_bar::SEEK_HEIGHT
-                } else {
-                    0.0
+                + match self.active_theme().style.player_bar.seek {
+                    SeekPos::Edge => -crate::seek_bar::SEEK_HEIGHT,
+                    // The time over the seek line.
+                    SeekPos::Above => 8.0,
+                    SeekPos::Center | SeekPos::Top => 0.0,
                 }
+        }
+    }
+
+    /// The player bar floats over the page (`player_bar.floating`): at
+    /// the bottom, in one row, with no fullscreen page taking it away.
+    pub(crate) fn player_floats(&self) -> bool {
+        let ww = self.window.map(|s| s.width).unwrap_or(1280.0);
+        self.active_theme().style.player_bar.floating
+            && !self.player_on_top()
+            && player_layout_mode(ww) != PlayerLayout::Minimal
+    }
+
+    /// Room a floating player bar needs under what it must not cover
+    /// (the side panels, Now Playing, the end of a page); 0 when docked.
+    pub(crate) fn floating_bar_h(&self) -> f32 {
+        if self.player_floats() {
+            // The zone holds some margin over the bar itself.
+            (self.player_zone_h() - 17.0 + panel_gap()) * self.np_chrome()
+        } else {
+            0.0
         }
     }
 

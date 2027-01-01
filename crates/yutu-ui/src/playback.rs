@@ -204,16 +204,23 @@ impl AppState {
             return iced::Task::none();
         };
         self.art_blur_loading.insert(url.clone());
+        let look = tk().backdrop;
         iced::Task::perform(
             async move {
                 tokio::task::spawn_blocking(move || {
                     let img = image::open(&path).ok()?;
-                    let small = img.resize_exact(
-                        ART_BLUR_PX,
-                        ART_BLUR_PX,
-                        image::imageops::FilterType::Triangle,
-                    );
-                    Some(small.to_rgba8().into_raw())
+                    let side = look.blur.map_or(ART_BLUR_PX, |_| ART_BLUR_SHARP_PX);
+                    let mut small = img
+                        .resize_exact(side, side, image::imageops::FilterType::Triangle)
+                        .to_rgba8();
+                    // A theme's blur is in pixels of a full window.
+                    if let Some(px) = look.blur {
+                        let sigma = px * ART_BLUR_SHARP_PX as f32 / 1920.0;
+                        small = image::imageops::blur(&small, sigma);
+                    }
+                    let mut rgba = small.into_raw();
+                    look.grade(&mut rgba);
+                    Some(rgba)
                 })
                 .await
                 .ok()

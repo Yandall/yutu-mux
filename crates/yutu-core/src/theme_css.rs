@@ -431,7 +431,7 @@ fn join_selectors(parents: &[String], prelude: &str) -> Vec<String> {
 }
 
 /// A selector's text with every `:not(...)` removed.
-fn without_not(s: &str) -> String {
+pub(crate) fn without_not(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut rest = s;
     while let Some(i) = rest.find(":not(") {
@@ -504,6 +504,13 @@ pub(crate) fn subject(selector: &str) -> Vec<String> {
         return Vec::new();
     };
     let mut out = Vec::new();
+    // The page names its player bar by the slot it fills too.
+    if last
+        .replace(['"', '\''], "")
+        .starts_with("[slot=player-bar]")
+    {
+        out.push("ytmusic-player-bar".to_string());
+    }
     let mut token = String::new();
     let mut brackets = 0usize;
     for c in last.chars().chain([' ']) {

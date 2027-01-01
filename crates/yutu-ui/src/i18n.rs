@@ -1482,9 +1482,6 @@ impl Language {
     pub fn theme_store_importing(self) -> String {
         self.tr("theme-store-importing")
     }
-    pub fn theme_store_loading(self) -> String {
-        self.tr("theme-store-loading")
-    }
     pub fn theme_store_failed(self) -> String {
         self.tr("theme-store-failed")
     }

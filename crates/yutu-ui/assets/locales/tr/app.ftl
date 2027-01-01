@@ -317,7 +317,6 @@ theme-skins = Winamp görünümleri
 theme-search = Tema ara
 theme-none = Eşleşen tema yok
 theme-store-importing = Tema içe aktarılıyor...
-theme-store-loading = Temalar yükleniyor...
 theme-store-failed = Temalar yüklenemedi. Yeniden dene
 theme-open-folder = Temalar klasörünü aç
 theme-reload = Temaları yeniden yükle

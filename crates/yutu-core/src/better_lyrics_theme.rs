@@ -20,7 +20,9 @@
 
 use crate::theme::{self, Base, Format, Palette, Rgba};
 use crate::theme_css::{self as css, Rule, Sheet};
-use crate::theme_style::{is_bare_name, FontChoice, LyricsLook, Shape, IMAGE_EXTENSIONS};
+use crate::theme_style::{
+    is_bare_name, Backdrop, FontChoice, LyricsLook, NowPlaying, PlayerBar, Shape, IMAGE_EXTENSIONS,
+};
 use std::collections::BTreeMap;
 
 /// Largest stylesheet accepted.
@@ -99,8 +101,19 @@ pub struct Draft {
     /// Strength of the song's cover behind the whole page, and how
     /// solid the panels over it are.
     backdrop: Option<(f32, f32)>,
+    /// `[backdrop]` and `[controls]` keys with their TOML values.
+    picture: BTreeMap<&'static str, String>,
+    controls: BTreeMap<&'static str, String>,
+    /// The theme takes the page's own glow away.
+    no_glow: bool,
     /// The bar runs song, playback buttons, the rest.
     centered_bar: bool,
+    /// Shuffle and repeat flank the playback buttons.
+    modes_inside: bool,
+    /// The seek bar sits over the playback buttons.
+    seek_above: bool,
+    /// Further `[player_bar]` lines.
+    bar: Vec<String>,
     /// The seek bar sits with the playback buttons.
     seek_inside: bool,
     /// The play button has a fill of its own.
@@ -233,6 +246,87 @@ impl Reader {
         })
     }
 
+    /// The last background of the elements whose selector (lowercase,
+    /// `:not()` parts gone) passes `keep`; `none` is a clear color.
+    fn fill(&self, keep: impl Fn(&str) -> bool) -> Option<Rgba> {
+        self.decls_where(|s| keep(&css::without_not(s)))
+            .filter(|(k, _)| matches!(*k, "background" | "background-color"))
+            .filter_map(|(_, v)| {
+                if v.trim() == "none" {
+                    return Some(Rgba { a: 0, ..PAGE });
+                }
+                css::background_color(&v)
+            })
+            .last()
+    }
+
+    /// [`Reader::fill`] of elements under the pointer.
+    fn hover_fill(&self, keep: impl Fn(&str, &[String]) -> bool) -> Option<Rgba> {
+        self.fill(|s| {
+            let Some(rest) = s.strip_suffix(":hover") else {
+                return false;
+            };
+            !css::is_state(rest) && keep(rest, &css::subject(rest))
+        })
+    }
+
+    /// Blur (px), saturation and brightness of the cover behind the
+    /// player page, where the theme sets its own.
+    fn cover_filter(&self) -> Option<[Option<f32>; 3]> {
+        let filter = self
+            .decls_where(is_player_page_box)
+            .filter(|(k, v)| *k == "filter" && v.contains('('))
+            .last()?
+            .1;
+        let arg = |name: &str| {
+            let rest = filter.split(&format!("{name}(")).nth(1)?;
+            let mut depth = 1usize;
+            let end = rest.find(|c| {
+                match c {
+                    '(' => depth += 1,
+                    ')' => depth -= 1,
+                    _ => {}
+                }
+                depth == 0
+            })?;
+            Some(rest[..end].trim().to_string())
+        };
+        let amount = |name: &str| {
+            let v = arg(name)?;
+            match v.strip_suffix('%') {
+                Some(p) => p.trim().parse::<f32>().ok().map(|p| p / 100.0),
+                None => v.parse().ok(),
+            }
+        };
+        Some([
+            arg("blur").and_then(|v| css::length(&v)),
+            amount("saturate"),
+            amount("brightness"),
+        ])
+    }
+
+    /// Width and color of a painted line around these elements.
+    fn line(&self, names: &[&str]) -> Option<(f32, Rgba)> {
+        self.last(names, &["border", "outline"], |v| {
+            let parts = css::split_top(v, char::is_whitespace);
+            let width = parts.iter().find_map(|p| css::length(p));
+            let color = parts.iter().find_map(|p| css::color(p));
+            // A line taken away again counts as seen: it wins.
+            Some(width.zip(color))
+        })
+        .flatten()
+        .filter(|(w, c)| *w > 0.0 && c.a > 0)
+    }
+
+    /// Row of a named area in the player bar's grid.
+    fn bar_row(&self, area: &str) -> Option<usize> {
+        self.last(&["ytmusic-player-bar"], &["grid-template-areas"], |v| {
+            v.split(['"', '\''])
+                .filter(|row| !row.trim().is_empty())
+                .position(|row| row.split_whitespace().any(|w| w == area))
+        })
+    }
+
     /// What fills the page behind everything on Home and the other
     /// pages (a generated box there): the song's cover, or a color.
     fn page_fill(&self) -> Option<PageFill> {
@@ -291,19 +385,11 @@ impl Reader {
 
     /// Opacity of the cover blurred over the whole player page.
     fn backdrop_opacity(&self) -> Option<f32> {
-        self.decls_where(|s| {
-            let box_ = s
-                .trim_end_matches(":before")
-                .trim_end_matches(":after")
-                .trim_end_matches(':');
-            box_ != s
-                && css::subject(box_).first().map(String::as_str) == Some("ytmusic-player-page")
-                && !css::is_state(box_)
-        })
-        .filter(|(k, _)| *k == "opacity")
-        .filter_map(|(_, v)| v.trim().parse::<f32>().ok())
-        .filter(|v| *v > 0.0)
-        .last()
+        self.decls_where(is_player_page_box)
+            .filter(|(k, _)| *k == "opacity")
+            .filter_map(|(_, v)| v.trim().parse::<f32>().ok())
+            .filter(|v| *v > 0.0)
+            .last()
     }
 
     /// The SVG a theme draws in place of a player bar button's icon.
@@ -355,6 +441,22 @@ impl Reader {
             .filter(|(s, k, _)| s == section && k == prop)
             .find_map(|(_, _, v)| self.sheet.resolve(v))
     }
+}
+
+/// A generated box over the whole player page (the blurred cover).
+fn is_player_page_box(s: &str) -> bool {
+    let box_ = s
+        .trim_end_matches(":before")
+        .trim_end_matches(":after")
+        .trim_end_matches(':');
+    box_ != s
+        && css::subject(box_).first().map(String::as_str) == Some("ytmusic-player-page")
+        && !css::is_state(box_)
+}
+
+/// A number for the file, two decimals at most.
+fn num(v: f32) -> String {
+    format!("{:?}", (v * 100.0).round() / 100.0)
 }
 
 /// The cover of the playing song, in their stylesheets.
@@ -560,6 +662,8 @@ pub fn convert(style: &str) -> Result<Draft, ConvertError> {
     convert_lyrics(&r, &mut d);
     convert_now_playing(&r, &mut d);
     convert_player_bar(&r, &mut d);
+    convert_backdrop(&r, &mut d);
+    convert_controls(&r, &mut d);
 
     const FONT: [&str; 1] = ["font-family"];
     let family = |v: &str| Some(families(v)).filter(|f| !f.is_empty());
@@ -619,6 +723,9 @@ pub fn convert(style: &str) -> Result<Draft, ConvertError> {
         && !d.player_on_top
         && !d.centered_bar
         && d.backdrop.is_none()
+        && d.picture.is_empty()
+        && d.controls.is_empty()
+        && d.bar.is_empty()
         && !d.accent_from_art
     {
         return Err(ConvertError::Nothing);
@@ -875,7 +982,6 @@ fn convert_shape(r: &Reader, d: &mut Draft) {
 }
 
 fn convert_now_playing(r: &Reader, d: &mut Draft) {
-    let num = |v: f32| format!("{:?}", (v * 100.0).round() / 100.0);
     // A cover held to a fixed size.
     let cover = r.last(&["#player"], &["max-width", "max-height", "width"], |v| {
         css::length(v).filter(|px| (200.0..=1200.0).contains(px))
@@ -885,6 +991,29 @@ fn convert_now_playing(r: &Reader, d: &mut Draft) {
     }
     if let Some(v) = r.backdrop_opacity() {
         d.now_playing.insert("backdrop", num(v.clamp(0.0, 1.0)));
+    }
+    let reversed = r.last(
+        &[".content", "ytmusic-player-page"],
+        &["flex-direction"],
+        |v| Some(v.trim() == "row-reverse"),
+    );
+    if reversed == Some(true) || r.order(&["#side-panel"]).is_some_and(|o| o < 0.0) {
+        d.now_playing.insert("cover_side", quoted("right"));
+    }
+    let round = r
+        .decls_where(|s| {
+            !s.contains("player-bar")
+                && !css::is_state(s)
+                && css::subject(s)
+                    .first()
+                    .is_some_and(|n| ["#player", "#song-image", "#thumbnail"].contains(&n.as_str()))
+        })
+        .filter(|(k, _)| *k == "border-radius")
+        .last()
+        .is_some_and(|(_, v)| v.trim() == "50%");
+    if round {
+        d.now_playing
+            .insert("cover_radius", num(NowPlaying::MAX_COVER_RADIUS));
     }
     let bottom = |names: &[&str]| {
         r.last(names, &["bottom"], css::length).is_some()
@@ -941,6 +1070,53 @@ fn convert_player_bar(r: &Reader, d: &mut Draft) {
         || r.order(&SONG)
             .is_some_and(|song| pinned || r.order(&BUTTONS).is_some_and(|b| song < b));
     d.seek_inside = d.centered_bar && area(&["#progress-bar"], &middle);
+    let named = |names: &[&str]| r.last(names, &["grid-area"], |v| Some(v.trim().to_string()));
+    let row = |names: &[&str]| r.bar_row(&named(names)?);
+    d.seek_above = d.seek_inside
+        && row(&["#progress-bar"])
+            .zip(row(&BUTTONS))
+            .is_some_and(|(seek, buttons)| seek < buttons);
+    d.modes_inside = d.centered_bar
+        && r.last(
+            &[".shuffle", ".repeat"],
+            &["grid-area", "grid-column", "order", "position"],
+            |_| Some(()),
+        )
+        .is_some();
+    const BAR: [&str; 1] = ["ytmusic-player-bar"];
+    let solid = r
+        .surface(&["--ytmusic-player-bar-background"], &BAR)
+        .map(|c| f32::from(c.a) / 255.0);
+    let glass = r.last(&BAR, &["backdrop-filter", "-webkit-backdrop-filter"], |v| {
+        Some(v.contains("blur("))
+    }) == Some(true);
+    let lifted = r
+        .last(&BAR, &["bottom"], css::length)
+        .is_some_and(|px| px > 0.0);
+    if let Some(a) = solid.filter(|a| (glass || lifted) && *a < 0.95) {
+        d.bar.push("floating = true".into());
+        // Nothing blurs what is under the bar here: a bit more solid,
+        // or the page's text would run into the bar's.
+        let a = (a + (1.0 - a) * 0.5).max(0.75);
+        d.bar.push(format!("opacity = {}", num(a)));
+    }
+    let thick = r.last(
+        &[
+            "#progress-bar",
+            "#progresscontainer",
+            "#sliderbar",
+            "#primaryprogress",
+        ],
+        &[
+            "height",
+            "--paper-slider-height",
+            "--calculated-paper-slider-height",
+        ],
+        |v| css::length(v).filter(|px| (1.0..=PlayerBar::MAX_SEEK_HEIGHT).contains(px)),
+    );
+    if let Some(px) = thick {
+        d.bar.push(format!("seek_height = {}", num(px)));
+    }
     d.song_card = painted(&[".middle-controls"]);
     for (class, icon) in [
         (".previous-button", "skip-back"),
@@ -952,9 +1128,142 @@ fn convert_player_bar(r: &Reader, d: &mut Draft) {
     }
 }
 
+fn convert_backdrop(r: &Reader, d: &mut Draft) {
+    // Pages whose own glow the theme takes away.
+    d.no_glow = r
+        .decls_where(|s| {
+            s.ends_with(".background-gradient")
+                || s.contains(".background-gradient.")
+                    && css::subject(s).iter().any(|n| n == ".background-gradient")
+        })
+        .any(|(k, v)| {
+            let v = v.trim();
+            match k {
+                "display" => v == "none",
+                "opacity" => v == "0",
+                "background" | "background-image" => matches!(v, "none" | "transparent"),
+                _ => false,
+            }
+        });
+    let [blur, saturation, brightness] = r.cover_filter().unwrap_or_default();
+    if let Some(px) = blur.filter(|px| *px > 0.0) {
+        let px = px.clamp(Backdrop::MIN_BLUR, Backdrop::MAX_BLUR);
+        d.picture.insert("blur", num(px));
+    }
+    if let Some(v) = saturation {
+        d.picture.insert("saturation", num(v.clamp(0.0, 3.0)));
+    }
+    let opacity = r.backdrop_opacity();
+    if let Some(v) = brightness {
+        d.picture.insert("brightness", num(v.clamp(0.1, 2.0)));
+        // Already darkened: the cover itself shows in full.
+        if opacity.is_none() {
+            d.now_playing.insert("backdrop", num(1.0));
+            if let Some((strength, _)) = &mut d.backdrop {
+                *strength = 1.0;
+            }
+        }
+    }
+    if brightness.is_some() || opacity.is_some() {
+        d.picture.insert("veil", num(0.0));
+    }
+}
+
+fn convert_controls(r: &Reader, d: &mut Draft) {
+    let is = |names: &[String], any: &[&str]| names.iter().any(|n| any.contains(&n.as_str()));
+    let fill = |c: Rgba| {
+        if c.a == 0 {
+            quoted("none")
+        } else {
+            quoted(&c.to_hex())
+        }
+    };
+    let icon_button = |names: &[String]| {
+        is(
+            names,
+            &[
+                "yt-icon-button",
+                ".yt-spec-button-shape-next",
+                ".ytspecbuttonshapenexthost",
+            ],
+        )
+    };
+    let nav = |s: &str| s.contains("guide-entry");
+    let picked = |s: &str| {
+        [
+            "[active]",
+            "[is-selected]",
+            "aria-selected",
+            "aria-current",
+            ".iron-selected",
+        ]
+        .iter()
+        .any(|w| s.contains(w))
+    };
+    let chip = |s: &str| s.contains("chip-cloud-chip") && !s.contains("queue-header");
+    let found = [
+        (
+            "button_hover",
+            r.hover_fill(|s, n| s.contains("player-bar") && icon_button(n))
+                .or_else(|| r.hover_fill(|s, n| !chip(s) && icon_button(n))),
+        ),
+        (
+            "play_hover",
+            r.hover_fill(|_, n| is(n, &["#play-pause-button"])),
+        ),
+        (
+            "row_hover",
+            r.hover_fill(|s, n| {
+                !s.contains("search-box")
+                    && is(
+                        n,
+                        &[
+                            "ytmusic-responsive-list-item-renderer",
+                            "ytmusic-player-queue-item",
+                        ],
+                    )
+            }),
+        ),
+        (
+            "card_hover",
+            r.hover_fill(|_, n| is(n, &["ytmusic-two-row-item-renderer"])),
+        ),
+        ("nav_hover", r.hover_fill(|s, _| nav(s) && !picked(s))),
+        (
+            "nav_selected",
+            r.fill(|s| nav(s) && picked(s) && !css::is_state(s)),
+        ),
+        (
+            "chip",
+            r.fill(|s| chip(s) && !picked(s) && !css::is_state(s)),
+        ),
+        ("chip_hover", r.hover_fill(|s, _| chip(s) && !picked(s))),
+        (
+            "chip_selected",
+            r.fill(|s| chip(s) && picked(s) && !css::is_state(s)),
+        ),
+    ];
+    for (key, c) in found {
+        // A picked item with no fill of its own shows by other means
+        // there (its label's color): the app's fill says it here.
+        let picked = matches!(key, "nav_selected" | "chip_selected" | "play_hover");
+        if let Some(c) = c.filter(|c| !picked || c.a > 0) {
+            d.controls.insert(key, fill(c));
+        }
+    }
+    // A line around the bar or the panels.
+    let line = r
+        .line(&["ytmusic-player-bar"])
+        .or_else(|| r.line(&["#side-panel", "#guide-wrapper"]));
+    if let Some((w, c)) = line {
+        let under = d.colors.get("window").copied().unwrap_or(PAGE);
+        d.shape.insert("border", w.clamp(1.0, 2.0).round());
+        d.colors.insert("outline_strong", over(c, under));
+    }
+}
+
 fn convert_lyrics(r: &Reader, d: &mut Draft) {
     const LINE: [&str; 3] = [".blyrics-container", ".blyrics--line", ".blyrics--word"];
-    let num = |v: f32| format!("{:?}", (v * 100.0).round() / 100.0);
     let lyrics = &mut d.lyrics;
 
     let size = r
@@ -1116,7 +1425,9 @@ impl Draft {
     /// `found` is what could be had for it.
     #[must_use]
     pub fn to_toml(&self, name: &str, source: &str, found: &Found) -> String {
-        let write = |colors: &BTreeMap<&'static str, Rgba>, lyrics: &BTreeMap<_, String>| {
+        let write = |colors: &BTreeMap<&'static str, Rgba>,
+                     controls: &BTreeMap<&'static str, String>,
+                     lyrics: &BTreeMap<_, String>| {
             let source = quoted(source);
             let mut out = format!(
                 "# Converted from the Better Lyrics theme {}: edit freely.\nname = {}\nbase = \"{}\"\n",
@@ -1160,7 +1471,10 @@ impl Draft {
                     .chain(image("icons", &found.icons))
                     .collect(),
             );
-            let mut layout = vec!["glow = 0.3".to_string()];
+            let mut layout = Vec::new();
+            if self.no_glow {
+                layout.push("glow = 0.0".to_string());
+            }
             if let Some((strength, panels)) = self.backdrop {
                 layout.push(format!("cover_backdrop = {strength:.2}"));
                 layout.push(format!("panel_opacity = {panels:.2}"));
@@ -1169,27 +1483,47 @@ impl Draft {
                 layout.push("player = \"top\"".into());
             }
             section("layout", layout);
-            let groups = match (self.centered_bar, self.seek_inside) {
-                (true, true) => [
-                    r#"left = ["art", "title", "like"]"#,
-                    r#"center = ["shuffle", "prev", "play", "next", "repeat"]"#,
-                    r#"right = ["volume", "lyrics"]"#,
-                    r#"seek = "center""#,
-                ],
-                (true, false) => [
-                    r#"left = ["art", "title", "like"]"#,
-                    r#"center = ["shuffle", "prev", "play", "next", "repeat"]"#,
-                    r#"right = ["time", "volume", "lyrics"]"#,
-                    r#"seek = "edge""#,
-                ],
-                _ => [
-                    r#"left = ["prev", "play", "next", "time"]"#,
-                    r#"center = ["art", "title", "like"]"#,
-                    r#"right = ["volume", "repeat", "shuffle", "lyrics"]"#,
-                    r#"seek = "edge""#,
-                ],
+            let song = r#"["art", "title", "like"]"#;
+            // The mini player and casting have no button on their page;
+            // they keep theirs here.
+            let (left, center, right) = match (self.centered_bar, self.modes_inside) {
+                (true, true) => (
+                    song,
+                    r#"["shuffle", "prev", "play", "next", "repeat"]"#,
+                    r#"["volume", "cast", "mini_player", "lyrics"]"#,
+                ),
+                (true, false) => (
+                    song,
+                    r#"["prev", "play", "next"]"#,
+                    r#"["volume", "repeat", "shuffle", "cast", "mini_player", "lyrics"]"#,
+                ),
+                _ => (
+                    r#"["prev", "play", "next", "time"]"#,
+                    song,
+                    r#"["volume", "repeat", "shuffle", "cast", "mini_player", "lyrics"]"#,
+                ),
             };
-            let mut bar: Vec<String> = groups.map(str::to_string).into();
+            let right = if self.centered_bar && !self.seek_inside {
+                right.replacen('[', "[\"time\", ", 1)
+            } else {
+                right.to_string()
+            };
+            let seek = match (self.seek_inside, self.seek_above) {
+                (true, true) => "above",
+                (true, false) => "center",
+                _ => "edge",
+            };
+            let mut bar = vec![
+                format!("left = {left}"),
+                format!("center = {center}"),
+                format!("right = {right}"),
+                format!("seek = \"{seek}\""),
+            ];
+            if self.seek_inside {
+                // Theirs only shows under the pointer.
+                bar.push("seek_knob = false".into());
+            }
+            bar.extend(self.bar.iter().cloned());
             if !self.filled_play {
                 bar.push("play = \"plain\"".into());
             }
@@ -1197,6 +1531,17 @@ impl Draft {
                 bar.push("song = \"card\"".into());
             }
             section("player_bar", bar);
+            // Covers hold still there, and cards have no box.
+            let mut picture = self.picture.clone();
+            picture.insert("moving", "false".into());
+            section(
+                "backdrop",
+                picture.iter().map(|(k, v)| format!("{k} = {v}")).collect(),
+            );
+            section(
+                "controls",
+                controls.iter().map(|(k, v)| format!("{k} = {v}")).collect(),
+            );
             let mut np = self.now_playing.clone();
             np.insert("info", "false".into());
             section(
@@ -1221,7 +1566,12 @@ impl Draft {
         for (key, v) in [("size", LYRIC_SIZE), ("active_scale", 1.05)] {
             lyrics.entry(key).or_insert_with(|| format!("{v:?}"));
         }
-        let first = write(&self.colors, &lyrics);
+        let mut controls = self.controls.clone();
+        controls.insert("card", quoted("none"));
+        controls
+            .entry("chip")
+            .or_insert_with(|| quoted(if self.light { "#0000000D" } else { "#FFFFFF1A" }));
+        let first = write(&self.colors, &controls, &lyrics);
         let Ok(t) = theme::parse("draft", &first, Format::Toml) else {
             return first;
         };
@@ -1238,7 +1588,9 @@ impl Draft {
                 *slot = quoted(&c.to_hex());
             }
         }
-        write(&colors, &lyrics)
+        // Fills the theme's own text cannot be read on stay the app's.
+        controls.retain(|k, _| t.style.controls.get(k).is_some());
+        write(&colors, &controls, &lyrics)
     }
 }
 
@@ -1248,11 +1600,11 @@ pub fn preview_name(id: &str) -> String {
     format!("{id}-preview.jpg")
 }
 
-/// A theme file with its `preview` line added (before the first
-/// section, where top-level keys go).
+/// A theme file with a top-level line added (before the first section,
+/// where such keys go): its `preview` or `author`.
 #[must_use]
-pub fn with_preview(toml: &str, file: &str) -> String {
-    let line = format!("preview = {}\n", quoted(file));
+pub fn with_line(toml: &str, key: &str, value: &str) -> String {
+    let line = format!("{key} = {}\n", quoted(value));
     match toml.find("\n[") {
         Some(at) => format!("{}{line}{}", &toml[..at], &toml[at..]),
         None => format!("{toml}{line}"),
@@ -1543,7 +1895,7 @@ pub(crate) mod http {
         let mut got = got?;
         if let Some(bytes) = picture {
             let name = preview_name(&got.id);
-            got.toml = with_preview(&got.toml, &name);
+            got.toml = with_line(&got.toml, "preview", &name);
             got.files.push(AssetFile {
                 folder: None,
                 name,
@@ -1642,11 +1994,11 @@ pub(crate) mod http {
             }));
             found.icons = Some(folder);
         }
-        Ok(Imported {
-            toml: draft.to_toml(&theme.title, &theme.credit(), &found),
-            id,
-            files,
-        })
+        let mut toml = draft.to_toml(&theme.title, &theme.credit(), &found);
+        if !theme.creators.is_empty() {
+            toml = with_line(&toml, "author", &theme.creators);
+        }
+        Ok(Imported { toml, id, files })
     }
 
     /// Every font file the theme names, in its own sheet or in the font
@@ -1966,6 +2318,8 @@ mod tests {
         assert_eq!(s.player_bar.left, [Prev, Play, Next, Time]);
         assert_eq!(s.player_bar.center, [Art, Title, Like]);
         assert_eq!(s.player_bar.seek, SeekPos::Edge);
+        // Buttons their page does not have stay.
+        assert!(s.player_bar.has(Cast) && s.player_bar.has(MiniPlayer));
         assert!(s.player_bar.plain_play && !s.player_bar.song_card);
         assert_eq!(s.headings.weight, Some(700));
         assert!(!s.now_playing.info);
@@ -1977,14 +2331,17 @@ mod tests {
         assert_eq!(s.now_playing.tabs, TabsPos::Top);
         assert_eq!(s.font, FontChoice::App);
         // The page's file with a card picture still loads.
-        let toml = with_preview(
+        let toml = with_line(
             &convert(":root { --blyrics-font-size: 3rem; }")
                 .unwrap()
                 .to_toml("T", "T", &Found::default()),
+            "preview",
             &preview_name("t"),
         );
+        let toml = with_line(&toml, "author", "Ann, \"B\"");
         let t = theme::parse("t", &toml, Format::Toml).unwrap();
         assert_eq!(t.preview.as_deref(), Some("t-preview.jpg"));
+        assert_eq!(t.author.as_deref(), Some("Ann, 'B'"));
         assert!(t.warnings.is_empty());
     }
 
@@ -2058,7 +2415,7 @@ mod tests {
         let t = load(order);
         let s = &t.style;
         assert_eq!(s.player_bar.left, [Art, Title, Like]);
-        assert_eq!(s.player_bar.center, [Shuffle, Prev, Play, Next, Repeat]);
+        assert_eq!(s.player_bar.center, [Prev, Play, Next]);
         assert_eq!(s.player_bar.seek, SeekPos::Edge);
         assert!(!s.player_bar.plain_play);
         assert_eq!(s.shape.button, 20.0);
@@ -2075,7 +2432,76 @@ mod tests {
              #progress-bar { grid-area: middle !important; }",
         );
         assert_eq!(t.style.player_bar.seek, SeekPos::Center);
-        assert_eq!(t.style.player_bar.right, [Volume, Lyrics]);
+        assert_eq!(
+            t.style.player_bar.right,
+            [Volume, Repeat, Shuffle, Cast, MiniPlayer, Lyrics]
+        );
+        assert!(!t.style.player_bar.floating);
+        // Shuffle and repeat moved over to the playback buttons.
+        let t = load(&format!("{order} .shuffle {{ grid-area: shuffle; }}"));
+        assert_eq!(
+            t.style.player_bar.center,
+            [Shuffle, Prev, Play, Next, Repeat]
+        );
+    }
+
+    #[test]
+    fn a_glass_bar_floating_over_the_page() {
+        use crate::theme_style::SeekPos;
+        // The bar by the slot it fills, its grid two rows high.
+        let t = load(
+            "ytmusic-app-layout > [slot=\"player-bar\"] { position: fixed; bottom: 8px;
+               outline: 1px solid rgba(255, 255, 255, 0.1); background-color: rgba(5, 5, 5, 0.7);
+               backdrop-filter: blur(16px); --calculated-paper-slider-height: 5px;
+               grid-template-areas: \"start middle end\" \"start middlebutton end\" !important; }
+             #layout[player-ui-state=\"PLAYER_PAGE_OPEN\"] > [slot=player-bar] { background: transparent; outline: none; }
+             .left-controls { grid-area: middlebutton !important; } .middle-controls { grid-area: start; }
+             #progress-bar.ytmusic-player-bar { grid-area: middle !important; --calculated-paper-slider-height: 5px; }",
+        );
+        let s = &t.style;
+        assert!(s.player_bar.floating);
+        assert_eq!(s.player_bar.opacity, Some(0.85));
+        assert_eq!(s.player_bar.seek, SeekPos::Above);
+        assert_eq!(s.player_bar.seek_height, Some(5.0));
+        assert_eq!(s.player_bar.seek_knob, Some(false));
+        assert_eq!(s.shape.border, 1.0);
+        // The page's cover is not behind it: only the bar is clear.
+        assert_eq!(s.layout.cover_backdrop, 0.0);
+    }
+
+    #[test]
+    fn cover_picture_and_hover_fills() {
+        let t = load(
+            ":root { --b: blur(82px); }
+             ytmusic-player-page::before { filter: brightness(70%) var(--b) saturate(1.25); }
+             ytmusic-browse-response .background-gradient { display: none; }
+             .content.ytmusic-player-page { flex-direction: row-reverse; }
+             ytmusic-player-page #player { border-radius: 50%; }
+             ytmusic-player-bar yt-icon-button:hover { background: transparent; }
+             ytmusic-player-queue-item { &:hover { background-color: rgba(255,255,255,0.1); } }
+             ytmusic-guide-entry-renderer[active] tp-yt-paper-item { background-color: white;
+               &:hover { background-color: red; } }
+             ytmusic-two-row-item-renderer:hover { background: white; }
+             ytmusic-chip-cloud-chip-renderer:not([is-selected]) a { background: #ffffff20; }",
+        );
+        let s = &t.style;
+        let b = &s.backdrop;
+        assert_eq!(
+            (b.blur, b.saturation, b.brightness),
+            (Some(82.0), 1.25, 0.7)
+        );
+        assert!(!b.moving);
+        assert_eq!(s.now_playing.backdrop, 1.0);
+        assert_eq!(s.layout.glow, 0.0);
+        assert!(s.now_playing.cover_right);
+        assert!(s.now_playing.cover_radius.is_some_and(|r| r > 500.0));
+        let c = &s.controls;
+        assert_eq!(c.button_hover.map(|c| c.a), Some(0));
+        assert_eq!(c.row_hover.map(Rgba::to_hex).as_deref(), Some("#FFFFFF1A"));
+        assert_eq!(c.nav_selected, Some(Rgba::WHITE));
+        assert_eq!(c.chip.map(Rgba::to_hex).as_deref(), Some("#FFFFFF20"));
+        // Cards have no box there, and white text needs a dark one.
+        assert_eq!((c.card.map(|c| c.a), c.card_hover), (Some(0), None));
     }
 
     #[test]

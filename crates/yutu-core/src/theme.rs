@@ -392,6 +392,8 @@ pub struct Theme {
     pub id: String,
     /// Display name (`name` key, else the id).
     pub name: String,
+    /// Who made it, shown on its card.
+    pub author: Option<String>,
     pub base: Base,
     pub palette: Palette,
     /// Tint the accent from the playing song's cover.
@@ -412,6 +414,7 @@ pub struct Theme {
 #[derive(Debug, Default, serde::Deserialize)]
 struct ThemeFile {
     name: Option<String>,
+    author: Option<String>,
     base: Option<String>,
     accent_from_art: Option<bool>,
     skin: Option<String>,
@@ -425,6 +428,8 @@ struct ThemeFile {
     player_bar: Option<crate::theme_style::Section>,
     now_playing: Option<crate::theme_style::Section>,
     lyrics: Option<crate::theme_style::Section>,
+    backdrop: Option<crate::theme_style::Section>,
+    controls: Option<crate::theme_style::Section>,
 }
 
 /// Alternate JSON key names mapped onto ours.
@@ -701,6 +706,14 @@ pub fn parse(id: &str, text: &str, format: Format) -> Result<Theme, ThemeError> 
     );
     style.now_playing =
         crate::theme_style::parse_now_playing(file.now_playing.as_ref(), &mut warnings);
+    style.backdrop = crate::theme_style::parse_backdrop(file.backdrop.as_ref(), &mut warnings);
+    style.controls = crate::theme_style::parse_controls(
+        file.controls.as_ref(),
+        palette.text,
+        palette.window,
+        &mut warnings,
+    );
+    style.own_play_button = set.contains(&"play_button");
     // Lyric colors read on the surfaces lyrics sit on, like text.
     (style.lyrics, style.lyrics_font) =
         crate::theme_style::parse_lyrics(file.lyrics.as_ref(), &mut warnings);
@@ -728,6 +741,10 @@ pub fn parse(id: &str, text: &str, format: Format) -> Result<Theme, ThemeError> 
     Ok(Theme {
         id: id.to_string(),
         name,
+        author: file
+            .author
+            .map(|a| a.trim().to_string())
+            .filter(|a| !a.is_empty()),
         base,
         palette,
         accent_from_art: file.accent_from_art.unwrap_or(false),

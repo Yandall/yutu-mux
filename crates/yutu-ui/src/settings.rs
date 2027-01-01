@@ -18,8 +18,8 @@ use crate::pointing_slider::pointing_slider;
 use yutu_player::{EqPreset, MAX_GAIN_DB, MIN_GAIN_DB};
 
 /// Card size caps (clamped to the window).
-const SETTINGS_MAX_W: f32 = 880.0;
-const SETTINGS_MAX_H: f32 = 680.0;
+const SETTINGS_MAX_W: f32 = 1120.0;
+const SETTINGS_MAX_H: f32 = 840.0;
 /// Section list width (side layout).
 const NAV_W: f32 = 196.0;
 /// Below this card width the section list turns into an icon strip
@@ -867,7 +867,7 @@ impl AppState {
             let color = if searching && !has_hits(s) {
                 tk().text_muted
             } else {
-                tk().text
+                nav_fg(active)
             };
             let body: iced::Element<'_, Message> = if wide {
                 row![

@@ -201,6 +201,9 @@ impl crate::AppState {
     /// album or artist), same source pick as `page_backdrop_handle`.
     pub(crate) fn page_lava(&self) -> Option<&Lava> {
         use crate::Route;
+        if !crate::tk().backdrop.moving {
+            return None;
+        }
         match &self.route {
             Route::PlaylistDetail(id) if id == Self::FAVORITES_ID => {
                 self.favorites_cover().map(|c| &c.lava)
@@ -224,7 +227,10 @@ impl crate::AppState {
 
     /// Blobs of the Now Playing sheet (the live song's glow).
     pub(crate) fn np_lava(&self) -> Option<&Lava> {
-        self.queue.current().and_then(|t| self.track_lava(t))
+        self.queue
+            .current()
+            .filter(|_| crate::tk().backdrop.moving)
+            .and_then(|t| self.track_lava(t))
     }
 
     /// A glow is moving: animations are on, the main window is focused

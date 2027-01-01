@@ -75,9 +75,9 @@ instead and the file gets a warning.
 
 ### Color keys
 
-Besides `name`, `base`, `accent_from_art` and `[colors]`, a theme can
-name a Winamp skin with `skin = "file.wsz"` (see Winamp skins below)
-and the picture its card shows in Settings with `preview = "file.png"`
+Besides `name`, `author` (shown on its card), `base`, `accent_from_art`
+and `[colors]`, a theme can name a Winamp skin with
+`skin = "file.wsz"` (see Winamp skins below) and the picture its card shows in Settings with `preview = "file.png"`
 (without one the card draws the theme's colors).
 
 | Key | Used for | Dark | Light |
@@ -195,14 +195,33 @@ panel_opacity = 0.4   # how solid the side panels and player bar are,
 
 [player_bar]
 seek = "center"     # seek bar under the center group, or "top": across the bar,
-                    # or "edge": a thin line along the bar's top edge
+                    # or "edge": a thin line along the bar's top edge,
+                    # or "above": a short one over the center group
 play = "plain"      # "filled" (default) or "plain": a bare symbol
 song = "card"       # "plain" (default) or "card": a tinted card behind the song
 left = ["art", "title", "like"]
 center = ["shuffle", "prev", "play", "stop", "next", "repeat"]
 right = ["queue", "volume", "mini_player", "lyrics"]
+floating = true     # pages scroll under the bar (false by default)
+opacity = 0.85      # how solid the bar is, 0.2 to 1 (panel_opacity)
+seek_height = 5     # thickness of the seek line, in pixels (1 to 12)
+seek_knob = false   # the seek line's round handle (true by default)
+
+[controls]          # fills: a color, or "none"
+nav_selected = "#FFFFFF"
+button_hover = "#FFFFFF1A"
+card = "none"
+
+[backdrop]          # the cover's colors behind pages and Now Playing
+blur = 80           # pixels, 20 to 200 (left out: the app's soft wash)
+saturation = 1.25   # 0 to 3, 1 is the cover's own
+brightness = 0.7    # 0.1 to 2
+veil = 0            # how much of the window color covers it, 0 to 1
+moving = false      # soft lights drifting over it (true by default)
 
 [now_playing]
+cover_side = "left" # or "right": the lyrics on the left
+cover_radius = 600  # the big cover's corners (0 to 600, this is a circle)
 cover = 400         # largest cover beside the lyrics, in pixels (160 to 1200)
 info = false        # title and artist under the cover (true by default)
 tabs = "bottom"     # lyrics / comments / related: "top" (default) or "bottom"
@@ -266,12 +285,41 @@ a 16 MB picture, an 8 MB font.
 - `density` changes the space around the window's main parts;
   `flush` has none, so panels meet edge to edge.
 
+### Backdrop
+
+`[backdrop]` is how the song's cover is drawn behind the Now Playing
+page, album pages and, with `layout.cover_backdrop`, the whole window.
+A theme's own `blur` keeps the cover's shapes; without it the app uses
+its own wash of color. The cover still gets darker (or lighter) than
+you ask for where text would not read.
+
+### Buttons, rows and cards
+
+`[controls]` sets fills, each a color (with transparency if you like)
+or `"none"`. What you leave out keeps the app's own:
+
+| Key | What |
+|---|---|
+| `button_hover` | Icon buttons under the pointer |
+| `play_hover` | The player bar's play button under the pointer |
+| `row_hover` | Songs and list rows under the pointer |
+| `card`, `card_hover` | Cards, at rest and under the pointer |
+| `nav_hover`, `nav_selected` | Home, Explore and the other pages in the side panel |
+| `chip`, `chip_hover`, `chip_selected` | Filter chips |
+
+Labels on a selected fill turn black or white when the theme's text
+would not read there; any other fill the text does not read on is
+ignored with a warning.
+
 ### Player bar
 
 Three groups, left to right. The seek bar sits under the center group,
 or across the whole bar above the groups with `seek = "top"`.
 `seek = "edge"` is a thin line along the bar's top edge, without times
-(add `time` to a group to show them). The edge line and the center
+(add `time` to a group to show them). `seek = "above"` puts the time and
+a short line over the center group. `floating` lets pages scroll under
+the bar, which shows with an `opacity` below 1; Now Playing and the side
+panels end above it. The edge line and the center
 group's song card are for wide bars: the narrowest one stays the
 app's. Each name is a control the app already has, placed once:
 
@@ -338,9 +386,12 @@ Those themes are stylesheets for a web page, so only what has a
 counterpart here is converted: colors, corner radii, fonts, the
 background picture, the previous and next icons, the player bar (with
 YouTube Music's own arrangement as the starting point), the Now
-Playing page and the lyrics look (size, weight, colors, opacity, blur,
-spacing, side, scroll time). Glow, gradients, shaders, per-letter
-animation and per-singer colors are left out. A theme made only of those is refused.
+Playing page, the picture behind it (blur, saturation, brightness),
+hover and selected fills, and the lyrics look (size, weight, colors,
+opacity, blur, spacing, side, scroll time). Cast and the mini player
+stay in the bar even though the web page has no such buttons. Glow,
+gradients, shaders, blurred glass, per-letter animation and per-singer
+colors are left out. A theme made only of those is refused.
 
 Pictures and fonts are downloaded only from Google Fonts, jsDelivr and
 GitHub; an import without them still works. Fonts apply at the next

@@ -357,7 +357,6 @@ theme-skins = Skins do Winamp
 theme-search = Pesquisar temas
 theme-none = Nenhum tema corresponde
 theme-store-importing = Importando tema...
-theme-store-loading = Carregando temas...
 theme-store-failed = Não foi possível carregar os temas. Tentar de novo
 theme-open-folder = Abrir pasta de temas
 theme-reload = Recarregar temas

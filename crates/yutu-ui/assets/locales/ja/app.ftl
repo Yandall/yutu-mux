@@ -317,7 +317,6 @@ theme-skins = Winampスキン
 theme-search = テーマを検索
 theme-none = 一致するテーマはありません
 theme-store-importing = テーマをインポート中...
-theme-store-loading = テーマを読み込み中...
 theme-store-failed = テーマを読み込めませんでした。再試行
 theme-open-folder = テーマフォルダを開く
 theme-reload = テーマを再読み込み

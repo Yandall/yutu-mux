@@ -559,6 +559,37 @@ fn cjk_fallback(locale: &str) -> &'static [&'static str] {
     }
 }
 
+/// Give these families a face in every weight, standing in the nearest
+/// one they have. A fallback face only counts in the exact weight asked
+/// for, and Noto Sans CJK has no SemiBold: 600 lyrics in Japanese landed
+/// on the serif family, which does.
+#[cfg(all(unix, not(target_os = "macos")))]
+fn fill_weights(
+    db: &mut iced::advanced::graphics::text::cosmic_text::fontdb::Database,
+    families: &[&str],
+) {
+    use iced::advanced::graphics::text::cosmic_text::fontdb::{Style, Weight};
+    for family in families {
+        let own: Vec<_> = db
+            .faces()
+            .filter(|f| f.style == Style::Normal)
+            .filter(|f| f.families.iter().any(|(name, _)| name == family))
+            .cloned()
+            .collect();
+        for weight in (100..=900u16).step_by(100) {
+            // Between two, the heavier one.
+            let near = own
+                .iter()
+                .min_by_key(|f| (f.weight.0.abs_diff(weight), u16::MAX - f.weight.0));
+            if let Some(face) = near.filter(|f| f.weight.0 != weight) {
+                let mut face = face.clone();
+                face.weight = Weight(weight);
+                db.push_face_info(face);
+            }
+        }
+    }
+}
+
 #[cfg(all(unix, not(target_os = "macos")))]
 impl iced::advanced::graphics::text::cosmic_text::Fallback for AppFallback {
     fn common_fallback(&self) -> &[&'static str] {
@@ -592,8 +623,32 @@ pub(crate) fn install_font_fallback() {
             raw.locale().to_string(),
             cosmic_text::fontdb::Database::new(),
         );
-        let (locale, db) = std::mem::replace(raw, empty).into_locale_and_db();
+        let (locale, mut db) = std::mem::replace(raw, empty).into_locale_and_db();
+        fill_weights(&mut db, cjk_fallback(&locale));
         let fallback = AppFallback::new(&locale);
         *raw = cosmic_text::FontSystem::new_with_locale_and_db_and_fallback(locale, db, fallback);
+    }
+}
+
+#[cfg(all(test, unix, not(target_os = "macos")))]
+mod tests {
+    use super::*;
+    use iced::advanced::graphics::text::cosmic_text::fontdb::{Database, Weight};
+
+    #[test]
+    fn fallback_families_hold_every_weight() {
+        let mut db = Database::new();
+        db.load_font_data(include_bytes!("../assets/fonts/AdwaitaSans-Regular.ttf").to_vec());
+        let family = db.faces().next().unwrap().families[0].0.clone();
+        let have: Vec<u16> = db.faces().map(|f| f.weight.0).collect();
+        fill_weights(&mut db, &[&family]);
+        for w in (100..=900u16).step_by(100) {
+            assert!(db.faces().any(|f| f.weight == Weight(w)), "{w}");
+        }
+        // The real ones are still there, and others are untouched.
+        assert!(have.iter().all(|w| db.faces().any(|f| f.weight.0 == *w)));
+        let before = db.len();
+        fill_weights(&mut db, &["Not Installed"]);
+        assert_eq!(db.len(), before);
     }
 }

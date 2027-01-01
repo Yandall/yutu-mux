@@ -299,7 +299,8 @@ impl AppState {
                 image(cover)
                     .filter_method(image::FilterMethod::Linear)
                     .opacity(strength),
-                backdrop_veil_floor(tones, p.text, p.window, strength).max(0.4),
+                backdrop_veil_floor(tones, p.text, p.window, strength)
+                    .max(tk().backdrop.veil.unwrap_or(0.4)),
             )
         } else if let Some((_, handle)) = &self.theme_assets.background {
             (image(handle.clone()), theme.style.images.background_dim)

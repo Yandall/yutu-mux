@@ -317,7 +317,6 @@ theme-skins = Winamp 스킨
 theme-search = 테마 검색
 theme-none = 일치하는 테마가 없습니다
 theme-store-importing = 테마 가져오는 중...
-theme-store-loading = 테마 불러오는 중...
 theme-store-failed = 테마를 불러오지 못했습니다. 다시 시도
 theme-open-folder = 테마 폴더 열기
 theme-reload = 테마 새로고침
