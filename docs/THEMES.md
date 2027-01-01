@@ -188,6 +188,10 @@ player = "top"      # player bar: "bottom" (default) or "top"
 library = "right"   # library panel side: "left" (default) or "right"
 density = "compact" # spacing: "flush", "compact", "normal" (default), "roomy"
 glow = 0.3          # colors glowing behind pages, 0 to 1 (default)
+cover_backdrop = 0.7  # the playing song's cover, blurred behind the whole
+                      # window, 0 (default, none) to 1
+panel_opacity = 0.4   # how solid the side panels and player bar are,
+                      # 0 to 1 (default)
 
 [player_bar]
 seek = "center"     # seek bar under the center group, or "top": across the bar,
@@ -205,7 +209,7 @@ tabs = "bottom"     # lyrics / comments / related: "top" (default) or "bottom"
 backdrop = 0.3      # the cover's colors behind the page, 0 to 1 (0.7)
 
 [lyrics]
-size = 1.2             # all lyrics text, 1 is the app's size (0.5 to 2)
+size = 1.2             # all lyrics text, 1 is the app's size (0.5 to 2.4)
 active_scale = 1.15    # the current line next to the others (1 to 1.6)
 active_color = "#FFFFFF"
 color = "#C8C8D0"      # the other lines
@@ -232,8 +236,9 @@ weight.
 The picture fills the window behind the content, cropped to fit, under
 a veil of the theme's `window` color (`background_dim`, 0.4 by
 default) so text stays readable. The panels, cards and player bar keep
-their colors: give `panel` and `surface` some transparency
-(`"#151A21CC"`) to let the picture show through them.
+their colors: lower `layout.panel_opacity` to let the picture show
+through the side panels and the player bar, and give `surface` some
+transparency (`"#151A21CC"`) for the cards.
 
 `icons` points at a folder of `.svg` files named like the app's icons;
 each replaces the one with its name, the rest stay as they are.
@@ -254,6 +259,10 @@ a 16 MB picture, an 8 MB font.
   the queue on the left. Hovering a window edge opens the panel on that
   side, and on small windows the header's drawer buttons follow.
 - `glow` is how strong the colors behind pages are; 0 turns them off.
+- `cover_backdrop` puts the playing song's blurred cover behind the
+  whole window, in place of the page glow and the background picture;
+  it is darkened (or lightened) as far as the text needs. Pair it with
+  `panel_opacity` so the cover shows through the panels too.
 - `density` changes the space around the window's main parts;
   `flush` has none, so panels meet edge to edge.
 
@@ -298,7 +307,7 @@ page (the mini player only follows `glide_ms`):
 
 | Key | What | Default |
 |---|---|---|
-| `size` | Text size, times the app's (0.5 to 2) | 1 |
+| `size` | Text size, times the app's (0.5 to 2.4) | 1 |
 | `active_scale` | Current line's size next to the others (1 to 1.6) | about 1.18 |
 | `weight`, `active_weight` | Font weight, 100 to 900 | 500, 700 |
 | `color`, `active_color` | Other lines, current line | the theme's `text` |

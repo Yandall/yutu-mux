@@ -138,6 +138,12 @@ pub struct Layout {
     /// Strength of the colors glowing behind pages (0: none, 1: the
     /// app's own).
     pub glow: f32,
+    /// Strength of the playing song's cover, blurred behind the whole
+    /// window (0: none).
+    pub cover_backdrop: f32,
+    /// How solid the sidebars and the player bar are (1: nothing shows
+    /// through).
+    pub panel_opacity: f32,
 }
 
 impl Default for Layout {
@@ -147,6 +153,8 @@ impl Default for Layout {
             library: LibrarySide::default(),
             density: Density::default(),
             glow: 1.0,
+            cover_backdrop: 0.0,
+            panel_opacity: 1.0,
         }
     }
 }
@@ -424,6 +432,7 @@ impl LyricsLook {
     /// Faintest a line may get: lyrics stay there to read and click.
     pub const MIN_OPACITY: f32 = 0.15;
     pub const MAX_BLUR: f32 = 6.0;
+    pub const MAX_SIZE: f32 = 2.4;
 }
 
 impl Default for LyricsLook {
@@ -453,7 +462,7 @@ pub(crate) fn parse_lyrics(
         };
         let min = LyricsLook::MIN_OPACITY;
         match key.as_str() {
-            "size" => look.size = num(0.5, 2.0).unwrap_or(look.size),
+            "size" => look.size = num(0.5, LyricsLook::MAX_SIZE).unwrap_or(look.size),
             "active_scale" => look.active_scale = num(1.0, 1.6).unwrap_or(look.active_scale),
             "weight" => look.weight = num(100.0, 900.0).map_or(look.weight, |n| n as u16),
             "active_weight" => {
@@ -711,10 +720,16 @@ pub(crate) fn parse_style(
         }
     }
     for (key, v) in layout.into_iter().flatten() {
-        if key == "glow" {
+        let strength = match key.as_str() {
+            "glow" => Some(&mut style.layout.glow),
+            "cover_backdrop" => Some(&mut style.layout.cover_backdrop),
+            "panel_opacity" => Some(&mut style.layout.panel_opacity),
+            _ => None,
+        };
+        if let Some(slot) = strength {
             match number(v) {
-                Some(n) => style.layout.glow = n.clamp(0.0, 1.0),
-                None => warnings.push("layout.glow must be a number from 0 to 1".into()),
+                Some(n) => *slot = n.clamp(0.0, 1.0),
+                None => warnings.push(format!("layout.{key} must be a number from 0 to 1")),
             }
             continue;
         }
@@ -934,7 +949,7 @@ mod tests {
         );
         let (look, font) = parse_lyrics(Some(&l), &mut w);
         assert_eq!(font, FontChoice::Files(vec!["L.otf".into()]));
-        assert_eq!((look.size, look.weight), (2.0, 600));
+        assert_eq!((look.size, look.weight), (LyricsLook::MAX_SIZE, 600));
         assert_eq!(look.sung_opacity, Some(0.0));
         assert_eq!(look.blur, LyricsLook::MAX_BLUR);
         assert_eq!(look.align, Some(LyricsAlign::Right));
@@ -948,10 +963,14 @@ mod tests {
     fn headings_glow_and_now_playing() {
         let mut w = Vec::new();
         let f = section(r#"{"heading_size": 9, "heading_weight": 700}"#);
-        let l = section(r#"{"glow": 0.2}"#);
+        let l = section(r#"{"glow": 0.2, "cover_backdrop": 0.6, "panel_opacity": 7}"#);
         let s = parse_style(None, Some(&f), None, Some(&l), None, &mut w);
         assert_eq!((s.headings.scale, s.headings.weight), (1.8, Some(700)));
         assert_eq!((s.layout.glow, s.font), (0.2, FontChoice::App));
+        assert_eq!(
+            (s.layout.cover_backdrop, s.layout.panel_opacity),
+            (0.6, 1.0)
+        );
         let n = section(r#"{"cover": 10, "info": false, "tabs": "Bottom", "backdrop": 0.3}"#);
         let np = parse_now_playing(Some(&n), &mut w);
         assert_eq!((np.cover, np.backdrop, np.info), (Some(160.0), 0.3, false));
@@ -974,6 +993,8 @@ mod tests {
                 library: LibrarySide::Right,
                 density: Density::Compact,
                 glow: 1.0,
+                cover_backdrop: 0.0,
+                panel_opacity: 1.0,
             }
         );
         let l = section(r#"{"density": "flush"}"#);

@@ -267,9 +267,19 @@ impl AppState {
         }
     }
 
-    /// The window background: the theme color, or the theme's picture
-    /// (cropped to fill) under a veil of the window color. A live
-    /// Windows backdrop replaces both with a light veil (`app_bg`).
+    /// The playing song's blurred cover, when the theme puts it behind
+    /// the whole window (`layout.cover_backdrop`).
+    pub(crate) fn window_cover(&self) -> Option<iced::widget::image::Handle> {
+        if tk().cover_backdrop <= 0.0 || live_backdrop().is_some() {
+            return None;
+        }
+        self.track_blur(self.queue.current()?)
+    }
+
+    /// The window background: the theme color, the playing song's cover
+    /// where the theme asks for it, or the theme's picture (cropped to
+    /// fill), under a veil of the window color. A live Windows backdrop
+    /// replaces them all with a light veil (`app_bg`).
     pub(crate) fn window_background(&self) -> iced::Element<'_, Message> {
         use iced::widget::{container, image, Space, Stack};
         use iced::Fill;
@@ -277,16 +287,28 @@ impl AppState {
             .style(app_bg)
             .width(Fill)
             .height(Fill);
-        let Some((_, handle)) = &self.theme_assets.background else {
-            return plain.into();
-        };
         if live_backdrop().is_some() {
             return plain.into();
         }
-        let dim = self.active_theme().style.images.background_dim;
+        let theme = self.active_theme();
+        let (picture, dim) = if let Some(cover) = self.window_cover() {
+            let strength = tk().cover_backdrop;
+            let tones = self.queue.current().and_then(|t| self.track_blur_tone(t));
+            let p = &theme.palette;
+            (
+                image(cover)
+                    .filter_method(image::FilterMethod::Linear)
+                    .opacity(strength),
+                backdrop_veil_floor(tones, p.text, p.window, strength).max(0.4),
+            )
+        } else if let Some((_, handle)) = &self.theme_assets.background {
+            (image(handle.clone()), theme.style.images.background_dim)
+        } else {
+            return plain.into();
+        };
         Stack::with_children(vec![
             plain.into(),
-            image(handle.clone())
+            picture
                 .content_fit(iced::ContentFit::Cover)
                 .width(Fill)
                 .height(Fill)

@@ -2981,10 +2981,13 @@ impl AppState {
             .on_press(Message::TogglePause)
             .interaction(iced::mouse::Interaction::Pointer)
             .into();
+        // Where the theme leaves the song text to the player bar,
+        // fullscreen (no bar) names the song in two small lines.
+        let quiet = self.np_two_col() && !tk().now_playing.info;
         let titles = column![
             title_with_explicit_badge(
                 &t.title,
-                24.0 * k,
+                if quiet { 17.0 } else { 24.0 } * k,
                 self.is_explicit(&t),
                 iced::alignment::Horizontal::Center,
             ),
@@ -2996,9 +2999,10 @@ impl AppState {
                 Message::OpenTrackArtist(t.id.clone()),
                 usize::MAX,
             )
-            .size(15.0 * k)
+            .size(if quiet { 14.0 } else { 15.0 } * k)
             .align_x(iced::alignment::Horizontal::Center),
             match t.album.as_deref() {
+                _ if quiet => iced::widget::Space::new().into(),
                 Some(album) => iced::Element::from(
                     linked_line(
                         album,
@@ -3012,7 +3016,7 @@ impl AppState {
                 None => text("Single").size(12.0 * k).color(tk().text_muted).into(),
             },
         ]
-        .spacing(8)
+        .spacing(if quiet { 4 } else { 8 })
         .align_x(iced::alignment::Horizontal::Center);
         let hero: iced::Element<'_, Message> =
             column![face, self.np_shows_info().then_some(titles)]
@@ -5416,8 +5420,9 @@ impl AppState {
         use iced::widget::{container, image, pin, Space, Stack};
         use iced::Fill;
         // A live Windows backdrop replaces the glow (its fade would end
-        // in a see-through color and leave the band's edge showing).
-        if live_backdrop().is_some() {
+        // in a see-through color and leave the band's edge showing), and
+        // so does the song's cover behind the whole window.
+        if live_backdrop().is_some() || self.window_cover().is_some() {
             return None;
         }
         let opacity = PAGE_BACKDROP_OPACITY * tk().glow;
@@ -5532,7 +5537,14 @@ impl AppState {
         })
         .width(Fill)
         .height(Fill);
-        let blur = self.queue.current().and_then(|t| self.track_blur(t));
+        // Fully open over the song's cover behind the whole window: the
+        // sheet stays clear, so the picture runs through with no edges.
+        let clear = self.drawer_anim > 0.98 && self.window_cover().is_some();
+        let blur = self
+            .queue
+            .current()
+            .and_then(|t| self.track_blur(t))
+            .filter(|_| !clear);
         // The app's own strength, or the theme's.
         let backdrop = tk().now_playing.backdrop;
         let has_glow = blur.is_some();
@@ -5581,17 +5593,17 @@ impl AppState {
             }
             None => Space::new().into(),
         };
-        let layers: Vec<iced::Element<'_, Message>> = vec![
+        let surface: iced::Element<'_, Message> = if clear {
+            Space::new().into()
+        } else {
             container(Space::new())
                 .style(np_sheet_bg(self.np_sheet_r(), self.np_chrome()))
                 .width(Fill)
                 .height(Fill)
-                .into(),
-            glow,
-            blobs,
-            veil,
-            content.into(),
-        ];
+                .into()
+        };
+        let layers: Vec<iced::Element<'_, Message>> =
+            vec![surface, glow, blobs, veil, content.into()];
         Stack::with_children(layers).width(Fill).height(Fill).into()
     }
 

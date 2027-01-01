@@ -66,6 +66,11 @@ pub(crate) struct Tokens {
     pub now_playing: yutu_core::theme_style::NowPlaying,
     /// Strength of the glow behind pages (`layout.glow`).
     pub glow: f32,
+    /// Strength of the song's cover behind the whole window
+    /// (`layout.cover_backdrop`).
+    pub cover_backdrop: f32,
+    /// How solid docked panels are (`layout.panel_opacity`).
+    pub panel_opacity: f32,
 }
 
 /// Theme color to iced color (const so the default tokens stay a const).
@@ -126,6 +131,8 @@ impl Tokens {
             },
             now_playing: yutu_core::theme_style::NowPlaying::DEFAULT,
             glow: 1.0,
+            cover_backdrop: 0.0,
+            panel_opacity: 1.0,
         }
     }
 
@@ -377,18 +384,22 @@ pub(crate) fn window_fill() -> iced::Color {
     })
 }
 
-/// The docked panel color, see-through over a live backdrop (floating
-/// panels, menus, dialogs and cards stay opaque).
-pub(crate) fn panel_fill() -> iced::Color {
-    live_backdrop().map_or(tk().panel, |b| tk().panel.scale_alpha(backdrop_alphas(b).1))
+/// How much of the docked panels' color shows: the theme's share, or
+/// what a live backdrop leaves.
+fn panel_alpha() -> f32 {
+    live_backdrop().map_or(tk().panel_opacity, |b| backdrop_alphas(b).1)
 }
 
-/// The player bar color, see-through like the docked panels over a
-/// live backdrop.
+/// The docked panel color, see-through over a live backdrop or where
+/// the theme says so (floating panels, menus, dialogs and cards stay
+/// opaque).
+pub(crate) fn panel_fill() -> iced::Color {
+    tk().panel.scale_alpha(panel_alpha())
+}
+
+/// The player bar color, see-through like the docked panels.
 pub(crate) fn player_bar_fill() -> iced::Color {
-    live_backdrop().map_or(tk().player_bar, |b| {
-        tk().player_bar.scale_alpha(backdrop_alphas(b).1)
-    })
+    tk().player_bar.scale_alpha(panel_alpha())
 }
 
 pub(crate) fn app_bg(_: &iced::Theme) -> iced::widget::container::Style {

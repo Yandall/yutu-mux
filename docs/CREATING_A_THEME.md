@@ -101,6 +101,8 @@ player = "top"       # player bar at the top ("bottom" is the default)
 library = "right"    # library panel on the right, queue on the left
 density = "compact"  # less space between parts: "flush", "compact",
                      # "normal" (default) or "roomy"
+cover_backdrop = 0.7 # the song's blurred cover behind the whole window
+panel_opacity = 0.4  # let it show through the panels and the player bar
 ```
 
 ## 7. Choose the player bar's controls

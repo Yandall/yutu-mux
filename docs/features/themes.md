@@ -101,7 +101,20 @@ Theme data, tokens, style sections, classic skins. Read before changing this are
   never guessed; a stylesheet with nothing usable is refused. A font
   set only on the lyrics stays a lyrics font. Every result starts from
   YouTube Music's own arrangement (bar groups, edge seek line, title
-  sizes), because that is the page those themes restyle.
+  sizes), and from the extension's own lyrics (Satoshi, 3rem), because
+  that is the page those themes restyle. Window-relative sizes are read
+  for a 1920x1080 window.
+- Fonts a theme only names come from Google Fonts or Fontshare
+  (`library_faces`, first three families).
+- **Cover behind the whole window** (`layout.cover_backdrop`,
+  `window_cover`): replaces the page glow and its lava, and a fully open
+  Now Playing sheet goes clear so the picture has no edges. The veil
+  keeps `BACKDROP_TEXT_CONTRAST`. Imports set it when the page or the
+  player bar lets the cover through.
+- To compare with a store screenshot: `YUTU_THEMES_OUT=<dir>` with
+  `live_store_themes_convert`, then `layout_snapshots` with
+  `YUTU_SNAPSHOT_THEME_DIR`, `YUTU_SNAPSHOT_THEME`,
+  `YUTU_SNAPSHOT_COVER=<picture>` and `YUTU_SNAPSHOT_AT=9`.
 - The extension is GPLv3: only its format is read. Never copy its code
   or ship its themes; tests use synthetic CSS.
 - Everything downloaded is untrusted: size caps, no redirects, assets

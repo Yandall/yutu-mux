@@ -45,7 +45,7 @@ pub(crate) struct Sheet {
     /// `$name` variables.
     scss: HashMap<String, String>,
     /// `--name` custom properties.
-    props: HashMap<String, String>,
+    pub(crate) props: HashMap<String, String>,
 }
 
 /// Split at top-level `sep` characters (not inside parentheses,
@@ -311,8 +311,8 @@ impl Parser<'_> {
         decls.push((name.to_ascii_lowercase(), value.to_string()));
     }
 
-    /// An `@if` test on variables set so far. Only `==` and `!=` are
-    /// understood; anything else counts as true.
+    /// An `@if` test on variables set so far: `==`, `!=` and plain
+    /// switches are understood; anything else counts as true.
     fn condition(&self, cond: &str) -> bool {
         let side = |s: &str| {
             let v = self.sheet.resolve(s).unwrap_or_default();
@@ -323,7 +323,12 @@ impl Parser<'_> {
         } else if let Some((a, b)) = cond.split_once("!=") {
             side(a) != side(b)
         } else {
-            true
+            // A switch on its own: `@if $name`, `@if not $name`.
+            let (off, name) = match cond.trim().strip_prefix("not ") {
+                Some(rest) => ("true", rest),
+                None => ("false", cond),
+            };
+            side(name) != off
         }
     }
 
@@ -1016,10 +1021,14 @@ pub(crate) fn background_color(value: &str) -> Option<Rgba> {
     walk(v, 0)
 }
 
+/// The window their themes are drawn for (most store screenshots).
+const WINDOW_W: f32 = 1920.0;
+const WINDOW_H: f32 = 1080.0;
+
 /// A length in pixels: `px`, `rem` / `em` (16px), `%` of a 48px round
 /// control, plain numbers, `calc()`, `min()`, `max()`, `clamp()` and
-/// Better Lyrics' `responsive()` (its first value). Sizes that depend
-/// on the window have no answer here.
+/// Better Lyrics' `responsive()`. Sizes that depend on the window are
+/// the ones of a [`WINDOW_W`] x [`WINDOW_H`] one.
 pub(crate) fn length(value: &str) -> Option<f32> {
     let v = length_at(value.trim(), 0)?;
     v.is_finite().then_some(v)
@@ -1032,7 +1041,17 @@ fn length_at(s: &str, depth: usize) -> Option<f32> {
     }
     let args = |name: &str| call(s, name).map(|a| split_top(a, |c| c == ','));
     if let Some(a) = args("responsive") {
-        return length_at(a.first()?, depth + 1);
+        // `size, 1400px size, ...`: the last step the window reaches.
+        let step = |p: &&str| {
+            let (at, size) = p.trim().split_once(char::is_whitespace)?;
+            let at = length_at(at, depth + 1).filter(|_| !at.starts_with('<'))?;
+            (at <= WINDOW_W).then(|| length_at(size, depth + 1))?
+        };
+        return a[1..]
+            .iter()
+            .rev()
+            .find_map(step)
+            .or_else(|| length_at(a.first()?, depth + 1));
     }
     if let Some(a) = args("clamp") {
         let (lo, mid, hi) = (
@@ -1089,6 +1108,11 @@ fn length_at(s: &str, depth: usize) -> Option<f32> {
         "" | "px" => n,
         "rem" | "em" => n * 16.0,
         "%" => n / 100.0 * 48.0,
+        "vw" | "dvw" | "svw" | "lvw" => n / 100.0 * WINDOW_W,
+        "vh" | "dvh" | "svh" | "lvh" => n / 100.0 * WINDOW_H,
+        // The lyrics panel, the box their sizes are asked for in.
+        "cqw" | "cqi" => n / 100.0 * WINDOW_W * 0.4,
+        "cqh" | "cqb" => n / 100.0 * WINDOW_H * 0.8,
         _ => return None,
     })
 }
@@ -1194,11 +1218,14 @@ mod tests {
         let s = parse(
             "$m: right;
              a { @if $m == left { color: red; } @else if $m == right { color: blue; } @else { color: green; } }
-             b { @if $m != left { color: pink; } @else { color: gold; } }",
+             b { @if $m != left { color: pink; } @else { color: gold; } }
+             $off: false;
+             c { @if $off { color: red; } @else { color: teal; } }
+             d { @if not $off { color: navy; } }",
         )
         .unwrap();
         let got: Vec<&str> = s.rules.iter().map(|r| r.decls[0].1.as_str()).collect();
-        assert_eq!(got, ["blue", "pink"]);
+        assert_eq!(got, ["blue", "pink", "teal", "navy"]);
     }
 
     #[test]
@@ -1250,12 +1277,15 @@ mod tests {
             ("12px", Some(12.0)),
             ("calc(3rem * 1.5)", Some(72.0)),
             ("calc(1rem + 4px - 2px)", Some(18.0)),
-            ("clamp(1rem, 5vw, 3rem)", Some(32.0)),
-            ("responsive(3rem, 1400px 4rem)", Some(48.0)),
+            ("clamp(1rem, 5vw, 3rem)", Some(48.0)),
+            ("responsive(3rem, 1400px 4rem)", Some(64.0)),
+            ("responsive(3rem, 2400px 4rem, <=1280px 2rem)", Some(48.0)),
+            ("clamp(22px, 6.4cqi, 48px)", Some(48.0)),
             ("max(1rem, 20px)", Some(20.0)),
             ("50%", Some(24.0)),
             ("1rem 2rem", Some(16.0)),
-            ("10vw", None),
+            ("10vw", Some(192.0)),
+            ("10zz", None),
             ("calc(1px / 0)", None),
         ] {
             assert_eq!(length(v), want, "{v}");

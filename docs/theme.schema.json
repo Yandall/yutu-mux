@@ -350,6 +350,18 @@
           "minimum": 0,
           "maximum": 1,
           "description": "Strength of the colors glowing behind pages."
+        },
+        "cover_backdrop": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Strength of the playing song's cover, blurred behind the whole window (0: none)."
+        },
+        "panel_opacity": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "How solid the side panels and the player bar are."
         }
       }
     },
@@ -462,7 +474,7 @@
         "size": {
           "type": "number",
           "minimum": 0.5,
-          "maximum": 2,
+          "maximum": 2.4,
           "description": "Text size, times the app's."
         },
         "active_scale": {

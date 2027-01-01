@@ -234,12 +234,15 @@ impl crate::AppState {
         if !(self.animations_enabled && self.main_focused) {
             return false;
         }
-        let page = self.drawer_anim < 1.0
+        // A cover behind the whole window holds still.
+        let still = self.window_cover().is_some();
+        let page = !still
+            && self.drawer_anim < 1.0
             && self.scroll_offsets.get("body").copied().unwrap_or(0.0)
                 < crate::layout::PAGE_BACKDROP_H
             && self.page_lava().is_some()
             && self.page_backdrop_handle().is_some();
-        let np = self.drawer_anim > 0.0 && self.np_lava().is_some();
+        let np = !still && self.drawer_anim > 0.0 && self.np_lava().is_some();
         page || np
     }
 

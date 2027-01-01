@@ -140,6 +140,8 @@ pub(crate) fn theme_tokens(theme: &Theme, art_accent: Option<Rgba>) -> Tokens {
         headings: theme.style.headings,
         now_playing: theme.style.now_playing,
         glow: theme.style.layout.glow,
+        cover_backdrop: theme.style.layout.cover_backdrop,
+        panel_opacity: theme.style.layout.panel_opacity,
         ..Tokens::from_palette(&palette, theme.base == Base::Light)
     }
 }

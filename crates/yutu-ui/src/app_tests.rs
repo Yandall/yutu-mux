@@ -10410,6 +10410,32 @@ fn window_has_a_minimum_size() {
 /// 8x8 ramp stored under `url`.
 fn fake_backdrop(s: &mut AppState, url: String) {
     let px = ART_BLUR_PX as usize;
+    // `YUTU_SNAPSHOT_COVER=cover.jpg`: a real picture, backdrop and
+    // cover.
+    if let Ok(path) = std::env::var("YUTU_SNAPSHOT_COVER") {
+        let img = image::open(&path).unwrap();
+        // Pixels, not a path: those are decoded on another thread.
+        let handle = iced::widget::image::Handle::from_rgba(
+            img.width(),
+            img.height(),
+            img.to_rgba8().into_raw(),
+        );
+        let thumb = s.queue.current().and_then(|t| t.thumbnail_url.clone());
+        for url in thumb.into_iter().chain([url.clone()]) {
+            s.artwork
+                .insert(url, (handle.clone(), std::time::Instant::now()));
+        }
+        let small = img.resize_exact(
+            ART_BLUR_PX,
+            ART_BLUR_PX,
+            image::imageops::FilterType::Triangle,
+        );
+        let _ = s.update(Message::ArtBlurReady {
+            url,
+            rgba: Some(small.to_rgba8().into_raw()),
+        });
+        return;
+    }
     let mut rgba = Vec::with_capacity(px * px * 4);
     for y in 0..px {
         for x in 0..px {
@@ -10619,7 +10645,12 @@ fn layout_snapshots() {
         "playlistloading",
         "volume",
     ];
+    // `YUTU_SNAPSHOT_WIDTHS=1280,1920`: these sizes only.
+    let widths = std::env::var("YUTU_SNAPSHOT_WIDTHS").unwrap_or_default();
     for (w, h) in sizes {
+        if !widths.is_empty() && !widths.split(',').any(|o| o == format!("{w}")) {
+            continue;
+        }
         for name in names {
             if !only.is_empty() && !only.split(',').any(|o| o == name) {
                 continue;
@@ -11283,7 +11314,12 @@ fn layout_snapshots() {
                             instrumental: false,
                         },
                     );
-                    s.position_secs = 25.0;
+                    // `YUTU_SNAPSHOT_AT=9`: another moment of the song
+                    // (the list stays at its top: early verses only).
+                    s.position_secs = std::env::var("YUTU_SNAPSHOT_AT")
+                        .ok()
+                        .and_then(|v| v.parse().ok())
+                        .unwrap_or(25.0);
                     // Opening Now Playing engages follow (the fade
                     // centers on the live verse).
                     s.lyrics_follow = true;
@@ -11714,7 +11750,18 @@ fn layout_snapshots() {
             {
                 s.scroll_offsets.insert("body", y);
             }
+            // A real cover shows on every surface, not only Now Playing.
+            if std::env::var_os("YUTU_SNAPSHOT_COVER").is_some() {
+                if let Some(url) = s.queue.current().and_then(|t| s.hero_art_for(t)) {
+                    fake_backdrop(&mut s, url);
+                }
+            }
             for _ in 0..80 {
+                let _ = s.update(Message::Animate);
+            }
+            // The line change glides in real time: let it arrive.
+            if std::env::var_os("YUTU_SNAPSHOT_AT").is_some() {
+                std::thread::sleep(std::time::Duration::from_millis(2100));
                 let _ = s.update(Message::Animate);
             }
             // Fullscreen caught halfway (the ticks above settle it).
@@ -18178,6 +18225,32 @@ fn startup_reads_the_saved_theme_font() {
     std::fs::write(dir.join("Mine.txt"), bundled).unwrap();
     assert!(startup_theme_font(&format!("file:{}", dir.join("Mine.txt").display())).is_none());
     assert!(startup_theme_font(&format!("file:{}", dir.join("gone.ttf").display())).is_none());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn theme_puts_the_song_cover_behind_the_window() {
+    let (mut s, dir) = styled_state("[layout]\ncover_backdrop = 0.6\npanel_opacity = 0.4\n", &[]);
+    assert!((panel_fill().a - tk().panel.a * 0.4).abs() < 0.001);
+    assert!((player_bar_fill().a - tk().player_bar.a * 0.4).abs() < 0.001);
+    // Nothing playing: the page glow stays.
+    assert!(s.window_cover().is_none());
+    assert!(s.page_backdrop_layer().is_some());
+    let mut t = mk_track("c1", "First", "A");
+    t.thumbnail_url = Some("https://example.invalid/window.jpg".into());
+    s.queue.restore(vec![t.clone()], Some(0));
+    let px = (ART_BLUR_PX * ART_BLUR_PX) as usize;
+    let _ = s.update(Message::ArtBlurReady {
+        url: s.hero_art_for(&t).unwrap(),
+        rgba: Some([30u8, 120, 200, 255].repeat(px)),
+    });
+    // The cover takes the whole window: no band, nothing drifting.
+    assert!(s.window_cover().is_some());
+    assert!(s.page_backdrop_layer().is_none());
+    assert!(!s.lava_running());
+    set_tokens(Tokens::DARK);
+    assert_eq!(panel_fill(), tk().panel);
+    assert!(s.window_cover().is_none());
     let _ = std::fs::remove_dir_all(&dir);
 }
 

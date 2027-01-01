@@ -28,15 +28,22 @@ pub const MAX_STYLE_BYTES: usize = css::MAX_CSS_BYTES;
 
 /// Hosts fonts and pictures may come from.
 #[cfg_attr(not(feature = "http"), allow(dead_code))]
-const ASSET_HOSTS: [&str; 4] = [
+const ASSET_HOSTS: [&str; 6] = [
     "fonts.googleapis.com",
     "fonts.gstatic.com",
     "cdn.jsdelivr.net",
     "raw.githubusercontent.com",
+    "api.fontshare.com",
+    "cdn.fontshare.com",
 ];
 
 /// The lyric size their stylesheets start from (`3rem`).
 const THEIR_LYRIC_PX: f32 = 48.0;
+/// The app's lyric size for it: their text takes about twice the share
+/// of a window the app's own does.
+const LYRIC_SIZE: f32 = 1.4;
+/// The font their lyrics use when a theme names none.
+const THEIR_LYRIC_FONT: &str = "Satoshi";
 /// The weight of every lyric line there.
 const THEIR_LYRIC_WEIGHT: f32 = 700.0;
 /// The line gap their stylesheets start from (em).
@@ -89,6 +96,13 @@ pub struct Draft {
     /// `[now_playing]` keys with their TOML values.
     now_playing: BTreeMap<&'static str, String>,
     player_on_top: bool,
+    /// Strength of the song's cover behind the whole page, and how
+    /// solid the panels over it are.
+    backdrop: Option<(f32, f32)>,
+    /// The bar runs song, playback buttons, the rest.
+    centered_bar: bool,
+    /// The seek bar sits with the playback buttons.
+    seek_inside: bool,
     /// The play button has a fill of its own.
     filled_play: bool,
     /// The song sits on a card in the player bar.
@@ -99,6 +113,8 @@ pub struct Draft {
     /// preference, no generic names.
     page_families: Vec<String>,
     lyric_families: Vec<String>,
+    /// The theme says which font its lyrics use.
+    own_lyric_font: bool,
     faces: Vec<Face>,
     /// Font stylesheets the theme imports.
     font_sheets: Vec<String>,
@@ -217,6 +233,62 @@ impl Reader {
         })
     }
 
+    /// What fills the page behind everything on Home and the other
+    /// pages (a generated box there): the song's cover, or a color.
+    fn page_fill(&self) -> Option<PageFill> {
+        const PAGES: [&str; 5] = [
+            "#browse-page",
+            "#layout",
+            "ytmusic-app-layout",
+            "ytmusic-app",
+            "body",
+        ];
+        let page_box = |s: &String| {
+            let s = s.to_ascii_lowercase();
+            let Some(of) = s.strip_suffix(":before").or(s.strip_suffix(":after")) else {
+                return false;
+            };
+            let of = of.trim_end_matches(':');
+            // The app's own switch for a cover behind every page.
+            let plain = of.replace("[blyrics-browse-background]", "");
+            !css::is_state(&plain)
+                && css::subject(of)
+                    .first()
+                    .is_some_and(|n| PAGES.contains(&n.as_str()))
+        };
+        let mut fill = None;
+        for (k, v) in self
+            .sheet
+            .rules
+            .iter()
+            .filter(|r| r.selectors.iter().any(page_box))
+            .flat_map(|r| &r.decls)
+        {
+            if !matches!(
+                k.as_str(),
+                "background" | "background-color" | "background-image"
+            ) {
+                continue;
+            }
+            if v.contains(COVER_VAR) {
+                fill = Some(PageFill::Cover);
+            } else if let Some(c) = self
+                .sheet
+                .resolve(v)
+                .and_then(|v| css::background_color(&v))
+                .filter(|c| c.a > 200)
+            {
+                fill = Some(PageFill::Color(c));
+            }
+        }
+        fill
+    }
+
+    /// Place of the first of these elements in a flex row (`order`).
+    fn order(&self, names: &[&str]) -> Option<f32> {
+        self.last(names, &["order"], |v| v.trim().parse().ok())
+    }
+
     /// Opacity of the cover blurred over the whole player page.
     fn backdrop_opacity(&self) -> Option<f32> {
         self.decls_where(|s| {
@@ -283,6 +355,21 @@ impl Reader {
             .filter(|(s, k, _)| s == section && k == prop)
             .find_map(|(_, _, v)| self.sheet.resolve(v))
     }
+}
+
+/// The cover of the playing song, in their stylesheets.
+const COVER_VAR: &str = "--blyrics-background-img";
+
+/// What a theme fills its pages with.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum PageFill {
+    Cover,
+    Color(Rgba),
+}
+
+/// How far a color is from grey (0 to 255).
+fn vivid(c: Rgba) -> u8 {
+    c.r.max(c.g).max(c.b) - c.r.min(c.g).min(c.b)
 }
 
 /// The picture of a `data:image/svg+xml` address, when it is a plain
@@ -424,7 +511,10 @@ fn faces(sheet: &Sheet) -> Vec<Face> {
                 .find(|(k, _)| k == key)
                 .and_then(|(_, v)| sheet.resolve(v))
         };
-        if get("font-style").is_some_and(|s| s != "normal") {
+        // Upright and of normal width only.
+        if get("font-style").is_some_and(|s| s != "normal")
+            || get("font-stretch").is_some_and(|s| !matches!(s.trim(), "normal" | "100%"))
+        {
             continue;
         }
         let Some(family) = get("font-family").and_then(|f| families(&f).into_iter().next()) else {
@@ -445,7 +535,10 @@ fn faces(sheet: &Sheet) -> Vec<Face> {
                 weight: get("font-weight")
                     .and_then(|w| weight(&w))
                     .map_or(400, |w| w as u16),
-                url,
+                url: match url.strip_prefix("//") {
+                    Some(rest) => format!("https://{rest}"),
+                    None => url,
+                },
             });
         }
     }
@@ -454,7 +547,12 @@ fn faces(sheet: &Sheet) -> Vec<Face> {
 
 /// Read a Better Lyrics stylesheet into a theme draft.
 pub fn convert(style: &str) -> Result<Draft, ConvertError> {
-    let sheet = css::parse(style).ok_or(ConvertError::TooLarge)?;
+    let mut sheet = css::parse(style).ok_or(ConvertError::TooLarge)?;
+    // Set by the extension: a fallback for other scripts.
+    sheet
+        .props
+        .entry("--noto-sans-universal".into())
+        .or_insert_with(|| "sans-serif".into());
     let r = Reader { sheet };
     let mut d = Draft::default();
     convert_colors(&r, &mut d);
@@ -475,6 +573,7 @@ pub fn convert(style: &str) -> Result<Draft, ConvertError> {
         .filter(|(k, _)| k == "font-family")
         .filter_map(|(_, v)| r.sheet.resolve(v).and_then(|v| family(&v)))
         .next_back();
+    let one_font = everywhere.is_some();
     d.page_families = everywhere
         .or_else(|| r.var(&["--ytmusic-standard-text-font-family"], family))
         .or_else(|| r.last(&["body", "html", "ytmusic-app", ":root"], &FONT, family))
@@ -485,6 +584,7 @@ pub fn convert(style: &str) -> Result<Draft, ConvertError> {
         .or_else(|| r.var(&["--blyrics-font-family"], family))
         .or_else(|| r.last(&[".blyrics-container", ".blyrics--line"], &FONT, family))
         .unwrap_or_default();
+    d.own_lyric_font = !d.lyric_families.is_empty() || one_font;
     d.faces = faces(&r.sheet);
     d.font_sheets = r.sheet.imports.clone();
 
@@ -517,6 +617,8 @@ pub fn convert(style: &str) -> Result<Draft, ConvertError> {
         && d.lyric_families.is_empty()
         && d.background.is_none()
         && !d.player_on_top
+        && !d.centered_bar
+        && d.backdrop.is_none()
         && !d.accent_from_art
     {
         return Err(ConvertError::Nothing);
@@ -543,6 +645,27 @@ fn convert_colors(r: &Reader, d: &mut Draft) {
         )
         .filter(|c| c.a > 0)
         .map(|c| over(c, PAGE));
+    let fill = r.page_fill();
+    const BAR: (&[&str], &[&str]) = (
+        &["--ytmusic-player-bar-background"],
+        &["ytmusic-player-bar", "#player-bar-background"],
+    );
+    let bar = r.surface(BAR.0, BAR.1);
+    let window = match fill {
+        Some(PageFill::Color(c)) => Some(over(c, PAGE)),
+        // A colored bar on a page nothing paints: the page is a picture
+        // the app cannot show, in the bar's color.
+        _ => window.or(bar
+            .filter(|c| c.a > 200 && vivid(*c) >= 24)
+            .map(|c| over(c, PAGE))),
+    };
+    // The song's cover behind every page, or showing through the bar.
+    let clear_bar = bar.is_some_and(|c| c.a < 128);
+    if fill == Some(PageFill::Cover) || (fill.is_none() && clear_bar) {
+        let strength = r.backdrop_opacity().unwrap_or(0.7).clamp(0.4, 1.0);
+        let solid = bar.map_or(0.5, |c| f32::from(c.a) / 255.0);
+        d.backdrop = Some((strength, solid.clamp(0.25, 0.6)));
+    }
     d.light = window.is_some_and(|w| w.luminance() > 0.4);
     let base = if d.light {
         Palette::LIGHT
@@ -559,11 +682,7 @@ fn convert_colors(r: &Reader, d: &mut Draft) {
             &["--yt-spec-brand-background-primary"][..],
             &["#guide-wrapper", "ytmusic-guide-renderer", "#side-panel"][..],
         ),
-        (
-            "player_bar",
-            &["--ytmusic-player-bar-background"],
-            &["ytmusic-player-bar", "#player-bar-background"],
-        ),
+        ("player_bar", BAR.0, BAR.1),
         (
             "surface",
             &[
@@ -659,7 +778,22 @@ fn convert_colors(r: &Reader, d: &mut Draft) {
                 opaque,
             )
         })
-        .map(|c| over(c, under));
+        // A faint accent is a shade of its color, not of the page.
+        .map(|c| Rgba { a: 255, ..c });
+    // A grey seek bar says little when the theme names its accent.
+    let accent = match accent {
+        Some(c) if vivid(c) < 24 => r
+            .sheet
+            .props
+            .keys()
+            .filter(|k| k.ends_with("-accent") || k.ends_with("-accent-color"))
+            .filter_map(|k| Some((k, r.var(&[k], opaque)?)))
+            .filter(|(_, c)| vivid(*c) >= 48)
+            .min_by_key(|(k, _)| *k)
+            .map(|(_, c)| Rgba { a: 255, ..c })
+            .or(accent),
+        _ => accent,
+    };
     if let Some(c) = accent {
         d.colors.insert("accent", c);
     }
@@ -720,11 +854,17 @@ fn convert_shape(r: &Reader, d: &mut Draft) {
         (
             "button",
             &[
-                "ytmusic-play-button-renderer",
-                "#play-pause-button",
                 "ytmusic-chip-cloud-chip-renderer",
                 ".ytmusic-chip-cloud-chip-renderer",
             ],
+            Shape::DEFAULT.button,
+        ),
+        // The player bar's buttons win over the chips, a play button's
+        // own shape over both.
+        ("button", &["yt-icon-button"], Shape::DEFAULT.button),
+        (
+            "button",
+            &["ytmusic-play-button-renderer", "#play-pause-button"],
             Shape::DEFAULT.button,
         ),
     ] {
@@ -767,6 +907,40 @@ fn convert_player_bar(r: &Reader, d: &mut Draft) {
         .is_some_and(|c| c.a > 0)
     };
     d.filled_play = painted(&["#play-pause-button"]);
+    if d.filled_play && !d.colors.contains_key("play_button") {
+        let under = d.colors.get("player_bar").copied().unwrap_or(PAGE);
+        let read = |props: &[&str]| {
+            r.last(&["#play-pause-button"], props, css::background_color)
+                .filter(|c| c.a > 0)
+                .map(|c| over(c, under))
+        };
+        if let Some(c) = read(&["background", "background-color"]) {
+            d.colors.insert("play_button", c);
+            if let Some(c) = read(&["color"]) {
+                d.colors.insert("on_play_button", c);
+            }
+        }
+    }
+    // Where the song and the playback buttons go: by flex order or by
+    // the areas of a grid.
+    const SONG: [&str; 3] = [
+        ".middle-controls",
+        ".thumbnail-image-wrapper",
+        ".content-info-wrapper",
+    ];
+    const BUTTONS: [&str; 3] = ["#left-controls", ".left-controls", ".left-controls-buttons"];
+    let area = |names: &[&str], words: &[&str]| {
+        r.last(names, &["grid-area", "grid-column"], |v| {
+            Some(words.iter().any(|w| v.contains(w)))
+        }) == Some(true)
+    };
+    let middle = ["middle", "center", "controls"];
+    let pinned = r.last(&BUTTONS, &["left"], |v| Some(v.trim() == "50%")) == Some(true);
+    d.centered_bar = area(&SONG[..1], &["start", "left", "info", "song"])
+        && area(&BUTTONS, &middle)
+        || r.order(&SONG)
+            .is_some_and(|song| pinned || r.order(&BUTTONS).is_some_and(|b| song < b));
+    d.seek_inside = d.centered_bar && area(&["#progress-bar"], &middle);
     d.song_card = painted(&[".middle-controls"]);
     for (class, icon) in [
         (".previous-button", "skip-back"),
@@ -788,7 +962,7 @@ fn convert_lyrics(r: &Reader, d: &mut Draft) {
         .and_then(|v| css::length(&v))
         .or_else(|| r.var(&["--blyrics-font-size"], css::length));
     if let Some(px) = size.filter(|px| *px > 0.0) {
-        lyrics.insert("size", num((px / THEIR_LYRIC_PX).clamp(0.6, 1.6)));
+        lyrics.insert("size", num(lyric_size(px)));
     }
 
     let plain = |v: &str| v.trim().parse::<f32>().ok().filter(|n| *n > 0.0);
@@ -915,6 +1089,12 @@ fn convert_lyrics(r: &Reader, d: &mut Draft) {
     }
 }
 
+/// The app's lyric size for one of theirs: bigger ones grow slower, so
+/// a few words still fit on a line.
+fn lyric_size(px: f32) -> f32 {
+    (LYRIC_SIZE * (px / THEIR_LYRIC_PX).powf(0.65)).clamp(0.9, 2.2)
+}
+
 /// A TOML string (names come from strangers: no quotes, no escapes, no
 /// line breaks).
 fn quoted(s: &str) -> String {
@@ -981,16 +1161,35 @@ impl Draft {
                     .collect(),
             );
             let mut layout = vec!["glow = 0.3".to_string()];
+            if let Some((strength, panels)) = self.backdrop {
+                layout.push(format!("cover_backdrop = {strength:.2}"));
+                layout.push(format!("panel_opacity = {panels:.2}"));
+            }
             if self.player_on_top {
                 layout.push("player = \"top\"".into());
             }
             section("layout", layout);
-            let mut bar = vec![
-                "left = [\"prev\", \"play\", \"next\", \"time\"]".to_string(),
-                "center = [\"art\", \"title\", \"like\"]".into(),
-                "right = [\"volume\", \"repeat\", \"shuffle\", \"lyrics\"]".into(),
-                "seek = \"edge\"".into(),
-            ];
+            let groups = match (self.centered_bar, self.seek_inside) {
+                (true, true) => [
+                    r#"left = ["art", "title", "like"]"#,
+                    r#"center = ["shuffle", "prev", "play", "next", "repeat"]"#,
+                    r#"right = ["volume", "lyrics"]"#,
+                    r#"seek = "center""#,
+                ],
+                (true, false) => [
+                    r#"left = ["art", "title", "like"]"#,
+                    r#"center = ["shuffle", "prev", "play", "next", "repeat"]"#,
+                    r#"right = ["time", "volume", "lyrics"]"#,
+                    r#"seek = "edge""#,
+                ],
+                _ => [
+                    r#"left = ["prev", "play", "next", "time"]"#,
+                    r#"center = ["art", "title", "like"]"#,
+                    r#"right = ["volume", "repeat", "shuffle", "lyrics"]"#,
+                    r#"seek = "edge""#,
+                ],
+            };
+            let mut bar: Vec<String> = groups.map(str::to_string).into();
             if !self.filled_play {
                 bar.push("play = \"plain\"".into());
             }
@@ -1017,7 +1216,12 @@ impl Draft {
         };
         // Resolve once, then write the values the readability rules
         // settled on, so the file loads without warnings.
-        let first = write(&self.colors, &self.lyrics);
+        let mut lyrics = self.lyrics.clone();
+        // What a theme leaves alone is the extension's own look.
+        for (key, v) in [("size", LYRIC_SIZE), ("active_scale", 1.05)] {
+            lyrics.entry(key).or_insert_with(|| format!("{v:?}"));
+        }
+        let first = write(&self.colors, &lyrics);
         let Ok(t) = theme::parse("draft", &first, Format::Toml) else {
             return first;
         };
@@ -1026,7 +1230,6 @@ impl Draft {
             .iter()
             .map(|(k, v)| (*k, t.palette.get(k).unwrap_or(*v)))
             .collect();
-        let mut lyrics = self.lyrics.clone();
         for (key, c) in [
             ("color", t.style.lyrics.color),
             ("active_color", t.style.lyrics.active_color),
@@ -1380,23 +1583,37 @@ pub(crate) mod http {
         let client = client()?;
         let mut files;
         let faces = fetch_faces(&client, &draft).await;
+        let their_font = [THEIR_LYRIC_FONT.to_string()];
+        let lyric_families: &[String] = if draft.own_lyric_font {
+            &draft.lyric_families
+        } else {
+            &their_font
+        };
         let mut found = Found::default();
         let page_family;
-        (page_family, found.font, files) =
-            fetch_font(&client, &faces, &draft.page_families, &id, &installed).await;
+        (page_family, found.font, files) = fetch_font(
+            &client,
+            &faces,
+            &draft.page_families,
+            &WEIGHTS,
+            &id,
+            &installed,
+        )
+        .await;
         // Lyrics in the page's font need no font of their own.
         let same = |f: &String| {
             page_family
                 .as_deref()
                 .is_some_and(|p| p.eq_ignore_ascii_case(f))
         };
-        if !draft.lyric_families.first().is_some_and(same)
-            && draft.lyric_families != draft.page_families
-        {
+        if !lyric_families.first().is_some_and(same) && lyric_families != draft.page_families {
+            let mut weights: Vec<u16> = draft.lyric_weights.values().copied().collect();
+            weights.push(WEIGHTS[0]);
             let (_, font, more) = fetch_font(
                 &client,
                 &faces,
-                &draft.lyric_families,
+                lyric_families,
+                &weights,
                 &format!("{id}-lyrics"),
                 &installed,
             )
@@ -1448,16 +1665,46 @@ pub(crate) mod http {
         found
     }
 
+    /// The files of a font the theme only names, from the free font
+    /// libraries: on its web page it is simply installed.
+    async fn library_faces(client: &reqwest::Client, family: &str) -> Vec<Face> {
+        let plain = |c: char| c.is_ascii_alphanumeric() || c == ' ';
+        if family.is_empty() || family.len() > 60 || !family.chars().all(plain) {
+            return Vec::new();
+        }
+        let google = family.replace(' ', "+");
+        let share = family.to_ascii_lowercase().replace(' ', "-");
+        for url in [
+            format!("https://fonts.googleapis.com/css2?family={google}:wght@400;500;700"),
+            format!("https://api.fontshare.com/v2/css?f[]={share}@400,500,700,900"),
+        ] {
+            let Ok(Some(sheet)) = get(client, &url, MAX_FONT_SHEET_BYTES).await else {
+                continue;
+            };
+            let mut found: Vec<Face> = css::parse(&utf8(sheet)).iter().flat_map(faces).collect();
+            found.retain(|f| f.family.eq_ignore_ascii_case(family) && asset_allowed(&f.url));
+            if !found.is_empty() {
+                return found;
+            }
+        }
+        Vec::new()
+    }
+
+    /// Families of a list looked up by name: the ones after are only
+    /// stand-ins for them.
+    const LOOKED_UP: usize = 3;
+
     /// The first of `families` that can be had: its files (named after
     /// `stem`), or the installed font. Names the family first.
     async fn fetch_font(
         client: &reqwest::Client,
         faces: &[Face],
         families: &[String],
+        weights: &[u16],
         stem: &str,
         installed: &[String],
     ) -> (Option<String>, FontChoice, Vec<AssetFile>) {
-        for family in families {
+        for (i, family) in families.iter().enumerate() {
             if installed.iter().any(|i| i.eq_ignore_ascii_case(family)) {
                 return (
                     Some(family.clone()),
@@ -1466,7 +1713,12 @@ pub(crate) mod http {
                 );
             }
             let mut files: Vec<AssetFile> = Vec::new();
-            for face in pick_faces(faces, family) {
+            let mut picked: Vec<Face> = pick_faces(faces, family, weights);
+            if picked.is_empty() && i < LOOKED_UP {
+                let looked_up = library_faces(client, family).await;
+                picked = pick_faces(&looked_up, family, weights);
+            }
+            for face in picked {
                 let Ok(Some(bytes)) = get(client, &face.url, MAX_FONT_BYTES as usize).await else {
                     continue;
                 };
@@ -1490,17 +1742,17 @@ pub(crate) mod http {
         (None, FontChoice::App, Vec::new())
     }
 
-    /// The face nearest to each of [`WEIGHTS`], each once.
-    fn pick_faces<'a>(faces: &'a [Face], family: &str) -> Vec<&'a Face> {
-        let mut out: Vec<&Face> = Vec::new();
-        for want in WEIGHTS {
+    /// The face nearest to each of `weights`, each once.
+    fn pick_faces(faces: &[Face], family: &str, weights: &[u16]) -> Vec<Face> {
+        let mut out: Vec<Face> = Vec::new();
+        for want in weights {
             let best = faces
                 .iter()
                 .filter(|f| f.family.eq_ignore_ascii_case(family))
-                .min_by_key(|f| f.weight.abs_diff(want));
+                .min_by_key(|f| f.weight.abs_diff(*want));
             if let Some(f) = best {
                 if out.iter().all(|o| o.weight != f.weight) {
-                    out.push(f);
+                    out.push(f.clone());
                 }
             }
         }
@@ -1535,7 +1787,10 @@ pub(crate) mod http {
                 url: String::new(),
             };
             let all = [face(300, "A"), face(600, "A"), face(400, "B")];
-            let got: Vec<u16> = pick_faces(&all, "a").iter().map(|f| f.weight).collect();
+            let got: Vec<u16> = pick_faces(&all, "a", &WEIGHTS)
+                .iter()
+                .map(|f| f.weight)
+                .collect();
             assert_eq!(got, [300, 600]);
         }
 
@@ -1622,7 +1877,7 @@ mod tests {
              .blyrics-container { text-align: center; }",
         );
         let l = t.style.lyrics;
-        assert_eq!((l.size, l.weight, l.active_weight), (1.1, 600, 600));
+        assert_eq!((l.size, l.weight, l.active_weight), (1.49, 600, 600));
         assert_eq!(l.active_color, Rgba::parse("#FFCC99"));
         assert_eq!(l.color, None, "the same color, only fainter");
         assert_eq!((l.opacity, l.rest_opacity), (0.35, 0.3));
@@ -1644,7 +1899,7 @@ mod tests {
              }",
         );
         let l = t.style.lyrics;
-        assert_eq!(l.size, 1.0);
+        assert_eq!(l.size, 1.69);
         assert_eq!(l.active_color, Rgba::parse("#FFB9A4"));
         assert_eq!(l.color, Rgba::parse("#D6BEC6"));
         assert_eq!((l.opacity, l.far_opacity), (0.8, 0.35));
@@ -1678,6 +1933,17 @@ mod tests {
         assert_eq!(d.lyric_families, ["Mine", "Inter"]);
         assert_eq!(d.faces.len(), 1);
         assert_eq!(d.faces[0].weight, 700);
+        assert!(d.own_lyric_font);
+        // The extension's own variable, and a wide cut left out.
+        let wide = convert(
+            r#"@font-face { font-family: "G"; font-stretch: expanded; src: url(//cdn.fontshare.com/g.ttf); }
+               @font-face { font-family: "G"; font-stretch: normal; src: url(//cdn.fontshare.com/h.ttf); }
+               * { font-family: "G", var(--noto-sans-universal), sans-serif; }"#,
+        )
+        .unwrap();
+        assert_eq!(wide.page_families, ["G"]);
+        let urls: Vec<&str> = wide.faces.iter().map(|f| f.url.as_str()).collect();
+        assert_eq!(urls, ["https://cdn.fontshare.com/h.ttf"]);
         assert!(d.faces[0].url.ends_with("c.otf"));
         let found = Found {
             font: FontChoice::Family("Inter".into()),
@@ -1703,6 +1969,11 @@ mod tests {
         assert!(s.player_bar.plain_play && !s.player_bar.song_card);
         assert_eq!(s.headings.weight, Some(700));
         assert!(!s.now_playing.info);
+        assert_eq!((s.lyrics.size, s.lyrics.active_scale), (1.4, 1.05));
+        assert_eq!(
+            (s.layout.cover_backdrop, s.layout.panel_opacity),
+            (0.0, 1.0)
+        );
         assert_eq!(s.now_playing.tabs, TabsPos::Top);
         assert_eq!(s.font, FontChoice::App);
         // The page's file with a card picture still loads.
@@ -1747,6 +2018,74 @@ mod tests {
         assert!(s.player_bar.song_card && !s.player_bar.plain_play);
         assert_eq!(s.lyrics.sung_opacity, Some(0.0));
         assert_eq!(s.lyrics.blur, 1.2);
+    }
+
+    #[test]
+    fn the_cover_behind_every_page() {
+        let t = load(
+            "#browse-page::before, ytmusic-player-page::before { background: var(--blyrics-background-img) !important; opacity: 0.6; }
+             ytmusic-player-bar { background: rgba(0, 0, 0, 0.3); }",
+        );
+        assert_eq!(t.style.layout.cover_backdrop, 0.6);
+        assert!((t.style.layout.panel_opacity - 0.3).abs() < 0.01);
+        // A clear bar lets the player page's own cover through.
+        let t = load(
+            "ytmusic-player-bar { background: transparent; } #thumbnail { border-radius: 2px; }",
+        );
+        assert_eq!(t.style.layout.cover_backdrop, 0.7);
+        // A color painted over it later wins.
+        let t = load(
+            "#browse-page::before { background: var(--blyrics-background-img); }
+             #browse-page::before { background: #f7bfd8 !important; }",
+        );
+        assert_eq!(t.style.layout.cover_backdrop, 0.0);
+        assert_eq!(t.palette.window.to_hex(), "#F7BFD8");
+        assert_eq!(t.base, Base::Light);
+        // One passing state is not the page.
+        let t = load(
+            "#layout[player-ui-state=\"MINIPLAYER\"]::before { background: var(--blyrics-background-img); }
+             #thumbnail { border-radius: 2px; }",
+        );
+        assert_eq!(t.style.layout.cover_backdrop, 0.0);
+    }
+
+    #[test]
+    fn playback_buttons_in_the_middle() {
+        use crate::theme_style::{BarItem::*, SeekPos};
+        let order = ".middle-controls.ytmusic-player-bar { order: 1; } #left-controls { order: 2; }
+             #play-pause-button { background: #ffffff; color: #000; border-radius: 50%; }
+             .ytmusic-chip-cloud-chip-renderer { border-radius: 2px; }";
+        let t = load(order);
+        let s = &t.style;
+        assert_eq!(s.player_bar.left, [Art, Title, Like]);
+        assert_eq!(s.player_bar.center, [Shuffle, Prev, Play, Next, Repeat]);
+        assert_eq!(s.player_bar.seek, SeekPos::Edge);
+        assert!(!s.player_bar.plain_play);
+        assert_eq!(s.shape.button, 20.0);
+        assert_eq!(t.palette.play_button, Rgba::WHITE);
+        assert_eq!(
+            load(&order.replace("order: 2", "order: 0"))
+                .style
+                .player_bar
+                .center,
+            [Art, Title, Like]
+        );
+        let t = load(
+            ".left-controls { grid-area: middlebutton !important; } .middle-controls { grid-area: start; }
+             #progress-bar { grid-area: middle !important; }",
+        );
+        assert_eq!(t.style.player_bar.seek, SeekPos::Center);
+        assert_eq!(t.style.player_bar.right, [Volume, Lyrics]);
+    }
+
+    #[test]
+    fn a_grey_seek_bar_gives_way_to_a_named_accent() {
+        let t = load(
+            ":root { --x-accent: light-dark(#007aff, #5ac8f5); --paper-slider-active-color: #ffffffdd; }",
+        );
+        assert_eq!(t.palette.accent.to_hex(), "#5AC8F5");
+        let t = load(":root { --paper-slider-active-color: #ffffff80; }");
+        assert_eq!(t.palette.accent, Rgba::WHITE);
     }
 
     #[test]
