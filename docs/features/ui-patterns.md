@@ -66,6 +66,25 @@ Design rules for new UI: `ui-design.md`.
   its own scrollbar. The strip id names page and shelf: iced keeps scroll offsets by
   position, so `Keyed` drops them when the id changes.
 
+## Selecting text
+
+- Alt held alone + drag selects any text in a window, Ctrl+C (Cmd+C)
+  copies it (`select_text.rs`, wrapped around every window in
+  `view_for`). The press never reaches the widget under it. The
+  selection outlives Alt; a plain press or Esc drops it, as does its
+  text leaving the screen.
+- It spans neighboring texts (lyrics lines) but stays in the scroll
+  area it started in. Texts side by side join with a space, others with
+  a line break. It copies what is shown, so a title cut with "…" copies
+  cut.
+- Rich text goes through `RichLine`, never iced's `rich_text` (which
+  reports no text in 0.14, so it could not be selected).
+- A new card or panel that floats over other text takes the `COVER`
+  container id (`click_shield` already does), or the text under it
+  could be picked through it.
+- Out of reach: overlays (dropdown menus, tooltips) and canvas text (EQ
+  labels, Winamp skins). Text inputs keep their own selection.
+
 ## Iced 0.14 notes
 
 - Right-click: `mouse_area.on_right_press` + cursor tracking + frozen menu

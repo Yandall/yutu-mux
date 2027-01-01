@@ -13,6 +13,7 @@ mod reload;
 mod reveal;
 mod row_button;
 mod seek_bar;
+mod select_text;
 mod volume_popup;
 
 pub use i18n::Language;
