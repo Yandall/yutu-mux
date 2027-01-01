@@ -70,10 +70,12 @@ pub(crate) fn refresh_due(
 
 /// Places a context menu card at the cursor (`menu_anchor`: below,
 /// else above, else shifted on screen, from the card's measured size).
-/// The card scrolls only when it is taller than the window.
+/// The card scrolls only when it is taller than the window. `anim` is
+/// how far it has opened (`AppState::menu_anim`, eased out here).
 pub(crate) fn place_menu<'a>(
     menu: iced::Element<'a, Message>,
     cursor: Option<iced::Point>,
+    anim: f32,
 ) -> iced::Element<'a, Message> {
     use iced::widget::scrollable;
     let at = cursor.unwrap_or(iced::Point::new(200.0, 150.0));
@@ -82,6 +84,7 @@ pub(crate) fn place_menu<'a>(
             .direction(scrollable::Direction::Vertical(slim_bar()))
             .height(iced::Length::Shrink),
         at,
+        1.0 - (1.0 - anim.clamp(0.0, 1.0)).powi(3),
     )
     .into()
 }

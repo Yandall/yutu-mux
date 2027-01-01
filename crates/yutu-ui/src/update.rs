@@ -2346,6 +2346,7 @@ impl AppState {
                     self.search_expand = self.search_expand_target();
                     self.pl_search_expand = self.pl_search_expand_target();
                     self.modal_anim = self.modal_target();
+                    self.menu_anim = 1.0;
                     self.step_settings_dim(None);
                     self.drag_gap = self.drag_gap_target();
                     for (_, o) in self.scroll_hint.values_mut() {
@@ -2385,6 +2386,7 @@ impl AppState {
                         search_step,
                     );
                     self.modal_anim = ease_toward(self.modal_anim, self.modal_target(), unit_step);
+                    self.menu_anim = ease_toward(self.menu_anim, 1.0, unit_step);
                     self.step_settings_dim(Some(unit_step));
                     self.drag_gap = ease_toward(self.drag_gap, self.drag_gap_target(), unit_step);
                     self.step_video_drawers(true);

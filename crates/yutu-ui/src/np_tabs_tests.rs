@@ -367,6 +367,7 @@ fn clicks_on_blank_menu_areas_keep_menus_open() {
     s.cursor = Some(iced::Point::new(300.0, 200.0));
     let _ = s.update(Message::OpenContext(SONG.into()));
     assert!(s.context_menu.is_some());
+    s.menu_anim = 1.0;
     let click_at = |at: iced::Point| -> Vec<Message> {
         let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), SIZE, s.view());
         sim.point_at(at);

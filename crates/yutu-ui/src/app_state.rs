@@ -342,6 +342,9 @@ pub struct AppState {
     /// Cursor position frozen when the menu opened (the menu must not
     /// chase the mouse while the user aims at it).
     pub(crate) menu_at: Option<iced::Point>,
+    /// How far the context menu has unrolled, 0..1 (1 at rest and with
+    /// animations off).
+    pub(crate) menu_anim: f32,
     /// Last cursor position (window coords: anchors the context menu).
     pub(crate) cursor: Option<iced::Point>,
     /// Last window size (clamps the context menu on screen).

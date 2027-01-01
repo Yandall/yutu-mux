@@ -6,7 +6,8 @@
 //! small for the card plus margins gives it up) and scrolls (its own
 //! scrollable) when it is taller than the window minus the margins. A
 //! soft drop shadow is drawn beneath it (outside the scrollable, which
-//! would clip it).
+//! would clip it). While it opens it unrolls from the cursor: the card
+//! keeps its final place and only a growing part of it shows.
 
 // A menu keeps this width even when the margins would squeeze it (it
 // gives up the side margins first on a very narrow window).
@@ -16,7 +17,7 @@ use iced::advanced::mouse;
 use iced::advanced::overlay;
 use iced::advanced::renderer;
 use iced::advanced::widget::{self, Tree};
-use iced::advanced::{Clipboard, Shell};
+use iced::advanced::{Clipboard, Renderer as _, Shell};
 use iced::{Element, Event, Length, Point, Rectangle, Size, Vector};
 
 /// Gap kept between a menu and the window edges when there is room.
@@ -51,15 +52,59 @@ pub(crate) fn menu_origin(at: Point, menu: Size, slot: Size) -> Point {
 pub struct Anchored<'a, Message> {
     content: Element<'a, Message>,
     at: Point,
+    open: f32,
 }
 
 pub fn anchored<'a, Message>(
     content: impl Into<Element<'a, Message>>,
     at: Point,
+    open: f32,
 ) -> Anchored<'a, Message> {
     Anchored {
         content: content.into(),
         at,
+        open,
+    }
+}
+
+/// The part of a menu card at `menu` shown at `open` (0..=1): it grows
+/// down from the top edge, or up from the bottom edge when the card
+/// sits above the cursor.
+pub(crate) fn unrolled(menu: Rectangle, at: Point, open: f32) -> Rectangle {
+    let height = menu.height * open.clamp(0.0, 1.0);
+    let above = menu.y < at.y && menu.y + menu.height <= at.y + 0.5;
+    Rectangle {
+        y: if above {
+            menu.y + menu.height - height
+        } else {
+            menu.y
+        },
+        height,
+        ..menu
+    }
+}
+
+impl<Message> Anchored<'_, Message> {
+    /// Shown part of the card, in window coordinates (`slot` is the
+    /// widget's own layout, `at` is relative to it).
+    fn shown(&self, slot: Layout<'_>, child: Layout<'_>) -> Rectangle {
+        let origin = slot.position();
+        let at = Point::new(origin.x + self.at.x, origin.y + self.at.y);
+        unrolled(child.bounds(), at, self.open)
+    }
+
+    /// The cursor only reaches the card over its shown part.
+    fn cursor_in(
+        &self,
+        slot: Layout<'_>,
+        child: Layout<'_>,
+        cursor: mouse::Cursor,
+    ) -> mouse::Cursor {
+        if self.open >= 1.0 || cursor.is_over(self.shown(slot, child)) {
+            cursor
+        } else {
+            mouse::Cursor::Unavailable
+        }
     }
 }
 
@@ -104,7 +149,27 @@ where
         viewport: &Rectangle,
     ) {
         if let Some(child) = layout.children().next() {
-            crate::theme::draw_menu_shadow(renderer, child.bounds());
+            let shown = self.shown(layout, child);
+            if self.open < 1.0 {
+                let Some(clip) = shown.intersection(viewport) else {
+                    return;
+                };
+                crate::theme::draw_menu_shadow(renderer, shown);
+                let cursor = self.cursor_in(layout, child, cursor);
+                renderer.with_layer(clip, |renderer| {
+                    self.content.as_widget().draw(
+                        &tree.children[0],
+                        renderer,
+                        theme,
+                        style,
+                        child,
+                        cursor,
+                        &clip,
+                    );
+                });
+                return;
+            }
+            crate::theme::draw_menu_shadow(renderer, shown);
             self.content.as_widget().draw(
                 &tree.children[0],
                 renderer,
@@ -151,6 +216,7 @@ where
         viewport: &Rectangle,
     ) {
         if let Some(child) = layout.children().next() {
+            let cursor = self.cursor_in(layout, child, cursor);
             self.content.as_widget_mut().update(
                 &mut tree.children[0],
                 event,
@@ -176,6 +242,7 @@ where
             .children()
             .next()
             .map(|child| {
+                let cursor = self.cursor_in(layout, child, cursor);
                 self.content.as_widget().mouse_interaction(
                     &tree.children[0],
                     child,

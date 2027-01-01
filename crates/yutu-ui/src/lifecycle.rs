@@ -175,6 +175,7 @@ impl AppState {
             sort_menu: None,
             coll_menu: None,
             menu_at: None,
+            menu_anim: 1.0,
             cursor: None,
             window: None,
             sidebar_pinned: true,
