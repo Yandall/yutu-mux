@@ -4,8 +4,8 @@
 
 ### Changed
 
-- Right-click menus unroll open from the cursor (instant with
-  animations off).
+- Right-click menus unroll open from the cursor, instant with
+  animations off (#281).
 
 ## 0.4.5 - 2026-12-31
 
