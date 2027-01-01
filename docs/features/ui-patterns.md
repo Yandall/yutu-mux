@@ -76,7 +76,9 @@ Design rules for new UI: `ui-design.md`.
   opens the menu above the popup; dismissing the menu keeps the popup,
   picking an action closes both.
 - Context menu placement: cursor-anchored, clamped on screen, frozen on
-  open. Menu and dialog cards go through `click_shield` so blank card
+  open. It unrolls from the cursor on every open (`menu_anim`: down, or
+  up when the card sits above), instant with animations off. Menu and
+  dialog cards go through `click_shield` so blank card
   areas never reach the dismiss scrim; song menus never offer Play now
   for the song already playing. Their header is `menu_header`: the
   title takes two lines at most, then "…".

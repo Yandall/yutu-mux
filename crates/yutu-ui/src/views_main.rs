@@ -4789,7 +4789,7 @@ impl AppState {
                         .interaction(iced::mouse::Interaction::Idle)
                         .into();
                 // Cursor-anchored placement (clamped on screen), YTM-style.
-                let placed = place_menu(click_shield(menu), self.menu_at);
+                let placed = place_menu(click_shield(menu), self.menu_at, self.menu_anim);
                 layers.push(scrim);
                 layers.push(placed);
             }
@@ -4911,7 +4911,7 @@ impl AppState {
                         .on_exit(Message::ClearHovers)
                         .interaction(iced::mouse::Interaction::Idle)
                         .into();
-                let pl_placed = place_menu(click_shield(pl_menu), self.menu_at);
+                let pl_placed = place_menu(click_shield(pl_menu), self.menu_at, self.menu_anim);
                 layers.push(pl_scrim);
                 layers.push(pl_placed);
             }
@@ -5150,7 +5150,7 @@ impl AppState {
                         .on_exit(Message::ClearHovers)
                         .interaction(iced::mouse::Interaction::Idle)
                         .into();
-                let coll_placed = place_menu(click_shield(coll_menu), self.menu_at);
+                let coll_placed = place_menu(click_shield(coll_menu), self.menu_at, self.menu_anim);
                 layers.push(coll_scrim);
                 layers.push(coll_placed);
             }

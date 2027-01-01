@@ -1187,9 +1187,15 @@ impl AppState {
             .into()
     }
 
+    /// Freeze the cursor as the menu's anchor and start its unroll.
+    fn anchor_menu(&mut self) {
+        self.menu_at = self.cursor;
+        self.menu_anim = if self.animations_enabled { 0.0 } else { 1.0 };
+    }
+
     /// Open the context menu, freezing the cursor so the menu stays put.
     pub(crate) fn open_menu(&mut self, id: String) {
-        self.menu_at = self.cursor;
+        self.anchor_menu();
         self.context_menu = Some(id);
         self.context_entry = None;
         self.pl_menu = None;
@@ -1304,6 +1310,7 @@ impl AppState {
             || self.lyrics_gliding()
             || self.verse_gliding()
             || self.modal_animating()
+            || self.menu_anim < 1.0
             || self.settings_dim_animating()
             || self.accent_glide.is_some()
             || self.drag_edge_velocity().is_some()
@@ -1478,6 +1485,7 @@ impl AppState {
         self.context_menu = None;
         self.context_entry = None;
         self.menu_at = None;
+        self.menu_anim = 1.0;
         self.pl_menu = None;
         self.sort_menu = None;
         self.coll_menu = None;
@@ -1508,7 +1516,7 @@ impl AppState {
 
     /// Open the playlist menu, freezing the cursor like the track menu.
     pub(crate) fn open_pl_menu(&mut self, id: String) {
-        self.menu_at = self.cursor;
+        self.anchor_menu();
         self.pl_menu = Some(id);
         self.sort_menu = None;
         self.context_menu = None;
@@ -1701,7 +1709,7 @@ impl AppState {
     /// Open the search collection menu, same frozen anchor (only one
     /// menu kind is ever open).
     pub(crate) fn open_coll_menu(&mut self, menu: CollectionMenu) {
-        self.menu_at = self.cursor;
+        self.anchor_menu();
         self.coll_menu = Some(menu);
         self.context_menu = None;
         self.pl_menu = None;

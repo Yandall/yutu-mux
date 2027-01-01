@@ -75,6 +75,7 @@ fn land_credits(s: &mut AppState) {
 fn song_menu_offers_song_info() {
     let mut s = with_song();
     let _ = s.update(Message::OpenContext("BSTsnWoslP4".into()));
+    s.menu_anim = 1.0;
     let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), SIZE, s.view());
     let _ = sim.click("Song info");
     let msgs: Vec<Message> = sim.into_messages().collect();
@@ -301,6 +302,7 @@ fn album_info_shows_release_and_notes() {
 fn album_menu_offers_album_info() {
     let mut s = album_state();
     let _ = s.update(Message::OpenAlbumMenu("MPREb_eEpQf8QskKl".into()));
+    s.menu_anim = 1.0;
     let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), SIZE, s.view());
     let _ = sim.click("Album info");
     let msgs: Vec<Message> = sim.into_messages().collect();
@@ -351,6 +353,7 @@ fn artist_info_shows_audience_and_biography() {
 fn artist_menu_offers_artist_info() {
     let mut s = artist_state();
     let _ = s.update(Message::OpenArtistMenu("UCq".into()));
+    s.menu_anim = 1.0;
     let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), SIZE, s.view());
     let _ = sim.click("Artist info");
     let msgs: Vec<Message> = sim.into_messages().collect();

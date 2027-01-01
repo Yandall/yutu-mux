@@ -7629,6 +7629,48 @@ fn context_menu_opens_navigates_and_closes() {
 }
 
 #[test]
+fn context_menus_unroll_from_the_cursor() {
+    use crate::menu_anchor::unrolled;
+    use iced::{Point, Rectangle};
+    let card = Rectangle {
+        x: 50.0,
+        y: 100.0,
+        width: 300.0,
+        height: 400.0,
+    };
+    // Below the cursor it grows down, above it grows up.
+    let down = unrolled(card, Point::new(50.0, 100.0), 0.25);
+    assert_eq!((down.y, down.height), (100.0, 100.0));
+    let up = unrolled(card, Point::new(50.0, 500.0), 0.25);
+    assert_eq!((up.y, up.height), (400.0, 100.0));
+    assert_eq!(unrolled(card, Point::new(50.0, 500.0), 1.0), card);
+
+    let mut s = test_state();
+    s.animations_enabled = true;
+    let open: [fn(&mut AppState); 3] = [
+        |s| s.open_menu("m1".into()),
+        |s| s.open_pl_menu("p1".into()),
+        |s| s.open_coll_menu(CollectionMenu::Album("a1".into())),
+    ];
+    for f in open {
+        // Every open starts shut, also when it replaces an open menu.
+        f(&mut s);
+        assert_eq!(s.menu_anim, 0.0);
+        assert!(s.animating());
+        let _ = s.update(Message::Animate);
+        assert!(s.menu_anim > 0.0 && s.menu_anim < 1.0);
+        for _ in 0..60 {
+            let _ = s.update(Message::Animate);
+        }
+        assert_eq!(s.menu_anim, 1.0);
+    }
+    // Animations off: open at once.
+    s.animations_enabled = false;
+    s.open_menu("m1".into());
+    assert_eq!(s.menu_anim, 1.0);
+}
+
+#[test]
 fn context_menu_header_trims_long_titles() {
     let height = |title: &str| {
         let art = iced::widget::Space::new().width(56.0).height(1.0).into();
@@ -10560,6 +10602,7 @@ fn layout_snapshots() {
         "artistmore",
         "artistmenu",
         "songmenu",
+        "songmenumid",
         "settings",
         "settingssearch",
         "settingskaraoke",
@@ -10689,7 +10732,7 @@ fn layout_snapshots() {
             }
             let _ = s.update(Message::WindowResized(iced::Size::new(w, h)));
             match name {
-                "songmenu" => {
+                "songmenu" | "songmenumid" => {
                     // Opened from the player bar's menu button: the
                     // menu grows up from the cursor, fully on screen.
                     // A long title: the header trims it to two lines.
@@ -11664,6 +11707,10 @@ fn layout_snapshots() {
             // Fullscreen caught halfway (the ticks above settle it).
             if name == "npfsmid" {
                 s.np_fs_anim = 0.5;
+            }
+            // Song menu caught while it unrolls.
+            if name == "songmenumid" {
+                s.menu_anim = 0.2;
             }
             // Clear all, held halfway (the ticks would complete it).
             if name == "settingsdownloads" {
