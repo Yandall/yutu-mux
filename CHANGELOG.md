@@ -10,6 +10,8 @@
   (`ctl theme store`, `ctl theme skins`), or a `.css` / `.rics` file (#282).
 - Themes can change the lyrics, Now Playing, the player bar (floating and
   see-through too), hover colors and the cover backdrop (`docs/THEMES.md`, #282).
+- Hold Alt and drag over any text to select it, then press Ctrl+C
+  (Cmd+C on macOS) to copy it (#283).
 
 ### Changed
 

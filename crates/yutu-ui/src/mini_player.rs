@@ -1896,7 +1896,7 @@ impl AppState {
     /// every other.
     pub fn view_for(&self, window: iced::window::Id) -> iced::Element<'_, Message> {
         // Every window has its own image cache: each draws the pixel.
-        self.image_sweep.with_sweep(self.window_view(window))
+        crate::select_text::selectable(self.image_sweep.with_sweep(self.window_view(window)))
     }
 
     fn window_view(&self, window: iced::window::Id) -> iced::Element<'_, Message> {

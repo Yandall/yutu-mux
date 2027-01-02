@@ -74,6 +74,7 @@ Also in `docs/`: `CONTROL.md` (control socket), `THEMES.md` and
   ask schedule (`session.rs`), Shazam request (`shazam.rs`);
   `crates/yutu-player/src/capture.rs`: system/mic recording;
   `crates/yutu-ui/src/recognize.rs`: the run and its dialog.
+- `crates/yutu-ui/src/select_text.rs`: Alt + drag text selection.
 - `crates/yutu-ui/src/strips.rs`: sideways strips and their arrows.
 - `crates/yutu-ui/src/mini_player.rs`: mini player window (settings,
   pill view, progress ring, lyrics ticker, per-window dispatch).

@@ -1100,8 +1100,8 @@ pub(crate) fn linked_line<'a>(
     name: &str,
     link: Message,
     budget: usize,
-) -> iced::widget::text::Rich<'a, Message, Message> {
-    use iced::widget::{rich_text, span};
+) -> crate::select_text::RichLine<'a> {
+    use iced::widget::span;
     let muted = tk().text_muted;
     let spans: Vec<iced::widget::text::Span<'a, Message>> = match split_link(line, name, budget) {
         Some((before, name, after)) => vec![
@@ -1111,7 +1111,7 @@ pub(crate) fn linked_line<'a>(
         ],
         None => vec![span(truncate_title(line, budget)).color(muted)],
     };
-    rich_text(spans).on_link_click(|m| m)
+    crate::select_text::RichLine::new(spans).on_link_click(|m| m)
 }
 
 /// [`linked_line`] for an artist: the link opens the artist page.
@@ -1119,7 +1119,7 @@ pub(crate) fn artist_line<'a>(
     line: &str,
     artist: &str,
     budget: usize,
-) -> iced::widget::text::Rich<'a, Message, Message> {
+) -> crate::select_text::RichLine<'a> {
     linked_line(
         line,
         artist,
@@ -1266,7 +1266,7 @@ pub(crate) const ROW_ART: f32 = 40.0;
 pub(crate) fn click_shield<'a>(
     card: impl Into<iced::Element<'a, Message>>,
 ) -> iced::Element<'a, Message> {
-    iced::widget::mouse_area(card)
+    iced::widget::mouse_area(iced::widget::container(card).id(crate::select_text::COVER))
         .on_press(Message::NoOp)
         .on_right_press(Message::NoOp)
         .into()

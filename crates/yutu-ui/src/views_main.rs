@@ -679,8 +679,13 @@ impl AppState {
         }
         let float = |panel: iced::Element<'a, Message>| -> iced::Element<'a, Message> {
             container(
-                mouse_area(container(panel).style(floating_panel_bg).height(Fill))
-                    .interaction(iced::mouse::Interaction::Idle),
+                mouse_area(
+                    container(panel)
+                        .id(crate::select_text::COVER)
+                        .style(floating_panel_bg)
+                        .height(Fill),
+                )
+                .interaction(iced::mouse::Interaction::Idle),
             )
             .padding(iced::Padding {
                 bottom: self.floating_bar_h(),
@@ -3160,7 +3165,7 @@ impl AppState {
                         bottom,
                         ..iced::Padding::ZERO
                     }),
-                    container(self.np_tab_strip())
+                    container(container(self.np_tab_strip()).id(crate::select_text::COVER))
                         .width(Fill)
                         .height(Fill)
                         .align_x(iced::alignment::Horizontal::Right)
@@ -4688,6 +4693,7 @@ impl AppState {
             }
             Some(
                 container(column(parts).spacing(6))
+                    .id(crate::select_text::COVER)
                     .style(card_bg)
                     .padding(10)
                     .into(),
@@ -4956,12 +4962,14 @@ impl AppState {
             return Space::new().into();
         }
         let (side, _, _) = density_pads();
-        let bar = container(self.player_view()).padding(iced::Padding {
-            top: 0.0,
-            left: side,
-            right: side,
-            bottom: side,
-        });
+        let bar = container(self.player_view())
+            .id(crate::select_text::COVER)
+            .padding(iced::Padding {
+                top: 0.0,
+                left: side,
+                right: side,
+                bottom: side,
+            });
         column![
             Space::new().height(Fill),
             reveal(

@@ -124,12 +124,12 @@ pub(crate) fn karaoke_text<'a>(
     wrapping: iced::widget::text::Wrapping,
     align: iced::alignment::Horizontal,
 ) -> iced::Element<'a, Message> {
-    use iced::widget::{rich_text, span, text::Span};
+    use iced::widget::{span, text::Span};
     let spans: Vec<Span<'a, (), iced::Font>> = runs
         .into_iter()
         .map(|(text, lit)| span(text).color(blend(rest, color, lit)))
         .collect();
-    let mut r = rich_text(spans)
+    let mut r = crate::select_text::RichLine::new(spans)
         .size(size)
         .align_x(align)
         .wrapping(wrapping)
