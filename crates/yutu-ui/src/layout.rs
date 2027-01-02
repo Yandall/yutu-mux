@@ -454,6 +454,9 @@ pub(crate) const NP_HERO_SHARE: f32 = 0.4;
 pub(crate) const NP_EDGE_GAP: f32 = 64.0;
 /// Now Playing sheet padding around its content (`drawer_sheet`).
 pub(crate) const NP_SHEET_PAD: f32 = 16.0;
+/// Gap around the tab strip at the bottom (`now_playing.tabs`), and the
+/// room a cover leaves beside it.
+pub(crate) const NP_STRIP_GAP: f32 = 12.0;
 /// Two columns: gap between the Up next / Comments / Related content
 /// and the sheet's right edge (the floating scrollbar sits in it).
 pub(crate) const NP_TAB_EDGE: f32 = 8.0;
@@ -461,8 +464,12 @@ pub(crate) const NP_TAB_EDGE: f32 = 8.0;
 /// heart at scale 1 (grows with the scale): the cover never pushes
 /// them out of a short body.
 pub(crate) const NP_HERO_TEXT_H: f32 = 200.0;
-/// The same without the song text (`now_playing.info = false`).
-pub(crate) const NP_HERO_BARE_H: f32 = 72.0;
+/// The same without the song text (`now_playing.info = false`): the
+/// sheet's header and padding, the body's top pad and the shadow's.
+/// A cover taller than what is left would show bars beside it.
+pub(crate) const NP_HERO_BARE_H: f32 = 148.0;
+/// Title, artist and album, one line each, at scale 1.
+const NP_HERO_LINES_H: f32 = 96.0;
 /// Two-column Now Playing grows past this content size (hero + gap +
 /// full 640px lyrics column wide, art + titles + room tall) ...
 pub(crate) const NP_SCALE_BASE_W: f32 = 1000.0;
@@ -880,23 +887,28 @@ impl AppState {
         tk().now_playing.info || !self.np_two_col() || self.np_fullscreen
     }
 
-    /// Room the two-column cover leaves below it: the song text, or
-    /// just a margin where the theme hides it (glides with fullscreen).
+    /// Height kept beside the cover: the song text under it (unless the
+    /// theme leaves it out, windowed) and the sheet's own fixed parts.
     fn np_hero_text_h(&self) -> f32 {
-        if tk().now_playing.info {
-            return NP_HERO_TEXT_H;
-        }
-        NP_HERO_TEXT_H + (NP_HERO_BARE_H - NP_HERO_TEXT_H) * self.np_chrome()
+        let text = NP_HERO_TEXT_H * self.np_scale();
+        let fixed = if tk().now_playing.info {
+            NP_HERO_BARE_H + NP_HERO_LINES_H * self.np_scale()
+        } else {
+            NP_HERO_BARE_H
+        };
+        // Fullscreen has no sheet header and always names the song.
+        let windowed = if tk().now_playing.info {
+            text.max(fixed)
+        } else {
+            fixed
+        };
+        text + (windowed - text) * self.np_chrome()
     }
 
-    /// The tabs sit under the lyrics column. Fullscreen keeps them on
-    /// top (its player bar slides up over the bottom edge), and so does
-    /// a closed panel, which takes the strip along.
+    /// The tabs are a strip in the page's bottom corner, with the panel
+    /// open or closed and in fullscreen (above its player bar there).
     pub(crate) fn np_tabs_below(&self) -> bool {
-        tk().now_playing.tabs == yutu_core::theme_style::TabsPos::Bottom
-            && self.np_two_col()
-            && !self.np_fullscreen
-            && !self.np_tabs.hidden
+        tk().now_playing.tabs == yutu_core::theme_style::TabsPos::Bottom && self.np_two_col()
     }
 
     /// Cover edge with the tab panel open: two-column fills its share
@@ -906,10 +918,9 @@ impl AppState {
         if !self.np_two_col() {
             return NP_ART;
         }
-        let k = self.np_scale();
         let (l, r) = self.np_art_margins();
         let by_w = self.np_width() * NP_HERO_SHARE - l - r;
-        let by_h = self.np_body_h() - self.np_hero_text_h() * k;
+        let by_h = self.np_body_h() - self.np_hero_text_h();
         by_w.min(by_h).max(0.0)
     }
 
@@ -922,10 +933,8 @@ impl AppState {
             let by_w = self.np_width() - l - r;
             // Fullscreen also keeps the titles above the hover player
             // bar's reveal band (it would cover them).
-            let by_h = self.np_body_h()
-                - self.np_hero_text_h() * self.np_scale()
-                - self.np_fs_bar_reserve();
-            return by_w.min(by_h).max(0.0);
+            let by_h = self.np_body_h() - self.np_hero_text_h() - self.np_fs_bar_reserve();
+            return by_w.min(by_h - self.np_strip_room()).max(0.0);
         }
         let by_w = self.content_width() - 2.0 * HERO_ART_SHADOW_PAD;
         let by_h = self.np_body_h()
@@ -934,6 +943,15 @@ impl AppState {
             - 2.0 * HERO_ART_SHADOW_PAD
             - self.np_fs_bar_reserve();
         by_w.min(by_h).max(NP_ART.min(by_w)).max(0.0)
+    }
+
+    /// Room the strip of tabs takes under the cover alone on the page.
+    pub(crate) fn np_strip_room(&self) -> f32 {
+        if self.np_tabs_below() {
+            crate::np_tabs::NP_TAB_STRIP_H + 2.0 * NP_STRIP_GAP
+        } else {
+            0.0
+        }
     }
 
     /// Room the fullscreen hover player bar takes from the bottom (its
@@ -1024,8 +1042,18 @@ impl AppState {
     /// hidden in settled fullscreen until the cursor nears the top
     /// edge; the open options menu keeps them up.
     pub(crate) fn np_fs_top_target(&self) -> f32 {
-        let near = self.cursor.is_some_and(|p| p.y <= NP_FS_TOP_BAND);
+        let near = self
+            .cursor
+            .is_some_and(|p| p.y <= NP_FS_TOP_BAND || self.near_bottom_tabs(p.y));
         self.np_fs_reveal_target(near || self.sort_menu == Some(SelectMenu::NowPlaying))
+    }
+
+    /// The cursor is near a tab strip at the bottom: on it, or over the
+    /// player bar under it.
+    fn near_bottom_tabs(&self, y: f32) -> bool {
+        let wh = self.window.map(|s| s.height).unwrap_or(800.0);
+        let strip = crate::np_tabs::NP_TAB_STRIP_H + 4.0 * NP_STRIP_GAP;
+        self.np_tabs_below() && y >= wh - self.player_zone_h() - NP_FULLSCREEN_BAR_SLACK - strip
     }
 
     /// Song / Video switch target: fullscreen shows it while the
@@ -1061,7 +1089,7 @@ impl AppState {
     /// Tab bar opacity: it fades with the top controls where it sits
     /// in the sheet header (two columns); under the cover it stays.
     pub(crate) fn np_tab_bar_alpha(&self) -> f32 {
-        if self.np_two_col() && !self.np_tabs_below() {
+        if self.np_two_col() {
             self.np_fs_top
         } else {
             1.0

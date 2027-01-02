@@ -139,6 +139,8 @@ const FIRST_ROWS: usize = 2;
 const MORE_ROWS: usize = 3;
 /// Card geometry.
 const CARD_MIN_W: f32 = 150.0;
+/// Card width past four columns.
+const CARD_WIDE_W: f32 = 220.0;
 const CARD_GAP: f32 = 8.0;
 const CARD_PAD: f32 = 6.0;
 /// Card pictures are 16:10, kept at twice their size on screen.
@@ -601,7 +603,9 @@ impl AppState {
 
     fn theme_columns(&self) -> usize {
         let w = self.settings_body_w();
-        (((w + CARD_GAP) / (CARD_MIN_W + CARD_GAP)) as usize).clamp(2, 4)
+        // Four fit a middling dialog; a big one shows more, not larger.
+        let fit = |card: f32| ((w + CARD_GAP) / (card + CARD_GAP)) as usize;
+        fit(CARD_MIN_W).clamp(2, 4).max(fit(CARD_WIDE_W).min(6))
     }
 
     /// Installed themes in card order: the two defaults, the user's

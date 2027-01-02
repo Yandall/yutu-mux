@@ -3127,13 +3127,7 @@ impl AppState {
                 if let Ok(store) = LibraryStore::open(&self.library_path) {
                     let _ = store.set_pref("font_family", &family.stored());
                 }
-                // The renderer font is fixed at startup: a changed pick
-                // notes the relaunch, a re-pick of the live one leaves
-                // the status alone (release builds show failures only,
-                // so a no-op must never erase a visible failure).
-                if let Some(note) = font_pick_status(family, effective_font()) {
-                    self.status = note;
-                }
+                self.refresh_fonts();
             }
             Message::ThemeSelected(id) => {
                 self.sort_menu = None;

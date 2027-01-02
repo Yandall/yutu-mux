@@ -72,6 +72,76 @@ pub(crate) fn split_top(s: &str, sep: impl Fn(char) -> bool) -> Vec<&str> {
     out
 }
 
+/// A page gradient: its colors in order, and how it runs.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Gradient {
+    pub colors: Vec<Rgba>,
+    /// Degrees from left to right, clockwise.
+    pub angle: f32,
+    pub radial: bool,
+}
+
+/// The first gradient in a `background` value, when it has two visible
+/// colors or more.
+pub(crate) fn gradient(value: &str) -> Option<Gradient> {
+    let (radial, args) = match (
+        call_in(value, "linear-gradient"),
+        call_in(value, "radial-gradient"),
+    ) {
+        (Some(args), _) => (false, args),
+        (None, Some(args)) => (true, args),
+        (None, None) => return None,
+    };
+    let parts = split_top(args, |c| c == ',');
+    // To the bottom unless it says so.
+    let mut angle = 90.0;
+    let mut colors = Vec::new();
+    for (i, part) in parts.iter().enumerate() {
+        // "#fff 20%", "rgb(1 2 3) 0 50%": the color comes first.
+        let head = split_top(part, char::is_whitespace);
+        if let Some(c) = head.first().and_then(|c| color(c)) {
+            colors.push(c);
+        } else if i == 0 && !radial {
+            let deg = part.trim().strip_suffix("deg");
+            angle = match deg.and_then(|d| d.trim().parse::<f32>().ok()) {
+                Some(d) => d - 90.0,
+                None => match part.trim() {
+                    "to right" => 0.0,
+                    "to left" => 180.0,
+                    "to top" => 270.0,
+                    "to bottom right" | "to right bottom" => 45.0,
+                    "to bottom left" | "to left bottom" => 135.0,
+                    "to top right" | "to right top" => 315.0,
+                    "to top left" | "to left top" => 225.0,
+                    _ => 90.0,
+                },
+            };
+        }
+    }
+    (colors.len() >= 2 && colors.iter().all(|c| c.a > 200)).then(|| Gradient {
+        colors: colors.into_iter().map(|c| Rgba { a: 255, ..c }).collect(),
+        angle: angle.rem_euclid(360.0),
+        radial,
+    })
+}
+
+/// What is between the parentheses of `name(...)`, anywhere in `s`.
+fn call_in<'a>(s: &'a str, name: &str) -> Option<&'a str> {
+    let at = s.find(&format!("{name}("))? + name.len() + 1;
+    let mut depth = 1usize;
+    for (i, c) in s[at..].char_indices() {
+        match c {
+            '(' => depth += 1,
+            ')' => depth -= 1,
+            _ => {}
+        }
+        if depth == 0 {
+            return Some(&s[at..at + i]);
+        }
+    }
+    None
+}
+
 /// Comments out (`/* */`, and `//` to the end of the line outside
 /// quotes and parentheses, where addresses live).
 fn strip_comments(css: &str) -> String {

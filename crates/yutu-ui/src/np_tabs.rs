@@ -53,6 +53,8 @@ const NP_KARAOKE_FIXED_W: f32 = 30.0 + 40.0 + 12.0;
 const AVATAR: f32 = 32.0;
 /// Estimated pitch of one comment (art sweeps only).
 const COMMENT_PITCH: f32 = 96.0;
+/// Room between the strip's edge and the picked tab.
+const STRIP_PAD: f32 = 3.0;
 /// Tab bar height (label row plus the selection line).
 pub(crate) const NP_TAB_BAR_H: f32 = 36.0;
 /// Height of the tab strip under the lyrics column.
@@ -535,6 +537,7 @@ impl AppState {
         use iced::widget::{button, container, row, text};
         use iced::Fill;
         let radius = tk().shape.menu.min(8.0);
+        let alpha = self.np_tab_bar_alpha();
         // As wide as the longest label needs, all the same.
         let tab_w = self
             .np_tabs_shown()
@@ -547,15 +550,18 @@ impl AppState {
             .np_tabs_shown()
             .into_iter()
             .map(|tab| {
-                let selected = self.np_tabs.tab == tab;
+                let selected = self.np_tabs.tab == tab && !self.np_tabs.hidden;
                 let enabled = tab != NpTab::Comments || self.np_tabs.comments_available();
-                let color = if !enabled {
-                    tk().text_disabled
-                } else if selected {
-                    tk().text
-                } else {
-                    tk().text_muted
-                };
+                let color = faded(
+                    if !enabled {
+                        tk().text_disabled
+                    } else if selected {
+                        tk().text
+                    } else {
+                        tk().text_muted
+                    },
+                    alpha,
+                );
                 button(
                     container(
                         text(self.np_tab_label(tab))
@@ -568,8 +574,8 @@ impl AppState {
                     .clip(true),
                 )
                 .style(move |_, _| iced::widget::button::Style {
-                    background: selected.then(|| tk().text.scale_alpha(0.18).into()),
-                    border: iced::Border::default().rounded(radius),
+                    background: selected.then(|| tk().text.scale_alpha(0.2 * alpha).into()),
+                    border: iced::Border::default().rounded((radius - STRIP_PAD).max(0.0)),
                     ..Default::default()
                 })
                 .padding(0)
@@ -581,10 +587,17 @@ impl AppState {
             .collect();
         container(row(tabs).height(Fill))
             .style(move |_: &iced::Theme| iced::widget::container::Style {
-                background: Some(blend(tk().surface, tk().text, 0.1).scale_alpha(0.9).into()),
+                background: Some(
+                    blend(tk().surface, tk().text, 0.1)
+                        .scale_alpha(0.9 * alpha)
+                        .into(),
+                ),
                 border: iced::Border::default().rounded(radius),
                 ..Default::default()
             })
+            // The strip shows all around the picked tab: whatever is
+            // behind it, the two never run together.
+            .padding(STRIP_PAD)
             .height(iced::Length::Fixed(NP_TAB_STRIP_H))
             .into()
     }
@@ -660,7 +673,7 @@ impl AppState {
                         &t.title,
                         &t.artist,
                         14,
-                        if current { tk().accent } else { tk().text },
+                        if current { tk().playing } else { tk().text },
                         self.is_explicit(t),
                         None
                     ))
@@ -812,7 +825,7 @@ impl AppState {
                         &t.title,
                         &t.artist,
                         14,
-                        if current { tk().accent } else { tk().text },
+                        if current { tk().playing } else { tk().text },
                         self.is_explicit(t),
                         None
                     ))

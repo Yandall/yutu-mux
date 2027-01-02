@@ -9949,8 +9949,8 @@ fn player_bar_blank_space_toggles_now_playing() {
     // Nothing playing: the bar is inert.
     assert!(!toggles(&click_bar(&s, iced::Point::new(640.0, 3.0))));
     s.queue.push(mk_track("m1", "T", "A"));
-    // Blank padding at the top of the bar opens Now Playing.
-    let msgs = click_bar(&s, iced::Point::new(640.0, 3.0));
+    // Blank padding under the seek line opens Now Playing.
+    let msgs = click_bar(&s, iced::Point::new(480.0, 13.0));
     assert!(toggles(&msgs), "blank click missed: {msgs:?}");
     // The play button keeps its own press: pause only, no drawer.
     let play = (0..90)
@@ -10612,6 +10612,8 @@ fn layout_snapshots() {
         "videofull",
         "videopip",
         "npfullscreen",
+        "npcover",
+        "npfscover",
         "npfsmid",
         "romaji",
         "karaoke",
@@ -10688,24 +10690,6 @@ fn layout_snapshots() {
             // Theme under test (`YUTU_SNAPSHOT_THEME=light`, any id).
             if let Ok(theme) = std::env::var("YUTU_SNAPSHOT_THEME") {
                 let _ = s.update(Message::ThemeSelected(theme));
-                // Its fonts, as the next launch would load them (one
-                // theme per run: fonts are fixed for the process).
-                if crate::fonts::THEME_FONT_WEIGHTS.get().is_none() {
-                    let prefs = crate::theme_assets::font_prefs(
-                        &s.active_theme().style,
-                        &themes_dir(&s.library_path),
-                    );
-                    let (family, files) = crate::theme_assets::use_startup_fonts(prefs);
-                    if let Some(family) = family {
-                        let _ = crate::fonts::EFFECTIVE_FONT.set(family);
-                    }
-                    let mut system = iced::advanced::graphics::text::font_system()
-                        .write()
-                        .unwrap();
-                    for file in files {
-                        system.load_font(std::borrow::Cow::Borrowed(file));
-                    }
-                }
             }
             // UI language under test (`YUTU_SNAPSHOT_LANG=de`, any code).
             if let Ok(lang) = std::env::var("YUTU_SNAPSHOT_LANG") {
@@ -11277,15 +11261,21 @@ fn layout_snapshots() {
                     }
                 }
                 "nowplaying" | "npkaraoke" | "npvocals" | "npfullscreen" | "npfsmid"
-                | "npswitch" | "npvideo" | "npinpip" | "videofull" | "videopip" => {
+                | "npcover" | "npfscover" | "npswitch" | "npvideo" | "npinpip" | "videofull"
+                | "videopip" => {
                     s.drawer_open = true;
-                    let plain = matches!(name, "nowplaying" | "npkaraoke" | "npvocals");
+                    let plain = matches!(name, "nowplaying" | "npkaraoke" | "npvocals" | "npcover");
+                    // The tab panel closed, the controls revealed.
+                    if matches!(name, "npcover" | "npfscover") {
+                        s.np_tabs.hidden = true;
+                        s.cursor = Some(iced::Point::new(w * 0.7, h - 20.0));
+                    }
                     // Fullscreen, or halfway there (chrome sliding off).
                     s.np_fullscreen = !plain;
                     // The cursor is over the cover: the switch shows.
                     s.np_tabs.near_face = name == "npswitch";
                     s.np_fs_anim = match name {
-                        "npfullscreen" => 1.0,
+                        "npfullscreen" | "npfscover" => 1.0,
                         "npfsmid" => 0.5,
                         _ => 0.0,
                     };
@@ -11828,12 +11818,13 @@ fn player_layout_breakpoints() {
     assert_eq!(player_layout_mode(1280.0), PlayerLayout::Wide);
     let mut s = test_state();
     let _ = s.update(Message::WindowResized(iced::Size::new(1280.0, 800.0)));
-    assert!((s.player_zone_h() - PLAYER_ZONE_H).abs() < 0.01);
+    // The seek line on the bar's edge takes no row.
+    let one_row = PLAYER_ZONE_H - crate::seek_bar::SEEK_HEIGHT;
+    assert_eq!(s.player_zone_h(), one_row);
     let _ = s.update(Message::WindowResized(iced::Size::new(400.0, 800.0)));
-    assert!(s.player_zone_h() > PLAYER_ZONE_H);
     assert_eq!(s.player_zone_h(), PLAYER_ZONE_MINIMAL_H);
     let _ = s.update(Message::WindowResized(iced::Size::new(650.0, 800.0)));
-    assert_eq!(s.player_zone_h(), PLAYER_ZONE_H);
+    assert_eq!(s.player_zone_h(), one_row);
 }
 
 #[test]
@@ -12129,45 +12120,21 @@ fn missing_font_note_only_for_gone_custom_families() {
 }
 
 #[test]
-fn font_pending_rule() {
-    assert!(!font_pending(FontFamily::Adwaita, FontFamily::Adwaita));
-    assert!(!font_pending(FontFamily::System, FontFamily::System));
-    assert!(font_pending(FontFamily::System, FontFamily::Adwaita));
-    let (a, b) = (
-        FontFamily::Custom(intern_font_name("DejaVu Sans")),
-        FontFamily::Custom(intern_font_name("Noto Sans")),
-    );
-    assert!(!font_pending(a, a));
-    assert!(font_pending(a, b));
-    assert!(font_pending(
-        FontFamily::Custom(intern_font_name("DejaVu Sans")),
-        FontFamily::Adwaita
-    ));
-}
-
-#[test]
-fn font_change_status_names_the_restart() {
-    // Pure in both args: no test depends on the process-wide
-    // effective family (only run() sets it, and tests never do).
-    assert_eq!(
-        font_pick_status(FontFamily::Adwaita, FontFamily::Adwaita),
-        None
-    );
-    assert_eq!(
-        font_pick_status(FontFamily::System, FontFamily::System),
-        None
-    );
-    let note = font_pick_status(FontFamily::System, FontFamily::Adwaita)
-        .expect("changed pick must note the restart");
-    assert!(note.contains("relaunch"), "{note}");
-    // The no-op pick leaves the status alone (release builds show
-    // failures only, so it must never erase a visible failure).
+fn font_pick_applies_at_once() {
     let mut s = test_state();
-    let before = s.status.clone();
+    let wide = body_text_width("Now playing", 14.0);
+    let _ = s.update(Message::FontFamilyChanged(FontFamily::Custom(
+        intern_font_name("DejaVu Sans Mono"),
+    )));
+    assert_eq!(
+        body_font().family,
+        iced::font::Family::Name("DejaVu Sans Mono")
+    );
+    let _ = body_text_width("Now playing", 14.0);
     let _ = s.update(Message::FontFamilyChanged(FontFamily::Adwaita));
-    assert_eq!(s.status, before);
-    let _ = s.update(Message::FontFamilyChanged(FontFamily::System));
-    assert!(s.status.contains("relaunch"), "{}", s.status);
+    assert_eq!(body_font().family, iced::font::Family::Name("Adwaita Sans"));
+    // Widths are kept per font.
+    assert_eq!(body_text_width("Now playing", 14.0), wide);
 }
 
 #[test]
@@ -18181,8 +18148,12 @@ fn theme_files_load_from_the_themes_folder() {
     assert!(icon_override("play").is_some());
     assert!(icon_override("notes").is_none());
     assert!(icon_override("pause").is_none(), "the rest stay Lucide");
-    // The font waits for a restart, saved for the next launch.
-    assert!(s.theme_font_needs_restart());
+    // The font shows at once and is saved for the next launch.
+    let fira = FontFamily::Custom(intern_font_name("Fira Sans"));
+    assert_eq!(effective_font(), fira);
+    // The Font setting waits behind it.
+    let _ = s.update(Message::FontFamilyChanged(FontFamily::System));
+    assert_eq!(effective_font(), fira);
     let store = LibraryStore::open(&s.library_path).unwrap();
     assert_eq!(
         store.get_pref(THEME_FONT_PREF).unwrap().as_deref(),
@@ -18196,16 +18167,16 @@ fn theme_files_load_from_the_themes_folder() {
         store.get_pref(THEME_FONT_PREF).unwrap().as_deref(),
         Some("")
     );
-    assert!(!s.theme_font_needs_restart());
+    assert_eq!(effective_font(), FontFamily::System);
     set_tokens(Tokens::DARK);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
-fn startup_reads_the_saved_theme_font() {
-    assert_eq!(startup_theme_font(""), None);
+fn a_theme_font_reads_from_its_pref() {
+    assert_eq!(theme_font(""), None);
     assert_eq!(
-        startup_theme_font("name:Fira Sans").map(|(f, b)| (f, b.is_empty())),
+        theme_font("name:Fira Sans").map(|(f, b)| (f, b.is_empty())),
         Some((FontFamily::Custom(intern_font_name("Fira Sans")), true))
     );
     // A font file: the family comes from inside the file.
@@ -18214,7 +18185,7 @@ fn startup_reads_the_saved_theme_font() {
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("Mine.ttf");
     std::fs::write(&path, bundled).unwrap();
-    let (family, bytes) = startup_theme_font(&format!("file:{}", path.display())).unwrap();
+    let (family, bytes) = theme_font(&format!("file:{}", path.display())).unwrap();
     assert_eq!(family, FontFamily::Custom(intern_font_name("Adwaita Sans")));
     assert_eq!(
         bytes.iter().map(|b| b.len()).collect::<Vec<_>>(),
@@ -18226,13 +18197,13 @@ fn startup_reads_the_saved_theme_font() {
         dir.join("gone.ttf").display(),
         p = path.display()
     );
-    let (family, files) = startup_theme_font(&many).unwrap();
+    let (family, files) = theme_font(&many).unwrap();
     assert_eq!(family, FontFamily::Custom(intern_font_name("Adwaita Sans")));
     assert_eq!(files.len(), 2);
     // Wrong type or missing: the user's own font.
     std::fs::write(dir.join("Mine.txt"), bundled).unwrap();
-    assert!(startup_theme_font(&format!("file:{}", dir.join("Mine.txt").display())).is_none());
-    assert!(startup_theme_font(&format!("file:{}", dir.join("gone.ttf").display())).is_none());
+    assert!(theme_font(&format!("file:{}", dir.join("Mine.txt").display())).is_none());
+    assert!(theme_font(&format!("file:{}", dir.join("gone.ttf").display())).is_none());
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -18399,7 +18370,7 @@ fn seek_bar_on_top_spans_the_player_bar() {
     };
     let (s, dir) = styled_state("[player_bar]\nseek = \"top\"\n", &[]);
     let top = seek_rows(&s);
-    let (plain, dir2) = styled_state("[shape]\ncard = 8\n", &[]);
+    let (plain, dir2) = styled_state("[player_bar]\nseek = \"center\"\n", &[]);
     let under = seek_rows(&plain);
     assert!(!top.is_empty() && !under.is_empty(), "{top:?} {under:?}");
     // Above the transport row instead of below it.
@@ -21743,5 +21714,96 @@ fn playlist_rows_show_the_album_when_there_is_room() {
         let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), size, s.view());
         assert!(sim.find("Bleed It Out").is_ok());
         assert_eq!(sim.find("Minutes to Midnight").is_ok(), shown, "{w}");
+    }
+}
+
+#[test]
+fn glow_sections_reach_the_pages_they_name() {
+    let (mut s, dir) = styled_state("[glow]\ncolors = [\"#FF6A00\", \"#1E88E5\"]\n", &[]);
+    assert_eq!(s.route, Route::Home);
+    assert!(s.page_glow().is_some());
+    assert!(s.np_glow().is_none());
+    s.route = Route::History;
+    assert!(s.page_glow().is_none(), "Home only");
+    let _ = std::fs::remove_dir_all(&dir);
+    let (mut s, dir) = styled_state(
+        "[glow]\ncolors = [\"#FF6A00\"]\npages = \"all\"\nposition = \"full\"\nnow_playing = true\n",
+        &[],
+    );
+    s.route = Route::History;
+    assert!(s.page_glow().is_some() && s.np_glow().is_some());
+    assert_eq!(s.page_glow_h(), 800.0);
+    let _ = s.update(Message::ThemeSelected("dark".into()));
+    assert!(s.page_glow().is_none() && s.np_glow().is_none());
+    set_tokens(Tokens::DARK);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_playing_song_always_stands_out() {
+    // An accent like the text marks nothing: the app's own takes over.
+    let (_s, dir) = styled_state("[colors]\naccent = \"#FFFFFF\"\n", &[]);
+    assert_eq!(tk().playing, Tokens::DARK.accent);
+    let _ = std::fs::remove_dir_all(&dir);
+    let (_s, dir) = styled_state("[colors]\naccent = \"#8B5CF6\"\n", &[]);
+    assert_eq!(tk().playing, tk().accent);
+    set_tokens(Tokens::DARK);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn bottom_tabs_stay_at_the_bottom() {
+    let (mut s, dir) = styled_state("[now_playing]\ntabs = \"bottom\"\n", &[]);
+    let size = iced::Size::new(1280.0, 800.0);
+    s.drawer_open = true;
+    settle(&mut s);
+    let related = |s: &AppState| -> iced::Rectangle {
+        let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), size, s.view());
+        sim.find("Related").expect("the tabs show").bounds()
+    };
+    let open = related(&s);
+    assert!(open.y > 500.0 && open.x > 600.0, "{open:?}");
+    s.np_tabs.hidden = true;
+    settle(&mut s);
+    assert_eq!(related(&s), open, "cover only");
+    s.np_fullscreen = true;
+    s.cursor = Some(iced::Point::new(900.0, 780.0));
+    settle(&mut s);
+    let full = related(&s);
+    assert!(full.y > 500.0 && full.x > 600.0, "{full:?}");
+    set_tokens(Tokens::DARK);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_theme_font_shows_without_a_restart() {
+    let bytes = crate::fonts::bundled_fonts()[0].to_vec();
+    let (mut s, dir) = styled_state("[font]\nfile = \"mine.ttf\"\n", &[("mine.ttf", &bytes)]);
+    assert!(matches!(effective_font(), FontFamily::Custom(_)));
+    let _ = s.update(Message::ThemeSelected("dark".into()));
+    assert_eq!(effective_font(), FontFamily::Adwaita);
+    set_tokens(Tokens::DARK);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_cover_alone_leaves_room_for_the_song_text() {
+    let mut s = test_state();
+    // Without an album its line reads "Single".
+    s.queue
+        .restore(vec![mk_track("c1", "A title", "An artist")], Some(0));
+    s.drawer_open = true;
+    s.np_tabs.hidden = true;
+    for (w, h) in [(1100.0, 720.0), (1280.0, 800.0), (1920.0, 1000.0)] {
+        let size = iced::Size::new(w, h);
+        let _ = s.update(Message::WindowResized(size));
+        settle(&mut s);
+        let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), size, s.view());
+        let album = sim.find("Single").expect("album line").bounds();
+        let end = h - s.player_zone_h();
+        assert!(
+            album.height > 10.0 && album.y + album.height < end,
+            "{w}: {album:?}"
+        );
     }
 }

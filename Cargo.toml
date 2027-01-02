@@ -76,7 +76,10 @@ opt-level = 2
 lto = true
 strip = true
 
-# iced 0.14's wgpu renderer, with one change: on Windows its DX12
+# iced 0.14's wgpu renderer, with three changes, marked "yutu-mux patch":
+# frames are readable where the surface allows it (the blur behind glass
+# parts, `glass.rs`), the default font can change while the app runs
+# (`set_default_font`), and on Windows its DX12
 # surface comes from a DirectComposition visual, the only kind that can
 # be transparent, so the system backdrop (Mica, Mica Alt, Acrylic)
 # shows through (`vendor/iced_wgpu/src/window/compositor.rs`,

@@ -104,16 +104,17 @@ where
         viewport: &Rectangle,
     ) {
         if let Some(child) = layout.children().next() {
-            crate::theme::draw_menu_shadow(renderer, child.bounds());
-            self.content.as_widget().draw(
-                &tree.children[0],
-                renderer,
-                theme,
-                style,
-                child,
-                cursor,
-                viewport,
-            );
+            crate::theme::draw_menu(renderer, child.bounds(), viewport, |renderer| {
+                self.content.as_widget().draw(
+                    &tree.children[0],
+                    renderer,
+                    theme,
+                    style,
+                    child,
+                    cursor,
+                    viewport,
+                );
+            });
         }
     }
 

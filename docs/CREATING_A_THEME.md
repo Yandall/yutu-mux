@@ -103,7 +103,20 @@ density = "compact"  # less space between parts: "flush", "compact",
                      # "normal" (default) or "roomy"
 cover_backdrop = 0.7 # the song's blurred cover behind the whole window
 panel_opacity = 0.4  # let it show through the panels and the player bar
+panel_blur = 24      # like frosted glass
 ```
+
+The colors glowing behind pages can be your own too:
+
+```toml
+[glow]
+colors = ["#FF6A00", "#C2185B", "#1E88E5"]
+style = "radial"     # or "linear" or "conic"
+position = "full"    # the whole window ("top" is the default)
+pages = "all"        # not only Home
+```
+
+The [reference](THEMES.md#glow) has the rest: angle, center, height.
 
 ## 7. Choose the player bar's controls
 
@@ -115,12 +128,13 @@ controls you want in each, in order:
 left = ["art", "title", "like"]
 center = ["shuffle", "prev", "play", "stop", "next", "repeat"]
 right = ["queue", "volume", "lyrics"]
-seek = "center"   # or "top": across the whole bar, or "edge": a thin line on its edge,
-                  # or "above": a short one over the center group
+seek = "center"   # or "top": across the whole bar, or "above": over the center group
+                  # (left out: a thin line on the bar's top edge)
 # play = "plain"  # the play button as a bare symbol
 # song = "card"   # a tinted card behind the song
-# floating = true # pages scroll under the bar
-# opacity = 0.85  # how solid the bar is
+# floating = false  # pages end above the bar
+# opacity = 1     # a solid bar
+# blur = 40       # softer behind it
 ```
 
 Available controls: `art`, `title`, `time`, `like`, `shuffle`, `prev`, `play`,
@@ -194,8 +208,6 @@ theme's colors.
 family = "Inter"          # a font installed on your computer
 # file = "MyFont.ttf"     # or a .ttf / .otf file in the themes folder
 ```
-
-The font only changes after you restart yutu-mux; Settings reminds you.
 
 ## 11. Change the lyrics
 

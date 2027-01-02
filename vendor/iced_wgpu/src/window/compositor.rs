@@ -367,10 +367,14 @@ impl graphics::Compositor for Compositor {
         width: u32,
         height: u32,
     ) {
+        // yutu-mux patch: readable frames where the surface allows it, so
+        // a primitive can blur what was drawn under it.
+        let readable = surface.get_capabilities(&self.adapter).usages
+            & wgpu::TextureUsages::COPY_SRC;
         surface.configure(
             &self.engine.device,
             &wgpu::SurfaceConfiguration {
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | readable,
                 format: self.format,
                 present_mode: self.settings.present_mode,
                 width,

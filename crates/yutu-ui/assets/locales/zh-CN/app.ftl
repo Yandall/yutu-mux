@@ -330,7 +330,6 @@ window-backdrop-off = 关闭
 window-backdrop-unsupported = 需要 Windows 11 22H2 或更高版本
 skin-resize-hint = 拖动 Winamp 迷你播放器的右下角即可调整大小
 skin-unreadable = 无法读取此主题的 Winamp 皮肤：迷你播放器保持原有外观
-theme-font-restart = 重新启动 yutu-mux 即可使用此主题的字体
 theme-warnings = 此主题文件中已跳过的内容：
 animations-section = 动画
 enable-animations = 启用动画

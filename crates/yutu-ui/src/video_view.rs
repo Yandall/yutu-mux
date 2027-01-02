@@ -1514,12 +1514,12 @@ impl AppState {
             .align_y(iced::alignment::Vertical::Center),
         ]
         .spacing(8);
-        container(bar)
+        let bar = container(bar)
             .style(player_bg)
             .padding(FS_BAR_PAD)
             .width(Fill)
-            .max_width(FS_BAR_MAX_W)
-            .into()
+            .max_width(FS_BAR_MAX_W);
+        glass(bar, Pane::VideoBar, player_bar_glass()).into()
     }
 
     /// Time, seek bar, duration: the player bar's seek row.

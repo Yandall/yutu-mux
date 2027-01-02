@@ -17,9 +17,12 @@ use crate::dropdown::dropdown;
 use crate::pointing_slider::pointing_slider;
 use yutu_player::{EqPreset, MAX_GAIN_DB, MIN_GAIN_DB};
 
-/// Card size caps (clamped to the window).
-const SETTINGS_MAX_W: f32 = 1120.0;
-const SETTINGS_MAX_H: f32 = 840.0;
+/// The dialog grows with the window: most of it, up to a readable
+/// width, and nearly all of a small one.
+const SETTINGS_SHARE: f32 = 0.86;
+const SETTINGS_BASE_W: f32 = 1120.0;
+const SETTINGS_BASE_H: f32 = 840.0;
+const SETTINGS_MAX_W: f32 = 1600.0;
 /// Section list width (side layout).
 const NAV_W: f32 = 196.0;
 /// Below this card width the section list turns into an icon strip
@@ -801,8 +804,14 @@ impl AppState {
         let ww = self.window_w();
         let wh = self.window.map(|s| s.height).unwrap_or(800.0);
         (
-            SETTINGS_MAX_W.min(ww - 32.0).max(280.0),
-            SETTINGS_MAX_H.min(wh - 32.0).max(300.0),
+            (ww * SETTINGS_SHARE)
+                .clamp(SETTINGS_BASE_W, SETTINGS_MAX_W)
+                .min(ww - 32.0)
+                .max(280.0),
+            (wh * SETTINGS_SHARE)
+                .max(SETTINGS_BASE_H)
+                .min(wh - 32.0)
+                .max(300.0),
         )
     }
 
@@ -1140,15 +1149,6 @@ impl AppState {
                     ),
                 ]
                 .spacing(6);
-                // Pending pick: one click restarts into the new font
-                // (the queue snapshot restores paused, so nothing a
-                // manual quit would keep is lost).
-                if font_pending(self.font_family, effective_font()) {
-                    block = block.push(
-                        dialog_button(l.relaunch_to_apply(), ghost_button)
-                            .on_press(Message::RelaunchNow),
-                    );
-                }
                 // Uninstalled pick: the stored custom family is gone, so
                 // body text silently uses the fallback until repicked.
                 if is_font_missing(self.font_family, &self.system_font_rows) {
@@ -1314,6 +1314,20 @@ pub(crate) fn captured_esc(event: &iced::Event, status: iced::event::Status) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dialog_grows_with_the_window() {
+        let mut s = crate::app_tests::test_state();
+        let mut size = |w: f32, h: f32| {
+            s.window = Some(iced::Size::new(w, h));
+            s.settings_card_size()
+        };
+        assert_eq!(size(360.0, 480.0), (328.0, 448.0));
+        assert_eq!(size(1280.0, 800.0), (1120.0, 768.0));
+        let big = size(1700.0, 1100.0);
+        assert!(big.0 > 1400.0 && big.1 > 900.0, "{big:?}");
+        assert_eq!(size(3840.0, 2160.0).0, SETTINGS_MAX_W);
+    }
 
     #[test]
     fn fold_lowercases_strips_accents_and_punctuation() {

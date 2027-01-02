@@ -352,7 +352,7 @@
         "glow": {
           "type": "number",
           "minimum": 0,
-          "maximum": 1,
+          "maximum": 1.5,
           "description": "Strength of the colors glowing behind pages."
         },
         "cover_backdrop": {
@@ -365,7 +365,25 @@
           "type": "number",
           "minimum": 0,
           "maximum": 1,
-          "description": "How solid the side panels and the player bar are."
+          "description": "How solid the side panels are."
+        },
+        "panel_blur": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 64,
+          "description": "Blur of what shows through the side panels, in pixels."
+        },
+        "menu_opacity": {
+          "type": "number",
+          "minimum": 0.4,
+          "maximum": 1,
+          "description": "How solid popup menus are."
+        },
+        "menu_blur": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 64,
+          "description": "Blur of what shows through popup menus, in pixels."
         }
       }
     },
@@ -453,7 +471,7 @@
             "edge",
             "above"
           ],
-          "description": "Seek bar under the center group, across the bar above the groups, or a thin line along the bar's top edge, or a short one over the center group."
+          "description": "Seek bar: a thin line along the bar's top edge (default), under the center group, across the bar above the groups, or a short one over the center group."
         },
         "play": {
           "enum": [
@@ -471,7 +489,7 @@
         },
         "floating": {
           "type": "boolean",
-          "description": "Pages scroll under the bar."
+          "description": "Pages scroll under the bar (default)."
         },
         "opacity": {
           "type": "number",
@@ -488,6 +506,17 @@
         "seek_knob": {
           "type": "boolean",
           "description": "The seek line's round handle."
+        },
+        "blur": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 64,
+          "description": "Blur of what shows through the bar, in pixels."
+        },
+        "seek_color": {
+          "type": "string",
+          "pattern": "^#?([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$",
+          "description": "Played part of the seek line (default: the accent)."
         }
       }
     },
@@ -742,6 +771,75 @@
           "type": "string",
           "pattern": "^(none|#?([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8}))$",
           "description": "The picked filter chip."
+        }
+      }
+    },
+    "glow": {
+      "type": "object",
+      "description": "The gradient behind pages (strength: layout.glow).",
+      "additionalProperties": false,
+      "properties": {
+        "colors": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 5,
+          "items": {
+            "type": "string",
+            "pattern": "^#?([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$"
+          },
+          "description": "Its colors, in order."
+        },
+        "style": {
+          "enum": [
+            "linear",
+            "radial",
+            "conic"
+          ],
+          "description": "How the colors run."
+        },
+        "angle": {
+          "type": "number",
+          "description": "Direction in degrees: 0 runs right, 90 down."
+        },
+        "center": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+            "type": "number",
+            "minimum": -0.5,
+            "maximum": 1.5
+          },
+          "description": "Middle of a radial or conic one, 0 to 1 across and down."
+        },
+        "position": {
+          "enum": [
+            "top",
+            "bottom",
+            "full"
+          ],
+          "description": "Part of the window it fills."
+        },
+        "height": {
+          "type": "number",
+          "minimum": 80,
+          "maximum": 2000,
+          "description": "Height of a top or bottom one, in pixels."
+        },
+        "pages": {
+          "enum": [
+            "home",
+            "all"
+          ],
+          "description": "Home only, or every page."
+        },
+        "now_playing": {
+          "type": "boolean",
+          "description": "Show it behind Now Playing too."
+        },
+        "fixed": {
+          "type": "boolean",
+          "description": "Stay while the page scrolls."
         }
       }
     }

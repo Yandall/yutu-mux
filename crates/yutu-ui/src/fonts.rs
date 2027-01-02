@@ -181,11 +181,69 @@ pub(crate) fn is_font_missing(family: FontFamily, system: &[String]) -> bool {
     }
 }
 
-/// Startup-effective display family. Iced fixes the default font at
-/// launch, so the Settings pick writes the pref and takes effect on
-/// relaunch; button and bold fonts read this (not live state) so a
-/// pending pick never mixes two families in one session.
-pub(crate) static EFFECTIVE_FONT: std::sync::OnceLock<FontFamily> = std::sync::OnceLock::new();
+/// The fonts text is drawn in right now: the active theme's, else the
+/// picked ones. Changed by [`set_fonts`] while the app runs.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Fonts {
+    pub(crate) app: FontFamily,
+    /// The theme's own lyrics font (none: the app's).
+    pub(crate) lyrics: Option<FontFamily>,
+    /// Weights the theme's font files hold, app font and lyrics font
+    /// (empty: not a theme file, every weight may be asked for).
+    ///
+    /// The text engine only takes a family's face when its weight is the
+    /// one asked for and falls back to another font otherwise, so a theme
+    /// with one Bold file would only show it in bold text.
+    pub(crate) weights: [Vec<u16>; 2],
+}
+
+impl Fonts {
+    const DEFAULT: Fonts = Fonts {
+        app: FontFamily::Adwaita,
+        lyrics: None,
+        weights: [Vec::new(), Vec::new()],
+    };
+}
+
+#[cfg(not(test))]
+static FONTS: std::sync::RwLock<Fonts> = std::sync::RwLock::new(Fonts::DEFAULT);
+// Per thread in tests: one picking a font never changes another's text.
+#[cfg(test)]
+std::thread_local! {
+    static FONTS: std::cell::RefCell<Fonts> = const { std::cell::RefCell::new(Fonts::DEFAULT) };
+}
+
+fn with_fonts<T>(read: impl FnOnce(&Fonts) -> T) -> T {
+    #[cfg(not(test))]
+    return read(&FONTS.read().unwrap_or_else(|e| e.into_inner()));
+    #[cfg(test)]
+    FONTS.with(|f| read(&f.borrow()))
+}
+
+/// Draw text in these fonts from the next view on, in every window.
+pub(crate) fn set_fonts(fonts: Fonts) {
+    #[cfg(not(test))]
+    {
+        *FONTS.write().unwrap_or_else(|e| e.into_inner()) = fonts;
+        // Text that names no font of its own.
+        iced_wgpu::set_default_font(body_font());
+    }
+    #[cfg(test)]
+    FONTS.with(|f| *f.borrow_mut() = fonts);
+}
+
+/// Register font files with the text engine (the same bytes only once).
+pub(crate) fn register_fonts(files: &[&'static [u8]]) {
+    if files.is_empty() {
+        return;
+    }
+    let mut system = iced::advanced::graphics::text::font_system()
+        .write()
+        .unwrap_or_else(|e| e.into_inner());
+    for file in files {
+        system.load_font(std::borrow::Cow::Borrowed(file));
+    }
+}
 
 /// Rendered width of one line of default-size (16px) text in the
 /// effective font, measured by the same text system the renderer
@@ -210,11 +268,12 @@ pub(crate) fn body_text_width(s: &str, size: f32) -> f32 {
 
 fn measure_line(s: &str, size: f32, medium: bool) -> f32 {
     use iced::advanced::text::Paragraph as _;
-    type Memo = HashMap<(String, u32, bool), f32>;
+    type Memo = HashMap<(String, u32, iced::Font), f32>;
     static MEMO: std::sync::Mutex<Option<Memo>> = std::sync::Mutex::new(None);
     let mut memo = MEMO.lock().unwrap_or_else(|e| e.into_inner());
     let memo = memo.get_or_insert_with(HashMap::new);
-    let key = (s.to_string(), size.to_bits(), medium);
+    let font = if medium { medium_font() } else { body_font() };
+    let key = (s.to_string(), size.to_bits(), font);
     if let Some(w) = memo.get(&key) {
         return *w;
     }
@@ -225,7 +284,7 @@ fn measure_line(s: &str, size: f32, medium: bool) -> f32 {
             bounds: iced::Size::INFINITE,
             size: iced::Pixels(size),
             line_height: iced::widget::text::LineHeight::default(),
-            font: if medium { medium_font() } else { body_font() },
+            font,
             align_x: iced::advanced::text::Alignment::Default,
             align_y: iced::alignment::Vertical::Top,
             shaping: iced::widget::text::Shaping::Advanced,
@@ -237,8 +296,9 @@ fn measure_line(s: &str, size: f32, medium: bool) -> f32 {
     w
 }
 
+#[cfg(test)]
 pub(crate) fn effective_font() -> FontFamily {
-    *EFFECTIVE_FONT.get_or_init(|| FontFamily::Adwaita)
+    with_fonts(|f| f.app)
 }
 
 /// Startup-fixed "heavier text" switch for low-DPI macOS screens.
@@ -361,15 +421,6 @@ pub(crate) fn body_font() -> iced::Font {
     app_font(boosted_weight(iced::font::Weight::Normal, text_boost()))
 }
 
-/// Weights the theme's font files hold, app font and lyrics font
-/// (empty: not a theme file, every weight may be asked for).
-///
-/// The text engine only takes a family's face when its weight is the
-/// one asked for and falls back to another font otherwise, so a theme
-/// with one Bold file would only show it in bold text.
-pub(crate) static THEME_FONT_WEIGHTS: std::sync::OnceLock<[Vec<u16>; 2]> =
-    std::sync::OnceLock::new();
-
 /// The weight nearest to `weight` that `held` has.
 pub(crate) fn held_weight(weight: iced::font::Weight, held: &[u16]) -> iced::font::Weight {
     let want = weight_number(weight);
@@ -410,11 +461,10 @@ fn weight_of(n: u16) -> iced::font::Weight {
 
 /// The app's family at `weight`.
 fn app_font(weight: iced::font::Weight) -> iced::Font {
-    let held = THEME_FONT_WEIGHTS.get().map_or(&[][..], |w| &w[0]);
-    iced::Font {
-        weight: held_weight(weight, held),
-        ..effective_font().to_iced_font()
-    }
+    with_fonts(|f| iced::Font {
+        weight: held_weight(weight, &f.weights[0]),
+        ..f.app.to_iced_font()
+    })
 }
 
 /// A title's font: `own`, at the theme's heading weight when it sets
@@ -423,30 +473,6 @@ pub(crate) fn heading_font(own: iced::Font) -> iced::Font {
     match tk().headings.weight {
         Some(w) => app_font(weight_of(w)),
         None => own,
-    }
-}
-
-/// True when the pick differs from the startup-effective family
-/// (the renderer font is fixed at launch, so only a relaunch can
-/// apply it). Single rule behind both the status note and the
-/// relaunch button below.
-pub(crate) fn font_pending(picked: FontFamily, effective: FontFamily) -> bool {
-    picked != effective
-}
-
-/// Status line for a font pick: `None` when the pick already runs
-/// (the picker selection confirms it, so the status keeps showing any
-/// live failure instead of being erased by a no-op); otherwise the
-/// relaunch note. Pure in both args so tests never touch the
-/// process-wide [`EFFECTIVE_FONT`].
-pub(crate) fn font_pick_status(picked: FontFamily, effective: FontFamily) -> Option<String> {
-    if font_pending(picked, effective) {
-        Some(format!(
-            "Display font: {} saved (relaunch to apply).",
-            picked.label()
-        ))
-    } else {
-        None
     }
 }
 
@@ -469,7 +495,7 @@ pub(crate) fn clamp_scale(raw: f32) -> f32 {
 
 /// Button-weight font (one step above body): shared by button
 /// labels and button rows so the weight cannot drift per site.
-/// Family follows the startup-effective pick (see [`EFFECTIVE_FONT`]).
+/// Family follows [`Fonts`].
 pub(crate) fn medium_font() -> iced::Font {
     app_font(boosted_weight(iced::font::Weight::Medium, text_boost()))
 }
@@ -479,10 +505,6 @@ pub(crate) fn medium_font() -> iced::Font {
 pub(crate) fn bold_font() -> iced::Font {
     app_font(iced::font::Weight::Bold)
 }
-
-/// The theme's own lyrics font, fixed at startup like
-/// [`EFFECTIVE_FONT`] (unset: the app's font).
-pub(crate) static LYRICS_FONT: std::sync::OnceLock<FontFamily> = std::sync::OnceLock::new();
 
 /// Font of a lyric line: the current one (`active`) or any other, in
 /// the theme's weights. The app's own look is [`bold_font`] and
@@ -494,14 +516,13 @@ pub(crate) fn lyric_font(active: bool) -> iced::Font {
     } else {
         boosted_weight(weight_of(look.weight), text_boost())
     };
-    let Some(family) = LYRICS_FONT.get() else {
-        return app_font(weight);
-    };
-    let held = THEME_FONT_WEIGHTS.get().map_or(&[][..], |w| &w[1]);
-    iced::Font {
-        weight: held_weight(weight, held),
-        ..family.to_iced_font()
-    }
+    with_fonts(|f| {
+        f.lyrics.map(|family| iced::Font {
+            weight: held_weight(weight, &f.weights[1]),
+            ..family.to_iced_font()
+        })
+    })
+    .unwrap_or_else(|| app_font(weight))
 }
 
 /// Font fallback for glyphs the UI font lacks (Linux/BSD only, where

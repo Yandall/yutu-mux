@@ -43,13 +43,15 @@ impl AppState {
     /// with its cover song's glow (any decoded source, so it never
     /// swaps when the large cover lands), albums and artists by URL.
     pub(crate) fn page_backdrop_handle(&self) -> Option<iced::widget::image::Handle> {
+        // Home's gradient, or the theme's (`home_backdrop.rs`).
+        if let Some(glow) = self.page_glow() {
+            return Some(glow.base.clone());
+        }
         match &self.route {
             // Favorites glows from its generated cover (same 8x8 rule).
             Route::PlaylistDetail(id) if id == Self::FAVORITES_ID => {
                 self.favorites_cover().map(|c| c.glow.clone())
             }
-            // Home glows from its generated gradient (`home_backdrop.rs`).
-            Route::Home => Some(self.home_backdrop.base.clone()),
             Route::PlaylistDetail(id) => self
                 .playlist_cover_track(id)
                 .and_then(|t| self.track_blur(&t)),
@@ -76,10 +78,12 @@ impl AppState {
     pub(crate) fn page_backdrop_tone(
         &self,
     ) -> Option<(yutu_core::theme::Rgba, yutu_core::theme::Rgba)> {
+        // Home's generated mid tones need no floor, a theme's may.
+        if let Some(glow) = self.page_glow() {
+            return glow.tones;
+        }
         match &self.route {
             Route::PlaylistDetail(id) if id == Self::FAVORITES_ID => None,
-            // Generated mid-tone gradients: the veil's base floor fits.
-            Route::Home => None,
             Route::PlaylistDetail(id) => self
                 .playlist_cover_track(id)
                 .and_then(|t| self.track_blur_tone(&t)),

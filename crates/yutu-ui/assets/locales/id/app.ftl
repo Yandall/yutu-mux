@@ -330,7 +330,6 @@ window-backdrop-off = Mati
 window-backdrop-unsupported = Perlu Windows 11 versi 22H2 atau lebih baru
 skin-resize-hint = Tarik sudut kanan bawah mini player Winamp untuk mengubah ukurannya
 skin-unreadable = Skin Winamp tema ini tidak dapat dibaca: mini player tetap memakai tampilan biasanya
-theme-font-restart = Mulai ulang yutu-mux untuk memakai font tema ini
 theme-warnings = Dilewati di file tema ini:
 animations-section = Animasi
 enable-animations = Aktifkan animasi

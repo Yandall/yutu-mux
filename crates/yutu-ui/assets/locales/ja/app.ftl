@@ -330,7 +330,6 @@ window-backdrop-off = オフ
 window-backdrop-unsupported = Windows 11 バージョン 22H2 以降が必要です
 skin-resize-hint = Winamp ミニプレーヤーの右下隅をドラッグしてサイズを変更できます
 skin-unreadable = このテーマの Winamp スキンを読み込めませんでした。ミニプレーヤーは通常の外観のままです。
-theme-font-restart = このテーマのフォントを使用するには yutu-mux を再起動してください
 theme-warnings = このテーマファイルでスキップされた項目：
 animations-section = アニメーション
 enable-animations = アニメーションを有効にする

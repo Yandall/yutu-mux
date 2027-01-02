@@ -429,6 +429,7 @@ struct ThemeFile {
     now_playing: Option<crate::theme_style::Section>,
     lyrics: Option<crate::theme_style::Section>,
     backdrop: Option<crate::theme_style::Section>,
+    glow: Option<crate::theme_style::Section>,
     controls: Option<crate::theme_style::Section>,
 }
 
@@ -707,6 +708,7 @@ pub fn parse(id: &str, text: &str, format: Format) -> Result<Theme, ThemeError> 
     style.now_playing =
         crate::theme_style::parse_now_playing(file.now_playing.as_ref(), &mut warnings);
     style.backdrop = crate::theme_style::parse_backdrop(file.backdrop.as_ref(), &mut warnings);
+    style.glow = crate::theme_style::parse_glow(file.glow.as_ref(), &mut warnings);
     style.controls = crate::theme_style::parse_controls(
         file.controls.as_ref(),
         palette.text,

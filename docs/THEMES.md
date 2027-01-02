@@ -187,23 +187,38 @@ icons = "my-icons"            # folder of .svg icons in the themes folder
 player = "top"      # player bar: "bottom" (default) or "top"
 library = "right"   # library panel side: "left" (default) or "right"
 density = "compact" # spacing: "flush", "compact", "normal" (default), "roomy"
-glow = 0.3          # colors glowing behind pages, 0 to 1 (default)
+glow = 0.3          # colors glowing behind pages, 0 to 1.5 (1 by default)
 cover_backdrop = 0.7  # the playing song's cover, blurred behind the whole
                       # window, 0 (default, none) to 1
-panel_opacity = 0.4   # how solid the side panels and player bar are,
-                      # 0 to 1 (default)
+panel_opacity = 0.4   # how solid the side panels are, 0 to 1 (default)
+panel_blur = 24       # blur what shows through them, in pixels (0 to 64)
+menu_opacity = 0.7    # popup menus too, 0.4 to 1 (default)
+menu_blur = 24
+
+[glow]                # the gradient behind pages
+colors = ["#FF6A00", "#C2185B", "#1E88E5"]  # 1 to 5
+style = "linear"      # or "radial" or "conic"
+angle = 30            # degrees: 0 runs right, 90 down
+center = [0.5, 0.0]   # middle of a radial or conic one, 0 to 1 across and down
+position = "top"      # or "bottom" or "full": the whole window
+height = 400          # of a top or bottom one, in pixels (80 to 2000)
+pages = "home"        # or "all": every page, in place of its cover's colors
+now_playing = false   # true: behind Now Playing too
+fixed = false         # true: stays while the page scrolls
 
 [player_bar]
-seek = "center"     # seek bar under the center group, or "top": across the bar,
-                    # or "edge": a thin line along the bar's top edge,
+seek = "edge"       # a thin line along the bar's top edge (default),
+                    # or "center": under the center group, or "top": across the bar,
                     # or "above": a short one over the center group
 play = "plain"      # "filled" (default) or "plain": a bare symbol
 song = "card"       # "plain" (default) or "card": a tinted card behind the song
 left = ["art", "title", "like"]
 center = ["shuffle", "prev", "play", "stop", "next", "repeat"]
 right = ["queue", "volume", "mini_player", "lyrics"]
-floating = true     # pages scroll under the bar (false by default)
-opacity = 0.85      # how solid the bar is, 0.2 to 1 (panel_opacity)
+floating = true     # pages scroll under the bar (default)
+opacity = 0.85      # how solid the bar is, 0.2 to 1 (0.6, or panel_opacity)
+blur = 24           # blur what shows through it, in pixels (0 to 64)
+seek_color = "#FFFFFF"  # the played part (default: the accent)
 seek_height = 5     # thickness of the seek line, in pixels (1 to 12)
 seek_knob = false   # the seek line's round handle (true by default)
 
@@ -243,9 +258,7 @@ square by default; `art = 6` rounds it.
 
 ### Font
 
-The font applies the next time yutu-mux starts (Settings says so):
-the window's font is fixed at startup. A theme font wins over the
-Font setting while that theme is active. `file` names a font file
+A theme font wins over the Font setting while that theme is active. `file` names a font file
 next to the theme; the family inside it is used. A list
 (`file = ["Mine-Regular.ttf", "Mine-Bold.ttf"]`) gives one file per
 weight.
@@ -285,6 +298,21 @@ a 16 MB picture, an 8 MB font.
 - `density` changes the space around the window's main parts;
   `flush` has none, so panels meet edge to edge.
 
+### See-through parts
+
+`opacity` and `blur` of the player bar, and `panel_opacity` /
+`panel_blur` and `menu_opacity` / `menu_blur` in `[layout]`, make frosted
+glass: the lower the opacity, the more shows through; the higher the
+blur, the softer it is. Text over them keeps the theme's colors, so stay
+above 0.3 over pictures.
+
+### Glow
+
+`[glow]` replaces the gradient behind pages. Without `colors` the other
+keys shape the app's own. Its strength is `layout.glow`. Pages with a
+cover (albums, playlists, artists) keep their cover's colors unless
+`pages = "all"`. `cover_backdrop` hides it.
+
 ### Backdrop
 
 `[backdrop]` is how the song's cover is drawn behind the Now Playing
@@ -313,15 +341,15 @@ ignored with a warning.
 
 ### Player bar
 
-Three groups, left to right. The seek bar sits under the center group,
-or across the whole bar above the groups with `seek = "top"`.
-`seek = "edge"` is a thin line along the bar's top edge, without times
-(add `time` to a group to show them). `seek = "above"` puts the time and
-a short line over the center group. `floating` lets pages scroll under
-the bar, which shows with an `opacity` below 1; Now Playing and the side
-panels end above it. The edge line and the center
-group's song card are for wide bars: the narrowest one stays the
-app's. Each name is a control the app already has, placed once:
+Three groups, left to right. The seek bar is a thin line along the
+bar's top edge, without times (`time` in a group shows them).
+`seek = "center"` puts it under the center group, `"top"` across the
+whole bar above the groups. `seek = "above"` puts the time and
+a short line over the center group. Pages scroll under the bar and show
+through it, blurred; `floating = false` ends them above it and
+`opacity = 1` makes it solid. Now Playing and the side panels always
+end above it. The center group's song card is for wide bars: the
+narrowest one stays the app's. Each name is a control the app already has, placed once:
 
 | Name | Control |
 |---|---|

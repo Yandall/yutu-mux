@@ -1509,9 +1509,6 @@ impl Language {
     pub fn skin_unreadable(self) -> String {
         self.tr("skin-unreadable")
     }
-    pub fn theme_font_restart(self) -> String {
-        self.tr("theme-font-restart")
-    }
     pub fn theme_warnings(self) -> String {
         self.tr("theme-warnings")
     }

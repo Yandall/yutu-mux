@@ -133,7 +133,27 @@ pub(crate) fn theme_tokens(theme: &Theme, art_accent: Option<Rgba>) -> Tokens {
             palette.on_play_button = palette.on_accent;
         }
     }
+    // As good as the text color, it would mark nothing.
+    let far = |c: u8, t: u8| c.abs_diff(t) >= 48;
+    let (a, t) = (palette.accent, palette.text);
+    let playing = if far(a.r, t.r) || far(a.g, t.g) || far(a.b, t.b) {
+        a
+    } else {
+        theme
+            .base
+            .palette()
+            .accent
+            .ensure_contrast(&[palette.window, palette.panel, palette.surface], 3.0)
+    };
+    let bar = &theme.style.player_bar;
     Tokens {
+        seek: to_color(bar.seek_color.unwrap_or(palette.accent)),
+        playing: to_color(playing),
+        bar_blur: bar.blur,
+        panel_blur: theme.style.layout.panel_blur,
+        menu_opacity: theme.style.layout.menu_opacity,
+        menu_blur: theme.style.layout.menu_blur,
+        glow_look: theme.style.glow,
         shape: theme.style.shape,
         density: theme.style.layout.density,
         lyrics: theme.style.lyrics,
@@ -192,6 +212,7 @@ impl AppState {
             self.art_lava.clear();
             self.art_blur_loading.clear();
         }
+        self.sync_theme_glow();
         self.sync_classic_skin(false);
         self.sync_theme_assets(false);
     }
@@ -538,18 +559,6 @@ impl AppState {
             block = block.push(text(note).size(12).color(tk().text_muted));
         }
         // The theme picks a font: iced fixes the font at startup.
-        if self.theme_font_needs_restart() {
-            block = block
-                .push(
-                    text(self.language.theme_font_restart())
-                        .size(12)
-                        .color(tk().text_muted),
-                )
-                .push(
-                    dialog_button(self.language.relaunch_to_apply(), ghost_button)
-                        .on_press(Message::RelaunchNow),
-                );
-        }
         // Skipped values in the active theme's file (for theme authors).
         let warnings = &self.active_theme().warnings;
         if !warnings.is_empty() {

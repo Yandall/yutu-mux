@@ -145,6 +145,198 @@ pub struct Layout {
     /// How solid the sidebars and the player bar are (1: nothing shows
     /// through).
     pub panel_opacity: f32,
+    /// How much what shows through the sidebars is blurred, in pixels.
+    pub panel_blur: f32,
+    /// How solid popup menus are, and the blur of what shows through.
+    pub menu_opacity: f32,
+    pub menu_blur: f32,
+}
+
+/// Most a see-through part may blur what is behind it, in pixels.
+pub const MAX_GLASS_BLUR: f32 = 64.0;
+
+/// How the colors glowing behind pages run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum GlowStyle {
+    /// Along a line.
+    #[default]
+    Linear,
+    /// Rings around a point.
+    Radial,
+    /// Around a point, like a color wheel.
+    Conic,
+}
+
+/// Part of the window the glow fills.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum GlowPlace {
+    /// A band at the top, fading out downward.
+    #[default]
+    Top,
+    /// A band at the bottom, fading out upward.
+    Bottom,
+    /// The whole window, no fade.
+    Full,
+}
+
+/// Where the theme's own glow colors show.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum GlowPages {
+    /// Home only: pages with a cover glow from it.
+    #[default]
+    Home,
+    /// Every page.
+    All,
+}
+
+/// The gradient behind pages (`[glow]`; its strength is `layout.glow`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Glow {
+    /// The theme's colors, in order (none: the app's own picks).
+    pub colors: [Option<Rgba>; Self::MAX_COLORS],
+    pub style: GlowStyle,
+    /// Direction in degrees (0: left to right, 90: top to bottom;
+    /// `None`: the app's own).
+    pub angle: Option<f32>,
+    /// Middle of a radial or conic glow, as shares of the glow's box.
+    pub center: (f32, f32),
+    pub place: GlowPlace,
+    /// Height of a top or bottom glow, in pixels (`None`: the app's own).
+    pub height: Option<f32>,
+    pub pages: GlowPages,
+    /// Now Playing shows these colors too, in place of the cover's.
+    pub now_playing: bool,
+    /// Stays while the page scrolls.
+    pub fixed: bool,
+}
+
+impl Glow {
+    pub const MAX_COLORS: usize = 5;
+    pub const DEFAULT: Glow = Glow {
+        colors: [None; Self::MAX_COLORS],
+        style: GlowStyle::Linear,
+        angle: None,
+        center: (0.5, 0.0),
+        place: GlowPlace::Top,
+        height: None,
+        pages: GlowPages::Home,
+        now_playing: false,
+        fixed: false,
+    };
+
+    /// The theme names its own colors.
+    #[must_use]
+    pub fn own_colors(&self) -> bool {
+        self.colors[0].is_some()
+    }
+}
+
+impl Default for Glow {
+    fn default() -> Self {
+        Self::DEFAULT
+    }
+}
+
+/// Read the `[glow]` section (same rules as [`parse_style`]).
+pub(crate) fn parse_glow(section: Option<&Section>, warnings: &mut Vec<String>) -> Glow {
+    let mut g = Glow::DEFAULT;
+    for (key, v) in section.into_iter().flatten() {
+        let word = text(v).map(str::to_ascii_lowercase);
+        let bad = match (key.as_str(), word.as_deref()) {
+            ("colors", _) => {
+                let one = std::slice::from_ref(v);
+                let list = v.as_array().map_or(one, Vec::as_slice);
+                let colors: Vec<Rgba> = list
+                    .iter()
+                    .filter_map(|c| text(c).and_then(Rgba::parse))
+                    .take(Glow::MAX_COLORS)
+                    .collect();
+                for (slot, c) in g.colors.iter_mut().zip(&colors) {
+                    *slot = Some(*c);
+                }
+                (colors.len() < list.len() || colors.is_empty()).then_some("1 to 5 hex colors")
+            }
+            ("style", Some("linear")) => {
+                g.style = GlowStyle::Linear;
+                None
+            }
+            ("style", Some("radial")) => {
+                g.style = GlowStyle::Radial;
+                None
+            }
+            ("style", Some("conic")) => {
+                g.style = GlowStyle::Conic;
+                None
+            }
+            ("style", _) => Some("\"linear\", \"radial\" or \"conic\""),
+            ("position", Some("top")) => {
+                g.place = GlowPlace::Top;
+                None
+            }
+            ("position", Some("bottom")) => {
+                g.place = GlowPlace::Bottom;
+                None
+            }
+            ("position", Some("full")) => {
+                g.place = GlowPlace::Full;
+                None
+            }
+            ("position", _) => Some("\"top\", \"bottom\" or \"full\""),
+            ("pages", Some("home")) => {
+                g.pages = GlowPages::Home;
+                None
+            }
+            ("pages", Some("all")) => {
+                g.pages = GlowPages::All;
+                None
+            }
+            ("pages", _) => Some("\"home\" or \"all\""),
+            ("angle", _) => match number(v) {
+                Some(n) => {
+                    g.angle = Some(n.rem_euclid(360.0));
+                    None
+                }
+                None => Some("a number of degrees"),
+            },
+            ("height", _) => match number(v) {
+                Some(n) => {
+                    g.height = Some(n.clamp(80.0, 2000.0));
+                    None
+                }
+                None => Some("a number of pixels"),
+            },
+            ("center", _) => {
+                let at: Option<Vec<f32>> =
+                    v.as_array().map(|a| a.iter().filter_map(number).collect());
+                match at.as_deref() {
+                    Some([x, y]) => {
+                        g.center = (x.clamp(-0.5, 1.5), y.clamp(-0.5, 1.5));
+                        None
+                    }
+                    None | Some(_) => Some("two numbers, like [0.5, 0.0]"),
+                }
+            }
+            ("now_playing" | "fixed", _) => match v.as_bool() {
+                Some(on) if key == "fixed" => {
+                    g.fixed = on;
+                    None
+                }
+                Some(on) => {
+                    g.now_playing = on;
+                    None
+                }
+                None => Some("true or false"),
+            },
+            (other, _) => {
+                warnings.push(format!("unknown glow key \"{other}\" ignored"));
+                None
+            }
+        };
+        if let Some(want) = bad {
+            warnings.push(format!("glow.{key} must be {want}"));
+        }
+    }
+    g
 }
 
 impl Default for Layout {
@@ -156,6 +348,9 @@ impl Default for Layout {
             glow: 1.0,
             cover_backdrop: 0.0,
             panel_opacity: 1.0,
+            panel_blur: 0.0,
+            menu_opacity: 1.0,
+            menu_blur: 0.0,
         }
     }
 }
@@ -460,8 +655,13 @@ pub struct PlayerBar {
     pub song_card: bool,
     /// The bar floats over the page, which scrolls under it.
     pub floating: bool,
-    /// How solid the bar is (`None`: like the side panels).
+    /// How solid the bar is (`None`: like see-through side panels, else
+    /// [`Self::DEFAULT_OPACITY`]).
     pub opacity: Option<f32>,
+    /// How much what shows through the bar is blurred, in pixels.
+    pub blur: f32,
+    /// Color of the played part of the seek line (`None`: the accent).
+    pub seek_color: Option<Rgba>,
     /// Thickness of the seek line, in pixels (`None`: the app's own).
     pub seek_height: Option<f32>,
     /// A round knob on the seek line (`None`: where the app has one).
@@ -471,6 +671,8 @@ pub struct PlayerBar {
 impl PlayerBar {
     /// Faintest a bar may get: its text sits over the page.
     pub const MIN_OPACITY: f32 = 0.2;
+    pub const DEFAULT_OPACITY: f32 = 0.6;
+    pub const DEFAULT_BLUR: f32 = 24.0;
     pub const MAX_SEEK_HEIGHT: f32 = 12.0;
 }
 
@@ -480,12 +682,14 @@ impl Default for PlayerBar {
         PlayerBar {
             left: vec![Art, Title, Like],
             center: vec![Shuffle, Prev, Play, Next, Repeat],
-            right: vec![Volume, Cast, MiniPlayer, Lyrics],
-            seek: SeekPos::Center,
+            right: vec![Time, Volume, Cast, MiniPlayer, Lyrics],
+            seek: SeekPos::Edge,
             plain_play: false,
             song_card: false,
-            floating: false,
+            floating: true,
             opacity: None,
+            blur: Self::DEFAULT_BLUR,
+            seek_color: None,
             seek_height: None,
             seek_knob: None,
         }
@@ -806,6 +1010,7 @@ pub struct ThemeStyle {
     pub lyrics_font: FontChoice,
     pub backdrop: Backdrop,
     pub controls: Controls,
+    pub glow: Glow,
     /// The theme sets the play button's color itself: it stays, even
     /// where it equals the accent and the accent follows the cover.
     pub own_play_button: bool,
@@ -948,15 +1153,19 @@ pub(crate) fn parse_style(
     }
     for (key, v) in layout.into_iter().flatten() {
         let strength = match key.as_str() {
-            "glow" => Some(&mut style.layout.glow),
-            "cover_backdrop" => Some(&mut style.layout.cover_backdrop),
-            "panel_opacity" => Some(&mut style.layout.panel_opacity),
+            "glow" => Some((&mut style.layout.glow, 0.0, 1.5)),
+            "cover_backdrop" => Some((&mut style.layout.cover_backdrop, 0.0, 1.0)),
+            "panel_opacity" => Some((&mut style.layout.panel_opacity, 0.0, 1.0)),
+            "panel_blur" => Some((&mut style.layout.panel_blur, 0.0, MAX_GLASS_BLUR)),
+            // Menus sit over other text.
+            "menu_opacity" => Some((&mut style.layout.menu_opacity, 0.4, 1.0)),
+            "menu_blur" => Some((&mut style.layout.menu_blur, 0.0, MAX_GLASS_BLUR)),
             _ => None,
         };
-        if let Some(slot) = strength {
+        if let Some((slot, lo, hi)) = strength {
             match number(v) {
-                Some(n) => *slot = n.clamp(0.0, 1.0),
-                None => warnings.push(format!("layout.{key} must be a number from 0 to 1")),
+                Some(n) => *slot = n.clamp(lo, hi),
+                None => warnings.push(format!("layout.{key} must be a number from {lo} to {hi}")),
             }
             continue;
         }
@@ -1010,7 +1219,7 @@ pub(crate) fn parse_style(
             .get("seek")
             .map(|v| text(v).map(str::to_ascii_lowercase))
         {
-            None => SeekPos::Center,
+            None => SeekPos::Edge,
             Some(Some(w)) if w == "center" => SeekPos::Center,
             Some(Some(w)) if w == "top" => SeekPos::Top,
             Some(Some(w)) if w == "edge" => SeekPos::Edge,
@@ -1019,7 +1228,7 @@ pub(crate) fn parse_style(
                 warnings.push(
                     "player_bar.seek must be \"center\", \"top\", \"edge\" or \"above\"".into(),
                 );
-                SeekPos::Center
+                SeekPos::Edge
             }
         };
         let mut word = |key: &str, on: &str, off: &str| match bar.get(key).map(text) {
@@ -1040,7 +1249,7 @@ pub(crate) fn parse_style(
             }
             on
         };
-        let floating = flag("floating").unwrap_or(false);
+        let floating = flag("floating").unwrap_or(true);
         let seek_knob = flag("seek_knob");
         let mut amount = |key: &str, lo: f32, hi: f32| {
             let n = number(bar.get(key)?);
@@ -1051,7 +1260,15 @@ pub(crate) fn parse_style(
         };
         let opacity = amount("opacity", PlayerBar::MIN_OPACITY, 1.0);
         let seek_height = amount("seek_height", 1.0, PlayerBar::MAX_SEEK_HEIGHT);
-        const KEYS: [&str; 10] = [
+        let blur = amount("blur", 0.0, MAX_GLASS_BLUR).unwrap_or(PlayerBar::DEFAULT_BLUR);
+        let seek_color = bar.get("seek_color").and_then(|v| {
+            let c = text(v).and_then(Rgba::parse);
+            if c.is_none() {
+                warnings.push("player_bar.seek_color is not a hex color".into());
+            }
+            c
+        });
+        const KEYS: [&str; 12] = [
             "left",
             "center",
             "right",
@@ -1060,8 +1277,10 @@ pub(crate) fn parse_style(
             "song",
             "floating",
             "opacity",
+            "blur",
             "seek_height",
             "seek_knob",
+            "seek_color",
         ];
         for key in bar.keys() {
             if !KEYS.contains(&key.as_str()) {
@@ -1072,7 +1291,13 @@ pub(crate) fn parse_style(
         // Groups left out keep their default controls, minus any the
         // theme moved elsewhere.
         let rest = |own: Option<Vec<BarItem>>, def: Vec<BarItem>| {
-            own.unwrap_or_else(|| def.into_iter().filter(|i| !seen.contains(i)).collect())
+            own.unwrap_or_else(|| {
+                def.into_iter()
+                    .filter(|i| !seen.contains(i))
+                    // Every other seek line shows the time itself.
+                    .filter(|i| *i != BarItem::Time || seek == SeekPos::Edge)
+                    .collect()
+            })
         };
         style.player_bar = PlayerBar {
             left: rest(left, default.left),
@@ -1083,6 +1308,8 @@ pub(crate) fn parse_style(
             song_card,
             floating,
             opacity,
+            blur,
+            seek_color,
             seek_height,
             seek_knob,
         };
@@ -1259,6 +1486,7 @@ mod tests {
                 glow: 1.0,
                 cover_backdrop: 0.0,
                 panel_opacity: 1.0,
+                ..Layout::default()
             }
         );
         let l = section(r#"{"density": "flush"}"#);
@@ -1292,9 +1520,11 @@ mod tests {
         // A group left out drops controls moved elsewhere.
         let b = section(r#"{"left": ["volume"]}"#);
         let s = parse_style(None, None, None, None, Some(&b), &mut w);
-        assert_eq!(s.player_bar.right, vec![Cast, MiniPlayer, Lyrics]);
+        assert_eq!(s.player_bar.right, vec![Time, Cast, MiniPlayer, Lyrics]);
+        // The other seek lines show the time beside them.
         let b = section(r#"{"seek": "top"}"#);
         let s = parse_style(None, None, None, None, Some(&b), &mut w);
+        assert!(!s.player_bar.has(Time));
         assert_eq!(s.player_bar.seek, SeekPos::Top);
         assert_eq!(s.player_bar.center, PlayerBar::default().center);
         let b = section(r#"{"seek": "edge", "play": "Plain", "song": "card", "left": ["time"]}"#);
@@ -1366,5 +1596,38 @@ mod tests {
         assert_eq!(b.seek, SeekPos::Above);
         assert_eq!(b.seek_height, Some(PlayerBar::MAX_SEEK_HEIGHT));
         assert_eq!(b.seek_knob, Some(false));
+        assert_eq!(b.blur, PlayerBar::DEFAULT_BLUR);
+        let bar = section(r##"{"floating": false, "blur": 900, "seek_color": "#FFFFFF"}"##);
+        let b = parse_style(None, None, None, None, Some(&bar), &mut w).player_bar;
+        assert!(!b.floating);
+        assert_eq!(b.blur, MAX_GLASS_BLUR);
+        assert_eq!(b.seek_color, Some(Rgba::WHITE));
+        let bar = section(r#"{"seek_color": "loud"}"#);
+        let b = parse_style(None, None, None, None, Some(&bar), &mut w).player_bar;
+        assert_eq!((b.seek_color, w.len()), (None, 1));
+    }
+
+    #[test]
+    fn glow_colors_shape_and_place() {
+        let mut w = Vec::new();
+        assert_eq!(parse_glow(None, &mut w), Glow::DEFAULT);
+        let g = section(
+            r##"{"colors": ["#FF0000", "#00FF00"], "style": "Radial", "center": [0.2, 9],
+                "angle": -90, "position": "bottom", "height": 9000, "pages": "all",
+                "now_playing": true, "fixed": true}"##,
+        );
+        let g = parse_glow(Some(&g), &mut w);
+        assert!(w.is_empty(), "{w:?}");
+        assert!(g.own_colors());
+        assert_eq!(g.colors[1], Some(Rgba::rgb(0, 255, 0)));
+        assert_eq!((g.style, g.place), (GlowStyle::Radial, GlowPlace::Bottom));
+        assert_eq!((g.center, g.angle), ((0.2, 1.5), Some(270.0)));
+        assert_eq!((g.height, g.pages), (Some(2000.0), GlowPages::All));
+        assert!(g.now_playing && g.fixed);
+        let g = section(
+            r##"{"colors": "red", "style": "wavy", "center": 1, "fixed": "yes", "wobble": 1}"##,
+        );
+        assert_eq!(parse_glow(Some(&g), &mut w), Glow::DEFAULT);
+        assert_eq!(w.len(), 5, "{w:?}");
     }
 }

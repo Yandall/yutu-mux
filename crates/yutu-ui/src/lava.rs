@@ -204,11 +204,13 @@ impl crate::AppState {
         if !crate::tk().backdrop.moving {
             return None;
         }
+        if let Some(glow) = self.page_glow() {
+            return Some(&glow.lava);
+        }
         match &self.route {
             Route::PlaylistDetail(id) if id == Self::FAVORITES_ID => {
                 self.favorites_cover().map(|c| &c.lava)
             }
-            Route::Home => Some(&self.home_backdrop.lava),
             Route::PlaylistDetail(id) => self
                 .playlist_cover_track(id)
                 .and_then(|t| self.track_lava(&t)),
@@ -230,7 +232,10 @@ impl crate::AppState {
         self.queue
             .current()
             .filter(|_| crate::tk().backdrop.moving)
-            .and_then(|t| self.track_lava(t))
+            .and_then(|t| match self.np_glow() {
+                Some(glow) => Some(&glow.lava),
+                None => self.track_lava(t),
+            })
     }
 
     /// A glow is moving: animations are on, the main window is focused
@@ -244,8 +249,7 @@ impl crate::AppState {
         let still = self.window_cover().is_some();
         let page = !still
             && self.drawer_anim < 1.0
-            && self.scroll_offsets.get("body").copied().unwrap_or(0.0)
-                < crate::layout::PAGE_BACKDROP_H
+            && self.page_glow_scroll().is_some()
             && self.page_lava().is_some()
             && self.page_backdrop_handle().is_some();
         let np = !still && self.drawer_anim > 0.0 && self.np_lava().is_some();

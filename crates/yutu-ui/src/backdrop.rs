@@ -190,7 +190,8 @@ mod tests {
         s.set_window_backdrop(WindowBackdrop::Mica);
         assert_eq!(window_fill(), tk().window);
         assert_eq!(panel_fill(), tk().panel);
-        assert_eq!(player_bar_fill(), tk().player_bar);
+        // The bar is glass over the page either way.
+        let bar = player_bar_fill().a;
         assert_eq!(s.main_theme().to_string(), s.theme().to_string());
 
         s.backdrop_applied(WindowBackdrop::Mica, true);
@@ -206,7 +207,7 @@ mod tests {
         ] {
             assert_eq!(backdrop_alphas(b).0, 0.0);
         }
-        assert!(player_bar_fill().a < tk().player_bar.a);
+        assert!(player_bar_fill().a <= bar);
         // The page glow yields to the material (its fade would leave
         // the band's edge showing over a see-through window).
         assert!(s.page_backdrop_layer().is_none());

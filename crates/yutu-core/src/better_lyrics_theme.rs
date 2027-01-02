@@ -21,7 +21,8 @@
 use crate::theme::{self, Base, Format, Palette, Rgba};
 use crate::theme_css::{self as css, Rule, Sheet};
 use crate::theme_style::{
-    is_bare_name, Backdrop, FontChoice, LyricsLook, NowPlaying, PlayerBar, Shape, IMAGE_EXTENSIONS,
+    is_bare_name, Backdrop, FontChoice, Glow, LyricsLook, NowPlaying, PlayerBar, Shape,
+    IMAGE_EXTENSIONS, MAX_GLASS_BLUR,
 };
 use std::collections::BTreeMap;
 
@@ -112,8 +113,11 @@ pub struct Draft {
     modes_inside: bool,
     /// The seek bar sits over the playback buttons.
     seek_above: bool,
-    /// Further `[player_bar]` lines.
+    /// Further `[player_bar]` and `[layout]` lines.
     bar: Vec<String>,
+    layout: Vec<String>,
+    /// A gradient painted over the whole page.
+    gradient: Option<css::Gradient>,
     /// The seek bar sits with the playback buttons.
     seek_inside: bool,
     /// The play button has a fill of its own.
@@ -376,6 +380,20 @@ impl Reader {
             }
         }
         fill
+    }
+
+    /// How much these elements blur what is behind them, in pixels.
+    fn glass(&self, names: &[&str]) -> Option<f32> {
+        self.last(
+            names,
+            &["backdrop-filter", "-webkit-backdrop-filter"],
+            |v| {
+                let (_, rest) = v.split_once("blur(")?;
+                css::length(rest.split(')').next()?)
+            },
+        )
+        .filter(|px| *px > 0.0)
+        .map(|px| px.min(MAX_GLASS_BLUR))
     }
 
     /// Place of the first of these elements in a flex row (`order`).
@@ -664,6 +682,7 @@ pub fn convert(style: &str) -> Result<Draft, ConvertError> {
     convert_player_bar(&r, &mut d);
     convert_backdrop(&r, &mut d);
     convert_controls(&r, &mut d);
+    convert_glass(&r, &mut d);
 
     const FONT: [&str; 1] = ["font-family"];
     let family = |v: &str| Some(families(v)).filter(|f| !f.is_empty());
@@ -726,6 +745,8 @@ pub fn convert(style: &str) -> Result<Draft, ConvertError> {
         && d.picture.is_empty()
         && d.controls.is_empty()
         && d.bar.is_empty()
+        && d.layout.is_empty()
+        && d.gradient.is_none()
         && !d.accent_from_art
     {
         return Err(ConvertError::Nothing);
@@ -901,8 +922,16 @@ fn convert_colors(r: &Reader, d: &mut Draft) {
             .or(accent),
         _ => accent,
     };
-    if let Some(c) = accent {
-        d.colors.insert("accent", c);
+    // A white seek line is just that: what plays, likes and links keep
+    // the app's own accent, or nothing would tell them from plain text.
+    match accent {
+        Some(c) if vivid(c) < 24 => {
+            d.bar.push(format!("seek_color = {}", quoted(&c.to_hex())));
+        }
+        Some(c) => {
+            d.colors.insert("accent", c);
+        }
+        None => {}
     }
     for (key, name) in [
         ("play_button", "--ytmusic-play-button-background-color"),
@@ -1087,18 +1116,20 @@ fn convert_player_bar(r: &Reader, d: &mut Draft) {
     let solid = r
         .surface(&["--ytmusic-player-bar-background"], &BAR)
         .map(|c| f32::from(c.a) / 255.0);
-    let glass = r.last(&BAR, &["backdrop-filter", "-webkit-backdrop-filter"], |v| {
-        Some(v.contains("blur("))
-    }) == Some(true);
+    let glass = r.glass(&BAR);
     let lifted = r
         .last(&BAR, &["bottom"], css::length)
         .is_some_and(|px| px > 0.0);
-    if let Some(a) = solid.filter(|a| (glass || lifted) && *a < 0.95) {
-        d.bar.push("floating = true".into());
-        // Nothing blurs what is under the bar here: a bit more solid,
-        // or the page's text would run into the bar's.
-        let a = (a + (1.0 - a) * 0.5).max(0.75);
-        d.bar.push(format!("opacity = {}", num(a)));
+    match solid {
+        // Solid there, so solid here.
+        Some(a) if a >= 0.95 => d.bar.push("opacity = 1.0".into()),
+        Some(a) if glass.is_some() || lifted => {
+            // Unblurred text would run into the bar's.
+            let least = if glass.is_some() { 0.3 } else { 0.75 };
+            d.bar.push(format!("opacity = {}", num(a.max(least))));
+            d.bar.push(format!("blur = {}", num(glass.unwrap_or(0.0))));
+        }
+        _ => {}
     }
     let thick = r.last(
         &[
@@ -1166,6 +1197,42 @@ fn convert_backdrop(r: &Reader, d: &mut Draft) {
     }
     if brightness.is_some() || opacity.is_some() {
         d.picture.insert("veil", num(0.0));
+    }
+}
+
+/// See-through panels and menus that blur what is behind them, and a
+/// gradient over the page.
+fn convert_glass(r: &Reader, d: &mut Draft) {
+    const PANELS: [&str; 3] = ["#side-panel", "#guide-wrapper", "ytmusic-guide-renderer"];
+    const MENUS: [&str; 2] = ["ytmusic-menu-popup-renderer", "tp-yt-paper-listbox"];
+    if let Some(px) = r.glass(&PANELS) {
+        d.layout.push(format!("panel_blur = {}", num(px)));
+        let solid = r.surface(&[], &PANELS).filter(|c| c.a < 250);
+        if let (Some(c), None) = (solid, &d.backdrop) {
+            let a = (f32::from(c.a) / 255.0).max(0.3);
+            d.layout.push(format!("panel_opacity = {}", num(a)));
+        }
+    }
+    if let Some(px) = r.glass(&MENUS) {
+        let a = r
+            .surface(&["--yt-spec-menu-background"], &MENUS)
+            .map_or(0.7, |c| f32::from(c.a) / 255.0);
+        d.layout
+            .push(format!("menu_opacity = {}", num(a.clamp(0.5, 1.0))));
+        d.layout.push(format!("menu_blur = {}", num(px)));
+    }
+    if d.backdrop.is_none() {
+        d.gradient = r.last(
+            &[
+                "body",
+                "html",
+                "ytmusic-app",
+                "ytmusic-app-layout",
+                "#layout",
+            ],
+            &["background", "background-image"],
+            css::gradient,
+        );
     }
 }
 
@@ -1482,7 +1549,28 @@ impl Draft {
             if self.player_on_top {
                 layout.push("player = \"top\"".into());
             }
+            layout.extend(self.layout.iter().cloned());
             section("layout", layout);
+            if let Some(g) = &self.gradient {
+                let colors: Vec<String> = g
+                    .colors
+                    .iter()
+                    .take(Glow::MAX_COLORS)
+                    .map(|c| quoted(&c.to_hex()))
+                    .collect();
+                let mut glow = vec![
+                    format!("colors = [{}]", colors.join(", ")),
+                    "position = \"full\"".into(),
+                    "pages = \"all\"".into(),
+                ];
+                if g.radial {
+                    glow.push("style = \"radial\"".into());
+                    glow.push("center = [0.5, 0.5]".into());
+                } else {
+                    glow.push(format!("angle = {}", num(g.angle)));
+                }
+                section("glow", glow);
+            }
             let song = r#"["art", "title", "like"]"#;
             // The mini player and casting have no button on their page;
             // they keep theirs here.
@@ -2436,7 +2524,6 @@ mod tests {
             t.style.player_bar.right,
             [Volume, Repeat, Shuffle, Cast, MiniPlayer, Lyrics]
         );
-        assert!(!t.style.player_bar.floating);
         // Shuffle and repeat moved over to the playback buttons.
         let t = load(&format!("{order} .shuffle {{ grid-area: shuffle; }}"));
         assert_eq!(
@@ -2460,7 +2547,8 @@ mod tests {
         );
         let s = &t.style;
         assert!(s.player_bar.floating);
-        assert_eq!(s.player_bar.opacity, Some(0.85));
+        assert_eq!(s.player_bar.opacity, Some(0.7));
+        assert_eq!(s.player_bar.blur, 16.0);
         assert_eq!(s.player_bar.seek, SeekPos::Above);
         assert_eq!(s.player_bar.seek_height, Some(5.0));
         assert_eq!(s.player_bar.seek_knob, Some(false));
@@ -2511,7 +2599,36 @@ mod tests {
         );
         assert_eq!(t.palette.accent.to_hex(), "#5AC8F5");
         let t = load(":root { --paper-slider-active-color: #ffffff80; }");
-        assert_eq!(t.palette.accent, Rgba::WHITE);
+        // White alone colors the line, not what plays.
+        assert_eq!(t.palette.accent, Palette::DARK.accent);
+        assert_eq!(t.style.player_bar.seek_color, Some(Rgba::WHITE));
+    }
+
+    #[test]
+    fn glass_panels_menus_and_a_page_gradient() {
+        use crate::theme_style::{GlowPages, GlowPlace};
+        let t = load(
+            "#side-panel { backdrop-filter: blur(20px); background: rgba(0, 0, 0, 0.4); }
+             ytmusic-menu-popup-renderer { backdrop-filter: saturate(2) blur(900px); background: #11111180; }
+             ytmusic-player-bar { background: #000; }
+             body { background: linear-gradient(135deg, #102030 0%, rgb(64, 0, 64) 80%); }",
+        );
+        let l = &t.style.layout;
+        assert_eq!((l.panel_blur, l.panel_opacity), (20.0, 0.4));
+        assert_eq!((l.menu_blur, l.menu_opacity), (MAX_GLASS_BLUR, 0.5));
+        assert_eq!(t.style.player_bar.opacity, Some(1.0));
+        let g = &t.style.glow;
+        assert_eq!(g.colors[0].map(Rgba::to_hex).as_deref(), Some("#102030"));
+        assert_eq!(g.colors[1].map(Rgba::to_hex).as_deref(), Some("#400040"));
+        assert_eq!(g.colors[2], None);
+        assert_eq!(g.angle, Some(45.0));
+        assert_eq!((g.place, g.pages), (GlowPlace::Full, GlowPages::All));
+        assert_eq!(
+            load("body { color: #fff; } #thumbnail { border-radius: 2px; }")
+                .style
+                .glow,
+            Glow::DEFAULT
+        );
     }
 
     #[test]

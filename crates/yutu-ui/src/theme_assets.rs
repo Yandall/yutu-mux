@@ -59,6 +59,12 @@ pub(crate) struct ThemeAssets {
     /// Last font prefs written, app and lyrics (writes only on
     /// change).
     pub(crate) fonts_saved: Option<[String; 2]>,
+    /// The theme's own glow (`[glow]`) and what it was drawn for.
+    pub(crate) glow: Option<crate::home_backdrop::HomeGlow>,
+    pub(crate) glow_of: Option<(
+        yutu_core::theme_style::Glow,
+        crate::home_backdrop::HomeGradient,
+    )>,
 }
 
 std::thread_local! {
@@ -122,10 +128,11 @@ pub(crate) fn font_pref(choice: &FontChoice, dir: &std::path::Path) -> String {
     }
 }
 
-/// Startup: the theme font to register and use, from the saved pref.
-/// Files yield their bytes (leaked once: iced keeps fonts for the
-/// process) and the family name inside the first one that reads.
-pub(crate) fn startup_theme_font(raw: &str) -> Option<(FontFamily, Vec<&'static [u8]>)> {
+/// A theme font to register and use, from its pref value. Files yield
+/// their bytes (read and leaked once per version: the text engine keeps
+/// fonts for the process) and the family name inside the first one that
+/// reads.
+pub(crate) fn theme_font(raw: &str) -> Option<(FontFamily, Vec<&'static [u8]>)> {
     let raw = raw.trim();
     if let Some(name) = raw.strip_prefix("name:") {
         let name = name.trim();
@@ -140,38 +147,52 @@ pub(crate) fn startup_theme_font(raw: &str) -> Option<(FontFamily, Vec<&'static 
             .extension()
             .and_then(|e| e.to_str())
             .is_some_and(|e| FONT_EXTENSIONS.iter().any(|f| f.eq_ignore_ascii_case(e)));
-        let Some(bytes) = ext_ok.then(|| read_capped(path, MAX_FONT_BYTES)).flatten() else {
-            continue;
-        };
-        let Some(name) = font_family_of(&bytes) else {
+        let Some((name, bytes)) = ext_ok.then(|| font_file(path)).flatten() else {
             continue;
         };
         family.get_or_insert(name);
-        files.push(Box::leak(bytes.into_boxed_slice()));
+        files.push(bytes);
     }
     Some((FontFamily::Custom(intern_font_name(&family?)), files))
 }
 
-/// Fix this run's theme fonts from the saved prefs (app, lyrics): the
-/// app family to use, if the theme has one, and every file to register.
-pub(crate) fn use_startup_fonts(prefs: [String; 2]) -> (Option<FontFamily>, Vec<&'static [u8]>) {
-    let [app, lyrics] = [&prefs[0], &prefs[1]].map(|raw| startup_theme_font(raw));
-    let held = [&app, &lyrics].map(|f| {
+/// One font file's family and bytes, kept for the process.
+fn font_file(path: &std::path::Path) -> Option<(String, &'static [u8])> {
+    type Kept = HashMap<FileKey, (String, &'static [u8])>;
+    static KEPT: std::sync::LazyLock<std::sync::Mutex<Kept>> =
+        std::sync::LazyLock::new(Default::default);
+    let key = file_key(path)?;
+    let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(hit) = kept.get(&key) {
+        return Some(hit.clone());
+    }
+    let bytes = read_capped(path, MAX_FONT_BYTES)?;
+    let file = (
+        font_family_of(&bytes)?,
+        &*Box::leak(bytes.into_boxed_slice()),
+    );
+    kept.insert(key, file.clone());
+    Some(file)
+}
+
+/// Draw text in a theme's fonts (prefs: app, lyrics), `picked` where it
+/// has none of its own.
+pub(crate) fn use_fonts(prefs: &[String; 2], picked: FontFamily) {
+    let found = [&prefs[0], &prefs[1]].map(|raw| theme_font(raw));
+    for (_, files) in found.iter().flatten() {
+        crate::fonts::register_fonts(files);
+    }
+    let weights = [&found[0], &found[1]].map(|f| {
         f.as_ref()
             .map(|(_, files)| font_weights_of(files))
             .unwrap_or_default()
     });
-    let _ = crate::fonts::THEME_FONT_WEIGHTS.set(held);
-    if let Some((family, _)) = &lyrics {
-        let _ = crate::fonts::LYRICS_FONT.set(*family);
-    }
-    let _ = STARTUP_THEME_FONTS.set(prefs);
-    let files = [&app, &lyrics]
-        .into_iter()
-        .flatten()
-        .flat_map(|(_, files)| files.clone())
-        .collect();
-    (app.map(|(family, _)| family), files)
+    let family = |i: usize| found[i].as_ref().map(|(family, _)| *family);
+    crate::fonts::set_fonts(crate::fonts::Fonts {
+        app: family(0).unwrap_or(picked),
+        lyrics: family(1),
+        weights,
+    });
 }
 
 /// The weights these font files declare.
@@ -192,11 +213,6 @@ pub(crate) fn font_family_of(bytes: &[u8]) -> Option<String> {
     db.load_font_data(bytes.to_vec());
     family_names_of(&db).into_iter().next()
 }
-
-/// The font prefs (app, lyrics) this run started with (Settings
-/// compares them with the active theme's to say a restart is needed).
-pub(crate) static STARTUP_THEME_FONTS: std::sync::OnceLock<[String; 2]> =
-    std::sync::OnceLock::new();
 
 /// Both font prefs of a theme: app, lyrics.
 pub(crate) fn font_prefs(
@@ -247,8 +263,11 @@ impl AppState {
             );
             self.theme_assets.icons = icons_key;
         }
-        // Fonts for the next launch.
+        // Fonts, now and for the next launch's first frame.
         let prefs = font_prefs(&style, &dir);
+        if recheck || self.theme_assets.fonts_saved.as_ref() != Some(&prefs) {
+            use_fonts(&prefs, self.font_family);
+        }
         if self.theme_assets.fonts_saved.as_ref() != Some(&prefs) {
             self.save_theme_pref(THEME_FONT_PREF, &prefs[0]);
             self.save_theme_pref(THEME_LYRICS_FONT_PREF, &prefs[1]);
@@ -257,14 +276,10 @@ impl AppState {
         self.theme_assets.synced = Some(id);
     }
 
-    /// The active theme's fonts differ from the ones this run started
-    /// with (Settings says to restart).
-    pub(crate) fn theme_font_needs_restart(&self) -> bool {
-        let wanted = font_prefs(&self.active_theme().style, &themes_dir(&self.library_path));
-        match STARTUP_THEME_FONTS.get() {
-            Some(now) => *now != wanted,
-            None => wanted.iter().any(|w| !w.is_empty()),
-        }
+    /// The Font setting changed: use it, unless the theme has its own.
+    pub(crate) fn refresh_fonts(&self) {
+        let prefs = font_prefs(&self.active_theme().style, &themes_dir(&self.library_path));
+        use_fonts(&prefs, self.font_family);
     }
 
     /// The playing song's blurred cover, when the theme puts it behind

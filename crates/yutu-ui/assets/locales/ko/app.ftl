@@ -330,7 +330,6 @@ window-backdrop-off = 끄기
 window-backdrop-unsupported = Windows 11 버전 22H2 이상이 필요합니다
 skin-resize-hint = Winamp 미니 플레이어의 오른쪽 아래 모서리를 드래그하여 크기를 조절하세요
 skin-unreadable = 이 테마의 Winamp 스킨을 읽을 수 없습니다. 미니 플레이어는 평소 모양을 유지합니다.
-theme-font-restart = 이 테마의 글꼴을 사용하려면 yutu-mux를 다시 시작하세요
 theme-warnings = 이 테마 파일에서 건너뛴 항목:
 animations-section = 애니메이션
 enable-animations = 애니메이션 사용

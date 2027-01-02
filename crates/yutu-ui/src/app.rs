@@ -117,26 +117,22 @@ pub fn run(mpris: Option<yutu_desktop::SharedPlayer>, control: bool) -> iced::Re
     install_font_fallback();
     // Display startup: the bundled Adwaita Sans variable face always
     // registers (the System pick just leaves it unused) and the stored
-    // family picks the renderer default. Scale reads live state, so
-    // the slider applies instantly; the family is startup-fixed.
+    // family picks the renderer default. Scale and family both follow
+    // live state after that.
     let store = LibraryStore::open(&default_library_path()).ok();
     let pref = |key: &str| store.as_ref().and_then(|s| s.get_pref(key).unwrap_or(None));
     // Windows backdrop: the renderer surface is fixed at startup.
     startup_composition_surface(pref("window_backdrop").as_deref());
-    let mut startup_family = pref("font_family")
+    let picked = pref("font_family")
         .map(|raw| FontFamily::parse(&raw))
         .unwrap_or(FontFamily::Adwaita);
-    // The active theme's font (saved when the theme was applied) wins
-    // over the Font setting; a font file registers with the renderer.
-    let theme_font_raw = pref(THEME_FONT_PREF).unwrap_or_default();
-    let lyrics_font_raw = pref(THEME_LYRICS_FONT_PREF).unwrap_or_default();
-    let (theme_family, theme_font_bytes) =
-        crate::theme_assets::use_startup_fonts([theme_font_raw, lyrics_font_raw]);
-    if let Some(family) = theme_family {
-        startup_family = family;
-    }
-    let _ = EFFECTIVE_FONT.set(startup_family);
     let _ = TEXT_BOOST.set(detect_text_boost());
+    // The active theme's fonts (saved when the theme was applied) win
+    // over the Font setting, from the first frame on.
+    let theme_fonts =
+        [THEME_FONT_PREF, THEME_LYRICS_FONT_PREF].map(|key| pref(key).unwrap_or_default());
+    crate::fonts::ensure_bundled_fonts();
+    crate::theme_assets::use_fonts(&theme_fonts, picked);
     // A daemon instead of a single-window application: the mini player
     // is a second window. The main window opens at boot and closing it
     // quits (see `Message::WindowClosed`).
@@ -155,7 +151,6 @@ pub fn run(mpris: Option<yutu_desktop::SharedPlayer>, control: bool) -> iced::Re
     .title(AppState::title_for);
     let app = crate::fonts::bundled_fonts()
         .into_iter()
-        .chain(theme_font_bytes.into_iter().map(std::borrow::Cow::Borrowed))
         .fold(app, |app, face| app.font(face));
     app.default_font(body_font())
         .scale_factor(|state: &AppState, _window| clamp_scale(state.ui_scale))

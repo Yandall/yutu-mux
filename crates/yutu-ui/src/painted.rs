@@ -68,6 +68,8 @@ type PaintFn<'a> = Box<dyn Fn(&mut iced::Renderer, Rectangle) + 'a>;
 pub struct Painted<'a, Message> {
     content: Element<'a, Message>,
     paint: PaintFn<'a>,
+    /// Paint and content each get a layer of their own.
+    layered: bool,
 }
 
 /// `content` with the shapes `paint` returns for its size drawn under it.
@@ -107,6 +109,20 @@ pub fn underlay<'a, Message>(
     Painted {
         content: content.into(),
         paint: Box::new(paint),
+        layered: false,
+    }
+}
+
+/// [`underlay`] with `paint` above everything drawn so far and the
+/// content above it, whatever kinds of things they draw (a layer draws
+/// its boxes first, then pictures, then text).
+pub fn layered<'a, Message>(
+    content: impl Into<Element<'a, Message>>,
+    paint: impl Fn(&mut iced::Renderer, Rectangle) + 'a,
+) -> Painted<'a, Message> {
+    Painted {
+        layered: true,
+        ..underlay(content, paint)
     }
 }
 
@@ -146,6 +162,26 @@ where
         viewport: &Rectangle,
     ) {
         let bounds = layout.bounds();
+        if self.layered {
+            let Some(clip) = bounds.intersection(viewport) else {
+                return;
+            };
+            renderer.with_layer(clip, |renderer| (self.paint)(renderer, bounds));
+            if let Some(child) = layout.children().next() {
+                renderer.with_layer(*viewport, |renderer| {
+                    self.content.as_widget().draw(
+                        &tree.children[0],
+                        renderer,
+                        theme,
+                        style,
+                        child,
+                        cursor,
+                        viewport,
+                    );
+                });
+            }
+            return;
+        }
         if bounds.width > 0.0 && bounds.height > 0.0 {
             (self.paint)(renderer, bounds);
         }

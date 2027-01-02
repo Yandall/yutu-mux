@@ -370,7 +370,6 @@ window-backdrop-off = Desativado
 window-backdrop-unsupported = Requer Windows 11 versão 22H2 ou posterior
 skin-resize-hint = Arraste o canto inferior direito do miniplayer do Winamp para redimensioná-lo
 skin-unreadable = Não foi possível ler a skin do Winamp deste tema: o miniplayer mantém a aparência de sempre
-theme-font-restart = Reinicie o yutu-mux para usar a fonte deste tema
 theme-warnings = Ignorado no arquivo deste tema:
 animations-section = Animações
 enable-animations = Ativar animações

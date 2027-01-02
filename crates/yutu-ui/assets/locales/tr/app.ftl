@@ -330,7 +330,6 @@ window-backdrop-off = Kapalı
 window-backdrop-unsupported = Windows 11 sürüm 22H2 veya üstü gerekir
 skin-resize-hint = Boyutlandırmak için Winamp mini oynatıcısının sağ alt köşesini sürükleyin
 skin-unreadable = Bu temanın Winamp kaplaması okunamadı: mini oynatıcı her zamanki görünümünü korur
-theme-font-restart = Bu temanın yazı tipini kullanmak için yutu-mux'u yeniden başlatın
 theme-warnings = Bu temanın dosyasında atlananlar:
 animations-section = Animasyonlar
 enable-animations = Animasyonları etkinleştir

@@ -362,7 +362,7 @@ impl AppState {
         .style(row_click)
         .on_press(play_msg.clone())
         .padding(0);
-        let title_color = if live { tk().accent } else { tk().text };
+        let title_color = if live { tk().playing } else { tk().text };
         let explicit = self.is_explicit(t);
         let budget = if explicit {
             row_title_chars()

@@ -386,7 +386,6 @@ window-backdrop-off = Désactivé
 window-backdrop-unsupported = Nécessite Windows 11 version 22H2 ou ultérieure
 skin-resize-hint = Faites glisser le coin inférieur droit du mini-lecteur Winamp pour le redimensionner
 skin-unreadable = Impossible de lire le skin Winamp de ce thème : le mini-lecteur garde son apparence habituelle
-theme-font-restart = Redémarrez yutu-mux pour utiliser la police de ce thème
 theme-warnings = Ignoré dans le fichier de ce thème :
 animations-section = Animations
 enable-animations = Activer les animations

@@ -45,10 +45,10 @@ Theme data, tokens, style sections, classic skins. Read before changing this are
   `left_slot_w` all mirror. `[player_bar]` places `BarItem`s (existing
   messages only, `play` always kept); themed groups drop their last
   items to fit (`fit`), the default bar keeps its tuned squeeze;
-  `seek = top` moves the seek row above the groups, `edge` is a thin
-  line on the bar's edge (`edge_bar`) whose height leaves
-  `player_zone_h`, `above` is the time and a short line over the
-  controls. `player_bar.floating` (`player_floats`): the bar moves to the
+  `seek = edge` (the default) is a thin line without a knob on the bar's
+  top edge (`edge_bar`, it follows the rounded corners) whose height
+  leaves `player_zone_h`, `top` moves the seek row above the groups, `above` is the time and a short line over the
+  controls. `player_bar.floating` (`player_floats`, the default): the bar moves to the
   top layer of `main_base`'s Stack and everything but the pages keeps
   `floating_bar_h()` free under it, pages in their bottom padding.
   `[controls]` fills go through `or_fill` in the shared style functions
@@ -70,14 +70,36 @@ Theme data, tokens, style sections, classic skins. Read before changing this are
   read capped, once per path + mtime: background (`window_background`),
   icon folder (`icon_override`, thread-local), fonts saved as the
   `theme_font` / `theme_lyrics_font` prefs (`file:` paths, one per
-  line) and loaded by `run` at the next start (restart note in
-  Settings). `[lyrics]` lands in `Tokens.lyrics` (`LyricsLook`): read
+  line) for the next start's first frame. Fonts change while the app
+  runs: `use_fonts` registers the files with the text engine and swaps
+  `Fonts` (`set_fonts`, read by `body_font` and friends; per thread in
+  tests), and the vendored renderer's `set_default_font` covers text
+  that names no font. Any cache of measured text must key on the
+  `iced::Font`.
+  The live song uses `tk().playing`: the accent, or the base palette's
+  when the theme's accent looks like its text, so it always stands out. `[lyrics]` lands in `Tokens.lyrics` (`LyricsLook`): read
   it only through `verse_style`, `lyric_color`, `lyric_rest_color`,
   `lyric_font`, `lyric_row_spacing` and `lyrics_align`. `blur` draws a
   line as several faint copies (`blur_text.rs`, iced cannot blur text);
   blur and hidden sung lines pause while scrolled by hand.
   `YUTU_SNAPSHOT_THEME_DIR` renders a themes
   folder in the layout snapshots.
+
+## Glass and glow
+
+- **Glass** (`glass.rs`): the player bar, side panels and menus are drawn
+  over a blurred copy of what is already on the frame (`Glass`: blur,
+  tint, border; `player_bar_glass`, `panel_glass`, `menu_glass`). It is a
+  wgpu primitive: copy the frame, shrink, blur twice, draw back with
+  rounded corners. The window surface needs `COPY_SRC` for that (vendored
+  `iced_wgpu`); where it is missing, or on the software renderer, the box
+  is a nearly solid fill. Each `Pane` keeps its textures, so one box uses
+  one `Pane`. The container inside must not paint its own fill
+  (`player_bg` / `sidebar_bg` go clear).
+- **Glow** (`[glow]`, `theme_glow` in `home_backdrop.rs`): a theme's own
+  gradient is rendered once per look (`sync_theme_glow`) and served by
+  `page_glow` / `np_glow`; the app's own gradient stays when the section
+  changes nothing.
 
 ## Theme cards
 

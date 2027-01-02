@@ -65,6 +65,7 @@ Also in `docs/`: `CONTROL.md` (control socket), `THEMES.md` and
 - `crates/yutu-core/src/theme_style.rs`: the non-color sections
   (shape, font, images, layout, player bar) and their validation.
 - `crates/yutu-ui/src/theme_assets.rs`: theme background, icons, font.
+- `crates/yutu-ui/src/glass.rs`: see-through boxes over a blurred frame.
 - `crates/yutu-ui/src/theme.rs` / `themes.rs`: live tokens and style
   fns / theme catalog, picks, Settings block, art accent.
 - `crates/yutu-ui/assets/themes/`: built-in themes (user format).
