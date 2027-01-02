@@ -364,7 +364,11 @@ impl AppState {
         if let Some(strap) = &shelf.strapline {
             titles = titles.push(text(sentence_case(strap)).size(12).color(tk().text_muted));
         }
-        titles = titles.push(text(shelf.title.clone()).size(SECTION_TITLE));
+        titles = titles.push(
+            text(shelf.title.clone())
+                .size(section_title_size())
+                .font(heading_font(body_font())),
+        );
         let mut line = row![]
             .spacing(10)
             .align_y(iced::alignment::Vertical::Center);
@@ -384,7 +388,7 @@ impl AppState {
 
     /// Height of a shelf header (art slots follow the view's layout).
     fn home_header_h(shelf: &HomeShelf) -> f32 {
-        let text_h = Self::text_h(SECTION_TITLE)
+        let text_h = Self::text_h(section_title_size())
             + shelf
                 .strapline
                 .as_ref()

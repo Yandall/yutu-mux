@@ -4,7 +4,7 @@
 //! Open state lives in the app (like the menus); this only owns placement.
 //! Dismissal stays top-level (fullscreen scrim + Esc), exactly like the
 //! context menus, so outside clicks land underneath as before. The
-//! open card gets the shared menu drop shadow (`theme::draw_menu_shadow`).
+//! open card gets the shared menu drop shadow (`theme::draw_menu`).
 
 use iced::advanced::layout::{self, Layout, Node};
 use iced::advanced::mouse;
@@ -213,8 +213,8 @@ where
 /// room below). Never follows the cursor. Its rows see the whole window
 /// as their viewport, never the face's (a scrollable's viewport would cull
 /// rows that hang past it, e.g. over the player bar).
-struct MenuOverlay<'a, 'b, Message, Theme, Renderer> {
-    menu: &'b mut Element<'a, Message, Theme, Renderer>,
+struct MenuOverlay<'a, 'b, Message> {
+    menu: &'b mut Element<'a, Message>,
     tree: &'b mut widget::Tree,
     face: Rectangle,
     viewport: Rectangle,
@@ -222,12 +222,10 @@ struct MenuOverlay<'a, 'b, Message, Theme, Renderer> {
     align_end: bool,
 }
 
-impl<Message, Theme, Renderer> overlay::Overlay<Message, Theme, Renderer>
-    for MenuOverlay<'_, '_, Message, Theme, Renderer>
-where
-    Renderer: iced::advanced::renderer::Renderer,
+impl<Message> overlay::Overlay<Message, iced::Theme, iced::Renderer>
+    for MenuOverlay<'_, '_, Message>
 {
-    fn layout(&mut self, renderer: &Renderer, bounds: Size) -> layout::Node {
+    fn layout(&mut self, renderer: &iced::Renderer, bounds: Size) -> layout::Node {
         let limits = layout::Limits::new(Size::ZERO, bounds);
         let node = self
             .menu
@@ -254,30 +252,31 @@ where
 
     fn draw(
         &self,
-        renderer: &mut Renderer,
-        theme: &Theme,
+        renderer: &mut iced::Renderer,
+        theme: &iced::Theme,
         style: &renderer::Style,
         layout: Layout<'_>,
         cursor: mouse::Cursor,
     ) {
         let child = layout.children().next().unwrap();
         // Every dropdown menu floats with the shared menu shadow.
-        crate::theme::draw_menu_shadow(renderer, child.bounds());
-        self.menu.as_widget().draw(
-            self.tree,
-            renderer,
-            theme,
-            style,
-            child,
-            cursor,
-            &self.viewport,
-        );
+        crate::theme::draw_menu(renderer, child.bounds(), &self.viewport, |renderer| {
+            self.menu.as_widget().draw(
+                self.tree,
+                renderer,
+                theme,
+                style,
+                child,
+                cursor,
+                &self.viewport,
+            );
+        });
     }
 
     fn operate(
         &mut self,
         layout: Layout<'_>,
-        renderer: &Renderer,
+        renderer: &iced::Renderer,
         operation: &mut dyn widget::Operation,
     ) {
         let child = layout.children().next().unwrap();
@@ -291,7 +290,7 @@ where
         event: &Event,
         layout: Layout<'_>,
         cursor: mouse::Cursor,
-        renderer: &Renderer,
+        renderer: &iced::Renderer,
         clipboard: &mut dyn Clipboard,
         shell: &mut Shell<'_, Message>,
     ) {
@@ -312,7 +311,7 @@ where
         &self,
         layout: Layout<'_>,
         cursor: mouse::Cursor,
-        renderer: &Renderer,
+        renderer: &iced::Renderer,
     ) -> mouse::Interaction {
         let child = layout.children().next().unwrap();
         self.menu
@@ -324,8 +323,8 @@ where
     fn overlay<'c>(
         &'c mut self,
         layout: Layout<'c>,
-        renderer: &Renderer,
-    ) -> Option<overlay::Element<'c, Message, Theme, Renderer>> {
+        renderer: &iced::Renderer,
+    ) -> Option<overlay::Element<'c, Message, iced::Theme, iced::Renderer>> {
         let child = layout.children().next()?;
         self.menu
             .as_widget_mut()

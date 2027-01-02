@@ -4,8 +4,21 @@
 
 ### Added
 
+- Themes show as cards with a picture in Settings, Appearance, with a
+  search over installed themes, Better Lyrics themes and Winamp skins (#282).
+- Import Better Lyrics themes and Winamp Skin Museum skins with a click
+  (`ctl theme store`, `ctl theme skins`), or a `.css` / `.rics` file (#282).
+- Themes can change the lyrics, Now Playing, the player bar, hover colors,
+  background gradients and see-through blur (`docs/THEMES.md`, #282).
 - Hold Alt and drag over any text to select it, then press Ctrl+C
   (Cmd+C on macOS) to copy it (#283).
+
+### Changed
+
+- The player bar is see-through with a blur, its seek line runs along the top
+  edge, and the heart and menu sit beside the song name (#282).
+- Fonts change right away, without a restart (#282).
+- The Settings dialog is bigger and grows with the window (#282).
 
 ## 0.4.5 - 2026-12-31
 

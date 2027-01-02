@@ -201,11 +201,16 @@ impl crate::AppState {
     /// album or artist), same source pick as `page_backdrop_handle`.
     pub(crate) fn page_lava(&self) -> Option<&Lava> {
         use crate::Route;
+        if !crate::tk().backdrop.moving {
+            return None;
+        }
+        if let Some(glow) = self.page_glow() {
+            return Some(&glow.lava);
+        }
         match &self.route {
             Route::PlaylistDetail(id) if id == Self::FAVORITES_ID => {
                 self.favorites_cover().map(|c| &c.lava)
             }
-            Route::Home => Some(&self.home_backdrop.lava),
             Route::PlaylistDetail(id) => self
                 .playlist_cover_track(id)
                 .and_then(|t| self.track_lava(&t)),
@@ -224,7 +229,13 @@ impl crate::AppState {
 
     /// Blobs of the Now Playing sheet (the live song's glow).
     pub(crate) fn np_lava(&self) -> Option<&Lava> {
-        self.queue.current().and_then(|t| self.track_lava(t))
+        self.queue
+            .current()
+            .filter(|_| crate::tk().backdrop.moving)
+            .and_then(|t| match self.np_glow() {
+                Some(glow) => Some(&glow.lava),
+                None => self.track_lava(t),
+            })
     }
 
     /// A glow is moving: animations are on, the main window is focused
@@ -234,12 +245,14 @@ impl crate::AppState {
         if !(self.animations_enabled && self.main_focused) {
             return false;
         }
-        let page = self.drawer_anim < 1.0
-            && self.scroll_offsets.get("body").copied().unwrap_or(0.0)
-                < crate::layout::PAGE_BACKDROP_H
+        // A cover behind the whole window holds still.
+        let still = self.window_cover().is_some();
+        let page = !still
+            && self.drawer_anim < 1.0
+            && self.page_glow_scroll().is_some()
             && self.page_lava().is_some()
             && self.page_backdrop_handle().is_some();
-        let np = self.drawer_anim > 0.0 && self.np_lava().is_some();
+        let np = !still && self.drawer_anim > 0.0 && self.np_lava().is_some();
         page || np
     }
 

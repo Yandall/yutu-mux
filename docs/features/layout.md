@@ -21,7 +21,8 @@ Window layout modes, Now Playing fullscreen, tabs, live visualizer. Read before 
   cards (`CENTER_MAX_W_WIDE`). Row
   titles ellipsize to a per-frame char budget (`row_title_chars`).
   Player bar: title and artist one line each, cut to the measured room
-  (`fit_lines`, never wrapped); the right group never shrinks below its
+  (`fit_lines`, never wrapped), the heart and menu right beside them;
+  the time goes before the title gets short; the right group never shrinks below its
   buttons; volume is one button whose vertical slider card floats
   above it (`volume_popup.rs`: hover/press opens, a click mutes /
   unmutes, leaving or Esc closes, never mid-drag). Snapshot widths

@@ -26,6 +26,9 @@ pub const MAX_THEME_FILES: usize = 128;
 /// Minimum contrast for glyphs on the accent (WCAG large-text/UI).
 pub const MIN_ON_ACCENT_CONTRAST: f32 = 3.0;
 
+/// Minimum contrast for lyric colors a theme sets (WCAG AA text).
+pub const MIN_LYRIC_CONTRAST: f32 = 4.5;
+
 /// An sRGB color with alpha, 8 bits per channel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Rgba {
@@ -389,6 +392,8 @@ pub struct Theme {
     pub id: String,
     /// Display name (`name` key, else the id).
     pub name: String,
+    /// Who made it, shown on its card.
+    pub author: Option<String>,
     pub base: Base,
     pub palette: Palette,
     /// Tint the accent from the playing song's cover.
@@ -398,6 +403,9 @@ pub struct Theme {
     /// Classic Winamp skin (`.wsz` file name in the themes folder) the
     /// mini player draws when this theme is active.
     pub skin: Option<String>,
+    /// Picture of the theme for its card in Settings (a file name in
+    /// the themes folder).
+    pub preview: Option<String>,
     /// Shapes, font, images, layout and player bar controls
     /// (`crate::theme_style`; defaults are the app's own look).
     pub style: crate::theme_style::ThemeStyle,
@@ -406,9 +414,11 @@ pub struct Theme {
 #[derive(Debug, Default, serde::Deserialize)]
 struct ThemeFile {
     name: Option<String>,
+    author: Option<String>,
     base: Option<String>,
     accent_from_art: Option<bool>,
     skin: Option<String>,
+    preview: Option<String>,
     #[serde(default)]
     colors: BTreeMap<String, String>,
     shape: Option<crate::theme_style::Section>,
@@ -416,6 +426,11 @@ struct ThemeFile {
     images: Option<crate::theme_style::Section>,
     layout: Option<crate::theme_style::Section>,
     player_bar: Option<crate::theme_style::Section>,
+    now_playing: Option<crate::theme_style::Section>,
+    lyrics: Option<crate::theme_style::Section>,
+    backdrop: Option<crate::theme_style::Section>,
+    glow: Option<crate::theme_style::Section>,
+    controls: Option<crate::theme_style::Section>,
 }
 
 /// Alternate JSON key names mapped onto ours.
@@ -670,7 +685,19 @@ pub fn parse(id: &str, text: &str, format: Format) -> Result<Theme, ThemeError> 
         }
         _ => None,
     };
-    let style = crate::theme_style::parse_style(
+    let preview = match file.preview.map(|s| s.trim().to_string()) {
+        Some(s) if crate::theme_style::is_bare_name(&s, &crate::theme_style::IMAGE_EXTENSIONS) => {
+            Some(s)
+        }
+        Some(s) if !s.is_empty() => {
+            warnings.push(format!(
+                "preview \"{s}\" ignored (use a .png/.jpg/.webp file name in the themes folder)"
+            ));
+            None
+        }
+        _ => None,
+    };
+    let mut style = crate::theme_style::parse_style(
         file.shape.as_ref(),
         file.font.as_ref(),
         file.images.as_ref(),
@@ -678,6 +705,36 @@ pub fn parse(id: &str, text: &str, format: Format) -> Result<Theme, ThemeError> 
         file.player_bar.as_ref(),
         &mut warnings,
     );
+    style.now_playing =
+        crate::theme_style::parse_now_playing(file.now_playing.as_ref(), &mut warnings);
+    style.backdrop = crate::theme_style::parse_backdrop(file.backdrop.as_ref(), &mut warnings);
+    style.glow = crate::theme_style::parse_glow(file.glow.as_ref(), &mut warnings);
+    style.controls = crate::theme_style::parse_controls(
+        file.controls.as_ref(),
+        palette.text,
+        palette.window,
+        &mut warnings,
+    );
+    style.own_play_button = set.contains(&"play_button");
+    // Lyric colors read on the surfaces lyrics sit on, like text.
+    (style.lyrics, style.lyrics_font) =
+        crate::theme_style::parse_lyrics(file.lyrics.as_ref(), &mut warnings);
+    let under = [palette.window, palette.panel, palette.surface];
+    for (key, slot) in [
+        ("color", &mut style.lyrics.color),
+        ("active_color", &mut style.lyrics.active_color),
+    ] {
+        let Some(color) = *slot else { continue };
+        let fixed = color.ensure_contrast(&under, MIN_LYRIC_CONTRAST);
+        if fixed != color {
+            warnings.push(format!(
+                "lyrics.{key} {} is hard to read, using {}",
+                color.to_hex(),
+                fixed.to_hex()
+            ));
+            *slot = Some(fixed);
+        }
+    }
     let name = file
         .name
         .map(|n| n.trim().to_string())
@@ -686,11 +743,16 @@ pub fn parse(id: &str, text: &str, format: Format) -> Result<Theme, ThemeError> 
     Ok(Theme {
         id: id.to_string(),
         name,
+        author: file
+            .author
+            .map(|a| a.trim().to_string())
+            .filter(|a| !a.is_empty()),
         base,
         palette,
         accent_from_art: file.accent_from_art.unwrap_or(false),
         warnings,
         skin,
+        preview,
         style,
     })
 }
@@ -1120,7 +1182,7 @@ mod tests {
         let t = parse("t", toml, Format::Toml).unwrap();
         assert!(t.warnings.is_empty(), "{:?}", t.warnings);
         assert_eq!(t.style.shape.card, 2.0);
-        assert_eq!(t.style.font, FontChoice::File("Mine.otf".into()));
+        assert_eq!(t.style.font, FontChoice::Files(vec!["Mine.otf".into()]));
         assert_eq!(t.style.images.background.as_deref(), Some("bg.webp"));
         assert_eq!(t.style.layout.player, PlayerPos::Top);
         assert_eq!(t.style.player_bar.center.last(), Some(&BarItem::Stop));

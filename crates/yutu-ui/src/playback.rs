@@ -43,13 +43,15 @@ impl AppState {
     /// with its cover song's glow (any decoded source, so it never
     /// swaps when the large cover lands), albums and artists by URL.
     pub(crate) fn page_backdrop_handle(&self) -> Option<iced::widget::image::Handle> {
+        // Home's gradient, or the theme's (`home_backdrop.rs`).
+        if let Some(glow) = self.page_glow() {
+            return Some(glow.base.clone());
+        }
         match &self.route {
             // Favorites glows from its generated cover (same 8x8 rule).
             Route::PlaylistDetail(id) if id == Self::FAVORITES_ID => {
                 self.favorites_cover().map(|c| c.glow.clone())
             }
-            // Home glows from its generated gradient (`home_backdrop.rs`).
-            Route::Home => Some(self.home_backdrop.base.clone()),
             Route::PlaylistDetail(id) => self
                 .playlist_cover_track(id)
                 .and_then(|t| self.track_blur(&t)),
@@ -76,10 +78,12 @@ impl AppState {
     pub(crate) fn page_backdrop_tone(
         &self,
     ) -> Option<(yutu_core::theme::Rgba, yutu_core::theme::Rgba)> {
+        // Home's generated mid tones need no floor, a theme's may.
+        if let Some(glow) = self.page_glow() {
+            return glow.tones;
+        }
         match &self.route {
             Route::PlaylistDetail(id) if id == Self::FAVORITES_ID => None,
-            // Generated mid-tone gradients: the veil's base floor fits.
-            Route::Home => None,
             Route::PlaylistDetail(id) => self
                 .playlist_cover_track(id)
                 .and_then(|t| self.track_blur_tone(&t)),
@@ -204,16 +208,23 @@ impl AppState {
             return iced::Task::none();
         };
         self.art_blur_loading.insert(url.clone());
+        let look = tk().backdrop;
         iced::Task::perform(
             async move {
                 tokio::task::spawn_blocking(move || {
                     let img = image::open(&path).ok()?;
-                    let small = img.resize_exact(
-                        ART_BLUR_PX,
-                        ART_BLUR_PX,
-                        image::imageops::FilterType::Triangle,
-                    );
-                    Some(small.to_rgba8().into_raw())
+                    let side = look.blur.map_or(ART_BLUR_PX, |_| ART_BLUR_SHARP_PX);
+                    let mut small = img
+                        .resize_exact(side, side, image::imageops::FilterType::Triangle)
+                        .to_rgba8();
+                    // A theme's blur is in pixels of a full window.
+                    if let Some(px) = look.blur {
+                        let sigma = px * ART_BLUR_SHARP_PX as f32 / 1920.0;
+                        small = image::imageops::blur(&small, sigma);
+                    }
+                    let mut rgba = small.into_raw();
+                    look.grade(&mut rgba);
+                    Some(rgba)
                 })
                 .await
                 .ok()

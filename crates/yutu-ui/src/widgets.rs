@@ -456,7 +456,7 @@ pub(crate) fn icon_hover(
         iced::widget::button::Status::Hovered | iced::widget::button::Status::Pressed
     );
     iced::widget::button::Style {
-        background: hovered.then_some(iced::Background::Color(tk().surface_hover)),
+        background: hovered.then(|| or_fill(tk().controls.button_hover, tk().surface_hover).into()),
         text_color: tk().text,
         border: iced::Border::default().rounded(button_r()),
         ..Default::default()
@@ -563,6 +563,19 @@ pub(crate) fn ctrl_box(content: iced::Element<'_, Message>) -> iced::Element<'_,
         .into()
 }
 
+/// Style of a button, as iced asks for it.
+type ButtonStyle = fn(&iced::Theme, iced::widget::button::Status) -> iced::widget::button::Style;
+
+/// Glyph color and style of a player bar switch: on is a filled accent
+/// button, or only an accent glyph on a bar of bare symbols (`plain`).
+pub(crate) fn bar_toggle(on: bool, plain: bool) -> (iced::Color, ButtonStyle) {
+    match (on, plain) {
+        (true, false) => (tk().on_accent, accent_button),
+        (true, true) => (tk().accent, icon_hover),
+        (false, _) => (tk().text_muted, icon_hover),
+    }
+}
+
 /// Repeat transport button: icon only, never a text badge. Repeat Off
 /// renders the muted glyph on the round `icon_hover`; All renders
 /// the white repeat glyph on the red CTA (active); One renders the
@@ -573,16 +586,11 @@ pub(crate) fn ctrl_box(content: iced::Element<'_, Message>) -> iced::Element<'_,
 pub(crate) fn repeat_button<'a>(
     repeat_icon: &'a str,
     active: bool,
+    plain: bool,
     pad: impl Into<iced::Padding>,
 ) -> iced::Element<'a, Message> {
     use iced::widget::button;
-    let style: fn(&iced::Theme, iced::widget::button::Status) -> iced::widget::button::Style =
-        if active { accent_button } else { icon_hover };
-    let color = if active {
-        tk().on_accent
-    } else {
-        tk().text_muted
-    };
+    let (color, style) = bar_toggle(active, plain);
     button(ctrl_box(btn_icon(repeat_icon, 14.0, color)))
         .style(style)
         .on_press(Message::CycleRepeat)
@@ -657,11 +665,19 @@ pub(crate) fn red_toggle(
         | Status::Hovered { is_toggled }
         | Status::Disabled { is_toggled } => is_toggled,
     };
+    // A knob in the accent's own color (a white accent) would vanish on
+    // it: it takes the accent's glyph color.
+    let t = tk();
+    let near = |a: f32, b: f32| (a - b).abs() < 0.1;
+    let lost = near(t.handle.r, t.accent.r)
+        && near(t.handle.g, t.accent.g)
+        && near(t.handle.b, t.accent.b);
+    let knob = if on && lost { t.on_accent } else { t.handle };
     iced::widget::toggler::Style {
         background: iced::Background::Color(if on { tk().accent } else { tk().outline }),
         background_border_width: 0.0,
         background_border_color: iced::Color::TRANSPARENT,
-        foreground: iced::Background::Color(tk().handle),
+        foreground: iced::Background::Color(knob),
         foreground_border_width: knob_edge_width(),
         foreground_border_color: tk().handle_edge,
         text_color: None,
@@ -706,7 +722,7 @@ pub(crate) fn hover_row(
         iced::widget::button::Status::Hovered | iced::widget::button::Status::Pressed
     );
     iced::widget::button::Style {
-        background: hovered.then_some(iced::Background::Color(tk().surface_hover)),
+        background: hovered.then(|| or_fill(tk().controls.row_hover, tk().surface_hover).into()),
         text_color: tk().text,
         border: iced::Border::default().rounded(card_r(8.0)),
         ..Default::default()
@@ -918,8 +934,10 @@ pub(crate) fn card_button(
     status: iced::widget::button::Status,
 ) -> iced::widget::button::Style {
     let bg = match status {
-        iced::widget::button::Status::Hovered => tk().surface_hover,
-        _ => tk().surface,
+        iced::widget::button::Status::Hovered => {
+            or_fill(tk().controls.card_hover, tk().surface_hover)
+        }
+        _ => or_fill(tk().controls.card, tk().surface),
     };
     iced::widget::button::Style {
         background: Some(iced::Background::Color(bg)),
@@ -1125,7 +1143,7 @@ pub(crate) fn card_sub<'a>(sub: &str, artist: Option<&str>) -> iced::Element<'a,
 pub(crate) fn row_bg(hovered: bool) -> impl Fn(&iced::Theme) -> iced::widget::container::Style {
     move |_: &iced::Theme| iced::widget::container::Style {
         background: Some(iced::Background::Color(if hovered {
-            tk().surface_hover
+            or_fill(tk().controls.row_hover, tk().surface_hover)
         } else {
             iced::Color::TRANSPARENT
         })),

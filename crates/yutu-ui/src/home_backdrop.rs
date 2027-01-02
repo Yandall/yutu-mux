@@ -11,12 +11,17 @@
 //! page backdrop layer (opacity, theme veil, scrolls away with the
 //! page), so it reads like every other page glow on any theme.
 //!
+//! A theme may bring its own colors, run them another way (`[glow]`,
+//! [`theme_glow`]) and show them on every page and on Now Playing.
+//!
 //! Lava lamp (`lava.rs`): three soft blobs in the gradient's own colors
 //! drift over it, like every other page glow.
 
 use crate::favorites_cover::{hsl, Rng};
 use crate::lava::{lift, Lava};
 use iced::widget::image::Handle;
+use yutu_core::theme::Rgba;
+use yutu_core::theme_style::{Glow, GlowPages, GlowPlace, GlowStyle};
 
 /// Hues (degrees) that stay clean as a veiled glow: reds, oranges,
 /// greens, teals, blues, purples and pinks; no 55-110 yellow-greens.
@@ -147,7 +152,158 @@ impl HomeGradient {
         HomeGlow {
             base: self.handle(),
             lava: Lava::new(colors, homes),
+            gradient: self,
+            tones: None,
         }
+    }
+}
+
+/// The glow a theme asks for (`[glow]`), in its colors or else Home's
+/// own pair. `None` when it leaves the glow as it is.
+pub(crate) fn theme_glow(look: &Glow, home: HomeGradient) -> Option<HomeGlow> {
+    let run = Glow {
+        angle: look.angle,
+        center: look.center,
+        ..Glow::DEFAULT
+    };
+    if !look.own_colors() && look.style == GlowStyle::Linear && run == Glow::DEFAULT {
+        return None;
+    }
+    let mut colors: Vec<[u8; 3]> = look
+        .colors
+        .iter()
+        .flatten()
+        .map(|c| [c.r, c.g, c.b])
+        .collect();
+    if colors.is_empty() {
+        colors = vec![home.from, home.to];
+    }
+    let angle = look.angle.unwrap_or(f32::from(home.angle));
+    let at = |t: f32| mix_at(&colors, t);
+    let blobs = [lift(at(0.0), 0.25), lift(at(1.0), 0.2), lift(at(0.5), 0.3)];
+    let lava = Lava::new(blobs, crate::lava::LAVA_HOMES);
+    let light = lava.brightest();
+    let tone = |c: &[u8; 3]| Rgba::rgb(c[0], c[1], c[2]);
+    let dark = colors
+        .iter()
+        .map(tone)
+        .min_by(|a, b| a.luminance().total_cmp(&b.luminance()))?;
+    Some(HomeGlow {
+        base: Handle::from_rgba(
+            GLOW_W,
+            GLOW_H,
+            render_look(&colors, look.style, angle, look.center),
+        ),
+        lava,
+        gradient: home,
+        // Any color may be there: the veil keeps text readable.
+        tones: look.own_colors().then_some((light, dark)),
+    })
+}
+
+/// The color `t` (0 to 1) of the way through evenly spaced `colors`.
+fn mix_at(colors: &[[u8; 3]], t: f32) -> [u8; 3] {
+    let last = colors.len().saturating_sub(1);
+    let at = t.clamp(0.0, 1.0) * last as f32;
+    let i = (at as usize).min(last.saturating_sub(1));
+    let (a, b) = (colors[i], colors[(i + 1).min(last)]);
+    let t = at - i as f32;
+    std::array::from_fn(|c| {
+        let (a, b) = (f32::from(a[c]), f32::from(b[c]));
+        (a + (b - a) * t).round() as u8
+    })
+}
+
+/// A glow raster (RGBA, `GLOW_W` x `GLOW_H`) in any style.
+fn render_look(colors: &[[u8; 3]], style: GlowStyle, angle: f32, center: (f32, f32)) -> Vec<u8> {
+    let (w, h) = (GLOW_W as usize, GLOW_H as usize);
+    let (sin, cos) = angle.to_radians().sin_cos();
+    let span = cos.abs() + sin.abs();
+    // Distances in widths and heights of a box twice as wide as tall.
+    let from = |x: f32, y: f32| ((x - center.0) * 2.0, y - center.1);
+    let far = [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)]
+        .into_iter()
+        .map(|(x, y)| {
+            let (dx, dy) = from(x, y);
+            dx.hypot(dy)
+        })
+        .fold(0.01, f32::max);
+    // A wheel ends on the color it starts with.
+    let wheel: Vec<[u8; 3]> = colors.iter().chain(colors.first()).copied().collect();
+    let mut out = Vec::with_capacity(w * h * 4);
+    for py in 0..h {
+        for px in 0..w {
+            let x = px as f32 / (w - 1) as f32;
+            let y = py as f32 / (h - 1) as f32;
+            let (dx, dy) = from(x, y);
+            let c = match style {
+                GlowStyle::Linear => {
+                    mix_at(colors, ((x - 0.5) * cos + (y - 0.5) * sin) / span + 0.5)
+                }
+                GlowStyle::Radial => mix_at(colors, dx.hypot(dy) / far),
+                GlowStyle::Conic => {
+                    let turn = (dy.atan2(dx).to_degrees() - angle).rem_euclid(360.0);
+                    mix_at(&wheel, turn / 360.0)
+                }
+            };
+            out.extend([c[0], c[1], c[2], 255]);
+        }
+    }
+    out
+}
+
+impl crate::AppState {
+    /// Draw the theme's glow again when what it asks for changed.
+    pub(crate) fn sync_theme_glow(&mut self) {
+        let look = crate::tk().glow_look;
+        let home = self.home_backdrop.gradient;
+        let made = Some((look, home));
+        if self.theme_assets.glow_of != made {
+            self.theme_assets.glow = theme_glow(&look, home);
+            self.theme_assets.glow_of = made;
+        }
+    }
+
+    /// The generated glow behind the open page: Home's own or the
+    /// theme's. `None` where the page glows from its cover.
+    pub(crate) fn page_glow(&self) -> Option<&HomeGlow> {
+        let look = crate::tk().glow_look;
+        let home = self.route == crate::Route::Home;
+        let everywhere = look.own_colors() && look.pages == GlowPages::All;
+        let own = self.theme_assets.glow.as_ref();
+        (home || everywhere)
+            .then(|| own.or(home.then_some(&self.home_backdrop)))
+            .flatten()
+    }
+
+    /// The theme's colors behind Now Playing, in place of the cover's.
+    pub(crate) fn np_glow(&self) -> Option<&HomeGlow> {
+        let look = crate::tk().glow_look;
+        let own = self.theme_assets.glow.as_ref();
+        own.filter(|_| look.own_colors() && look.now_playing)
+    }
+
+    /// Height of the glow behind pages.
+    pub(crate) fn page_glow_h(&self) -> f32 {
+        let look = crate::tk().glow_look;
+        let wh = self.window.map_or(800.0, |s| s.height);
+        match look.place {
+            GlowPlace::Full => wh,
+            _ => look
+                .height
+                .unwrap_or(crate::layout::PAGE_BACKDROP_H)
+                .min(wh.max(80.0)),
+        }
+    }
+
+    /// How far the glow went up with the page (`None`: out of sight).
+    pub(crate) fn page_glow_scroll(&self) -> Option<f32> {
+        let look = crate::tk().glow_look;
+        if look.fixed || look.place != GlowPlace::Top {
+            return Some(0.0);
+        }
+        let scroll = self.scroll_offsets.get("body").copied().unwrap_or(0.0);
+        (scroll < self.page_glow_h()).then_some(scroll)
     }
 }
 
@@ -156,6 +312,9 @@ impl HomeGradient {
 pub(crate) struct HomeGlow {
     pub(crate) base: Handle,
     pub(crate) lava: Lava,
+    pub(crate) gradient: HomeGradient,
+    /// Lightest and darkest color, when they are the theme's.
+    pub(crate) tones: Option<(Rgba, Rgba)>,
 }
 
 #[cfg(test)]
@@ -266,6 +425,37 @@ mod tests {
         assert_eq!(&px[..3], &g.from);
         let last = ((GLOW_W - 1) * 4) as usize;
         assert_eq!(&px[last..last + 3], &g.to);
+    }
+
+    #[test]
+    fn a_theme_picks_colors_style_and_direction() {
+        let home = HomeGradient::duo(212.0, 0);
+        assert!(theme_glow(&Glow::DEFAULT, home).is_none());
+        // Only another style: Home's own colors, no veil floor.
+        let radial = Glow {
+            style: GlowStyle::Radial,
+            ..Glow::DEFAULT
+        };
+        assert!(theme_glow(&radial, home).unwrap().tones.is_none());
+        let (r, g, b) = ([255, 0, 0], [0, 255, 0], [0, 0, 255]);
+        assert_eq!(mix_at(&[r, g, b], 0.5), g);
+        assert_eq!(mix_at(&[r], 0.7), r);
+        let px = |out: &[u8], x: usize, y: usize| {
+            let i = (y * GLOW_W as usize + x) * 4;
+            [out[i], out[i + 1], out[i + 2]]
+        };
+        let (right, low) = (GLOW_W as usize - 1, GLOW_H as usize - 1);
+        // Down the page.
+        let out = render_look(&[r, g, b], GlowStyle::Linear, 90.0, (0.5, 0.0));
+        assert_eq!((px(&out, 0, 0), px(&out, right, low)), (r, b));
+        assert_eq!(px(&out, 0, 0), px(&out, right, 0));
+        // Out of a corner.
+        let out = render_look(&[r, b], GlowStyle::Radial, 0.0, (0.0, 0.0));
+        assert_eq!((px(&out, 0, 0), px(&out, right, low)), (r, b));
+        // All the way around: both sides of the seam match.
+        let out = render_look(&[r, b], GlowStyle::Conic, 0.0, (0.5, 0.5));
+        let (over, under) = (px(&out, right, low / 2), px(&out, right, low / 2 + 1));
+        assert!(over[0] > 240 && under[0] > 240, "{over:?} {under:?}");
     }
 
     #[test]

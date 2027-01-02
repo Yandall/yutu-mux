@@ -45,18 +45,122 @@ Theme data, tokens, style sections, classic skins. Read before changing this are
   `left_slot_w` all mirror. `[player_bar]` places `BarItem`s (existing
   messages only, `play` always kept); themed groups drop their last
   items to fit (`fit`), the default bar keeps its tuned squeeze;
-  `seek = top` moves the seek row above the groups. Palette keys
+  `seek = edge` (the default) is a thin line without a knob on the bar's
+  top edge (`edge_bar`, it follows the rounded corners) whose height
+  leaves `player_zone_h`, `top` moves the seek row above the groups, `above` is the time and a short line over the
+  controls. `player_bar.floating` (`player_floats`, the default): the bar moves to the
+  top layer of `main_base`'s Stack and everything but the pages keeps
+  `floating_bar_h()` free under it, pages in their bottom padding.
+  `[controls]` fills go through `or_fill` in the shared style functions
+  and `nav_fg` / `label_on` pick their labels. `[backdrop].blur` decodes
+  covers at `ART_BLUR_SHARP_PX`; a new picture look clears the decoded
+  ones (`same_picture`), `moving = false` stops the lava, and the
+  contrast floor still wins over `veil`. `[now_playing]` lands in `Tokens.now_playing`: read
+  it through `np_shows_info`, `np_tabs_below` and `np_art_size`. Titles
+  go through `section_title_size()` / `page_title_size()` and
+  `heading_font`. Theme font files hold few weights and the text engine
+  falls back to another family for a missing one: every weight passes
+  `held_weight`. Palette keys
   `player_bar` / `play_button` / `on_play_button` default to panel /
-  accent / on_accent (a play button equal to the accent follows the
+  accent / on_accent (a play button the theme does not set follows the
   art accent too). `density = flush` is zero gaps. User guide:
   `docs/CREATING_A_THEME.md` (its TOML blocks must parse warning-free,
   `creating_a_theme_guide_examples_parse_cleanly`).
   Files (`theme_assets.rs`) are bare names in the themes folder,
   read capped, once per path + mtime: background (`window_background`),
-  icon folder (`icon_override`, thread-local), font saved as the
-  `theme_font` pref and loaded by `run` at the next start (restart
-  note in Settings). `YUTU_SNAPSHOT_THEME_DIR` renders a themes
+  icon folder (`icon_override`, thread-local), fonts saved as the
+  `theme_font` / `theme_lyrics_font` prefs (`file:` paths, one per
+  line) for the next start's first frame. Fonts change while the app
+  runs: `use_fonts` registers the files with the text engine and swaps
+  `Fonts` (`set_fonts`, read by `body_font` and friends; per thread in
+  tests), and the vendored renderer's `set_default_font` covers text
+  that names no font. Any cache of measured text must key on the
+  `iced::Font`.
+  The live song uses `tk().playing`: the accent, or the base palette's
+  when the theme's accent looks like its text, so it always stands out. `[lyrics]` lands in `Tokens.lyrics` (`LyricsLook`): read
+  it only through `verse_style`, `lyric_color`, `lyric_rest_color`,
+  `lyric_font`, `lyric_row_spacing` and `lyrics_align`. `blur` draws a
+  line as several faint copies (`blur_text.rs`, iced cannot blur text);
+  blur and hidden sung lines pause while scrolled by hand.
+  `YUTU_SNAPSHOT_THEME_DIR` renders a themes
   folder in the layout snapshots.
+
+## Glass and glow
+
+- **Glass** (`glass.rs`): the player bar, side panels and menus are drawn
+  over a blurred copy of what is already on the frame (`Glass`: blur,
+  tint, border; `player_bar_glass`, `panel_glass`, `menu_glass`). It is a
+  wgpu primitive: copy the frame, shrink, blur twice, draw back with
+  rounded corners. The window surface needs `COPY_SRC` for that (vendored
+  `iced_wgpu`); where it is missing, or on the software renderer, the box
+  is a nearly solid fill. Each `Pane` keeps its textures, so one box uses
+  one `Pane`. The container inside must not paint its own fill
+  (`player_bg` / `sidebar_bg` go clear).
+- **Glow** (`[glow]`, `theme_glow` in `home_backdrop.rs`): a theme's own
+  gradient is rendered once per look (`sync_theme_glow`) and served by
+  `page_glow` / `np_glow`; the app's own gradient stays when the section
+  changes nothing.
+
+## Theme cards
+
+- **Settings, Appearance** (`theme_grid.rs`, `ThemeGridMsg`): one grid
+  over three lists (`ThemeList`): installed themes, the Better Lyrics
+  store, the Winamp Skin Museum (`yutu_core::skin_museum`). Two rows,
+  then Show more. The search filters the first two here; the museum is
+  searched by its server after `SEARCH_PAUSE`, pages by offset, and a
+  stale answer is dropped by number. Cards and pictures on their way are
+  skeletons (`theme_card_skeleton`, `theme_grid_pending` keeps the pulse).
+  Imports write the store's authors as the file's `author`.
+- `theme_grid_task` asks for what the cards on show miss (list, next
+  page, pictures) and is the only place that does: nothing while
+  Settings is closed, nothing online while Installed is picked. Closing
+  Settings resets the grid and drops the pictures.
+- Pictures: the theme's `preview` file, a skin's own windows, else
+  `theme_sketch` from its colors. Online ones are cut to 16:10, kept as
+  a small JPEG in the artwork cache (one day) and saved beside the
+  theme on import.
+- Follow system is a switch; while it is on the cards set one half of
+  the pair (`slot_light`) and an import goes to the half its base fits
+  (`use_theme`). Turning it on or off keeps the theme in use.
+- `live_pictures_load` (ignored, network) loads every store picture.
+
+## Better Lyrics themes
+
+- **Conversion** (`yutu_core::better_lyrics_theme`, stylesheet reader
+  in `theme_css.rs`): CSS or RICS in, an ordinary theme `.toml` out
+  (`convert` -> `Draft` -> `to_toml`), so nothing at runtime knows
+  about Better Lyrics. Values that cannot be worked out are left out,
+  never guessed; a stylesheet with nothing usable is refused. A font
+  set only on the lyrics stays a lyrics font. Every result starts from
+  YouTube Music's own arrangement (bar groups, edge seek line, title
+  sizes), and from the extension's own lyrics (Satoshi, 3rem), because
+  that is the page those themes restyle. Window-relative sizes are read
+  for a 1920x1080 window.
+- The bar always keeps cast and the mini player, which the web page does
+  not have; shuffle and repeat sit where the page has them.
+- Fonts a theme only names come from Google Fonts or Fontshare
+  (`library_faces`, first three families).
+- **Cover behind the whole window** (`layout.cover_backdrop`,
+  `window_cover`): replaces the page glow and its lava, and a fully open
+  Now Playing sheet goes clear so the picture has no edges. The veil
+  keeps `BACKDROP_TEXT_CONTRAST`. Imports set it when the page or the
+  player bar lets the cover through.
+- To compare with a store screenshot: `YUTU_THEMES_OUT=<dir>` with
+  `live_store_themes_convert`, then `layout_snapshots` with
+  `YUTU_SNAPSHOT_THEME_DIR`, `YUTU_SNAPSHOT_THEME`,
+  `YUTU_SNAPSHOT_COVER=<picture>` and `YUTU_SNAPSHOT_AT=9`.
+- The extension is GPLv3: only its format is read. Never copy its code
+  or ship its themes; tests use synthetic CSS.
+- Everything downloaded is untrusted: size caps, no redirects, assets
+  only from the host allowlist, file names checked again before
+  writing (`save_imported_theme`).
+- **UI** (`yutu-ui/src/better_lyrics_themes.rs`, `StoreThemeMsg`): the
+  list is fetched when its cards are picked or `ctl theme store` asks,
+  kept for the session; a newer import (museum skins share the counter)
+  makes an older answer stale. `.css` / `.rics` in Import theme take
+  the same path.
+- `live_store_themes_convert` (ignored, network) converts the whole
+  store: run it after touching the reader.
 
 ## Windows backdrop
 

@@ -8,6 +8,10 @@
       "type": "string",
       "description": "Name shown in the picker (default: the file name)."
     },
+    "author": {
+      "type": "string",
+      "description": "Who made it, shown on its card."
+    },
     "base": {
       "enum": [
         "dark",
@@ -265,9 +269,34 @@
           "description": "An installed font family."
         },
         "file": {
-          "type": "string",
-          "pattern": "^[^/\\\\:.][^/\\\\:]*\\.([tT][tT][fF]|[oO][tT][fF])$",
-          "description": "A .ttf / .otf file name in the themes folder."
+          "description": "A .ttf / .otf file name in the themes folder, or up to 4 (one per weight).",
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[^/\\\\:.][^/\\\\:]*\\.([tT][tT][fF]|[oO][tT][fF])$"
+            },
+            {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 4,
+              "items": {
+                "type": "string",
+                "pattern": "^[^/\\\\:.][^/\\\\:]*\\.([tT][tT][fF]|[oO][tT][fF])$"
+              }
+            }
+          ]
+        },
+        "heading_size": {
+          "type": "number",
+          "minimum": 0.8,
+          "maximum": 1.8,
+          "description": "Page and section titles, times the app's size."
+        },
+        "heading_weight": {
+          "type": "number",
+          "minimum": 100,
+          "maximum": 900,
+          "description": "Font weight of page and section titles."
         }
       }
     },
@@ -319,6 +348,42 @@
             "roomy"
           ],
           "description": "Space around the window's main parts."
+        },
+        "glow": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1.5,
+          "description": "Strength of the colors glowing behind pages."
+        },
+        "cover_backdrop": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Strength of the playing song's cover, blurred behind the whole window (0: none)."
+        },
+        "panel_opacity": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "How solid the side panels are."
+        },
+        "panel_blur": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 64,
+          "description": "Blur of what shows through the side panels, in pixels."
+        },
+        "menu_opacity": {
+          "type": "number",
+          "minimum": 0.4,
+          "maximum": 1,
+          "description": "How solid popup menus are."
+        },
+        "menu_blur": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 64,
+          "description": "Blur of what shows through popup menus, in pixels."
         }
       }
     },
@@ -334,6 +399,7 @@
             "enum": [
               "art",
               "title",
+              "time",
               "like",
               "shuffle",
               "prev",
@@ -342,6 +408,7 @@
               "repeat",
               "stop",
               "volume",
+              "cast",
               "mini_player",
               "lyrics",
               "queue",
@@ -356,6 +423,7 @@
             "enum": [
               "art",
               "title",
+              "time",
               "like",
               "shuffle",
               "prev",
@@ -364,6 +432,7 @@
               "repeat",
               "stop",
               "volume",
+              "cast",
               "mini_player",
               "lyrics",
               "queue",
@@ -378,6 +447,7 @@
             "enum": [
               "art",
               "title",
+              "time",
               "like",
               "shuffle",
               "prev",
@@ -386,6 +456,7 @@
               "repeat",
               "stop",
               "volume",
+              "cast",
               "mini_player",
               "lyrics",
               "queue",
@@ -396,9 +467,379 @@
         "seek": {
           "enum": [
             "center",
-            "top"
+            "top",
+            "edge",
+            "above"
           ],
-          "description": "Seek bar under the center group, or across the bar above the groups."
+          "description": "Seek bar: a thin line along the bar's top edge (default), under the center group, across the bar above the groups, or a short one over the center group."
+        },
+        "play": {
+          "enum": [
+            "filled",
+            "plain"
+          ],
+          "description": "Play button: a filled circle or a bare symbol."
+        },
+        "song": {
+          "enum": [
+            "plain",
+            "card"
+          ],
+          "description": "A tinted card behind the song."
+        },
+        "floating": {
+          "type": "boolean",
+          "description": "Pages scroll under the bar (default)."
+        },
+        "opacity": {
+          "type": "number",
+          "minimum": 0.2,
+          "maximum": 1,
+          "description": "How solid the bar is."
+        },
+        "seek_height": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 12,
+          "description": "Thickness of the seek line, in pixels."
+        },
+        "seek_knob": {
+          "type": "boolean",
+          "description": "The seek line's round handle."
+        },
+        "blur": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 64,
+          "description": "Blur of what shows through the bar, in pixels."
+        },
+        "seek_color": {
+          "type": "string",
+          "pattern": "^#?([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$",
+          "description": "Played part of the seek line (default: the accent)."
+        }
+      }
+    },
+    "lyrics": {
+      "type": "object",
+      "description": "Look of the synced lyrics.",
+      "additionalProperties": false,
+      "properties": {
+        "size": {
+          "type": "number",
+          "minimum": 0.5,
+          "maximum": 2.4,
+          "description": "Text size, times the app's."
+        },
+        "active_scale": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 1.6,
+          "description": "Current line's size next to the others."
+        },
+        "weight": {
+          "type": "number",
+          "minimum": 100,
+          "maximum": 900,
+          "description": "Font weight of the other lines."
+        },
+        "active_weight": {
+          "type": "number",
+          "minimum": 100,
+          "maximum": 900,
+          "description": "Font weight of the current line."
+        },
+        "color": {
+          "type": "string",
+          "pattern": "^#?([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$",
+          "description": "Color of the other lines."
+        },
+        "active_color": {
+          "type": "string",
+          "pattern": "^#?([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$",
+          "description": "Color of the current line."
+        },
+        "opacity": {
+          "type": "number",
+          "minimum": 0.15,
+          "maximum": 1,
+          "description": "Lines next to the current one."
+        },
+        "far_opacity": {
+          "type": "number",
+          "minimum": 0.15,
+          "maximum": 1,
+          "description": "Lines further away."
+        },
+        "sung_opacity": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Lines already sung."
+        },
+        "rest_opacity": {
+          "type": "number",
+          "minimum": 0.15,
+          "maximum": 1,
+          "description": "Words of the current line not sung yet."
+        },
+        "spacing": {
+          "type": "number",
+          "minimum": 4,
+          "maximum": 96,
+          "description": "Pixels between lines."
+        },
+        "align": {
+          "type": "string",
+          "enum": [
+            "left",
+            "center",
+            "right"
+          ],
+          "description": "Side the lines sit on."
+        },
+        "glide_ms": {
+          "type": "number",
+          "minimum": 100,
+          "maximum": 2000,
+          "description": "Scroll time between lines, in milliseconds."
+        },
+        "font_family": {
+          "type": "string",
+          "description": "An installed font family for the lyrics only."
+        },
+        "font_file": {
+          "description": "Font files in the themes folder for the lyrics only.",
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[^/\\\\:.][^/\\\\:]*\\.([tT][tT][fF]|[oO][tT][fF])$"
+            },
+            {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 4,
+              "items": {
+                "type": "string",
+                "pattern": "^[^/\\\\:.][^/\\\\:]*\\.([tT][tT][fF]|[oO][tT][fF])$"
+              }
+            }
+          ]
+        },
+        "blur": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 6,
+          "description": "Blur of the lines around the current one, in pixels."
+        }
+      }
+    },
+    "preview": {
+      "type": "string",
+      "pattern": "^[^/\\\\:.][^/\\\\:]*\\.([pP][nN][gG]|[jJ][pP][eE]?[gG]|[wW][eE][bB][pP])$",
+      "description": "Picture of the theme for its card in Settings, in the themes folder."
+    },
+    "now_playing": {
+      "type": "object",
+      "description": "The Now Playing page with the cover beside the lyrics.",
+      "additionalProperties": false,
+      "properties": {
+        "cover": {
+          "type": "number",
+          "minimum": 160,
+          "maximum": 1200,
+          "description": "Largest cover, in pixels."
+        },
+        "info": {
+          "type": "boolean",
+          "description": "Title and artist under the cover."
+        },
+        "tabs": {
+          "enum": [
+            "top",
+            "bottom"
+          ],
+          "description": "Where the lyrics, comments and related tabs sit."
+        },
+        "backdrop": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Strength of the cover's colors behind the page."
+        },
+        "cover_side": {
+          "enum": [
+            "left",
+            "right"
+          ],
+          "description": "Side of the cover, the lyrics take the other."
+        },
+        "cover_radius": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 600,
+          "description": "Corners of the big cover, in pixels."
+        }
+      }
+    },
+    "backdrop": {
+      "type": "object",
+      "description": "The blurred cover behind Now Playing, album pages and the window.",
+      "additionalProperties": false,
+      "properties": {
+        "blur": {
+          "type": "number",
+          "minimum": 20,
+          "maximum": 200,
+          "description": "Blur, in pixels of a full window."
+        },
+        "saturation": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 3,
+          "description": "Color strength, 1 is the cover's own."
+        },
+        "brightness": {
+          "type": "number",
+          "minimum": 0.1,
+          "maximum": 2,
+          "description": "Brightness, 1 is the cover's own."
+        },
+        "veil": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "How much of the window color covers it."
+        },
+        "moving": {
+          "type": "boolean",
+          "description": "Soft lights drift over it."
+        }
+      }
+    },
+    "controls": {
+      "type": "object",
+      "description": "Fills of buttons, rows and cards: a color or none.",
+      "additionalProperties": false,
+      "properties": {
+        "button_hover": {
+          "type": "string",
+          "pattern": "^(none|#?([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8}))$",
+          "description": "Icon buttons under the pointer."
+        },
+        "play_hover": {
+          "type": "string",
+          "pattern": "^(none|#?([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8}))$",
+          "description": "The player bar's play button under the pointer."
+        },
+        "row_hover": {
+          "type": "string",
+          "pattern": "^(none|#?([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8}))$",
+          "description": "Rows under the pointer."
+        },
+        "card": {
+          "type": "string",
+          "pattern": "^(none|#?([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8}))$",
+          "description": "Cards."
+        },
+        "card_hover": {
+          "type": "string",
+          "pattern": "^(none|#?([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8}))$",
+          "description": "Cards under the pointer."
+        },
+        "nav_hover": {
+          "type": "string",
+          "pattern": "^(none|#?([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8}))$",
+          "description": "Side panel pages under the pointer."
+        },
+        "nav_selected": {
+          "type": "string",
+          "pattern": "^(none|#?([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8}))$",
+          "description": "The open page in the side panel."
+        },
+        "chip": {
+          "type": "string",
+          "pattern": "^(none|#?([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8}))$",
+          "description": "Filter chips."
+        },
+        "chip_hover": {
+          "type": "string",
+          "pattern": "^(none|#?([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8}))$",
+          "description": "Filter chips under the pointer."
+        },
+        "chip_selected": {
+          "type": "string",
+          "pattern": "^(none|#?([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8}))$",
+          "description": "The picked filter chip."
+        }
+      }
+    },
+    "glow": {
+      "type": "object",
+      "description": "The gradient behind pages (strength: layout.glow).",
+      "additionalProperties": false,
+      "properties": {
+        "colors": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 5,
+          "items": {
+            "type": "string",
+            "pattern": "^#?([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$"
+          },
+          "description": "Its colors, in order."
+        },
+        "style": {
+          "enum": [
+            "linear",
+            "radial",
+            "conic"
+          ],
+          "description": "How the colors run."
+        },
+        "angle": {
+          "type": "number",
+          "description": "Direction in degrees: 0 runs right, 90 down."
+        },
+        "center": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+            "type": "number",
+            "minimum": -0.5,
+            "maximum": 1.5
+          },
+          "description": "Middle of a radial or conic one, 0 to 1 across and down."
+        },
+        "position": {
+          "enum": [
+            "top",
+            "bottom",
+            "full"
+          ],
+          "description": "Part of the window it fills."
+        },
+        "height": {
+          "type": "number",
+          "minimum": 80,
+          "maximum": 2000,
+          "description": "Height of a top or bottom one, in pixels."
+        },
+        "pages": {
+          "enum": [
+            "home",
+            "all"
+          ],
+          "description": "Home only, or every page."
+        },
+        "now_playing": {
+          "type": "boolean",
+          "description": "Show it behind Now Playing too."
+        },
+        "fixed": {
+          "type": "boolean",
+          "description": "Stay while the page scrolls."
         }
       }
     }

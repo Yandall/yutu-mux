@@ -8411,8 +8411,8 @@ fn button_helpers_build() {
     // The repeat button is icon-only (no text badge): Repeat Off
     // renders the muted glyph, All/One render the white glyph on the
     // red CTA, and One uses the repeat-1 asset (the 1 is in the icon).
-    let _ = repeat_button("repeat", false, 6);
-    let _ = repeat_button("repeat-1", true, 6);
+    let _ = repeat_button("repeat", false, false, 6);
+    let _ = repeat_button("repeat-1", true, false, 6);
     assert_eq!(iced::font::Weight::Medium, medium_font().weight);
 }
 
@@ -9949,8 +9949,8 @@ fn player_bar_blank_space_toggles_now_playing() {
     // Nothing playing: the bar is inert.
     assert!(!toggles(&click_bar(&s, iced::Point::new(640.0, 3.0))));
     s.queue.push(mk_track("m1", "T", "A"));
-    // Blank padding at the top of the bar opens Now Playing.
-    let msgs = click_bar(&s, iced::Point::new(640.0, 3.0));
+    // Blank padding under the seek line opens Now Playing.
+    let msgs = click_bar(&s, iced::Point::new(480.0, 13.0));
     assert!(toggles(&msgs), "blank click missed: {msgs:?}");
     // The play button keeps its own press: pause only, no drawer.
     let play = (0..90)
@@ -10410,6 +10410,32 @@ fn window_has_a_minimum_size() {
 /// 8x8 ramp stored under `url`.
 fn fake_backdrop(s: &mut AppState, url: String) {
     let px = ART_BLUR_PX as usize;
+    // `YUTU_SNAPSHOT_COVER=cover.jpg`: a real picture, backdrop and
+    // cover.
+    if let Ok(path) = std::env::var("YUTU_SNAPSHOT_COVER") {
+        let img = image::open(&path).unwrap();
+        // Pixels, not a path: those are decoded on another thread.
+        let handle = iced::widget::image::Handle::from_rgba(
+            img.width(),
+            img.height(),
+            img.to_rgba8().into_raw(),
+        );
+        let thumb = s.queue.current().and_then(|t| t.thumbnail_url.clone());
+        for url in thumb.into_iter().chain([url.clone()]) {
+            s.artwork
+                .insert(url, (handle.clone(), std::time::Instant::now()));
+        }
+        let small = img.resize_exact(
+            ART_BLUR_PX,
+            ART_BLUR_PX,
+            image::imageops::FilterType::Triangle,
+        );
+        let _ = s.update(Message::ArtBlurReady {
+            url,
+            rgba: Some(small.to_rgba8().into_raw()),
+        });
+        return;
+    }
     let mut rgba = Vec::with_capacity(px * px * 4);
     for y in 0..px {
         for x in 0..px {
@@ -10571,6 +10597,11 @@ fn layout_snapshots() {
         "accountmenu",
         "offline",
         "fontmenu",
+        "themegrid",
+        "themegridstore",
+        "themegridskins",
+        "themegridloading",
+        "themegridsystem",
         "nowplaying",
         "nprelated",
         "npkaraoke",
@@ -10581,6 +10612,8 @@ fn layout_snapshots() {
         "videofull",
         "videopip",
         "npfullscreen",
+        "npcover",
+        "npfscover",
         "npfsmid",
         "romaji",
         "karaoke",
@@ -10615,7 +10648,12 @@ fn layout_snapshots() {
         "playlistloading",
         "volume",
     ];
+    // `YUTU_SNAPSHOT_WIDTHS=1280,1920`: these sizes only.
+    let widths = std::env::var("YUTU_SNAPSHOT_WIDTHS").unwrap_or_default();
     for (w, h) in sizes {
+        if !widths.is_empty() && !widths.split(',').any(|o| o == format!("{w}")) {
+            continue;
+        }
         for name in names {
             if !only.is_empty() && !only.split(',').any(|o| o == name) {
                 continue;
@@ -11152,6 +11190,44 @@ fn layout_snapshots() {
                     s.font_rows = (0..30).map(|i| format!("Font family {i}")).collect();
                     s.sort_menu = Some(SelectMenu::FontFamily);
                 }
+                // The theme cards: each list, and the system pair.
+                "themegrid" | "themegridstore" | "themegridskins" | "themegridloading"
+                | "themegridsystem" => {
+                    use crate::ThemeGridMsg as G;
+                    let _ = s.update(Message::Settings(crate::settings::SettingsMsg::Open(None)));
+                    let words = s.language.theme_reload();
+                    let _ = s.update(Message::Settings(crate::settings::SettingsMsg::Query(
+                        words,
+                    )));
+                    match name {
+                        "themegridstore" => {
+                            let _ = s.update(Message::ThemeGrid(G::List(
+                                crate::ThemeList::BetterLyrics,
+                            )));
+                            let _ = s.update(Message::StoreTheme(crate::StoreThemeMsg::Listed(
+                                Ok(store_themes(30)),
+                            )));
+                        }
+                        "themegridskins" => {
+                            let _ = s.update(Message::ThemeGrid(G::List(crate::ThemeList::Winamp)));
+                            let seq = s.museum_seq();
+                            let _ = s.update(Message::ThemeGrid(G::Skins(
+                                seq,
+                                Ok(museum_page(0, 24, false)),
+                            )));
+                        }
+                        "themegridloading" => {
+                            let _ = s.update(Message::ThemeGrid(G::List(crate::ThemeList::Winamp)));
+                        }
+                        "themegridsystem" => {
+                            let _ = s.update(Message::ThemeGrid(G::FollowSystem(true)));
+                        }
+                        _ => {
+                            let _ = s.update(Message::ThemeGrid(G::More));
+                            s.load_theme_pictures_now();
+                        }
+                    }
+                }
                 "history" => s.navigate(Route::History),
                 "settingsdownloads" => {
                     s.merge_live_tracks(tracks.clone());
@@ -11185,15 +11261,21 @@ fn layout_snapshots() {
                     }
                 }
                 "nowplaying" | "npkaraoke" | "npvocals" | "npfullscreen" | "npfsmid"
-                | "npswitch" | "npvideo" | "npinpip" | "videofull" | "videopip" => {
+                | "npcover" | "npfscover" | "npswitch" | "npvideo" | "npinpip" | "videofull"
+                | "videopip" => {
                     s.drawer_open = true;
-                    let plain = matches!(name, "nowplaying" | "npkaraoke" | "npvocals");
+                    let plain = matches!(name, "nowplaying" | "npkaraoke" | "npvocals" | "npcover");
+                    // The tab panel closed, the controls revealed.
+                    if matches!(name, "npcover" | "npfscover") {
+                        s.np_tabs.hidden = true;
+                        s.cursor = Some(iced::Point::new(w * 0.7, h - 20.0));
+                    }
                     // Fullscreen, or halfway there (chrome sliding off).
                     s.np_fullscreen = !plain;
                     // The cursor is over the cover: the switch shows.
                     s.np_tabs.near_face = name == "npswitch";
                     s.np_fs_anim = match name {
-                        "npfullscreen" => 1.0,
+                        "npfullscreen" | "npfscover" => 1.0,
                         "npfsmid" => 0.5,
                         _ => 0.0,
                     };
@@ -11227,7 +11309,12 @@ fn layout_snapshots() {
                             instrumental: false,
                         },
                     );
-                    s.position_secs = 25.0;
+                    // `YUTU_SNAPSHOT_AT=9`: another moment of the song
+                    // (the list stays at its top: early verses only).
+                    s.position_secs = std::env::var("YUTU_SNAPSHOT_AT")
+                        .ok()
+                        .and_then(|v| v.parse().ok())
+                        .unwrap_or(25.0);
                     // Opening Now Playing engages follow (the fade
                     // centers on the live verse).
                     s.lyrics_follow = true;
@@ -11658,7 +11745,18 @@ fn layout_snapshots() {
             {
                 s.scroll_offsets.insert("body", y);
             }
+            // A real cover shows on every surface, not only Now Playing.
+            if std::env::var_os("YUTU_SNAPSHOT_COVER").is_some() {
+                if let Some(url) = s.queue.current().and_then(|t| s.hero_art_for(t)) {
+                    fake_backdrop(&mut s, url);
+                }
+            }
             for _ in 0..80 {
+                let _ = s.update(Message::Animate);
+            }
+            // The line change glides in real time: let it arrive.
+            if std::env::var_os("YUTU_SNAPSHOT_AT").is_some() {
+                std::thread::sleep(std::time::Duration::from_millis(2100));
                 let _ = s.update(Message::Animate);
             }
             // Fullscreen caught halfway (the ticks above settle it).
@@ -11671,7 +11769,7 @@ fn layout_snapshots() {
             }
             let settings = iced::Settings {
                 fonts: crate::fonts::bundled_fonts(),
-                default_font: iced::Font::with_name("Adwaita Sans"),
+                default_font: crate::fonts::body_font(),
                 ..iced::Settings::default()
             };
             let theme = s.theme();
@@ -11720,12 +11818,13 @@ fn player_layout_breakpoints() {
     assert_eq!(player_layout_mode(1280.0), PlayerLayout::Wide);
     let mut s = test_state();
     let _ = s.update(Message::WindowResized(iced::Size::new(1280.0, 800.0)));
-    assert!((s.player_zone_h() - PLAYER_ZONE_H).abs() < 0.01);
+    // The seek line on the bar's edge takes no row.
+    let one_row = PLAYER_ZONE_H - crate::seek_bar::SEEK_HEIGHT;
+    assert_eq!(s.player_zone_h(), one_row);
     let _ = s.update(Message::WindowResized(iced::Size::new(400.0, 800.0)));
-    assert!(s.player_zone_h() > PLAYER_ZONE_H);
     assert_eq!(s.player_zone_h(), PLAYER_ZONE_MINIMAL_H);
     let _ = s.update(Message::WindowResized(iced::Size::new(650.0, 800.0)));
-    assert_eq!(s.player_zone_h(), PLAYER_ZONE_H);
+    assert_eq!(s.player_zone_h(), one_row);
 }
 
 #[test]
@@ -12021,45 +12120,21 @@ fn missing_font_note_only_for_gone_custom_families() {
 }
 
 #[test]
-fn font_pending_rule() {
-    assert!(!font_pending(FontFamily::Adwaita, FontFamily::Adwaita));
-    assert!(!font_pending(FontFamily::System, FontFamily::System));
-    assert!(font_pending(FontFamily::System, FontFamily::Adwaita));
-    let (a, b) = (
-        FontFamily::Custom(intern_font_name("DejaVu Sans")),
-        FontFamily::Custom(intern_font_name("Noto Sans")),
-    );
-    assert!(!font_pending(a, a));
-    assert!(font_pending(a, b));
-    assert!(font_pending(
-        FontFamily::Custom(intern_font_name("DejaVu Sans")),
-        FontFamily::Adwaita
-    ));
-}
-
-#[test]
-fn font_change_status_names_the_restart() {
-    // Pure in both args: no test depends on the process-wide
-    // effective family (only run() sets it, and tests never do).
-    assert_eq!(
-        font_pick_status(FontFamily::Adwaita, FontFamily::Adwaita),
-        None
-    );
-    assert_eq!(
-        font_pick_status(FontFamily::System, FontFamily::System),
-        None
-    );
-    let note = font_pick_status(FontFamily::System, FontFamily::Adwaita)
-        .expect("changed pick must note the restart");
-    assert!(note.contains("relaunch"), "{note}");
-    // The no-op pick leaves the status alone (release builds show
-    // failures only, so it must never erase a visible failure).
+fn font_pick_applies_at_once() {
     let mut s = test_state();
-    let before = s.status.clone();
+    let wide = body_text_width("Now playing", 14.0);
+    let _ = s.update(Message::FontFamilyChanged(FontFamily::Custom(
+        intern_font_name("DejaVu Sans Mono"),
+    )));
+    assert_eq!(
+        body_font().family,
+        iced::font::Family::Name("DejaVu Sans Mono")
+    );
+    let _ = body_text_width("Now playing", 14.0);
     let _ = s.update(Message::FontFamilyChanged(FontFamily::Adwaita));
-    assert_eq!(s.status, before);
-    let _ = s.update(Message::FontFamilyChanged(FontFamily::System));
-    assert!(s.status.contains("relaunch"), "{}", s.status);
+    assert_eq!(body_font().family, iced::font::Family::Name("Adwaita Sans"));
+    // Widths are kept per font.
+    assert_eq!(body_text_width("Now playing", 14.0), wide);
 }
 
 #[test]
@@ -13480,7 +13555,7 @@ fn lyric_probe_measures_live_layout_in_short_window() {
     let estimate = s.lyrics_target;
     let settings = iced::Settings {
         fonts: crate::fonts::bundled_fonts(),
-        default_font: iced::Font::with_name("Adwaita Sans"),
+        default_font: crate::fonts::body_font(),
         ..iced::Settings::default()
     };
     let mut sim = iced_test::Simulator::with_size(settings, iced::Size::new(w, h), s.view());
@@ -13554,7 +13629,7 @@ fn never_bounces_at(w: f32, h: f32, text: &str, from: u64) {
         .synced = synced;
     let settings = iced::Settings {
         fonts: crate::fonts::bundled_fonts(),
-        default_font: iced::Font::with_name("Adwaita Sans"),
+        default_font: crate::fonts::body_font(),
         ..iced::Settings::default()
     };
     let measure = |s: &AppState| -> Option<LyricRowGeom> {
@@ -15516,7 +15591,7 @@ fn mini_player_snapshots() {
         }
         let settings = iced::Settings {
             fonts: crate::fonts::bundled_fonts(),
-            default_font: iced::Font::with_name("Adwaita Sans"),
+            default_font: crate::fonts::body_font(),
             ..iced::Settings::default()
         };
         let theme = s.theme_for(id);
@@ -16675,6 +16750,338 @@ fn theme_test_state() -> (AppState, std::path::PathBuf) {
     (s, dir)
 }
 
+/// A Better Lyrics store list of `n` themes.
+fn store_themes(n: usize) -> Vec<yutu_core::better_lyrics_theme::StoreTheme> {
+    (0..n)
+        .map(|i| yutu_core::better_lyrics_theme::StoreTheme {
+            id: format!("theme-{i}"),
+            title: format!("Lyrics theme {i}"),
+            creators: "Author".into(),
+            image: None,
+        })
+        .collect()
+}
+
+/// [`theme_test_state`] with Settings open on a list of the theme grid.
+fn theme_grid_state(list: crate::ThemeList) -> (AppState, std::path::PathBuf) {
+    let (mut s, dir) = theme_test_state();
+    let _ = s.update(Message::Settings(crate::settings::SettingsMsg::Open(None)));
+    let _ = s.update(Message::ThemeGrid(crate::ThemeGridMsg::List(list)));
+    (s, dir)
+}
+
+/// `n` museum skins, numbered from `from`.
+fn museum_page(from: usize, n: usize, end: bool) -> yutu_core::skin_museum::MuseumPage {
+    yutu_core::skin_museum::MuseumPage {
+        skins: (from..from + n)
+            .map(|i| yutu_core::skin_museum::MuseumSkin {
+                md5: format!("{i:032x}"),
+                name: format!("Skin {i}"),
+            })
+            .collect(),
+        taken: n,
+        end,
+    }
+}
+
+#[test]
+fn better_lyrics_list_loads_searches_and_retries() {
+    use crate::{StoreThemeMsg as M, ThemeGridMsg as G};
+    // Opening the list asks for it, and says so meanwhile.
+    let (mut s, dir) = theme_grid_state(crate::ThemeList::BetterLyrics);
+    assert!(s.theme_store.loading);
+    let _ = s.theme_settings();
+    // A failure waits for the button.
+    let _ = s.update(Message::StoreTheme(M::Listed(Err("down".into()))));
+    assert!(s.theme_store.failed && !s.theme_store.loading);
+    let _ = s.theme_settings();
+    let _ = s.update(Message::ThemeGrid(G::Retry));
+    assert!(s.theme_store.loading && !s.theme_store.failed);
+    let _ = s.update(Message::StoreTheme(M::Listed(Ok(store_themes(30)))));
+    let (names, more) = s.theme_card_names();
+    assert!(names.len() < 30 && more);
+    let _ = s.update(Message::ThemeGrid(G::More));
+    assert!(s.theme_card_names().0.len() > names.len());
+    // Titles and authors are searched here.
+    let _ = s.update(Message::ThemeGrid(G::Query("theme 29 author".into())));
+    assert_eq!(
+        s.theme_card_names(),
+        (vec!["Lyrics theme 29".to_string()], false)
+    );
+    let _ = s.update(Message::ThemeGrid(G::Query("nothing like it".into())));
+    assert!(s.theme_card_names().0.is_empty());
+    let _ = s.theme_settings();
+    // The list stays for the session, the rest starts over.
+    let _ = s.update(Message::Settings(crate::settings::SettingsMsg::Close));
+    assert_eq!(s.theme_grid.list, crate::ThemeList::Installed);
+    assert!(s.theme_grid.query.is_empty());
+    assert_eq!(s.theme_store.themes.len(), 30);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn installed_themes_are_searched_and_picked() {
+    use crate::ThemeGridMsg as G;
+    let (mut s, dir) = theme_grid_state(crate::ThemeList::Installed);
+    let all = s.themes.len();
+    let (names, more) = s.theme_card_names();
+    assert!(names.len() <= all);
+    assert_eq!(more, names.len() < all);
+    let _ = s.update(Message::ThemeGrid(G::Query("NOR".into())));
+    assert_eq!(s.theme_card_names(), (vec!["Nord".to_string()], false));
+    assert_eq!(s.theme_card_marked(), None);
+    let _ = s.update(Message::ThemeSelected("nord".into()));
+    assert_eq!(s.theme_card_marked().as_deref(), Some("Nord"));
+    // No request ever leaves for this list.
+    assert!(!s.theme_store.loading);
+    set_tokens(Tokens::DARK);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn winamp_skins_page_search_and_drop_stale_answers() {
+    use crate::ThemeGridMsg as G;
+    let (mut s, dir) = theme_grid_state(crate::ThemeList::Winamp);
+    let first = s.museum_seq();
+    // Placeholder cards pulse until the list and its pictures arrive.
+    assert!(s.theme_grid_pending() && s.skeleton_showing());
+    let _ = s.theme_settings();
+    let _ = s.update(Message::ThemeGrid(G::Skins(
+        first,
+        Ok(museum_page(0, 24, false)),
+    )));
+    let (names, more) = s.theme_card_names();
+    assert!(names.len() < 24 && more);
+    // "Show more" reveals what is there, then asks for the next page.
+    for _ in 0..3 {
+        let _ = s.update(Message::ThemeGrid(G::More));
+    }
+    assert!(!s.theme_card_names().1, "loading: no second button press");
+    // A new search makes the page on its way worthless.
+    let _ = s.update(Message::ThemeGrid(G::Query("zelda".into())));
+    assert_ne!(s.museum_seq(), first);
+    let _ = s.update(Message::ThemeGrid(G::Skins(
+        first,
+        Ok(museum_page(24, 24, false)),
+    )));
+    assert!(s.theme_card_names().0.is_empty());
+    let _ = s.update(Message::ThemeGrid(G::SearchDue(first)));
+    let now = s.museum_seq();
+    let _ = s.update(Message::ThemeGrid(G::Skins(
+        now,
+        Ok(museum_page(50, 2, true)),
+    )));
+    assert_eq!(
+        s.theme_card_names(),
+        (vec!["Skin 50".to_string(), "Skin 51".to_string()], false)
+    );
+    let _ = s.theme_settings();
+    // A failure keeps what came and offers another try.
+    let _ = s.update(Message::ThemeGrid(G::Query("".into())));
+    let now = s.museum_seq();
+    let _ = s.update(Message::ThemeGrid(G::Skins(now, Err("down".into()))));
+    let _ = s.theme_settings();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_museum_skin_is_saved_with_its_picture_and_selected() {
+    use crate::theme_grid::{skin_id, SkinFile};
+    use crate::ThemeGridMsg as G;
+    let (mut s, dir) = theme_grid_state(crate::ThemeList::Winamp);
+    let skin = museum_page(7, 1, true).skins.remove(0);
+    let file = SkinFile {
+        skin: skin.clone(),
+        wsz: yutu_core::winamp::fixture_wsz(),
+        preview: Some(vec![1, 2, 3]),
+    };
+    let _ = s.update(Message::ThemeGrid(G::ImportSkin(skin.clone())));
+    let _ = s.update(Message::ThemeGrid(G::SkinReady(1, Ok(file))));
+    let id = skin_id(&skin);
+    assert_eq!(s.theme_pick, id);
+    let theme = s.active_theme();
+    assert!(theme.warnings.is_empty(), "{:?}", theme.warnings);
+    assert_eq!(theme.name, "Skin 7");
+    let folder = themes_dir(&s.library_path);
+    for name in [theme.skin.as_ref(), theme.preview.as_ref()] {
+        assert!(folder.join(name.expect("named in the file")).exists());
+    }
+    // A broken download says why where the cards are.
+    let other = museum_page(8, 1, true).skins.remove(0);
+    let _ = s.update(Message::ThemeGrid(G::ImportSkin(other.clone())));
+    let _ = s.update(Message::ThemeGrid(G::SkinReady(
+        2,
+        Ok(SkinFile {
+            skin: other,
+            wsz: vec![0; 9],
+            preview: None,
+        }),
+    )));
+    assert!(s.theme_grid.error.is_some());
+    assert_eq!(s.theme_pick, id);
+    // Picking it again downloads nothing.
+    let _ = s.update(Message::ThemeSelected("dark".into()));
+    let _ = s.update(Message::ThemeGrid(G::ImportSkin(skin)));
+    assert!(s.theme_store.importing.is_none());
+    assert_eq!(s.theme_pick, id);
+    set_tokens(Tokens::DARK);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn follow_system_keeps_the_theme_and_cards_set_one_half() {
+    use crate::ThemeGridMsg as G;
+    let (mut s, dir) = theme_grid_state(crate::ThemeList::Installed);
+    let _ = s.update(Message::ThemeSelected("nord".into()));
+    let _ = s.update(Message::ThemeGrid(G::FollowSystem(true)));
+    assert_eq!(
+        (s.theme_pick.as_str(), s.theme_dark.as_str()),
+        (THEME_SYSTEM, "nord")
+    );
+    assert_eq!(s.active_theme().id, "nord");
+    assert_eq!(s.theme_chosen(), "nord");
+    assert!(!s.theme_card_names().0.contains(&"Light".to_string()));
+    let _ = s.update(Message::ThemeGrid(G::Slot(true)));
+    assert_eq!(s.theme_card_marked().as_deref(), Some("Light"));
+    let _ = s.theme_settings();
+    // An import lands in the half it is made for.
+    let _ = s.use_theme("tokyo-night".into());
+    assert_eq!(
+        (s.theme_pick.as_str(), s.theme_dark.as_str()),
+        (THEME_SYSTEM, "tokyo-night")
+    );
+    let _ = s.update(Message::ThemeGrid(G::FollowSystem(false)));
+    assert_eq!(s.theme_pick, "tokyo-night");
+    set_tokens(Tokens::DARK);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn better_lyrics_import_is_saved_and_selected() {
+    use crate::StoreThemeMsg as M;
+    use yutu_core::better_lyrics_theme::{AssetFile, Imported};
+    let theme = |accent: &str, file: &str| Imported {
+        id: "better-lyrics-theme-1".into(),
+        toml: format!("name = \"One\"\n[colors]\naccent = \"{accent}\"\n"),
+        files: vec![
+            AssetFile {
+                folder: Some("better-lyrics-theme-1-icons".into()),
+                name: "play.svg".into(),
+                bytes: vec![4],
+            },
+            AssetFile {
+                folder: None,
+                name: file.into(),
+                bytes: vec![1, 2, 3],
+            },
+        ],
+    };
+    let (mut s, dir) = theme_grid_state(crate::ThemeList::BetterLyrics);
+    let themes = themes_dir(&s.library_path);
+    let before = s.theme_pick.clone();
+    // Two picks: the first one's answer comes too late.
+    let _ = s.update(Message::StoreTheme(M::Import("theme-0".into())));
+    let _ = s.update(Message::StoreTheme(M::Import("theme-1".into())));
+    let _ = s.update(Message::StoreTheme(M::Ready(
+        1,
+        Ok(theme("#1ED760", "a.ttf")),
+    )));
+    assert!(s.theme_store.importing.is_some());
+    assert_eq!(s.theme_pick, before);
+    let _ = s.update(Message::StoreTheme(M::Ready(
+        2,
+        Ok(theme("#1ED760", "a.ttf")),
+    )));
+    assert!(s.theme_store.importing.is_none());
+    assert_eq!(s.active_theme().id, "better-lyrics-theme-1");
+    assert_eq!(std::fs::read(themes.join("a.ttf")).unwrap(), [1, 2, 3]);
+    assert!(themes.join("better-lyrics-theme-1-icons/play.svg").exists());
+    // Its card is the marked one.
+    let _ = s.update(Message::StoreTheme(M::Listed(Ok(store_themes(3)))));
+    assert_eq!(s.theme_card_marked().as_deref(), Some("Lyrics theme 1"));
+    // A file name that leaves the folder writes nothing.
+    let _ = s.update(Message::StoreTheme(M::Import("theme-1".into())));
+    let _ = s.update(Message::StoreTheme(M::Ready(
+        3,
+        Ok(theme("#FFFFFF", "../b.ttf")),
+    )));
+    assert!(!dir.join("b.ttf").exists());
+    assert!(s.status.contains("../b.ttf"), "{}", s.status);
+    assert!(
+        std::fs::read_to_string(themes.join("better-lyrics-theme-1.toml"))
+            .unwrap()
+            .contains("#1ED760")
+    );
+    // A failed import says why and keeps the theme.
+    let _ = s.update(Message::StoreTheme(M::Import("theme-1".into())));
+    let _ = s.update(Message::StoreTheme(M::Ready(4, Err("nope".into()))));
+    assert!(s.status.contains("nope"));
+    assert_eq!(s.active_theme().id, "better-lyrics-theme-1");
+    set_tokens(Tokens::DARK);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_css_file_goes_through_the_better_lyrics_import() {
+    let (mut s, dir) = theme_test_state();
+    let _ = s.update(Message::ThemeImportPicked(Some(dir.join("Mine.css"))));
+    assert!(s.theme_store.importing.is_some());
+    let _ = s.update(Message::ThemeImportPicked(Some(dir.join("Mine.RICS"))));
+    assert!(s.theme_store.importing.is_some());
+    #[cfg(feature = "file-picker")]
+    for ext in ["css", "rics"] {
+        assert!(THEME_PICKER_EXTENSIONS.contains(&ext));
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn theme_lyrics_section_changes_the_lyrics_look() {
+    use crate::mini_player::verse_style;
+    // The app's own look when the theme says nothing.
+    set_tokens(Tokens::DARK);
+    assert_eq!(lyric_font(true), bold_font());
+    assert_eq!(lyric_font(false), medium_font());
+    assert_eq!(lyric_row_spacing(), 40.0);
+    let white = tk().text;
+    assert_eq!(lyric_color(0.0), white);
+    assert_eq!(lyric_color(3.0), white);
+    assert_eq!(
+        lyric_rest_color(white),
+        white.scale_alpha(crate::karaoke::KARAOKE_REST_ALPHA)
+    );
+    let (s, dir) = styled_state(
+        "[lyrics]\nsize = 1.5\nactive_scale = 1.2\nsung_opacity = 0.3\nspacing = 20\n\
+         align = \"right\"\nactive_weight = 800\nglide_ms = 900\n\
+         active_color = \"#FFEE00\"\ncolor = \"#CCCCCC\"\n",
+        &[],
+    );
+    assert!(
+        s.active_theme().warnings.is_empty(),
+        "{:?}",
+        s.active_theme().warnings
+    );
+    let (size, alpha, bold) = verse_style(0.0);
+    assert!((size - 25.2).abs() < 0.01 && alpha == 1.0 && bold);
+    assert_eq!(verse_style(1.0), (21.0, 0.72, false));
+    assert_eq!(verse_style(-1.0), (21.0, 0.3, false));
+    assert_eq!(verse_style(-4.0), (21.0, 0.3, false));
+    assert_eq!(lyric_row_spacing(), 20.0);
+    assert_eq!(s.lyrics_align(None), iced::alignment::Horizontal::Right);
+    assert_eq!(lyric_font(true).weight, iced::font::Weight::ExtraBold);
+    assert_eq!(lyric_color(0.0), iced::Color::from_rgb8(0xFF, 0xEE, 0x00));
+    assert_eq!(lyric_color(2.0), iced::Color::from_rgb8(0xCC, 0xCC, 0xCC));
+    let glide = crate::mini_player::TickerGlide {
+        from: Some(0),
+        to: Some(1),
+        started: std::time::Instant::now() - std::time::Duration::from_millis(600),
+    };
+    assert!(glide.running());
+    set_tokens(Tokens::DARK);
+    assert!(!glide.running());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 fn tok(c: yutu_core::theme::Rgba) -> iced::Color {
     to_color(c)
 }
@@ -16721,11 +17128,6 @@ fn follow_system_tracks_the_os_mode() {
     let _ = s.update(Message::SystemThemeChanged(iced::theme::Mode::Dark));
     assert_eq!(s.active_theme().id, "tokyo-night");
     assert!(!tk().light);
-    // The pair pickers only list matching bases.
-    assert!(s
-        .themes_for_mode(true)
-        .all(|t| t.base == yutu_core::theme::Base::Light));
-    assert!(s.themes_for_mode(false).any(|t| t.id == "nord"));
     set_tokens(Tokens::DARK);
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -16857,25 +17259,6 @@ fn art_accent_glides_then_settles() {
 }
 
 #[test]
-fn theme_menus_list_every_theme_with_system_first() {
-    let (mut s, dir) = theme_test_state();
-    s.sort_menu = Some(SelectMenu::Theme);
-    // Builds without panicking for every picker kind.
-    for kind in [
-        SelectMenu::Theme,
-        SelectMenu::ThemeLight,
-        SelectMenu::ThemeDark,
-    ] {
-        let _ = s.select_menu_card(&kind, 280.0);
-    }
-    let _ = s.theme_settings();
-    let _ = s.update(Message::ThemeSelected(THEME_SYSTEM.into()));
-    let _ = s.theme_settings();
-    set_tokens(Tokens::DARK);
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[test]
 fn logo_follows_the_theme_colors() {
     // Dark keeps the bundled look byte for byte.
     assert_eq!(
@@ -16922,20 +17305,37 @@ fn backdrop_veil_thickens_over_bright_art_only() {
         .unwrap()
         .palette;
     let pale = Some((Rgba::rgb(0xEE, 0xEA, 0xF2), Rgba::rgb(0xD0, 0xCC, 0xD8)));
-    let floor = backdrop_veil_floor(pale, mocha.text, mocha.surface, NP_BACKDROP_OPACITY);
+    let floor = backdrop_veil_floor(
+        pale,
+        mocha.text,
+        mocha.surface,
+        Tokens::DARK.now_playing.backdrop,
+    );
     assert!(
         floor > 0.25,
         "pale cover needs more veil than the design's top: {floor}"
     );
     let dim = Some((Rgba::rgb(0x40, 0x20, 0x30), Rgba::rgb(0x10, 0x08, 0x10)));
     assert_eq!(
-        backdrop_veil_floor(dim, mocha.text, mocha.surface, NP_BACKDROP_OPACITY),
+        backdrop_veil_floor(
+            dim,
+            mocha.text,
+            mocha.surface,
+            Tokens::DARK.now_playing.backdrop
+        ),
         0.0
     );
     // Light themes guard against the dark areas instead.
     let p = Palette::LIGHT;
     let dark_art = Some((Rgba::rgb(0x60, 0x50, 0x50), Rgba::rgb(0x10, 0x10, 0x10)));
-    assert!(backdrop_veil_floor(dark_art, p.text, p.surface, NP_BACKDROP_OPACITY) > 0.25);
+    assert!(
+        backdrop_veil_floor(
+            dark_art,
+            p.text,
+            p.surface,
+            Tokens::DARK.now_playing.backdrop
+        ) > 0.25
+    );
     assert_eq!(backdrop_veil_floor(None, p.text, p.surface, 0.7), 0.0);
 }
 
@@ -17748,8 +18148,12 @@ fn theme_files_load_from_the_themes_folder() {
     assert!(icon_override("play").is_some());
     assert!(icon_override("notes").is_none());
     assert!(icon_override("pause").is_none(), "the rest stay Lucide");
-    // The font waits for a restart, saved for the next launch.
-    assert!(s.theme_font_needs_restart());
+    // The font shows at once and is saved for the next launch.
+    let fira = FontFamily::Custom(intern_font_name("Fira Sans"));
+    assert_eq!(effective_font(), fira);
+    // The Font setting waits behind it.
+    let _ = s.update(Message::FontFamilyChanged(FontFamily::System));
+    assert_eq!(effective_font(), fira);
     let store = LibraryStore::open(&s.library_path).unwrap();
     assert_eq!(
         store.get_pref(THEME_FONT_PREF).unwrap().as_deref(),
@@ -17763,16 +18167,16 @@ fn theme_files_load_from_the_themes_folder() {
         store.get_pref(THEME_FONT_PREF).unwrap().as_deref(),
         Some("")
     );
-    assert!(!s.theme_font_needs_restart());
+    assert_eq!(effective_font(), FontFamily::System);
     set_tokens(Tokens::DARK);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
-fn startup_reads_the_saved_theme_font() {
-    assert_eq!(startup_theme_font(""), None);
+fn a_theme_font_reads_from_its_pref() {
+    assert_eq!(theme_font(""), None);
     assert_eq!(
-        startup_theme_font("name:Fira Sans").map(|(f, b)| (f, b.is_none())),
+        theme_font("name:Fira Sans").map(|(f, b)| (f, b.is_empty())),
         Some((FontFamily::Custom(intern_font_name("Fira Sans")), true))
     );
     // A font file: the family comes from inside the file.
@@ -17781,13 +18185,51 @@ fn startup_reads_the_saved_theme_font() {
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("Mine.ttf");
     std::fs::write(&path, bundled).unwrap();
-    let (family, bytes) = startup_theme_font(&format!("file:{}", path.display())).unwrap();
+    let (family, bytes) = theme_font(&format!("file:{}", path.display())).unwrap();
     assert_eq!(family, FontFamily::Custom(intern_font_name("Adwaita Sans")));
-    assert_eq!(bytes.map(<[u8]>::len), Some(bundled.len()));
+    assert_eq!(
+        bytes.iter().map(|b| b.len()).collect::<Vec<_>>(),
+        vec![bundled.len()]
+    );
+    // One file per weight: every readable one, one family.
+    let many = format!(
+        "file:{p}\n{}\n{p}",
+        dir.join("gone.ttf").display(),
+        p = path.display()
+    );
+    let (family, files) = theme_font(&many).unwrap();
+    assert_eq!(family, FontFamily::Custom(intern_font_name("Adwaita Sans")));
+    assert_eq!(files.len(), 2);
     // Wrong type or missing: the user's own font.
     std::fs::write(dir.join("Mine.txt"), bundled).unwrap();
-    assert!(startup_theme_font(&format!("file:{}", dir.join("Mine.txt").display())).is_none());
-    assert!(startup_theme_font(&format!("file:{}", dir.join("gone.ttf").display())).is_none());
+    assert!(theme_font(&format!("file:{}", dir.join("Mine.txt").display())).is_none());
+    assert!(theme_font(&format!("file:{}", dir.join("gone.ttf").display())).is_none());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn theme_puts_the_song_cover_behind_the_window() {
+    let (mut s, dir) = styled_state("[layout]\ncover_backdrop = 0.6\npanel_opacity = 0.4\n", &[]);
+    assert!((panel_fill().a - tk().panel.a * 0.4).abs() < 0.001);
+    assert!((player_bar_fill().a - tk().player_bar.a * 0.4).abs() < 0.001);
+    // Nothing playing: the page glow stays.
+    assert!(s.window_cover().is_none());
+    assert!(s.page_backdrop_layer().is_some());
+    let mut t = mk_track("c1", "First", "A");
+    t.thumbnail_url = Some("https://example.invalid/window.jpg".into());
+    s.queue.restore(vec![t.clone()], Some(0));
+    let px = (ART_BLUR_PX * ART_BLUR_PX) as usize;
+    let _ = s.update(Message::ArtBlurReady {
+        url: s.hero_art_for(&t).unwrap(),
+        rgba: Some([30u8, 120, 200, 255].repeat(px)),
+    });
+    // The cover takes the whole window: no band, nothing drifting.
+    assert!(s.window_cover().is_some());
+    assert!(s.page_backdrop_layer().is_none());
+    assert!(!s.lava_running());
+    set_tokens(Tokens::DARK);
+    assert_eq!(panel_fill(), tk().panel);
+    assert!(s.window_cover().is_none());
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -17827,6 +18269,93 @@ fn play_button_follows_the_accent_unless_the_theme_sets_it() {
 }
 
 #[test]
+fn floating_player_bar_keeps_the_rest_above_it() {
+    let (mut s, dir) = styled_state(
+        "[player_bar]\nfloating = true\nopacity = 0.8\nseek = \"above\"\nseek_knob = false\n",
+        &[],
+    );
+    assert!(s.player_floats());
+    assert!(s.floating_bar_h() > 60.0);
+    assert!((player_bar_fill().a - tk().player_bar.a * 0.8).abs() < 0.001);
+    assert_eq!(tk().seek_knob, Some(false));
+    // The bar answers on top of the page: seeking on its short line
+    // (near the middle only), and nothing of the page through it.
+    let size = iced::Size::new(1280.0, 800.0);
+    let seeks = |s: &AppState, x: f32| {
+        (0..40).any(|i| {
+            let at = iced::Point::new(x, 690.0 + i as f32 * 2.5);
+            click_view(s, size, at)
+                .iter()
+                .any(|m| format!("{m:?}").starts_with("Seek"))
+        })
+    };
+    assert!(seeks(&s, 640.0));
+    assert!(!seeks(&s, 400.0));
+    // The stacked bar of a small window is docked.
+    let _ = s.update(Message::WindowResized(iced::Size::new(420.0, 800.0)));
+    assert!(!s.player_floats());
+    assert_eq!(s.floating_bar_h(), 0.0);
+    set_tokens(Tokens::DARK);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn theme_controls_fill_buttons_and_keep_labels_readable() {
+    use iced::widget::button::Status;
+    let (s, dir) = styled_state(
+        "[controls]\nbutton_hover = \"#FF000033\"\ncard = \"none\"\nnav_selected = \"#FFFFFF\"\n\
+         chip_selected = \"#FFFFFF\"\nplay_hover = \"#FFFFFF\"\n[colors]\nplay_button = \"#EEEEEE\"\n",
+        &[],
+    );
+    let t = iced::Theme::Dark;
+    let fill = |st: iced::widget::button::Style| match st.background {
+        Some(iced::Background::Color(c)) => c,
+        _ => iced::Color::TRANSPARENT,
+    };
+    assert_eq!(
+        fill(icon_hover(&t, Status::Hovered)),
+        iced::Color::from_rgba8(255, 0, 0, 0x33 as f32 / 255.0)
+    );
+    assert_eq!(fill(card_button(&t, Status::Active)).a, 0.0);
+    // White fills under a dark theme's white text: black labels.
+    assert_eq!(nav_fg(true), iced::Color::BLACK);
+    assert_eq!(nav_fg(false), tk().text);
+    assert_eq!(
+        nav_style(true)(&t, Status::Active).text_color,
+        iced::Color::BLACK
+    );
+    assert_eq!(
+        fill(play_button_style(&t, Status::Hovered)),
+        iced::Color::WHITE
+    );
+    assert!(s.active_theme().warnings.is_empty());
+    set_tokens(Tokens::DARK);
+    assert_eq!(nav_fg(true), tk().text);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_new_backdrop_look_redraws_the_covers() {
+    let (mut s, dir) = styled_state("[backdrop]\nblur = 80\nmoving = false\n", &[]);
+    let mut t = mk_track("c1", "First", "A");
+    t.thumbnail_url = Some("https://example.invalid/look.jpg".into());
+    s.queue.restore(vec![t.clone()], Some(0));
+    let url = s.hero_art_for(&t).unwrap();
+    // A theme's own blur comes as a larger square.
+    let px = (ART_BLUR_SHARP_PX * ART_BLUR_SHARP_PX) as usize;
+    let _ = s.update(Message::ArtBlurReady {
+        url: url.clone(),
+        rgba: Some([30u8, 120, 200, 255].repeat(px)),
+    });
+    assert!(s.art_blur.contains_key(&url));
+    assert!(s.np_lava().is_none(), "nothing drifts over it");
+    let _ = s.update(Message::ThemeSelected("dark".into()));
+    assert!(s.art_blur.is_empty() && s.art_blur_tone.is_empty());
+    set_tokens(Tokens::DARK);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn seek_bar_on_top_spans_the_player_bar() {
     let seek_rows = |s: &AppState| -> Vec<f32> {
         let size = iced::Size::new(1280.0, 800.0);
@@ -17841,7 +18370,7 @@ fn seek_bar_on_top_spans_the_player_bar() {
     };
     let (s, dir) = styled_state("[player_bar]\nseek = \"top\"\n", &[]);
     let top = seek_rows(&s);
-    let (plain, dir2) = styled_state("[shape]\ncard = 8\n", &[]);
+    let (plain, dir2) = styled_state("[player_bar]\nseek = \"center\"\n", &[]);
     let under = seek_rows(&plain);
     assert!(!top.is_empty() && !under.is_empty(), "{top:?} {under:?}");
     // Above the transport row instead of below it.
@@ -20304,7 +20833,7 @@ fn button_and_menu_labels_fit_in_every_language() {
                 }
                 let settings = iced::Settings {
                     fonts: crate::fonts::bundled_fonts(),
-                    default_font: iced::Font::with_name("Adwaita Sans"),
+                    default_font: crate::fonts::body_font(),
                     ..iced::Settings::default()
                 };
                 let mut sim = iced_test::Simulator::with_size(settings, size, s.view());
@@ -21185,5 +21714,96 @@ fn playlist_rows_show_the_album_when_there_is_room() {
         let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), size, s.view());
         assert!(sim.find("Bleed It Out").is_ok());
         assert_eq!(sim.find("Minutes to Midnight").is_ok(), shown, "{w}");
+    }
+}
+
+#[test]
+fn glow_sections_reach_the_pages_they_name() {
+    let (mut s, dir) = styled_state("[glow]\ncolors = [\"#FF6A00\", \"#1E88E5\"]\n", &[]);
+    assert_eq!(s.route, Route::Home);
+    assert!(s.page_glow().is_some());
+    assert!(s.np_glow().is_none());
+    s.route = Route::History;
+    assert!(s.page_glow().is_none(), "Home only");
+    let _ = std::fs::remove_dir_all(&dir);
+    let (mut s, dir) = styled_state(
+        "[glow]\ncolors = [\"#FF6A00\"]\npages = \"all\"\nposition = \"full\"\nnow_playing = true\n",
+        &[],
+    );
+    s.route = Route::History;
+    assert!(s.page_glow().is_some() && s.np_glow().is_some());
+    assert_eq!(s.page_glow_h(), 800.0);
+    let _ = s.update(Message::ThemeSelected("dark".into()));
+    assert!(s.page_glow().is_none() && s.np_glow().is_none());
+    set_tokens(Tokens::DARK);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_playing_song_always_stands_out() {
+    // An accent like the text marks nothing: the app's own takes over.
+    let (_s, dir) = styled_state("[colors]\naccent = \"#FFFFFF\"\n", &[]);
+    assert_eq!(tk().playing, Tokens::DARK.accent);
+    let _ = std::fs::remove_dir_all(&dir);
+    let (_s, dir) = styled_state("[colors]\naccent = \"#8B5CF6\"\n", &[]);
+    assert_eq!(tk().playing, tk().accent);
+    set_tokens(Tokens::DARK);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn bottom_tabs_stay_at_the_bottom() {
+    let (mut s, dir) = styled_state("[now_playing]\ntabs = \"bottom\"\n", &[]);
+    let size = iced::Size::new(1280.0, 800.0);
+    s.drawer_open = true;
+    settle(&mut s);
+    let related = |s: &AppState| -> iced::Rectangle {
+        let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), size, s.view());
+        sim.find("Related").expect("the tabs show").bounds()
+    };
+    let open = related(&s);
+    assert!(open.y > 500.0 && open.x > 600.0, "{open:?}");
+    s.np_tabs.hidden = true;
+    settle(&mut s);
+    assert_eq!(related(&s), open, "cover only");
+    s.np_fullscreen = true;
+    s.cursor = Some(iced::Point::new(900.0, 780.0));
+    settle(&mut s);
+    let full = related(&s);
+    assert!(full.y > 500.0 && full.x > 600.0, "{full:?}");
+    set_tokens(Tokens::DARK);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_theme_font_shows_without_a_restart() {
+    let bytes = crate::fonts::bundled_fonts()[0].to_vec();
+    let (mut s, dir) = styled_state("[font]\nfile = \"mine.ttf\"\n", &[("mine.ttf", &bytes)]);
+    assert!(matches!(effective_font(), FontFamily::Custom(_)));
+    let _ = s.update(Message::ThemeSelected("dark".into()));
+    assert_eq!(effective_font(), FontFamily::Adwaita);
+    set_tokens(Tokens::DARK);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_cover_alone_leaves_room_for_the_song_text() {
+    let mut s = test_state();
+    // Without an album its line reads "Single".
+    s.queue
+        .restore(vec![mk_track("c1", "A title", "An artist")], Some(0));
+    s.drawer_open = true;
+    s.np_tabs.hidden = true;
+    for (w, h) in [(1100.0, 720.0), (1280.0, 800.0), (1920.0, 1000.0)] {
+        let size = iced::Size::new(w, h);
+        let _ = s.update(Message::WindowResized(size));
+        settle(&mut s);
+        let mut sim = iced_test::Simulator::with_size(iced::Settings::default(), size, s.view());
+        let album = sim.find("Single").expect("album line").bounds();
+        let end = h - s.player_zone_h();
+        assert!(
+            album.height > 10.0 && album.y + album.height < end,
+            "{w}: {album:?}"
+        );
     }
 }

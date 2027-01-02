@@ -74,6 +74,7 @@ impl AppState {
         if self.page_reloading()
             || self.mix_loading()
             || (self.link_loading() && self.suggest_open())
+            || self.theme_grid_pending()
         {
             return true;
         }
@@ -124,10 +125,20 @@ impl AppState {
         h: f32,
         i: usize,
     ) -> iced::Element<'static, Message> {
+        self.skel_block_r(w, h, i, tk().shape.art.min(h / 2.0))
+    }
+
+    /// [`Self::skel_block`] with its own corners.
+    pub(crate) fn skel_block_r(
+        &self,
+        w: iced::Length,
+        h: f32,
+        i: usize,
+        radius: f32,
+    ) -> iced::Element<'static, Message> {
         use iced::widget::{container, Space};
         let a = self.skel_alpha(i);
         let base = tk().surface_hover;
-        let radius = tk().shape.art.min(h / 2.0);
         container(Space::new().width(w).height(iced::Length::Fixed(h)))
             .style(move |_: &iced::Theme| iced::widget::container::Style {
                 background: Some(iced::Background::Color(iced::Color { a, ..base })),

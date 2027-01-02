@@ -1464,6 +1464,27 @@ impl Language {
     pub fn theme_import(self) -> String {
         self.tr("theme-import")
     }
+    pub fn show_more(self) -> String {
+        self.tr("show-more")
+    }
+    pub fn theme_installed(self) -> String {
+        self.tr("theme-installed")
+    }
+    pub fn theme_skins(self) -> String {
+        self.tr("theme-skins")
+    }
+    pub fn theme_search(self) -> String {
+        self.tr("theme-search")
+    }
+    pub fn theme_none(self) -> String {
+        self.tr("theme-none")
+    }
+    pub fn theme_store_importing(self) -> String {
+        self.tr("theme-store-importing")
+    }
+    pub fn theme_store_failed(self) -> String {
+        self.tr("theme-store-failed")
+    }
     pub fn theme_open_folder(self) -> String {
         self.tr("theme-open-folder")
     }
@@ -1487,9 +1508,6 @@ impl Language {
     }
     pub fn skin_unreadable(self) -> String {
         self.tr("skin-unreadable")
-    }
-    pub fn theme_font_restart(self) -> String {
-        self.tr("theme-font-restart")
     }
     pub fn theme_warnings(self) -> String {
         self.tr("theme-warnings")

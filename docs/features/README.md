@@ -55,6 +55,8 @@ Also in `docs/`: `CONTROL.md` (control socket), `THEMES.md` and
   LRCLIB fetch.
 - `crates/yutu-core/src/better_lyrics.rs`: Better Lyrics (Unison) fetch,
   TTML flattening to line timing.
+- `crates/yutu-core/src/skin_museum.rs`: Winamp Skin Museum list, search
+  and downloads; `crates/yutu-ui/src/theme_grid.rs`: the theme cards.
 - `crates/yutu-core/src/better_lyrics_api.rs`: Better Lyrics full API
   (session, hidden check runner, SSE pick, QRC);
   `src/login/lyrics_check.rs`: the hidden check itself.
@@ -63,6 +65,7 @@ Also in `docs/`: `CONTROL.md` (control socket), `THEMES.md` and
 - `crates/yutu-core/src/theme_style.rs`: the non-color sections
   (shape, font, images, layout, player bar) and their validation.
 - `crates/yutu-ui/src/theme_assets.rs`: theme background, icons, font.
+- `crates/yutu-ui/src/glass.rs`: see-through boxes over a blurred frame.
 - `crates/yutu-ui/src/theme.rs` / `themes.rs`: live tokens and style
   fns / theme catalog, picks, Settings block, art accent.
 - `crates/yutu-ui/assets/themes/`: built-in themes (user format).

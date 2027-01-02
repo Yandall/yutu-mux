@@ -8,7 +8,7 @@
 //! on release when it was playing. Pure math is unit-tested; the
 //! [`Program`] only wires pointer events to preview/commit messages.
 
-use crate::painted::{painted, Shape};
+use crate::painted::{painted, underlay, Shape};
 use crate::{knob_edge_width, tk, Message};
 use iced::widget::canvas::{self, Action, Event, Geometry, Program};
 use iced::{Length, Point, Rectangle, Size};
@@ -21,19 +21,27 @@ const TRACK_W: f32 = 4.0;
 /// Canvas x for a value (knob-radius inset so the knob never clips).
 #[must_use]
 pub fn value_to_x(value: f32, max: f32, width: f32) -> f32 {
-    if max <= 0.0 || width <= 2.0 * KNOB_R {
-        return KNOB_R;
+    x_at(value, max, width, KNOB_R)
+}
+
+fn x_at(value: f32, max: f32, width: f32, inset: f32) -> f32 {
+    if max <= 0.0 || width <= 2.0 * inset {
+        return inset;
     }
-    KNOB_R + (value.clamp(0.0, max) / max) * (width - 2.0 * KNOB_R)
+    inset + (value.clamp(0.0, max) / max) * (width - 2.0 * inset)
 }
 
 /// Canvas x to a whole-second value (matches the old 1s slider steps).
-#[must_use]
-pub fn x_to_value(x: f32, max: f32, width: f32) -> f32 {
-    if max <= 0.0 || width <= 2.0 * KNOB_R {
+#[cfg(test)]
+fn x_to_value(x: f32, max: f32, width: f32) -> f32 {
+    value_at(x, max, width, KNOB_R)
+}
+
+fn value_at(x: f32, max: f32, width: f32, inset: f32) -> f32 {
+    if max <= 0.0 || width <= 2.0 * inset {
         return 0.0;
     }
-    (((x - KNOB_R) / (width - 2.0 * KNOB_R) * max).round()).clamp(0.0, max)
+    (((x - inset) / (width - 2.0 * inset) * max).round()).clamp(0.0, max)
 }
 
 /// The canvas program: current value + max (fresh props per view),
@@ -44,6 +52,8 @@ pub fn x_to_value(x: f32, max: f32, width: f32) -> f32 {
 pub struct SeekBar {
     pub value: f32,
     pub max: f32,
+    /// Room kept at each end (the knob's).
+    pub inset: f32,
 }
 
 impl Program<Message> for SeekBar {
@@ -60,7 +70,7 @@ impl Program<Message> for SeekBar {
             Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left)) => {
                 let p = cursor.position_in(bounds)?;
                 *state = true;
-                let value = x_to_value(p.x, self.max, bounds.width);
+                let value = value_at(p.x, self.max, bounds.width, self.inset);
                 if value != self.value {
                     Some(Action::publish(Message::SeekPreview(value)).and_capture())
                 } else {
@@ -80,7 +90,7 @@ impl Program<Message> for SeekBar {
                         Point::new(abs.x - bounds.x, abs.y - bounds.y)
                     }
                 };
-                let value = x_to_value(p.x, self.max, bounds.width);
+                let value = value_at(p.x, self.max, bounds.width, self.inset);
                 if value != self.value {
                     Some(Action::publish(Message::SeekPreview(value)).and_capture())
                 } else {
@@ -151,13 +161,14 @@ impl Program<Message> for SeekBar {
 #[must_use]
 pub fn shapes(value: f32, max: f32, size: Size) -> Vec<Shape> {
     let mid = size.height / 2.0;
-    let cap = TRACK_W / 2.0;
+    let track = tk().seek_height.unwrap_or(TRACK_W);
+    let cap = track / 2.0;
     let end = (size.width - KNOB_R).max(KNOB_R);
     let span = |to: f32, color| {
         Shape::rounded(
             Rectangle::new(
                 Point::new(KNOB_R - cap, mid - cap),
-                Size::new(to - KNOB_R + TRACK_W, TRACK_W),
+                Size::new(to - KNOB_R + track, track),
             ),
             cap,
             color,
@@ -166,11 +177,69 @@ pub fn shapes(value: f32, max: f32, size: Size) -> Vec<Shape> {
     let mut out = vec![span(end, tk().outline)];
     if max > 0.0 {
         let knob = value_to_x(value, max, size.width);
-        out.push(span(knob, tk().accent));
-        out.push(
-            Shape::circle(Point::new(knob, mid), KNOB_R, tk().handle)
-                .with_edge(knob_edge_width(), tk().handle_edge),
-        );
+        out.push(span(knob, tk().seek));
+        if tk().seek_knob != Some(false) {
+            out.push(
+                Shape::circle(Point::new(knob, mid), KNOB_R, tk().handle)
+                    .with_edge(knob_edge_width(), tk().handle_edge),
+            );
+        }
+    }
+    out
+}
+
+/// Height of the [`edge_bar`]'s press area, under the line.
+pub const EDGE_HEIGHT: f32 = 10.0;
+const EDGE_LINE: f32 = 3.0;
+
+/// A thin progress line along the top edge of the player bar, end to
+/// end, no knob. `radius` is the bar's: the line follows its corners.
+/// Same gestures as [`seek_bar`].
+#[must_use]
+pub fn edge_bar<'a>(value: f32, max: f32, radius: f32) -> iced::Element<'a, Message> {
+    let bar = SeekBar {
+        value,
+        max,
+        inset: 0.0,
+    };
+    underlay(
+        canvas::Canvas::new(bar)
+            .width(Length::Fill)
+            .height(Length::Fixed(EDGE_HEIGHT)),
+        move |renderer, bounds| {
+            use iced::advanced::Renderer as _;
+            for (width, color) in edge_lines(value, max, bounds.width) {
+                let clip = Rectangle {
+                    width,
+                    height: edge_line_h(),
+                    ..bounds
+                };
+                // The top of a box rounded like the bar.
+                let quad = iced::advanced::renderer::Quad {
+                    bounds: Rectangle {
+                        height: 2.0 * radius + clip.height,
+                        ..bounds
+                    },
+                    border: iced::border::rounded(iced::border::top(radius)),
+                    ..Default::default()
+                };
+                renderer.with_layer(clip, |renderer| renderer.fill_quad(quad, color));
+            }
+        },
+    )
+    .into()
+}
+
+fn edge_line_h() -> f32 {
+    tk().seek_height.unwrap_or(EDGE_LINE).min(EDGE_HEIGHT)
+}
+
+/// Widths and colors of the track and the played part.
+fn edge_lines(value: f32, max: f32, width: f32) -> Vec<(f32, iced::Color)> {
+    let mut out = vec![(width, tk().outline)];
+    let played = x_at(value, max, width, 0.0);
+    if played > 0.0 {
+        out.push((played, tk().seek));
     }
     out
 }
@@ -179,9 +248,13 @@ pub fn shapes(value: f32, max: f32, size: Size) -> Vec<Shape> {
 #[must_use]
 pub fn seek_bar<'a>(value: f32, max: f32) -> iced::Element<'a, Message> {
     painted(
-        canvas::Canvas::new(SeekBar { value, max })
-            .width(Length::Fill)
-            .height(Length::Fixed(SEEK_HEIGHT)),
+        canvas::Canvas::new(SeekBar {
+            value,
+            max,
+            inset: KNOB_R,
+        })
+        .width(Length::Fill)
+        .height(Length::Fixed(SEEK_HEIGHT)),
         move |size| shapes(value, max, size),
     )
     .into()
@@ -238,6 +311,21 @@ mod tests {
     }
 
     #[test]
+    fn the_edge_line_runs_end_to_end() {
+        let widths = |v, max| {
+            let lines = edge_lines(v, max, 400.0);
+            lines.iter().map(|(w, _)| *w).collect::<Vec<_>>()
+        };
+        assert_eq!(widths(100.0, 200.0), [400.0, 200.0]);
+        assert_eq!(widths(200.0, 200.0), [400.0, 400.0]);
+        assert_eq!(widths(0.0, 200.0), [400.0]);
+        assert_eq!(widths(0.0, 0.0), [400.0]);
+        // A press lands where the line then ends.
+        let v = value_at(300.0, 200.0, 400.0, 0.0);
+        assert_eq!(x_at(v, 200.0, 400.0, 0.0), 300.0);
+    }
+
+    #[test]
     fn cursor_is_pointer_only_over_the_bar() {
         // Regression: the canvas widget forwards our vote without
         // checking bounds, so an unconditional Pointer won the ancestor
@@ -245,6 +333,7 @@ mod tests {
         let bar = SeekBar {
             value: 10.0,
             max: 200.0,
+            inset: KNOB_R,
         };
         assert_eq!(
             bar.mouse_interaction(&false, bounds(), Cursor::Available(Point::new(300.0, 13.0))),
@@ -275,6 +364,7 @@ mod tests {
         let bar = SeekBar {
             value: 10.0,
             max: 200.0,
+            inset: KNOB_R,
         };
         let mut dragging = false;
         let press = CanvasEvent::Mouse(mouse::Event::ButtonPressed(Button::Left));
@@ -291,6 +381,7 @@ mod tests {
         let same = SeekBar {
             value: x_to_value(300.0, 200.0, 400.0),
             max: 200.0,
+            inset: KNOB_R,
         };
         let mut dragging2 = false;
         let action = same.update(
@@ -340,6 +431,7 @@ mod tests {
         let bar = SeekBar {
             value: 10.0,
             max: 200.0,
+            inset: KNOB_R,
         };
         let mut dragging = false;
         let at = Cursor::Available(Point::new(100.0, 13.0));

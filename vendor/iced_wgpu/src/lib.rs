@@ -95,6 +95,19 @@ pub struct Renderer {
     staging_belt: wgpu::util::StagingBelt,
 }
 
+/// yutu-mux patch: a default font picked while the app runs. Iced fixes
+/// it when a renderer is made.
+static DEFAULT_FONT: std::sync::RwLock<Option<Font>> =
+    std::sync::RwLock::new(None);
+
+/// yutu-mux patch: draw text with no font of its own in `font` from the
+/// next layout on, in every window.
+pub fn set_default_font(font: Font) {
+    if let Ok(mut slot) = DEFAULT_FONT.write() {
+        *slot = Some(font);
+    }
+}
+
 impl Renderer {
     pub fn new(
         engine: Engine,
@@ -729,7 +742,12 @@ impl core::text::Renderer for Renderer {
     const SCROLL_RIGHT_ICON: char = '\u{e805}';
 
     fn default_font(&self) -> Self::Font {
-        self.default_font
+        // yutu-mux patch: see `set_default_font`.
+        DEFAULT_FONT
+            .read()
+            .ok()
+            .and_then(|font| *font)
+            .unwrap_or(self.default_font)
     }
 
     fn default_size(&self) -> Pixels {

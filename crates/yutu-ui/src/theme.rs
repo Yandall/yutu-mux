@@ -20,6 +20,8 @@ use yutu_player::MpvBackend;
 #[allow(unused_imports)]
 use yutu_player::{EqPreset, Queue, RodioBackend, BAND_COUNT, MAX_GAIN_DB, MIN_GAIN_DB};
 
+use crate::glass::{Glass, Pane};
+
 /// Semantic theme colors: every view reads its colors from here (via
 /// `tk()`), never from a literal, so a theme is just another `Tokens`
 /// value. Field meanings live on `yutu_core::theme::Palette` (same
@@ -58,6 +60,42 @@ pub(crate) struct Tokens {
     pub shape: yutu_core::theme_style::Shape,
     /// Spacing around the window's main parts (`layout.density`).
     pub density: yutu_core::theme_style::Density,
+    /// Lyrics look (`[lyrics]`).
+    pub lyrics: yutu_core::theme_style::LyricsLook,
+    /// Page and section titles (`[font] heading_*`).
+    pub headings: yutu_core::theme_style::Headings,
+    /// Now Playing page (`[now_playing]`).
+    pub now_playing: yutu_core::theme_style::NowPlaying,
+    /// Strength of the glow behind pages (`layout.glow`).
+    pub glow: f32,
+    /// Strength of the song's cover behind the whole window
+    /// (`layout.cover_backdrop`).
+    pub cover_backdrop: f32,
+    /// How solid docked panels are (`layout.panel_opacity`).
+    pub panel_opacity: f32,
+    /// The blurred cover (`[backdrop]`).
+    pub backdrop: yutu_core::theme_style::Backdrop,
+    /// Fills of buttons, rows and cards (`[controls]`).
+    pub controls: yutu_core::theme_style::Controls,
+    /// How solid the player bar is, when unlike the panels
+    /// (`player_bar.opacity`).
+    pub bar_opacity: Option<f32>,
+    /// The seek line (`player_bar.seek_height`, `seek_knob`).
+    pub seek_height: Option<f32>,
+    pub seek_knob: Option<bool>,
+    /// The played part of the seek line.
+    pub seek: iced::Color,
+    /// The playing song in lists. The accent, unless that is as good as
+    /// the text color: then the app's own, so it always stands out.
+    pub playing: iced::Color,
+    /// Blur behind the see-through player bar, panels and menus, and how
+    /// solid menus are.
+    pub bar_blur: f32,
+    pub panel_blur: f32,
+    pub menu_opacity: f32,
+    pub menu_blur: f32,
+    /// The gradient behind pages (`[glow]`).
+    pub glow_look: yutu_core::theme_style::Glow,
 }
 
 /// Theme color to iced color (const so the default tokens stay a const).
@@ -111,6 +149,27 @@ impl Tokens {
             light,
             shape: yutu_core::theme_style::Shape::DEFAULT,
             density: yutu_core::theme_style::Density::Normal,
+            lyrics: yutu_core::theme_style::LyricsLook::DEFAULT,
+            headings: yutu_core::theme_style::Headings {
+                scale: 1.0,
+                weight: None,
+            },
+            now_playing: yutu_core::theme_style::NowPlaying::DEFAULT,
+            glow: 1.0,
+            cover_backdrop: 0.0,
+            panel_opacity: 1.0,
+            backdrop: yutu_core::theme_style::Backdrop::DEFAULT,
+            controls: yutu_core::theme_style::Controls::DEFAULT,
+            bar_opacity: None,
+            seek_height: None,
+            seek_knob: None,
+            seek: to_color(p.accent),
+            playing: to_color(p.accent),
+            bar_blur: yutu_core::theme_style::PlayerBar::DEFAULT_BLUR,
+            panel_blur: 0.0,
+            menu_opacity: 1.0,
+            menu_blur: 0.0,
+            glow_look: yutu_core::theme_style::Glow::DEFAULT,
         }
     }
 
@@ -163,6 +222,56 @@ pub(crate) fn card_r(default: f32) -> f32 {
     }
 }
 
+/// The tinted card behind the song in the player bar.
+pub(crate) fn song_card_bg(_: &iced::Theme) -> iced::widget::container::Style {
+    let t = tk();
+    iced::widget::container::Style {
+        background: Some(iced::Background::Color(blend(t.player_bar, t.text, 0.1))),
+        border: iced::Border::default().rounded(t.shape.card.min(4.0)),
+        ..Default::default()
+    }
+}
+
+/// Space between lyric lines.
+pub(crate) fn lyric_row_spacing() -> f32 {
+    tk().lyrics.spacing
+}
+
+/// Color of a lyric line `distance` lines from the current one, full
+/// opacity (`verse_style` fades it): the theme's two lyric colors,
+/// blended while a line change glides.
+pub(crate) fn lyric_color(distance: f32) -> iced::Color {
+    let t = tk();
+    let active = t.lyrics.active_color.map_or(t.text, to_color);
+    let Some(other) = t.lyrics.color.map(to_color) else {
+        return active;
+    };
+    blend(active, other, distance.abs().min(1.0))
+}
+
+/// Color of the current line's words that are not sung yet, for a line
+/// drawn in `color`.
+pub(crate) fn lyric_rest_color(color: iced::Color) -> iced::Color {
+    let look = tk().lyrics;
+    look.color
+        .map_or(color, |c| iced::Color {
+            a: color.a,
+            ..to_color(c)
+        })
+        .scale_alpha(look.rest_opacity)
+}
+
+/// `a` to `b` by `t` (0 to 1), opacity included.
+pub(crate) fn blend(a: iced::Color, b: iced::Color, t: f32) -> iced::Color {
+    let mix = |x: f32, y: f32| x + (y - x) * t;
+    iced::Color {
+        r: mix(a.r, b.r),
+        g: mix(a.g, b.g),
+        b: mix(a.b, b.b),
+        a: mix(a.a, b.a),
+    }
+}
+
 /// Round-button radius: the app's buttons are circles / pills, a theme
 /// with a smaller `button` radius squares them off.
 pub(crate) fn button_r() -> f32 {
@@ -210,7 +319,7 @@ pub(crate) fn soft_shadow(alpha: f32, blur: f32) -> iced::Shadow {
 /// Drop shadow under a floating menu card. The menu primitives
 /// (`menu_anchor` for cursor menus, `dropdown` for button menus) draw
 /// it beneath every card themselves, so menu cards never set one.
-pub(crate) fn menu_shadow() -> iced::Shadow {
+fn menu_shadow() -> iced::Shadow {
     if tk().shape.shadows {
         iced::Shadow {
             color: tk().shadow.scale_alpha(0.5),
@@ -223,11 +332,8 @@ pub(crate) fn menu_shadow() -> iced::Shadow {
 }
 
 /// Paints [`menu_shadow`] under a menu card at `bounds` (nothing when
-/// the theme turns shadows off). Call it before drawing the card.
-pub(crate) fn draw_menu_shadow<R: iced::advanced::Renderer>(
-    renderer: &mut R,
-    bounds: iced::Rectangle,
-) {
+/// the theme turns shadows off).
+fn draw_menu_shadow<R: iced::advanced::Renderer>(renderer: &mut R, bounds: iced::Rectangle) {
     if !tk().shape.shadows {
         return;
     }
@@ -312,18 +418,98 @@ pub(crate) fn window_fill() -> iced::Color {
     })
 }
 
-/// The docked panel color, see-through over a live backdrop (floating
-/// panels, menus, dialogs and cards stay opaque).
-pub(crate) fn panel_fill() -> iced::Color {
-    live_backdrop().map_or(tk().panel, |b| tk().panel.scale_alpha(backdrop_alphas(b).1))
+/// How much of the docked panels' color shows: the theme's share, or
+/// what a live backdrop leaves.
+fn panel_alpha() -> f32 {
+    live_backdrop().map_or(tk().panel_opacity, |b| backdrop_alphas(b).1)
 }
 
-/// The player bar color, see-through like the docked panels over a
-/// live backdrop.
+/// The docked panel color, see-through over a live backdrop or where
+/// the theme says so (floating panels, menus, dialogs and cards stay
+/// opaque).
+pub(crate) fn panel_fill() -> iced::Color {
+    tk().panel.scale_alpha(panel_alpha())
+}
+
+/// The player bar color: the theme's share of it, else see-through like
+/// the docked panels, else the app's own glass.
 pub(crate) fn player_bar_fill() -> iced::Color {
-    live_backdrop().map_or(tk().player_bar, |b| {
-        tk().player_bar.scale_alpha(backdrop_alphas(b).1)
+    use yutu_core::theme_style::PlayerBar;
+    let alpha = match tk().bar_opacity {
+        _ if live_backdrop().is_some() => panel_alpha(),
+        Some(a) => a,
+        None if panel_alpha() < 1.0 => panel_alpha(),
+        None if tk().bar_blur > 0.0 => PlayerBar::DEFAULT_OPACITY,
+        None => 1.0,
+    };
+    tk().player_bar.scale_alpha(alpha)
+}
+
+/// A see-through fill as blurred glass. `None` where nothing shows
+/// through, the theme asks for no blur, or Windows draws its own
+/// material behind the window.
+fn glass_look(fill: iced::Color, blur: f32, border: iced::Border) -> Option<Glass> {
+    (blur > 0.0 && fill.a < 1.0 && live_backdrop().is_none()).then_some(Glass {
+        blur,
+        tint: fill,
+        border,
     })
+}
+
+/// The player bar's glass.
+pub(crate) fn player_bar_glass() -> Option<Glass> {
+    glass_look(player_bar_fill(), tk().bar_blur, outlined(tk().shape.card))
+}
+
+/// The side panels' glass, docked or floating.
+pub(crate) fn panel_glass() -> Option<Glass> {
+    glass_look(panel_fill(), tk().panel_blur, outlined(tk().shape.panel))
+}
+
+/// Popup menus' glass.
+fn menu_glass() -> Option<Glass> {
+    glass_look(
+        tk().menu.scale_alpha(tk().menu_opacity),
+        tk().menu_blur.max(1.0),
+        iced::Border {
+            color: tk().outline,
+            width: 1.0,
+            radius: tk().shape.card.into(),
+        },
+    )
+}
+
+std::thread_local! {
+    /// A glass menu is about to draw its card: the first card surface
+    /// asked for stays clear.
+    static MENU_CARD_CLEAR: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Draw a popup menu's card at `bounds` with `card`, over the shared
+/// shadow or, where the theme makes menus see-through, over glass.
+pub(crate) fn draw_menu(
+    renderer: &mut iced::Renderer,
+    bounds: iced::Rectangle,
+    viewport: &iced::Rectangle,
+    card: impl FnOnce(&mut iced::Renderer),
+) {
+    let Some(look) = menu_glass() else {
+        draw_menu_shadow(renderer, bounds);
+        card(renderer);
+        return;
+    };
+    use iced::advanced::Renderer as _;
+    let pane = Pane::Menu(bounds.x as i32, bounds.y as i32);
+    renderer.with_layer(bounds, |r| crate::glass::draw(r, bounds, pane, look));
+    MENU_CARD_CLEAR.with(|c| c.set(true));
+    renderer.with_layer(*viewport, card);
+    MENU_CARD_CLEAR.with(|c| c.set(false));
+}
+
+/// The surface of a card, clear when it is a glass menu's own (see
+/// [`draw_menu`]).
+fn card_surface(color: iced::Color) -> Option<iced::Background> {
+    (!MENU_CARD_CLEAR.with(|c| c.replace(false))).then_some(color.into())
 }
 
 pub(crate) fn app_bg(_: &iced::Theme) -> iced::widget::container::Style {
@@ -334,6 +520,10 @@ pub(crate) fn app_bg(_: &iced::Theme) -> iced::widget::container::Style {
 }
 
 pub(crate) fn sidebar_bg(_: &iced::Theme) -> iced::widget::container::Style {
+    if panel_glass().is_some() {
+        // The glass under it draws the box (`glass::glass`).
+        return iced::widget::container::Style::default();
+    }
     iced::widget::container::Style {
         background: Some(iced::Background::Color(panel_fill())),
         border: outlined(tk().shape.panel),
@@ -343,7 +533,7 @@ pub(crate) fn sidebar_bg(_: &iced::Theme) -> iced::widget::container::Style {
 
 pub(crate) fn card_bg(_: &iced::Theme) -> iced::widget::container::Style {
     iced::widget::container::Style {
-        background: Some(iced::Background::Color(tk().surface)),
+        background: card_surface(tk().surface),
         border: outlined(tk().shape.card),
         ..Default::default()
     }
@@ -439,11 +629,11 @@ pub(crate) fn np_backdrop_veil(
 ) -> impl Fn(&iced::Theme) -> iced::widget::container::Style {
     move |_| {
         let top = iced::Color {
-            a: floor.max(0.25),
+            a: floor.max(tk().backdrop.veil.unwrap_or(0.25)),
             ..tk().surface
         };
         let bottom = iced::Color {
-            a: floor.max(0.85),
+            a: floor.max(tk().backdrop.veil.unwrap_or(0.85)),
             ..tk().surface
         };
         iced::widget::container::Style {
@@ -479,14 +669,26 @@ pub(crate) fn np_sheet_bg(
 pub(crate) fn page_backdrop_veil(
     floor: f32,
 ) -> impl Fn(&iced::Theme) -> iced::widget::container::Style {
+    use yutu_core::theme_style::GlowPlace;
     move |_| {
         let at = |a: f32| iced::Color {
             a: floor.max(a),
             ..tk().window
         };
+        let down = match tk().glow_look.place {
+            // The whole window: even, nothing to melt into.
+            GlowPlace::Full => {
+                return iced::widget::container::Style {
+                    background: Some(at(0.30).into()),
+                    ..Default::default()
+                }
+            }
+            GlowPlace::Top => std::f32::consts::PI,
+            GlowPlace::Bottom => 0.0,
+        };
         iced::widget::container::Style {
             background: Some(iced::Background::Gradient(iced::Gradient::Linear(
-                iced::gradient::Linear::new(iced::Radians(std::f32::consts::PI))
+                iced::gradient::Linear::new(iced::Radians(down))
                     .add_stop(0.0, at(0.30))
                     .add_stop(0.4, at(0.60))
                     .add_stop(0.7, at(0.90))
@@ -504,7 +706,7 @@ pub(crate) fn page_backdrop_veil(
 /// it (see [`menu_shadow`]).
 pub(crate) fn raised_menu_surface(_: &iced::Theme) -> iced::widget::container::Style {
     iced::widget::container::Style {
-        background: Some(iced::Background::Color(tk().menu)),
+        background: card_surface(tk().menu),
         border: iced::Border {
             color: tk().outline,
             width: 1.0,
@@ -537,6 +739,16 @@ pub(crate) fn floating_panel_bg(_: &iced::Theme) -> iced::widget::container::Sty
 /// Now Playing hero cover: a deep drop shadow (cast downward) so the
 /// art lifts off the page. Rounded like the art; none when the theme
 /// turns shadows off.
+pub(crate) fn hero_art_shadow_r(
+    radius: f32,
+) -> impl Fn(&iced::Theme) -> iced::widget::container::Style {
+    move |t: &iced::Theme| iced::widget::container::Style {
+        border: iced::Border::default().rounded(radius),
+        ..hero_art_shadow(t)
+    }
+}
+
+/// Shadow under a page's big cover.
 pub(crate) fn hero_art_shadow(_: &iced::Theme) -> iced::widget::container::Style {
     iced::widget::container::Style {
         border: iced::Border::default().rounded(tk().shape.art),
@@ -574,12 +786,16 @@ pub(crate) fn search_chip(
             status,
             iced::widget::button::Status::Hovered | iced::widget::button::Status::Pressed
         );
+        let t = tk();
         let (background, text_color) = if active {
-            (tk().text, tk().window)
+            match t.controls.chip_selected.map(to_color) {
+                Some(c) => (c, label_on(c, t.window)),
+                None => (t.text, t.window),
+            }
         } else if hovered {
-            (tk().surface_hover, tk().text)
+            (or_fill(t.controls.chip_hover, t.surface_hover), t.text)
         } else {
-            (tk().surface, tk().text)
+            (or_fill(t.controls.chip, t.surface), t.text)
         };
         iced::widget::button::Style {
             background: Some(iced::Background::Color(background)),
@@ -609,7 +825,7 @@ pub(crate) fn rail_thumb_bg(
         background: Some(iced::Background::Color(tk().surface)),
         border: iced::Border {
             color: if current {
-                tk().accent
+                tk().playing
             } else {
                 iced::Color::TRANSPARENT
             },
@@ -743,6 +959,10 @@ pub(crate) fn search_inner_input(
 }
 
 pub(crate) fn player_bg(_: &iced::Theme) -> iced::widget::container::Style {
+    if player_bar_glass().is_some() {
+        // The glass under it draws the box (`glass::glass`).
+        return iced::widget::container::Style::default();
+    }
     iced::widget::container::Style {
         background: Some(iced::Background::Color(player_bar_fill())),
         border: outlined(tk().shape.card),
@@ -833,7 +1053,15 @@ pub(crate) fn play_button_style(
     status: iced::widget::button::Status,
 ) -> iced::widget::button::Style {
     let t = tk();
-    let bg = if t.play_button == t.accent {
+    let hovered = matches!(status, iced::widget::button::Status::Hovered);
+    // The theme's own hover fill, unless its glyph would vanish there.
+    let own = t.controls.play_hover.filter(|c| {
+        let [r, g, b, _] = t.on_play_button.into_rgba8();
+        hovered && c.contrast(yutu_core::theme::Rgba::rgb(r, g, b)) >= 3.0
+    });
+    let bg = if let Some(c) = own {
+        to_color(c)
+    } else if t.play_button == t.accent {
         match status {
             iced::widget::button::Status::Hovered => t.accent_hover,
             _ => t.accent,
@@ -861,6 +1089,34 @@ pub(crate) fn play_button_style(
     }
 }
 
+/// A theme's own fill (`[controls]`), or the app's.
+pub(crate) fn or_fill(own: Option<yutu_core::theme::Rgba>, app: iced::Color) -> iced::Color {
+    own.map_or(app, to_color)
+}
+
+/// Label color on a fill over `under`: the theme's text, or black or
+/// white where that cannot be read.
+pub(crate) fn label_on(fill: iced::Color, under: iced::Color) -> iced::Color {
+    let rgb = |c: iced::Color| {
+        let [r, g, b, _] = c.into_rgba8();
+        yutu_core::theme::Rgba::rgb(r, g, b)
+    };
+    let seen = rgb(blend(under, iced::Color { a: 1.0, ..fill }, fill.a));
+    if rgb(tk().text).contrast(seen) >= 3.0 {
+        tk().text
+    } else {
+        to_color(seen.readable_glyph())
+    }
+}
+
+/// Icon and label color of a navigation entry ([`nav_style`]).
+pub(crate) fn nav_fg(active: bool) -> iced::Color {
+    match tk().controls.nav_selected {
+        Some(c) if active => label_on(to_color(c), tk().panel),
+        _ => tk().text,
+    }
+}
+
 fn mix_color(a: iced::Color, b: iced::Color, t: f32) -> iced::Color {
     iced::Color {
         r: a.r + (b.r - a.r) * t,
@@ -879,12 +1135,17 @@ pub(crate) fn nav_style(
             status,
             iced::widget::button::Status::Hovered | iced::widget::button::Status::Pressed
         );
-        let background = if active || hovered {
-            Some(iced::Background::Color(tk().surface_active))
+        let own = tk().controls;
+        let background = if active {
+            Some(or_fill(own.nav_selected, tk().surface_active).into())
+        } else if hovered {
+            Some(or_fill(own.nav_hover, tk().surface_active).into())
         } else {
             None
         };
-        let text_color = if active || hovered {
+        let text_color = if active {
+            nav_fg(true)
+        } else if hovered {
             tk().text
         } else {
             tk().text_muted

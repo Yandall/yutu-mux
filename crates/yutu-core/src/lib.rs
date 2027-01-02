@@ -8,6 +8,7 @@ pub mod backdrop;
 pub mod backend;
 pub mod better_lyrics;
 pub mod better_lyrics_api;
+pub mod better_lyrics_theme;
 #[cfg(feature = "innertube")]
 pub mod cloud_queue;
 pub mod control;
@@ -88,11 +89,13 @@ pub mod server_library;
 pub use server_library::{fetch_server_library, ServerLibrary};
 pub mod share;
 pub mod sign_in_window;
+pub mod skin_museum;
 pub mod song_match;
 pub mod stream;
 #[cfg(all(test, unix))]
 mod test_exec;
 pub mod theme;
+mod theme_css;
 pub mod theme_style;
 pub mod update;
 #[cfg(all(test, feature = "update"))]

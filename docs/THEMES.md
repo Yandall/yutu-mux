@@ -43,13 +43,13 @@ A user file with the same id as a built-in (for example `nord.toml`)
 replaces that built-in.
 
 Limits: 64 KiB per file, 128 files. Files that cannot be used are
-listed under the picker with the reason; the rest still load.
+listed under the cards with the reason; the rest still load.
 
 ## Format
 
 ```toml
 #:schema ./theme.schema.json
-name = "Midnight"      # shown in the picker (default: the file name)
+name = "Midnight"      # shown on its card (default: the file name)
 base = "dark"          # "dark" or "light": fills every key you omit
 accent_from_art = false
 
@@ -75,8 +75,10 @@ instead and the file gets a warning.
 
 ### Color keys
 
-Besides `name`, `base`, `accent_from_art` and `[colors]`, a theme can
-name a Winamp skin with `skin = "file.wsz"` (see Winamp skins below).
+Besides `name`, `author` (shown on its card), `base`, `accent_from_art`
+and `[colors]`, a theme can name a Winamp skin with
+`skin = "file.wsz"` (see Winamp skins below) and the picture its card shows in Settings with `preview = "file.png"`
+(without one the card draws the theme's colors).
 
 | Key | Used for | Dark | Light |
 |---|---|---|---|
@@ -154,7 +156,7 @@ choice.
 A theme can also change shapes, the font, the background, the layout
 and which controls the player bar has. Every section and key is
 optional: leave one out and the app keeps its own look for it. Values
-that cannot be used are skipped (listed under the theme picker), the
+that cannot be used are skipped (listed under the theme cards), the
 rest of the theme still applies.
 
 ```toml
@@ -172,6 +174,9 @@ shadows = false     # drop shadows under floating panels and menus
 [font]
 family = "Inter"    # an installed font
 # file = "MyFont.ttf"  # or a .ttf / .otf file in the themes folder
+                       # (a list of up to 4: one file per weight)
+heading_size = 1.3  # page and section titles, 1 is the app's size (0.8 to 1.8)
+heading_weight = 700  # 100 to 900
 
 [images]
 background = "wallpaper.jpg"  # .png / .jpg / .webp in the themes folder
@@ -182,12 +187,67 @@ icons = "my-icons"            # folder of .svg icons in the themes folder
 player = "top"      # player bar: "bottom" (default) or "top"
 library = "right"   # library panel side: "left" (default) or "right"
 density = "compact" # spacing: "flush", "compact", "normal" (default), "roomy"
+glow = 0.3          # colors glowing behind pages, 0 to 1.5 (1 by default)
+cover_backdrop = 0.7  # the playing song's cover, blurred behind the whole
+                      # window, 0 (default, none) to 1
+panel_opacity = 0.4   # how solid the side panels are, 0 to 1 (default)
+panel_blur = 24       # blur what shows through them, in pixels (0 to 64)
+menu_opacity = 0.7    # popup menus too, 0.4 to 1 (default)
+menu_blur = 24
+
+[glow]                # the gradient behind pages
+colors = ["#FF6A00", "#C2185B", "#1E88E5"]  # 1 to 5
+style = "linear"      # or "radial" or "conic"
+angle = 30            # degrees: 0 runs right, 90 down
+center = [0.5, 0.0]   # middle of a radial or conic one, 0 to 1 across and down
+position = "top"      # or "bottom" or "full": the whole window
+height = 400          # of a top or bottom one, in pixels (80 to 2000)
+pages = "home"        # or "all": every page, in place of its cover's colors
+now_playing = false   # true: behind Now Playing too
+fixed = false         # true: stays while the page scrolls
 
 [player_bar]
-seek = "center"     # seek bar under the center group, or "top": across the bar
+seek = "edge"       # a thin line along the bar's top edge (default),
+                    # or "center": under the center group, or "top": across the bar,
+                    # or "above": a short one over the center group
+play = "plain"      # "filled" (default) or "plain": a bare symbol
+song = "card"       # "plain" (default) or "card": a tinted card behind the song
 left = ["art", "title", "like"]
 center = ["shuffle", "prev", "play", "stop", "next", "repeat"]
 right = ["queue", "volume", "mini_player", "lyrics"]
+floating = true     # pages scroll under the bar (default)
+opacity = 0.85      # how solid the bar is, 0.2 to 1 (0.6, or panel_opacity)
+blur = 24           # blur what shows through it, in pixels (0 to 64)
+seek_color = "#FFFFFF"  # the played part (default: the accent)
+seek_height = 5     # thickness of the seek line, in pixels (1 to 12)
+seek_knob = false   # the seek line's round handle (true by default)
+
+[controls]          # fills: a color, or "none"
+nav_selected = "#FFFFFF"
+button_hover = "#FFFFFF1A"
+card = "none"
+
+[backdrop]          # the cover's colors behind pages and Now Playing
+blur = 80           # pixels, 20 to 200 (left out: the app's soft wash)
+saturation = 1.25   # 0 to 3, 1 is the cover's own
+brightness = 0.7    # 0.1 to 2
+veil = 0            # how much of the window color covers it, 0 to 1
+moving = false      # soft lights drifting over it (true by default)
+
+[now_playing]
+cover_side = "left" # or "right": the lyrics on the left
+cover_radius = 600  # the big cover's corners (0 to 600, this is a circle)
+cover = 400         # largest cover beside the lyrics, in pixels (160 to 1200)
+info = false        # title and artist under the cover (true by default)
+tabs = "bottom"     # lyrics / comments / related: "top" (default) or "bottom"
+backdrop = 0.3      # the cover's colors behind the page, 0 to 1 (0.7)
+
+[lyrics]
+size = 1.2             # all lyrics text, 1 is the app's size (0.5 to 2.4)
+active_scale = 1.15    # the current line next to the others (1 to 1.6)
+active_color = "#FFFFFF"
+color = "#C8C8D0"      # the other lines
+align = "left"         # "left", "center" or "right"
 ```
 
 ### Shapes
@@ -198,18 +258,19 @@ square by default; `art = 6` rounds it.
 
 ### Font
 
-The font applies the next time yutu-mux starts (Settings says so):
-the window's font is fixed at startup. A theme font wins over the
-Font setting while that theme is active. `file` names a font file
-next to the theme; the family inside it is used.
+A theme font wins over the Font setting while that theme is active. `file` names a font file
+next to the theme; the family inside it is used. A list
+(`file = ["Mine-Regular.ttf", "Mine-Bold.ttf"]`) gives one file per
+weight.
 
 ### Background picture and icons
 
 The picture fills the window behind the content, cropped to fit, under
 a veil of the theme's `window` color (`background_dim`, 0.4 by
 default) so text stays readable. The panels, cards and player bar keep
-their colors: give `panel` and `surface` some transparency
-(`"#151A21CC"`) to let the picture show through them.
+their colors: lower `layout.panel_opacity` to let the picture show
+through the side panels and the player bar, and give `surface` some
+transparency (`"#151A21CC"`) for the cards.
 
 `icons` points at a folder of `.svg` files named like the app's icons;
 each replaces the one with its name, the rest stay as they are.
@@ -229,18 +290,71 @@ a 16 MB picture, an 8 MB font.
 - `library = "right"` swaps the side panels: the library on the right,
   the queue on the left. Hovering a window edge opens the panel on that
   side, and on small windows the header's drawer buttons follow.
+- `glow` is how strong the colors behind pages are; 0 turns them off.
+- `cover_backdrop` puts the playing song's blurred cover behind the
+  whole window, in place of the page glow and the background picture;
+  it is darkened (or lightened) as far as the text needs. Pair it with
+  `panel_opacity` so the cover shows through the panels too.
 - `density` changes the space around the window's main parts;
   `flush` has none, so panels meet edge to edge.
 
+### See-through parts
+
+`opacity` and `blur` of the player bar, and `panel_opacity` /
+`panel_blur` and `menu_opacity` / `menu_blur` in `[layout]`, make frosted
+glass: the lower the opacity, the more shows through; the higher the
+blur, the softer it is. Text over them keeps the theme's colors, so stay
+above 0.3 over pictures.
+
+### Glow
+
+`[glow]` replaces the gradient behind pages. Without `colors` the other
+keys shape the app's own. Its strength is `layout.glow`. Pages with a
+cover (albums, playlists, artists) keep their cover's colors unless
+`pages = "all"`. `cover_backdrop` hides it.
+
+### Backdrop
+
+`[backdrop]` is how the song's cover is drawn behind the Now Playing
+page, album pages and, with `layout.cover_backdrop`, the whole window.
+A theme's own `blur` keeps the cover's shapes; without it the app uses
+its own wash of color. The cover still gets darker (or lighter) than
+you ask for where text would not read.
+
+### Buttons, rows and cards
+
+`[controls]` sets fills, each a color (with transparency if you like)
+or `"none"`. What you leave out keeps the app's own:
+
+| Key | What |
+|---|---|
+| `button_hover` | Icon buttons under the pointer |
+| `play_hover` | The player bar's play button under the pointer |
+| `row_hover` | Songs and list rows under the pointer |
+| `card`, `card_hover` | Cards, at rest and under the pointer |
+| `nav_hover`, `nav_selected` | Home, Explore and the other pages in the side panel |
+| `chip`, `chip_hover`, `chip_selected` | Filter chips |
+
+Labels on a selected fill turn black or white when the theme's text
+would not read there; any other fill the text does not read on is
+ignored with a warning.
+
 ### Player bar
 
-Three groups, left to right. The seek bar sits under the center group,
-or across the whole bar above the groups with `seek = "top"`. Each
-name is a control the app already has, placed once:
+Three groups, left to right. The seek bar is a thin line along the
+bar's top edge, without times (`time` in a group shows them).
+`seek = "center"` puts it under the center group, `"top"` across the
+whole bar above the groups. `seek = "above"` puts the time and
+a short line over the center group. Pages scroll under the bar and show
+through it, blurred; `floating = false` ends them above it and
+`opacity = 1` makes it solid. Now Playing and the side panels always
+end above it. The center group's song card is for wide bars: the
+narrowest one stays the app's. Each name is a control the app already has, placed once:
 
 | Name | Control |
 |---|---|
 | `art`, `title` | Cover; song title and artist |
+| `time` | Position and length, `1:07 / 6:31` |
 | `like` | Add to / remove from Favorites |
 | `shuffle`, `prev`, `play`, `next`, `repeat` | Transport (`play` is always kept) |
 | `stop` | Stop playback |
@@ -255,6 +369,61 @@ A group you leave out keeps its usual controls (minus any you placed
 elsewhere). On a small window a busy group drops its last controls
 until it fits (never play, the art or the title), and the narrowest
 stacked bar shows only the default controls you kept.
+
+### Now Playing
+
+`[now_playing]` changes the page with the cover beside the lyrics; the
+stacked one on narrow windows always shows the song's title. `cover`
+is a limit: a small window still shrinks it.
+
+### Lyrics
+
+`[lyrics]` changes the synced lyrics in Now Playing and the Lyrics
+page (the mini player only follows `glide_ms`):
+
+| Key | What | Default |
+|---|---|---|
+| `size` | Text size, times the app's (0.5 to 2.4) | 1 |
+| `active_scale` | Current line's size next to the others (1 to 1.6) | about 1.18 |
+| `weight`, `active_weight` | Font weight, 100 to 900 | 500, 700 |
+| `color`, `active_color` | Other lines, current line | the theme's `text` |
+| `opacity`, `far_opacity` | Lines next to the current one, lines further away (0.15 to 1) | 0.72, 0.5 |
+| `sung_opacity` | Lines already sung (0 hides them while the lyrics follow the song) | like the others |
+| `blur` | Blur of the lines around the current one, in pixels (0 to 6) | 0 |
+| `rest_opacity` | Words of the current line not sung yet | 0.45 |
+| `spacing` | Pixels between lines (4 to 96) | 40 |
+| `align` | `left`, `center` or `right` | by page |
+| `glide_ms` | Scroll time between lines (100 to 2000) | 450 |
+| `font_family`, `font_file` | A font for the lyrics only, like `[font]` | the app's font |
+
+## Better Lyrics themes
+
+Themes made for the [Better Lyrics](https://github.com/better-lyrics/better-lyrics)
+browser extension can be imported:
+
+- **Settings > Appearance > Better Lyrics** shows the themes of its
+  store, with a search; a click downloads and applies one.
+- **Import theme** also takes a theme's `.css` or `.rics` file.
+- `yutu-mux ctl theme store` and `yutu-mux ctl theme import <file>`.
+
+The result is a normal theme file (`better-lyrics-<name>.toml`, plus
+its picture and fonts) in the themes folder, yours to edit. Importing
+it again replaces it.
+
+Those themes are stylesheets for a web page, so only what has a
+counterpart here is converted: colors, corner radii, fonts, the
+background picture, the previous and next icons, the player bar (with
+YouTube Music's own arrangement as the starting point), the Now
+Playing page, the picture behind it (blur, saturation, brightness),
+hover and selected fills, and the lyrics look (size, weight, colors,
+opacity, blur, spacing, side, scroll time). Cast and the mini player
+stay in the bar even though the web page has no such buttons. Glow,
+gradients, shaders, blurred glass, per-letter animation and per-singer
+colors are left out. A theme made only of those is refused.
+
+Pictures and fonts are downloaded only from Google Fonts, jsDelivr and
+GitHub; an import without them still works. Fonts apply at the next
+start.
 
 ## JSON themes
 
@@ -275,6 +444,9 @@ Classic Winamp 2 skins (`.wsz`, e.g. from
 - **Import theme** accepts a `.wsz`: it is copied into the themes
   folder with a generated `.toml` beside it (the skin's colors, ready
   to tweak). A `.wsz` dropped straight into the folder works too.
+- **Settings > Appearance > Winamp skins** browses and searches the
+  [Winamp Skin Museum](https://skins.webamp.org); a click downloads and
+  applies a skin.
 - The whole app takes the skin's colors: its playlist colors
   (`pledit.txt`) become the surfaces and text, the main window's tone
   the background, its most vivid playlist or visualizer color the
@@ -325,5 +497,7 @@ yutu-mux ctl theme                 # themes, picks, failures (JSON)
 yutu-mux ctl theme set nord        # or: theme set system
 yutu-mux ctl theme reload
 yutu-mux ctl theme art on
+yutu-mux ctl theme store           # Better Lyrics themes
+yutu-mux ctl theme skins zelda     # search the Winamp Skin Museum
 yutu-mux ctl theme size 2          # Winamp skin mini player scale (1 to 4)
 ```

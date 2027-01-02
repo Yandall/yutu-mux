@@ -814,7 +814,9 @@ impl AppState {
                         self.art_blur_tone.clear();
                         self.art_lava.clear();
                     }
-                    let lava = crate::lava::Lava::from_glow(&rgba, ART_BLUR_PX);
+                    // Square: 8 a side, or more in a theme's own blur.
+                    let side = (rgba.len() / 4).isqrt() as u32;
+                    let lava = crate::lava::Lava::from_glow(&rgba, side);
                     if let Some((light, dark)) = yutu_core::theme::art_tones(&rgba) {
                         // The blobs are the lightest thing over the glow:
                         // the veil guards text against them too.
@@ -829,8 +831,7 @@ impl AppState {
                     if let Some(lava) = lava {
                         self.art_lava.insert(url.clone(), lava);
                     }
-                    let handle =
-                        iced::widget::image::Handle::from_rgba(ART_BLUR_PX, ART_BLUR_PX, rgba);
+                    let handle = iced::widget::image::Handle::from_rgba(side, side, rgba);
                     self.art_blur.insert(url, handle);
                 }
             }
@@ -3126,13 +3127,7 @@ impl AppState {
                 if let Ok(store) = LibraryStore::open(&self.library_path) {
                     let _ = store.set_pref("font_family", &family.stored());
                 }
-                // The renderer font is fixed at startup: a changed pick
-                // notes the relaunch, a re-pick of the live one leaves
-                // the status alone (release builds show failures only,
-                // so a no-op must never erase a visible failure).
-                if let Some(note) = font_pick_status(family, effective_font()) {
-                    self.status = note;
-                }
+                self.refresh_fonts();
             }
             Message::ThemeSelected(id) => {
                 self.sort_menu = None;
@@ -3186,7 +3181,7 @@ impl AppState {
             Message::ImageSweep => self.image_sweep.sweep(),
             Message::ReloadThemes => {
                 self.reload_themes();
-                return self.sync_mini_style(false);
+                return iced::Task::batch([self.sync_mini_style(false), self.theme_grid_task()]);
             }
             Message::ClassicButton(b) => return self.classic_button(b),
             Message::ClassicVisTick => self.classic_vis_tick(),
@@ -3219,14 +3214,16 @@ impl AppState {
                 #[cfg(feature = "file-picker")]
                 return Self::theme_browse_task();
             }
+            Message::StoreTheme(msg) => return self.store_theme_update(msg),
+            Message::ThemeGrid(msg) => return self.theme_grid_update(msg),
             Message::ThemeImportPicked(path) => {
                 if let Some(path) = path {
+                    if yutu_core::better_lyrics_theme::is_style_path(&path) {
+                        return self.import_style_file(path);
+                    }
                     match self.import_theme_file(&path) {
-                        Ok(id) => return self.update(Message::ThemeSelected(id)),
-                        Err(e) => {
-                            yutu_core::app_log::warn("theme", format_args!("import: {e}"));
-                            self.status = self.language.theme_import_failed(&e);
-                        }
+                        Ok(id) => return self.theme_imported(id),
+                        Err(e) => self.theme_import_error(&e),
                     }
                 }
             }

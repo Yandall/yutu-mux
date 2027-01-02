@@ -1411,6 +1411,37 @@ impl AppState {
                     vec![Message::ThemeSelected(id)]
                 }
                 ThemeArg::Reload => vec![Message::ReloadThemes],
+                ThemeArg::Import(path) => {
+                    vec![Message::ThemeImportPicked(Some(path.into()))]
+                }
+                ThemeArg::Store(None) => {
+                    // The first call asks for the list; call again.
+                    let task = if self.theme_store.themes.is_empty() {
+                        self.store_theme_update(crate::StoreThemeMsg::Fetch)
+                    } else {
+                        iced::Task::none()
+                    };
+                    reply.ok(self.control_theme_store());
+                    return task;
+                }
+                ThemeArg::Store(Some(id)) => {
+                    vec![Message::StoreTheme(crate::StoreThemeMsg::Import(id))]
+                }
+                ThemeArg::Skins(query) => {
+                    // Like the store: ask, then call again.
+                    let task = self.control_find_skins(&query);
+                    reply.ok(self.control_theme_skins());
+                    return task;
+                }
+                ThemeArg::Skin(id) => match self.museum_skin(&id) {
+                    Some(skin) => {
+                        vec![Message::ThemeGrid(crate::ThemeGridMsg::ImportSkin(skin))]
+                    }
+                    None => {
+                        reply.err(format!("unknown skin `{id}` (see `theme skins`)"));
+                        return iced::Task::none();
+                    }
+                },
                 ThemeArg::AccentFromArt(want) => vec![Message::AccentFromArtToggled(
                     want.unwrap_or(!self.accent_from_art_on()),
                 )],

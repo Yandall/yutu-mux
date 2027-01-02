@@ -306,8 +306,10 @@ impl AppState {
         } else {
             page.title.clone()
         };
-        let mut sections: Vec<iced::Element<'_, Message>> =
-            vec![text(title).size(PAGE_TITLE).font(bold_font()).into()];
+        let mut sections: Vec<iced::Element<'_, Message>> = vec![text(title)
+            .size(page_title_size())
+            .font(heading_font(bold_font()))
+            .into()];
         for (i, section) in page.sections.iter().enumerate() {
             let (strip, body) = self.explore_section(section, Self::explore_strip_id(target, i), i);
             sections.push(if section.title.is_empty() {
@@ -599,7 +601,7 @@ impl AppState {
         let Some(page) = self.explore.page(target) else {
             return Vec::new();
         };
-        let mut y = y0 + Self::text_h(PAGE_TITLE) + SECTION_GAP;
+        let mut y = y0 + Self::text_h(page_title_size()) + SECTION_GAP;
         let mut slots = Vec::new();
         for section in &page.sections {
             if !section.title.is_empty() {

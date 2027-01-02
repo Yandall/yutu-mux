@@ -20,6 +20,7 @@ show-more-older =
         [one] Mostra altro ({ $n } meno recente)
        *[other] Mostra altro ({ $n } meno recenti)
     }
+show-more = Mostra altro
 show-more-count = Mostra altro ({ $n })
 go-to-album = Vai all'album
 go-to-artist = Vai all'artista
@@ -367,6 +368,12 @@ theme-system = Segui il sistema
 theme-light-pick = Tema in modalità chiara
 theme-dark-pick = Tema in modalità scura
 theme-import = Importa tema
+theme-installed = Installati
+theme-skins = Skin di Winamp
+theme-search = Cerca temi
+theme-none = Nessun tema corrispondente
+theme-store-importing = Importazione del tema...
+theme-store-failed = Impossibile caricare i temi. Riprova
 theme-open-folder = Apri cartella dei temi
 theme-reload = Ricarica temi
 theme-hint = I temi sono file .toml o .json (o skin Winamp .wsz) nella cartella dei temi. Copiane uno per crearne uno tuo.
@@ -379,7 +386,6 @@ window-backdrop-off = Disattivato
 window-backdrop-unsupported = Richiede Windows 11 versione 22H2 o successiva
 skin-resize-hint = Trascina l'angolo in basso a destra del mini player Winamp per ridimensionarlo
 skin-unreadable = Impossibile leggere la skin Winamp di questo tema: il mini player mantiene il suo aspetto abituale
-theme-font-restart = Riavvia yutu-mux per usare il carattere di questo tema
 theme-warnings = Ignorato nel file di questo tema:
 animations-section = Animazioni
 enable-animations = Attiva animazioni

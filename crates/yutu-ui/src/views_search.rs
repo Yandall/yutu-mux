@@ -502,9 +502,14 @@ impl AppState {
         } else {
             column(rows).spacing(2).into()
         };
-        column![text(title).size(SECTION_TITLE), list,]
-            .spacing(6)
-            .into()
+        column![
+            text(title)
+                .size(section_title_size())
+                .font(heading_font(body_font())),
+            list,
+        ]
+        .spacing(6)
+        .into()
     }
 
     /// Wrapping card strip: fixed-size cards flow onto the next line when
@@ -863,9 +868,11 @@ impl AppState {
     ) -> iced::Element<'_, Message> {
         use iced::widget::{container, row, text};
         use iced::Fill;
-        let mut head = row![text(title).size(SECTION_TITLE)]
-            .spacing(16)
-            .align_y(iced::alignment::Vertical::Center);
+        let mut head = row![text(title)
+            .size(section_title_size())
+            .font(heading_font(body_font()))]
+        .spacing(16)
+        .align_y(iced::alignment::Vertical::Center);
         if let Some(f) = show_all {
             head = head.push(heading_button(
                 self.language.show_all(),

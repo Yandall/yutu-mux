@@ -211,7 +211,8 @@ impl AppState {
     ) -> iced::Element<'a, Message> {
         use iced::widget::{row, text};
         let title = text(title.to_string())
-            .size(SECTION_TITLE)
+            .size(section_title_size())
+            .font(heading_font(body_font()))
             .width(iced::Fill);
         let mut line = row![strip_title(title)]
             .spacing(8)
@@ -239,10 +240,13 @@ impl AppState {
         use iced::widget::{column, row, text};
         use iced::Fill;
         let mut head = row![text(self.language.popular())
-            .size(SECTION_TITLE)
+            .size(section_title_size())
+            .font(heading_font(body_font()))
             .width(Fill)]
         .align_y(iced::alignment::Vertical::Center)
-        .height(iced::Length::Fixed(POPULAR_HEAD_H))
+        .height(iced::Length::Fixed(
+            POPULAR_HEAD_H.max(Self::text_h(section_title_size())),
+        ))
         .width(Fill);
         if let Some(button) = show_all {
             head = head.push(button);
@@ -323,14 +327,19 @@ impl AppState {
             && self.artist_shelf_grid_key() == self.artist_grid_loading;
         let heading: iced::Element<'_, Message> = if loading {
             row![
-                text(title).size(PAGE_TITLE).font(bold_font()),
+                text(title)
+                    .size(page_title_size())
+                    .font(heading_font(bold_font())),
                 Self::spinner_frame(self.spin_frame, 14.0, tk().text_muted),
             ]
             .spacing(10)
             .align_y(iced::alignment::Vertical::Center)
             .into()
         } else {
-            text(title).size(PAGE_TITLE).font(bold_font()).into()
+            text(title)
+                .size(page_title_size())
+                .font(heading_font(bold_font()))
+                .into()
         };
         column![
             iced::widget::button(btn_text(page.name.clone(), 13).color(tk().text_muted))
